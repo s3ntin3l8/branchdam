@@ -90,6 +90,14 @@ const (
 	EventTagRemoved          = "tag.removed"
 	EventDescriptionSet      = "annotation.description_set"
 	EventTagsReverted        = "tags.reverted"
+	// A person setting or clearing an asset's manual location, and the
+	// named-place lifecycle (PUT/DELETE /api/v1/assets/{id}/location,
+	// /api/v1/places).
+	EventLocationSet     = "location.set"
+	EventLocationCleared = "location.cleared"
+	EventPlaceCreated    = "place.created"
+	EventPlaceUpdated    = "place.updated"
+	EventPlaceDeleted    = "place.deleted"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

@@ -193,6 +193,7 @@ session-cookie signing — that path is closed off entirely.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `autoInherit` | bool | `true` | Automated EXIF/XMP identity-metadata inheritance from the winning parent edge to the child on edge confirmation or auto-acceptance. **On by default, and it rewrites the child file in place** (`exiftool -overwrite_original`, allow-listed identity tags only, through `storage.Guard`, so never on a read-only tier). Turn it off to keep every file byte-for-byte as ingested. Live-editable via the settings API. |
+| `autoLocation` | bool | `true` | Resolve each asset's GPS point (its own EXIF, a DJI `.srt` telemetry proxy, or its winning parent) to city, region and country, and match it against named places. Fully offline: an embedded GeoNames extract and Natural Earth country boundaries, no network calls. Manual locations are never changed. Writes only database rows, never files. Live-editable via the settings API. |
 
 ## `admin`
 

@@ -163,9 +163,10 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 | Tool | Returns | Backed by |
 |---|---|---|
-| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `limit`, `offset` (offset pagination; the list has no cursor) | list query behind `GET /api/v1/assets` |
+| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `limit`, `offset` (offset pagination; the list has no cursor) | list query behind `GET /api/v1/assets` |
 | `list_facets` | Filter values with counts | `/assets/facets` |
-| `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations` |
+| `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`), and `location` (null when unknown) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations`, `/location` |
+| `list_locations` | Countries, the 200 most common cities and the named places, each with a live-asset count. A name or country code from it is a `search_assets` `location` | `GET /api/v1/locations` |
 | `find_similar` | Other `ACTIVE`/`HIDDEN` assets ordered by perceptual-hash Hamming distance. `limit` defaults to 20 (max 100). `maxDistance` defaults to 12 (0-64). A source with no hash returns an empty list and `reason` `no_perceptual_hash` | `GET /api/v1/assets/{id}/similar` |
 | `get_lineage` | `{rootId, nodes, edges}`, `depth` 1–5 | `/assets/{id}/lineage` |
 | `view_asset` | MCP **image content** (the 512px JPEG thumbnail) | `internal/thumbs` cache. While the thumbnail is pending, return a text result saying "thumbnail not ready yet", not a tool error |
