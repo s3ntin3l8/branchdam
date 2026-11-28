@@ -491,11 +491,11 @@ func TestPlacesMembershipAndSearch(t *testing.T) {
 		place, err = q.InsertPlace(ctx, sqlcgen.InsertPlaceParams{
 			Name: "Studio", Lat: lisbonLat, Lon: lisbonLon, RadiusM: 500, CreatedByUserID: e.userID,
 		})
-		if err != nil {
-			return err
-		}
-		return RefreshPlaceTx(ctx, q, place)
+		return err
 	})
+	if err := RefreshPlace(ctx, e.db, place); err != nil {
+		t.Fatal(err)
+	}
 	places := func(id int64) []sqlcgen.ListNodePlacesRow {
 		rows, err := e.db.Reader.ListNodePlaces(ctx, id)
 		if err != nil {
@@ -532,13 +532,16 @@ func TestPlacesMembershipAndSearch(t *testing.T) {
 
 	// Grow the place: both inside. A later GPS point picks it up through
 	// the worker, too.
-	e.tx(func(q *sqlcgen.Queries) error {
-		p, err := q.UpdatePlace(ctx, sqlcgen.UpdatePlaceParams{ID: place.ID, Name: "Studio", Lat: lisbonLat, Lon: lisbonLon, RadiusM: 2000})
+	e.tx(func(q *sqlcgen.Queries) (err error) {
+		place, err = q.UpdatePlace(ctx, sqlcgen.UpdatePlaceParams{ID: place.ID, Name: "Studio", Lat: lisbonLat, Lon: lisbonLon, RadiusM: 2000})
 		if err != nil {
 			return err
 		}
-		return RefreshPlaceTx(ctx, q, p)
+		return q.DeleteNodePlacesForPlace(ctx, place.ID)
 	})
+	if err := RefreshPlace(ctx, e.db, place); err != nil {
+		t.Fatal(err)
+	}
 	if got := places(outside); len(got) != 1 {
 		t.Fatalf("after growing, outside places = %+v", got)
 	}
@@ -602,5 +605,83 @@ func TestDisabledWorkerDoesNothing(t *testing.T) {
 	w.Wait()
 	if _, ok := e.loc(a); ok {
 		t.Fatal("disabled worker wrote a location")
+	}
+}
+
+// A .srt read mid-copy (no fix yet) is cached as "none", but once a scan
+// records the finished file's new mtime/size it is read again.
+func TestDJITelemetryRereadAfterFileChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	video := e.nodeNamed("DJI_0003", ".mp4")
+	srt := e.nodeNamed("DJI_0003", ".srt")
+	full := sampleSRT(t)
+	e.writeFile("DJI_0003.srt", full[:40]) // truncated before the first fix
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+	e.run()
+	if _, ok := e.loc(video); ok {
+		t.Fatal("located from a truncated .srt")
+	}
+	e.run() // cached as none: not read again while unchanged
+	rows, err := e.db.Reader.ListUnreadDJITelemetry(ctx, sqlcgen.ListUnreadDJITelemetryParams{Lim: 10})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("unread = %+v, %v; want none while the file is unchanged", rows, err)
+	}
+
+	e.writeFile("DJI_0003.srt", full)
+	e.tx(func(q *sqlcgen.Queries) error {
+		// What a rescan records for the finished copy.
+		hash := "fedcba9876543210"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+			ID: srt, SizeBytes: int64(len(full)), MtimeUnix: 1_700_000_000, FastHash: &hash,
+		})
+	})
+	e.run()
+	e.mustLoc(video, "dji_srt", "Jacksonville")
+}
+
+// RefreshPlace pages: a place bigger than one chunk still gets every node.
+func TestRefreshPlaceAcrossChunks(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const n = placeRefreshChunk + 37
+	e.tx(func(q *sqlcgen.Queries) error {
+		for i := 0; i < n; i++ {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("bulk-%d", i), StorageLocationID: e.locID,
+				FilePath: filepath.Join(e.root, fmt.Sprintf("bulk%d.jpg", i)), FileName: fmt.Sprintf("bulk%d.jpg", i),
+				FileExt: ".jpg", IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if err := SetUserLocationTx(ctx, q, node.ID, lisbonLat, lisbonLon+float64(i)*1e-6, e.userID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var place sqlcgen.Place
+	e.tx(func(q *sqlcgen.Queries) (err error) {
+		place, err = q.InsertPlace(ctx, sqlcgen.InsertPlaceParams{Name: "Big", Lat: lisbonLat, Lon: lisbonLon, RadiusM: 1000, CreatedByUserID: e.userID})
+		return err
+	})
+	if err := RefreshPlace(ctx, e.db, place); err != nil {
+		t.Fatal(err)
+	}
+	facets, err := e.db.Reader.ListPlaceFacets(ctx)
+	if err != nil || len(facets) != 1 || facets[0].Count != n {
+		t.Fatalf("place facets = %+v, %v; want %d members", facets, err, n)
+	}
+}
+
+func TestSetUserLocationRejectsNoFix(t *testing.T) {
+	e := newEnv(t)
+	a := e.node(".jpg")
+	err := e.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, a, 0, 0, e.userID)
+	})
+	if !errors.Is(err, ErrInvalidCoordinate) {
+		t.Fatalf("err = %v, want ErrInvalidCoordinate", err)
 	}
 }

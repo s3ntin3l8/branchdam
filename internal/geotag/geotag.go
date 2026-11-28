@@ -29,6 +29,7 @@ package geotag
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -44,12 +45,18 @@ import (
 
 // node_metadata keys (source 'internal') caching what the worker read from
 // a DJI .srt file. Status is "ok" (with the two coordinates) or "none"
-// (not telemetry, or no valid fix).
+// (not telemetry, or no valid fix). Stamp is the node's mtime:size at the
+// read, so a file that changed since (a copy still in progress) is read
+// again.
 const (
 	djiStatusKey = "DJISRT:Status"
+	djiStampKey  = "DJISRT:Stamp"
 	djiLatKey    = "DJISRT:GPSLatitude"
 	djiLonKey    = "DJISRT:GPSLongitude"
 )
+
+// placeRefreshChunk bounds the nodes RefreshPlace writes per transaction.
+const placeRefreshChunk = 500
 
 // DefaultInterval is how long the worker idles between passes. A pass that
 // finds nothing is one read query; Kick starts one sooner.
@@ -277,6 +284,7 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 		}
 		type result struct {
 			nodeID int64
+			stamp  string
 			point  djisrt.Point
 			ok     bool
 		}
@@ -292,7 +300,7 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 				w.log.Debug("geotag: read .srt failed", "node", row.ID, "err", err)
 				continue
 			}
-			results = append(results, result{nodeID: row.ID, point: pt, ok: ok})
+			results = append(results, result{nodeID: row.ID, stamp: row.Stamp, point: pt, ok: ok})
 		}
 		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			for _, r := range results {
@@ -307,10 +315,12 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 						}
 					}
 				}
-				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: r.nodeID, Source: "internal", Key: djiStatusKey, Value: status,
-				}); err != nil {
-					return err
+				for k, v := range map[string]string{djiStatusKey: status, djiStampKey: r.stamp} {
+					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+						NodeID: r.nodeID, Source: "internal", Key: k, Value: v,
+					}); err != nil {
+						return err
+					}
 				}
 			}
 			return nil
@@ -455,8 +465,8 @@ func syncNodePlaces(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, 
 // SetUserLocationTx records a person's location for a node, inside the
 // caller's transaction. It outranks every automatic source until cleared.
 func SetUserLocationTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, lon float64, userID int64) error {
-	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
-		return fmt.Errorf("geotag: coordinate out of range")
+	if !geo.Valid(lat, lon) {
+		return ErrInvalidCoordinate
 	}
 	if err := geo.Ready(); err != nil {
 		return err
@@ -488,27 +498,48 @@ func ClearUserLocationTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) 
 	return true, q.DeleteNodePlacesForNode(ctx, nodeID)
 }
 
-// RefreshPlaceTx recomputes which located nodes fall inside place, inside
-// the caller's transaction. Call after creating or moving a place.
-func RefreshPlaceTx(ctx context.Context, q *sqlcgen.Queries, place sqlcgen.Place) error {
-	if err := q.DeleteNodePlacesForPlace(ctx, place.ID); err != nil {
-		return err
-	}
+// ErrInvalidCoordinate is returned for a coordinate out of range or (0, 0),
+// which cameras write when GPS never locked.
+var ErrInvalidCoordinate = errors.New("geotag: invalid coordinate")
+
+// RefreshPlace adds the located nodes inside place to node_places, paging
+// by node id in chunks of placeRefreshChunk, each its own short writer
+// transaction, so a 50 km place over a large library never holds the
+// writer for long. The caller has already saved the place and cleared its
+// old memberships (DeleteNodePlacesForPlace) in its own transaction. A node
+// whose location changes meanwhile is re-matched by the worker, which
+// rewrites that node's memberships with its location.
+func RefreshPlace(ctx context.Context, database *db.DB, place sqlcgen.Place) error {
 	minLat, maxLat, minLon, maxLon := geo.BoundingBox(place.Lat, place.Lon, place.RadiusM)
-	nodes, err := q.ListLocatedNodesInBox(ctx, sqlcgen.ListLocatedNodesInBoxParams{
-		MinLat: minLat, MaxLat: maxLat, MinLon: minLon, MaxLon: maxLon,
-	})
-	if err != nil {
-		return err
-	}
-	for _, n := range nodes {
-		if geo.Within(place.Lat, place.Lon, place.RadiusM, n.Lat, n.Lon) {
-			if err := q.InsertNodePlace(ctx, sqlcgen.InsertNodePlaceParams{NodeID: n.NodeID, PlaceID: place.ID}); err != nil {
+	var after int64
+	for {
+		var n int
+		err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			nodes, err := q.ListLocatedNodesInBox(ctx, sqlcgen.ListLocatedNodesInBoxParams{
+				MinLat: minLat, MaxLat: maxLat, MinLon: minLon, MaxLon: maxLon,
+				AfterID: after, Lim: placeRefreshChunk,
+			})
+			if err != nil {
 				return err
 			}
+			n = len(nodes)
+			for _, node := range nodes {
+				after = node.NodeID
+				if geo.Within(place.Lat, place.Lon, place.RadiusM, node.Lat, node.Lon) {
+					if err := q.InsertNodePlace(ctx, sqlcgen.InsertNodePlaceParams{NodeID: node.NodeID, PlaceID: place.ID}); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if n < placeRefreshChunk {
+			return nil
 		}
 	}
-	return nil
 }
 
 // DeletePlaceTx removes a place and its memberships. It reports false when

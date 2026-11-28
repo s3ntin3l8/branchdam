@@ -333,7 +333,9 @@ rows (optional `patId` and `since`) and is admin-only.
    (`source_node_id` is the `.srt` node). The worker reads the `.srt` file
    itself through `storage.Guard.OpenRead`, outside any transaction, and
    caches the point as `node_metadata` (`source` `internal`, keys
-   `DJISRT:Status`, `DJISRT:GPSLatitude`, `DJISRT:GPSLongitude`). Edge
+   `DJISRT:Status`, `DJISRT:GPSLatitude`, `DJISRT:GPSLongitude`, and
+   `DJISRT:Stamp`, the node's `mtime_unix:size_bytes` at the read, so a file
+   that changes later, for example a copy that was still running, is read again). Edge
    evidence is never used for coordinates, because a paired device can
    write it. The edge must be an active `PROXY_OF` from an mp4/mov to an
    `.srt` in the same directory with the same stem (the resolver's rule).
@@ -356,7 +358,9 @@ can be the neighbour's.
 
 `places` are named areas a person defines (centre and `radius_m`).
 `node_places` lists which located nodes fall inside each one. It is
-computed in Go, refreshed when a location or a place changes.
+computed in Go, refreshed when a location or a place changes. A place
+refresh pages through the bounding box 500 nodes per writer transaction.
+A manual location of `(0, 0)` is refused (400), as it means "no fix".
 
 City, region, country and place names feed the `meta` column of
 `media_nodes_fts`. `GET /api/v1/assets?location=` matches any of them

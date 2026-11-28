@@ -109,9 +109,12 @@ LIMIT sqlc.arg('lim');
 -- the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
 -- the same directory with the same stem. The worker reads each file through
 -- storage.Guard outside any transaction and records DJISRT:Status ('ok' with
--- DJISRT:GPSLatitude/Longitude, or 'none'). An unreadable file records
--- nothing and is retried on a later pass.
-SELECT DISTINCT srt.id, srt.file_path
+-- DJISRT:GPSLatitude/Longitude, or 'none') plus DJISRT:Stamp, the node's
+-- mtime_unix:size_bytes when read. A changed file (a scan updates both, e.g.
+-- after a copy finished) has a stale stamp and is read again. An unreadable
+-- file records nothing and is retried on a later pass.
+SELECT DISTINCT srt.id, srt.file_path,
+       CAST(CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT) AS TEXT) AS stamp
 FROM media_edges e
 JOIN media_nodes srt ON srt.id = e.target_node_id
 JOIN media_nodes v ON v.id = e.source_node_id
@@ -126,7 +129,8 @@ WHERE e.relationship_type = 'PROXY_OF'
   AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
   AND srt.id > sqlc.arg('after_id')
   AND NOT EXISTS (SELECT 1 FROM node_metadata m
-                  WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Status')
+                  WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
+                    AND m.value = CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT))
 ORDER BY srt.id
 LIMIT sqlc.arg('lim');
 
@@ -187,12 +191,16 @@ DELETE FROM node_locations WHERE node_id = ?1 AND source <> 'user';
 DELETE FROM node_locations WHERE node_id = ?1 AND source = 'user';
 
 -- name: ListLocatedNodesInBox :many
+-- Paged by node_id (keyset) so RefreshPlace writes a large place in
+-- bounded chunks, each its own short writer transaction.
 SELECT node_id, lat, lon
 FROM node_locations
 -- Plain comparisons: sqlc drops the parameters of a second BETWEEN.
 WHERE lat >= sqlc.arg('min_lat') AND lat <= sqlc.arg('max_lat')
   AND lon >= sqlc.arg('min_lon') AND lon <= sqlc.arg('max_lon')
-ORDER BY node_id;
+  AND node_id > sqlc.arg('after_id')
+ORDER BY node_id
+LIMIT sqlc.arg('lim');
 
 -- name: DeleteNodePlacesForNode :exec
 DELETE FROM node_places WHERE node_id = ?1;

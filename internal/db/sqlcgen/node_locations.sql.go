@@ -416,14 +416,18 @@ SELECT node_id, lat, lon
 FROM node_locations
 WHERE lat >= ?1 AND lat <= ?2
   AND lon >= ?3 AND lon <= ?4
+  AND node_id > ?5
 ORDER BY node_id
+LIMIT ?6
 `
 
 type ListLocatedNodesInBoxParams struct {
-	MinLat float64
-	MaxLat float64
-	MinLon float64
-	MaxLon float64
+	MinLat  float64
+	MaxLat  float64
+	MinLon  float64
+	MaxLon  float64
+	AfterID int64
+	Lim     int64
 }
 
 type ListLocatedNodesInBoxRow struct {
@@ -432,6 +436,8 @@ type ListLocatedNodesInBoxRow struct {
 	Lon    float64
 }
 
+// Paged by node_id (keyset) so RefreshPlace writes a large place in
+// bounded chunks, each its own short writer transaction.
 // Plain comparisons: sqlc drops the parameters of a second BETWEEN.
 func (q *Queries) ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNodesInBoxParams) ([]ListLocatedNodesInBoxRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLocatedNodesInBox,
@@ -439,6 +445,8 @@ func (q *Queries) ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNode
 		arg.MaxLat,
 		arg.MinLon,
 		arg.MaxLon,
+		arg.AfterID,
+		arg.Lim,
 	)
 	if err != nil {
 		return nil, err
@@ -576,7 +584,8 @@ func (q *Queries) ListPlaces(ctx context.Context) ([]Place, error) {
 }
 
 const listUnreadDJITelemetry = `-- name: ListUnreadDJITelemetry :many
-SELECT DISTINCT srt.id, srt.file_path
+SELECT DISTINCT srt.id, srt.file_path,
+       CAST(CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT) AS TEXT) AS stamp
 FROM media_edges e
 JOIN media_nodes srt ON srt.id = e.target_node_id
 JOIN media_nodes v ON v.id = e.source_node_id
@@ -591,7 +600,8 @@ WHERE e.relationship_type = 'PROXY_OF'
   AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
   AND srt.id > ?1
   AND NOT EXISTS (SELECT 1 FROM node_metadata m
-                  WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Status')
+                  WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
+                    AND m.value = CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT))
 ORDER BY srt.id
 LIMIT ?2
 `
@@ -604,14 +614,17 @@ type ListUnreadDJITelemetryParams struct {
 type ListUnreadDJITelemetryRow struct {
 	ID       int64
 	FilePath string
+	Stamp    string
 }
 
 // .srt nodes the geotag worker has not read yet that could locate a video:
 // the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
 // the same directory with the same stem. The worker reads each file through
 // storage.Guard outside any transaction and records DJISRT:Status ('ok' with
-// DJISRT:GPSLatitude/Longitude, or 'none'). An unreadable file records
-// nothing and is retried on a later pass.
+// DJISRT:GPSLatitude/Longitude, or 'none') plus DJISRT:Stamp, the node's
+// mtime_unix:size_bytes when read. A changed file (a scan updates both, e.g.
+// after a copy finished) has a stale stamp and is read again. An unreadable
+// file records nothing and is retried on a later pass.
 func (q *Queries) ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUnreadDJITelemetry, arg.AfterID, arg.Lim)
 	if err != nil {
@@ -621,7 +634,7 @@ func (q *Queries) ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJIT
 	items := []ListUnreadDJITelemetryRow{}
 	for rows.Next() {
 		var i ListUnreadDJITelemetryRow
-		if err := rows.Scan(&i.ID, &i.FilePath); err != nil {
+		if err := rows.Scan(&i.ID, &i.FilePath, &i.Stamp); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -755,6 +755,8 @@ type Querier interface {
 	// (the Immich export mount) that have NO remote_sync_state row for the given
 	// remote yet. Once pushed, a row exists and the node drops out of this set.
 	ListLiveNodesForSync(ctx context.Context, arg ListLiveNodesForSyncParams) ([]ListLiveNodesForSyncRow, error)
+	// Paged by node_id (keyset) so RefreshPlace writes a large place in
+	// bounded chunks, each its own short writer transaction.
 	// Plain comparisons: sqlc drops the parameters of a second BETWEEN.
 	ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNodesInBoxParams) ([]ListLocatedNodesInBoxRow, error)
 	// login_audit: append-only log of authentication events (PR #407).
@@ -946,8 +948,10 @@ type Querier interface {
 	// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
 	// the same directory with the same stem. The worker reads each file through
 	// storage.Guard outside any transaction and records DJISRT:Status ('ok' with
-	// DJISRT:GPSLatitude/Longitude, or 'none'). An unreadable file records
-	// nothing and is retried on a later pass.
+	// DJISRT:GPSLatitude/Longitude, or 'none') plus DJISRT:Stamp, the node's
+	// mtime_unix:size_bytes when read. A changed file (a scan updates both, e.g.
+	// after a copy finished) has a stale stamp and is read again. An unreadable
+	// file records nothing and is retried on a later pass.
 	ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,

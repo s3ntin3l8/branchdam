@@ -14,6 +14,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
 )
 
@@ -142,9 +143,12 @@ func (s *Server) locationEditor(ctx context.Context) (int64, error) {
 	return actor.UserID, nil
 }
 
+// validCoordinate rejects out-of-range points and (0, 0): geo.Valid treats
+// it as "no fix", and a manual (0, 0) would pin an asset to an unnamed
+// point in the sea, outranking its real GPS until cleared.
 func validCoordinate(lat, lon float64) error {
-	if lat < -90 || lat > 90 || lon < -180 || lon > 180 || lat != lat || lon != lon {
-		return huma.Error400BadRequest("lat must be -90..90 and lon -180..180")
+	if !geo.Valid(lat, lon) {
+		return huma.Error400BadRequest("lat must be -90..90 and lon -180..180, and not 0,0")
 	}
 	return nil
 }
@@ -375,13 +379,13 @@ func (s *Server) handleCreatePlace(ctx context.Context, in *CreatePlaceInput) (*
 		place, err = q.InsertPlace(ctx, sqlcgen.InsertPlaceParams{
 			Name: body.Name, Lat: body.Lat, Lon: body.Lon, RadiusM: body.RadiusM, CreatedByUserID: userID,
 		})
-		if err != nil {
-			return err
-		}
-		return geotag.RefreshPlaceTx(ctx, q, place)
+		return err
 	})
 	if isUniqueViolation(err) {
 		return nil, huma.Error409Conflict("a place with that name already exists")
+	}
+	if err == nil {
+		err = geotag.RefreshPlace(ctx, s.db, place)
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("create place", err)
@@ -413,13 +417,16 @@ func (s *Server) handleUpdatePlace(ctx context.Context, in *UpdatePlaceInput) (*
 		if err != nil {
 			return err
 		}
-		return geotag.RefreshPlaceTx(ctx, q, place)
+		return q.DeleteNodePlacesForPlace(ctx, place.ID)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("place not found")
 	}
 	if isUniqueViolation(err) {
 		return nil, huma.Error409Conflict("a place with that name already exists")
+	}
+	if err == nil {
+		err = geotag.RefreshPlace(ctx, s.db, place)
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("update place", err)

@@ -286,3 +286,12 @@ func TestLocationWritesForNonAdmins(t *testing.T) {
 		assert.Contains(t, []int{http.StatusForbidden, http.StatusUnauthorized}, rr.Code, "%s %s: %s", req.Method, req.URL, rr.Body.String())
 	}
 }
+
+func TestPutLocationRejectsNoFix(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, "/api/v1/assets/1/location", cookie, []byte(`{"lat":0,"lon":0}`)))
+	assert.Equal(t, http.StatusBadRequest, rr.Code, "body: %s", rr.Body.String())
+}
