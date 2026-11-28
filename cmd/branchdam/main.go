@@ -35,6 +35,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/email"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
@@ -346,9 +347,15 @@ func main() {
 	// city/region/country offline and matches named places. Every SSE
 	// broadcast (a scan commit, an edge review) is a debounced kick, so a
 	// new point is placed within seconds. metadata.autoLocation is live.
+	// Parse the embedded place data now, not lazily inside the first
+	// writer transaction that geocodes. A broken dataset only disables
+	// geotagging (Run refuses to write), never the server.
+	if err := geo.Ready(); err != nil {
+		log.Error("geotag: embedded place data unusable; locations will not be resolved", "err", err)
+	}
 	geotagKicks, geotagUnsubscribe := hub.Subscribe()
 	defer geotagUnsubscribe()
-	geotagWorker := geotag.NewWorker(database, log,
+	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))

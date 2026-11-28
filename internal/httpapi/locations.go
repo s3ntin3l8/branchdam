@@ -40,6 +40,23 @@ func isLocationReadAPI(method, path string) bool {
 	return len(parts) == 2 && parts[0] != "" && parts[1] == "location"
 }
 
+// isLocationWriteAPI reports the paths whose writes a non-admin person
+// may make: their manual location on an asset and the named places.
+func isLocationWriteAPI(path string) bool {
+	if path == "/api/v1/places" {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v1/places/"); ok {
+		return rest != "" && !strings.Contains(rest, "/")
+	}
+	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) == 2 && parts[0] != "" && parts[1] == "location"
+}
+
 type placeRefDTO struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`

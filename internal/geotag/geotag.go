@@ -4,9 +4,14 @@
 //
 //  1. the node's own GPS point (exiftool node_metadata, written by scans and
 //     by the agent drainer);
-//  2. the first fix of a DJI .srt telemetry proxy, read from the PROXY_OF
-//     edge's evidence (any review state but REJECTED: a location is
-//     descriptive and authorises nothing, unlike prune);
+//  2. the first fix of a DJI .srt telemetry proxy. The worker reads the
+//     .srt file itself through storage.Guard.OpenRead, outside any
+//     transaction, and caches the point as node_metadata (source
+//     'internal', DJISRT:* keys). Edge evidence is never trusted for
+//     coordinates: a paired device can write it. The edge may be in any
+//     review state but REJECTED (a location authorises nothing, unlike
+//     prune), but must satisfy the resolver's own rule: an active PROXY_OF
+//     from an mp4/mov to an .srt in the same directory with the same stem;
 //  3. the winning parent's location (lineage), ranked exactly as
 //     pipeline.PickWinningParent.
 //
@@ -26,12 +31,24 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+)
+
+// node_metadata keys (source 'internal') caching what the worker read from
+// a DJI .srt file. Status is "ok" (with the two coordinates) or "none"
+// (not telemetry, or no valid fix).
+const (
+	djiStatusKey = "DJISRT:Status"
+	djiLatKey    = "DJISRT:GPSLatitude"
+	djiLonKey    = "DJISRT:GPSLongitude"
 )
 
 // DefaultInterval is how long the worker idles between passes. A pass that
@@ -53,6 +70,7 @@ const maxRounds = 16
 // Worker is the background geotagger. Create with NewWorker.
 type Worker struct {
 	db        *db.DB
+	guard     *storage.Guard
 	log       *slog.Logger
 	enabled   func() bool
 	notify    func()
@@ -93,13 +111,15 @@ func WithBatchSize(n int) Option {
 	}
 }
 
-// NewWorker creates a geotag worker. log may be nil (discarding).
-func NewWorker(database *db.DB, log *slog.Logger, opts ...Option) *Worker {
+// NewWorker creates a geotag worker. guard reads DJI .srt files; nil
+// skips that source. log may be nil (discarding).
+func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Worker {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	w := &Worker{
 		db:        database,
+		guard:     guard,
 		log:       log,
 		enabled:   func() bool { return true },
 		notify:    func() {},
@@ -209,11 +229,19 @@ type Stats struct {
 // once at the end if anything changed.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	var total Stats
+	// A broken embedded dataset must stop the worker rather than stamp
+	// every row with the current geocoder_version and empty names.
+	if err := geo.Ready(); err != nil {
+		return total, err
+	}
 	defer func() {
 		if total.Written+total.Removed > 0 {
 			w.notify()
 		}
 	}()
+	if err := w.readTelemetry(ctx); err != nil {
+		return total, err
+	}
 	for total.Rounds < maxRounds {
 		total.Rounds++
 		s, err := w.pass(ctx)
@@ -227,6 +255,90 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		}
 	}
 	return total, nil
+}
+
+// readTelemetry reads each unread DJI .srt candidate through the Guard,
+// with no transaction open (an NFS read can block for minutes), then
+// records the results in one short writer transaction per batch.
+func (w *Worker) readTelemetry(ctx context.Context) error {
+	if w.guard == nil || w.db == nil {
+		return nil
+	}
+	var after int64
+	for {
+		rows, err := w.db.Reader.ListUnreadDJITelemetry(ctx, sqlcgen.ListUnreadDJITelemetryParams{
+			AfterID: after, Lim: int64(w.batchSize),
+		})
+		if err != nil {
+			return fmt.Errorf("list dji telemetry: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		type result struct {
+			nodeID int64
+			point  djisrt.Point
+			ok     bool
+		}
+		var results []result
+		for _, row := range rows {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			pt, ok, err := w.readSRT(row.FilePath)
+			if err != nil {
+				// Unmounted share or permission problem: record nothing,
+				// retry on a later pass.
+				w.log.Debug("geotag: read .srt failed", "node", row.ID, "err", err)
+				continue
+			}
+			results = append(results, result{nodeID: row.ID, point: pt, ok: ok})
+		}
+		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			for _, r := range results {
+				status := "none"
+				if r.ok {
+					status = "ok"
+					for k, v := range map[string]float64{djiLatKey: r.point.Latitude, djiLonKey: r.point.Longitude} {
+						if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+							NodeID: r.nodeID, Source: "internal", Key: k, Value: strconv.FormatFloat(v, 'f', -1, 64),
+						}); err != nil {
+							return err
+						}
+					}
+				}
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: r.nodeID, Source: "internal", Key: djiStatusKey, Value: status,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("record dji telemetry: %w", err)
+		}
+		after = rows[len(rows)-1].ID
+		if len(rows) < w.batchSize {
+			return nil
+		}
+	}
+}
+
+// readSRT parses the first fix of a DJI .srt. ok is false for a readable
+// file that is not telemetry or has no valid fix; err is set only when the
+// file could not be opened.
+func (w *Worker) readSRT(path string) (djisrt.Point, bool, error) {
+	f, err := w.guard.OpenRead(path)
+	if err != nil {
+		return djisrt.Point{}, false, err
+	}
+	defer func() { _ = f.Close() }()
+	pt, err := djisrt.ParseFirstPoint(f)
+	if err != nil || !geo.Valid(pt.Latitude, pt.Longitude) {
+		return djisrt.Point{}, false, nil
+	}
+	return pt, true, nil
 }
 
 // pass walks every candidate once, in node-id order, one writer
@@ -345,6 +457,9 @@ func syncNodePlaces(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, 
 func SetUserLocationTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, lon float64, userID int64) error {
 	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
 		return fmt.Errorf("geotag: coordinate out of range")
+	}
+	if err := geo.Ready(); err != nil {
+		return err
 	}
 	p, _ := geo.Lookup(lat, lon)
 	if err := q.SetUserNodeLocation(ctx, sqlcgen.SetUserNodeLocationParams{

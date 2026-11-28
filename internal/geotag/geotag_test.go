@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 const (
@@ -23,6 +25,8 @@ const (
 type env struct {
 	t      *testing.T
 	db     *db.DB
+	guard  *storage.Guard
+	root   string
 	locID  int64
 	userID int64
 	n      int
@@ -36,10 +40,14 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("db.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	e := &env{t: t, db: database}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, db: database, root: root}
 	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
-			Name: "exports", RootPath: "/exports", Tier: "TIER2_EXPORTS",
+			Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS",
 		})
 		if err != nil {
 			return err
@@ -51,6 +59,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.guard = storage.NewGuard([]storage.Location{{ID: e.locID, Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS"}})
 	return e
 }
 
@@ -63,16 +72,23 @@ func (e *env) tx(fn func(q *sqlcgen.Queries) error) {
 
 func (e *env) node(ext string) int64 {
 	e.t.Helper()
+	return e.nodeNamed(fmt.Sprintf("clip%d", e.n+1), ext)
+}
+
+// nodeNamed inserts a node at <root>/<stem><ext> (no file on disk).
+func (e *env) nodeNamed(stem, ext string) int64 {
+	e.t.Helper()
 	e.n++
 	var id int64
 	e.tx(func(q *sqlcgen.Queries) error {
-		path := fmt.Sprintf("/exports/clip%d%s", e.n, ext)
+		path := filepath.Join(e.root, stem+ext)
 		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
 			NodeUuid:          fmt.Sprintf("node-%d", e.n),
 			StorageLocationID: e.locID,
 			FilePath:          path,
 			FileName:          filepath.Base(path),
 			FileExt:           ext,
+			FilenameStem:      sql.NullString{String: stem, Valid: true},
 			SizeBytes:         1,
 			IndexingStatus:    "INDEXED_SHALLOW",
 			GraphStatus:       "LINKED",
@@ -130,7 +146,7 @@ func (e *env) edge(parent, child int64, rel, state string, confidence float64, r
 
 func (e *env) run() Stats {
 	e.t.Helper()
-	s, err := NewWorker(e.db, nil, WithBatchSize(2)).Run(context.Background())
+	s, err := NewWorker(e.db, e.guard, nil, WithBatchSize(2)).Run(context.Background())
 	if err != nil {
 		e.t.Fatalf("Run: %v", err)
 	}
@@ -200,17 +216,38 @@ func TestInvalidGPSIsIgnored(t *testing.T) {
 	}
 }
 
+func (e *env) writeFile(name string, data []byte) {
+	e.t.Helper()
+	if err := os.WriteFile(filepath.Join(e.root, name), data, 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func sampleSRT(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../djisrt/testdata/sample.srt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// forgedDJIEvidence is what a paired device could put on an edge: the
+// worker must never take coordinates from it.
+var forgedDJIEvidence = fmt.Sprintf(`{"dji_telemetry":true,"gps_latitude":%v,"gps_longitude":%v}`, berlinLat, berlinLon)
+
 func TestDJITelemetryProxyLocatesTheVideo(t *testing.T) {
 	e := newEnv(t)
-	video := e.node(".mp4")
-	srt := e.node(".srt")
-	ev := fmt.Sprintf(`{"dji_telemetry":true,"gps_latitude":%v,"gps_longitude":%v}`, berlinLat, berlinLon)
-	edgeID := e.edge(video, srt, "PROXY_OF", "NEEDS_REVIEW", 0.85, "filename_stem", ev)
+	video := e.nodeNamed("DJI_0001", ".mp4")
+	srt := e.nodeNamed("DJI_0001", ".srt")
+	e.writeFile("DJI_0001.srt", sampleSRT(t))
+	// The evidence says Berlin; the file says Jacksonville. The file wins.
+	edgeID := e.edge(video, srt, "PROXY_OF", "NEEDS_REVIEW", 0.85, "filename_stem", forgedDJIEvidence)
 
 	e.run()
-	l := e.mustLoc(video, "dji_srt", "Berlin")
-	if l.SourceNodeID.Int64 != srt {
-		t.Fatalf("source node = %v, want srt %d", l.SourceNodeID, srt)
+	l := e.mustLoc(video, "dji_srt", "Jacksonville")
+	if l.SourceNodeID.Int64 != srt || l.CountryCode != "US" {
+		t.Fatalf("location = %+v, want Jacksonville from srt %d", l, srt)
 	}
 
 	// A person rejects the pairing: the location goes with it.
@@ -229,15 +266,66 @@ func TestDJITelemetryProxyLocatesTheVideo(t *testing.T) {
 	}
 }
 
+// A device can attach a PROXY_OF edge with any evidence to a node it does
+// not own. Without telemetry in a file next to the video, nothing happens.
+func TestDJIEvidenceAloneLocatesNothing(t *testing.T) {
+	e := newEnv(t)
+	victim := e.nodeNamed("victim", ".mp4")
+	plain := e.nodeNamed("victim", ".srt")
+	e.writeFile("victim.srt", []byte("1\n00:00:01,000 --> 00:00:02,000\nJust a subtitle\n"))
+	e.edge(victim, plain, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", forgedDJIEvidence)
+	missing := e.nodeNamed("nofile", ".mp4")
+	ghost := e.nodeNamed("nofile", ".srt") // no file on disk
+	e.edge(missing, ghost, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", forgedDJIEvidence)
+	elsewhere := e.nodeNamed("other", ".mp4")
+	e.edge(elsewhere, plain, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "agent", forgedDJIEvidence) // stem differs
+
+	e.run()
+	for _, id := range []int64{victim, missing, elsewhere} {
+		if l, ok := e.loc(id); ok {
+			t.Fatalf("node %d located from forged evidence: %+v", id, l)
+		}
+	}
+	// The subtitle was read once and remembered as not telemetry; the
+	// missing file was not marked and will be retried.
+	rows, err := e.db.Reader.ListUnreadDJITelemetry(context.Background(), sqlcgen.ListUnreadDJITelemetryParams{Lim: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != ghost {
+		t.Fatalf("unread telemetry = %+v, want only the missing file", rows)
+	}
+}
+
 func TestOwnGPSBeatsDJI(t *testing.T) {
 	e := newEnv(t)
-	video := e.node(".mp4")
-	srt := e.node(".srt")
+	video := e.nodeNamed("DJI_0002", ".mp4")
+	srt := e.nodeNamed("DJI_0002", ".srt")
+	e.writeFile("DJI_0002.srt", sampleSRT(t))
 	e.gps(video, lisbonLat, lisbonLon)
-	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem",
-		fmt.Sprintf(`{"dji_telemetry":true,"gps_latitude":%v,"gps_longitude":%v}`, berlinLat, berlinLon))
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
 	e.run()
 	e.mustLoc(video, "exif", "Lisbon")
+}
+
+// Resolve snapshots deactivate edges (is_active = 0) instead of deleting
+// them; an inactive edge must not carry a location.
+func TestInactiveEdgesAreIgnored(t *testing.T) {
+	e := newEnv(t)
+	parent := e.node(".mov")
+	e.gps(parent, lisbonLat, lisbonLon)
+	child := e.node(".mp4")
+	edgeID := e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 1, "resolve_project_db", "")
+	e.run()
+	e.mustLoc(child, "lineage", "Lisbon")
+
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InactivateResolveEdge(context.Background(), edgeID)
+	})
+	e.run()
+	if l, ok := e.loc(child); ok {
+		t.Fatalf("inactive edge still locates the child: %+v", l)
+	}
 }
 
 func TestLineageMultiHopAndPropagation(t *testing.T) {
@@ -474,7 +562,7 @@ func TestStartWaitAndKick(t *testing.T) {
 	e.gps(a, lisbonLat, lisbonLon)
 	notified := make(chan struct{}, 4)
 	kicks := make(chan struct{}, 1)
-	w := NewWorker(e.db, nil, WithMinGap(time.Millisecond), WithKicks(kicks),
+	w := NewWorker(e.db, e.guard, nil, WithMinGap(time.Millisecond), WithKicks(kicks),
 		WithNotify(func() { notified <- struct{}{} }))
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx, time.Hour)
@@ -506,7 +594,7 @@ func TestDisabledWorkerDoesNothing(t *testing.T) {
 	e := newEnv(t)
 	a := e.node(".jpg")
 	e.gps(a, lisbonLat, lisbonLon)
-	w := NewWorker(e.db, nil, WithEnabled(func() bool { return false }))
+	w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }))
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx, time.Hour)
 	time.Sleep(50 * time.Millisecond)

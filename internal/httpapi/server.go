@@ -714,12 +714,15 @@ func isOwnPATManagement(r *http.Request) bool {
 }
 
 // isUserEnrichment reports whether r is an authenticated user writing
-// or reading tags and annotations, other than the admin-only revert.
+// or reading tags, annotations, a manual location or named places, other
+// than the admin-only revert. Location and place handlers still refuse
+// assistants (locationEditor), and their PAT writes stay in the admin
+// group, so only a person gets through for those.
 // GET already bypasses RequireAdmin; the skip matters for POST, PUT
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || !isEnrichmentAPI(r.URL.Path) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path)) {
 		return false
 	}
 	p, ok := auth.From(r.Context())

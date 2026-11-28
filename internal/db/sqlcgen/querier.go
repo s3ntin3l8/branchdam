@@ -694,12 +694,19 @@ type Querier interface {
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
-	//   2. the first fix of a DJI .srt telemetry proxy (PROXY_OF evidence,
-	//      any review state but REJECTED: a location authorises nothing)
+	//   2. the first fix of a DJI .srt telemetry proxy. The point is the one
+	//      the geotag worker read from the .srt file itself through
+	//      storage.Guard (node_metadata source 'internal', DJISRT:* keys), never
+	//      edge evidence, which a paired device can write. The edge must be an
+	//      active PROXY_OF from an mp4/mov to an .srt in the same directory with
+	//      the same stem (the resolver's own rule), any review state but
+	//      REJECTED: a location authorises nothing.
 	//   3. lineage: the winning parent's location. The winner ranks exactly as
 	//      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 	//      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
 	//      newest-first, then automatic oldest-first.
+	// Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
+	// for neither branch, as in ListEdgesByTarget.
 	// A 'user' row is only returned when its geocoder_version is stale.
 	// NULLs come back as sentinels (empty source, 0) so sqlc types stay plain;
 	// want_source '' means "no location".
@@ -935,6 +942,13 @@ type Querier interface {
 	// camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
 	// excluding a given node ID.
 	ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error)
+	// .srt nodes the geotag worker has not read yet that could locate a video:
+	// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
+	// the same directory with the same stem. The worker reads each file through
+	// storage.Guard outside any transaction and records DJISRT:Status ('ok' with
+	// DJISRT:GPSLatitude/Longitude, or 'none'). An unreadable file records
+	// nothing and is retried on a later pass.
+	ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,
 	// revoked yesterday" history). Plaintext is never stored, so the

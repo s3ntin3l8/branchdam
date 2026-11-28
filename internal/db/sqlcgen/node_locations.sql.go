@@ -261,16 +261,23 @@ WITH base AS (
             WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLatitude') AS own_lat,
            (SELECT CAST(m.value AS REAL) FROM node_metadata m
             WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude') AS own_lon,
-           (SELECT e.id FROM media_edges e
+           (SELECT e.target_node_id FROM media_edges e
+            JOIN media_nodes srt ON srt.id = e.target_node_id
             WHERE e.source_node_id = n.id AND e.relationship_type = 'PROXY_OF'
-              AND e.review_state <> 'REJECTED'
-              AND json_extract(e.evidence_json, '$.dji_telemetry') = 1
-              AND json_type(e.evidence_json, '$.gps_latitude') IN ('real', 'integer')
-              AND json_type(e.evidence_json, '$.gps_longitude') IN ('real', 'integer')
-            ORDER BY e.id LIMIT 1) AS dji_edge_id,
+              AND e.review_state <> 'REJECTED' AND e.is_active = 1
+              AND lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov')
+              AND lower(ltrim(srt.file_ext, '.')) = 'srt'
+              AND srt.filename_stem = n.filename_stem
+              AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
+                  = substr(n.file_path, 1, length(n.file_path) - length(n.file_name))
+              AND EXISTS (SELECT 1 FROM node_metadata st
+                          WHERE st.node_id = srt.id AND st.source = 'internal'
+                            AND st.key = 'DJISRT:Status' AND st.value = 'ok')
+            ORDER BY e.id LIMIT 1) AS dji_node_id,
            (SELECT e.source_node_id FROM media_edges e
             WHERE e.target_node_id = n.id
               AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+              AND e.is_active = 1
               AND e.tier IN (1, 2)
               AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
             ORDER BY e.confidence DESC,
@@ -287,12 +294,13 @@ src AS (
            (b.own_lat BETWEEN -90 AND 90 AND b.own_lon BETWEEN -180 AND 180
             AND NOT (b.own_lat = 0 AND b.own_lon = 0)) AS own_ok,
            b.own_lat, b.own_lon,
-           de.target_node_id AS dji_node_id,
-           CAST(json_extract(de.evidence_json, '$.gps_latitude') AS REAL) AS dji_lat,
-           CAST(json_extract(de.evidence_json, '$.gps_longitude') AS REAL) AS dji_lon,
+           b.dji_node_id,
+           (SELECT CAST(m.value AS REAL) FROM node_metadata m
+            WHERE m.node_id = b.dji_node_id AND m.source = 'internal' AND m.key = 'DJISRT:GPSLatitude') AS dji_lat,
+           (SELECT CAST(m.value AS REAL) FROM node_metadata m
+            WHERE m.node_id = b.dji_node_id AND m.source = 'internal' AND m.key = 'DJISRT:GPSLongitude') AS dji_lon,
            b.parent_id, pl.lat AS parent_lat, pl.lon AS parent_lon
     FROM base b
-    LEFT JOIN media_edges de ON de.id = b.dji_edge_id
     LEFT JOIN node_locations pl ON pl.node_id = b.parent_id
 ),
 want AS (
@@ -354,13 +362,20 @@ type ListGeotagCandidatesRow struct {
 // Live nodes whose stored location differs from the one their evidence
 // calls for, in node-id order after after_id (keyset). Precedence:
 //  1. own GPS (exiftool rows, written by scans and the agent drainer)
-//  2. the first fix of a DJI .srt telemetry proxy (PROXY_OF evidence,
-//     any review state but REJECTED: a location authorises nothing)
+//  2. the first fix of a DJI .srt telemetry proxy. The point is the one
+//     the geotag worker read from the .srt file itself through
+//     storage.Guard (node_metadata source 'internal', DJISRT:* keys), never
+//     edge evidence, which a paired device can write. The edge must be an
+//     active PROXY_OF from an mp4/mov to an .srt in the same directory with
+//     the same stem (the resolver's own rule), any review state but
+//     REJECTED: a location authorises nothing.
 //  3. lineage: the winning parent's location. The winner ranks exactly as
 //     pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 //     DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
 //     newest-first, then automatic oldest-first.
 //
+// Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
+// for neither branch, as in ListEdgesByTarget.
 // A 'user' row is only returned when its geocoder_version is stale.
 // NULLs come back as sentinels (empty source, 0) so sqlc types stay plain;
 // want_source ” means "no location".
@@ -547,6 +562,66 @@ func (q *Queries) ListPlaces(ctx context.Context) ([]Place, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadDJITelemetry = `-- name: ListUnreadDJITelemetry :many
+SELECT DISTINCT srt.id, srt.file_path
+FROM media_edges e
+JOIN media_nodes srt ON srt.id = e.target_node_id
+JOIN media_nodes v ON v.id = e.source_node_id
+WHERE e.relationship_type = 'PROXY_OF'
+  AND e.review_state <> 'REJECTED'
+  AND e.is_active = 1
+  AND lower(ltrim(srt.file_ext, '.')) = 'srt'
+  AND lower(ltrim(v.file_ext, '.')) IN ('mp4', 'mov')
+  AND srt.filename_stem = v.filename_stem
+  AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
+      = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
+  AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
+  AND srt.id > ?1
+  AND NOT EXISTS (SELECT 1 FROM node_metadata m
+                  WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Status')
+ORDER BY srt.id
+LIMIT ?2
+`
+
+type ListUnreadDJITelemetryParams struct {
+	AfterID int64
+	Lim     int64
+}
+
+type ListUnreadDJITelemetryRow struct {
+	ID       int64
+	FilePath string
+}
+
+// .srt nodes the geotag worker has not read yet that could locate a video:
+// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
+// the same directory with the same stem. The worker reads each file through
+// storage.Guard outside any transaction and records DJISRT:Status ('ok' with
+// DJISRT:GPSLatitude/Longitude, or 'none'). An unreadable file records
+// nothing and is retried on a later pass.
+func (q *Queries) ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnreadDJITelemetry, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnreadDJITelemetryRow{}
+	for rows.Next() {
+		var i ListUnreadDJITelemetryRow
+		if err := rows.Scan(&i.ID, &i.FilePath); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

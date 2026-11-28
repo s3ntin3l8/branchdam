@@ -329,12 +329,19 @@ rows (optional `patId` and `since`) and is admin-only.
 
 1. `exif`: the node's own `Composite:GPSLatitude/Longitude` rows in
    `node_metadata`, from a scan or the agent drainer.
-2. `dji_srt`: the first fix of a DJI `.srt` telemetry proxy, read from
-   the `PROXY_OF` edge's evidence (`source_node_id` is the `.srt` node). Any
-   review state but `REJECTED` counts: a location authorises nothing.
+2. `dji_srt`: the first fix of a DJI `.srt` telemetry proxy
+   (`source_node_id` is the `.srt` node). The worker reads the `.srt` file
+   itself through `storage.Guard.OpenRead`, outside any transaction, and
+   caches the point as `node_metadata` (`source` `internal`, keys
+   `DJISRT:Status`, `DJISRT:GPSLatitude`, `DJISRT:GPSLongitude`). Edge
+   evidence is never used for coordinates, because a paired device can
+   write it. The edge must be an active `PROXY_OF` from an mp4/mov to an
+   `.srt` in the same directory with the same stem (the resolver's rule).
+   Any review state but `REJECTED` counts: a location authorises nothing.
 3. `lineage`: the winning parent's location (`source_node_id`). The
    winner ranks exactly as `pipeline.PickWinningParent` (the rule
-   metadata inheritance uses).
+   metadata inheritance uses). Inactive edges (`is_active = 0`) count for
+   neither this nor the DJI branch.
 
 A `user` row (`set_by_user_id`) is a person's manual location and
 outranks all three. The worker only refreshes its names after a

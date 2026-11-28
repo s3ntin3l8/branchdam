@@ -58,7 +58,7 @@ func TestAssetLocationsAndPlaces(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	_, err = geotag.NewWorker(database, nil).Run(ctx)
+	_, err = geotag.NewWorker(database, nil, nil).Run(ctx)
 	require.NoError(t, err)
 
 	type locOut struct {
@@ -239,4 +239,50 @@ func TestMCPLocations(t *testing.T) {
 	loc, ok := body["location"].(map[string]any)
 	require.True(t, ok, "get_asset location: %v", body["location"])
 	assert.Equal(t, "user", loc["source"])
+}
+
+// A non-admin person may set locations and manage places, like tags; an
+// assistant token they minted may not.
+func TestLocationWritesForNonAdmins(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	bobCookie, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	bobEnrich, _, err := patSvc.Mint(ctx, bobID, "enrich", []string{"mcp:enrich"}, 0)
+	require.NoError(t, err)
+
+	var nodeID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "n", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abab-0000-7000-8000-000000000001", StorageLocationID: loc.ID,
+			FilePath: "/archive/a.jpg", FileName: "a.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		nodeID = node.ID
+		return err
+	})
+	require.NoError(t, err)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/location", nodeID), bobCookie,
+		[]byte(`{"lat":41.1579,"lon":-8.6291}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "non-admin put: %s", rr.Body.String())
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/places", bobCookie,
+		[]byte(`{"name":"Ribeira","lat":41.1408,"lon":-8.6131,"radiusM":300}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "non-admin place: %s", rr.Body.String())
+
+	for _, req := range []*http.Request{
+		bearerJSON(http.MethodDelete, fmt.Sprintf("/api/v1/assets/%d/location", nodeID), bobEnrich, ""),
+		bearerJSON(http.MethodPost, "/api/v1/places", bobEnrich, `{"name":"Cais","lat":41.14,"lon":-8.61,"radiusM":300}`),
+	} {
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		assert.Contains(t, []int{http.StatusForbidden, http.StatusUnauthorized}, rr.Code, "%s %s: %s", req.Method, req.URL, rr.Body.String())
+	}
 }
