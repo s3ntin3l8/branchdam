@@ -48,11 +48,16 @@ func readShapes(path string) ([]shape, error) {
 		}
 		off = end
 		content := data[start:end]
-		if len(content) < 44 {
+		// The shape type comes first: a record that is not a polygon
+		// (a null shape is four bytes long) is skipped, not fatal.
+		if len(content) < 4 {
 			return nil, fmt.Errorf("%s: short record at %d", path, start)
 		}
 		if binary.LittleEndian.Uint32(content[0:4]) != shapeTypePolygon {
 			continue
+		}
+		if len(content) < 44 {
+			return nil, fmt.Errorf("%s: short record at %d", path, start)
 		}
 		numParts := int(int32(binary.LittleEndian.Uint32(content[36:40])))
 		numPoints := int(int32(binary.LittleEndian.Uint32(content[40:44])))

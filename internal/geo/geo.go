@@ -15,6 +15,15 @@
 // locality that happens to sit a few hundred metres closer. Lookup picks
 // the covering place the point is most central to, and falls back to the
 // nearest place within MaxDistanceKm when no radius covers it.
+//
+// Known limit: the boundaries are Natural Earth's 1:10m admin-0
+// countries, simplified to roughly a kilometre. A point that lies inside
+// one country but within about a kilometre of the border can fall inside
+// the neighbour's polygon and be named for the neighbour (Konstanz, in
+// Germany, reads as Switzerland). The dataset's own stance shows through
+// as well: Natural Earth assigns Crimea to Russia, so a Ukrainian town
+// there with a Russian place in reach reads as Russian (Kerch reads as
+// Taman, in Russia).
 package geo
 
 import (
