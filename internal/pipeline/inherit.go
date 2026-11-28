@@ -153,9 +153,9 @@ func (e *ErrPostWriteRefreshFailed) Unwrap() error {
 }
 
 // LoadTagSet assembles a node's inheritable tag values from its promoted
-// columns and node_metadata rows (source='exiftool'). A read failure is
-// surfaced, not swallowed -- a partial/empty tagset would silently produce a
-// partial inheritance.
+// columns, node_metadata rows (source='exiftool') and its resolved
+// location (node_locations). A read failure is surfaced, not swallowed --
+// a partial/empty tagset would silently produce a partial inheritance.
 func LoadTagSet(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode) (metadata.TagSet, error) {
 	ts := metadata.TagSet{
 		Identifier:  node.NodeUuid, // XMP-dc:Identifier is always the node's own uuid
@@ -166,6 +166,12 @@ func LoadTagSet(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode)
 	if err != nil {
 		return ts, err
 	}
+	// The IPTC/XMP location the node's OWN file carries. These are never
+	// written over: a file that already names its place keeps the name it
+	// has. The city has several aliases editors read it under (the IPTC
+	// extension's LocationShownCity, the legacy Photoshop City, the
+	// IPTC-IIM City) and any of them counts as "already named".
+	placeRaw := map[string]string{}
 	for _, r := range rows {
 		if r.Source != "exiftool" {
 			continue
@@ -189,11 +195,33 @@ func LoadTagSet(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode)
 			if f, err := strconv.ParseFloat(r.Value, 64); err == nil {
 				ts.GPSLongitude = &f
 			}
+		default:
+			if metadata.IsPlaceKey(r.Key) {
+				placeRaw[r.Key] = r.Value
+			}
 		}
 	}
+	ts.FilePlace = metadata.PlaceFromRaw(placeRaw)
 	if ts.DateTimeOriginal == "" && node.CapturedAtUnix.Valid {
 		ts.DateTimeOriginal = time.Unix(node.CapturedAtUnix.Int64, 0).UTC().Format("2006:01:02 15:04:05")
 		ts.OffsetTimeOriginal = "+00:00"
+	}
+	// The place the geocoder resolved for this node's coordinates
+	// (node_locations). A node the geotagger has not resolved yet simply
+	// has no row -- that is not a failure, it just leaves the place empty
+	// and lets the parent's place be the fallback.
+	loc, err := q.GetNodeLocation(ctx, node.ID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return ts, fmt.Errorf("read node location: %w", err)
+	default:
+		ts.Place = metadata.Place{
+			City:        loc.City,
+			Admin1:      loc.Admin1,
+			Country:     loc.Country,
+			CountryCode: loc.CountryCode,
+		}
 	}
 	return ts, nil
 }
@@ -447,16 +475,76 @@ func planInheritFor(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 
 	tags := metadata.Plan(parentTags, childTags)
 
+	// "The child's file already carries this field" has to be decided from
+	// the FILE, not only from the scan-time node_metadata rows: an asset
+	// indexed before the location tags were allow-listed carries no row for
+	// them, and the plan would then write the resolved place over a city
+	// the file already has -- unrecoverable, because the file is the source
+	// of truth. Probe the child's file and plan again with what it carries.
+	if metadata.HasLocationTag(tags) && deps.Prober != nil && deps.Prober.HasExiftool() {
+		filePlace, err := probeFilePlace(ctx, deps, child)
+		if err != nil {
+			// We cannot tell what the file carries, so no location field
+			// is written at all: writing one blind risks overwriting a
+			// name the file already has.
+			if deps.Log != nil {
+				deps.Log.Warn("inherit-metadata: could not read the child's place", "nodeID", child.ID, "err", err)
+			}
+			for _, tag := range metadata.LocationTags {
+				delete(tags, tag)
+			}
+		} else {
+			childTags.FilePlace = mergePlaces(childTags.FilePlace, filePlace)
+			tags = metadata.Plan(parentTags, childTags)
+		}
+	}
+
 	// Short-circuit if planned tags already match child's current state:
 	// Plan unconditionally emits XMP-dc:Identifier and XMP-xmpMM:DerivedFrom once a child has a parent.
 	// If the child already has this parent recorded as derived_from_id and no
-	// other missing tags were planned (len(tags) <= 2), nothing has changed --
-	// do not spawn an exiftool write or rewrite the file on disk. Return empty map
-	// so callers accurately observe that no tags were written.
+	// other missing tags were planned (len(tags) <= 2 -- only those two
+	// identity tags), nothing has changed -- do not spawn an exiftool write
+	// or rewrite the file on disk. Return empty map so callers accurately
+	// observe that no tags were written.
 	if child.DerivedFromID.Valid && child.DerivedFromID.String == parent.NodeUuid && len(tags) <= 2 {
 		tags = map[string]string{}
 	}
 	return &InheritPlan{Child: child, Parent: parent, Tags: tags}, nil
+}
+
+// mergePlaces merges the place the child's file carries into the place the
+// database knows the file carries. A field either source names is a field
+// the file carries -- the database's view comes from the last scan, the
+// probe's from the file as it is right now -- and is never written over.
+func mergePlaces(known, probed metadata.Place) metadata.Place {
+	if probed.City != "" {
+		known.City = probed.City
+	}
+	if probed.Admin1 != "" {
+		known.Admin1 = probed.Admin1
+	}
+	if probed.Country != "" {
+		known.Country = probed.Country
+	}
+	if probed.CountryCode != "" {
+		known.CountryCode = probed.CountryCode
+	}
+	return known
+}
+
+// probeFilePlace reads the location the child's own file carries. The file,
+// not the database, decides whether a location field is written over: the
+// scan only persists the location tags into node_metadata from the release
+// that introduced them, so an asset indexed earlier has no row for them even
+// though its file carries the name.
+func probeFilePlace(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNode) (metadata.Place, error) {
+	pctx, cancel := context.WithTimeout(ctx, InheritWriteTimeout)
+	defer cancel()
+	exif, err := deps.Prober.Exif(pctx, child.FilePath)
+	if err != nil {
+		return metadata.Place{}, fmt.Errorf("read the child's place: %w", err)
+	}
+	return metadata.PlaceFromRaw(exif.Raw), nil
 }
 
 // InheritMetadata copies identity metadata (EXIF/XMP) from child's winning

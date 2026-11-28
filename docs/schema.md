@@ -381,6 +381,31 @@ switches it off live. Inherited GPS that `InheritMetadata` wrote into a
 child file reads back as `exif` after a rescan: `source` is where the
 coordinates were read, not where they first came from.
 
+The resolved names are also written into the files themselves: metadata
+inheritance stamps the place of the asset into an inheritance child's file as
+`XMP-iptcExt:LocationShownCity`/`XMP-photoshop:City`,
+`XMP-photoshop:State`, `XMP-photoshop:Country` and
+`XMP-iptcCore:CountryCode`. The place is taken as a whole from one source:
+the child's own resolved place, or -- for a child that has neither
+coordinates nor a place of its own, and therefore inherits the parent's
+coordinates -- the parent's place. A child with coordinates of its own never
+gets the parent's place: that would name the wrong place.
+
+A field the child's file already carries is never overwritten. The file
+itself is the source of truth here: the plan reads the child's file, so a
+city an editor or the user wrote into it is kept even when the asset was
+indexed before the location tags were persisted. A file names its place
+under several spellings -- the legacy Photoshop `City`, the IPTC-IIM `City`,
+and the IPTC extension's `LocationShown` structure, which carries the city,
+region, country and country code together -- and any of them counts as the
+file already naming that part of its place.
+
+The names in a file are therefore a snapshot: a file that has already been
+stamped keeps the names it was stamped with. A later geocoder data update
+(a `geocoder_version` bump, e.g. new country polygons) refreshes the
+`node_locations` row, but not the file -- the plan sees the place the file
+already carries and never rewrites it.
+
 ### Similar assets
 
 `GET /api/v1/assets/{id}/similar` returns other `ACTIVE` or `HIDDEN`

@@ -179,6 +179,15 @@ var exiftoolWriteAllowlist = map[string]bool{
 	"EXIF:SerialNumber":       true,
 	"XMP-dc:Identifier":       true,
 	"XMP-xmpMM:DerivedFrom":   true,
+	// The resolved place of the asset (#673): the IPTC extension's
+	// LocationShownCity and the legacy Photoshop City name the same city,
+	// and are written under both names because editors read one or the
+	// other.
+	"XMP-iptcExt:LocationShownCity": true,
+	"XMP-photoshop:City":            true,
+	"XMP-photoshop:State":           true,
+	"XMP-photoshop:Country":         true,
+	"XMP-iptcCore:CountryCode":      true,
 }
 
 // ErrTagNotAllowed is returned by exiftoolWriteArgs when a caller asks to

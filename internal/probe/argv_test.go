@@ -82,6 +82,12 @@ func TestExiftoolWriteArgsAllowlist(t *testing.T) {
 		"Composite:GPSLongitude":  "18.4115",
 		"XMP-dc:Identifier":       "uuid-abc",
 		"XMP-xmpMM:DerivedFrom":   "uuid-parent",
+		// The resolved place of the asset (#673).
+		"XMP-iptcExt:LocationShownCity": "Berlin",
+		"XMP-photoshop:City":            "Berlin",
+		"XMP-photoshop:State":           "Berlin",
+		"XMP-photoshop:Country":         "Germany",
+		"XMP-iptcCore:CountryCode":      "DE",
 	}
 	args, err := exiftoolWriteArgs(allowlistOK, "/path/shot.jpg")
 	if err != nil {

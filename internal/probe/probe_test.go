@@ -465,6 +465,52 @@ func TestWriteTagsRoundTrip(t *testing.T) {
 	}
 }
 
+// TestWriteTagsLocationRoundTrip proves the IPTC/XMP location tags of #673
+// survive a real exiftool write and come back under the group names the
+// inheritance plan reads them by (internal/pipeline's LoadTagSet maps
+// "XMP:City", "XMP:LocationShownCity", "XMP:State", "XMP:Country" and
+// "XMP:CountryCode").
+func TestWriteTagsLocationRoundTrip(t *testing.T) {
+	exiftool := requireTool(t, "exiftool")
+	requireTool(t, "ffmpeg")
+	prober := &Prober{exiftoolPath: exiftool}
+
+	dir := t.TempDir()
+	fixture := filepath.Join(dir, "fixture.jpg")
+	out, err := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x64", "-frames:v", "1", fixture).CombinedOutput()
+	if err != nil {
+		t.Fatalf("generate fixture: %v\n%s", err, out)
+	}
+
+	tags := map[string]string{
+		"XMP-iptcExt:LocationShownCity": "Berlin",
+		"XMP-photoshop:City":            "Berlin",
+		"XMP-photoshop:State":           "Berlin",
+		"XMP-photoshop:Country":         "Germany",
+		"XMP-iptcCore:CountryCode":      "DE",
+	}
+	if err := prober.WriteTags(context.Background(), fixture, tags); err != nil {
+		t.Fatalf("WriteTags: %v", err)
+	}
+
+	res, err := prober.Exif(context.Background(), fixture)
+	if err != nil {
+		t.Fatalf("Exif: %v", err)
+	}
+	want := map[string]string{
+		"XMP:City":              "Berlin",
+		"XMP:LocationShownCity": "Berlin",
+		"XMP:State":             "Berlin",
+		"XMP:Country":           "Germany",
+		"XMP:CountryCode":       "DE",
+	}
+	for key, value := range want {
+		if res.Raw[key] != value {
+			t.Errorf("Raw[%q] = %q, want %q (raw=%v)", key, res.Raw[key], value, res.Raw)
+		}
+	}
+}
+
 func TestExtractVideoPosterRealFile(t *testing.T) {
 	requireTool(t, "ffmpeg")
 	path := makeFixtureMP4(t, t.TempDir())
