@@ -42,6 +42,34 @@ func HasLocationTag(tags map[string]string) bool {
 	return false
 }
 
+// locationReadKeys maps every tag in LocationTags to the family-0 exiftool
+// key the SAME field is reported under when the file is read back
+// ("XMP-photoshop:City" comes back as "XMP:City"). The two names are one
+// field: the plan writes the left-hand side, PlaceFromRaw reads the
+// right-hand one, and the right-hand one must be in placeAliases -- a file
+// that already carries the tag is then seen as naming its place, so the
+// resolved place is never written over it.
+//
+// The mapping is exiftool's own (family 0 collapses the XMP namespaces
+// into the "XMP" group), so it is a fact about exiftool rather than a
+// choice: verified against exiftool 12.76 with a real write and a
+// "-j -n -G" read.
+var locationReadKeys = map[string]string{
+	"XMP-iptcExt:LocationShownCity": "XMP:LocationShownCity",
+	"XMP-photoshop:City":            "XMP:City",
+	"XMP-photoshop:State":           "XMP:State",
+	"XMP-photoshop:Country":         "XMP:Country",
+	"XMP-iptcCore:CountryCode":      "XMP:CountryCode",
+}
+
+// LocationReadKey returns the family-0 exiftool key the given location
+// write tag is read back under, and whether the tag is a known location
+// write tag at all.
+func LocationReadKey(writeTag string) (string, bool) {
+	key, ok := locationReadKeys[writeTag]
+	return key, ok
+}
+
 // placeField is the part of a place a raw exiftool tag key carries.
 type placeField int
 

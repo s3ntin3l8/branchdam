@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -385,4 +386,74 @@ func TestPlaceFromRaw(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestLocationReadKeys pins the write-tag -> family-0 read-key mapping that
+// the never-overwrite rule rests on, WITHOUT exiftool.
+//
+// The plan writes a location field under one name ("XMP-photoshop:City") and
+// PlaceFromRaw reads the same field back under the family-0 name exiftool
+// reports it as ("XMP:City"). If the two drift apart -- a write tag renamed,
+// or an alias dropped from placeAliases -- PlaceFromRaw returns an empty
+// Place for a file that does carry its place, and Plan then writes the
+// resolved place over the name the file already has. That is unrecoverable:
+// the file is the source of truth.
+//
+// The round trip against a real exiftool is proven by
+// internal/probe's TestWriteTagsLocationRoundTrip, but that test needs
+// exiftool and ffmpeg installed -- and the CI Go job installs neither, so it
+// silently skips there. This test is pure and always runs.
+func TestLocationReadKeys(t *testing.T) {
+	// The mapping, written out: the tag the plan writes, the family-0 key
+	// exiftool reports the same field under, and the part of the place that
+	// field is.
+	want := map[string]struct {
+		readKey string
+		field   func(Place) string
+	}{
+		"XMP-iptcExt:LocationShownCity": {"XMP:LocationShownCity", func(p Place) string { return p.City }},
+		"XMP-photoshop:City":            {"XMP:City", func(p Place) string { return p.City }},
+		"XMP-photoshop:State":           {"XMP:State", func(p Place) string { return p.Admin1 }},
+		"XMP-photoshop:Country":         {"XMP:Country", func(p Place) string { return p.Country }},
+		"XMP-iptcCore:CountryCode":      {"XMP:CountryCode", func(p Place) string { return p.CountryCode }},
+	}
+
+	// Every tag the plan can write must have a read key: a location tag
+	// without one is a field the plan can write but never see again.
+	for _, tag := range LocationTags {
+		if _, ok := want[tag]; !ok {
+			t.Errorf("LocationTags contains %q, which the read-key table does not cover", tag)
+		}
+	}
+	// And the table must not name a tag the plan never writes.
+	for tag := range want {
+		if !slices.Contains(LocationTags, tag) {
+			t.Errorf("the read-key table covers %q, which is not in LocationTags", tag)
+		}
+	}
+
+	for tag, w := range want {
+		readKey, ok := LocationReadKey(tag)
+		if !ok {
+			t.Errorf("LocationReadKey(%q) = not found, want %q", tag, w.readKey)
+			continue
+		}
+		if readKey != w.readKey {
+			t.Errorf("LocationReadKey(%q) = %q, want %q", tag, readKey, w.readKey)
+			continue
+		}
+		// The read key must be one PlaceFromRaw recognises, otherwise the
+		// file's own place is invisible to the plan.
+		if _, ok := placeAliases[readKey]; !ok {
+			t.Errorf("read key %q (for %q) is not in placeAliases", readKey, tag)
+			continue
+		}
+		// And it must be read into the SAME part of the place the tag
+		// writes: a city written under the region tag would put a city in
+		// the region's field.
+		got := PlaceFromRaw(map[string]string{readKey: "value"})
+		if w.field(got) != "value" {
+			t.Errorf("PlaceFromRaw({%q: value}) = %+v, want the value in the field %q writes", readKey, got, tag)
+		}
+	}
 }

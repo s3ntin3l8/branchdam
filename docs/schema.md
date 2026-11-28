@@ -400,6 +400,12 @@ and the IPTC extension's `LocationShown` structure, which carries the city,
 region, country and country code together -- and any of them counts as the
 file already naming that part of its place.
 
+The names in a file are therefore a snapshot: a file that has already been
+stamped keeps the names it was stamped with. A later geocoder data update
+(a `geocoder_version` bump, e.g. new country polygons) refreshes the
+`node_locations` row, but not the file -- the plan sees the place the file
+already carries and never rewrites it.
+
 ### Similar assets
 
 `GET /api/v1/assets/{id}/similar` returns other `ACTIVE` or `HIDDEN`
