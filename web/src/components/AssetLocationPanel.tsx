@@ -1,0 +1,212 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { useAssetLocation, useDeleteAssetLocation, usePutAssetLocation } from "../hooks/queries";
+import type { AssetLocation } from "../api/types";
+
+function LocationSourceLabel({ location }: { location: AssetLocation }) {
+  switch (location.source) {
+    case "exif":
+      return <span>From EXIF</span>;
+    case "dji_srt":
+      return <span>From DJI flight log</span>;
+    case "lineage":
+      return location.sourceNodeId != null ? (
+        <span>
+          Inherited from{" "}
+          <Link to={`/assets/${location.sourceNodeId}`} className="text-brand hover:underline">
+            asset #{location.sourceNodeId}
+          </Link>
+        </span>
+      ) : (
+        <span>Inherited</span>
+      );
+    case "user":
+      return <span>Set manually</span>;
+  }
+}
+
+export default function AssetLocationPanel({ assetId }: { assetId: number }) {
+  const { data, isLoading, isError } = useAssetLocation(assetId);
+  const putLocation = usePutAssetLocation(assetId);
+  const deleteLocation = useDeleteAssetLocation(assetId);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [latInput, setLatInput] = useState("");
+  const [lonInput, setLonInput] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const loc = data?.location ?? null;
+
+  const openForm = () => {
+    setLatInput(loc ? String(loc.lat) : "");
+    setLonInput(loc ? String(loc.lon) : "");
+    setValidationError(null);
+    putLocation.reset();
+    setFormOpen(true);
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    const lat = latInput.trim() === "" ? NaN : Number(latInput);
+    const lon = lonInput.trim() === "" ? NaN : Number(lonInput);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      setValidationError("Enter valid numeric coordinates.");
+      return;
+    }
+    if (lat < -90 || lat > 90) {
+      setValidationError("Latitude must be between -90 and 90.");
+      return;
+    }
+    if (lon < -180 || lon > 180) {
+      setValidationError("Longitude must be between -180 and 180.");
+      return;
+    }
+    putLocation.mutate(
+      { lat, lon },
+      {
+        onSuccess: () => {
+          setFormOpen(false);
+        },
+      },
+    );
+  };
+
+  return (
+    <section>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-neutral-400">Location</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {!formOpen && (
+            <button
+              type="button"
+              onClick={openForm}
+              className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-700"
+            >
+              Set location
+            </button>
+          )}
+          {loc?.source === "user" && (
+            <button
+              type="button"
+              onClick={() => deleteLocation.mutate()}
+              disabled={deleteLocation.isPending}
+              className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+            >
+              {deleteLocation.isPending ? "Clearing…" : "Clear manual location"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <p className="text-sm text-neutral-500">Loading location…</p>
+      ) : isError ? (
+        <p className="text-sm text-red-400">Failed to load location.</p>
+      ) : !loc ? (
+        <p className="text-sm text-neutral-500">No location.</p>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {loc.city && (
+              <Link
+                to={`/assets?location=${encodeURIComponent(loc.city)}`}
+                className="rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-xs text-neutral-200 hover:border-neutral-500"
+              >
+                {loc.city}
+              </Link>
+            )}
+            {loc.admin1 && <span className="text-xs text-neutral-400">{loc.admin1}</span>}
+            {loc.country && (
+              <Link
+                to={`/assets?location=${encodeURIComponent(loc.country)}`}
+                className="rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-xs text-neutral-200 hover:border-neutral-500"
+              >
+                {loc.country}
+              </Link>
+            )}
+            {loc.places.map((place) => (
+              <Link
+                key={place.id}
+                to={`/assets?location=${encodeURIComponent(place.name)}`}
+                className="rounded-full border border-emerald-800/60 bg-emerald-950/60 px-2.5 py-0.5 text-xs text-emerald-300 hover:border-emerald-600"
+              >
+                {place.name}
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
+            <span className="font-mono text-neutral-300">
+              {loc.lat.toFixed(4)}, {loc.lon.toFixed(4)}
+            </span>
+            <span>
+              <LocationSourceLabel location={loc} />
+            </span>
+          </div>
+        </div>
+      )}
+
+      {deleteLocation.isError && (
+        <p role="alert" className="mt-2 text-xs text-red-400">
+          {deleteLocation.error instanceof Error ? deleteLocation.error.message : "Could not clear manual location."}
+        </p>
+      )}
+
+      {formOpen && (
+        <form onSubmit={handleSubmit} className="mt-3 flex flex-wrap items-end gap-2 rounded border border-neutral-800 bg-neutral-900/60 p-3">
+          <div>
+            <label htmlFor="asset-location-lat" className="mb-1 block text-xs text-neutral-400">
+              Latitude
+            </label>
+            <input
+              id="asset-location-lat"
+              type="number"
+              step="any"
+              value={latInput}
+              onChange={(e) => setLatInput(e.target.value)}
+              placeholder="-90..90"
+              className="w-32 rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-sm text-neutral-200"
+            />
+          </div>
+          <div>
+            <label htmlFor="asset-location-lon" className="mb-1 block text-xs text-neutral-400">
+              Longitude
+            </label>
+            <input
+              id="asset-location-lon"
+              type="number"
+              step="any"
+              value={lonInput}
+              onChange={(e) => setLonInput(e.target.value)}
+              placeholder="-180..180"
+              className="w-32 rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-sm text-neutral-200"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={putLocation.isPending}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+          >
+            {putLocation.isPending ? "Saving…" : "Save location"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFormOpen(false);
+              setValidationError(null);
+            }}
+            className="rounded border border-neutral-800 px-2.5 py-1 text-xs text-neutral-400 hover:text-neutral-200"
+          >
+            Cancel
+          </button>
+          {(validationError || putLocation.isError) && (
+            <p role="alert" className="w-full text-xs text-red-400">
+              {validationError ??
+                (putLocation.error instanceof Error ? putLocation.error.message : "Could not save location.")}
+            </p>
+          )}
+        </form>
+      )}
+    </section>
+  );
+}

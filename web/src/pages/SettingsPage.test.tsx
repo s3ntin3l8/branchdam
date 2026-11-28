@@ -20,6 +20,11 @@ vi.mock("../api/client", async (importOriginal) => {
       postRestart: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
       revertAssistantTags: vi.fn(),
+      listPlaces: vi.fn().mockResolvedValue({ places: [] }),
+      listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
+      createPlace: vi.fn(),
+      updatePlace: vi.fn(),
+      deletePlace: vi.fn(),
     },
   };
 });

@@ -14,6 +14,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn(),
+    listLocations: vi.fn(),
     listTags: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     deleteAsset: vi.fn(),
@@ -67,6 +68,7 @@ beforeEach(() => {
   vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
   vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({})], total: 1 });
   vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
+  vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });
   vi.mocked(api.listTags).mockResolvedValue({ tags: [] });
 });
 
@@ -115,6 +117,28 @@ describe("AssetListPage search and sort", () => {
     await screen.findByText("/scratch/photo1.jpg");
     expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ q: "clip", sort: "captured_desc" }));
     expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("clip");
+  });
+
+  it("filters the list by location from the grouped combobox and restores from URL", async () => {
+    vi.mocked(api.listLocations).mockResolvedValue({
+      places: [{ id: 1, name: "Dolomites Basecamp", count: 2 }],
+      cities: [{ city: "Lisbon", admin1: "Lisbon", countryCode: "PT", country: "Portugal", count: 5 }],
+      countries: [{ countryCode: "IT", country: "Italy", count: 6 }],
+    });
+    renderAt("/assets?location=Italy");
+    await screen.findByText("/scratch/photo1.jpg");
+    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ location: "Italy" }));
+
+    const select = screen.getByLabelText("Location");
+    expect(select).toHaveValue("Italy");
+    expect(select.querySelector('optgroup[label="Places"]')).toBeInTheDocument();
+    expect(select.querySelector('optgroup[label="Cities"]')).toBeInTheDocument();
+    expect(select.querySelector('optgroup[label="Countries"]')).toBeInTheDocument();
+
+    await userEvent.selectOptions(select, "Lisbon");
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ location: "Lisbon", offset: 0 }))
+    );
   });
 });
 

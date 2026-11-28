@@ -14,6 +14,7 @@ import { RestartServerCard } from "../components/RestartServerButton";
 import { SettingsLayout } from "../components/settings/SettingsLayout";
 import type { SettingsCategory } from "../components/settings/SettingsLayout";
 import { AppearanceSettings } from "../components/settings/AppearanceSettings";
+import { PlacesSettings } from "../components/settings/PlacesSettings";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
 import AssistantTagRevert from "../components/AssistantTagRevert";
@@ -35,6 +36,7 @@ export const CATEGORIES: SettingsCategory[] = [
   { id: "workers", label: "Workers & Indexing" },
   { id: "integrations", label: "Integrations" },
   { id: "security", label: "Security & Access" },
+  { id: "places", label: "Places" },
   { id: "maintenance", label: "Maintenance" },
   { id: "appearance", label: "Appearance" },
 ];
@@ -700,6 +702,12 @@ export default function SettingsPage() {
               </div>
             </div>
           ))}
+        </section>
+
+        {/* Places */}
+        <section id="places" data-settings-section="places" className="mb-8 scroll-mt-6">
+          <h2 className="mb-4 text-lg font-semibold text-neutral-200">Places</h2>
+          <PlacesSettings />
         </section>
 
         {/* Maintenance */}
