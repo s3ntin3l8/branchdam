@@ -286,6 +286,7 @@ type Querier interface {
 	DeleteAssetTag(ctx context.Context, arg DeleteAssetTagParams) (int64, error)
 	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) (int64, error)
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error)
+	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
 	// Removes the provenance row of node ?1 when it names the hash ?2 the
 	// server has just disproved.
@@ -299,11 +300,15 @@ type Querier interface {
 	// removed.
 	DeleteFullHashProvenance(ctx context.Context, arg DeleteFullHashProvenanceParams) error
 	DeleteMFACredentials(ctx context.Context, userID int64) error
+	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
+	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
+	DeletePlace(ctx context.Context, id int64) (int64, error)
 	DeleteRecoveryCodes(ctx context.Context, userID int64) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
+	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
 	// PromoteUserToAdmin, used by user-management flows (an admin-UI
 	// demote action is planned in the issue #453 follow-ups) and, today,
@@ -430,6 +435,7 @@ type Querier interface {
 	// spelling this needs to stay within SQLite's bound-parameter limit.
 	GetMediaNodesByUUIDs(ctx context.Context, nodeUuids string) ([]GetMediaNodesByUUIDsRow, error)
 	GetNodeCreator(ctx context.Context, nodeUuid string) (string, error)
+	GetNodeLocation(ctx context.Context, nodeID int64) (NodeLocation, error)
 	// Read-back for tests and diagnostics.
 	GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error)
 	GetNodeUUIDAlias(ctx context.Context, aliasUuid string) (NodeUuidAlias, error)
@@ -439,6 +445,7 @@ type Querier interface {
 	// matches -- the index narrows the scan to the small set of
 	// in-flight tokens, not the entire history.
 	GetPasswordResetTokenByHash(ctx context.Context, arg GetPasswordResetTokenByHashParams) (PasswordResetToken, error)
+	GetPlace(ctx context.Context, id int64) (Place, error)
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
@@ -544,11 +551,13 @@ type Querier interface {
 	// Phase 1 (#33): EXIF/ffprobe overflow. Upsert on the table's natural key so
 	// a re-scan that re-derives metadata replaces rather than duplicates rows.
 	InsertNodeMetadata(ctx context.Context, arg InsertNodeMetadataParams) error
+	InsertNodePlace(ctx context.Context, arg InsertNodePlaceParams) error
 	// Records that a device's node_uuid was content-deduplicated onto an
 	// existing node (see migration 00038). First writer wins: an alias never
 	// changes target once recorded.
 	InsertNodeUUIDAlias(ctx context.Context, arg InsertNodeUUIDAliasParams) error
 	InsertPairingAudit(ctx context.Context, arg InsertPairingAuditParams) error
+	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
@@ -656,6 +665,9 @@ type Querier interface {
 	// sqlc's SQLite type inference can't see that this query's own WHERE makes
 	// the result always non-NULL.
 	ListCameraModelFacets(ctx context.Context) ([]string, error)
+	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
+	// Same live-node predicate as ListTagCounts.
+	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// Recursively list descendant node IDs.
 	// Anchor SELECT explicitly names/aliases all columns to satisfy sqlc's SQLite parser.
 	// The CAST is not a runtime coercion -- root_id is always an int64 id -- it
@@ -679,6 +691,19 @@ type Querier interface {
 	ListEdgesBySource(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]MediaEdge, error)
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
+	// Live nodes whose stored location differs from the one their evidence
+	// calls for, in node-id order after after_id (keyset). Precedence:
+	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
+	//   2. the first fix of a DJI .srt telemetry proxy (PROXY_OF evidence,
+	//      any review state but REJECTED: a location authorises nothing)
+	//   3. lineage: the winning parent's location. The winner ranks exactly as
+	//      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
+	//      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
+	//      newest-first, then automatic oldest-first.
+	// A 'user' row is only returned when its geocoder_version is stale.
+	// NULLs come back as sentinels (empty source, 0) so sqlc types stay plain;
+	// want_source '' means "no location".
+	ListGeotagCandidates(ctx context.Context, arg ListGeotagCandidatesParams) ([]ListGeotagCandidatesRow, error)
 	ListKeysByPairing(ctx context.Context, pairingID int64) ([]DevicePairingKey, error)
 	// Live nodes whose file_path lies in the half-open range [?1, ?2). The watcher
 	// passes "<dir>/" and the exclusive upper bound of that prefix range -- the
@@ -723,6 +748,8 @@ type Querier interface {
 	// (the Immich export mount) that have NO remote_sync_state row for the given
 	// remote yet. Once pushed, a row exists and the node drops out of this set.
 	ListLiveNodesForSync(ctx context.Context, arg ListLiveNodesForSyncParams) ([]ListLiveNodesForSyncRow, error)
+	// Plain comparisons: sqlc drops the parameters of a second BETWEEN.
+	ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNodesInBoxParams) ([]ListLocatedNodesInBoxRow, error)
 	// login_audit: append-only log of authentication events (PR #407).
 	// Read by /api/v1/audit?type=login alongside /api/v1/audit?type=activity
 	// (which reads actor_audit). login_audit is owned by internal/auth/users;
@@ -779,6 +806,7 @@ type Querier interface {
 	ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCountsByLocationRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
+	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	// Backs POST /api/v1/agent/node-status: batch alias lookup for the UUIDs
 	// that matched no media_nodes row directly.
 	ListNodeUUIDAliases(ctx context.Context, aliasUuids string) ([]ListNodeUUIDAliasesRow, error)
@@ -828,6 +856,8 @@ type Querier interface {
 	// scratch, Tier 2 exports, Tier 3 masters, and PROJECTS are all
 	// server-readable.
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
+	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
+	ListPlaces(ctx context.Context) ([]Place, error)
 	// #61's TTL cache pruning eligibility: a Tier-1 node past its TTL
 	// (mtime_unix < cutoff_unix) is only a candidate if a LIVE ancestor on a
 	// TIER3_MASTER_ARCHIVE location has a verified (non-NULL, 64-hex) full_hash.
@@ -1190,6 +1220,9 @@ type Querier interface {
 	// verified integrity fingerprint it no longer is (docs/schema.md fix #8).
 	RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg RefreshMediaNodeAfterInPlaceWriteParams) error
 	RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error
+	// Refreshes the names of a person's location after a geocoder data bump,
+	// keeping their coordinates and attribution.
+	RegeocodeUserNodeLocation(ctx context.Context, arg RegeocodeUserNodeLocationParams) (int64, error)
 	RegisterResolveTimelineScope(ctx context.Context, arg RegisterResolveTimelineScopeParams) error
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
@@ -1299,6 +1332,7 @@ type Querier interface {
 	// transition -- same "caller passes effective values" contract as
 	// UpdateMediaNodePromotedColumns above.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
+	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
 	// Same content at the same path, seen again on a later scan. Records that
 	// and, if the row was MISSING (a file re-created at its old path), reactivates
 	// it in place -- a MISSING row found alive again is not a version collision
@@ -1388,6 +1422,7 @@ type Querier interface {
 	// empty or unchanged is passed through as the node's current value, so this
 	// query is only ever reached with at least one genuine change.
 	UpdateMediaNodePromotedColumns(ctx context.Context, arg UpdateMediaNodePromotedColumnsParams) error
+	UpdatePlace(ctx context.Context, arg UpdatePlaceParams) (Place, error)
 	UpdateResolveTimelineDisplayName(ctx context.Context, arg UpdateResolveTimelineDisplayNameParams) error
 	UpdateScanJobProgress(ctx context.Context, arg UpdateScanJobProgressParams) error
 	// Rotates the password hash. Used by /api/v1/password-reset/confirm
@@ -1402,6 +1437,9 @@ type Querier interface {
 	// UPDATE/upsert in this package (docs/schema.md fix #5).
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) (AppSetting, error)
 	UpsertAssetDescription(ctx context.Context, arg UpsertAssetDescriptionParams) (AssetAnnotation, error)
+	// Worker write. Never replaces a person's location: the conflict update is
+	// skipped (0 rows) when the existing row is 'user'.
+	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
 	UpsertMFACredentials(ctx context.Context, arg UpsertMFACredentialsParams) error
 	// A human decision outranks any resolver, permanently: the UPDATE branch is
 	// gated by a WHERE that skips rows already CONFIRMED or REJECTED entirely.

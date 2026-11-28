@@ -110,6 +110,10 @@ type Metadata struct {
 	// AutoInherit enables automated metadata inheritance (EXIF/XMP tags)
 	// from winning parent edge to child on edge confirmation or auto-acceptance (default true).
 	AutoInherit bool `yaml:"autoInherit"`
+	// AutoLocation resolves each asset's GPS point (own EXIF, a DJI
+	// telemetry proxy, or its winning parent) to a city, region and
+	// country offline, and matches it against named places (default true).
+	AutoLocation bool `yaml:"autoLocation"`
 }
 
 // MCP configures the in-process Model Context Protocol server.
@@ -529,7 +533,8 @@ func defaultConfig() Config {
 			RetentionDays: 30,
 		},
 		Metadata: Metadata{
-			AutoInherit: true,
+			AutoInherit:  true,
+			AutoLocation: true,
 		},
 	}
 }

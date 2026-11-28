@@ -32,6 +32,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/email"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
@@ -152,6 +153,10 @@ type Deps struct {
 	// Watcher, if set, is the continuous filesystem watcher supervisor.
 	// Used by /api/v1/storage-health to report watcher daemon telemetry.
 	Watcher *pipeline.WatcherSupervisor
+
+	// Geotag, if set, is kicked after a manual location is cleared so the
+	// automatic one comes back without waiting for the interval.
+	Geotag *geotag.Worker
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -228,6 +233,7 @@ type Server struct {
 	spaBuildId     string
 	tracker        *pipeline.ScanTracker
 	watcher        *pipeline.WatcherSupervisor
+	geotag         *geotag.Worker
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -338,6 +344,7 @@ func New(d Deps) *Server {
 		version:        version,
 		tracker:        d.Tracker,
 		watcher:        d.Watcher,
+		geotag:         d.Geotag,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,
 		requestRestart: d.RequestRestart,

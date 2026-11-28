@@ -1,0 +1,458 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
+)
+
+const (
+	placeNameMaxRunes = 64
+	cityFacetLimit    = 200
+)
+
+// isLocationReadAPI reports the location routes an MCP read token may GET
+// (PAT group tags-read, like tags). Writes are not listed: they fall
+// through to the admin group, and the handlers refuse assistants.
+func isLocationReadAPI(method, path string) bool {
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	if path == "/api/v1/locations" || path == "/api/v1/places" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) == 2 && parts[0] != "" && parts[1] == "location"
+}
+
+type placeRefDTO struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+type locationDTO struct {
+	Lat         float64 `json:"lat"`
+	Lon         float64 `json:"lon"`
+	Source      string  `json:"source"`
+	SourceNode  *int64  `json:"sourceNodeId,omitempty"`
+	CountryCode string  `json:"countryCode"`
+	Country     string  `json:"country"`
+	Admin1      string  `json:"admin1"`
+	City        string  `json:"city"`
+	SetByUserID *int64  `json:"setByUserId,omitempty"`
+	UpdatedAt   int64   `json:"updatedAt"`
+	// Places are the named places whose radius contains the point.
+	Places []placeRefDTO `json:"places"`
+}
+
+type placeDTO struct {
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	Lat             float64 `json:"lat"`
+	Lon             float64 `json:"lon"`
+	RadiusM         float64 `json:"radiusM"`
+	CreatedByUserID int64   `json:"createdByUserId"`
+	CreatedAt       int64   `json:"createdAt"`
+	UpdatedAt       int64   `json:"updatedAt"`
+}
+
+func toPlaceDTO(p sqlcgen.Place) placeDTO {
+	return placeDTO{
+		ID: p.ID, Name: p.Name, Lat: p.Lat, Lon: p.Lon, RadiusM: p.RadiusM,
+		CreatedByUserID: p.CreatedByUserID, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+	}
+}
+
+// loadLocation reads a node's location and place memberships. nil, nil
+// means the node has no location.
+func (s *Server) loadLocation(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (*locationDTO, error) {
+	row, err := q.GetNodeLocation(ctx, nodeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	places, err := q.ListNodePlaces(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	dto := &locationDTO{
+		Lat: row.Lat, Lon: row.Lon, Source: row.Source,
+		CountryCode: row.CountryCode, Country: row.Country, Admin1: row.Admin1, City: row.City,
+		UpdatedAt: row.UpdatedAt, Places: make([]placeRefDTO, len(places)),
+	}
+	if row.SourceNodeID.Valid {
+		v := row.SourceNodeID.Int64
+		dto.SourceNode = &v
+	}
+	if row.SetByUserID.Valid {
+		v := row.SetByUserID.Int64
+		dto.SetByUserID = &v
+	}
+	for i, p := range places {
+		dto.Places[i] = placeRefDTO{ID: p.ID, Name: p.Name}
+	}
+	return dto, nil
+}
+
+// locationEditor resolves the person behind a location or place write.
+// Assistants (OAuth MCP sessions, mcp:* tokens) may read locations but
+// never set them: a manual location outranks GPS evidence.
+func (s *Server) locationEditor(ctx context.Context) (int64, error) {
+	actor, err := s.enrichmentActor(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if actor.Source != "user" {
+		return 0, huma.Error403Forbidden("locations and places are set by a person")
+	}
+	return actor.UserID, nil
+}
+
+func validCoordinate(lat, lon float64) error {
+	if lat < -90 || lat > 90 || lon < -180 || lon > 180 || lat != lat || lon != lon {
+		return huma.Error400BadRequest("lat must be -90..90 and lon -180..180")
+	}
+	return nil
+}
+
+type AssetLocationOutput struct {
+	Body struct {
+		Location *locationDTO `json:"location"`
+	}
+}
+
+func (s *Server) handleGetAssetLocation(ctx context.Context, in *AssetPathInput) (*AssetLocationOutput, error) {
+	if err := s.enrichmentNode(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	loc, err := s.loadLocation(ctx, s.db.Reader, in.ID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get location", err)
+	}
+	out := &AssetLocationOutput{}
+	out.Body.Location = loc
+	return out, nil
+}
+
+type PutAssetLocationInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Lat float64 `json:"lat" minimum:"-90" maximum:"90"`
+		Lon float64 `json:"lon" minimum:"-180" maximum:"180"`
+	}
+}
+
+func (s *Server) handlePutAssetLocation(ctx context.Context, in *PutAssetLocationInput) (*AssetLocationOutput, error) {
+	if err := validCoordinate(in.Body.Lat, in.Body.Lon); err != nil {
+		return nil, err
+	}
+	if err := s.enrichmentNode(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	userID, err := s.locationEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var loc *locationDTO
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := geotag.SetUserLocationTx(ctx, q, in.ID, in.Body.Lat, in.Body.Lon, userID); err != nil {
+			return err
+		}
+		loc, err = s.loadLocation(ctx, q, in.ID)
+		return err
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("set location", err)
+	}
+	if err := s.writeEnrichmentAudit(ctx, audit.EventLocationSet, in.ID, map[string]any{
+		"lat": in.Body.Lat, "lon": in.Body.Lon, "city": loc.City, "countryCode": loc.CountryCode,
+	}); err != nil {
+		return nil, err
+	}
+	out := &AssetLocationOutput{}
+	out.Body.Location = loc
+	return out, nil
+}
+
+type OKOutput struct {
+	Body struct {
+		OK bool `json:"ok"`
+	}
+}
+
+func okOutput() *OKOutput {
+	out := &OKOutput{}
+	out.Body.OK = true
+	return out
+}
+
+// handleDeleteAssetLocation clears a manual location. The automatic one
+// (if the asset has GPS evidence) comes back on the geotag worker's next
+// pass, which this kicks.
+func (s *Server) handleDeleteAssetLocation(ctx context.Context, in *AssetPathInput) (*OKOutput, error) {
+	if err := s.enrichmentNode(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	if _, err := s.locationEditor(ctx); err != nil {
+		return nil, err
+	}
+	var cleared bool
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		cleared, err = geotag.ClearUserLocationTx(ctx, q, in.ID)
+		return err
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("clear location", err)
+	}
+	if !cleared {
+		return nil, huma.Error404NotFound("asset has no manual location")
+	}
+	if err := s.writeEnrichmentAudit(ctx, audit.EventLocationCleared, in.ID, nil); err != nil {
+		return nil, err
+	}
+	s.geotag.Kick()
+	return okOutput(), nil
+}
+
+type countryFacetDTO struct {
+	CountryCode string `json:"countryCode"`
+	Country     string `json:"country"`
+	Count       int64  `json:"count"`
+}
+
+type cityFacetDTO struct {
+	City        string `json:"city"`
+	Admin1      string `json:"admin1"`
+	CountryCode string `json:"countryCode"`
+	Country     string `json:"country"`
+	Count       int64  `json:"count"`
+}
+
+type placeFacetDTO struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}
+
+type ListLocationsOutput struct {
+	Body struct {
+		Countries []countryFacetDTO `json:"countries"`
+		Cities    []cityFacetDTO    `json:"cities"`
+		Places    []placeFacetDTO   `json:"places"`
+	}
+}
+
+// handleListLocations returns location facets with live-asset counts,
+// for the asset list's location filter and MCP list_locations. Cities are
+// the most common cityFacetLimit.
+func (s *Server) handleListLocations(ctx context.Context, _ *struct{}) (*ListLocationsOutput, error) {
+	countries, err := s.db.Reader.ListCountryFacets(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list countries", err)
+	}
+	cities, err := s.db.Reader.ListCityFacets(ctx, cityFacetLimit)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list cities", err)
+	}
+	places, err := s.db.Reader.ListPlaceFacets(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list places", err)
+	}
+	out := &ListLocationsOutput{}
+	out.Body.Countries = make([]countryFacetDTO, len(countries))
+	for i, r := range countries {
+		out.Body.Countries[i] = countryFacetDTO{CountryCode: r.CountryCode, Country: r.Country, Count: r.Count}
+	}
+	out.Body.Cities = make([]cityFacetDTO, len(cities))
+	for i, r := range cities {
+		out.Body.Cities[i] = cityFacetDTO{City: r.City, Admin1: r.Admin1, CountryCode: r.CountryCode, Country: r.Country, Count: r.Count}
+	}
+	out.Body.Places = make([]placeFacetDTO, len(places))
+	for i, r := range places {
+		out.Body.Places[i] = placeFacetDTO{ID: r.ID, Name: r.Name, Count: r.Count}
+	}
+	return out, nil
+}
+
+type ListPlacesOutput struct {
+	Body struct {
+		Places []placeDTO `json:"places"`
+	}
+}
+
+func (s *Server) handleListPlaces(ctx context.Context, _ *struct{}) (*ListPlacesOutput, error) {
+	rows, err := s.db.Reader.ListPlaces(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list places", err)
+	}
+	out := &ListPlacesOutput{}
+	out.Body.Places = make([]placeDTO, len(rows))
+	for i, r := range rows {
+		out.Body.Places[i] = toPlaceDTO(r)
+	}
+	return out, nil
+}
+
+type placeBody struct {
+	Name    string  `json:"name" maxLength:"256"`
+	Lat     float64 `json:"lat" minimum:"-90" maximum:"90"`
+	Lon     float64 `json:"lon" minimum:"-180" maximum:"180"`
+	RadiusM float64 `json:"radiusM" minimum:"10" maximum:"50000"`
+}
+
+func (b placeBody) normalize() (placeBody, error) {
+	b.Name = strings.TrimSpace(b.Name)
+	if b.Name == "" || utf8.RuneCountInString(b.Name) > placeNameMaxRunes {
+		return b, huma.Error400BadRequest("name must be 1 to 64 characters")
+	}
+	for _, r := range b.Name {
+		if unicode.IsControl(r) {
+			return b, huma.Error400BadRequest("name must not contain control characters")
+		}
+	}
+	if err := validCoordinate(b.Lat, b.Lon); err != nil {
+		return b, err
+	}
+	if b.RadiusM < 10 || b.RadiusM > 50000 {
+		return b, huma.Error400BadRequest("radiusM must be 10 to 50000")
+	}
+	return b, nil
+}
+
+type CreatePlaceInput struct {
+	Body placeBody
+}
+
+type PlaceOutput struct {
+	Body placeDTO
+}
+
+func (s *Server) handleCreatePlace(ctx context.Context, in *CreatePlaceInput) (*PlaceOutput, error) {
+	body, err := in.Body.normalize()
+	if err != nil {
+		return nil, err
+	}
+	userID, err := s.locationEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var place sqlcgen.Place
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		place, err = q.InsertPlace(ctx, sqlcgen.InsertPlaceParams{
+			Name: body.Name, Lat: body.Lat, Lon: body.Lon, RadiusM: body.RadiusM, CreatedByUserID: userID,
+		})
+		if err != nil {
+			return err
+		}
+		return geotag.RefreshPlaceTx(ctx, q, place)
+	})
+	if isUniqueViolation(err) {
+		return nil, huma.Error409Conflict("a place with that name already exists")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("create place", err)
+	}
+	if err := s.writePlaceAudit(ctx, audit.EventPlaceCreated, place); err != nil {
+		return nil, err
+	}
+	return &PlaceOutput{Body: toPlaceDTO(place)}, nil
+}
+
+type UpdatePlaceInput struct {
+	ID   int64 `path:"id"`
+	Body placeBody
+}
+
+func (s *Server) handleUpdatePlace(ctx context.Context, in *UpdatePlaceInput) (*PlaceOutput, error) {
+	body, err := in.Body.normalize()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.locationEditor(ctx); err != nil {
+		return nil, err
+	}
+	var place sqlcgen.Place
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		place, err = q.UpdatePlace(ctx, sqlcgen.UpdatePlaceParams{
+			ID: in.ID, Name: body.Name, Lat: body.Lat, Lon: body.Lon, RadiusM: body.RadiusM,
+		})
+		if err != nil {
+			return err
+		}
+		return geotag.RefreshPlaceTx(ctx, q, place)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error404NotFound("place not found")
+	}
+	if isUniqueViolation(err) {
+		return nil, huma.Error409Conflict("a place with that name already exists")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("update place", err)
+	}
+	if err := s.writePlaceAudit(ctx, audit.EventPlaceUpdated, place); err != nil {
+		return nil, err
+	}
+	return &PlaceOutput{Body: toPlaceDTO(place)}, nil
+}
+
+type PlacePathInput struct {
+	ID int64 `path:"id"`
+}
+
+func (s *Server) handleDeletePlace(ctx context.Context, in *PlacePathInput) (*OKOutput, error) {
+	if _, err := s.locationEditor(ctx); err != nil {
+		return nil, err
+	}
+	var place sqlcgen.Place
+	var deleted bool
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		place, err = q.GetPlace(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		deleted, err = geotag.DeletePlaceTx(ctx, q, in.ID)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !deleted) {
+		return nil, huma.Error404NotFound("place not found")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("delete place", err)
+	}
+	if err := s.writePlaceAudit(ctx, audit.EventPlaceDeleted, place); err != nil {
+		return nil, err
+	}
+	return okOutput(), nil
+}
+
+func (s *Server) writePlaceAudit(ctx context.Context, event string, p sqlcgen.Place) error {
+	if s.audit != nil {
+		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "place", strconv.FormatInt(p.ID, 10), map[string]any{
+			"name": p.Name, "lat": p.Lat, "lon": p.Lon, "radiusM": p.RadiusM,
+		}); err != nil {
+			return huma.Error500InternalServerError("write audit", err)
+		}
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+	return nil
+}

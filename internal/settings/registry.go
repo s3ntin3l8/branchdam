@@ -609,6 +609,17 @@ var metadataFields = []Field{
 		Editable: true,
 		Doc:      "Automatically propagate EXIF/XMP identity metadata from parent to child on edge confirmation or auto-acceptance.",
 	},
+	{
+		Key:      "metadata.autoLocation",
+		Type:     KindBool,
+		Label:    "Auto Location",
+		Group:    "Metadata",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Metadata.AutoLocation },
+		Set:      func(cfg *config.Config, v any) error { cfg.Metadata.AutoLocation = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Resolve each asset's GPS point (own EXIF, a DJI telemetry proxy, or its parent) to city, region and country offline, and match it against named places. Manual locations are never changed.",
+	},
 }
 
 // Fields returns every registered field, in registration order.

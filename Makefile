@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install-hooks web-stub web-ensure contract-fixtures dev dev-api dev-web dev-all dev-config \
+.PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data dev dev-api dev-web dev-all dev-config \
 	demo screenshots screenshots-landing screenshots-audit visual-check visual-baseline test-demo \
 	test test-coverage lint fmt vet tidy vulncheck build build-embed golangci-lint \
 	web-lint web-typecheck web-build web-test check check-web sqlc-generate sqlc-diff clean
@@ -180,6 +180,10 @@ check-web: web-lint web-typecheck web-test web-build ## Frontend pre-PR gate
 
 contract-fixtures: web-stub ## Regenerate docs/contract/fixtures (agent API wire shapes) from the server DTOs
 	go test -tags sqlite_fts5 ./internal/httpapi/ -run 'TestContractFixtures$$' -count=1 -update-contract
+
+geo-data: ## Regenerate internal/geo/data/places.tsv.gz from a GeoNames dump in GEONAMES_DIR (cities1000.txt, countryInfo.txt, admin1CodesASCII.txt); bump geo.Version after
+	@test -n "$(GEONAMES_DIR)" || { echo "set GEONAMES_DIR to a directory with the GeoNames dump files (https://download.geonames.org/export/dump/)"; exit 2; }
+	go run ./scripts/geo-data -dir "$(GEONAMES_DIR)" -out internal/geo/data/places.tsv.gz
 
 sqlc-generate: ## Regenerate internal/db/sqlcgen from internal/db/queries
 	sqlc generate

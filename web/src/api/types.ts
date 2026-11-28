@@ -604,6 +604,9 @@ export interface AssetQueryParams {
   q?: string;
   // tag is an exact tag. The server trims and lowercases it.
   tag?: string;
+  // location matches a resolved city, region, country (name or ISO code)
+  // or named place, case-insensitively.
+  location?: string;
   // sort is one of the server's whitelisted orders; omitted = "newest"
   // (id DESC, the historical order).
   sort?: AssetSort;
@@ -646,6 +649,54 @@ export interface AssetAnnotation {
 export interface TagCount {
   tag: string;
   count: number;
+}
+
+// Where an asset was shot (internal/httpapi/locations.go locationDTO).
+// exif: its own GPS; dji_srt: a DJI telemetry proxy (sourceNodeId);
+// lineage: copied from its parent (sourceNodeId); user: set by a person.
+export type LocationSource = "exif" | "dji_srt" | "lineage" | "user";
+
+export interface PlaceRef {
+  id: number;
+  name: string;
+}
+
+export interface AssetLocation {
+  lat: number;
+  lon: number;
+  source: LocationSource;
+  sourceNodeId?: number;
+  countryCode: string;
+  country: string;
+  admin1: string;
+  city: string;
+  setByUserId?: number;
+  updatedAt: number;
+  places: PlaceRef[];
+}
+
+export interface Place {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  createdByUserId: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlaceInput {
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+}
+
+export interface LocationFacets {
+  countries: { countryCode: string; country: string; count: number }[];
+  cities: { city: string; admin1: string; countryCode: string; country: string; count: number }[];
+  places: { id: number; name: string; count: number }[];
 }
 
 export interface RevertAssistantTagsResult {

@@ -1,0 +1,242 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
+)
+
+func TestAssetLocationsAndPlaces(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+
+	adminCookie, adminID := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+	enrichToken, _, err := patSvc.Mint(ctx, adminID, "enrich", []string{"mcp:enrich"}, 0)
+	require.NoError(t, err)
+	readToken, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	var gpsID, plainID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "locs", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"harbour.jpg", "plain.jpg"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198eeee-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name, FileExt: "jpg",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				gpsID = node.ID
+			} else {
+				plainID = node.ID
+			}
+		}
+		for k, v := range map[string]string{"Composite:GPSLatitude": "38.7223", "Composite:GPSLongitude": "-9.1393"} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: gpsID, Source: "exiftool", Key: k, Value: v}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	_, err = geotag.NewWorker(database, nil).Run(ctx)
+	require.NoError(t, err)
+
+	type locOut struct {
+		Location *locationDTO `json:"location"`
+	}
+	got := getJSON[locOut](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location", gpsID), adminCookie, nil))
+	require.NotNil(t, got.Location)
+	assert.Equal(t, "exif", got.Location.Source)
+	assert.Equal(t, "Lisbon", got.Location.City)
+	assert.Equal(t, "PT", got.Location.CountryCode)
+	assert.Empty(t, got.Location.Places)
+
+	none := getJSON[locOut](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location", plainID), adminCookie, nil))
+	assert.Nil(t, none.Location)
+
+	// An mcp:read token reads locations, like tags.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, bearerJSON(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location", gpsID), readToken, ""))
+	require.Equal(t, http.StatusOK, rr.Code, "read token body: %s", rr.Body.String())
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, bearerJSON(http.MethodGet, "/api/v1/locations", readToken, ""))
+	require.Equal(t, http.StatusOK, rr.Code, "facets body: %s", rr.Body.String())
+
+	// Assistants cannot set a location or a place, even with mcp:enrich.
+	for _, req := range []*http.Request{
+		bearerJSON(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/location", plainID), enrichToken, `{"lat":52.52,"lon":13.405}`),
+		bearerJSON(http.MethodPost, "/api/v1/places", enrichToken, `{"name":"Studio","lat":38.7223,"lon":-9.1393,"radiusM":500}`),
+	} {
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		assert.Contains(t, []int{http.StatusForbidden, http.StatusUnauthorized}, rr.Code, "%s %s: %s", req.Method, req.URL, rr.Body.String())
+	}
+
+	// A person sets a manual location.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/location", plainID), adminCookie,
+		[]byte(`{"lat":52.52,"lon":13.405}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "put body: %s", rr.Body.String())
+	var put locOut
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &put))
+	require.NotNil(t, put.Location)
+	assert.Equal(t, "user", put.Location.Source)
+	assert.Equal(t, "Berlin", put.Location.City)
+	require.NotNil(t, put.Location.SetByUserID)
+	assert.Equal(t, adminID, *put.Location.SetByUserID)
+
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/location", plainID), adminCookie,
+		[]byte(`{"lat":95,"lon":0}`)))
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, "out of range: %s", rr.Body.String())
+
+	// The asset list filters by city, country code and (below) place.
+	type listOut struct {
+		Assets []assetDTO `json:"assets"`
+		Total  int64      `json:"total"`
+	}
+	byCity := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?location=lisbon", adminCookie, nil))
+	require.Len(t, byCity.Assets, 1)
+	assert.Equal(t, gpsID, byCity.Assets[0].ID)
+	assert.Equal(t, int64(1), byCity.Total)
+	byCountry := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?location=DE&lifecycleState=ACTIVE", adminCookie, nil))
+	require.Len(t, byCountry.Assets, 1)
+	assert.Equal(t, plainID, byCountry.Assets[0].ID)
+	assert.Equal(t, int64(1), byCountry.Total)
+	byQ := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=portugal", adminCookie, nil))
+	require.Len(t, byQ.Assets, 1)
+
+	// Places.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/places", adminCookie,
+		[]byte(`{"name":"  Harbour Studio ","lat":38.7223,"lon":-9.1393,"radiusM":500}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "create place: %s", rr.Body.String())
+	var place placeDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &place))
+	assert.Equal(t, "Harbour Studio", place.Name)
+
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/places", adminCookie,
+		[]byte(`{"name":"harbour studio","lat":0,"lon":1,"radiusM":500}`)))
+	assert.Equal(t, http.StatusConflict, rr.Code, "duplicate name: %s", rr.Body.String())
+
+	got = getJSON[locOut](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location", gpsID), adminCookie, nil))
+	require.Len(t, got.Location.Places, 1)
+	assert.Equal(t, place.ID, got.Location.Places[0].ID)
+	byPlace := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?location=harbour%20studio", adminCookie, nil))
+	require.Len(t, byPlace.Assets, 1)
+
+	facets := getJSON[struct {
+		Countries []countryFacetDTO `json:"countries"`
+		Cities    []cityFacetDTO    `json:"cities"`
+		Places    []placeFacetDTO   `json:"places"`
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/locations", adminCookie, nil))
+	assert.Len(t, facets.Countries, 2)
+	assert.Len(t, facets.Cities, 2)
+	require.Len(t, facets.Places, 1)
+	assert.Equal(t, int64(1), facets.Places[0].Count)
+
+	// Rename: the FTS index follows.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/places/%d", place.ID), adminCookie,
+		[]byte(`{"name":"Quaywork","lat":38.7223,"lon":-9.1393,"radiusM":500}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "rename: %s", rr.Body.String())
+	byRenamed := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=quaywork", adminCookie, nil))
+	require.Len(t, byRenamed.Assets, 1)
+
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/places/%d", place.ID), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "delete place: %s", rr.Body.String())
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/places/%d", place.ID), adminCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+
+	// Clearing the manual location; a second clear is a 404.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/assets/%d/location", plainID), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "clear: %s", rr.Body.String())
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/assets/%d/location", plainID), adminCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+	none = getJSON[locOut](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location", plainID), adminCookie, nil))
+	assert.Nil(t, none.Location)
+
+	// Audit rows for the person's changes.
+	var events []string
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 50})
+	require.NoError(t, err)
+	for _, r := range rows {
+		events = append(events, r.Event)
+	}
+	assert.Subset(t, events, []string{"location.set", "location.cleared", "place.created", "place.updated", "place.deleted"})
+}
+
+func TestMCPLocations(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	_, adminID := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+	readToken, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	var nodeID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "m", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198ffff-0000-7000-8000-000000000001", StorageLocationID: loc.ID,
+			FilePath: "/archive/pier.jpg", FileName: "pier.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		nodeID = node.ID
+		return geotag.SetUserLocationTx(ctx, q, node.ID, 41.1579, -8.6291, adminID)
+	})
+	require.NoError(t, err)
+
+	session := dialMCP(t, handler, readToken)
+	listed := callMCP(t, session, "list_locations", map[string]any{})
+	require.False(t, listed.IsError, "list_locations: %s", mcpText(listed))
+	assert.Contains(t, mcpText(listed), "1 country")
+	cities := structuredSlice(t, listed, "cities")
+	require.Len(t, cities, 1)
+	assert.Equal(t, "Porto", cities[0]["city"])
+
+	search := callMCP(t, session, "search_assets", map[string]any{"location": "porto"})
+	require.False(t, search.IsError, "search: %s", mcpText(search))
+	assets := structuredSlice(t, search, "assets")
+	require.Len(t, assets, 1)
+
+	asset := callMCP(t, session, "get_asset", map[string]any{"id": nodeID})
+	require.False(t, asset.IsError, "get_asset: %s", mcpText(asset))
+	body, ok := asset.StructuredContent.(map[string]any)
+	require.True(t, ok)
+	loc, ok := body["location"].(map[string]any)
+	require.True(t, ok, "get_asset location: %v", body["location"])
+	assert.Equal(t, "user", loc["source"])
+}

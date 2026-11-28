@@ -1,0 +1,518 @@
+package geotag
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+)
+
+const (
+	lisbonLat, lisbonLon = 38.7223, -9.1393
+	berlinLat, berlinLon = 52.5200, 13.4050
+)
+
+type env struct {
+	t      *testing.T
+	db     *db.DB
+	locID  int64
+	userID int64
+	n      int
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "geotag.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	e := &env{t: t, db: database}
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "exports", RootPath: "/exports", Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		e.locID = loc.ID
+		e.userID, err = q.EnsureSystemUser(ctx)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) tx(fn func(q *sqlcgen.Queries) error) {
+	e.t.Helper()
+	if err := e.db.InTx(context.Background(), fn); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) node(ext string) int64 {
+	e.t.Helper()
+	e.n++
+	var id int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		path := fmt.Sprintf("/exports/clip%d%s", e.n, ext)
+		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          fmt.Sprintf("node-%d", e.n),
+			StorageLocationID: e.locID,
+			FilePath:          path,
+			FileName:          filepath.Base(path),
+			FileExt:           ext,
+			SizeBytes:         1,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		id = n.ID
+		return err
+	})
+	return id
+}
+
+func (e *env) gps(nodeID int64, lat, lon float64) {
+	e.t.Helper()
+	e.tx(func(q *sqlcgen.Queries) error {
+		for k, v := range map[string]float64{"Composite:GPSLatitude": lat, "Composite:GPSLongitude": lon} {
+			if err := q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+				NodeID: nodeID, Source: "exiftool", Key: k, Value: strconv.FormatFloat(v, 'f', -1, 64),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (e *env) edge(parent, child int64, rel, state string, confidence float64, resolver, evidence string) int64 {
+	e.t.Helper()
+	var id int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		if evidence == "" {
+			evidence = "{}"
+		}
+		create := state
+		if state == "CONFIRMED" {
+			create = "NEEDS_REVIEW" // CONFIRMED needs reviewed_at: confirm below
+		}
+		edge, err := q.CreateMediaEdge(context.Background(), sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: parent, TargetNodeID: child, RelationshipType: rel,
+			Confidence: confidence, Tier: 2, Resolver: resolver, EvidenceJson: evidence, ReviewState: create,
+		})
+		if err != nil {
+			return err
+		}
+		id = edge.ID
+		if state == "CONFIRMED" {
+			_, err = q.ConfirmMediaEdge(context.Background(), sqlcgen.ConfirmMediaEdgeParams{
+				ID: edge.ID, ReviewedBy: sql.NullString{String: "alice", Valid: true},
+				ReviewSource: sql.NullString{String: "human", Valid: true},
+			})
+		}
+		return err
+	})
+	return id
+}
+
+func (e *env) run() Stats {
+	e.t.Helper()
+	s, err := NewWorker(e.db, nil, WithBatchSize(2)).Run(context.Background())
+	if err != nil {
+		e.t.Fatalf("Run: %v", err)
+	}
+	return s
+}
+
+func (e *env) loc(nodeID int64) (sqlcgen.NodeLocation, bool) {
+	e.t.Helper()
+	l, err := e.db.Reader.GetNodeLocation(context.Background(), nodeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, false
+	}
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return l, true
+}
+
+func (e *env) mustLoc(nodeID int64, source, city string) sqlcgen.NodeLocation {
+	e.t.Helper()
+	l, ok := e.loc(nodeID)
+	if !ok {
+		e.t.Fatalf("node %d has no location, want %s/%s", nodeID, source, city)
+	}
+	if l.Source != source || l.City != city {
+		e.t.Fatalf("node %d location = %s/%s, want %s/%s", nodeID, l.Source, l.City, source, city)
+	}
+	return l
+}
+
+func TestOwnGPSResolvesToCity(t *testing.T) {
+	e := newEnv(t)
+	a := e.node(".jpg")
+	e.gps(a, lisbonLat, lisbonLon)
+	noGPS := e.node(".jpg")
+
+	if s := e.run(); s.Written != 1 {
+		t.Fatalf("written = %d, want 1", s.Written)
+	}
+	l := e.mustLoc(a, "exif", "Lisbon")
+	if l.CountryCode != "PT" || l.Country != "Portugal" || l.Admin1 == "" || l.SourceNodeID.Valid {
+		t.Fatalf("location = %+v", l)
+	}
+	if _, ok := e.loc(noGPS); ok {
+		t.Fatal("node without GPS got a location")
+	}
+	// Idle pass: nothing nominated.
+	if s := e.run(); s.Written+s.Removed != 0 || s.Rounds != 1 {
+		t.Fatalf("second run = %+v, want idle", s)
+	}
+}
+
+func TestInvalidGPSIsIgnored(t *testing.T) {
+	e := newEnv(t)
+	zero := e.node(".jpg")
+	e.gps(zero, 0, 0)
+	ocean := e.node(".jpg")
+	e.gps(ocean, 30, -40)
+	e.run()
+	if _, ok := e.loc(zero); ok {
+		t.Fatal("(0,0) stored as a location")
+	}
+	// Mid-ocean is a real point with no nearby place: kept, unnamed.
+	l, ok := e.loc(ocean)
+	if !ok || l.City != "" || l.Country != "" {
+		t.Fatalf("ocean location = %+v (ok %v)", l, ok)
+	}
+}
+
+func TestDJITelemetryProxyLocatesTheVideo(t *testing.T) {
+	e := newEnv(t)
+	video := e.node(".mp4")
+	srt := e.node(".srt")
+	ev := fmt.Sprintf(`{"dji_telemetry":true,"gps_latitude":%v,"gps_longitude":%v}`, berlinLat, berlinLon)
+	edgeID := e.edge(video, srt, "PROXY_OF", "NEEDS_REVIEW", 0.85, "filename_stem", ev)
+
+	e.run()
+	l := e.mustLoc(video, "dji_srt", "Berlin")
+	if l.SourceNodeID.Int64 != srt {
+		t.Fatalf("source node = %v, want srt %d", l.SourceNodeID, srt)
+	}
+
+	// A person rejects the pairing: the location goes with it.
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.RejectMediaEdge(context.Background(), sqlcgen.RejectMediaEdgeParams{
+			ID: edgeID, ReviewedBy: sql.NullString{String: "alice", Valid: true},
+			ReviewSource: sql.NullString{String: "human", Valid: true},
+		})
+		return err
+	})
+	if s := e.run(); s.Removed != 1 {
+		t.Fatalf("removed = %d, want 1", s.Removed)
+	}
+	if _, ok := e.loc(video); ok {
+		t.Fatal("location survived a rejected DJI edge")
+	}
+}
+
+func TestOwnGPSBeatsDJI(t *testing.T) {
+	e := newEnv(t)
+	video := e.node(".mp4")
+	srt := e.node(".srt")
+	e.gps(video, lisbonLat, lisbonLon)
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem",
+		fmt.Sprintf(`{"dji_telemetry":true,"gps_latitude":%v,"gps_longitude":%v}`, berlinLat, berlinLon))
+	e.run()
+	e.mustLoc(video, "exif", "Lisbon")
+}
+
+func TestLineageMultiHopAndPropagation(t *testing.T) {
+	e := newEnv(t)
+	master := e.node(".mov")
+	export := e.node(".mp4")
+	proxy := e.node(".mp4")
+	// Inserted child-first so convergence needs a second round, not just
+	// node-id order.
+	e.edge(export, proxy, "PROXY_OF", "AUTO_ACCEPTED", 0.95, "filename_stem", "")
+	e.edge(master, export, "DERIVED_FROM", "CONFIRMED", 0.9, "manual", "")
+	e.gps(master, lisbonLat, lisbonLon)
+
+	e.run()
+	e.mustLoc(master, "exif", "Lisbon")
+	if l := e.mustLoc(export, "lineage", "Lisbon"); l.SourceNodeID.Int64 != master {
+		t.Fatalf("export source = %v, want master", l.SourceNodeID)
+	}
+	if l := e.mustLoc(proxy, "lineage", "Lisbon"); l.SourceNodeID.Int64 != export {
+		t.Fatalf("proxy source = %v, want export", l.SourceNodeID)
+	}
+
+	// The master's GPS is corrected: the whole chain follows.
+	e.tx(func(q *sqlcgen.Queries) error {
+		for k, v := range map[string]float64{"Composite:GPSLatitude": berlinLat, "Composite:GPSLongitude": berlinLon} {
+			if err := q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+				NodeID: master, Source: "exiftool", Key: k, Value: strconv.FormatFloat(v, 'f', -1, 64),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	e.run()
+	e.mustLoc(proxy, "lineage", "Berlin")
+}
+
+func TestLineageIgnoresUnreviewedAndTier3Parents(t *testing.T) {
+	e := newEnv(t)
+	parent := e.node(".mov")
+	e.gps(parent, lisbonLat, lisbonLon)
+	child := e.node(".mp4")
+	e.edge(parent, child, "DERIVED_FROM", "NEEDS_REVIEW", 0.8, "filename_stem", "")
+	dup := e.node(".mp4")
+	e.edge(parent, dup, "DUPLICATE_OF", "AUTO_ACCEPTED", 0.99, "hash", "")
+	e.run()
+	if _, ok := e.loc(child); ok {
+		t.Fatal("child located through a NEEDS_REVIEW edge")
+	}
+	if _, ok := e.loc(dup); ok {
+		t.Fatal("DUPLICATE_OF is not ancestry")
+	}
+}
+
+// The SQL winner must agree with pipeline.PickWinningParent, the rule
+// metadata inheritance uses.
+func TestWinningParentMatchesPipeline(t *testing.T) {
+	cases := []struct {
+		name  string
+		edges []struct {
+			conf     float64
+			resolver string
+		}
+	}{
+		{"higher confidence", []struct {
+			conf     float64
+			resolver string
+		}{{0.91, "sidecar"}, {0.95, "sidecar"}}},
+		{"manual beats automatic at equal confidence", []struct {
+			conf     float64
+			resolver string
+		}{{0.95, "sidecar"}, {0.95, "manual"}}},
+		{"newest manual wins", []struct {
+			conf     float64
+			resolver string
+		}{{0.95, "manual"}, {0.95, "manual"}}},
+		{"oldest automatic wins", []struct {
+			conf     float64
+			resolver string
+		}{{0.95, "sidecar"}, {0.95, "xmp"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			child := e.node(".mp4")
+			cities := [][2]float64{{lisbonLat, lisbonLon}, {berlinLat, berlinLon}}
+			for i, ed := range tc.edges {
+				p := e.node(".mov")
+				e.gps(p, cities[i][0], cities[i][1])
+				e.edge(p, child, "DERIVED_FROM", "CONFIRMED", ed.conf, ed.resolver, "")
+			}
+			e.run()
+			edges, err := e.db.Reader.ListEdgesByTarget(context.Background(), child)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := pipeline.PickWinningParent(edges)
+			l, ok := e.loc(child)
+			if !ok || want == nil || l.SourceNodeID.Int64 != want.SourceNodeID {
+				t.Fatalf("location source %v, PickWinningParent %+v", l.SourceNodeID, want)
+			}
+		})
+	}
+}
+
+func TestUserLocationOutranksAndClears(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a := e.node(".jpg")
+	e.gps(a, lisbonLat, lisbonLon)
+	e.run()
+
+	e.tx(func(q *sqlcgen.Queries) error { return SetUserLocationTx(ctx, q, a, berlinLat, berlinLon, e.userID) })
+	if s := e.run(); s.Written+s.Removed != 0 {
+		t.Fatalf("worker touched a user location: %+v", s)
+	}
+	l := e.mustLoc(a, "user", "Berlin")
+	if l.SetByUserID.Int64 != e.userID {
+		t.Fatalf("set_by = %v", l.SetByUserID)
+	}
+
+	// A stale geocoder version refreshes the names, keeps the coordinates.
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.RegeocodeUserNodeLocation(ctx, sqlcgen.RegeocodeUserNodeLocationParams{NodeID: a, City: "Old", GeocoderVersion: 0})
+		return err
+	})
+	e.run()
+	if l := e.mustLoc(a, "user", "Berlin"); l.Lat != berlinLat {
+		t.Fatalf("user coordinates changed: %+v", l)
+	}
+
+	var cleared bool
+	e.tx(func(q *sqlcgen.Queries) (err error) { cleared, err = ClearUserLocationTx(ctx, q, a); return err })
+	if !cleared {
+		t.Fatal("ClearUserLocationTx reported nothing to clear")
+	}
+	e.run()
+	e.mustLoc(a, "exif", "Lisbon")
+}
+
+func TestTrashedNodesAreSkipped(t *testing.T) {
+	e := newEnv(t)
+	a := e.node(".jpg")
+	e.gps(a, lisbonLat, lisbonLon)
+	e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(context.Background(), a) })
+	e.run()
+	if _, ok := e.loc(a); ok {
+		t.Fatal("trashed node located")
+	}
+}
+
+func TestPlacesMembershipAndSearch(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	inside := e.node(".jpg")
+	e.gps(inside, lisbonLat, lisbonLon)
+	outside := e.node(".jpg")
+	e.gps(outside, lisbonLat+0.01, lisbonLon) // ~1.1 km north
+	e.run()
+
+	var place sqlcgen.Place
+	e.tx(func(q *sqlcgen.Queries) (err error) {
+		place, err = q.InsertPlace(ctx, sqlcgen.InsertPlaceParams{
+			Name: "Studio", Lat: lisbonLat, Lon: lisbonLon, RadiusM: 500, CreatedByUserID: e.userID,
+		})
+		if err != nil {
+			return err
+		}
+		return RefreshPlaceTx(ctx, q, place)
+	})
+	places := func(id int64) []sqlcgen.ListNodePlacesRow {
+		rows, err := e.db.Reader.ListNodePlaces(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if got := places(inside); len(got) != 1 || got[0].Name != "Studio" {
+		t.Fatalf("inside places = %+v", got)
+	}
+	if got := places(outside); len(got) != 0 {
+		t.Fatalf("outside places = %+v", got)
+	}
+
+	search := func(location string) []int64 {
+		rows, err := e.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
+			Limit: 50, Location: sql.NullString{String: location, Valid: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	if got := search("studio"); len(got) != 1 || got[0] != inside {
+		t.Fatalf("location=studio -> %v", got)
+	}
+	if got := search("pt"); len(got) != 2 {
+		t.Fatalf("location=pt -> %v", got)
+	}
+
+	// Grow the place: both inside. A later GPS point picks it up through
+	// the worker, too.
+	e.tx(func(q *sqlcgen.Queries) error {
+		p, err := q.UpdatePlace(ctx, sqlcgen.UpdatePlaceParams{ID: place.ID, Name: "Studio", Lat: lisbonLat, Lon: lisbonLon, RadiusM: 2000})
+		if err != nil {
+			return err
+		}
+		return RefreshPlaceTx(ctx, q, p)
+	})
+	if got := places(outside); len(got) != 1 {
+		t.Fatalf("after growing, outside places = %+v", got)
+	}
+	late := e.node(".jpg")
+	e.gps(late, lisbonLat, lisbonLon+0.001)
+	e.run()
+	if got := places(late); len(got) != 1 {
+		t.Fatalf("late node places = %+v", got)
+	}
+
+	var deleted bool
+	e.tx(func(q *sqlcgen.Queries) (err error) { deleted, err = DeletePlaceTx(ctx, q, place.ID); return err })
+	if !deleted || len(places(inside)) != 0 {
+		t.Fatalf("delete place: deleted=%v places=%v", deleted, places(inside))
+	}
+}
+
+func TestStartWaitAndKick(t *testing.T) {
+	e := newEnv(t)
+	a := e.node(".jpg")
+	e.gps(a, lisbonLat, lisbonLon)
+	notified := make(chan struct{}, 4)
+	kicks := make(chan struct{}, 1)
+	w := NewWorker(e.db, nil, WithMinGap(time.Millisecond), WithKicks(kicks),
+		WithNotify(func() { notified <- struct{}{} }))
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	select {
+	case <-notified:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first pass never notified")
+	}
+	b := e.node(".jpg")
+	e.gps(b, berlinLat, berlinLon)
+	kicks <- struct{}{}
+	select {
+	case <-notified:
+	case <-time.After(5 * time.Second):
+		t.Fatal("kicked pass never notified")
+	}
+	e.mustLoc(b, "exif", "Berlin")
+	cancel()
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait did not return after cancel")
+	}
+}
+
+func TestDisabledWorkerDoesNothing(t *testing.T) {
+	e := newEnv(t)
+	a := e.node(".jpg")
+	e.gps(a, lisbonLat, lisbonLon)
+	w := NewWorker(e.db, nil, WithEnabled(func() bool { return false }))
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	w.Wait()
+	if _, ok := e.loc(a); ok {
+		t.Fatal("disabled worker wrote a location")
+	}
+}

@@ -35,6 +35,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/email"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
@@ -341,6 +342,18 @@ func main() {
 	rehashWorker := rehash.NewWorker(database, guard, log)
 	rehashWorker.Start(ctx, 0)
 
+	// Resolves GPS points (own EXIF, DJI telemetry proxies, lineage) to
+	// city/region/country offline and matches named places. Every SSE
+	// broadcast (a scan commit, an edge review) is a debounced kick, so a
+	// new point is placed within seconds. metadata.autoLocation is live.
+	geotagKicks, geotagUnsubscribe := hub.Subscribe()
+	defer geotagUnsubscribe()
+	geotagWorker := geotag.NewWorker(database, log,
+		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
+		geotag.WithNotify(hub.Broadcast),
+		geotag.WithKicks(geotagKicks))
+	geotagWorker.Start(ctx, 0)
+
 	spa, err := web.Dist()
 	if err != nil {
 		log.Error("embed spa", "err", err)
@@ -551,6 +564,7 @@ func main() {
 		Attribution:    attributionSvc,
 		Audit:          auditSvc,
 		Watcher:        supervisor,
+		Geotag:         geotagWorker,
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -560,7 +574,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, pool, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, pool, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -607,7 +621,7 @@ func main() {
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
-	pool *workers.Pool[string], dbUnsafeToClose *bool,
+	geotagWorker *geotag.Worker, pool *workers.Pool[string], dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
 	// not run() is still around to receive it by the time it does.
@@ -703,6 +717,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// anything; Wait joins the loop (each outcome its own short
 		// writer transaction) before db.Close.
 		if !waitBounded(joinCtx, log, "rehashWorker.Wait()", rehashWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if geotagWorker != nil {
+		// Its loop stops on ctx.Done; Wait joins the in-flight batch (one
+		// short writer transaction) before db.Close.
+		if !waitBounded(joinCtx, log, "geotagWorker.Wait()", geotagWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

@@ -41,6 +41,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		UploadedByUserID:  in.UploadedByUserID,
 		Q:                 in.Q,
 		Tag:               in.Tag,
+		Location:          in.Location,
 		Sort:              in.Sort,
 	})
 	if err != nil {
@@ -78,6 +79,14 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 	if err != nil && !humaNotFound(err) {
 		return nil, err
 	}
+	location, err := b.s.handleGetAssetLocation(ctx, &AssetPathInput{ID: id})
+	if err != nil && !humaNotFound(err) {
+		return nil, err
+	}
+	var loc *locationDTO
+	if location != nil {
+		loc = location.Body.Location
+	}
 	tagRows := []tagDTO{}
 	if tags != nil {
 		tagRows = tags.Body.Tags
@@ -92,12 +101,14 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 		Sync        []syncStateDTO     `json:"sync"`
 		Tags        []tagDTO           `json:"tags"`
 		Annotations []annotationDTO    `json:"annotations"`
+		Location    *locationDTO       `json:"location"`
 	}{
 		Asset:       asset.Body,
 		Metadata:    meta.Body.Metadata,
 		Sync:        syncStatus.Body.Sync,
 		Tags:        tagRows,
 		Annotations: noteRows,
+		Location:    loc,
 	}, nil
 }
 
@@ -257,6 +268,14 @@ func (b mcpBackend) RestoreAsset(ctx context.Context, id int64) (any, error) {
 
 func (b mcpBackend) RetrySync(ctx context.Context, id int64) (any, error) {
 	out, err := b.s.handleSyncRetry(ctx, &SyncRetryInput{ID: id})
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
+}
+
+func (b mcpBackend) ListLocations(ctx context.Context) (any, error) {
+	out, err := b.s.handleListLocations(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

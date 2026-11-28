@@ -226,11 +226,31 @@ type NodeCreator struct {
 	CreatedAt int64
 }
 
+type NodeLocation struct {
+	NodeID          int64
+	Lat             float64
+	Lon             float64
+	Source          string
+	SourceNodeID    sql.NullInt64
+	CountryCode     string
+	Country         string
+	Admin1          string
+	City            string
+	GeocoderVersion int64
+	SetByUserID     sql.NullInt64
+	UpdatedAt       int64
+}
+
 type NodeMetadatum struct {
 	NodeID int64
 	Source string
 	Key    string
 	Value  string
+}
+
+type NodePlace struct {
+	NodeID  int64
+	PlaceID int64
 }
 
 type NodeTrashTime struct {
@@ -253,6 +273,17 @@ type PasswordResetToken struct {
 	ExpiresAt int64
 	UsedAt    sql.NullInt64
 	CreatedBy string
+}
+
+type Place struct {
+	ID              int64
+	Name            string
+	Lat             float64
+	Lon             float64
+	RadiusM         float64
+	CreatedByUserID int64
+	CreatedAt       int64
+	UpdatedAt       int64
 }
 
 type RemoteSyncState struct {
