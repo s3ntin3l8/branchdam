@@ -78,7 +78,7 @@ func run(dir, out string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var places []place
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
@@ -123,24 +123,25 @@ func run(dir, out string) error {
 	if err != nil {
 		return err
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }() // the success path closes it explicitly below
 	zw, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
 		return err
 	}
+	// Write errors on bw are sticky and surface from bw.Flush below.
 	bw := bufio.NewWriter(zw)
-	fmt.Fprintln(bw, "#places name lat lon cc admin1 population (GeoNames, CC BY 4.0)")
+	_, _ = fmt.Fprintln(bw, "#places name lat lon cc admin1 population (GeoNames, CC BY 4.0)")
 	for _, p := range places {
-		fmt.Fprintf(bw, "%s\t%s\t%s\t%s\t%s\t%d\n", p.name, p.lat, p.lon, p.cc, p.admin1, p.pop)
+		_, _ = fmt.Fprintf(bw, "%s\t%s\t%s\t%s\t%s\t%d\n", p.name, p.lat, p.lon, p.cc, p.admin1, p.pop)
 	}
-	fmt.Fprintln(bw, "#countries")
+	_, _ = fmt.Fprintln(bw, "#countries")
 	codes := make([]string, 0, len(countries))
 	for cc := range countries {
 		codes = append(codes, cc)
 	}
 	sort.Strings(codes)
 	for _, cc := range codes {
-		fmt.Fprintf(bw, "%s\t%s\n", cc, clean(countries[cc]))
+		_, _ = fmt.Fprintf(bw, "%s\t%s\n", cc, clean(countries[cc]))
 	}
 	if err := bw.Flush(); err != nil {
 		return err
@@ -157,7 +158,7 @@ func readTSV(path string, pick func([]string) (string, string, bool)) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	m := map[string]string{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
