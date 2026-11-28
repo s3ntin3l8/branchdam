@@ -4,11 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -487,4 +492,574 @@ func TestHasEligibleInheritanceParent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// exiftoolDouble installs a test double for exiftool on PATH and returns the
+// path of the file it records the tags a write would set in. The double
+// makes the file itself the state: a write appends the tags it was asked to
+// set to the file as "TAG=VALUE" lines, and a read answers with the JSON row
+// of the tags the file carries. A write is therefore visible in the next
+// read, the way the real exiftool behaves, and a test seeds a file that
+// already carries a place by writing the same lines into it.
+//
+// The double must be installed BEFORE probe.New() resolves the binary.
+func exiftoolDouble(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "writes.log")
+	script := `#!/bin/sh
+# Test double for exiftool: records the tags a write would set, and answers
+# reads with the JSON row of the tags the file carries.
+mode=read
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    mode=write
+  fi
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ "$mode" = write ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      ?*=*)
+        printf '%s\n' "$arg" >> "$EXIFTOOL_WRITE_LOG"
+        printf '%s\n' "${arg#-}" >> "$path"
+        ;;
+    esac
+  done
+  echo "1 image files updated"
+  exit 0
+fi
+tags=""
+while IFS= read -r line; do
+  case "$line" in
+    *:*=*)
+      name="${line%%=*}"
+      value="${line#*=}"
+      case "$name" in
+        XMP-*:*) key="XMP:${name#*:}" ;;
+        *) key="$name" ;;
+      esac
+      value=$(printf '%s' "$value" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      if [ -z "$tags" ]; then
+        tags="\"$key\":\"$value\""
+      else
+        tags="$tags,\"$key\":\"$value\""
+      fi
+      ;;
+  esac
+done < "$path"
+if [ -z "$tags" ]; then
+  printf '[{"SourceFile":"%s"}]\n' "$path"
+else
+  printf '[{"SourceFile":"%s",%s}]\n' "$path" "$tags"
+fi
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write exiftool double: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+	return logPath
+}
+
+// writtenTags reads back the tags the exiftool double was asked to write.
+func writtenTags(t *testing.T, logPath string) []string {
+	t.Helper()
+	data, err := os.ReadFile(logPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("read exiftool write log: %v", err)
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// TestInheritMetadataWritesResolvedPlace covers #673: the place the
+// geocoder resolved for the winning parent is written into the child's file
+// as IPTC/XMP location tags, and a child that already names its place keeps
+// that name.
+func TestInheritMetadataWritesResolvedPlace(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	writeLog := exiftoolDouble(t)
+
+	dir := t.TempDir()
+	childPath := filepath.Join(dir, "child.jpg")
+	if err := os.WriteFile(childPath, []byte("child bytes\n"), 0o644); err != nil {
+		t.Fatalf("write child file: %v", err)
+	}
+
+	var parent, child sqlcgen.MediaNode
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		parentHash := "0123456789abcdef"
+		childHash := "fedcba9876543210"
+		parent, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "parent-uuid-place",
+			StorageLocationID: locID,
+			FilePath:          filepath.Join(dir, "parent.jpg"),
+			FileName:          "parent.jpg",
+			FileExt:           "jpg",
+			SizeBytes:         100,
+			MtimeUnix:         time.Now().Unix(),
+			FastHash:          &parentHash,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		child, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "child-uuid-place",
+			StorageLocationID: locID,
+			FilePath:          childPath,
+			FileName:          "child.jpg",
+			FileExt:           "jpg",
+			SizeBytes:         100,
+			MtimeUnix:         time.Now().Unix(),
+			FastHash:          &childHash,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		// The geotagger resolved the parent's coordinates to Berlin.
+		if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+			NodeID:          parent.ID,
+			Lat:             52.52,
+			Lon:             13.405,
+			Source:          "exif",
+			SourceNodeID:    sql.NullInt64{},
+			CountryCode:     "DE",
+			Country:         "Germany",
+			Admin1:          "Berlin",
+			City:            "Berlin",
+			GeocoderVersion: 1,
+		}); err != nil {
+			return err
+		}
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID:     parent.ID,
+			TargetNodeID:     child.ID,
+			RelationshipType: "DERIVED_FROM",
+			Confidence:       0.95,
+			Tier:             2,
+			Resolver:         "test",
+			ReviewState:      "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("setup nodes: %v", err)
+	}
+
+	deps := InheritDeps{DB: database, Prober: probe.New()}
+	if !deps.Prober.HasExiftool() {
+		t.Fatal("the exiftool double was not picked up on PATH")
+	}
+
+	wantTags := map[string]string{
+		"XMP-iptcExt:LocationShownCity": "Berlin",
+		"XMP-photoshop:City":            "Berlin",
+		"XMP-photoshop:State":           "Berlin",
+		"XMP-photoshop:Country":         "Germany",
+		"XMP-iptcCore:CountryCode":      "DE",
+	}
+
+	t.Run("the dry run lists the location tags", func(t *testing.T) {
+		plan, err := PlanInheritMetadata(ctx, deps, child.ID)
+		if err != nil {
+			t.Fatalf("PlanInheritMetadata: %v", err)
+		}
+		for tag, value := range wantTags {
+			if plan.Tags[tag] != value {
+				t.Errorf("planned %s = %q, want %q (plan %v)", tag, plan.Tags[tag], value, plan.Tags)
+			}
+		}
+		if got := writtenTags(t, writeLog); len(got) != 0 {
+			t.Errorf("a dry run must not write anything, got %v", got)
+		}
+	})
+
+	t.Run("the write stamps the location tags into the child file", func(t *testing.T) {
+		tags, err := InheritMetadata(ctx, deps, child.ID)
+		if err != nil {
+			t.Fatalf("InheritMetadata: %v", err)
+		}
+		for tag, value := range wantTags {
+			if tags[tag] != value {
+				t.Errorf("inherited %s = %q, want %q (tags %v)", tag, tags[tag], value, tags)
+			}
+			if !containsTag(writtenTags(t, writeLog), "-"+tag+"="+value) {
+				t.Errorf("exiftool was not asked to write %s=%s (writes %v)", tag, value, writtenTags(t, writeLog))
+			}
+		}
+	})
+}
+
+// TestInheritMetadataKeepsTheChildOwnCity covers the other half of #673's
+// rule: a child whose file already names its place keeps that name -- the
+// resolved place of the parent is not written over it.
+func TestInheritMetadataKeepsTheChildOwnCity(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	writeLog := exiftoolDouble(t)
+
+	dir := t.TempDir()
+	childPath := filepath.Join(dir, "child.jpg")
+	if err := os.WriteFile(childPath, []byte("child bytes\n"), 0o644); err != nil {
+		t.Fatalf("write child file: %v", err)
+	}
+
+	var parent, child sqlcgen.MediaNode
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		parentHash := "0123456789abcdef"
+		childHash := "fedcba9876543210"
+		parent, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "parent-uuid-named",
+			StorageLocationID: locID,
+			FilePath:          filepath.Join(dir, "parent.jpg"),
+			FileName:          "parent.jpg",
+			FileExt:           "jpg",
+			SizeBytes:         100,
+			MtimeUnix:         time.Now().Unix(),
+			FastHash:          &parentHash,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		child, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "child-uuid-named",
+			StorageLocationID: locID,
+			FilePath:          childPath,
+			FileName:          "child.jpg",
+			FileExt:           "jpg",
+			SizeBytes:         100,
+			MtimeUnix:         time.Now().Unix(),
+			FastHash:          &childHash,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+			NodeID:          parent.ID,
+			Lat:             52.52,
+			Lon:             13.405,
+			Source:          "exif",
+			SourceNodeID:    sql.NullInt64{},
+			CountryCode:     "DE",
+			Country:         "Germany",
+			Admin1:          "Berlin",
+			City:            "Berlin",
+			GeocoderVersion: 1,
+		}); err != nil {
+			return err
+		}
+		// The child's own file already names its place.
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: child.ID,
+			Source: "exiftool",
+			Key:    "XMP:City",
+			Value:  "Potsdam",
+		}); err != nil {
+			return err
+		}
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID:     parent.ID,
+			TargetNodeID:     child.ID,
+			RelationshipType: "DERIVED_FROM",
+			Confidence:       0.95,
+			Tier:             2,
+			Resolver:         "test",
+			ReviewState:      "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("setup nodes: %v", err)
+	}
+
+	deps := InheritDeps{DB: database, Prober: probe.New()}
+	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
+	if err != nil {
+		t.Fatalf("PlanInheritMetadata: %v", err)
+	}
+	for _, tag := range []string{"XMP-photoshop:City", "XMP-iptcExt:LocationShownCity"} {
+		if _, ok := plan.Tags[tag]; ok {
+			t.Errorf("the child's own city must not be overwritten, but %s was planned (%v)", tag, plan.Tags)
+		}
+	}
+	// The fields the child does not carry yet are still written.
+	if plan.Tags["XMP-photoshop:Country"] != "Germany" {
+		t.Errorf("XMP-photoshop:Country = %q, want Germany", plan.Tags["XMP-photoshop:Country"])
+	}
+
+	if _, err := InheritMetadata(ctx, deps, child.ID); err != nil {
+		t.Fatalf("InheritMetadata: %v", err)
+	}
+	for _, write := range writtenTags(t, writeLog) {
+		if strings.HasPrefix(write, "-XMP-photoshop:City=") || strings.HasPrefix(write, "-XMP-iptcExt:LocationShownCity=") {
+			t.Errorf("the child's own city must not be written over, got %q", write)
+		}
+	}
+}
+
+// seedPlaceFixture seeds a parent whose coordinates the geotagger resolved
+// to Berlin, a child whose file is childPath, and an accepted edge from the
+// parent to the child. When childGPS is set, it is written into the child's
+// node_metadata as the coordinates the child's own file carries.
+func seedPlaceFixture(t *testing.T, database *db.DB, locID int64, dir, childPath string, childGPS *[2]float64) (sqlcgen.MediaNode, sqlcgen.MediaNode) {
+	t.Helper()
+	ctx := context.Background()
+	var parent, child sqlcgen.MediaNode
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		parentHash := "0123456789abcdef"
+		childHash := "fedcba9876543210"
+		parent, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "parent-uuid-fixture",
+			StorageLocationID: locID,
+			FilePath:          filepath.Join(dir, "parent.jpg"),
+			FileName:          "parent.jpg",
+			FileExt:           "jpg",
+			SizeBytes:         100,
+			MtimeUnix:         time.Now().Unix(),
+			FastHash:          &parentHash,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		child, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "child-uuid-fixture",
+			StorageLocationID: locID,
+			FilePath:          childPath,
+			FileName:          filepath.Base(childPath),
+			FileExt:           filepath.Ext(childPath),
+			SizeBytes:         100,
+			MtimeUnix:         time.Now().Unix(),
+			FastHash:          &childHash,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		if childGPS != nil {
+			for key, value := range map[string]string{
+				"Composite:GPSLatitude":  strconv.FormatFloat(childGPS[0], 'f', -1, 64),
+				"Composite:GPSLongitude": strconv.FormatFloat(childGPS[1], 'f', -1, 64),
+			} {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: child.ID,
+					Source: "exiftool",
+					Key:    key,
+					Value:  value,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		// The geotagger resolved the parent's coordinates to Berlin.
+		if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+			NodeID:          parent.ID,
+			Lat:             52.52,
+			Lon:             13.405,
+			Source:          "exif",
+			SourceNodeID:    sql.NullInt64{},
+			CountryCode:     "DE",
+			Country:         "Germany",
+			Admin1:          "Berlin",
+			City:            "Berlin",
+			GeocoderVersion: 1,
+		}); err != nil {
+			return err
+		}
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID:     parent.ID,
+			TargetNodeID:     child.ID,
+			RelationshipType: "DERIVED_FROM",
+			Confidence:       0.95,
+			Tier:             2,
+			Resolver:         "test",
+			ReviewState:      "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("setup nodes: %v", err)
+	}
+	return parent, child
+}
+
+// TestInheritMetadataKeepsTheCityTheFileCarries covers the other half of
+// #673's rule: a child whose FILE already names its place keeps that name.
+// The city is not in node_metadata here -- an asset indexed before the
+// location tags were allow-listed has no row for them -- so the plan has to
+// read the file itself to see that the city is already there.
+func TestInheritMetadataKeepsTheCityTheFileCarries(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	writeLog := exiftoolDouble(t)
+
+	dir := t.TempDir()
+	childPath := filepath.Join(dir, "child.jpg")
+	// The file names its own place -- an editor's or the user's own value,
+	// never the resolved one.
+	if err := os.WriteFile(childPath, []byte("child bytes\nXMP-photoshop:City=Unser Garten\n"), 0o644); err != nil {
+		t.Fatalf("write child file: %v", err)
+	}
+	_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
+
+	deps := InheritDeps{DB: database, Prober: probe.New()}
+	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
+	if err != nil {
+		t.Fatalf("PlanInheritMetadata: %v", err)
+	}
+	for _, tag := range []string{"XMP-photoshop:City", "XMP-iptcExt:LocationShownCity"} {
+		if _, ok := plan.Tags[tag]; ok {
+			t.Errorf("the city's own value must not be overwritten, but %s was planned (%v)", tag, plan.Tags)
+		}
+	}
+	// The fields the file does not carry yet are still written.
+	if plan.Tags["XMP-photoshop:Country"] != "Germany" {
+		t.Errorf("XMP-photoshop:Country = %q, want Germany", plan.Tags["XMP-photoshop:Country"])
+	}
+
+	if _, err := InheritMetadata(ctx, deps, child.ID); err != nil {
+		t.Fatalf("InheritMetadata: %v", err)
+	}
+	for _, write := range writtenTags(t, writeLog) {
+		if strings.HasPrefix(write, "-XMP-photoshop:City=") || strings.HasPrefix(write, "-XMP-iptcExt:LocationShownCity=") {
+			t.Errorf("the city's own value must not be written over, got %q", write)
+		}
+	}
+}
+
+// TestInheritMetadataDoesNotNameTheParentsPlaceOnAChildWithItsOwnCoordinates
+// covers the coupled-value rule of the place names: a child with its own
+// coordinates is somewhere else than its parent, so the parent's place --
+// which names where the PARENT was -- must never be written onto it.
+func TestInheritMetadataDoesNotNameTheParentsPlaceOnAChildWithItsOwnCoordinates(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	writeLog := exiftoolDouble(t)
+
+	dir := t.TempDir()
+	childPath := filepath.Join(dir, "child.jpg")
+	if err := os.WriteFile(childPath, []byte("child bytes\n"), 0o644); err != nil {
+		t.Fatalf("write child file: %v", err)
+	}
+	// The child's own file carries Paris coordinates; the parent is in
+	// Berlin.
+	paris := [2]float64{48.8566, 2.3522}
+	_, child := seedPlaceFixture(t, database, locID, dir, childPath, &paris)
+
+	deps := InheritDeps{DB: database, Prober: probe.New()}
+	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
+	if err != nil {
+		t.Fatalf("PlanInheritMetadata: %v", err)
+	}
+	for _, tag := range []string{
+		"XMP-iptcExt:LocationShownCity", "XMP-photoshop:City",
+		"XMP-photoshop:State", "XMP-photoshop:Country", "XMP-iptcCore:CountryCode",
+	} {
+		if _, ok := plan.Tags[tag]; ok {
+			t.Errorf("the parent's place must not be named on a child with its own coordinates, but %s was planned (%v)", tag, plan.Tags)
+		}
+	}
+	if _, err := InheritMetadata(ctx, deps, child.ID); err != nil {
+		t.Fatalf("InheritMetadata: %v", err)
+	}
+	for _, write := range writtenTags(t, writeLog) {
+		if strings.Contains(write, "City=") || strings.Contains(write, "Country=") || strings.Contains(write, "CountryCode=") || strings.Contains(write, "State=") {
+			t.Errorf("no place name may be written onto a child with its own coordinates, got %q", write)
+		}
+	}
+}
+
+// TestInheritMetadataIsIdempotent proves the write is a one-off: the place
+// the first run wrote is in the file and in node_metadata afterwards, so the
+// second run has nothing left to write.
+func TestInheritMetadataIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	writeLog := exiftoolDouble(t)
+
+	dir := t.TempDir()
+	childPath := filepath.Join(dir, "child.jpg")
+	if err := os.WriteFile(childPath, []byte("child bytes\n"), 0o644); err != nil {
+		t.Fatalf("write child file: %v", err)
+	}
+	_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
+
+	deps := InheritDeps{DB: database, Prober: probe.New()}
+	tags, err := InheritMetadata(ctx, deps, child.ID)
+	if err != nil {
+		t.Fatalf("InheritMetadata: %v", err)
+	}
+	if tags["XMP-photoshop:City"] != "Berlin" {
+		t.Fatalf("the first run wrote %v, want the resolved city", tags)
+	}
+	writes := writtenTags(t, writeLog)
+	if len(writes) == 0 {
+		t.Fatal("the first run wrote nothing")
+	}
+
+	// The second run sees the place the first one wrote and has nothing
+	// left to do.
+	tags, err = InheritMetadata(ctx, deps, child.ID)
+	if err != nil {
+		t.Fatalf("second InheritMetadata: %v", err)
+	}
+	if len(tags) != 0 {
+		t.Errorf("the second run must plan nothing, got %v", tags)
+	}
+	if got := writtenTags(t, writeLog); len(got) != len(writes) {
+		t.Errorf("the second run wrote again: %v (was %v)", got, writes)
+	}
+}
+
+// containsTag reports whether want is among haystack.
+func containsTag(haystack []string, want string) bool {
+	for _, s := range haystack {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }

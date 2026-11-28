@@ -96,6 +96,21 @@ var exifRawAllowlist = map[string]bool{
 	"XMP:Rating":                   true,
 	"XMP:Label":                    true,
 	"XMP:Subject":                  true,
+	// The IPTC/XMP location the file itself carries (#673). Persisted so
+	// the inheritance plan can tell a file that already names its place
+	// from one that has room for the resolved place names. The IPTC-IIM
+	// names are the same fields in another group: a file that carries only
+	// "IPTC:City" names its place just as much as one that carries
+	// "XMP:City".
+	"XMP:City":                         true,
+	"XMP:LocationShownCity":            true,
+	"XMP:State":                        true,
+	"XMP:Country":                      true,
+	"XMP:CountryCode":                  true,
+	"IPTC:City":                        true,
+	"IPTC:Province-State":              true,
+	"IPTC:Country-PrimaryLocationName": true,
+	"IPTC:Country-PrimaryLocationCode": true,
 }
 
 func selectExifRaw(raw map[string]string) map[string]string {
