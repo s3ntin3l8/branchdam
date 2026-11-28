@@ -267,6 +267,29 @@ func TestPlanPlaceNames(t *testing.T) {
 		}
 	})
 
+	// A file that carries the IPTC extension's LocationShown STRUCTURE names
+	// its whole place at once. Its region and country must survive the
+	// inheritance like its city does -- a resolved Berlin region written
+	// over the file's Bavaria would be a second, conflicting region.
+	t.Run("a child whose file carries the LocationShown struct keeps its region and country", func(t *testing.T) {
+		named := child
+		named.FilePlace = Place{
+			City:        "Munich",
+			Admin1:      "Bavaria",
+			Country:     "Germany",
+			CountryCode: "DE",
+		}
+		got := Plan(located, named)
+		for _, tag := range []string{
+			"XMP-iptcExt:LocationShownCity", "XMP-photoshop:City",
+			"XMP-photoshop:State", "XMP-photoshop:Country", "XMP-iptcCore:CountryCode",
+		} {
+			if _, ok := got[tag]; ok {
+				t.Errorf("tag %q must not be written over the file's own place, got %v", tag, got)
+			}
+		}
+	})
+
 	t.Run("an unresolved place writes no location tags", func(t *testing.T) {
 		got := Plan(TagSet{Identifier: "uuid-parent"}, child)
 		for _, tag := range []string{
@@ -311,6 +334,24 @@ func TestPlaceFromRaw(t *testing.T) {
 		}
 	})
 
+	// The IPTC extension's "LocationShown" is a STRUCTURE: exiftool
+	// reports each member under its own name. An editor that writes the
+	// struct (Lightroom, Capture One) names all four parts of its place at
+	// once, and every one of them must be recognised -- otherwise the plan
+	// writes a resolved region and country over the ones the file has.
+	t.Run("reads the IPTC extension's LocationShown struct", func(t *testing.T) {
+		got := PlaceFromRaw(map[string]string{
+			"XMP:LocationShownCity":          "Munich",
+			"XMP:LocationShownProvinceState": "Bavaria",
+			"XMP:LocationShownCountryName":   "Germany",
+			"XMP:LocationShownCountryCode":   "DE",
+		})
+		want := Place{City: "Munich", Admin1: "Bavaria", Country: "Germany", CountryCode: "DE"}
+		if got != want {
+			t.Errorf("PlaceFromRaw = %+v, want %+v", got, want)
+		}
+	})
+
 	t.Run("ignores tags that are not a place", func(t *testing.T) {
 		got := PlaceFromRaw(map[string]string{
 			"EXIF:Make":         "SONY",
@@ -328,7 +369,12 @@ func TestPlaceFromRaw(t *testing.T) {
 	})
 
 	t.Run("IsPlaceKey knows the place keys", func(t *testing.T) {
-		for _, key := range []string{"XMP:City", "XMP:LocationShownCity", "XMP:State", "XMP:Country", "XMP:CountryCode", "IPTC:City", "IPTC:Province-State"} {
+		for _, key := range []string{
+			"XMP:City", "XMP:LocationShownCity", "XMP:LocationShownProvinceState",
+			"XMP:LocationShownCountryName", "XMP:LocationShownCountryCode",
+			"XMP:State", "XMP:Country", "XMP:CountryCode",
+			"IPTC:City", "IPTC:Province-State",
+		} {
 			if !IsPlaceKey(key) {
 				t.Errorf("IsPlaceKey(%q) = false, want true", key)
 			}

@@ -1054,6 +1054,61 @@ func TestInheritMetadataIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestInheritMetadataKeepsTheLocationShownStructTheFileCarries covers the
+// file's own IPTC-extension location struct. An editor that writes the
+// "LocationShown" struct (Lightroom, Capture One) names the city's region
+// and country in the SAME struct, and the inheritance must not write the
+// parent's resolved region and country over them: the file would end up
+// naming two different places.
+func TestInheritMetadataKeepsTheLocationShownStructTheFileCarries(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	writeLog := exiftoolDouble(t)
+
+	dir := t.TempDir()
+	childPath := filepath.Join(dir, "child.jpg")
+	// The file carries the whole LocationShown struct: its own city, region,
+	// country and country code.
+	content := "child bytes\n" +
+		"XMP-iptcExt:LocationShownCity=Munich\n" +
+		"XMP-iptcExt:LocationShownProvinceState=Bavaria\n" +
+		"XMP-iptcExt:LocationShownCountryName=Germany\n" +
+		"XMP-iptcExt:LocationShownCountryCode=DE\n"
+	if err := os.WriteFile(childPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write child file: %v", err)
+	}
+	_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
+
+	deps := InheritDeps{DB: database, Prober: probe.New()}
+	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
+	if err != nil {
+		t.Fatalf("PlanInheritMetadata: %v", err)
+	}
+	for _, tag := range []string{
+		"XMP-iptcExt:LocationShownCity", "XMP-photoshop:City",
+		"XMP-photoshop:State", "XMP-photoshop:Country", "XMP-iptcCore:CountryCode",
+	} {
+		if _, ok := plan.Tags[tag]; ok {
+			t.Errorf("the file's own place must not be overwritten, but %s was planned (%v)", tag, plan.Tags)
+		}
+	}
+
+	if _, err := InheritMetadata(ctx, deps, child.ID); err != nil {
+		t.Fatalf("InheritMetadata: %v", err)
+	}
+	for _, write := range writtenTags(t, writeLog) {
+		switch {
+		case strings.HasPrefix(write, "-XMP-iptcExt:LocationShownCity="),
+			strings.HasPrefix(write, "-XMP-photoshop:City="),
+			strings.HasPrefix(write, "-XMP-photoshop:State="),
+			strings.HasPrefix(write, "-XMP-photoshop:Country="),
+			strings.HasPrefix(write, "-XMP-iptcCore:CountryCode="):
+			t.Errorf("the file's own place must not be written over, got %q", write)
+		}
+	}
+}
+
 // containsTag reports whether want is among haystack.
 func containsTag(haystack []string, want string) bool {
 	for _, s := range haystack {

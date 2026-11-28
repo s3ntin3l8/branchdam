@@ -394,7 +394,11 @@ gets the parent's place: that would name the wrong place.
 A field the child's file already carries is never overwritten. The file
 itself is the source of truth here: the plan reads the child's file, so a
 city an editor or the user wrote into it is kept even when the asset was
-indexed before the location tags were persisted.
+indexed before the location tags were persisted. A file names its place
+under several spellings -- the legacy Photoshop `City`, the IPTC-IIM `City`,
+and the IPTC extension's `LocationShown` structure, which carries the city,
+region, country and country code together -- and any of them counts as the
+file already naming that part of its place.
 
 ### Similar assets
 

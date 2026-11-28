@@ -62,9 +62,21 @@ const (
 // is not the group the inherit writes them as: "XMP-photoshop:City" comes
 // back as "XMP:City", and the IPTC-IIM names come back under the "IPTC"
 // group.
+//
+// The IPTC extension's "LocationShown" is a STRUCTURE: exiftool reports each
+// of its members under its own name ("XMP:LocationShownCity",
+// "XMP:LocationShownProvinceState", "XMP:LocationShownCountryName",
+// "XMP:LocationShownCountryCode"), so an editor that writes the struct (as
+// Lightroom and Capture One do) names all four parts of its place in one
+// go. Missing the three siblings of LocationShownCity would let the plan
+// write a resolved region and country over the ones the file already
+// carries -- the same conflict the alias table exists to prevent.
 var placeAliases = map[string]placeField{
 	"XMP:City":                         placeCity,
 	"XMP:LocationShownCity":            placeCity,
+	"XMP:LocationShownProvinceState":   placeAdmin1,
+	"XMP:LocationShownCountryName":     placeCountry,
+	"XMP:LocationShownCountryCode":     placeCountryCode,
 	"XMP:State":                        placeAdmin1,
 	"XMP:Country":                      placeCountry,
 	"XMP:CountryCode":                  placeCountryCode,
@@ -85,6 +97,9 @@ var placeAliasOrder = []string{
 	"XMP:Country",
 	"XMP:CountryCode",
 	"XMP:LocationShownCity",
+	"XMP:LocationShownCountryCode",
+	"XMP:LocationShownCountryName",
+	"XMP:LocationShownProvinceState",
 	"XMP:State",
 }
 
