@@ -140,6 +140,25 @@ describe("AssetListPage search and sort", () => {
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ location: "Lisbon", offset: 0 }))
     );
   });
+
+  it("deduplicates city options that share the same city name", async () => {
+    vi.mocked(api.listLocations).mockResolvedValue({
+      places: [],
+      cities: [
+        { city: "Lisbon", admin1: "Lisbon", countryCode: "PT", country: "Portugal", count: 5 },
+        { city: "Lisbon", admin1: "Ohio", countryCode: "US", country: "United States", count: 2 },
+      ],
+      countries: [],
+    });
+    renderAt("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    const select = screen.getByLabelText("Location");
+    const cityOptions = select.querySelectorAll('optgroup[label="Cities"] option');
+    expect(cityOptions).toHaveLength(1);
+    expect(cityOptions[0]).toHaveValue("Lisbon");
+    expect(cityOptions[0]).toHaveTextContent("Lisbon (7)");
+  });
 });
 
 describe("AssetListPage uploader names", () => {

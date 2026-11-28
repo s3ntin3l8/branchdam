@@ -526,17 +526,35 @@ export default function AssetListPage() {
                   ))}
                 </optgroup>
               )}
-              {(locationFacets?.cities ?? []).length > 0 && (
-                <optgroup label="Cities">
-                  {locationFacets!.cities.map((c) => (
-                    <option key={`${c.city}-${c.admin1}-${c.countryCode}`} value={c.city}>
-                      {c.city}
-                      {c.admin1 ? `, ${c.admin1}` : ""}
-                      {c.countryCode ? `, ${c.countryCode}` : ""} ({c.count})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              {(() => {
+                const byName = new Map<
+                  string,
+                  { city: string; admin1: string; countryCode: string; count: number; ambiguous: boolean }
+                >();
+                for (const c of locationFacets?.cities ?? []) {
+                  const existing = byName.get(c.city);
+                  if (!existing) {
+                    byName.set(c.city, { ...c, ambiguous: false });
+                  } else {
+                    existing.count += c.count;
+                    existing.ambiguous = true;
+                  }
+                }
+                const cities = Array.from(byName.values());
+                return (
+                  cities.length > 0 && (
+                    <optgroup label="Cities">
+                      {cities.map((c) => (
+                        <option key={c.city} value={c.city}>
+                          {c.city}
+                          {!c.ambiguous && c.admin1 ? `, ${c.admin1}` : ""}
+                          {!c.ambiguous && c.countryCode ? `, ${c.countryCode}` : ""} ({c.count})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })()}
               {(locationFacets?.countries ?? []).length > 0 && (
                 <optgroup label="Countries">
                   {locationFacets!.countries.map((c) => (

@@ -148,4 +148,14 @@ describe("PlacesSettings", () => {
 
     await waitFor(() => expect(api.deletePlace).toHaveBeenCalledWith(1));
   });
+
+  it("renders an em dash instead of 0 assets when location facets fail to load", async () => {
+    vi.mocked(api.listPlaces).mockResolvedValue({ places: [samplePlace] });
+    vi.mocked(api.listLocations).mockRejectedValue(new Error("facets unavailable"));
+    renderPlaces();
+
+    await screen.findByText("Dolomites Basecamp");
+    await waitFor(() => expect(screen.getByText("—")).toBeInTheDocument());
+    expect(screen.queryByText(/0 assets/)).not.toBeInTheDocument();
+  });
 });

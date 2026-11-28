@@ -128,7 +128,7 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 2
+        "nodes": 5
       }
     ],
     "console": [
@@ -200,7 +200,7 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 92
+        "nodes": 94
       }
     ],
     "console": [
@@ -218,7 +218,7 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 4
+        "nodes": 6
       }
     ],
     "console": [

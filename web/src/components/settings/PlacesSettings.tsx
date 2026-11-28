@@ -168,7 +168,11 @@ function PlaceForm({
 
 export function PlacesSettings() {
   const { data: placesData, isLoading, isError } = usePlaces();
-  const { data: facetsData } = useLocationFacets();
+  const {
+    data: facetsData,
+    isLoading: facetsLoading,
+    isError: facetsError,
+  } = useLocationFacets();
   const createPlace = useCreatePlace();
   const updatePlace = useUpdatePlace();
   const deletePlace = useDeletePlace();
@@ -234,7 +238,8 @@ export function PlacesSettings() {
       ) : (
         <ul className="divide-y divide-neutral-800" aria-label="Named places">
           {places.map((place) => {
-            const assetCount = countByPlaceId.get(place.id) ?? 0;
+            const assetCount =
+              facetsLoading || facetsError ? null : (countByPlaceId.get(place.id) ?? 0);
             const isEditing = editingId === place.id;
             return (
               <li key={place.id} className="py-3 first:pt-0 last:pb-0">
@@ -263,7 +268,9 @@ export function PlacesSettings() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-neutral-200">{place.name}</span>
                         <span className="text-xs text-neutral-400">
-                          {assetCount} asset{assetCount === 1 ? "" : "s"}
+                          {assetCount === null
+                            ? "—"
+                            : `${assetCount} asset${assetCount === 1 ? "" : "s"}`}
                         </span>
                       </div>
                       <p className="font-mono text-xs text-neutral-500">
