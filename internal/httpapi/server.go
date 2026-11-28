@@ -32,6 +32,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/email"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
@@ -152,6 +153,10 @@ type Deps struct {
 	// Watcher, if set, is the continuous filesystem watcher supervisor.
 	// Used by /api/v1/storage-health to report watcher daemon telemetry.
 	Watcher *pipeline.WatcherSupervisor
+
+	// Geotag, if set, is kicked after a manual location is cleared so the
+	// automatic one comes back without waiting for the interval.
+	Geotag *geotag.Worker
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -228,6 +233,7 @@ type Server struct {
 	spaBuildId     string
 	tracker        *pipeline.ScanTracker
 	watcher        *pipeline.WatcherSupervisor
+	geotag         *geotag.Worker
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -338,6 +344,7 @@ func New(d Deps) *Server {
 		version:        version,
 		tracker:        d.Tracker,
 		watcher:        d.Watcher,
+		geotag:         d.Geotag,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,
 		requestRestart: d.RequestRestart,
@@ -707,12 +714,15 @@ func isOwnPATManagement(r *http.Request) bool {
 }
 
 // isUserEnrichment reports whether r is an authenticated user writing
-// or reading tags and annotations, other than the admin-only revert.
+// or reading tags, annotations, a manual location or named places, other
+// than the admin-only revert. Location and place handlers still refuse
+// assistants (locationEditor), and their PAT writes stay in the admin
+// group, so only a person gets through for those.
 // GET already bypasses RequireAdmin; the skip matters for POST, PUT
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || !isEnrichmentAPI(r.URL.Path) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path)) {
 		return false
 	}
 	p, ok := auth.From(r.Context())

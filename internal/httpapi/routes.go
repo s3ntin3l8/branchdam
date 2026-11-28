@@ -78,6 +78,14 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Put(api, "/api/v1/assets/{id}/annotations/description", s.handlePutAssetDescription)
 	huma.Get(api, "/api/v1/tags", s.handleListTags)
 	huma.Post(api, "/api/v1/tags/revert", s.handleRevertAssistantTags)
+	huma.Get(api, "/api/v1/assets/{id}/location", s.handleGetAssetLocation)
+	huma.Put(api, "/api/v1/assets/{id}/location", s.handlePutAssetLocation)
+	huma.Delete(api, "/api/v1/assets/{id}/location", s.handleDeleteAssetLocation)
+	huma.Get(api, "/api/v1/locations", s.handleListLocations)
+	huma.Get(api, "/api/v1/places", s.handleListPlaces)
+	huma.Post(api, "/api/v1/places", s.handleCreatePlace)
+	huma.Put(api, "/api/v1/places/{id}", s.handleUpdatePlace)
+	huma.Delete(api, "/api/v1/places/{id}", s.handleDeletePlace)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Register(api, huma.Operation{
@@ -431,6 +439,9 @@ type ListAssetsInput struct {
 	// Tag is an exact normalised tag. Blank disables the filter.
 	// It combines with q and the other filters.
 	Tag string `query:"tag" maxLength:"64"`
+	// Location matches a resolved city, region, country (name or ISO
+	// code) or named place, case-insensitively. Blank disables it.
+	Location string `query:"location" maxLength:"128"`
 	// Sort picks the list order from a fixed whitelist; anything else is
 	// a 422 from Huma's enum validation before the handler runs. The
 	// default uses bm25 for q, otherwise id DESC; explicit newest uses id DESC.
@@ -511,6 +522,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	// to the filtered path's "every lifecycle state" semantics.
 	nameQuery := nameQueryParam(in.Q)
 	ftsQuery := assetFTSQuery(in.Q)
+	locationQuery := nameQueryParam(in.Location)
 	tagQuery, err := tagQueryParam(in.Tag)
 	if err != nil {
 		return nil, err
@@ -525,13 +537,13 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 
 	if !hasFilters {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Sort: sortKey,
+			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Sort: sortKey,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
 		}
 		total, err = s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
-			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery,
+			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery,
 		})
 		if err != nil {
 			total = int64(len(rows))
@@ -543,6 +555,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			NameQuery:         nameQuery,
 			FtsQuery:          ftsQuery,
 			Tag:               tagQuery,
+			Location:          locationQuery,
 			Sort:              sortKey,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
@@ -558,6 +571,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			NameQuery:         nameQuery,
 			FtsQuery:          ftsQuery,
 			Tag:               tagQuery,
+			Location:          locationQuery,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
 			GraphStatus:       graphStatus,

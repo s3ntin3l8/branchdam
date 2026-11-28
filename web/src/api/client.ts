@@ -6,6 +6,7 @@ import type {
   AssetGraph,
   AssetQueryParams,
   AssetSyncStatus,
+  AssetLocation,
   AssetTag,
   AuditEntry,
   AuditQueryParams,
@@ -31,6 +32,7 @@ import type {
   ListUsersParams,
   ListUsersResponse,
   SimilarAssetsResponse,
+  LocationFacets,
   LoginInput,
   LoginResponse,
   Me,
@@ -48,6 +50,8 @@ import type {
   PasswordResetRequestInput,
   PasswordResetRequestResponse,
   PathRewrite,
+  Place,
+  PlaceInput,
   PostRestartResponse,
   PruneRequest,
   PruneResponse,
@@ -278,6 +282,7 @@ export const api = {
     if (params.uploadedByUserId) qs.set("uploadedByUserId", String(params.uploadedByUserId));
     if (params.q?.trim()) qs.set("q", params.q.trim());
     if (params.tag?.trim()) qs.set("tag", params.tag.trim());
+    if (params.location?.trim()) qs.set("location", params.location.trim());
     if (params.sort && params.sort !== "newest") qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
@@ -302,6 +307,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getAssetLocation: (id: number) => request<{ location: AssetLocation | null }>(`/api/v1/assets/${id}/location`),
+  putAssetLocation: (id: number, lat: number, lon: number) =>
+    request<{ location: AssetLocation | null }>(`/api/v1/assets/${id}/location`, {
+      method: "PUT",
+      body: JSON.stringify({ lat, lon }),
+    }),
+  deleteAssetLocation: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/assets/${id}/location`, { method: "DELETE" }),
+  listLocations: () => request<LocationFacets>("/api/v1/locations"),
+  listPlaces: () => request<{ places: Place[] }>("/api/v1/places"),
+  createPlace: (body: PlaceInput) =>
+    request<Place>("/api/v1/places", { method: "POST", body: JSON.stringify(body) }),
+  updatePlace: (id: number, body: PlaceInput) =>
+    request<Place>(`/api/v1/places/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deletePlace: (id: number) => request<{ ok: boolean }>(`/api/v1/places/${id}`, { method: "DELETE" }),
   getAssetFacets: () => request<{ cameraModels: string[] }>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<Asset>(`/api/v1/assets/${id}`),
   getSimilarAssets: (id: number) => request<SimilarAssetsResponse>(`/api/v1/assets/${id}/similar`),

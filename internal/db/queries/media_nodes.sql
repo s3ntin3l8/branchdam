@@ -28,6 +28,7 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -37,6 +38,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
 ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
@@ -78,7 +91,8 @@ SELECT COUNT(*)
 FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
-                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query) AS p
+                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -86,7 +100,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
-       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query));
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query));
 
 -- name: ListMediaNodesFiltered :many
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -115,6 +141,7 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
@@ -132,6 +159,18 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
 ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
@@ -161,7 +200,8 @@ SELECT COUNT(*)
 FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
-                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query) AS p
+                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
@@ -177,7 +217,19 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
-       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query));
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query));
 
 -- name: ListCameraModelFacets :many
 -- COALESCE is not a null-guard here -- the WHERE clause already excludes

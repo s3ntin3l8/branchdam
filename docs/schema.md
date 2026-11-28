@@ -198,6 +198,7 @@ Every migration after `00001_init.sql`, in order:
 | `00044_live_node_lookup_indexes.sql` | `idx_media_nodes_file_name ON media_nodes(file_name)`, `idx_media_nodes_document_id ON media_nodes(document_id)` | Two live-node lookups had no supporting index and did a full table scan on `media_nodes` on every lineage resolution: `ListLiveNodesByFileName` (`file_name = ?1`) and `ListLiveNodesByDocumentID` (`document_id = ?1`). `document_id` sat next to `ix_media_nodes_origdocid`, but that index is on `original_document_id` -- a different column. Both queries are also now row-capped (500) like the filename-stem lookup; the cap keeps the project-sidecar resolver's "exactly one node" filename match intact, because a truncated group is still "more than one" and is still skipped as ambiguous. Plain (not partial) indexes: the live-state predicate leaves nearly every row live, so a partial index would not be meaningfully smaller. Index-only, no data change |
 | `00046_actor_audit_auth_provider.sql` | `actor_audit.auth_provider` (nullable, CHECK `authentik`/`local`/`pat`/`oauth`), `actor_audit.pat_id` (nullable FK to `user_pats`, ON DELETE RESTRICT) | A PAT request and the owner's own click used to look identical. `auth_provider` is NULL for machine/system/anonymous actors and for rows written before this migration; an empty forward-auth provider is stored as `authentik`. `pat_id` names the token. `oauth` is reserved and unused |
 | `00047_media_edges_review_source.sql` | `media_edges.review_source` (nullable, CHECK `human`/`assistant`); `v_media_edges_resolved` recreated to expose it | An assistant confirm stays `CONFIRMED`. The column records who decided: `human` from the REST confirm, reject and manual-create routes, `assistant` from the MCP review tools. NULL is a resolver row or a reset decision. Down drops the column and restores the previous view |
+| `00049_node_locations.sql` | `node_locations` (one row per node), `places`, `node_places`; `v_media_nodes_search` and every FTS trigger recreated, plus triggers on the three new tables | Where an asset was shot, resolved offline by `internal/geotag`. See "Locations" below. `node_locations` and `node_places` are auxiliary (rows are deleted when evidence goes away); FKs stay `RESTRICT`. Down drops the tables and restores the 00048 view and triggers |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -320,6 +321,61 @@ an exact tag filter on top of the other list filters.
 `GET /api/v1/tags` counts tags on live nodes only (not archived,
 trashed, or superseded). `POST /api/v1/tags/revert` deletes assistant
 rows (optional `patId` and `since`) and is admin-only.
+
+### Locations
+
+`node_locations` (migration 00049) holds one resolved location per node.
+`source` says where the point came from, in order of precedence:
+
+1. `exif`: the node's own `Composite:GPSLatitude/Longitude` rows in
+   `node_metadata`, from a scan or the agent drainer.
+2. `dji_srt`: the first fix of a DJI `.srt` telemetry proxy
+   (`source_node_id` is the `.srt` node). The worker reads the `.srt` file
+   itself through `storage.Guard.OpenRead`, outside any transaction, and
+   caches the point as `node_metadata` (`source` `internal`, keys
+   `DJISRT:Status`, `DJISRT:GPSLatitude`, `DJISRT:GPSLongitude`, and
+   `DJISRT:Stamp`, the node's `mtime_unix:size_bytes` at the read, so a file
+   that changes later, for example a copy that was still running, is read again). Edge
+   evidence is never used for coordinates, because a paired device can
+   write it. The edge must be an active `PROXY_OF` from an mp4/mov to an
+   `.srt` in the same directory with the same stem (the resolver's rule).
+   Any review state but `REJECTED` counts: a location authorises nothing.
+3. `lineage`: the winning parent's location (`source_node_id`). The
+   winner ranks exactly as `pipeline.PickWinningParent` (the rule
+   metadata inheritance uses). Inactive edges (`is_active = 0`) count for
+   neither this nor the DJI branch.
+
+A `user` row (`set_by_user_id`) is a person's manual location and
+outranks all three. The worker only refreshes its names after a
+`geocoder_version` bump. `(0, 0)` is "no fix" and is ignored.
+
+`internal/geo` turns coordinates into `city`, `admin1` (region) and
+`country`/`country_code` from an embedded GeoNames extract, with no
+network access. A place covers a radius that grows with its population,
+so a city centre is named after the city rather than a small locality
+nearby. Near a border the country is the named place's country, which
+can be the neighbour's.
+
+`places` are named areas a person defines (centre and `radius_m`).
+`node_places` lists which located nodes fall inside each one. It is
+computed in Go, refreshed when a location or a place changes. A place
+refresh pages through the bounding box 500 nodes per writer transaction.
+A manual location of `(0, 0)` is refused (400), as it means "no fix".
+
+City, region, country and place names feed the `meta` column of
+`media_nodes_fts`. `GET /api/v1/assets?location=` matches any of them
+(or the ISO country code) case-insensitively. Renaming a place re-indexes
+its members through `places_fts_update`. `GET /api/v1/locations` returns
+facets with live-node counts.
+
+`geotag.Worker` nominates only nodes whose stored row differs from what
+the evidence calls for (`ListGeotagCandidates`), so an idle pass writes
+nothing. A pass that changed something is followed by another, so
+multi-hop lineage converges. An SSE broadcast (a scan commit or an edge
+review) kicks a pass, at most every 10 s. `metadata.autoLocation`
+switches it off live. Inherited GPS that `InheritMetadata` wrote into a
+child file reads back as `exif` after a rescan: `source` is where the
+coordinates were read, not where they first came from.
 
 ### Similar assets
 

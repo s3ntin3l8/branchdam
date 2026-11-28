@@ -771,4 +771,3 @@ describe("AssetDetailPage similar", () => {
     expect(screen.getByText("distance 3")).toBeInTheDocument();
   });
 });
-
