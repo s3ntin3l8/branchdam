@@ -11,6 +11,13 @@
 //	name \t lat \t lon \t country code \t admin1 name \t population
 //
 // followed by a "#countries" line and one "code \t name" line per country.
+//
+// With -ne-dir it also packs the country boundaries from the Natural Earth
+// 1:10m admin-0 countries shapefile (public domain) into
+// internal/geo/data/countries.bin.gz:
+//
+//	go run ./scripts/geo-data -dir <dump dir> -ne-dir <shapefile dir>
+//
 // Run `make geo-data` and bump geo.Version when the data changes.
 package main
 
@@ -43,12 +50,22 @@ type place struct {
 func main() {
 	dir := flag.String("dir", "", "directory holding the GeoNames dump files")
 	out := flag.String("out", "internal/geo/data/places.tsv.gz", "output path")
+	neDir := flag.String("ne-dir", "", "directory holding the Natural Earth "+neShapefile+".shp and .dbf")
+	countriesOut := flag.String("countries-out", "internal/geo/data/countries.bin.gz", "output path for the packed country boundaries")
 	flag.Parse()
 	if *dir == "" {
 		fmt.Fprintln(os.Stderr, "geo-data: -dir is required")
 		os.Exit(2)
 	}
 	if err := run(*dir, *out); err != nil {
+		fmt.Fprintln(os.Stderr, "geo-data:", err)
+		os.Exit(1)
+	}
+	if *neDir == "" {
+		fmt.Fprintln(os.Stderr, "geo-data: -ne-dir not set, skipping the country boundaries")
+		return
+	}
+	if err := writeCountries(*neDir, *countriesOut); err != nil {
 		fmt.Fprintln(os.Stderr, "geo-data:", err)
 		os.Exit(1)
 	}

@@ -72,16 +72,116 @@ func TestLookupNothingNear(t *testing.T) {
 	}
 }
 
-// A point a few hundred metres inside Germany at Kehl/Strasbourg resolves to
-// whichever town is nearest. This documents the known limit: near a border
-// the country comes from the nearest place, not from a country polygon.
+// The country comes from the boundary polygon, not from the place that
+// happens to be nearest: the towns on both sides of the Rhine and of the
+// Rio Grande must each keep their own country. The coordinates are the
+// GeoNames centres of the towns, so each one must also name itself.
 func TestLookupNearBorderUsesNearestPlace(t *testing.T) {
-	p, ok := Lookup(48.5734, 7.8100) // Kehl, DE, across the Rhine from Strasbourg
-	if !ok {
-		t.Fatal("nothing found near Kehl")
+	cases := []struct {
+		name     string
+		lat, lon float64
+		wantCC   string
+		wantCity string
+	}{
+		// Kehl and Strasbourg face each other across the Rhine.
+		{"Kehl", 48.5730, 7.8152, "DE", "Kehl"},
+		{"Strasbourg centre", 48.5839, 7.7455, "FR", "Strasbourg"},
+		// Basel and Weil am Rhein face each other across the Rhine.
+		{"Basel", 47.5584, 7.5733, "CH", "Basel"},
+		{"Weil am Rhein", 47.5933, 7.6208, "DE", "Weil am Rhein"},
+		// El Paso and Ciudad Juarez face each other across the Rio Grande.
+		{"El Paso", 31.7587, -106.4869, "US", "El Paso"},
+		{"Ciudad Juarez", 31.7202, -106.4608, "MX", "Ciudad Juárez"}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, ok := Lookup(tc.lat, tc.lon)
+			if !ok {
+				t.Fatalf("Lookup(%v, %v) found nothing", tc.lat, tc.lon)
+			}
+			if p.CountryCode != tc.wantCC {
+				t.Fatalf("country = %s (%s), want %s (city %q)", p.CountryCode, p.Country, tc.wantCC, p.City)
+			}
+			if p.City != tc.wantCity {
+				t.Fatalf("city = %q, want %q", p.City, tc.wantCity)
+			}
+		})
 	}
-	if p.CountryCode != "DE" && p.CountryCode != "FR" {
-		t.Fatalf("country = %s, want DE or FR", p.CountryCode)
+}
+
+// Points that lie inside a country but within reach of a place in the
+// neighbour: the place must not lend its country to them. These are the
+// cases the boundary polygon fixes and the nearest-place rule got wrong.
+//
+// The complement is a point no country covers: there the nearest place
+// names it, and its country with it.
+func TestLookupNearBorderIgnoresNeighbouringPlace(t *testing.T) {
+	cases := []struct {
+		name     string
+		lat, lon float64
+		wantCC   string
+		wantCity string // empty: any city in that country is fine
+	}{
+		// Inside Germany, but Strasbourg's coverage radius reaches here.
+		{"Germany under Strasbourg", 48.5434, 7.8240, "DE", ""},
+		// Inside Switzerland, but a German town is closer.
+		{"Switzerland next to Germany", 47.4833, 7.5088, "CH", ""},
+		// Inside Mexico, but El Paso's coverage radius reaches here.
+		{"Mexico under El Paso", 31.7387, -106.5009, "MX", ""},
+		// Open sea off Biarritz: no polygon covers the point, so the
+		// nearest place names it, country included.
+		{"sea near Biarritz", 43.60, -1.70, "FR", "Biarritz"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, ok := Lookup(tc.lat, tc.lon)
+			if !ok {
+				t.Fatalf("Lookup(%v, %v) found nothing", tc.lat, tc.lon)
+			}
+			if p.CountryCode != tc.wantCC {
+				t.Fatalf("country = %s (%s, city %q), want %s", p.CountryCode, p.Country, p.City, tc.wantCC)
+			}
+			if tc.wantCity != "" && p.City != tc.wantCity {
+				t.Fatalf("city = %q, want %q", p.City, tc.wantCity)
+			}
+		})
+	}
+}
+
+// The known limit of the boundary dataset: Natural Earth's 1:10m admin-0
+// polygons are simplified to roughly a kilometre, so a point that lies
+// inside one country but within about a kilometre of the border can fall
+// inside the neighbour's polygon. Konstanz, in Germany, sits 1.1 km from
+// Kreuzlingen, in Switzerland, and its own coordinate is inside the
+// Swiss polygon.
+//
+// The data is the limit, not the lookup: preferring the nearer place
+// would bring back the bug the polygons fix (a shot in Kehl naming
+// Strasbourg). This test pins the trade-off so it stays visible.
+func TestLookupKnownLimitBoundaryAccuracy(t *testing.T) {
+	p, ok := Lookup(47.6603, 9.1758) // Konstanz
+	if !ok {
+		t.Fatal("nothing found near Konstanz")
+	}
+	if p.CountryCode != "CH" {
+		t.Fatalf("country = %s (%s), want CH", p.CountryCode, p.Country)
+	}
+	if p.City != "Kreuzlingen" {
+		t.Fatalf("city = %q, want Kreuzlingen", p.City)
+	}
+}
+
+// A country that has a hole in it: Lesotho sits inside South Africa, and
+// both must name themselves.
+func TestLookupCountryWithHole(t *testing.T) {
+	p, ok := Lookup(-29.3151, 27.4869) // Maseru, Lesotho
+	if !ok {
+		t.Fatal("nothing found near Maseru")
+	}
+	if p.CountryCode != "LS" {
+		t.Fatalf("country = %s (%s), want LS", p.CountryCode, p.Country)
+	}
+	if p.City != "Maseru" {
+		t.Fatalf("city = %q, want Maseru", p.City)
 	}
 }
 

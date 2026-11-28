@@ -181,9 +181,11 @@ check-web: web-lint web-typecheck web-test web-build ## Frontend pre-PR gate
 contract-fixtures: web-stub ## Regenerate docs/contract/fixtures (agent API wire shapes) from the server DTOs
 	go test -tags sqlite_fts5 ./internal/httpapi/ -run 'TestContractFixtures$$' -count=1 -update-contract
 
-geo-data: ## Regenerate internal/geo/data/places.tsv.gz from a GeoNames dump in GEONAMES_DIR (cities1000.txt, countryInfo.txt, admin1CodesASCII.txt); bump geo.Version after
+geo-data: ## Regenerate internal/geo/data/places.tsv.gz and countries.bin.gz from a GeoNames dump (GEONAMES_DIR) and the Natural Earth admin-0 countries (NATURALEARTH_DIR); bump geo.Version after
 	@test -n "$(GEONAMES_DIR)" || { echo "set GEONAMES_DIR to a directory with the GeoNames dump files (https://download.geonames.org/export/dump/)"; exit 2; }
-	go run ./scripts/geo-data -dir "$(GEONAMES_DIR)" -out internal/geo/data/places.tsv.gz
+	@test -n "$(NATURALEARTH_DIR)" || { echo "set NATURALEARTH_DIR to a directory with ne_10m_admin_0_countries.shp and .dbf (https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)"; exit 2; }
+	go run ./scripts/geo-data -dir "$(GEONAMES_DIR)" -out internal/geo/data/places.tsv.gz \
+		-ne-dir "$(NATURALEARTH_DIR)" -countries-out internal/geo/data/countries.bin.gz
 
 sqlc-generate: ## Regenerate internal/db/sqlcgen from internal/db/queries
 	sqlc generate

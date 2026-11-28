@@ -353,8 +353,12 @@ outranks all three. The worker only refreshes its names after a
 `country`/`country_code` from an embedded GeoNames extract, with no
 network access. A place covers a radius that grows with its population,
 so a city centre is named after the city rather than a small locality
-nearby. Near a border the country is the named place's country, which
-can be the neighbour's.
+nearby. The country comes from an embedded Natural Earth boundary
+polygon, not from the place, so near a border it follows the polygon
+rather than the nearest town; the city is then picked among the places of
+that country only. The 1:10m boundary is simplified to about a kilometre,
+so a point that close to a border can still be named for the neighbouring
+country.
 
 `places` are named areas a person defines (centre and `radius_m`).
 `node_places` lists which located nodes fall inside each one. It is
