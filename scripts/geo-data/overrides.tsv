@@ -1,4 +1,156 @@
 #overrides name lat lon country_code (GeoNames, CC BY 4.0)
-# Confirmed simplification errors only; do not copy territorial disagreements.
-# Konstanz: its GeoNames centre falls in the simplified Swiss polygon (#682).
+# Curated corrections for confirmed simplification errors of the Natural
+# Earth 1:10m boundaries; do not copy territorial disagreements.
+#
+# Every row is a GeoNames place whose centre falls inside the neighbouring
+# country's polygon because the simplified boundary runs through the place
+# instead of around it. Each row was checked against the place's country
+# and administrative unit, and against an independent source where the
+# border itself was unclear. The candidates are listed in
+# internal/geo/data/disagreements.tsv: that report is curation input, never
+# an automatic override list.
+#
+# A row corrects the place it names and nothing else. The correction covers a
+# fixed 1 km circle, and on six rows that circle reaches the twin town across
+# the border: Wervicq-Sud (FR) reaches Wervik (BE, 734 m), Rheinfelden (DE)
+# reaches Rheinfelden AG (CH, 818 m), Stara Gradiška (HR) reaches Gradiška
+# (BA, 743 m), Grosbliederstroff (FR) reaches Kleinblittersdorf (DE, 960 m),
+# Stadtbredimus (LU) reaches Palzem (DE, 464 m) and Ronago (IT) reaches
+# Novazzano (CH, 939 m). The correction stands down where the polygon
+# country has a place of its own nearby, so each of those twin towns keeps
+# its own country and names itself. Do not add a row that re-labels a place
+# the polygon already gives the right country to: the geo test fails if one
+# does.
+#
+# Excluded on purpose: Grabovci, Gornji Vinjani and Otrić-Seoci (HR -> BA).
+# Which country those three villages belong to is a territorial
+# disagreement, not a simplification error: the Croatia-BiH border is fixed
+# by the Treaty on the State Border of 30 July 1999, which neither
+# parliament has ratified and which is therefore only provisionally applied,
+# so the line in that stretch stays unsettled. They keep the polygon
+# country.
+#
+# DE -> CH: the simplified High Rhine border runs through the German towns;
+# Büsingen is a German enclave inside Switzerland, Campione the Italian one
+# inside Switzerland (see IT -> CH below).
+Stühlingen	47.7458	8.4481	DE
+Rheinfelden	47.5601	7.7871	DE
+Murg	47.5549	8.0218	DE
 Konstanz	47.6603	9.1758	DE
+Hohentengen	47.5701	8.4325	DE
+Büsingen	47.6964	8.6876	DE
+Bad Säckingen	47.5537	7.9461	DE
+Albbruck	47.5908	8.1295	DE
+Eggingen	47.7000	8.4000	DE
+#
+# FR -> BE: the simplified Franco-Belgian border runs through the French
+# border villages of the Nord and the Ardennes.
+Willems	50.6321	3.2384	FR
+Wervicq-Sud	50.7745	3.0421	FR
+Quiévrechain	50.3917	3.6681	FR
+Mouchin	50.5164	3.2963	FR
+Mont-Saint-Martin	49.5436	5.7834	FR
+Leers	50.6822	3.2443	FR
+Jeumont	50.2966	4.1011	FR
+Halluin	50.7863	3.1261	FR
+Gorcy	49.5349	5.6849	FR
+Crespin	50.4211	3.6614	FR
+Camphin-en-Pévèle	50.5956	3.2608	FR
+Boeschepe	50.8000	2.7000	FR
+Baisieux	50.6084	3.2525	FR
+#
+# RO -> BG: the simplified Danube border runs through the Romanian river
+# ports and Danube villages.
+Sărata	43.7744	24.0335	RO
+Poiana	43.7419	24.9524	RO
+Ostroveni	43.8000	23.9000	RO
+Orlea Nouă	43.7552	24.3583	RO
+Orlea	43.7500	24.3833	RO
+Olteniţa	44.0833	26.6333	RO
+Năsturelu	43.6667	25.4667	RO
+Islaz	43.7201	24.7644	RO
+Gura Padinii	43.7570	24.3162	RO
+Grojdibodu	43.7500	24.2667	RO
+Gârcov	43.7591	24.6158	RO
+Corabia	43.7751	24.5015	RO
+Bechet	43.7819	23.9571	RO
+#
+# CI -> GH: the simplified Ghana border runs through the Ivorian border
+# villages of the Comoé and Zanzan districts (the Tano river border).
+Takikroum	7.2370	-2.9600	CI
+Nougoua	5.3418	-2.7766	CI
+Noé	5.2939	-2.7848	CI
+Ngam	7.6827	-2.8956	CI
+Kouassissérénou	7.6527	-2.9074	CI
+Baoulékofikro	7.3750	-2.9701	CI
+Atokoum	7.4969	-2.9429	CI
+Kouadiokrou	7.0950	-3.0353	CI
+Kobadukrom	7.2913	-2.9731	CI
+Kadja-Gnanzoukro	5.1655	-2.7464	CI
+Ehanian-Tanoé	5.2421	-2.7664	CI
+Saykro	5.2736	-2.7837	CI
+N'Détiesso-Sokoura	7.4743	-2.9437	CI
+#
+# HR -> BA: the simplified Neretva and Sava border runs through the Croatian
+# border towns. Grabovci, Gornji Vinjani and Otrić-Seoci are excluded: the
+# Croatia-BiH border is unsettled there, so their country is a territorial
+# disagreement and not a simplification error.
+Stara Gradiška	45.1486	17.2467	HR
+Slavonski Kobaš	45.1064	17.7456	HR
+Oprisavci	45.1464	18.2158	HR
+Metković	43.0542	17.6483	HR
+Jasenovac	45.2717	16.9117	HR
+Dvor	45.0703	16.3775	HR
+Davor	45.1153	17.5164	HR
+#
+# FR -> DE: the simplified Franco-German border runs through the Alsatian and
+# Lorraine border towns.
+Wissembourg	49.0371	7.9455	FR
+Spicheren	49.1925	6.9661	FR
+Schœneck	49.2167	6.9167	FR
+Petite-Rosselle	49.2118	6.8561	FR
+Merten	49.2490	6.6646	FR
+Lauterbourg	48.9751	8.1785	FR
+Grosbliederstroff	49.1581	7.0241	FR
+Chalampé	47.8202	7.5411	FR
+Carling	49.1664	6.7156	FR
+Bliesbruck	49.1154	7.1811	FR
+#
+# LU -> DE: the simplified Moselle, Our and Sûre border runs through the
+# Luxembourg border towns.
+Wormeldange	49.6111	6.4055	LU
+Wasserbillig	49.7153	6.4986	LU
+Vianden	49.9350	6.2089	LU
+Stadtbredimus	49.5628	6.3644	LU
+Schengen	49.4700	6.3620	LU
+Rosport	49.8047	6.5053	LU
+Remich	49.5450	6.3669	LU
+Reisdorf	49.8686	6.2678	LU
+Grevenmacher	49.6775	6.4402	LU
+Echternach	49.8121	6.4185	LU
+#
+# IT -> CH: the simplified border runs through the Italian lakeside towns;
+# Campione d'Italia is an Italian exclave inside Switzerland.
+Porto Ceresio	45.9128	8.8968	IT
+Lavena Ponte Tresa	45.9671	8.8573	IT
+Pino sulla Sponda del Lago Maggiore	46.1008	8.7387	IT
+Campione	45.9682	8.9718	IT
+Saltrio	45.8735	8.9244	IT
+Bizzarone	45.8343	8.9427	IT
+Brusimpiano	45.9447	8.8895	IT
+Clivio	45.8628	8.9308	IT
+Cremenaga	45.9894	8.8033	IT
+Ronago	45.8323	8.9836	IT
+#
+# RO -> RS: the simplified Danube border runs through the Romanian river
+# ports and Danube villages.
+Sviniţa	44.4997	22.1061	RO
+Şimian	44.6142	22.7072	RO
+Pojejena	44.7742	21.5792	RO
+Coronini	44.6800	21.6855	RO
+Ostrovu Mare	44.3793	22.5158	RO
+Liubcova	44.6589	21.8956	RO
+Izvoarele	44.3096	22.6635	RO
+Dubova	44.6167	22.2667	RO
+Drobeta-Turnu Severin	44.6269	22.6529	RO
+Berzasca	44.6471	21.9543	RO

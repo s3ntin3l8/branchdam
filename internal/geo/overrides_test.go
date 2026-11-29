@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/geo/poly"
 )
 
 func gzipOverride(t *testing.T, rows string) []byte {
@@ -79,18 +81,98 @@ func TestOverrideNearestAndRadius(t *testing.T) {
 			cosLat: math.Cos(10 * math.Pi / 180), lonRads: lon * math.Pi / 180}
 	}
 	idx := &index{overrides: []entry{makeEntry(20, "DE"), makeEntry(20.005, "CH")}}
-	if cc := idx.overrideCountry(10, 20.004); cc != "CH" {
+	if cc := idx.overrideCountry(10, 20.004, "PL"); cc != "CH" {
 		t.Fatalf("overlapping overrides = %q, want nearest CH", cc)
 	}
 	idx.overrides[1] = makeEntry(20, "CH")
-	if cc := idx.overrideCountry(10, 20); cc != "DE" {
+	if cc := idx.overrideCountry(10, 20, "PL"); cc != "DE" {
 		t.Fatalf("tie = %q, want first DE", cc)
 	}
 	for _, metres := range []float64{999, 1001} {
 		lat, lon := destination(10, 20, 90, metres)
-		cc := idx.overrideCountry(lat, lon)
+		cc := idx.overrideCountry(lat, lon, "PL")
 		if (cc == "DE") != (metres < 1000) {
 			t.Fatalf("%v m: country = %q", metres, cc)
 		}
 	}
+}
+
+// An override that agrees with the polygon country changes nothing, and one
+// that would re-label the polygon country stands down where that country
+// has a place of its own nearby.
+func TestOverrideStandsDownForNeighbourPlace(t *testing.T) {
+	// Wervicq-Sud (FR) sits 734 m from Wervik (BE); Wervik's own centre
+	// must stay Belgian.
+	p, ok := Lookup(50.7807, 3.0385)
+	if !ok || p.CountryCode != "BE" || p.City != "Wervik" {
+		t.Fatalf("Lookup(Wervik) = %+v, %v; want BE/Wervik", p, ok)
+	}
+	// The curated place itself keeps its correction.
+	p, ok = Lookup(50.7745, 3.0421)
+	if !ok || p.CountryCode != "FR" || p.City != "Wervicq-Sud" {
+		t.Fatalf("Lookup(Wervicq-Sud) = %+v, %v; want FR/Wervicq-Sud", p, ok)
+	}
+}
+
+// A curated correction names the place it corrects. Its circle must not
+// re-label the centre of a place the polygon already gives the right
+// country to: the twin town across the border keeps its own country and
+// names itself. This walks every curated place and every neighbour inside
+// its circle, so the table cannot grow a row that swallows a twin town.
+func TestOverrideDoesNotRelabelNeighbourPlace(t *testing.T) {
+	idx, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range idx.overrides {
+		// The stand-down must never silence a curated correction: the
+		// polygon country has no place of its own that close to the
+		// curated place.
+		polyCC, _ := poly.Contains(idx.boundaries, o.lon, o.lat)
+		for _, e := range nearbyEntries(idx, o.lat, o.lon) {
+			if e.cc != polyCC {
+				continue
+			}
+			if km := DistanceKm(o.lat, o.lon, e.lat, e.lon); km <= overrideSkipKm {
+				t.Errorf("override %q stands down at its own centre: %q is %.0f m away",
+					o.name, e.name, km*1000)
+			}
+		}
+		for _, e := range nearbyEntries(idx, o.lat, o.lon) {
+			if e.cc == o.cc {
+				continue
+			}
+			if DistanceKm(o.lat, o.lon, e.lat, e.lon) > overrideRadiusKm {
+				continue
+			}
+			polyCC, _ := poly.Contains(idx.boundaries, e.lon, e.lat)
+			if polyCC != e.cc {
+				// The polygon itself names another country here: that is
+				// the report's business, not the override's.
+				continue
+			}
+			p, ok := Lookup(e.lat, e.lon)
+			if !ok {
+				t.Fatalf("Lookup(%v, %v) found nothing", e.lat, e.lon)
+			}
+			if p.CountryCode != e.cc || p.City != e.name {
+				t.Errorf("override %q re-labels %q: got %s/%s, want %s/%s",
+					o.name, e.name, p.CountryCode, p.City, e.cc, e.name)
+			}
+		}
+	}
+}
+
+// nearbyEntries returns the places in the cells around a point.
+func nearbyEntries(idx *index, lat, lon float64) []entry {
+	c := cellOf(lat, lon)
+	out := []entry{}
+	for dLa := -1; dLa <= 1; dLa++ {
+		for dLo := -1; dLo <= 1; dLo++ {
+			for _, i := range idx.cells[cell{c.lat + dLa, wrapLonCell(c.lon + dLo)}] {
+				out = append(out, idx.entries[i])
+			}
+		}
+	}
+	return out
 }

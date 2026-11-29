@@ -8,9 +8,12 @@
 // The country comes from the boundary polygon, not from the place: near a
 // border the nearest populated place can be on the other side, and its
 // country would name the wrong side. A curated table (data/overrides.tsv.gz)
-// corrects confirmed simplification errors within 1 km of a listed place.
-// The nearest override wins; outside that radius the polygon decides.
-// The city is then picked among the places of that country only.
+// corrects confirmed simplification errors within 1 km of a listed place:
+// places whose centre the simplified boundary runs through instead of
+// around. The nearest override wins; outside that radius the polygon
+// decides. An override stands down where the polygon country has a place of
+// its own right there, so the twin town across the border keeps its own
+// country. The city is then picked among the places of that country only.
 //
 // Each place covers a radius that grows with its population (radiusKm),
 // so a point in a city centre is named after the city, not after a tiny
@@ -22,7 +25,11 @@
 // countries, simplified to roughly a kilometre. Uncurated border places
 // can still be named for a neighbour. Territorial stances are not overridden:
 // Natural Earth assigns Crimea to Russia, so Kerch still reads as Taman,
-// in Russia. Points in no polygon keep the nearest-place fallback.
+// in Russia, and the Croatian villages whose country the Croatia-BiH border
+// leaves unsettled keep the polygon country: that border is fixed by the
+// Treaty on the State Border of 30 July 1999, which neither parliament has
+// ratified and which is therefore only provisionally applied. Points in no
+// polygon keep the nearest-place fallback.
 package geo
 
 import (
@@ -42,7 +49,7 @@ import (
 // Version identifies the embedded dataset and lookup rules. Bump it when
 // data/places.tsv.gz, data/countries.bin.gz, data/overrides.tsv.gz or Lookup
 // changes, so stored locations are recomputed.
-const Version = 3
+const Version = 4
 
 // Coverage radius bounds: a village covers at least minRadiusKm, a
 // metropolis at most maxRadiusKm (both below MaxDistanceKm, so the
@@ -202,7 +209,9 @@ func Valid(lat, lon float64) bool {
 
 // Lookup names the place a coordinate is in. The country comes from the
 // boundary polygon, with curated corrections within 1 km of listed places
-// (except in no-country areas). Near a border the nearest populated place
+// (except in no-country areas); a correction stands down where the polygon
+// country has a place of its own nearby, so the twin town across the border
+// keeps its own country. Near a border the nearest populated place
 // can be on the other side, and its country would name the wrong side. The city is then
 // the best place of that country: among the places of that country whose
 // coverage radius contains the point, the one it is most central to
@@ -222,7 +231,7 @@ func Lookup(lat, lon float64) (Place, bool) {
 	// behaviour: the nearest place names it, country included.
 	countryCode, _ := poly.Contains(idx.boundaries, lon, lat)
 	if countryCode != "" {
-		if cc := idx.overrideCountry(lat, lon); cc != "" {
+		if cc := idx.overrideCountry(lat, lon, countryCode); cc != "" {
 			countryCode = cc
 		}
 	}
