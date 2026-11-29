@@ -38,6 +38,7 @@ type Querier interface {
 	// A person re-adding an assistant tag takes the row. source becomes
 	// user and pat_id is cleared so a later revert cannot delete it.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
+	ClearCameraClockOffsets(ctx context.Context) error
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
 	// The counterpart of UpdateMediaNodeFullHash, which cannot express the
 	// clearing case: it always writes a hash and always sets
@@ -676,6 +677,7 @@ type Querier interface {
 	// filtering is server-side, not from whichever page happens to be loaded.
 	// Active edges only, like the queue's own view (v_media_edges_resolved).
 	ListAuditQueueResolvers(ctx context.Context) ([]string, error)
+	ListCameraClockOffsets(ctx context.Context) ([]CameraClockOffset, error)
 	// COALESCE is not a null-guard here -- the WHERE clause already excludes
 	// NULL/empty camera_model -- it exists so sqlc infers []string instead of
 	// []sql.NullString: camera_model is a nullable column (00001_init.sql), and
@@ -790,6 +792,9 @@ type Querier interface {
 	// would never be written. That keeps the candidate set draining -- an
 	// asset whose neighbours never arrive leaves it, instead of being
 	// examined on every pass forever.
+	// Per-camera clock offsets (keyed by camera_serial, falling back to
+	// camera_model) are added to both the candidate's and each neighbour's
+	// captured_at_unix before the window comparison.
 	ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error)
 	// The located live nodes whose capture time falls inside the window around
 	// a candidate's, with the point each one carries. Only first-hand points
@@ -1519,6 +1524,7 @@ type Querier interface {
 	// UPDATE/upsert in this package (docs/schema.md fix #5).
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) (AppSetting, error)
 	UpsertAssetDescription(ctx context.Context, arg UpsertAssetDescriptionParams) (AssetAnnotation, error)
+	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)

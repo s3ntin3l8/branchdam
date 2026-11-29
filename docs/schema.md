@@ -202,6 +202,7 @@ Every migration after `00001_init.sql`, in order:
 | `00050_node_people.sql` | `node_people`, `node_people_hidden`; search view and every FTS trigger rebuilt | Recognised people from Immich, single-source lineage and human removal tombstones. Auxiliary rows may be deleted; all FKs are RESTRICT. Down restores the 00049 view/triggers and rebuilds the index |
 | `00051_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
 | `00052_node_location_suggestions_stamped_at.sql` | `node_location_suggestions.stamped_at INTEGER`, plus partial index `idx_node_location_suggestions_unstamped` on `(id) WHERE state = 'CONFIRMED' AND stamped_at IS NULL` | Exact record of whether a confirmed suggestion's asset file has been stamped (`pipeline.InheritMetadata`). `NULL` means the file still has to be stamped (or the stamp was skipped). Replaces the 24-hour startup lookback. Down drops the index and column |
+| `00053_camera_clock_offsets.sql` | `camera_clock_offsets` (`camera` PK, `offset_seconds`) | Per-camera clock offsets synced from `cameraClockOffsets` (`config.yaml` + `app_settings` override) before each suggestion pass so SQL window matching stays keyset-paged and bounded. Auxiliary table (rows are replaced on sync); Down drops the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -448,7 +449,10 @@ The rule, for a live node N with no `node_locations` row, a non-null
 1. The neighbours are the located live nodes whose own point is
    first-hand -- `node_locations.source IN ('exif', 'dji_srt', 'user')`,
    never `lineage`, whose point belongs to a parent -- and whose
-   `captured_at_unix` is within **30 minutes** of N's.
+   adjusted `captured_at_unix` (with any configured per-camera clock
+   offset added) is within **30 minutes** of N's (also adjusted by N's
+   offset). Both sides are adjusted so the window stays symmetric and
+   two clips from the same offset camera still match each other.
 2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
    those neighbours count: two shoots on the same afternoon by different
    people must not cross-match.
@@ -479,10 +483,14 @@ the previous one stopped, so a large catalogue is swept over several
 passes instead of being read in full on every interval; the sweep starts
 over at the first id once it reaches the end of the candidate set.
 
-**Known limit:** a camera clock without a timezone can be hours away from
-the phone's, and then nothing matches -- the clips fall outside the
-30-minute window. A per-camera clock-offset setting is a later change,
-not part of this one.
+Per-camera clock offsets (`cameraClockOffsets` in `config.yaml` or
+`app_settings`, editable live from Settings) are keyed by
+`media_nodes.camera_serial`, falling back to `media_nodes.camera_model`
+when `camera_serial` is empty. Before each pass, `Worker.suggest` syncs
+the effective offsets into `camera_clock_offsets` (and resets the sweep
+cursor when they change), and `evidence_json` records `offsetSeconds`
+and/or `basisOffsetSeconds` when non-zero. `media_nodes.captured_at_unix`
+itself is never rewritten.
 
 `GET /api/v1/location-suggestions` returns the queue (the proposals
 awaiting review first, then the ones already decided).

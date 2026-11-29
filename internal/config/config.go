@@ -97,6 +97,10 @@ type Config struct {
 	// PathRewrites maps host path prefixes to container path prefixes (PR 44/45).
 	PathRewrites []PathRewrite `yaml:"pathRewrites"`
 
+	// CameraClockOffsets shifts per-camera capture times during location-suggestion
+	// matching (keyed by camera_serial, falling back to camera_model).
+	CameraClockOffsets []CameraClockOffset `yaml:"cameraClockOffsets"`
+
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Pruning    Pruning    `yaml:"pruning"`
 	Ingest     Ingest     `yaml:"ingest"`
@@ -235,6 +239,15 @@ type Thumbnails struct {
 type PathRewrite struct {
 	From string `json:"from" yaml:"from"`
 	To   string `json:"to" yaml:"to"`
+}
+
+// CameraClockOffset records a per-camera clock offset (in seconds) added to
+// captured_at_unix when matching location suggestions. Camera is keyed by
+// media_nodes.camera_serial, falling back to media_nodes.camera_model when
+// camera_serial is empty.
+type CameraClockOffset struct {
+	Camera        string `json:"camera" yaml:"camera"`
+	OffsetSeconds int    `json:"offsetSeconds" yaml:"offsetSeconds"`
 }
 
 // Authz configures group-based authorization (internal/auth, PR 2 / issue 37).

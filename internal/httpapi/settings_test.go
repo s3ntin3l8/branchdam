@@ -542,6 +542,82 @@ func TestSettingsPutPathRewrites(t *testing.T) {
 	}
 }
 
+func TestSettingsPutCameraClockOffsets(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+
+	// 1. PUT valid cameraClockOffsets
+	body := map[string]any{
+		"set": map[string]any{
+			"cameraClockOffsets": []map[string]any{
+				{"camera": "SN-123", "offsetSeconds": 7200},
+				{"camera": "X100V", "offsetSeconds": -3600},
+			},
+		},
+	}
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(body)))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/settings with cameraClockOffsets status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+
+	// 2. GET /api/v1/settings returns cameraClockOffsets with live applyMode
+	rrGet := httptest.NewRecorder()
+	handler.ServeHTTP(rrGet, adminReq(http.MethodGet, "/api/v1/settings", nil))
+	if rrGet.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/settings status = %d", rrGet.Code)
+	}
+	var out struct {
+		Fields []struct {
+			Key       string `json:"key"`
+			Value     any    `json:"value"`
+			ApplyMode string `json:"applyMode"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(rrGet.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal GET response: %v", err)
+	}
+	foundIdx := -1
+	for i := range out.Fields {
+		if out.Fields[i].Key == "cameraClockOffsets" {
+			foundIdx = i
+			break
+		}
+	}
+	if foundIdx < 0 {
+		t.Fatal("cameraClockOffsets field not found in GET /api/v1/settings response")
+	}
+	found := out.Fields[foundIdx]
+	if found.ApplyMode != "live" {
+		t.Errorf("cameraClockOffsets applyMode = %q, want live", found.ApplyMode)
+	}
+	b, _ := json.Marshal(found.Value)
+	if string(b) != `[{"camera":"SN-123","offsetSeconds":7200},{"camera":"X100V","offsetSeconds":-3600}]` {
+		t.Errorf("GET /api/v1/settings cameraClockOffsets value mismatch: %s", string(b))
+	}
+
+	// 3. Invalid inputs return 422
+	invalidCases := []struct {
+		name string
+		val  any
+	}{
+		{"empty camera", []map[string]any{{"camera": "", "offsetSeconds": 3600}}},
+		{"duplicate camera", []map[string]any{{"camera": "X100V", "offsetSeconds": 3600}, {"camera": "X100V", "offsetSeconds": 7200}}},
+		{"non-integer offset", []map[string]any{{"camera": "X100V", "offsetSeconds": 1.5}}},
+		{"string offset", []map[string]any{{"camera": "X100V", "offsetSeconds": "3600"}}},
+		{"non-array", "not-an-array"},
+	}
+	for _, tc := range invalidCases {
+		rrBad := httptest.NewRecorder()
+		handler.ServeHTTP(rrBad, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+			"set": map[string]any{"cameraClockOffsets": tc.val},
+		})))
+		if rrBad.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status = %d, want %d", tc.name, rrBad.Code, http.StatusUnprocessableEntity)
+		}
+	}
+}
+
 func TestMapCSPDynamicHeader(t *testing.T) {
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()

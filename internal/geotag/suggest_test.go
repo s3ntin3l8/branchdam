@@ -3,9 +3,11 @@ package geotag
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -403,5 +405,226 @@ func TestConfirmingASuggestionLocatesTheAssetAndItsLineage(t *testing.T) {
 	// The confirmed proposal is not proposed again.
 	if got := len(e.suggestions(camera)); got != 1 {
 		t.Fatalf("suggestions = %d, want 1", got)
+	}
+}
+
+func (e *env) capturedCameraNode(folder, ext string, offsetSeconds int, uploader int64, serial, model string) int64 {
+	e.t.Helper()
+	e.n++
+	var id int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		var up sql.NullInt64
+		if uploader != 0 {
+			up = sql.NullInt64{Int64: uploader, Valid: true}
+		}
+		var ser, mod sql.NullString
+		if serial != "" {
+			ser = sql.NullString{String: serial, Valid: true}
+		}
+		if model != "" {
+			mod = sql.NullString{String: model, Valid: true}
+		}
+		stem := stemFor(e.n)
+		path := filepath.Join(e.root, folder, stem+ext)
+		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "captured-" + stem,
+			StorageLocationID: e.locID,
+			FilePath:          path,
+			FileName:          filepath.Base(path),
+			FileExt:           ext,
+			FilenameStem:      sql.NullString{String: stem, Valid: true},
+			SizeBytes:         1,
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+			CapturedAtUnix:    sql.NullInt64{Int64: baseTime + int64(offsetSeconds), Valid: true},
+			CameraSerial:      ser,
+			CameraModel:       mod,
+			UploadedByUserID:  up,
+		})
+		id = n.ID
+		return err
+	})
+	return id
+}
+
+func TestSuggestionCameraClockOffsetBySerial(t *testing.T) {
+	e := newEnv(t)
+	// Phone at +2h 05m (7500s) with GPS; camera at 0s with no GPS.
+	phone := e.capturedNode("phone", ".MOV", 7500, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	camera := e.capturedCameraNode("camera", ".MP4", 0, 0, "SN-CAM-1", "X100V")
+
+	// Without an offset, the clips are >2h apart and do not match.
+	w := NewWorker(e.db, nil, nil)
+	s, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run without offset: %v", err)
+	}
+	if s.Suggested != 0 || s.Candidates != 0 {
+		t.Fatalf("without offset: got %+v, want zero", s)
+	}
+
+	// With +2h (7200s) offset on the camera's serial, they are 5m apart.
+	offsets := []config.CameraClockOffset{{Camera: "SN-CAM-1", OffsetSeconds: 7200}}
+	wOffset := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	s, err = wOffset.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run with offset: %v", err)
+	}
+	if s.Suggested != 1 || s.Candidates != 1 {
+		t.Fatalf("with offset: got %+v, want Suggested=1 Candidates=1", s)
+	}
+	sug := e.suggestions(camera)
+	if len(sug) != 1 || sug[0].BasisNodeID != phone {
+		t.Fatalf("suggestions = %+v, want 1 with basis %d", sug, phone)
+	}
+	var ev suggestionEvidence
+	if err := json.Unmarshal([]byte(sug[0].EvidenceJson), &ev); err != nil {
+		t.Fatalf("unmarshal evidence_json: %v", err)
+	}
+	if ev.OffsetSeconds != 7200 || ev.BasisOffsetSeconds != 0 {
+		t.Fatalf("evidence = %+v, want OffsetSeconds=7200 BasisOffsetSeconds=0", ev)
+	}
+}
+
+func TestSuggestionCameraClockOffsetFallbackToModel(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 7500, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	// Empty serial falls back to camera_model.
+	camNoSerial := e.capturedCameraNode("camera", ".MP4", 0, 0, "", "Sony A7IV")
+	// Non-empty serial keys by serial, not model.
+	camWithSerial := e.capturedCameraNode("camera", ".MP4", 0, 0, "SN-OTHER", "Sony A7IV")
+
+	offsets := []config.CameraClockOffset{{Camera: "Sony A7IV", OffsetSeconds: 7200}}
+	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	s, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if s.Suggested != 1 {
+		t.Fatalf("suggested = %d, want 1", s.Suggested)
+	}
+	if got := len(e.suggestions(camNoSerial)); got != 1 {
+		t.Fatalf("camNoSerial suggestions = %d, want 1", got)
+	}
+	if got := len(e.suggestions(camWithSerial)); got != 0 {
+		t.Fatalf("camWithSerial suggestions = %d, want 0 (keyed by serial, not model)", got)
+	}
+}
+
+func TestSuggestionCameraClockOffsetSymmetricBothSides(t *testing.T) {
+	e := newEnv(t)
+	// Two clips from the same offset camera (one with user GPS, one without),
+	// 5 minutes apart: both get the offset, so they still match each other.
+	camLocated := e.capturedCameraNode("camera", ".MP4", 0, 0, "SN-SYM", "FX3")
+	e.tx(func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, camLocated, lisbonLat, lisbonLon, e.userID)
+	})
+	camUnlocated := e.capturedCameraNode("camera", ".MP4", 300, 0, "SN-SYM", "FX3")
+
+	// Also a GPS-less phone clip at +2h 05m (7500s) with no offset: it
+	// matches camLocated because camLocated's +2h offset is applied on the
+	// neighbour side too.
+	phoneUnlocated := e.capturedNode("phone", ".MOV", 7500, 0)
+
+	offsets := []config.CameraClockOffset{{Camera: "SN-SYM", OffsetSeconds: 7200}}
+	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	s, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if s.Suggested != 2 {
+		t.Fatalf("suggested = %d, want 2", s.Suggested)
+	}
+
+	sugCam := e.suggestions(camUnlocated)
+	if len(sugCam) != 1 || sugCam[0].BasisNodeID != camLocated {
+		t.Fatalf("camUnlocated suggestions = %+v, want basis %d", sugCam, camLocated)
+	}
+	var evCam suggestionEvidence
+	if err := json.Unmarshal([]byte(sugCam[0].EvidenceJson), &evCam); err != nil {
+		t.Fatalf("unmarshal cam evidence: %v", err)
+	}
+	if evCam.OffsetSeconds != 7200 || evCam.BasisOffsetSeconds != 7200 {
+		t.Fatalf("cam evidence = %+v, want both offsets 7200", evCam)
+	}
+
+	sugPhone := e.suggestions(phoneUnlocated)
+	if len(sugPhone) != 1 || sugPhone[0].BasisNodeID != camLocated {
+		t.Fatalf("phoneUnlocated suggestions = %+v, want basis %d", sugPhone, camLocated)
+	}
+	var evPhone suggestionEvidence
+	if err := json.Unmarshal([]byte(sugPhone[0].EvidenceJson), &evPhone); err != nil {
+		t.Fatalf("unmarshal phone evidence: %v", err)
+	}
+	if evPhone.OffsetSeconds != 0 || evPhone.BasisOffsetSeconds != 7200 {
+		t.Fatalf("phone evidence = %+v, want OffsetSeconds=0 BasisOffsetSeconds=7200", evPhone)
+	}
+}
+
+func TestSuggestionCameraClockOffsetTooSmallYieldsNoProposal(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 7500, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	camera := e.capturedCameraNode("camera", ".MP4", 0, 0, "SN-SMALL", "X100V")
+
+	// +1h (3600s) leaves a 65-minute gap, still outside the 30-minute window.
+	offsets := []config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 3600}}
+	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	s, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if s.Suggested != 0 || len(e.suggestions(camera)) != 0 {
+		t.Fatalf("expected no proposal when offset is too small, got %+v", s)
+	}
+
+	// Updating the offset live (same Worker, new offset value) brings it
+	// inside the window on the next Run.
+	offsets = []config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 7200}}
+	s, err = w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run after live offset update: %v", err)
+	}
+	if s.Suggested != 1 || len(e.suggestions(camera)) != 1 {
+		t.Fatalf("expected 1 proposal after live offset update, got %+v", s)
+	}
+}
+
+func TestSuggestionCameraClockOffsetRespectsBudget(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 7200, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	for i := 0; i < 5; i++ {
+		e.capturedCameraNode("camera", ".MP4", i*60, 0, "SN-BUDGET", "X100V")
+	}
+
+	offsets := []config.CameraClockOffset{{Camera: "SN-BUDGET", OffsetSeconds: 7200}}
+	w := NewWorker(e.db, nil, nil,
+		WithSuggestBudget(2),
+		WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }),
+	)
+	s1, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run 1: %v", err)
+	}
+	if s1.Candidates != 2 || s1.Suggested != 2 {
+		t.Fatalf("Run 1: got %+v, want Candidates=2 Suggested=2", s1)
+	}
+	s2, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if s2.Candidates != 2 || s2.Suggested != 2 {
+		t.Fatalf("Run 2: got %+v, want Candidates=2 Suggested=2", s2)
+	}
+	s3, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run 3: %v", err)
+	}
+	if s3.Candidates != 1 || s3.Suggested != 1 {
+		t.Fatalf("Run 3: got %+v, want Candidates=1 Suggested=1", s3)
 	}
 }

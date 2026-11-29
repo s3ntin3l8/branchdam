@@ -827,7 +827,18 @@ export interface AgentEventResponse {
 // "value" is any because a field's runtime type varies with "type"
 // (string/int/bool/stringList/pathRewriteList); never present for a secret field, use
 // hasValue instead.
-export type SettingsFieldType = "string" | "int" | "bool" | "stringList" | "pathRewriteList";
+export type SettingsFieldType =
+  | "string"
+  | "int"
+  | "bool"
+  | "stringList"
+  | "pathRewriteList"
+  | "cameraClockOffsetList";
+
+export interface CameraClockOffset {
+  camera: string;
+  offsetSeconds: number;
+}
 export type SettingsApplyMode = "live" | "restart" | "never";
 export type SettingsFieldSource = "override" | "config";
 

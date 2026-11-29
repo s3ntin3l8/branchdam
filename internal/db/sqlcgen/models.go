@@ -72,6 +72,11 @@ type AssetTag struct {
 	CreatedAt       int64
 }
 
+type CameraClockOffset struct {
+	Camera        string
+	OffsetSeconds int64
+}
+
 type CompanionPairingAudit struct {
 	ID        int64
 	PairingID int64

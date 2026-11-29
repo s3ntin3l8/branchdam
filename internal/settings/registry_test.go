@@ -42,6 +42,8 @@ func TestFieldsWellFormed(t *testing.T) {
 			sample = []string{"x"}
 		case KindPathRewriteList:
 			sample = []config.PathRewrite{{From: "x", To: "y"}}
+		case KindCameraClockOffsetList:
+			sample = []config.CameraClockOffset{{Camera: "X100V", OffsetSeconds: 3600}}
 		default:
 			t.Fatalf("field %q has unhandled Kind %v", f.Key, f.Type)
 		}
@@ -85,6 +87,19 @@ func equalAny(a, b any) bool {
 		}
 		return true
 	}
+	ac, acok := a.([]config.CameraClockOffset)
+	bc, bcok := b.([]config.CameraClockOffset)
+	if acok || bcok {
+		if !acok || !bcok || len(ac) != len(bc) {
+			return false
+		}
+		for i := range ac {
+			if ac[i] != bc[i] {
+				return false
+			}
+		}
+		return true
+	}
 	return a == b
 }
 
@@ -114,6 +129,7 @@ func TestKindAndApplyModeString(t *testing.T) {
 		{KindBool, "bool"},
 		{KindStringList, "stringList"},
 		{KindPathRewriteList, "pathRewriteList"},
+		{KindCameraClockOffsetList, "cameraClockOffsetList"},
 		{Kind(999), "unknown"},
 	}
 	for _, tc := range kinds {

@@ -769,4 +769,45 @@ describe("SettingsPage: list editing, saved state and links", () => {
     await userEvent.click(await screen.findByRole("link", { name: "Open Companion Pairing" }));
     expect(await screen.findByText("companion page")).toBeInTheDocument();
   });
+
+  it("edits and saves camera clock offsets", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    vi.mocked(api.getSettings).mockResolvedValue({
+      ...settingsResponse(),
+      fields: [
+        ...settingsResponse().fields,
+        {
+          key: "cameraClockOffsets",
+          type: "cameraClockOffsetList",
+          label: "Camera Clock Offsets",
+          group: "Metadata",
+          value: [],
+          source: "config",
+          applyMode: "live",
+          secret: false,
+          editable: true,
+        },
+      ],
+    });
+    vi.mocked(api.putSettings).mockResolvedValue({
+      ...settingsResponse(),
+      fields: [],
+    });
+    renderWithClient(<SettingsPage />);
+
+    const camInput = await screen.findByLabelText("New camera serial or model");
+    const offInput = screen.getByLabelText("New camera offset in seconds");
+    await user.type(camInput, "X100V");
+    await user.clear(offInput);
+    await user.type(offInput, "7200");
+    await user.click(screen.getByRole("button", { name: "Add Offset" }));
+    await user.click(screen.getByRole("button", { name: "Save Offsets" }));
+
+    await waitFor(() => expect(api.putSettings).toHaveBeenCalled());
+    expect(vi.mocked(api.putSettings).mock.calls[0][0]).toEqual({
+      set: { cameraClockOffsets: [{ camera: "X100V", offsetSeconds: 7200 }] },
+    });
+  });
 });

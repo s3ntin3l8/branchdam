@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
-import type { SettingsField } from "../api/types";
+import type { CameraClockOffset, SettingsField } from "../api/types";
 import { DirtyFormContext, useDirtyFormProvider, useDirtyGuard } from "../hooks/useDirtyFormGuard";
 import { FieldRow } from "../components/form/FieldRow";
 import { NumberField } from "../components/form/NumberField";
@@ -472,6 +472,246 @@ function PathRewritesEditor({
   );
 }
 
+function CameraClockOffsetsEditor({
+  field,
+  saving,
+  loading,
+  loadFailed,
+  onSave,
+  onRevert,
+}: {
+  field?: SettingsField;
+  saving: boolean;
+  loading: boolean;
+  loadFailed: boolean;
+  onSave: (key: string, value: unknown, cb: SaveCallbacks) => void;
+  onRevert: (key: string, cb: SaveCallbacks) => void;
+}) {
+  const { register } = useContext(DirtyFormContext);
+  const { markDirty, markClean } = register(field?.key ?? "cameraClockOffsets");
+  const currentOffsets = useMemo(() => {
+    if (!field || !Array.isArray(field.value)) return [] as CameraClockOffset[];
+    return field.value as CameraClockOffset[];
+  }, [field]);
+
+  const [offsets, setOffsets] = useState<CameraClockOffset[]>(currentOffsets);
+  const [prevOffsets, setPrevOffsets] = useState(currentOffsets);
+  const [dirty, setDirty] = useState(false);
+  const [newCamera, setNewCamera] = useState("");
+  const [newOffsetSeconds, setNewOffsetSeconds] = useState("0");
+  const [status, setStatus] = useState<SaveStatus>(null);
+  const edit = () => {
+    setDirty(true);
+    markDirty();
+    setStatus(null);
+  };
+
+  if (currentOffsets !== prevOffsets) {
+    setPrevOffsets(currentOffsets);
+    if (!dirty) {
+      setOffsets(currentOffsets);
+    }
+  }
+
+  const parsedNewOffset = Number(newOffsetSeconds.trim());
+  const canAdd =
+    newCamera.trim() !== "" &&
+    newOffsetSeconds.trim() !== "" &&
+    Number.isInteger(parsedNewOffset);
+
+  const handleAdd = () => {
+    if (!canAdd) return;
+    setOffsets((prev) => [...prev, { camera: newCamera.trim(), offsetSeconds: parsedNewOffset }]);
+    setNewCamera("");
+    setNewOffsetSeconds("0");
+    edit();
+  };
+
+  const handleDelete = (index: number) => {
+    setOffsets((prev) => prev.filter((_, i) => i !== index));
+    edit();
+  };
+
+  const handleCameraChange = (index: number, val: string) => {
+    setOffsets((prev) => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], camera: val };
+      return copy;
+    });
+    edit();
+  };
+
+  const handleOffsetChange = (index: number, val: string) => {
+    const parsed = Number.parseInt(val, 10);
+    setOffsets((prev) => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], offsetSeconds: Number.isNaN(parsed) ? 0 : parsed };
+      return copy;
+    });
+    edit();
+  };
+
+  const canSave = field?.editable && dirty;
+
+  return (
+    <div className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mb-4">
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-300">
+            Camera Clock Offsets (Location Suggestions)
+          </h3>
+          {field && (
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase ${
+                field.source === "override"
+                  ? "bg-amber-950/80 text-amber-300 border border-amber-800/60"
+                  : "bg-neutral-800 text-neutral-300 border border-neutral-700/60"
+              }`}
+            >
+              {field.source}
+            </span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          {canSave && (
+            <button
+              type="button"
+              onClick={() => {
+                const submitted = offsets;
+                setDirty(false);
+                markClean();
+                setStatus(null);
+                onSave("cameraClockOffsets", submitted, {
+                  onSuccess: () => setStatus({ kind: "saved" }),
+                  onError: (message) => {
+                    setDirty(true);
+                    markDirty();
+                    setStatus({ kind: "error", message });
+                  },
+                });
+              }}
+              disabled={saving}
+              className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              Save Offsets
+            </button>
+          )}
+          {field?.source === "override" && field.editable && (
+            <button
+              type="button"
+              onClick={() => {
+                setDirty(false);
+                markClean();
+                setStatus(null);
+                onRevert("cameraClockOffsets", {
+                  onSuccess: () => setStatus({ kind: "reverted" }),
+                  onError: (message) => {
+                    setDirty(true);
+                    markDirty();
+                    setStatus({ kind: "error", message });
+                  },
+                });
+              }}
+              disabled={saving}
+              className="rounded border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50"
+            >
+              Revert to config
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="mb-4 text-xs text-neutral-400">
+        Seconds added to a camera&apos;s capture time during location-suggestion matching. Keyed by camera serial, falling back to camera model when serial is empty. Applies live without a restart.
+      </p>
+      <SaveStatusText status={status} />
+
+      {offsets.length === 0 ? (
+        loading ? (
+          <p className="mb-4 text-sm text-neutral-400">Loading camera clock offsets…</p>
+        ) : loadFailed ? (
+          <p className="mb-4 text-sm text-red-400">Camera clock offsets are unavailable because settings failed to load.</p>
+        ) : (
+          <p className="mb-4 text-sm text-neutral-400">No camera clock offsets configured.</p>
+        )
+      ) : (
+        <div className="overflow-x-auto mb-4">
+          <table className="w-full text-left text-sm text-neutral-300">
+            <thead className="border-b border-neutral-800 text-xs font-semibold text-neutral-400">
+              <tr>
+                <th className="pb-2">Camera (Serial or Model)</th>
+                <th className="pb-2 w-40">Offset (Seconds)</th>
+                <th className="pb-2 w-16 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-800/60 font-mono text-xs">
+              {offsets.map((entry, i) => (
+                <tr key={i} className="hover:bg-neutral-800/30">
+                  <td className="py-2 pr-4">
+                    <input
+                      type="text"
+                      aria-label={`Offset ${i + 1} camera`}
+                      value={entry.camera}
+                      onChange={(e) => handleCameraChange(i, e.target.value)}
+                      className="w-full rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-200 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="py-2 pr-4">
+                    <input
+                      type="number"
+                      step={1}
+                      aria-label={`Offset ${i + 1} seconds`}
+                      value={entry.offsetSeconds}
+                      onChange={(e) => handleOffsetChange(i, e.target.value)}
+                      className="w-full rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-200 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(i)}
+                      className="rounded px-2 py-1 text-xs text-red-400 hover:bg-red-950/40 hover:text-red-300"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-neutral-800 pt-3">
+        <input
+          type="text"
+          aria-label="New camera serial or model"
+          placeholder="Camera serial or model (e.g. X100V)"
+          value={newCamera}
+          onChange={(e) => setNewCamera(e.target.value)}
+          className="flex-1 min-w-[200px] rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1.5 font-mono text-xs text-neutral-200 placeholder:text-neutral-400 focus:border-indigo-500 focus:outline-none"
+        />
+        <input
+          type="number"
+          step={1}
+          aria-label="New camera offset in seconds"
+          placeholder="Offset seconds (e.g. 7200)"
+          value={newOffsetSeconds}
+          onChange={(e) => setNewOffsetSeconds(e.target.value)}
+          className="w-44 rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1.5 font-mono text-xs text-neutral-200 placeholder:text-neutral-400 focus:border-indigo-500 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={handleAdd}
+          disabled={!canAdd}
+          className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+        >
+          Add Offset
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const { data: config, isLoading: configLoading } = useConfig();
   const { data: settings, isLoading: settingsLoading, error: settingsError } = useSettings();
@@ -499,11 +739,16 @@ export default function SettingsPage() {
     return settings?.fields.find((f) => f.key === "pathRewrites");
   }, [settings]);
 
+  const cameraClockOffsetsField = useMemo(() => {
+    return settings?.fields.find((f) => f.key === "cameraClockOffsets");
+  }, [settings]);
+
   const grouped = useMemo(() => {
     if (!settings) return [] as Array<[string, SettingsField[]]>;
     const byGroup = new Map<string, SettingsField[]>();
     for (const f of settings.fields) {
       if (f.key === "pathRewrites") continue; // Rendered in dedicated PathRewritesEditor
+      if (f.key === "cameraClockOffsets") continue; // Rendered in dedicated CameraClockOffsetsEditor
       const list = byGroup.get(f.group) ?? [];
       list.push(f);
       byGroup.set(f.group, list);
@@ -639,6 +884,14 @@ export default function SettingsPage() {
               </div>
             </div>
           ))}
+          <CameraClockOffsetsEditor
+            field={cameraClockOffsetsField}
+            saving={putSettings.isPending}
+            loading={settingsLoading}
+            loadFailed={Boolean(settingsError)}
+            onSave={handleSave}
+            onRevert={handleRevert}
+          />
         </section>
 
         {/* Integrations */}

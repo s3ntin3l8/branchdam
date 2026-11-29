@@ -36,6 +36,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -102,6 +104,7 @@ type Worker struct {
 	log           *slog.Logger
 	enabled       func() bool
 	autoInherit   func() bool
+	cameraOffsets func() []config.CameraClockOffset
 	prober        *probe.Prober
 	notify        func()
 	batchSize     int
@@ -130,6 +133,12 @@ type Option func(*Worker)
 // WithEnabled sets the live on/off switch (metadata.autoLocation). Nil
 // means always on.
 func WithEnabled(fn func() bool) Option { return func(w *Worker) { w.enabled = fn } }
+
+// WithCameraClockOffsets supplies the live per-camera clock offsets
+// (cameraClockOffsets). Nil means no offsets are configured.
+func WithCameraClockOffsets(fn func() []config.CameraClockOffset) Option {
+	return func(w *Worker) { w.cameraOffsets = fn }
+}
 
 // WithAutoInherit re-runs metadata inheritance for each node whose
 // node_locations row the worker just wrote, when enabled() is true and
