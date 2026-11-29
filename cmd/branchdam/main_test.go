@@ -1021,7 +1021,7 @@ func TestRunReturnsErrorOnBindFailure(t *testing.T) {
 	pool.Run(ctx)
 
 	var dbUnsafeToClose bool
-	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, pool, &dbUnsafeToClose)
+	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, nil, pool, &dbUnsafeToClose)
 
 	if runErr == nil {
 		t.Fatal("run() = nil, want a non-nil error surfacing the bind failure")
@@ -1040,4 +1040,17 @@ func mainTestOpenDB(t *testing.T) *db.DB {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	return database
+}
+
+func TestSmartSearchConfigClampsYAMLValues(t *testing.T) {
+	c := &config.Config{}
+	c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults = 0, 0
+	got := smartSearchConfig(c)
+	if got.MinScore != 0.18 || got.MaxResults != 2000 {
+		t.Fatalf("clamped = %+v", got)
+	}
+	c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults = 25, 10
+	if got := smartSearchConfig(c); got.MinScore != 0.25 || got.MaxResults != 10 {
+		t.Fatalf("kept = %+v", got)
+	}
 }

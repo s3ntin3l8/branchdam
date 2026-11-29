@@ -1,62 +1,47 @@
 package faces
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"mime/multipart"
-	"net/http"
 	"net/url"
 	"strings"
-	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/immichml"
 )
 
-// Client calls an immich-machine-learning service. Its API is internal to
-// Immich and unversioned, so the request and response shapes here are
-// pinned against a recorded response (testdata/predict.json) from the image
-// tag in compose.yaml:
+// Client detects faces with an immich-machine-learning service. The HTTP
+// plumbing (multipart /predict, /ping, no redirects, ErrUnavailable) is
+// immichml's; this is the facial-recognition request and response, pinned
+// against a recorded response (testdata/predict.json) from the image tag in
+// compose.yaml:
 //
-//	POST /predict  multipart: entries=<JSON>, image=<jpeg>
-//	  entries: {"facial-recognition":{"detection":{"modelName":M,"options":{"minScore":S}},
-//	                                  "recognition":{"modelName":M}}}
-//	  200: {"facial-recognition":[{"boundingBox":{"x1","y1","x2","y2"},"score":F,
-//	                               "embedding":"[f,f,...]"}],"imageWidth":W,"imageHeight":H}
-//	GET /ping  -> "pong"
+//	entries: {"facial-recognition":{"detection":{"modelName":M,"options":{"minScore":S}},
+//	                                "recognition":{"modelName":M}}}
+//	200: {"facial-recognition":[{"boundingBox":{"x1","y1","x2","y2"},"score":F,
+//	                             "embedding":"[f,f,...]"}],"imageWidth":W,"imageHeight":H}
 //
 // The service has no authentication. Frames sent to it are footage, so the
 // URL must point inside the deployment's network (docs/people.md).
 type Client struct {
-	base     string
+	ml       *immichml.Client
 	model    string
 	minScore float64
-	http     *http.Client
 }
 
-// RequestTimeout bounds one /predict call. A CPU-only service loading its
-// model on first use can take tens of seconds.
-const RequestTimeout = 2 * time.Minute
+// RequestTimeout bounds one /predict call.
+const RequestTimeout = immichml.RequestTimeout
 
 // NewClient returns a client for the service at baseURL (validated by the
 // caller with immich.ValidateAPIURL).
 func NewClient(baseURL, model string, minScore float64) *Client {
-	return &Client{
-		base:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		model:    model,
-		minScore: minScore,
-		http: &http.Client{
-			Timeout: RequestTimeout,
-			// Frames must not follow a redirect off the configured host.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-	}
+	return &Client{ml: immichml.New(baseURL), model: model, minScore: minScore}
 }
 
 // ErrUnavailable wraps every failure to reach the service or a 5xx answer:
-// the worker treats it as "engine down", records nothing and waits.
-var ErrUnavailable = errors.New("faces: machine-learning service unavailable")
+// the worker treats it as "engine down", records nothing and waits. It is
+// immichml.ErrUnavailable, shared with smart search.
+var ErrUnavailable = immichml.ErrUnavailable
 
 // Box is a face bounding box in pixels of the submitted image.
 type Box struct {
@@ -71,22 +56,7 @@ type Detection struct {
 }
 
 // Ping reports whether the service answers GET /ping.
-func (c *Client) Ping(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/ping", nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<10))
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: ping status %d", ErrUnavailable, resp.StatusCode)
-	}
-	return nil
-}
+func (c *Client) Ping(ctx context.Context) error { return c.ml.Ping(ctx) }
 
 type predictBox struct {
 	X1 float64 `json:"x1"`
@@ -111,7 +81,7 @@ type predictResponse struct {
 // error or 5xx wraps ErrUnavailable; a 4xx or a malformed response is a
 // plain error (the frame or the request is at fault, not the service).
 func (c *Client) Detect(ctx context.Context, jpeg []byte) ([]Detection, error) {
-	entries, err := json.Marshal(map[string]any{
+	raw, err := c.ml.Predict(ctx, map[string]any{
 		"facial-recognition": map[string]any{
 			"detection": map[string]any{
 				"modelName": c.model,
@@ -119,44 +89,9 @@ func (c *Client) Detect(ctx context.Context, jpeg []byte) ([]Detection, error) {
 			},
 			"recognition": map[string]any{"modelName": c.model},
 		},
-	})
+	}, immichml.Input{Image: jpeg})
 	if err != nil {
-		return nil, err
-	}
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	if err := mw.WriteField("entries", string(entries)); err != nil {
-		return nil, err
-	}
-	part, err := mw.CreateFormFile("image", "frame.jpg")
-	if err != nil {
-		return nil, err
-	}
-	if _, err := part.Write(jpeg); err != nil {
-		return nil, err
-	}
-	if err := mw.Close(); err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/predict", &body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return nil, fmt.Errorf("%w: read response: %v", ErrUnavailable, err)
-	}
-	if resp.StatusCode >= 500 {
-		return nil, fmt.Errorf("%w: predict status %d", ErrUnavailable, resp.StatusCode)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("faces: predict status %d: %s", resp.StatusCode, truncate(raw, 200))
+		return nil, fmt.Errorf("faces: %w", err)
 	}
 	return parsePredict(raw)
 }
@@ -168,14 +103,9 @@ func parsePredict(raw []byte) ([]Detection, error) {
 	}
 	out := make([]Detection, 0, len(pr.Faces))
 	for _, f := range pr.Faces {
-		// The embedding is the orjson dump of a float32 array, i.e. a
-		// JSON array inside a string.
-		var vals []float32
-		if err := json.Unmarshal([]byte(f.Embedding), &vals); err != nil {
-			return nil, fmt.Errorf("faces: decode embedding: %w", err)
-		}
-		if len(vals) != Dim {
-			return nil, fmt.Errorf("faces: embedding has %d values, want %d", len(vals), Dim)
+		vals, err := immichml.ParseEmbedding(f.Embedding, Dim)
+		if err != nil {
+			return nil, fmt.Errorf("faces: %w", err)
 		}
 		out = append(out, Detection{
 			Box:       Box{X1: f.BoundingBox.X1, Y1: f.BoundingBox.Y1, X2: f.BoundingBox.X2, Y2: f.BoundingBox.Y2},
@@ -184,13 +114,6 @@ func parsePredict(raw []byte) ([]Detection, error) {
 		})
 	}
 	return out, nil
-}
-
-func truncate(b []byte, n int) string {
-	if len(b) > n {
-		return string(b[:n]) + "..."
-	}
-	return string(b)
 }
 
 // ValidBase reports whether s parses as an absolute http(s) URL; full

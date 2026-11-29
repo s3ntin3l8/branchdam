@@ -12,6 +12,7 @@ import type {
   FaceClusterQuery,
   FaceReviewItem,
   FaceStatus,
+  SmartSearchStatus,
   PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
@@ -298,7 +299,10 @@ export const api = {
     if (params.tag?.trim()) qs.set("tag", params.tag.trim());
     if (params.person?.trim()) qs.set("person", params.person.trim());
     if (params.location?.trim()) qs.set("location", params.location.trim());
-    if (params.sort && params.sort !== "newest") qs.set("sort", params.sort);
+    if (params.smart?.trim()) qs.set("smart", params.smart.trim());
+    // With smart the server defaults to relevance, so an explicit "newest"
+    // must be sent; without it "newest" is the default and stays implicit.
+    if (params.sort && (params.sort !== "newest" || params.smart?.trim())) qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
   listAssetTags: (id: number) => request<{ tags: AssetTag[] }>(`/api/v1/assets/${id}/tags`),
@@ -335,6 +339,7 @@ export const api = {
   listPeople: () => request<{ people: PersonCount[] }>("/api/v1/people"),
   getAssetFaces: (id: number) => request<{ faces: AssetFace[] }>(`/api/v1/assets/${id}/faces`),
   getFaceStatus: () => request<FaceStatus>("/api/v1/faces/status"),
+  getSmartSearchStatus: () => request<SmartSearchStatus>("/api/v1/smart-search/status"),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);

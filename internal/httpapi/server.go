@@ -41,6 +41,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
@@ -165,6 +166,9 @@ type Deps struct {
 	// face crop images and is cleaned when people are forgotten.
 	Faces     *faces.Worker
 	FaceCrops *faces.Crops
+	// SmartSearch, if set, answers GET /api/v1/assets?smart= and
+	// /api/v1/smart-search/status (docs/smart-search.md).
+	SmartSearch *smartsearch.Searcher
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -245,6 +249,7 @@ type Server struct {
 	immichPeople   peopleSyncer
 	faces          *faces.Worker
 	faceCrops      *faces.Crops
+	smartSearch    *smartsearch.Searcher
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -358,6 +363,7 @@ func New(d Deps) *Server {
 		geotag:         d.Geotag,
 		immichPeople:   d.ImmichPeople,
 		faces:          d.Faces,
+		smartSearch:    d.SmartSearch,
 		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,

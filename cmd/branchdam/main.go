@@ -47,6 +47,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/rehash"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/sync"
@@ -388,6 +389,17 @@ func main() {
 	settingsStore.Subscribe(func(_ *config.Config) { faceWorker.Kick() })
 	faceWorker.Start(ctx, 0)
 
+	// Smart search (docs/smart-search.md): opt-in (smartSearch.enabled), CLIP
+	// in the same immich-machine-learning service as faces (faces.mlUrl).
+	// The worker owns the in-memory index; the searcher only reads it.
+	smartIndex := smartsearch.NewIndex()
+	smartCfg := func() smartsearch.Config { return smartSearchConfig(settingsStore.Effective()) }
+	smartWorker := smartsearch.NewWorker(database, guard, prober, faceDecoder, smartIndex,
+		smartCfg, cfg.SmartSearch.Concurrency, log)
+	settingsStore.Subscribe(func(_ *config.Config) { smartWorker.Kick() })
+	smartWorker.Start(ctx, 0)
+	smartSearcher := smartsearch.NewSearcher(smartIndex, smartCfg, nil)
+
 	spa, err := web.Dist()
 	if err != nil {
 		log.Error("embed spa", "err", err)
@@ -600,6 +612,7 @@ func main() {
 		Watcher:        supervisor,
 		Geotag:         geotagWorker,
 		Faces:          faceWorker,
+		SmartSearch:    smartSearcher,
 		FaceCrops:      faceCrops,
 		ImmichPeople:   immichSupervisor,
 	})
@@ -611,7 +624,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, faceWorker, pool, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, faceWorker, smartWorker, pool, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -658,7 +671,7 @@ func main() {
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, pool *workers.Pool[string], dbUnsafeToClose *bool,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, pool *workers.Pool[string], dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
 	// not run() is still around to receive it by the time it does.
@@ -771,6 +784,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 			*dbUnsafeToClose = true
 		}
 	}
+	if smartWorker != nil {
+		// Same shape as the face worker: each in-flight embed ends with one
+		// short writer transaction.
+		if !waitBounded(joinCtx, log, "smartWorker.Wait()", smartWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
 
 	// Drain waits for worker goroutines to finish their current job before the database closes.
 	if !waitBounded(joinCtx, log, "pool.Drain()", pool.Drain) {
@@ -832,6 +852,35 @@ func facesConfig(c config.Faces) faces.Config {
 		Enabled: c.Enabled, MLURL: c.MLURL, Model: c.Model,
 		MinScore: float64(c.MinScorePercent) / 100, AutoAssign: float64(c.AutoAssignPercent) / 100,
 		FrameIntervalSec: c.FrameIntervalSec, MaxFramesPerClip: c.MaxFramesPerClip, FrameMaxPx: c.FrameMaxPx,
+	}
+}
+
+// smartSearchConfig converts the settings view into smart search's config.
+// The engine URL is faces.mlUrl: one Immich ML service serves both.
+// config.yaml values bypass the registry validators, so an out-of-range
+// minScorePercent or maxResults falls back to its default here instead of
+// matching everything or lifting the documented cap, and a non-positive
+// frameIntervalSec or maxFramesPerClip falls back instead of silently
+// indexing every clip from a single frame.
+func smartSearchConfig(c *config.Config) smartsearch.Config {
+	minScore, maxResults := c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults
+	if minScore < 1 || minScore > 99 {
+		minScore = 18 // config.go default
+	}
+	if maxResults < 1 {
+		maxResults = 2000 // config.go default
+	}
+	frameInterval, maxFrames := c.SmartSearch.FrameIntervalSec, c.SmartSearch.MaxFramesPerClip
+	if frameInterval < 1 {
+		frameInterval = 10 // config.go default
+	}
+	if maxFrames < 1 {
+		maxFrames = 8 // config.go default
+	}
+	return smartsearch.Config{
+		Enabled: c.SmartSearch.Enabled, MLURL: c.Faces.MLURL, Model: c.SmartSearch.Model,
+		MinScore: float64(minScore) / 100, MaxResults: maxResults,
+		FrameIntervalSec: frameInterval, MaxFramesPerClip: maxFrames,
 	}
 }
 

@@ -43,6 +43,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		Tag:               in.Tag,
 		Location:          in.Location,
 		Person:            in.Person,
+		Smart:             in.Smart,
 		Sort:              in.Sort,
 	})
 	if err != nil {
@@ -440,7 +441,7 @@ func pageLimit(v, def, max int64) (int64, error) {
 
 func knownAssetSort(sort string) bool {
 	switch sort {
-	case "", "newest", "name_asc", "name_desc", "created_asc", "created_desc", "captured_asc", "captured_desc":
+	case "", "newest", "relevance", "name_asc", "name_desc", "created_asc", "created_desc", "captured_asc", "captured_desc":
 		return true
 	default:
 		return false

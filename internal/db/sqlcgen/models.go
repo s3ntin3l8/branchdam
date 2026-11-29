@@ -77,6 +77,17 @@ type CameraClockOffset struct {
 	OffsetSeconds int64
 }
 
+type ClipScanState struct {
+	NodeID    int64
+	State     string
+	Reason    string
+	Attempts  int64
+	Model     string
+	Stamp     string
+	Frames    int64
+	ScannedAt int64
+}
+
 type CompanionPairingAudit struct {
 	ID        int64
 	PairingID int64
@@ -270,6 +281,13 @@ type MfaRecoveryCode struct {
 	UserID   int64
 	CodeHash string
 	UsedAt   sql.NullInt64
+}
+
+type NodeClipFrame struct {
+	NodeID    int64
+	FrameMs   int64
+	Embedding []byte
+	Model     string
 }
 
 type NodeCreator struct {

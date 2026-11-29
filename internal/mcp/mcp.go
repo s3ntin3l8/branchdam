@@ -49,13 +49,14 @@ const (
 // StorageLocationID mean "no filter".
 type SearchAssetsInput struct {
 	Q                 string `json:"q,omitempty" jsonschema:"filename and metadata search; blank lists recent assets"`
+	Smart             string `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, in English, e.g. red car on a bridge; ranks by relevance and combines with the other filters; needs smart search enabled"`
 	CameraModel       string `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
 	GraphStatus       string `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
 	LifecycleState    string `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter"`
 	StorageLocationID int64  `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
 	UnlinkedOnly      bool   `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
 	UploadedByUserID  int64  `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
-	Sort              string `json:"sort,omitempty" jsonschema:"newest, name_asc, name_desc, created_asc, created_desc, captured_asc or captured_desc"`
+	Sort              string `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc or captured_desc"`
 	Tag               string `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
 	Person            string `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
 	Location          string `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`

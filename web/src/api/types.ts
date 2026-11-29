@@ -173,6 +173,29 @@ export interface Asset {
   // resolves it via /api/v1/users when present.
   uploadedByUserId?: number;
   supersededBy?: number;
+  // smartMatch is set on a smart (semantic) search result: cosine
+  // similarity of the query to the best frame, and that frame's offset.
+  smartMatch?: SmartMatch;
+}
+
+export interface SmartMatch {
+  score: number;
+  frameMs: number;
+}
+
+// GET /api/v1/smart-search/status (docs/smart-search.md).
+export interface SmartSearchStatus {
+  enabled: boolean;
+  // faces.mlUrl (the Immich ML service, shared with faces) is set.
+  configured: boolean;
+  reachable: boolean;
+  model: string;
+  // The in-memory index does not hold the configured model's vectors yet.
+  reindexing: boolean;
+  indexed: number;
+  backlog: number;
+  failed: number;
+  skipped: number;
 }
 
 export interface SimilarAsset {
@@ -691,13 +714,17 @@ export interface AssetQueryParams {
   // or named place, case-insensitively.
   location?: string;
   person?: string;
+  // smart is a semantic search by what the footage shows (CLIP); it
+  // combines with the other filters. 503 while smart search is off.
+  smart?: string;
   // sort is one of the server's whitelisted orders; omitted = "newest"
-  // (id DESC, the historical order).
+  // (id DESC, the historical order), or relevance with smart.
   sort?: AssetSort;
 }
 
 export type AssetSort =
   | "newest"
+  | "relevance"
   | "name_asc"
   | "name_desc"
   | "created_asc"

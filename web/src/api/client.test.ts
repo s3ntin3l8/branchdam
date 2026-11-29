@@ -61,6 +61,22 @@ describe("api client", () => {
     expect(calledUrl).not.toContain("offset");
   });
 
+  it("listAssets sends smart, and an explicit newest sort only alongside it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ assets: [] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.listAssets({ smart: " red car ", sort: "newest" });
+    const smartUrl = fetchMock.mock.calls[0][0] as string;
+    expect(smartUrl).toContain("smart=red+car");
+    expect(smartUrl).toContain("sort=newest");
+    await api.listAssets({ sort: "newest" });
+    expect(fetchMock.mock.calls[1][0] as string).not.toContain("sort=");
+  });
+
   it("startScan sends the storageLocationId as a JSON body", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
