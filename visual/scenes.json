@@ -86,6 +86,17 @@
       "baseline": true
     },
     {
+      "name": "audit-queue-locations",
+      "path": "/audit",
+      "tags": ["check", "audit"],
+      "steps": [
+        {
+          "click": "[role=tab]:has-text(\"Locations\")"
+        }
+      ],
+      "settle": "[data-testid^=\"location-suggestion-row-\"], p:has-text(\"No location suggestions awaiting review.\")"
+    },
+    {
       "name": "jobs",
       "path": "/jobs",
       "tags": ["presentation", "check", "audit"]

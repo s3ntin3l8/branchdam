@@ -408,6 +408,11 @@ function SuggestionNodePanel({
 // LocationSuggestionRow is one proposal: a GPS-less clip, the point the
 // backend suggests for it, and the clip that point came from. A person
 // confirms (the location is written onto the clip) or rejects it.
+//
+// Only a proposal that still awaits a decision can be decided. The queue
+// lists the decided ones too, so a row that was already confirmed or
+// rejected carries no buttons: the backend answers a second decision with
+// a conflict, and the row would show it as a failure.
 function LocationSuggestionRow({
   suggestion,
   selected,
@@ -420,7 +425,14 @@ function LocationSuggestionRow({
   const confirm = useConfirmLocationSuggestion();
   const reject = useRejectLocationSuggestion();
   const [rejectOpen, setRejectOpen] = useState(false);
+  // The state this row was decided into, until the refetched queue catches
+  // up. Without it the buttons would stay clickable between the decision
+  // and the refetch, and the second click would be answered with a
+  // conflict.
+  const [decided, setDecided] = useState<string | null>(null);
   const busy = confirm.isPending || reject.isPending;
+  const state = decided ?? suggestion.state;
+  const pending = state === "NEEDS_REVIEW";
   const fileName = suggestion.node.fileName || `Node ${suggestion.nodeId}`;
 
   return (
@@ -431,39 +443,43 @@ function LocationSuggestionRow({
       {/* Top Bar: suggestion meta & action buttons */}
       <div className="mb-3 flex items-center justify-between border-b border-neutral-800/80 pb-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            aria-label={`Select location suggestion #${suggestion.id}`}
-            checked={selected}
-            onChange={() => onToggleSelected(suggestion)}
-            className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-          />
+          {pending && (
+            <input
+              type="checkbox"
+              aria-label={`Select location suggestion #${suggestion.id}`}
+              checked={selected}
+              onChange={() => onToggleSelected(suggestion)}
+              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+            />
+          )}
           <span className="font-semibold text-neutral-200">Suggestion #{suggestion.id}</span>
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
-            {suggestion.state}
+            {state}
           </span>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => confirm.mutate(suggestion.id)}
-            className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
-          >
-            Confirm
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              reject.reset();
-              setRejectOpen(true);
-            }}
-            className="rounded bg-neutral-800 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
-          >
-            Reject
-          </button>
-        </div>
+        {pending && (
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => confirm.mutate(suggestion.id, { onSuccess: () => setDecided("CONFIRMED") })}
+              className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                reject.reset();
+                setRejectOpen(true);
+              }}
+              className="rounded bg-neutral-800 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+            >
+              Reject
+            </button>
+          </div>
+        )}
       </div>
 
       {confirm.isError && (
@@ -557,7 +573,10 @@ function LocationSuggestionRow({
           errorLabel="Failed to reject location suggestion"
           onConfirm={() =>
             reject.mutate(suggestion.id, {
-              onSuccess: () => setRejectOpen(false),
+              onSuccess: () => {
+                setRejectOpen(false);
+                setDecided("REJECTED");
+              },
             })
           }
           onCancel={() => setRejectOpen(false)}
@@ -964,8 +983,22 @@ function LocationSuggestionsPanel() {
 
   const suggestions = useMemo(() => data?.suggestions ?? [], [data?.suggestions]);
   const total = data?.total ?? 0;
-  const selectedIds = useMemo(() => Array.from(selected.keys()), [selected]);
-  const pageAllSelected = suggestions.length > 0 && suggestions.every((s) => selected.has(s.id));
+  // Only a proposal that still awaits a decision can be decided, so only
+  // those are selectable. The queue lists the decided ones too, and they
+  // would be answered with a conflict.
+  const pendingSuggestions = useMemo(
+    () => suggestions.filter((s) => s.state === "NEEDS_REVIEW"),
+    [suggestions],
+  );
+  const selectedIds = useMemo(() => {
+    // The ids that are still awaiting a decision in the queue as it stands
+    // now: a proposal decided since it was picked drops out of the
+    // selection instead of being sent to the backend again.
+    const pending = new Set(pendingSuggestions.map((s) => s.id));
+    return Array.from(selected.keys()).filter((id) => pending.has(id));
+  }, [selected, pendingSuggestions]);
+  const pageAllSelected =
+    pendingSuggestions.length > 0 && pendingSuggestions.every((s) => selected.has(s.id));
 
   const toggleSelected = useCallback((suggestion: LocationSuggestion) => {
     setSelected((prev) => {
@@ -979,8 +1012,8 @@ function LocationSuggestionsPanel() {
   const togglePage = () => {
     setSelected((prev) => {
       const next = new Map(prev);
-      if (pageAllSelected) suggestions.forEach((s) => next.delete(s.id));
-      else suggestions.forEach((s) => next.set(s.id, s));
+      if (pageAllSelected) pendingSuggestions.forEach((s) => next.delete(s.id));
+      else pendingSuggestions.forEach((s) => next.set(s.id, s));
       return next;
     });
   };
@@ -1011,7 +1044,7 @@ function LocationSuggestionsPanel() {
 
   return (
     <div className="space-y-4">
-      {suggestions.length > 0 && (
+      {pendingSuggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
           <label className="flex items-center gap-2 text-neutral-300">
             <input
@@ -1022,9 +1055,9 @@ function LocationSuggestionsPanel() {
             />
             Select this page
           </label>
-          {selected.size > 0 && (
+          {selectedIds.length > 0 && (
             <div className="ml-auto flex items-center gap-2">
-              <span className="text-indigo-200">{selected.size} selected</span>
+              <span className="text-indigo-200">{selectedIds.length} selected</span>
               <button
                 type="button"
                 onClick={() => setSelected(new Map())}
@@ -1038,7 +1071,7 @@ function LocationSuggestionsPanel() {
                 onClick={() => runBulk("confirm")}
                 className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 shadow disabled:opacity-50"
               >
-                Confirm selected ({selected.size})
+                Confirm selected ({selectedIds.length})
               </button>
               <button
                 type="button"
@@ -1046,7 +1079,7 @@ function LocationSuggestionsPanel() {
                 onClick={() => setBulkRejectOpen(true)}
                 className="rounded bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 border border-red-900/60 disabled:opacity-50"
               >
-                Reject selected ({selected.size})
+                Reject selected ({selectedIds.length})
               </button>
             </div>
           )}
@@ -1103,12 +1136,12 @@ function LocationSuggestionsPanel() {
       {bulkRejectOpen && (
         <ConfirmDialog
           titleId="bulk-reject-location-suggestions-title"
-          title={`Reject ${selected.size} Location Suggestion${selected.size === 1 ? "" : "s"}`}
+          title={`Reject ${selectedIds.length} Location Suggestion${selectedIds.length === 1 ? "" : "s"}`}
           body={
             <>
               Reject the suggested location for the{" "}
-              <strong className="text-neutral-100">{selected.size}</strong> selected clip
-              {selected.size === 1 ? "" : "s"}? The clips keep no location.
+              <strong className="text-neutral-100">{selectedIds.length}</strong> selected clip
+              {selectedIds.length === 1 ? "" : "s"}? The clips keep no location.
             </>
           }
           confirmLabel="Reject Selected"

@@ -275,6 +275,10 @@ type Stats struct {
 	// suggestion is a proposal for a person to review, not a location,
 	// so it is counted apart from Written.
 	Suggested int
+	// Candidates is the number of assets the suggestion pass looked
+	// at. It is the pass's own measure of the work it did: a pass that
+	// examined rows and proposed nothing is still a pass that ran.
+	Candidates int
 }
 
 // Run makes passes until one changes nothing (or maxRounds), notifying
@@ -312,6 +316,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	// node_locations, so they do not feed the pass loop.
 	suggest, err := w.suggest(ctx)
 	total.Suggested += suggest.Suggested
+	total.Candidates += suggest.Candidates
 	if err != nil {
 		return total, err
 	}

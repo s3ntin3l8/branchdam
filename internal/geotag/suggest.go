@@ -13,7 +13,10 @@ package geotag
 // The rule, in full:
 //
 //  1. A live node N with no node_locations row, a captured_at_unix and no
-//     own GPS fix is a candidate.
+//     own GPS fix is a candidate -- but only while some clip shot alongside
+//     it carries a point of its own. An asset whose neighbours never
+//     arrive leaves the candidate set instead of being examined on every
+//     pass forever.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
 //     point belongs to a parent) and whose capture time is within 30
@@ -110,8 +113,9 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			return stats, err
 		}
 		candidates, err := w.db.Reader.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
-			AfterID: after,
-			Lim:     int64(suggestionBatch),
+			AfterID:       after,
+			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
+			Lim:           int64(suggestionBatch),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list location suggestion candidates: %w", err)

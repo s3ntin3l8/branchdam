@@ -100,6 +100,9 @@ func TestSuggestionFromClipShotAlongside(t *testing.T) {
 	if s.Suggested != 1 {
 		t.Fatalf("suggested = %d, want 1", s.Suggested)
 	}
+	if s.Candidates != 1 {
+		t.Fatalf("candidates = %d, want 1 (the phone clip has a point, the camera clip does not)", s.Candidates)
+	}
 	sug := e.suggestions(camera)
 	if len(sug) != 1 {
 		t.Fatalf("suggestions = %d, want 1", len(sug))
@@ -273,12 +276,48 @@ func TestIdlePassWritesNoSuggestion(t *testing.T) {
 	if s.Suggested != 0 || s.Written != 0 || s.Removed != 0 {
 		t.Fatalf("run = %+v, want idle", s)
 	}
+	if s.Candidates != 0 {
+		t.Fatalf("candidates = %d, want 0", s.Candidates)
+	}
 	total, err := e.db.Reader.CountLocationSuggestions(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if total != 0 {
 		t.Fatalf("suggestions = %d, want 0", total)
+	}
+}
+
+// A clip with no clip shot alongside it that carries a point of its own is
+// not a candidate: no neighbour can be matched for it. The candidate set
+// drains this way, so a pass over a catalogue of footage that was never
+// shot alongside anything located is one read query, not one per asset.
+func TestCandidateWithoutALocatedNeighbourIsNotACandidate(t *testing.T) {
+	e := newEnv(t)
+	camera := e.capturedNode("camera", ".MP4", 0, 0)
+
+	s := e.run()
+	if s.Candidates != 0 {
+		t.Fatalf("candidates = %d, want 0 (no clip shot alongside carries a point)", s.Candidates)
+	}
+	if s.Suggested != 0 {
+		t.Fatalf("suggested = %d, want 0", s.Suggested)
+	}
+	if got := len(e.suggestions(camera)); got != 0 {
+		t.Fatalf("suggestions = %d, want 0", got)
+	}
+
+	// The clip shot alongside it does carry a point: now it is a
+	// candidate, and the proposal is written.
+	phone := e.capturedNode("phone", ".MOV", 600, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	s = e.run()
+	if s.Candidates != 1 {
+		t.Fatalf("candidates = %d, want 1", s.Candidates)
+	}
+	if s.Suggested != 1 {
+		t.Fatalf("suggested = %d, want 1", s.Suggested)
 	}
 }
 

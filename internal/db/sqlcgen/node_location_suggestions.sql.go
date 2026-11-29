@@ -125,13 +125,22 @@ WHERE n.id > ?1
         AND CAST(mlat.value AS REAL) BETWEEN -90 AND 90
         AND CAST(mlon.value AS REAL) BETWEEN -180 AND 180
         AND NOT (CAST(mlat.value AS REAL) = 0 AND CAST(mlon.value AS REAL) = 0))
+  AND EXISTS (
+      SELECT 1 FROM media_nodes m
+      JOIN node_locations ml ON ml.node_id = m.id
+      WHERE m.captured_at_unix >= n.captured_at_unix - ?2
+        AND m.captured_at_unix <= n.captured_at_unix + ?2
+        AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+        AND m.superseded_by IS NULL
+        AND ml.source IN ('exif', 'dji_srt', 'user'))
 ORDER BY n.id
-LIMIT ?2
+LIMIT ?3
 `
 
 type ListLocationSuggestionCandidatesParams struct {
-	AfterID int64
-	Lim     int64
+	AfterID       int64
+	WindowSeconds sql.NullInt64
+	Lim           int64
 }
 
 type ListLocationSuggestionCandidatesRow struct {
@@ -148,8 +157,13 @@ type ListLocationSuggestionCandidatesRow struct {
 // Keyset-paged by node id, like the geotag pass.
 // A node with a pending suggestion is not a candidate: one proposal per
 // asset, until a person decides.
+// A node with no clip shot alongside it that has a point of its own is
+// not a candidate either: no neighbour can be matched, so the proposal
+// would never be written. That keeps the candidate set draining -- an
+// asset whose neighbours never arrive leaves it, instead of being
+// examined on every pass forever.
 func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates, arg.AfterID, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates, arg.AfterID, arg.WindowSeconds, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

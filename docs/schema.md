@@ -466,7 +466,10 @@ matched, how far apart they were).
 The pass is deterministic (node-id order), idempotent and keyset-paged
 like the location pass, one writer transaction per batch, with no
 filesystem I/O. An asset with a pending proposal is not a candidate, so a
-second pass writes nothing.
+second pass writes nothing. An asset with no clip shot alongside it that
+carries a point is not a candidate either: no neighbour can be matched for
+it, so the candidate set drains instead of being examined on every pass
+forever.
 
 **Known limit:** a camera clock without a timezone can be hours away from
 the phone's, and then nothing matches -- the clips fall outside the
@@ -481,6 +484,15 @@ person may decide: an assistant (an OAuth MCP session or an `mcp:*` token)
 is refused, exactly as it is for a manual location. The decisions are
 audited as `location.suggestion_confirmed` and
 `location.suggestion_rejected`.
+
+A confirm writes the location and marks the proposal confirmed in one
+transaction, and then stamps the confirmed asset's own file with the place
+(`pipeline.InheritMetadata`, as a manual location does). Kicking the worker
+is not a substitute: the location pass only re-nominates a node whose
+location row is stale, and a location a person set never is. A proposal
+whose asset has been located since -- a scan found GPS in the file, or a
+person set the place by hand -- is stale too, and the confirm refuses it
+with a conflict rather than replacing the better point.
 
 ### Similar assets
 

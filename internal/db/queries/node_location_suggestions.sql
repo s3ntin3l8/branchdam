@@ -7,6 +7,11 @@
 -- Keyset-paged by node id, like the geotag pass.
 -- A node with a pending suggestion is not a candidate: one proposal per
 -- asset, until a person decides.
+-- A node with no clip shot alongside it that has a point of its own is
+-- not a candidate either: no neighbour can be matched, so the proposal
+-- would never be written. That keeps the candidate set draining -- an
+-- asset whose neighbours never arrive leaves it, instead of being
+-- examined on every pass forever.
 SELECT n.id AS node_id, n.captured_at_unix, n.uploaded_by_user_id
 FROM media_nodes n
 WHERE n.id > sqlc.arg('after_id')
@@ -27,6 +32,14 @@ WHERE n.id > sqlc.arg('after_id')
         AND CAST(mlat.value AS REAL) BETWEEN -90 AND 90
         AND CAST(mlon.value AS REAL) BETWEEN -180 AND 180
         AND NOT (CAST(mlat.value AS REAL) = 0 AND CAST(mlon.value AS REAL) = 0))
+  AND EXISTS (
+      SELECT 1 FROM media_nodes m
+      JOIN node_locations ml ON ml.node_id = m.id
+      WHERE m.captured_at_unix >= n.captured_at_unix - sqlc.arg('window_seconds')
+        AND m.captured_at_unix <= n.captured_at_unix + sqlc.arg('window_seconds')
+        AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+        AND m.superseded_by IS NULL
+        AND ml.source IN ('exif', 'dji_srt', 'user'))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 

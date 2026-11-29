@@ -778,6 +778,11 @@ type Querier interface {
 	// Keyset-paged by node id, like the geotag pass.
 	// A node with a pending suggestion is not a candidate: one proposal per
 	// asset, until a person decides.
+	// A node with no clip shot alongside it that has a point of its own is
+	// not a candidate either: no neighbour can be matched, so the proposal
+	// would never be written. That keeps the candidate set draining -- an
+	// asset whose neighbours never arrive leaves it, instead of being
+	// examined on every pass forever.
 	ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error)
 	// The located live nodes whose capture time falls inside the window around
 	// a candidate's, with the point each one carries. Only first-hand points

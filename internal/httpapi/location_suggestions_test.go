@@ -6,15 +6,21 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // seedLocationSuggestion writes a proposal the way the worker writes it:
@@ -345,4 +351,172 @@ func TestLocationSuggestionGeotagSetUserLocationIsUsed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "user", loc.Source)
 	assert.Equal(t, "Lisbon", loc.City)
+}
+
+// A proposal whose asset has been located since -- a scan found GPS in the
+// file, or a person set the place by hand -- is stale. Confirming it would
+// silently replace the better point, so the decision is refused.
+func TestConfirmLocationSuggestionRefusesAnAlreadyLocatedAsset(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	adminCookie, _ := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+
+	var basisID, nodeID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"phone.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffb-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "mov", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				basisID = node.ID
+			} else {
+				nodeID = node.ID
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	// A person set the place by hand in the meantime.
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return geotag.SetUserLocationTx(ctx, q, nodeID, 48.8566, 2.3522, 1)
+	})
+	require.NoError(t, err)
+
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID), adminCookie, nil))
+	require.Equal(t, http.StatusConflict, rr.Code, "body: %s", rr.Body.String())
+
+	// The place the person set is untouched, and the proposal waits.
+	loc, err := database.Reader.GetNodeLocation(ctx, nodeID)
+	require.NoError(t, err)
+	assert.Equal(t, "Paris", loc.City)
+	row, err := database.Reader.GetLocationSuggestion(ctx, suggestionID)
+	require.NoError(t, err)
+	assert.Equal(t, "NEEDS_REVIEW", row.State)
+}
+
+// Confirming a proposal stamps the confirmed asset's own file with the
+// place, the way a manual location does: the geotag pass never re-nominates
+// a node whose location a person set, so kicking the worker would leave the
+// file with an empty place.
+func TestConfirmLocationSuggestionStampsTheAssetFile(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "writes.log")
+	script := `#!/bin/sh
+mode=read
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    mode=write
+  fi
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ "$mode" = write ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      ?*=*)
+        printf '%s\n' "$arg" >> "$EXIFTOOL_WRITE_LOG"
+        printf '%s\n' "${arg#-}" >> "$path"
+        ;;
+    esac
+  done
+  echo "1 image files updated"
+  exit 0
+fi
+printf '[{"SourceFile":"%s"}]\n' "$path"
+exit 0
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	parentPath := filepath.Join(root, "parent.jpg")
+	childPath := filepath.Join(root, "child.jpg")
+	require.NoError(t, os.WriteFile(parentPath, []byte("parent\n"), 0o644))
+	require.NoError(t, os.WriteFile(childPath, []byte("child\n"), 0o644))
+
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+
+	var locID, parentID, childID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+		parent, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198fffa-0000-7000-8000-000000000010", StorageLocationID: loc.ID,
+			FilePath: parentPath, FileName: "parent.jpg", FileExt: ".jpg",
+			SizeBytes: 7, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		parentID = parent.ID
+		child, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198fffa-0000-7000-8000-000000000011", StorageLocationID: loc.ID,
+			FilePath: childPath, FileName: "child.jpg", FileExt: ".jpg",
+			SizeBytes: 6, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		childID = child.ID
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: parent.ID, TargetNodeID: child.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.95, Tier: 2, Resolver: "stem", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	srv.guard = storage.NewGuard([]storage.Location{{ID: locID, Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Auth:     config.Auth{Mode: "both"},
+		Metadata: config.Metadata{AutoInherit: true},
+	}}
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	// The camera clip (the child, with a winning parent) gets the point of
+	// the clip shot alongside it (the parent).
+	suggestionID := seedLocationSuggestion(t, database, childID, parentID, 38.7223, -9.1393)
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+
+	data, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	writes := strings.Split(strings.TrimSpace(string(data)), "\n")
+	assert.Contains(t, writes, "-XMP-photoshop:City=Lisbon")
+	assert.Contains(t, writes, "-XMP-photoshop:Country=Portugal")
 }

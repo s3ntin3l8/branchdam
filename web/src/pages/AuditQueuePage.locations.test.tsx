@@ -167,4 +167,69 @@ describe("AuditQueuePage location suggestions", () => {
 
     expect(await screen.findByText(/no location suggestions awaiting review/i)).toBeInTheDocument();
   });
+
+  it("offers no decision on a suggestion that was already reviewed", async () => {
+    // The queue lists the decided proposals too. They carry no buttons:
+    // the backend answers a second decision with a conflict, which the
+    // row would render as a failure.
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion({ id: 42, state: "CONFIRMED" }), suggestion({ id: 43, state: "REJECTED" })],
+      total: 2,
+    });
+    await openLocationsTab();
+
+    const confirmed = await screen.findByTestId("location-suggestion-row-42");
+    expect(within(confirmed).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(within(confirmed).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(within(confirmed).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(confirmed).getByText("CONFIRMED")).toBeInTheDocument();
+
+    const rejected = await screen.findByTestId("location-suggestion-row-43");
+    expect(within(rejected).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(within(rejected).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(rejected).getByText("REJECTED")).toBeInTheDocument();
+
+    // No selection to bulk-decide either.
+    expect(screen.queryByRole("checkbox", { name: "Select this page" })).not.toBeInTheDocument();
+  });
+
+  it("bulk-decides only the proposals that await a decision", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion({ id: 42 }), suggestion({ id: 43, state: "CONFIRMED" })],
+      total: 2,
+    });
+    vi.mocked(api.bulkLocationSuggestions).mockResolvedValue({
+      ok: true,
+      confirmed: 1,
+      rejected: 0,
+      failed: 0,
+    });
+    const user = await openLocationsTab();
+
+    await screen.findByTestId("location-suggestion-row-42");
+    await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm selected (1)" }));
+
+    await waitFor(() =>
+      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [42], action: "confirm" }),
+    );
+    expect(api.bulkLocationSuggestions).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the decision buttons once a suggestion was confirmed", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });
+    const user = await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    await user.click(within(row).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42));
+
+    // The row is decided now: it offers no second decision, so it cannot
+    // be confirmed twice.
+    await waitFor(() =>
+      expect(within(row).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument(),
+    );
+    expect(within(row).getByText("CONFIRMED")).toBeInTheDocument();
+  });
 });

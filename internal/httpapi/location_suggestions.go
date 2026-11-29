@@ -157,8 +157,9 @@ func (s *Server) handleConfirmLocationSuggestion(ctx context.Context, in *Locati
 }
 
 // confirmLocationSuggestion writes the location and marks the proposal
-// confirmed, in one transaction. The worker is kicked afterwards, so the
-// lineage of the asset gets the location too.
+// confirmed, in one transaction. The confirmed asset's own file is stamped
+// with the place afterwards, and the worker is kicked, so the lineage of the
+// asset gets the location too.
 func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64) error {
 	var suggestion sqlcgen.NodeLocationSuggestion
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -169,6 +170,13 @@ func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64
 		suggestion = row
 		if row.State != "NEEDS_REVIEW" {
 			return huma.Error409Conflict("suggestion was already reviewed")
+		}
+		// A proposal whose asset has been located since is stale: a scan
+		// found GPS in the file, or a person set the place by hand.
+		// Confirming it would silently replace that point, so the
+		// decision is refused instead.
+		if err := assertUnlocated(ctx, q, row.NodeID); err != nil {
+			return err
 		}
 		if err := geotag.SetUserLocationTx(ctx, q, row.NodeID, row.Lat, row.Lon, userID); err != nil {
 			return err
@@ -191,8 +199,30 @@ func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64
 	if err := s.writeLocationSuggestionAudit(ctx, audit.EventLocationSuggestionConfirmed, suggestion); err != nil {
 		return err
 	}
+	// The confirmed asset's own file gets the place stamped into it, the
+	// way a manual location does. Kicking the worker is not a substitute:
+	// the geotag pass only re-nominates a node whose location row is
+	// stale, and a location a person set is never stale, so the file
+	// would keep the empty place it had.
+	s.autoInherit(ctx, suggestion.NodeID)
 	s.geotag.Kick()
 	return nil
+}
+
+// assertUnlocated refuses a proposal whose asset carries a location already.
+// A location a person set outranks a suggestion, and a point copied from a
+// parent (lineage) locates the asset just as well: replacing either with the
+// proposal would lose the better point.
+func assertUnlocated(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
+	_, err := q.GetNodeLocation(ctx, nodeID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	default:
+		return huma.Error409Conflict("the asset already has a location")
+	}
 }
 
 // handleRejectLocationSuggestion turns a proposal down. The rejected
@@ -259,8 +289,10 @@ type BulkLocationSuggestionsOutput struct {
 }
 
 // handleBulkLocationSuggestions confirms or rejects several proposals.
-// Each one is its own transaction: one that fails (already reviewed, or a
-// node that cannot be located) does not undo the others.
+// Each one is its own transaction: one that fails (already reviewed, or an
+// asset that has been located since) does not undo the others. Every
+// confirmed asset has its own file stamped with the place, like a single
+// confirm.
 func (s *Server) handleBulkLocationSuggestions(ctx context.Context, in *BulkLocationSuggestionsInput) (*BulkLocationSuggestionsOutput, error) {
 	userID, err := s.locationEditor(ctx)
 	if err != nil {
