@@ -18,6 +18,12 @@ export default function FaceReviewPanel() {
 
   const items = useMemo(() => data?.items ?? [], [data?.items]);
   const total = data?.total ?? 0;
+  // Deciding the last face on a later page empties it: step back to the
+  // last page that still has faces instead of showing an empty page.
+  const lastPageOffset = Math.max(0, Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE);
+  if (!isFetching && items.length === 0 && total > 0 && offset > lastPageOffset) {
+    setOffset(lastPageOffset);
+  }
   // Only faces still in the queue as it stands now are sent.
   const selectedIds = useMemo(() => items.map((i) => i.appearanceId).filter((id) => selected.has(id)), [items, selected]);
   const pageAllSelected = items.length > 0 && items.every((i) => selected.has(i.appearanceId));

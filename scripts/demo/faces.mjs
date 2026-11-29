@@ -11,7 +11,8 @@ import path from "node:path";
  * a fresh database hands out the same AUTOINCREMENT ids.
  *
  * The people (nothing here is a real person):
- *   Anna    named, four faces, one of them a proposal awaiting review
+ *   Anna    named, four faces (originals only: a proxy takes its master's
+ *           people, as faces_proxy tags), one of them a proposal awaiting review
  *   Ben     named, three faces, one of them a proposal awaiting review
  *   two unnamed groups of strangers, and one hidden group
  */
@@ -34,7 +35,6 @@ export const DEMO_PEOPLE = [
       { file: "DSC01101.ARW", state: "ASSIGNED", by: "auto", sim: 0.82, best: 0, first: 0, last: 0, frames: 1, box: [0.42, 0.22, 0.58, 0.48] },
       { file: "DSC01102.ARW", state: "ASSIGNED", by: "user", sim: 0.91, best: 0, first: 0, last: 0, frames: 1, box: [0.3, 0.2, 0.44, 0.44] },
       { file: "DSC01201.RAF", state: "ASSIGNED", by: "auto", sim: 0.74, best: 0, first: 0, last: 0, frames: 1, box: [0.55, 0.25, 0.7, 0.5] },
-      { file: "DSC01101_proxy.mp4", state: "ASSIGNED", by: "auto", sim: 0.79, best: 1000, first: 0, last: 2000, frames: 3, box: [0.4, 0.2, 0.56, 0.46] },
       { file: "DSC01401.RAF", state: "NEEDS_REVIEW", sim: 0.52, best: 0, first: 0, last: 0, frames: 1, box: [0.2, 0.3, 0.33, 0.52] },
     ],
   },
@@ -162,6 +162,21 @@ export async function seedFaces({ dbPath, thumbsDir }) {
         }
       });
     });
+    // What the server's people refresh does next (InsertMissingFacesProxyPeople
+    // in internal/db/queries/faces.sql): a proxy shows its master's picture,
+    // so it gets the master's face-recognised people as faces_proxy tags.
+    db.prepare(
+      `INSERT INTO node_people (node_id, person_name, source, source_node_id, created_at)
+       SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id), ?
+       FROM media_edges e
+       JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+       WHERE e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+         AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                         WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
+       GROUP BY e.target_node_id, m.person_name
+       ON CONFLICT (node_id, person_name) DO NOTHING`,
+    ).run(SEEDED_AT);
     db.exec("COMMIT");
   } catch (err) {
     if (db.isTransaction) db.exec("ROLLBACK");

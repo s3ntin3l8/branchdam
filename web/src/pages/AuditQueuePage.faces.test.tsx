@@ -114,4 +114,24 @@ describe("AuditQueuePage Faces tab", () => {
     await openFacesTab();
     expect(await screen.findByText("No faces awaiting review.")).toBeInTheDocument();
   });
+
+  it("steps back a page when deciding empties the last one", async () => {
+    let remaining = 51;
+    vi.mocked(api.listFaceReview).mockImplementation(async (limit = 50, offset = 0) => {
+      const count = Math.max(0, Math.min(limit, remaining - offset));
+      const items = Array.from({ length: count }, (_, i) => item({ appearanceId: 100 + offset + i, fileName: `F${offset + i}.MP4` }));
+      return { items, total: remaining };
+    });
+    vi.mocked(api.confirmFace).mockImplementation(async () => {
+      remaining = 50;
+      return { ok: true };
+    });
+    await openFacesTab();
+    await screen.findByTestId("face-review-row-100");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const last = await screen.findByTestId("face-review-row-150");
+    await userEvent.click(within(last).getByRole("button", { name: /^Confirm/ }));
+    expect(await screen.findByTestId("face-review-row-100")).toBeInTheDocument();
+    expect(screen.queryByText("No faces awaiting review.")).not.toBeInTheDocument();
+  });
 });
