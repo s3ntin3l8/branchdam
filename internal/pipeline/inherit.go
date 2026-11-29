@@ -359,10 +359,23 @@ type InheritDeps struct {
 // the winning parent and the exact tag set metadata.Plan produced for it.
 // Tags is empty when the child already carries everything the parent could
 // give it (the no-op short-circuit below), in which case nothing is written.
+// PlaceStamped reports whether the child's resolved place is accounted for
+// (planned to be written, already carried by the file, or empty); it is
+// false when the file's current place could not be probed and location tags
+// were stripped from Tags so nothing is overwritten blind.
 type InheritPlan struct {
-	Child  sqlcgen.MediaNode
-	Parent sqlcgen.MediaNode
-	Tags   map[string]string
+	Child        sqlcgen.MediaNode
+	Parent       sqlcgen.MediaNode
+	Tags         map[string]string
+	PlaceStamped bool
+}
+
+// InheritResult is the outcome of InheritMetadataResult: the tags written
+// to disk (empty on a no-op short-circuit) and whether the child's resolved
+// place is now settled on the file (written or already carried).
+type InheritResult struct {
+	Tags         map[string]string
+	PlaceStamped bool
 }
 
 // PlanInheritMetadata runs every eligibility check and the tag planning
@@ -498,6 +511,7 @@ func planInheritFor(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 	// them, and the plan would then write the resolved place over a city
 	// the file already has -- unrecoverable, because the file is the source
 	// of truth. Probe the child's file and plan again with what it carries.
+	placeProbeFailed := false
 	if metadata.HasLocationTag(tags) && deps.Prober != nil && deps.Prober.HasExiftool() {
 		filePlace, err := probeFilePlace(ctx, deps, child)
 		if err != nil {
@@ -510,6 +524,7 @@ func planInheritFor(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 			for _, tag := range metadata.LocationTags {
 				delete(tags, tag)
 			}
+			placeProbeFailed = true
 		} else {
 			childTags.FilePlace = mergePlaces(childTags.FilePlace, filePlace)
 			tags = metadata.Plan(parentTags, childTags)
@@ -526,7 +541,7 @@ func planInheritFor(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 	if child.DerivedFromID.Valid && child.DerivedFromID.String == parent.NodeUuid && len(tags) <= 2 {
 		tags = map[string]string{}
 	}
-	return &InheritPlan{Child: child, Parent: parent, Tags: tags}, nil
+	return &InheritPlan{Child: child, Parent: parent, Tags: tags, PlaceStamped: !placeProbeFailed}, nil
 }
 
 // mergePlaces merges the place the child's file carries into the place the
@@ -568,9 +583,19 @@ func probeFilePlace(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 // parent edge into the child file on disk, then updates size_bytes, mtime_unix,
 // fast_hash, and node_metadata in SQLite.
 func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[string]string, error) {
-	child, err := loadInheritChild(ctx, deps, childID)
+	res, err := InheritMetadataResult(ctx, deps, childID)
 	if err != nil {
 		return nil, err
+	}
+	return res.Tags, nil
+}
+
+// InheritMetadataResult runs InheritMetadata and also reports whether the
+// child's resolved place is settled on the file (written or already carried).
+func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64) (InheritResult, error) {
+	child, err := loadInheritChild(ctx, deps, childID)
+	if err != nil {
+		return InheritResult{}, err
 	}
 
 	unlock := globalNodeLocker.lock(child.ID)
@@ -578,15 +603,15 @@ func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[
 
 	plan, err := planInheritFor(ctx, deps, child)
 	if err != nil {
-		return nil, err
+		return InheritResult{}, err
 	}
 	parent, tags := plan.Parent, plan.Tags
 	if len(tags) == 0 {
-		return tags, nil
+		return InheritResult{Tags: tags, PlaceStamped: plan.PlaceStamped}, nil
 	}
 
 	if err := checkTagWritePossible(deps, child); err != nil {
-		return nil, err
+		return InheritResult{}, err
 	}
 
 	// Detach write and refresh context from caller/request context so client
@@ -595,11 +620,11 @@ func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[
 	wctx, cancel := context.WithTimeout(writeCtx, InheritWriteTimeout)
 	defer cancel()
 	if err := deps.Prober.WriteTags(wctx, child.FilePath, tags); err != nil {
-		return nil, err
+		return InheritResult{}, err
 	}
 
 	if err := RefreshNodeAfterInPlaceWrite(writeCtx, deps.DB, deps.Guard, child); err != nil {
-		return nil, &ErrPostWriteRefreshFailed{Err: err}
+		return InheritResult{}, &ErrPostWriteRefreshFailed{Err: err}
 	}
 
 	bctx, bcancel := context.WithTimeout(context.WithoutCancel(ctx), InheritWriteTimeout)
@@ -648,5 +673,5 @@ func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[
 		})
 	}
 
-	return tags, nil
+	return InheritResult{Tags: tags, PlaceStamped: plan.PlaceStamped}, nil
 }

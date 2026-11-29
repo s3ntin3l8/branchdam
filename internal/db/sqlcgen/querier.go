@@ -1012,7 +1012,9 @@ type Querier interface {
 	// lives in memory, so a restart between a confirm and the pass that
 	// would have drained it loses the pending stamps, and stamped_at IS NULL
 	// is the exact durable record of what is still outstanding.
-	ListUnstampedConfirmedSuggestions(ctx context.Context) ([]int64, error)
+	// Bounded by lim so a large backlog of un-stampable rows (e.g. standalone
+	// clips whose stamped_at stays NULL) cannot grow the startup queue without limit.
+	ListUnstampedConfirmedSuggestions(ctx context.Context, lim int64) ([]int64, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,
 	// revoked yesterday" history). Plaintext is never stored, so the

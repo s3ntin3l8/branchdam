@@ -607,6 +607,11 @@ func (w *Worker) enqueueInherit(nodeIDs []int64) {
 	}
 }
 
+// requeueConfirmedLimit bounds how many unstamped confirmed suggestions
+// are re-queued at worker startup so a backlog of un-stampable rows cannot
+// grow the in-memory queue without limit.
+const requeueConfirmedLimit = DefaultSuggestBudget
+
 // requeueConfirmedSuggestions re-queues the assets whose confirmed
 // suggestion has not been stamped into their file yet. The stamp queue
 // lives in memory, so a restart between a confirm and the pass that would
@@ -620,7 +625,7 @@ func (w *Worker) requeueConfirmedSuggestions(ctx context.Context) {
 	if w.db == nil || w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
 		return
 	}
-	rows, err := w.db.Reader.ListUnstampedConfirmedSuggestions(ctx)
+	rows, err := w.db.Reader.ListUnstampedConfirmedSuggestions(ctx, requeueConfirmedLimit)
 	if err != nil {
 		w.log.Warn("geotag: re-queue confirmed suggestions failed", "err", err)
 		return
@@ -665,7 +670,7 @@ func (w *Worker) drainPendingInherit(ctx context.Context) {
 			retry = append(retry, batch[i:]...)
 			break
 		}
-		if _, err := pipeline.InheritMetadata(ctx, deps, item.nodeID); err != nil {
+		if res, err := pipeline.InheritMetadataResult(ctx, deps, item.nodeID); err != nil {
 			var rErr *pipeline.ErrPostWriteRefreshFailed
 			switch {
 			case errors.As(err, &rErr):
@@ -675,6 +680,7 @@ func (w *Worker) drainPendingInherit(ctx context.Context) {
 				}
 			case pipeline.IsExpectedInheritSkip(err):
 				// Not an inheritance child, read-only tier, project file, or missing: nothing to stamp.
+				w.log.Debug("geotag: auto-inherit skipped", "nodeID", item.nodeID, "reason", err)
 			default:
 				w.log.Warn("geotag: auto-inherit metadata failed", "nodeID", item.nodeID, "err", err)
 				item.attempts++
@@ -682,7 +688,7 @@ func (w *Worker) drainPendingInherit(ctx context.Context) {
 					retry = append(retry, item)
 				}
 			}
-		} else {
+		} else if res.PlaceStamped {
 			detachedCtx := context.WithoutCancel(ctx)
 			if err := w.db.InTx(detachedCtx, func(q *sqlcgen.Queries) error {
 				return q.MarkLocationSuggestionStamped(detachedCtx, item.nodeID)

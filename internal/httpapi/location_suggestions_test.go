@@ -712,3 +712,87 @@ func TestBulkLocationSuggestionStampsTheFilesAfterTheRequest(t *testing.T) {
 		assert.True(t, row.StampedAt.Valid, "worker drain must mark stamped_at after stamping")
 	}
 }
+
+func TestConfirmLocationSuggestionLeavesStampedAtNullWhenPlaceProbeFails(t *testing.T) {
+	binDir := t.TempDir()
+	logPath := filepath.Join(binDir, "writes.log")
+	script := `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    for w in "$@"; do
+      case "$w" in
+        ?*=*) printf '%s\n' "$w" >> "$EXIFTOOL_WRITE_LOG" ;;
+      esac
+    done
+    echo "1 image files updated"
+    exit 0
+  fi
+done
+echo "simulated read timeout" >&2
+exit 1
+`
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "exiftool"), []byte(script), 0o755))
+	t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	parentPath := filepath.Join(root, "parent.jpg")
+	childPath := filepath.Join(root, "child.jpg")
+	require.NoError(t, os.WriteFile(parentPath, []byte("parent\n"), 0o644))
+	require.NoError(t, os.WriteFile(childPath, []byte("child\n"), 0o644))
+
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+
+	var locID, parentID, childID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+		parent, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198fffc-0000-7000-8000-000000000010", StorageLocationID: loc.ID,
+			FilePath: parentPath, FileName: "parent.jpg", FileExt: ".jpg",
+			SizeBytes: 7, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		parentID = parent.ID
+		child, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198fffc-0000-7000-8000-000000000011", StorageLocationID: loc.ID,
+			FilePath: childPath, FileName: "child.jpg", FileExt: ".jpg",
+			SizeBytes: 6, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		childID = child.ID
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: parent.ID, TargetNodeID: child.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.95, Tier: 2, Resolver: "stem", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	srv.guard = storage.NewGuard([]storage.Location{{ID: locID, Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Auth:     config.Auth{Mode: "both"},
+		Metadata: config.Metadata{AutoInherit: true},
+	}}
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	suggestionID := seedLocationSuggestion(t, database, childID, parentID, 38.7223, -9.1393)
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+
+	row, err := database.Reader.GetLocationSuggestion(ctx, suggestionID)
+	require.NoError(t, err)
+	assert.False(t, row.StampedAt.Valid, "single confirm must leave stamped_at NULL when place probe failed")
+}

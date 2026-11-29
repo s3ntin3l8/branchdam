@@ -113,11 +113,14 @@ RETURNING id;
 -- lives in memory, so a restart between a confirm and the pass that
 -- would have drained it loses the pending stamps, and stamped_at IS NULL
 -- is the exact durable record of what is still outstanding.
+-- Bounded by lim so a large backlog of un-stampable rows (e.g. standalone
+-- clips whose stamped_at stays NULL) cannot grow the startup queue without limit.
 SELECT node_id
 FROM node_location_suggestions
 WHERE state = 'CONFIRMED'
   AND stamped_at IS NULL
-ORDER BY id;
+ORDER BY id
+LIMIT sqlc.arg('lim');
 
 -- name: ListLocationSuggestions :many
 -- The review queue: the proposals awaiting review first, then the ones

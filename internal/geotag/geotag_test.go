@@ -1411,6 +1411,84 @@ func TestWorkerRequeuesAConfirmedSuggestionAfterARestart(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("leaves stamped_at NULL when place probe fails even if identity tags write", func(t *testing.T) {
+		e := newEnv(t)
+
+		binDir := t.TempDir()
+		logPath := filepath.Join(binDir, "writes.log")
+		script := `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    for w in "$@"; do
+      case "$w" in
+        ?*=*) printf '%s\n' "$w" >> "$EXIFTOOL_WRITE_LOG" ;;
+      esac
+    done
+    echo "1 image files updated"
+    exit 0
+  fi
+done
+echo "simulated read timeout" >&2
+exit 1
+`
+		if err := os.WriteFile(filepath.Join(binDir, "exiftool"), []byte(script), 0o755); err != nil {
+			t.Fatalf("write exiftool double: %v", err)
+		}
+		t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("child bytes\n"))
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		sugID := confirmSuggestion(t, e, child, parent)
+
+		w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }),
+			WithAutoInherit(func() bool { return true }, prober))
+		ctx, cancel := context.WithCancel(context.Background())
+		w.Start(ctx, time.Hour)
+		defer func() { cancel(); w.Wait() }()
+
+		// Wait until the identity tag write has happened (meaning drainPendingInherit ran).
+		deadline := time.Now().Add(10 * time.Second)
+		for len(writtenTags(t, logPath)) == 0 {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for drainPendingInherit to run")
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+
+		row, err := e.db.Reader.GetLocationSuggestion(context.Background(), sugID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.StampedAt.Valid {
+			t.Errorf("stamped_at must stay NULL when place probe failed, got %v", row.StampedAt)
+		}
+	})
+
+	t.Run("ListUnstampedConfirmedSuggestions respects limit", func(t *testing.T) {
+		e := newEnv(t)
+		parent := e.nodeNamed("parent", ".jpg")
+		c1 := e.nodeNamed("c1", ".jpg")
+		c2 := e.nodeNamed("c2", ".jpg")
+		c3 := e.nodeNamed("c3", ".jpg")
+		confirmSuggestion(t, e, c1, parent)
+		confirmSuggestion(t, e, c2, parent)
+		confirmSuggestion(t, e, c3, parent)
+
+		got, err := e.db.Reader.ListUnstampedConfirmedSuggestions(context.Background(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0] != c1 || got[1] != c2 {
+			t.Errorf("expected [%d, %d] with limit=2, got %v", c1, c2, got)
+		}
+	})
 }
 
 // The default log level is info, so the pass detail stays a debug line --

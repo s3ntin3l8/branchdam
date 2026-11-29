@@ -1242,7 +1242,8 @@ func (s *Server) autoInherit(ctx context.Context, childNodeID int64) bool {
 		return false
 	}
 	detachedCtx := context.WithoutCancel(ctx)
-	if _, err := pipeline.InheritMetadata(detachedCtx, s.inheritDeps(), childNodeID); err != nil {
+	res, err := pipeline.InheritMetadataResult(detachedCtx, s.inheritDeps(), childNodeID)
+	if err != nil {
 		var rErr *pipeline.ErrPostWriteRefreshFailed
 		switch {
 		case errors.As(err, &rErr):
@@ -1258,7 +1259,7 @@ func (s *Server) autoInherit(ctx context.Context, childNodeID int64) bool {
 		}
 		return false
 	}
-	return true
+	return res.PlaceStamped
 }
 
 // handleInheritMetadata copies identity metadata (EXIF/XMP, spec Pillar 4)

@@ -380,6 +380,7 @@ FROM node_location_suggestions
 WHERE state = 'CONFIRMED'
   AND stamped_at IS NULL
 ORDER BY id
+LIMIT ?1
 `
 
 // The assets whose confirmed suggestion has not been stamped into their
@@ -387,8 +388,10 @@ ORDER BY id
 // lives in memory, so a restart between a confirm and the pass that
 // would have drained it loses the pending stamps, and stamped_at IS NULL
 // is the exact durable record of what is still outstanding.
-func (q *Queries) ListUnstampedConfirmedSuggestions(ctx context.Context) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listUnstampedConfirmedSuggestions)
+// Bounded by lim so a large backlog of un-stampable rows (e.g. standalone
+// clips whose stamped_at stays NULL) cannot grow the startup queue without limit.
+func (q *Queries) ListUnstampedConfirmedSuggestions(ctx context.Context, lim int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnstampedConfirmedSuggestions, lim)
 	if err != nil {
 		return nil, err
 	}
