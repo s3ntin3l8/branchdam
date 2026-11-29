@@ -7,7 +7,7 @@ import { ApiError, api } from "../api/client";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-location"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-location", "asset-people"] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -872,4 +872,17 @@ export function useDeletePlace() {
       void queryClient.invalidateQueries({ queryKey: ["assets"] });
     },
   });
+}
+
+export function usePeople() {
+ return useQuery({ queryKey: ["people"], queryFn: api.listPeople });
+}
+export function useAssetPeople(id: number) {
+ return useQuery({ queryKey: ["asset-people", id], queryFn: () => api.getAssetPeople(id), enabled: id > 0 });
+}
+export function useDeleteAssetPerson(id: number) {
+ const queryClient = useQueryClient();
+ return useMutation({ mutationFn: (name: string) => api.deleteAssetPerson(id, name), onSuccess: () => {
+  for (const key of ["people", "asset-people", "assets"]) void queryClient.invalidateQueries({ queryKey: [key] });
+ } });
 }

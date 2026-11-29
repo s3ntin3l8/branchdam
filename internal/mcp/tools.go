@@ -64,7 +64,7 @@ func writeTool(name, description string) *sdkmcp.Tool {
 }
 
 func registerTools(s *sdkmcp.Server, b Backend) {
-	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, limit, offset. Offset pagination, no cursor."),
+	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, limit, offset. Offset pagination, no cursor."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SearchAssetsInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
@@ -290,6 +290,17 @@ func registerTools(s *sdkmcp.Server, b Backend) {
 			return textResult(countSummary(body, "tags", "tag", "tags", "list_tags")), body, nil
 		})
 
+	sdkmcp.AddTool(s, tool("list_people", "List recognised people and live asset counts. Pass a name to search_assets as person."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.ListPeople(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(countSummary(body, "people", "person", "people", "list_people")), body, nil
+		})
 	sdkmcp.AddTool(s, tool("list_locations", "List where assets were shot: countries, the most common cities and named places, each with a count of live assets. Pass a name or country code to search_assets as location."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {

@@ -116,19 +116,40 @@ branchDAM integrates with self-hosted [Immich](https://immich.app) instances to 
 
 ### Prerequisites & caveats
 - **Immich must use an external library, not a managed one.** An Immich library that is managed
-  (internal ingest) rather than external is invisible to branchDAM permanently. The integration
-  is exactly one call — `POST /api/libraries/{library_id}/scan` against an **external** library —
-  and transfers no bytes. Existing managed-library assets do not appear in branchDAM's graph and
+  (internal ingest) rather than external is invisible to branchDAM permanently. The integration triggers `POST /api/libraries/{library_id}/scan` against an **external** library
+  and reads recognised people and their asset paths; it transfers no media bytes. Existing managed-library assets do not appear in branchDAM's graph and
   never will without a separate migration; only assets that later land in the export path and get
   indexed via a new external library are covered.
-- **`immich.exportPath` and Immich's external-library path must be the same string.** The sync
-  worker filters live nodes by `exportPath` as branchDAM resolves it; Immich scans the library
-  path as Immich resolves it. If the two containers mount the shared export directory at
-  different paths, the sync worker enqueues nothing indefinitely, with no error surfaced.
-  Mounting the same host directory at the same container path in both containers avoids this.
+- **Mount paths:** `immich.exportPath` is the export directory as branchDAM sees it.
+  Set `immich.libraryPathPrefix` to that directory's mount path inside Immich if it differs.
+  Empty means the two paths are identical. For example, `/photos/exports/sub/a.jpg` with
+  `libraryPathPrefix: /photos/exports` and `exportPath: /storage/exports` maps to
+  `/storage/exports/sub/a.jpg`. Only exact live paths match; unmatched assets are counted
+  at debug level and skipped, with no filename guessing.
 - **The sync worker is all-or-nothing.** An empty or unresolved `immich.apiUrl` or
   `immich.libraryId` disables it entirely (logged once at startup). An empty library ID would
   otherwise call `POST /api/libraries//scan` and 404 forever.
+
+### Recognised people import
+
+The API key needs **`person.read` and `asset.read`**, in addition to the library scan
+permission. Every six hours branchDAM reads named, non-hidden people from `GET /api/people`
+(trimming surrounding name whitespace) and paginates `POST /api/search/metadata` with `personIds`, `page` and `size: 250`.
+An administrator can queue a pass immediately with `POST /api/v1/immich/people/sync`.
+The worker stages all network pages before writing batches of 200 nodes. Failed fetches
+leave the previous snapshot intact. Settings reload cancels the old fetch, and shutdown
+joins the worker before closing the database.
+
+Imports follow Immich renames and removals, preserve `source='user'` rows, and respect
+per-node hidden-person records. `DELETE /api/v1/assets/{id}/people/{name}` removes only
+that name from that node and prevents subsequent imports or lineage from restoring it.
+It does not delete a face or rename a person in Immich.
+
+For an export with exactly one accepted (`AUTO_ACCEPTED` or `CONFIRMED`)
+`FINAL_EXPORT`, `DERIVED_FROM` or `PROXY_OF` parent, people are also copied back to that
+source with `source='lineage'`. Multi-source edits copy nothing. Edge changes recompute
+these rows. The asset page shows people chips; `GET /api/v1/people` returns names and
+live-asset counts, and `GET /api/v1/assets?person=Alice` filters by an exact name.
 
 For the field-level `config.yaml` reference for `immich.*`, see [`configuration.md`](configuration.md).
 

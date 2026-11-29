@@ -690,6 +690,7 @@ export interface AssetQueryParams {
   // location matches a resolved city, region, country (name or ISO code)
   // or named place, case-insensitively.
   location?: string;
+  person?: string;
   // sort is one of the server's whitelisted orders; omitted = "newest"
   // (id DESC, the historical order).
   sort?: AssetSort;
@@ -1057,3 +1058,12 @@ export interface LoginResponse {
   ok: boolean;
   mfaRequired?: boolean;
 }
+
+export interface AssetPerson {
+  name: string;
+  source: "immich" | "lineage" | "user";
+  immichPersonId?: string;
+  sourceNodeId?: number;
+  createdAt: number;
+}
+export interface PersonCount { name: string; count: number }

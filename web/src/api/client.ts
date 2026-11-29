@@ -5,6 +5,8 @@ import type {
   AssetAnnotation,
   AssetGraph,
   AssetLocation,
+  AssetPerson,
+  PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
   AssetTag,
@@ -288,6 +290,7 @@ export const api = {
     if (params.uploadedByUserId) qs.set("uploadedByUserId", String(params.uploadedByUserId));
     if (params.q?.trim()) qs.set("q", params.q.trim());
     if (params.tag?.trim()) qs.set("tag", params.tag.trim());
+    if (params.person?.trim()) qs.set("person", params.person.trim());
     if (params.location?.trim()) qs.set("location", params.location.trim());
     if (params.sort && params.sort !== "newest") qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
@@ -321,6 +324,9 @@ export const api = {
     }),
   deleteAssetLocation: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/assets/${id}/location`, { method: "DELETE" }),
+  getAssetPeople: (id: number) => request<{ people: AssetPerson[] }>(`/api/v1/assets/${id}/people`),
+  deleteAssetPerson: (id: number, name: string) => request<{ ok: boolean }>(`/api/v1/assets/${id}/people/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  listPeople: () => request<{ people: PersonCount[] }>("/api/v1/people"),
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
   getLocationPoints: (bbox: string, zoom: number) =>
     request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),

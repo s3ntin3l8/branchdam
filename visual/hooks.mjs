@@ -11,7 +11,16 @@ const BLANK_TILE_PNG = Buffer.from(
   "base64",
 );
 
-export async function beforeScene({ context }) {
+export async function beforeScene({ context, scene }) {
+  // People are fetched from Immich in production; keep this UI fixture offline and deterministic.
+  if (scene.name === "asset-people") {
+    await context.route("**/api/v1/assets/*/people", (route) => route.fulfill({
+      json: { people: [
+        { name: "Alice Moreno", source: "immich", immichPersonId: "alice", createdAt: 1792058400 },
+        { name: "Nóra O’Connor", source: "lineage", sourceNodeId: 1, createdAt: 1792058400 },
+      ] },
+    }));
+  }
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
   await context.route(
     (url) =>
