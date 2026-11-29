@@ -202,7 +202,7 @@ Configures the `/map` view in the web UI. By default, the browser loads raster m
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `enabled` | bool | `true` | Show the Map view in the web UI and permit the configured `tileUrl` origin in `Content-Security-Policy` `img-src`. Live-editable via the settings API. |
-| `tileUrl` | string | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster tile URL template. Must start with `https://` and include `{z}`, `{x}`, and `{y}` placeholders. Live-editable via the settings API. |
+| `tileUrl` | string | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster tile URL template. Must start with `https://` and include `{z}`, `{x}`, and `{y}` placeholders. Only the `{z}`, `{x}`, `{y}` placeholders are supported; `{s}` and `{r}` are rejected because they cannot be expressed as a CSP host. Live-editable via the settings API. |
 | `attribution` | string | `© OpenStreetMap contributors` | Attribution text displayed on the map. Live-editable via the settings API. |
 
 ## `admin`

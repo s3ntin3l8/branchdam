@@ -145,7 +145,7 @@ export default function MapPage() {
     return <div className="p-6 text-neutral-400">Loading map configuration…</div>;
   }
 
-  if (configIsError) {
+  if (configIsError && !config) {
     return (
       <div className="p-6">
         <h1 className="mb-2 text-xl font-semibold text-neutral-100">Map</h1>
@@ -179,6 +179,11 @@ export default function MapPage() {
               : null}
         </span>
       </div>
+      {configIsError && (
+        <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
+          Failed to refresh map configuration: {String(configError)}
+        </div>
+      )}
       {isError && (
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
           Failed to load map points: {String(error)}

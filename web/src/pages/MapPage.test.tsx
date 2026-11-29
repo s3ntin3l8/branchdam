@@ -69,7 +69,7 @@ import { api } from "../api/client";
 
 function renderMapPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const result = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/map"]}>
         <Routes>
@@ -79,6 +79,7 @@ function renderMapPage() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...result, qc };
 }
 
 describe("MapPage", () => {
@@ -167,5 +168,44 @@ describe("MapPage", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/failed to load map points/i);
     expect(screen.queryByText(/loading points/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the live map mounted across a transient background config refetch error", async () => {
+    const validConfig = {
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution: "© OpenStreetMap contributors",
+      },
+    };
+    vi.mocked(api.config).mockResolvedValue(validConfig);
+    vi.mocked(api.getLocationPoints).mockResolvedValue([]);
+
+    const { qc } = renderMapPage();
+
+    await waitFor(() => {
+      expect(L.map).toHaveBeenCalledTimes(1);
+    });
+    const initialContainer = vi.mocked(L.map).mock.calls[0][0] as HTMLElement;
+    expect(initialContainer.isConnected).toBe(true);
+
+    vi.mocked(api.config).mockRejectedValueOnce(new Error("Temporary 503"));
+    await qc.invalidateQueries({ queryKey: ["config"] });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/failed to refresh map configuration/i);
+    expect(initialContainer.isConnected).toBe(true);
+    expect(mockMapInstance.remove).not.toHaveBeenCalled();
+
+    vi.mocked(api.config).mockResolvedValueOnce(validConfig);
+    await qc.invalidateQueries({ queryKey: ["config"] });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    expect(L.map).toHaveBeenCalledTimes(1);
+    expect(initialContainer.isConnected).toBe(true);
+    expect(screen.getByRole("region", { name: "Asset locations map" })).toBe(initialContainer);
   });
 });
