@@ -218,6 +218,14 @@ private network (no published port). Then set `faces.enabled: true` and
 `faces.mlUrl: http://immich-machine-learning:3003`. See [people.md](people.md) for what it
 does, the privacy model, GPU image tags, and reusing an existing Immich's ML service.
 
+### Optional: smart search
+
+The same container serves CLIP, so semantic search ("red car on a bridge") needs no new
+service: start the `faces` profile as above, set `faces.mlUrl`, then `smartSearch.enabled: true`.
+Face recognition itself can stay off. The first request downloads the CLIP model
+(`ViT-B-32__openai`, about 600 MB) into the container's model cache. See
+[smart-search.md](smart-search.md).
+
 ## 9. Multi-machine topology
 
 Setup: ingest and editing on a Windows workstation and a MacBook; a Tier-3 master archive on a

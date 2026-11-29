@@ -204,6 +204,7 @@ Every migration after `00001_init.sql`, in order:
 | `00052_node_location_suggestions_stamped_at.sql` | `node_location_suggestions.stamped_at INTEGER`, plus partial index `idx_node_location_suggestions_unstamped` on `(id) WHERE state = 'CONFIRMED' AND stamped_at IS NULL` | Exact record of whether a confirmed suggestion's asset file has been stamped (`pipeline.InheritMetadata`). `NULL` means the file still has to be stamped (or the stamp was skipped). Replaces the 24-hour startup lookback. Down drops the index and column |
 | `00053_camera_clock_offsets.sql` | `camera_clock_offsets` (`camera` PK, `offset_seconds`) | Per-camera clock offsets synced from `cameraClockOffsets` (`config.yaml` + `app_settings` override) before each suggestion pass so SQL window matching stays keyset-paged and bounded. Auxiliary table (rows are replaced on sync); Down drops the table |
 | `00054_faces.sql` | `face_clusters`, `face_appearances` (both `AUTOINCREMENT`), `face_rejections`, `face_scan_state` | Face recognition on originals ([people.md](people.md)). Auxiliary tables: rows are deleted to forget a person, rescan or wipe. All FKs are RESTRICT. Down drops them |
+| `00056_smart_search.sql` | `node_clip_frames` (`WITHOUT ROWID`, PK `(node_id, frame_ms)`), `clip_scan_state` | Smart (CLIP) search ([smart-search.md](smart-search.md)). Auxiliary tables: a rescan deletes a node's frames. All FKs are RESTRICT. Down drops them |
 | `00055_node_people_face_sources.sql` | `node_people` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `source` `faces` and `faces_proxy`; search view and every FTS trigger recreated verbatim from 00050; FTS rebuilt | Face-derived names sit beside Immich names. They are kept off `lineage`, because `DeleteStalePeopleLineage` deletes lineage rows its own rule does not explain. Down deletes face rows first |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
@@ -599,6 +600,27 @@ all FKs are `RESTRICT`.
   `model`, and `stamp` (`mtime_unix:size_bytes`).
   - `ListFaceScanCandidates` rescans a node when its stamp or model differs.
   - It retries `FAILED` until 3 attempts.
+
+### Smart search
+
+Smart (semantic) search is described in [smart-search.md](smart-search.md). Its tables
+(00056) are auxiliary; all FKs are `RESTRICT`.
+
+- **`node_clip_frames`**: one CLIP image embedding per sampled frame (`frame_ms`; a still has
+  one frame at 0), float32 little-endian and L2-normalised, with the `model` that produced it.
+  A completed rescan deletes the node's frames (of any model) and inserts the new ones in the
+  same transaction; a `FAILED` or `SKIPPED` scan leaves them alone.
+- **`clip_scan_state`**: like `face_scan_state`: `DONE`/`SKIPPED`/`FAILED`, `attempts`,
+  `model`, `stamp` (`mtime_unix:size_bytes`), `frames`. `ListClipScanCandidates` rescans a
+  node when its stamp or model differs and retries `FAILED` until 3 attempts. Candidates are
+  live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.
+
+The asset list queries take the search result as a JSON parameter (`smart`, an array of
+`[id, score]` pairs). A `LIMIT -1` CTE over `json_each` materialises it once; the list
+`LEFT JOIN`s it (SQLite builds an automatic index on the id), keeps only matched rows, and
+sorts by its score for `sort=relevance`. `ListMediaNodeIDsSearch` and
+`ListMediaNodeIDsFiltered` are the id-only variants of the two list paths: smart search scores
+only the ids they return.
 
 `RefreshPeopleTx` keeps `node_people` in step after every change:
 
