@@ -42,7 +42,7 @@ func (q *Queries) CountLocationSuggestions(ctx context.Context) (int64, error) {
 
 const getLocationSuggestion = `-- name: GetLocationSuggestion :one
 SELECT id, node_id, lat, lon, basis_node_id, state, evidence_json,
-       reviewed_by_user_id, reviewed_at, created_at
+       reviewed_by_user_id, reviewed_at, created_at, stamped_at
 FROM node_location_suggestions
 WHERE id = ?1
 `
@@ -61,6 +61,7 @@ func (q *Queries) GetLocationSuggestion(ctx context.Context, id int64) (NodeLoca
 		&i.ReviewedByUserID,
 		&i.ReviewedAt,
 		&i.CreatedAt,
+		&i.StampedAt,
 	)
 	return i, err
 }
@@ -373,21 +374,21 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 	return items, nil
 }
 
-const listRecentConfirmedSuggestions = `-- name: ListRecentConfirmedSuggestions :many
+const listUnstampedConfirmedSuggestions = `-- name: ListUnstampedConfirmedSuggestions :many
 SELECT node_id
 FROM node_location_suggestions
 WHERE state = 'CONFIRMED'
-  AND reviewed_at >= COALESCE(?1, 0)
+  AND stamped_at IS NULL
 ORDER BY id
 `
 
-// The assets whose suggestions were confirmed since a given time. The worker
-// re-queues them when it starts: the stamp queue lives in memory, so a
-// restart between a confirm and the pass that would have drained it loses
-// the pending stamps, and these rows are the durable record of a decision
-// whose file still has to be stamped.
-func (q *Queries) ListRecentConfirmedSuggestions(ctx context.Context, since sql.NullInt64) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentConfirmedSuggestions, since)
+// The assets whose confirmed suggestion has not been stamped into their
+// file yet. The worker re-queues them when it starts: the stamp queue
+// lives in memory, so a restart between a confirm and the pass that
+// would have drained it loses the pending stamps, and stamped_at IS NULL
+// is the exact durable record of what is still outstanding.
+func (q *Queries) ListUnstampedConfirmedSuggestions(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnstampedConfirmedSuggestions)
 	if err != nil {
 		return nil, err
 	}
@@ -407,6 +408,19 @@ func (q *Queries) ListRecentConfirmedSuggestions(ctx context.Context, since sql.
 		return nil, err
 	}
 	return items, nil
+}
+
+const markLocationSuggestionStamped = `-- name: MarkLocationSuggestionStamped :exec
+UPDATE node_location_suggestions
+SET stamped_at = unixepoch()
+WHERE node_id = ?1
+  AND state = 'CONFIRMED'
+  AND stamped_at IS NULL
+`
+
+func (q *Queries) MarkLocationSuggestionStamped(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, markLocationSuggestionStamped, nodeID)
+	return err
 }
 
 const rejectLocationSuggestion = `-- name: RejectLocationSuggestion :execrows

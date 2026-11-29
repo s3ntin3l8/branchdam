@@ -182,7 +182,14 @@ func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64
 	// the geotag pass only re-nominates a node whose location row is
 	// stale, and a location a person set is never stale, so the file
 	// would keep the empty place it had.
-	s.autoInherit(ctx, nodeID)
+	if s.autoInherit(ctx, nodeID) {
+		detachedCtx := context.WithoutCancel(ctx)
+		if err := s.db.InTx(detachedCtx, func(q *sqlcgen.Queries) error {
+			return q.MarkLocationSuggestionStamped(detachedCtx, nodeID)
+		}); err != nil {
+			s.log.Warn("confirm location suggestion: mark stamped failed", "nodeID", nodeID, "err", err)
+		}
+	}
 	s.geotag.Kick()
 	return nil
 }

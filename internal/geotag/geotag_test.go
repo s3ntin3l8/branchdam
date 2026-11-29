@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -1248,45 +1249,168 @@ func TestQueuedStampRunsWithTheLocationPassDisabled(t *testing.T) {
 // The stamp queue lives in memory, so a restart between a confirm and the
 // pass that would have drained it loses the pending stamp. The confirmed
 // suggestion row is the durable record: a worker that starts after the
-// restart re-queues it and the file gets its place.
+// restart re-queues every unstamped confirmed suggestion (regardless of age)
+// and marks stamped_at once the file is stamped, leaving skipped ones NULL.
 func TestWorkerRequeuesAConfirmedSuggestionAfterARestart(t *testing.T) {
-	e := newEnv(t)
-	writeLog := exiftoolDouble(t)
-	prober := probe.New()
-
-	parent := e.nodeNamed("parent", ".jpg")
-	child := e.nodeNamed("child", ".jpg")
-	e.writeFile("parent.jpg", []byte("parent bytes\n"))
-	e.writeFile("child.jpg", []byte("child bytes\n"))
-	e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
-
-	// A person confirmed a suggestion for the child: the asset has the
-	// place, its file does not carry it yet.
-	e.tx(func(q *sqlcgen.Queries) error {
-		if err := SetUserLocationTx(context.Background(), q, child, lisbonLat, lisbonLon, e.userID); err != nil {
+	confirmSuggestion := func(t *testing.T, e *env, nodeID, basisID int64) int64 {
+		t.Helper()
+		var sugID int64
+		e.tx(func(q *sqlcgen.Queries) error {
+			if err := SetUserLocationTx(context.Background(), q, nodeID, lisbonLat, lisbonLon, e.userID); err != nil {
+				return err
+			}
+			id, err := q.InsertLocationSuggestion(context.Background(), sqlcgen.InsertLocationSuggestionParams{
+				NodeID: nodeID, Lat: lisbonLat, Lon: lisbonLon, BasisNodeID: basisID, EvidenceJson: "{}",
+			})
+			if err != nil {
+				return err
+			}
+			_, err = q.ConfirmLocationSuggestion(context.Background(), sqlcgen.ConfirmLocationSuggestionParams{
+				ID: id, ReviewedByUserID: sql.NullInt64{Int64: e.userID, Valid: true},
+			})
+			sugID = id
 			return err
-		}
-		id, err := q.InsertLocationSuggestion(context.Background(), sqlcgen.InsertLocationSuggestionParams{
-			NodeID: child, Lat: lisbonLat, Lon: lisbonLon, BasisNodeID: parent, EvidenceJson: "{}",
 		})
+		return sugID
+	}
+
+	waitForStamped := func(t *testing.T, e *env, sugID int64) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			row, err := e.db.Reader.GetLocationSuggestion(context.Background(), sugID)
+			if err == nil && row.StampedAt.Valid {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for suggestion %d stamped_at to be set", sugID)
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+
+	t.Run("re-queues unstamped confirmed suggestions with no time window and marks stamped_at", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		oldChild := e.nodeNamed("old_child", ".jpg")
+		alreadyStamped := e.nodeNamed("already_stamped", ".jpg")
+		standalone := e.nodeNamed("standalone", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("child bytes\n"))
+		e.writeFile("old_child.jpg", []byte("old child bytes\n"))
+		e.writeFile("already_stamped.jpg", []byte("already stamped bytes\n"))
+		e.writeFile("standalone.jpg", []byte("standalone bytes\n"))
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+		e.edge(parent, oldChild, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+		e.edge(parent, alreadyStamped, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		// Confirm sugOld 8 days ago (well past any 24h window).
+		clock.Freeze(time.Now().Add(-8 * 24 * time.Hour))
+		t.Cleanup(clock.Unfreeze)
+		sugOld := confirmSuggestion(t, e, oldChild, parent)
+		clock.Unfreeze()
+
+		sugRecent := confirmSuggestion(t, e, child, parent)
+		sugAlreadyStamped := confirmSuggestion(t, e, alreadyStamped, parent)
+		sugStandalone := confirmSuggestion(t, e, standalone, parent)
+
+		e.tx(func(q *sqlcgen.Queries) error {
+			return q.MarkLocationSuggestionStamped(context.Background(), alreadyStamped)
+		})
+		if err := e.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			// Verify before Start that recent/old/standalone are unstamped.
+			for _, id := range []int64{sugRecent, sugOld, sugStandalone} {
+				row, err := q.GetLocationSuggestion(context.Background(), id)
+				if err != nil {
+					return err
+				}
+				if row.StampedAt.Valid {
+					t.Fatalf("suggestion %d unexpectedly stamped before worker start", id)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// A worker that starts now knows nothing about the pending stamps: it
+		// re-derives the queue from the unstamped confirmed suggestions.
+		w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }),
+			WithAutoInherit(func() bool { return true }, prober))
+		ctx, cancel := context.WithCancel(context.Background())
+		w.Start(ctx, time.Hour)
+		defer func() { cancel(); w.Wait() }()
+
+		waitForStamped(t, e, sugRecent)
+		waitForStamped(t, e, sugOld)
+
+		// Both recent and old children were stamped; alreadyStamped and standalone were not.
+		writes := writtenTags(t, writeLog)
+		cityWrites := 0
+		for _, line := range writes {
+			if line == "-XMP-photoshop:City=Lisbon" {
+				cityWrites++
+			}
+		}
+		if cityWrites != 2 {
+			t.Errorf("expected 2 City=Lisbon writes (recent + old), got %d in %v", cityWrites, writes)
+		}
+
+		// Standalone node has no winning parent edge, so its stamp was skipped and stamped_at stays NULL.
+		standaloneRow, err := e.db.Reader.GetLocationSuggestion(context.Background(), sugStandalone)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		_, err = q.ConfirmLocationSuggestion(context.Background(), sqlcgen.ConfirmLocationSuggestionParams{
-			ID: id, ReviewedByUserID: sql.NullInt64{Int64: e.userID, Valid: true},
-		})
-		return err
+		if standaloneRow.StampedAt.Valid {
+			t.Errorf("skipped standalone suggestion must leave stamped_at NULL, got %v", standaloneRow.StampedAt)
+		}
+		alreadyRow, err := e.db.Reader.GetLocationSuggestion(context.Background(), sugAlreadyStamped)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !alreadyRow.StampedAt.Valid {
+			t.Errorf("already-stamped suggestion lost stamped_at")
+		}
 	})
 
-	// A worker that starts now knows nothing about the pending stamp: it
-	// re-derives the queue from the confirmed suggestion.
-	w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }),
-		WithAutoInherit(func() bool { return true }, prober))
-	ctx, cancel := context.WithCancel(context.Background())
-	w.Start(ctx, time.Hour)
-	defer func() { cancel(); w.Wait() }()
+	t.Run("does not rewrite a file that already carries the place, and still marks stamped_at", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
 
-	waitForWrittenTag(t, writeLog, "-XMP-photoshop:City=Lisbon")
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("XMP-photoshop:City=Lisbon\nXMP-photoshop:State=Lisbon\nXMP-photoshop:Country=Portugal\nXMP-iptcCore:CountryCode=PT\nXMP-dc:Identifier=node-2\nXMP-xmpMM:DerivedFrom=node-1\n"))
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		sugID := confirmSuggestion(t, e, child, parent)
+
+		w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }),
+			WithAutoInherit(func() bool { return true }, prober))
+		ctx, cancel := context.WithCancel(context.Background())
+		w.Start(ctx, time.Hour)
+		defer func() { cancel(); w.Wait() }()
+
+		waitForStamped(t, e, sugID)
+
+		writes := writtenTags(t, writeLog)
+		for _, prefix := range []string{
+			"-XMP-photoshop:City=",
+			"-XMP-photoshop:State=",
+			"-XMP-photoshop:Country=",
+			"-XMP-iptcCore:CountryCode=",
+			"-XMP-iptcExt:LocationShown",
+		} {
+			if hasWrittenKeyPrefix(writes, prefix) {
+				t.Errorf("file already carrying place must not rewrite %s, got %v", prefix, writes)
+			}
+		}
+	})
 }
 
 // The default log level is info, so the pass detail stays a debug line --

@@ -36,7 +36,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -81,14 +80,6 @@ const DefaultSuggestBudget = 2000
 // maxInheritRetries caps retries for a node whose InheritMetadata call fails
 // with a transient error, so a permanently broken file does not spin forever.
 const maxInheritRetries = 3
-
-// confirmStampLookback is how far back the worker looks for confirmed
-// suggestions when it re-derives its stamp queue at startup. The queue
-// lives in memory, so a restart loses it; the confirmed suggestion rows are
-// the durable record, and the lookback bounds how many of them one restart
-// re-queues. A day is far more than the drain needs: the queue is emptied
-// every pass, so only a confirm made just before a restart can be lost.
-const confirmStampLookback = 24 * time.Hour
 
 // DefaultMinGap is the shortest time between two kicked passes: during a
 // scan the SSE hub fires for every file, and a pass is a full nomination
@@ -629,8 +620,7 @@ func (w *Worker) requeueConfirmedSuggestions(ctx context.Context) {
 	if w.db == nil || w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
 		return
 	}
-	since := clock.Now().Add(-confirmStampLookback).Unix()
-	rows, err := w.db.Reader.ListRecentConfirmedSuggestions(ctx, sql.NullInt64{Int64: since, Valid: true})
+	rows, err := w.db.Reader.ListUnstampedConfirmedSuggestions(ctx)
 	if err != nil {
 		w.log.Warn("geotag: re-queue confirmed suggestions failed", "err", err)
 		return
@@ -691,6 +681,13 @@ func (w *Worker) drainPendingInherit(ctx context.Context) {
 				if item.attempts < maxInheritRetries {
 					retry = append(retry, item)
 				}
+			}
+		} else {
+			detachedCtx := context.WithoutCancel(ctx)
+			if err := w.db.InTx(detachedCtx, func(q *sqlcgen.Queries) error {
+				return q.MarkLocationSuggestionStamped(detachedCtx, item.nodeID)
+			}); err != nil {
+				w.log.Warn("geotag: mark location suggestion stamped failed", "nodeID", item.nodeID, "err", err)
 			}
 		}
 	}

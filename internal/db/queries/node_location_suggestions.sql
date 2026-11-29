@@ -107,16 +107,16 @@ WHERE NOT EXISTS (
 ON CONFLICT DO NOTHING
 RETURNING id;
 
--- name: ListRecentConfirmedSuggestions :many
--- The assets whose suggestions were confirmed since a given time. The worker
--- re-queues them when it starts: the stamp queue lives in memory, so a
--- restart between a confirm and the pass that would have drained it loses
--- the pending stamps, and these rows are the durable record of a decision
--- whose file still has to be stamped.
+-- name: ListUnstampedConfirmedSuggestions :many
+-- The assets whose confirmed suggestion has not been stamped into their
+-- file yet. The worker re-queues them when it starts: the stamp queue
+-- lives in memory, so a restart between a confirm and the pass that
+-- would have drained it loses the pending stamps, and stamped_at IS NULL
+-- is the exact durable record of what is still outstanding.
 SELECT node_id
 FROM node_location_suggestions
 WHERE state = 'CONFIRMED'
-  AND reviewed_at >= sqlc.arg('since')
+  AND stamped_at IS NULL
 ORDER BY id;
 
 -- name: ListLocationSuggestions :many
@@ -142,7 +142,7 @@ SELECT COUNT(*) FROM node_location_suggestions;
 
 -- name: GetLocationSuggestion :one
 SELECT id, node_id, lat, lon, basis_node_id, state, evidence_json,
-       reviewed_by_user_id, reviewed_at, created_at
+       reviewed_by_user_id, reviewed_at, created_at, stamped_at
 FROM node_location_suggestions
 WHERE id = ?1;
 
@@ -150,6 +150,13 @@ WHERE id = ?1;
 UPDATE node_location_suggestions
 SET state = 'CONFIRMED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
 WHERE id = ?1 AND state = 'NEEDS_REVIEW';
+
+-- name: MarkLocationSuggestionStamped :exec
+UPDATE node_location_suggestions
+SET stamped_at = unixepoch()
+WHERE node_id = ?1
+  AND state = 'CONFIRMED'
+  AND stamped_at IS NULL;
 
 -- name: RejectLocationSuggestion :execrows
 UPDATE node_location_suggestions

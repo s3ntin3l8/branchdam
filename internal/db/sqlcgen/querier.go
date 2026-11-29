@@ -965,12 +965,6 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
-	// The assets whose suggestions were confirmed since a given time. The worker
-	// re-queues them when it starts: the stamp queue lives in memory, so a
-	// restart between a confirm and the pass that would have drained it loses
-	// the pending stamps, and these rows are the durable record of a decision
-	// whose file still has to be stamped.
-	ListRecentConfirmedSuggestions(ctx context.Context, since sql.NullInt64) ([]int64, error)
 	ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJob, error)
 	// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
 	// node id order after after_id, whose current full_hash is only
@@ -1013,6 +1007,12 @@ type Querier interface {
 	// after a copy finished) has a stale stamp and is read again. An unreadable
 	// file records nothing and is retried on a later pass.
 	ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error)
+	// The assets whose confirmed suggestion has not been stamped into their
+	// file yet. The worker re-queues them when it starts: the stamp queue
+	// lives in memory, so a restart between a confirm and the pass that
+	// would have drained it loses the pending stamps, and stamped_at IS NULL
+	// is the exact durable record of what is still outstanding.
+	ListUnstampedConfirmedSuggestions(ctx context.Context) ([]int64, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,
 	// revoked yesterday" history). Plaintext is never stored, so the
@@ -1065,6 +1065,7 @@ type Querier interface {
 	// and stores its sealed plaintext ?2 (NULL on a keyless server) for
 	// delivery through the handshake.
 	MarkKeyAwaitingAdoption(ctx context.Context, arg MarkKeyAwaitingAdoptionParams) error
+	MarkLocationSuggestionStamped(ctx context.Context, nodeID int64) error
 	// Only live nodes go MISSING. A caller's earlier read (reader pool) can be
 	// stale by the time this write runs; without the guard a node that was
 	// trashed or archived in between was silently flipped to MISSING.

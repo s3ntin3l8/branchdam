@@ -1234,12 +1234,12 @@ func (s *Server) inheritDeps() pipeline.InheritDeps {
 	}
 }
 
-func (s *Server) autoInherit(ctx context.Context, childNodeID int64) {
+func (s *Server) autoInherit(ctx context.Context, childNodeID int64) bool {
 	if cfg := s.cfg(); cfg != nil && !cfg.Metadata.AutoInherit {
-		return
+		return false
 	}
 	if s.prober == nil || !s.prober.HasExiftool() {
-		return
+		return false
 	}
 	detachedCtx := context.WithoutCancel(ctx)
 	if _, err := pipeline.InheritMetadata(detachedCtx, s.inheritDeps(), childNodeID); err != nil {
@@ -1256,7 +1256,9 @@ func (s *Server) autoInherit(ctx context.Context, childNodeID int64) {
 		default:
 			s.log.Warn("auto-inherit metadata failed", "targetNodeID", childNodeID, "err", err)
 		}
+		return false
 	}
+	return true
 }
 
 // handleInheritMetadata copies identity metadata (EXIF/XMP, spec Pillar 4)

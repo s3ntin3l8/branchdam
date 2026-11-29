@@ -556,6 +556,38 @@ func TestConfirmLocationSuggestionStampsTheAssetFile(t *testing.T) {
 	writes := strings.Split(strings.TrimSpace(string(data)), "\n")
 	assert.Contains(t, writes, "-XMP-photoshop:City=Lisbon")
 	assert.Contains(t, writes, "-XMP-photoshop:Country=Portugal")
+
+	row, err := database.Reader.GetLocationSuggestion(ctx, suggestionID)
+	require.NoError(t, err)
+	assert.True(t, row.StampedAt.Valid, "single confirm must mark stamped_at after stamping the file")
+
+	// A standalone node (no winning parent edge) is skipped by InheritMetadata
+	// and must leave stamped_at NULL.
+	var standaloneID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		standalonePath := filepath.Join(root, "standalone.jpg")
+		if err := os.WriteFile(standalonePath, []byte("standalone\n"), 0o644); err != nil {
+			return err
+		}
+		n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198fffa-0000-7000-8000-000000000012", StorageLocationID: locID,
+			FilePath: standalonePath, FileName: "standalone.jpg", FileExt: ".jpg",
+			SizeBytes: 11, IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		standaloneID = n.ID
+		return nil
+	}))
+	skippedSugID := seedLocationSuggestion(t, database, standaloneID, parentID, 38.7223, -9.1393)
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", skippedSugID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+
+	skippedRow, err := database.Reader.GetLocationSuggestion(ctx, skippedSugID)
+	require.NoError(t, err)
+	assert.False(t, skippedRow.StampedAt.Valid, "skipped single confirm must leave stamped_at NULL")
 }
 
 // A bulk confirm decides a page of proposals in one request. The files
@@ -662,6 +694,11 @@ func TestBulkLocationSuggestionStampsTheFilesAfterTheRequest(t *testing.T) {
 	}
 	assert.Equal(t, 0, writtenTagCount(t, logPath, "-XMP-photoshop:City=Lisbon"),
 		"the bulk confirm must not stamp a file inside the request")
+	for _, id := range ids {
+		row, err := database.Reader.GetLocationSuggestion(ctx, id)
+		require.NoError(t, err)
+		assert.False(t, row.StampedAt.Valid, "bulk confirm must leave stamped_at NULL until worker stamps")
+	}
 
 	// The worker stamps the files on its next pass.
 	if _, err := worker.Run(ctx); err != nil {
@@ -669,4 +706,9 @@ func TestBulkLocationSuggestionStampsTheFilesAfterTheRequest(t *testing.T) {
 	}
 	assert.Equal(t, 2, writtenTagCount(t, logPath, "-XMP-photoshop:City=Lisbon"),
 		"the worker must stamp the confirmed files")
+	for _, id := range ids {
+		row, err := database.Reader.GetLocationSuggestion(ctx, id)
+		require.NoError(t, err)
+		assert.True(t, row.StampedAt.Valid, "worker drain must mark stamped_at after stamping")
+	}
 }
