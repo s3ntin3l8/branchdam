@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
 )
 
 type peopleSyncer interface{ TriggerPeopleSync() bool }
@@ -108,7 +109,12 @@ func (s *Server) handleDeleteAssetPerson(ctx context.Context, in *DeleteAssetPer
 		if err := q.HideNodePerson(ctx, sqlcgen.HideNodePersonParams{NodeID: in.ID, PersonName: in.Name}); err != nil {
 			return err
 		}
-		return q.DeleteNodePerson(ctx, sqlcgen.DeleteNodePersonParams{NodeID: in.ID, PersonName: in.Name})
+		if err := q.DeleteNodePerson(ctx, sqlcgen.DeleteNodePersonParams{NodeID: in.ID, PersonName: in.Name}); err != nil {
+			return err
+		}
+		// Proxies inherit a master's recognised faces: drop theirs too.
+		_, err := faces.RefreshPeopleTx(ctx, q)
+		return err
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("hide person", err)

@@ -3,6 +3,7 @@ package faces
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"image"
@@ -150,6 +151,7 @@ func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 		w.wg.Add(1)
 		go func() {
 			defer w.wg.Done()
+			w.sweepCrops(ctx)
 			w.loop(ctx, interval)
 		}()
 	})
@@ -208,10 +210,29 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if !cfg.Enabled || strings.TrimSpace(cfg.MLURL) == "" || w.db == nil {
 		return stats, nil
 	}
+	if n, err := w.db.Reader.CountFaceAppearancesOtherModel(ctx, cfg.Model); err != nil {
+		return stats, err
+	} else if n > 0 {
+		return stats, ErrModelMismatch
+	}
 	det := w.detector(cfg)
 	if err := det.Ping(ctx); err != nil {
 		return stats, err
 	}
+	// Proxy edges accepted since the last pass, and names removed by hand,
+	// are picked up by one library-wide refresh per pass.
+	defer func() {
+		if ctx.Err() != nil {
+			return
+		}
+		var changed bool
+		err := w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) { changed, err = RefreshPeopleTx(ctx, q); return err })
+		if err != nil {
+			w.log.Warn("faces: refresh people", "err", err)
+		} else if changed {
+			w.notify()
+		}
+	}()
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListFaceScanCandidates(ctx, sqlcgen.ListFaceScanCandidatesParams{
@@ -246,6 +267,12 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		}
 		for _, row := range rows {
 			row := row
+			// faces.enabled, mlUrl and model are live: a change stops the
+			// pass before the next asset (a wipe after turning faces off
+			// is not undone by a pass still running).
+			if now := w.cfg(); !now.Enabled || now.MLURL != cfg.MLURL || now.Model != cfg.Model {
+				break
+			}
 			if !w.pooled {
 				record(w.process(ctx, det, cfg, row))
 				continue
@@ -268,6 +295,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		wg.Wait()
 		if firstErr != nil {
 			return stats, firstErr
+		}
+		if now := w.cfg(); !now.Enabled || now.MLURL != cfg.MLURL || now.Model != cfg.Model {
+			return stats, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return stats, err
@@ -311,9 +341,14 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 	}
 	var newIDs, oldIDs []int64
 	err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		var err error
-		if oldIDs, newIDs, err = RescanTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
-			return err
+		// Only a completed scan replaces the node's faces: a FAILED or
+		// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
+		// frame) must not erase what an earlier scan found.
+		if res.state == "DONE" {
+			var err error
+			if oldIDs, newIDs, err = RescanTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
+				return err
+			}
 		}
 		if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
 			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
@@ -321,7 +356,7 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 		}); err != nil {
 			return err
 		}
-		return RefreshPeopleTx(ctx, q)
+		return RefreshNodePeopleTx(ctx, q, row.ID)
 	})
 	if err != nil {
 		return "", fmt.Errorf("node %d: save faces: %w", row.ID, err)
@@ -340,6 +375,33 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 		w.notify()
 	}
 	return res.state, nil
+}
+
+// sweepCrops deletes crop files whose appearance no longer exists: a crop
+// written just after a forget or wipe committed, or one left by a crash
+// between commit and cleanup. Runs once per start, outside any
+// transaction; the crop route also refuses unknown ids.
+func (w *Worker) sweepCrops(ctx context.Context) {
+	if w.crops == nil || w.db == nil {
+		return
+	}
+	ids, err := w.crops.List()
+	if err != nil {
+		return
+	}
+	var orphans []int64
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := w.db.Reader.GetFaceAppearance(ctx, id); errors.Is(err, sql.ErrNoRows) {
+			orphans = append(orphans, id)
+		}
+	}
+	w.crops.Delete(orphans...)
+	if len(orphans) > 0 {
+		w.log.Info("faces: removed orphaned crops", "count", len(orphans))
+	}
 }
 
 func isVideo(ext string) bool {

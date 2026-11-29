@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/immich"
 )
 
@@ -214,7 +215,14 @@ func refreshPeopleLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, erro
 		return false, err
 	}
 	added, err := q.InsertPeopleLineage(ctx)
-	return removed+added > 0, err
+	if err != nil {
+		return false, err
+	}
+	// A face-recognised name that lost to an Immich or lineage row on the
+	// same node (or that Immich now dropped) is re-projected here, so the
+	// node is never left without the name until the next face change.
+	facesChanged, err := faces.RefreshPeopleTx(ctx, q)
+	return removed+added > 0 || facesChanged, err
 }
 
 func (sv *Supervisor) refreshPeopleLineage(ctx context.Context) error {

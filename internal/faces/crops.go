@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
@@ -63,6 +64,27 @@ func (c *Crops) Delete(ids ...int64) {
 			continue
 		}
 	}
+}
+
+// List returns the appearance ids that have a crop on disk.
+func (c *Crops) List() ([]int64, error) {
+	var ids []int64
+	err := filepath.WalkDir(c.root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() || filepath.Ext(p) != ".jpg" {
+			return nil
+		}
+		if id, err := strconv.ParseInt(strings.TrimSuffix(d.Name(), ".jpg"), 10, 64); err == nil {
+			ids = append(ids, id)
+		}
+		return nil
+	})
+	return ids, err
 }
 
 // DeleteAll removes the whole crop directory (wipe).

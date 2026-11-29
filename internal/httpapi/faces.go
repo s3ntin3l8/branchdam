@@ -29,6 +29,10 @@ func isFacesReadAPI(method, path string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
 	}
+	// Face crops are images of people: not for assistant tokens.
+	if strings.HasSuffix(path, "/crop") {
+		return false
+	}
 	if strings.HasPrefix(path, "/api/v1/faces/") && path != "/api/v1/faces/" {
 		return true
 	}
@@ -59,12 +63,16 @@ func isFacesWriteAPI(path string) bool {
 }
 
 func faceError(err error, what string) error {
+	var se huma.StatusError
+	if errors.As(err, &se) { // 401/403 from locationEditor, already shaped
+		return err
+	}
 	switch {
 	case errors.Is(err, faces.ErrNotFound):
 		return huma.Error404NotFound(what + " not found")
 	case errors.Is(err, faces.ErrInvalidName):
 		return huma.Error400BadRequest(err.Error())
-	case errors.Is(err, faces.ErrNotAProposal), errors.Is(err, faces.ErrSameCluster):
+	case errors.Is(err, faces.ErrNotAProposal), errors.Is(err, faces.ErrSameCluster), errors.Is(err, faces.ErrModelMismatch):
 		return huma.Error409Conflict(err.Error())
 	}
 	return huma.Error500InternalServerError(what, err)
@@ -125,12 +133,15 @@ type faceReviewDTO struct {
 
 type FaceStatusOutput struct {
 	Body struct {
-		Enabled    bool             `json:"enabled"`
-		Configured bool             `json:"configured"`
-		Reachable  bool             `json:"reachable"`
-		Model      string           `json:"model"`
-		Scans      map[string]int64 `json:"scans"`
-		Review     int64            `json:"review"`
+		Enabled    bool   `json:"enabled"`
+		Configured bool   `json:"configured"`
+		Reachable  bool   `json:"reachable"`
+		Model      string `json:"model"`
+		// ModelMismatch: face data exists from another model; the worker
+		// scans nothing until it is wiped (DELETE /api/v1/faces).
+		ModelMismatch bool             `json:"modelMismatch"`
+		Scans         map[string]int64 `json:"scans"`
+		Review        int64            `json:"review"`
 	}
 }
 
@@ -146,6 +157,13 @@ func (s *Server) handleFaceStatus(ctx context.Context, _ *struct{}) (*FaceStatus
 			out.Body.Reachable = faces.NewClient(c.Faces.MLURL, c.Faces.Model, 0).Ping(pctx) == nil
 			cancel()
 		}
+	}
+	if out.Body.Model != "" {
+		n, err := s.db.Reader.CountFaceAppearancesOtherModel(ctx, out.Body.Model)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("face status", err)
+		}
+		out.Body.ModelMismatch = n > 0
 	}
 	rows, err := s.db.Reader.CountFaceScanStates(ctx)
 	if err != nil {
@@ -222,7 +240,7 @@ type FaceClusterDetailOutput struct {
 }
 
 func (s *Server) handleFaceClusterAppearances(ctx context.Context, in *ListFaceClusterAppearancesInput) (*FaceClusterDetailOutput, error) {
-	c, err := s.db.Reader.GetFaceCluster(ctx, in.ID)
+	c, err := s.db.Reader.GetFaceClusterSummary(ctx, in.ID)
 	if err != nil {
 		return nil, faceError(notFoundIfNoRows(err), "person")
 	}
@@ -233,7 +251,8 @@ func (s *Server) handleFaceClusterAppearances(ctx context.Context, in *ListFaceC
 		return nil, huma.Error500InternalServerError("list appearances", err)
 	}
 	out := &FaceClusterDetailOutput{}
-	out.Body.Cluster = faceClusterDTO{ID: c.ID, Name: c.PersonName.String, Hidden: c.Hidden == 1, Count: c.N}
+	out.Body.Cluster = faceClusterDTO{ID: c.ID, Name: c.PersonName.String, Hidden: c.Hidden == 1,
+		Count: c.Count, Review: c.Review, CoverID: c.CoverID}
 	out.Body.Appearances = make([]faceAppearanceDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Appearances[i] = faceAppearanceDTO{
@@ -262,8 +281,12 @@ func (s *Server) handleAssetFaces(ctx context.Context, in *AssetPathInput) (*Ass
 	out := &AssetFacesOutput{}
 	out.Body.Faces = make([]assetFaceDTO, len(rows))
 	for i, r := range rows {
+		name := r.PersonName.String
+		if r.Hidden == 1 {
+			name = "" // a hidden person's name is not shown (nor sent to assistants)
+		}
 		out.Body.Faces[i] = assetFaceDTO{
-			ID: r.ID, ClusterID: r.ClusterID.Int64, Name: r.PersonName.String, Hidden: r.Hidden == 1,
+			ID: r.ID, ClusterID: r.ClusterID.Int64, Name: name, Hidden: r.Hidden == 1,
 			BestFrameMs: r.BestFrameMs, FirstMs: r.FirstMs, LastMs: r.LastMs, Frames: r.Frames,
 			State: r.State, AssignedBy: r.AssignedBy.String, Similarity: r.Similarity,
 			Box: [4]float64{r.X1, r.Y1, r.X2, r.Y2},
@@ -308,6 +331,11 @@ func (s *Server) handleFaceReview(ctx context.Context, in *FaceReviewInput) (*Fa
 func (s *Server) handleFaceCrop(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || s.faceCrops == nil {
+		http.NotFound(w, r)
+		return
+	}
+	// A forgotten face's crop is never served, even if a file outlived it.
+	if _, err := s.db.Reader.GetFaceAppearance(r.Context(), id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -414,15 +442,24 @@ type MergeFaceClusterInput struct {
 	}
 }
 
-func (s *Server) handleMergeFaceCluster(ctx context.Context, in *MergeFaceClusterInput) (*OKOutput, error) {
-	err := s.faceWrite(ctx, audit.EventFaceMerged, strconv.FormatInt(in.ID, 10), map[string]any{"into": in.Body.Into},
-		func(q *sqlcgen.Queries) ([]int64, error) {
-			return nil, faces.MergeClustersTx(ctx, q, in.ID, in.Body.Into)
-		})
+// handleMergeFaceCluster returns the surviving cluster: into, except that
+// a named person is never merged into an unnamed one (that goes the other
+// way, keeping the name).
+func (s *Server) handleMergeFaceCluster(ctx context.Context, in *MergeFaceClusterInput) (*FaceClusterIDOutput, error) {
+	var kept int64
+	err := s.faceWrite(ctx, "", "", nil, func(q *sqlcgen.Queries) (_ []int64, err error) {
+		kept, err = faces.MergeClustersTx(ctx, q, in.ID, in.Body.Into)
+		return nil, err
+	})
 	if err != nil {
 		return nil, faceError(err, "person")
 	}
-	return okOutput(), nil
+	if err := s.writeFaceAudit(ctx, audit.EventFaceMerged, strconv.FormatInt(in.ID, 10), map[string]any{"into": in.Body.Into, "kept": kept}); err != nil {
+		return nil, err
+	}
+	out := &FaceClusterIDOutput{}
+	out.Body.ID = kept
+	return out, nil
 }
 
 func (s *Server) handleHideFaceCluster(ctx context.Context, in *FaceClusterPathInput) (*OKOutput, error) {
@@ -527,16 +564,17 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 					continue
 				}
 				if in.Body.Action == "confirm" {
-					err = faces.ConfirmTx(ctx, q, id)
+					err = faces.ConfirmNoRefreshTx(ctx, q, id)
 				} else {
-					err = faces.RejectTx(ctx, q, id)
+					err = faces.RejectNoRefreshTx(ctx, q, id)
 				}
 				if err != nil {
 					return nil, err
 				}
 				out.Body.Done++
 			}
-			return nil, nil
+			_, err := faces.RefreshPeopleTx(ctx, q) // once for the whole batch
+			return nil, err
 		})
 	if err != nil {
 		return nil, faceError(err, "face")

@@ -826,6 +826,15 @@ func closeDatabase(log *slog.Logger, database *db.DB, unsafe bool) {
 	}
 }
 
+// facesConfig converts the settings view into the worker's config.
+func facesConfig(c config.Faces) faces.Config {
+	return faces.Config{
+		Enabled: c.Enabled, MLURL: c.MLURL, Model: c.Model,
+		MinScore: float64(c.MinScorePercent) / 100, AutoAssign: float64(c.AutoAssignPercent) / 100,
+		FrameIntervalSec: c.FrameIntervalSec, MaxFramesPerClip: c.MaxFramesPerClip, FrameMaxPx: c.FrameMaxPx,
+	}
+}
+
 // startThumbWorker builds the thumbnail cache and, if thumbnails.enabled,
 // the background generation worker. cacheDir is created here (not left to
 // Cache.Write's own per-shard MkdirAll) so a misconfigured/unwritable path
@@ -838,15 +847,6 @@ func closeDatabase(log *slog.Logger, database *db.DB, unsafe bool) {
 // if it's since been turned off -- only new generation is gated on the
 // config flag. worker is nil when disabled or the cache dir couldn't be
 // created; cache is nil only in the latter case.
-// facesConfig converts the settings view into the worker's config.
-func facesConfig(c config.Faces) faces.Config {
-	return faces.Config{
-		Enabled: c.Enabled, MLURL: c.MLURL, Model: c.Model,
-		MinScore: float64(c.MinScorePercent) / 100, AutoAssign: float64(c.AutoAssignPercent) / 100,
-		FrameIntervalSec: c.FrameIntervalSec, MaxFramesPerClip: c.MaxFramesPerClip, FrameMaxPx: c.FrameMaxPx,
-	}
-}
-
 func startThumbWorker(ctx context.Context, cfg *config.Config, database *db.DB, guard *storage.Guard, prober *probe.Prober, log *slog.Logger, hub *sse.Hub) (worker *thumbs.Worker, cache *thumbs.Cache) {
 	cacheDir := cfg.Thumbnails.CacheDir
 	if cacheDir == "" {

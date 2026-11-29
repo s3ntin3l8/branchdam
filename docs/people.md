@@ -34,9 +34,12 @@ builds, and can be the one an existing Immich already runs.
 
 ## How it works
 
-1. **Candidates.** `faces.Worker` picks originals that have no scan yet, whose file changed
-   (`mtime:size`), or whose scan used a different model. A scan that failed is retried up to
-   3 times.
+1. **Candidates.** `faces.Worker` picks originals that have no scan yet or whose file changed
+   (`mtime:size`). A scan that failed is retried up to 3 times.
+   - Only a completed scan replaces an asset's faces. A failed or skipped one (unreadable
+     file, missing ffmpeg, the engine refusing the frame) keeps what the last good scan found.
+   - The worker re-reads `faces.enabled`, `mlUrl` and `model` before every asset, so turning
+     faces off stops a running pass.
 2. **Frames.** No transaction is open while this runs.
    - **Videos:** a frame every `faces.frameIntervalSec` seconds, at most
      `faces.maxFramesPerClip` spread evenly over the clip. Each frame is one ffmpeg seek.
@@ -61,11 +64,13 @@ A person then works with the results:
 
 - **Name** an unnamed cluster. Its faces become that person's, and every asset is tagged.
   Using a name another cluster already has merges the two.
-- **Merge** two clusters.
-- **Hide** a cluster. It tags nothing, but still absorbs that person's faces so they don't
-  show up again as "new".
-- **Forget** a cluster. Its faces, fingerprints, crops and tags are deleted. The person may
-  be found again later as a new unnamed cluster.
+- **Merge** two clusters. Merging a named person into an unnamed one goes the other way, so
+  the name is kept.
+- **Hide** a cluster. It tags nothing, but still absorbs that person's faces (as theirs) so
+  they don't show up again as "new". Unhiding tags all of them.
+- **Forget** a cluster. Its faces, fingerprints, crops and tags are deleted. Faces that were
+  only proposed for that person may be someone else, so they are kept, each as a new
+  unnamed cluster. The forgotten person may be found again later as a new unnamed cluster.
 - **Confirm** or **reject** a proposal, or **reject** an assigned face ("not this person"). A
   rejected face becomes its own unnamed cluster and is never proposed for that person again.
 - **Move** a face to another person.
@@ -87,6 +92,9 @@ A person then works with the results:
 - **Writes need a person.** Assistants (MCP tokens, OAuth sessions) can read names and times
   but cannot name, merge, hide, forget, confirm or reject. Every write is in the activity log
   (`face.*` events).
+- **What assistants see.** They don't get face crops or the names of hidden people.
+- **Crop cleanup.** A crop is served only while its face exists, and crop files without a
+  face are removed when the server starts.
 - **Model licence.** The InsightFace models Immich uses (e.g. `buffalo_l`) are published for
   non-commercial research use. That fits a personal library; check the licence before
   commercial use.
@@ -122,7 +130,11 @@ faces:
   proxies' masters, or transcode.
 - **Faces between sampled frames** can be missed. Lower `faces.frameIntervalSec` for short
   appearances.
-- **Rescans forget rejections.** A rescan (file changed, model changed, admin rescan)
-  replaces an asset's appearances, and rejections made on the old ones are not carried over.
+- **Rescans forget rejections.** A rescan (file changed, admin rescan) replaces an asset's
+  appearances, and rejections made on the old ones are not carried over.
+- **Switching models means starting over.** Fingerprints from two models cannot be compared.
+  While face data from another model exists, the worker scans nothing, and Settings → Faces
+  says so (`modelMismatch`). To switch: wipe face data (`DELETE /api/v1/faces`), change
+  `faces.model`, and name people again.
 - **The engine's API is internal to Immich.** branchDAM's client is pinned and tested against
   the image tag in `compose.yaml`; check the contract test before changing that tag.

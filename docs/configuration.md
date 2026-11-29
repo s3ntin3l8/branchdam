@@ -213,7 +213,7 @@ Face recognition on originals; see [people.md](people.md). Off by default, becau
 |---|---|---|---|
 | `enabled` | bool | `false` | Scan originals (not proxies or exports) for faces and tag recognised people. |
 | `mlUrl` | string | empty | Base URL of the machine-learning service, e.g. `http://immich-machine-learning:3003`. Empty idles the worker. |
-| `model` | string | `buffalo_l` | Facial-recognition model the service runs (Immich's default). Changing it rescans every asset. |
+| `model` | string | `buffalo_l` | Facial-recognition model the service runs (Immich's default). Fingerprints of two models are not comparable: while face data from another model exists, nothing is scanned. To switch, wipe face data (`DELETE /api/v1/faces`) first. |
 | `minScorePercent` | int | `70` | Minimum face-detection confidence, 1–99. |
 | `autoAssignPercent` | int | `60` | Similarity, 1–99, at or above which a face is tagged with a named person without review. From 45 up to this value it is proposed for review. |
 | `frameIntervalSec` | int | `10` | Seconds between sampled video frames. |

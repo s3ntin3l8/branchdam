@@ -21,6 +21,19 @@ func (q *Queries) AssignUnnamedAppearancesInCluster(ctx context.Context, cluster
 	return err
 }
 
+const countFaceAppearancesOtherModel = `-- name: CountFaceAppearancesOtherModel :one
+SELECT COUNT(*) FROM face_appearances WHERE model <> ?1
+`
+
+// Face data made with a different model: embeddings of two models cannot
+// be compared, so the worker refuses to scan until it is wiped.
+func (q *Queries) CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFaceAppearancesOtherModel, model)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFaceReviewQueue = `-- name: CountFaceReviewQueue :one
 SELECT COUNT(*) FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
 WHERE a.state = 'NEEDS_REVIEW'
@@ -260,6 +273,23 @@ func (q *Queries) DeleteStaleFacePeople(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteStaleFacePeopleForNode = `-- name: DeleteStaleFacePeopleForNode :execrows
+DELETE FROM node_people
+WHERE node_people.node_id = ?1 AND node_people.source = 'faces' AND NOT EXISTS (
+    SELECT 1 FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+    WHERE a.node_id = node_people.node_id AND a.state = 'ASSIGNED'
+      AND c.hidden = 0 AND c.person_name = node_people.person_name)
+`
+
+// DeleteStaleFacePeople scoped to one node (the worker, per committed scan).
+func (q *Queries) DeleteStaleFacePeopleForNode(ctx context.Context, nodeID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteStaleFacePeopleForNode, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteStaleFacesProxyPeople = `-- name: DeleteStaleFacesProxyPeople :execrows
 DELETE FROM node_people
 WHERE source = 'faces_proxy' AND NOT EXISTS (
@@ -275,6 +305,26 @@ WHERE source = 'faces_proxy' AND NOT EXISTS (
 // faces_proxy rows whose master edge or master faces row is gone.
 func (q *Queries) DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteStaleFacesProxyPeople)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteStaleFacesProxyPeopleForMaster = `-- name: DeleteStaleFacesProxyPeopleForMaster :execrows
+DELETE FROM node_people
+WHERE node_people.source = 'faces_proxy' AND node_people.source_node_id = ?1 AND NOT EXISTS (
+    SELECT 1 FROM media_edges e
+    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+                      AND m.person_name = node_people.person_name
+    WHERE e.source_node_id = node_people.source_node_id
+      AND e.target_node_id = node_people.node_id
+      AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+`
+
+func (q *Queries) DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteStaleFacesProxyPeopleForMaster, masterID)
 	if err != nil {
 		return 0, err
 	}
@@ -348,6 +398,41 @@ func (q *Queries) GetFaceClusterByName(ctx context.Context, name sql.NullString)
 		&i.N,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getFaceClusterSummary = `-- name: GetFaceClusterSummary :one
+SELECT c.id, c.person_name, c.hidden,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) AS INTEGER) AS count,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             WHERE a.cluster_id = c.id AND a.state = 'NEEDS_REVIEW') AS INTEGER) AS review,
+       CAST(coalesce((SELECT a.id FROM face_appearances a
+                      WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
+                      ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
+FROM face_clusters c WHERE c.id = ?1
+`
+
+type GetFaceClusterSummaryRow struct {
+	ID         int64
+	PersonName sql.NullString
+	Hidden     int64
+	Count      int64
+	Review     int64
+	CoverID    int64
+}
+
+func (q *Queries) GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getFaceClusterSummary, id)
+	var i GetFaceClusterSummaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.PersonName,
+		&i.Hidden,
+		&i.Count,
+		&i.Review,
+		&i.CoverID,
 	)
 	return i, err
 }
@@ -458,6 +543,25 @@ func (q *Queries) InsertMissingFacePeople(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const insertMissingFacePeopleForNode = `-- name: InsertMissingFacePeopleForNode :execrows
+INSERT INTO node_people (node_id, person_name, source)
+SELECT DISTINCT a.node_id, c.person_name, 'faces'
+FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.node_id = ?1 AND a.state = 'ASSIGNED' AND c.hidden = 0
+  AND c.person_name IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = a.node_id AND h.person_name = c.person_name)
+ON CONFLICT (node_id, person_name) DO NOTHING
+`
+
+func (q *Queries) InsertMissingFacePeopleForNode(ctx context.Context, nodeID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertMissingFacePeopleForNode, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertMissingFacesProxyPeople = `-- name: InsertMissingFacesProxyPeople :execrows
 INSERT INTO node_people (node_id, person_name, source, source_node_id)
 SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
@@ -476,6 +580,28 @@ ON CONFLICT (node_id, person_name) DO NOTHING
 // when a proxy has several).
 func (q *Queries) InsertMissingFacesProxyPeople(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertMissingFacesProxyPeople)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const insertMissingFacesProxyPeopleForMaster = `-- name: InsertMissingFacesProxyPeopleForMaster :execrows
+INSERT INTO node_people (node_id, person_name, source, source_node_id)
+SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
+FROM media_edges e
+JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+WHERE e.source_node_id = ?1
+  AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
+GROUP BY e.target_node_id, m.person_name
+ON CONFLICT (node_id, person_name) DO NOTHING
+`
+
+func (q *Queries) InsertMissingFacesProxyPeopleForMaster(ctx context.Context, masterID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertMissingFacesProxyPeopleForMaster, masterID)
 	if err != nil {
 		return 0, err
 	}
@@ -727,6 +853,33 @@ func (q *Queries) ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFaceProposalsForCluster = `-- name: ListFaceProposalsForCluster :many
+SELECT id FROM face_appearances WHERE cluster_id = ?1 AND state = 'NEEDS_REVIEW' ORDER BY id
+`
+
+func (q *Queries) ListFaceProposalsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceProposalsForCluster, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

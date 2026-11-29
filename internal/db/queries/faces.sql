@@ -261,3 +261,64 @@ LIMIT ?1 OFFSET ?2;
 SELECT COUNT(*) FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
 WHERE a.state = 'NEEDS_REVIEW'
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL;
+
+-- name: CountFaceAppearancesOtherModel :one
+-- Face data made with a different model: embeddings of two models cannot
+-- be compared, so the worker refuses to scan until it is wiped.
+SELECT COUNT(*) FROM face_appearances WHERE model <> sqlc.arg('model');
+
+-- name: GetFaceClusterSummary :one
+SELECT c.id, c.person_name, c.hidden,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) AS INTEGER) AS count,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             WHERE a.cluster_id = c.id AND a.state = 'NEEDS_REVIEW') AS INTEGER) AS review,
+       CAST(coalesce((SELECT a.id FROM face_appearances a
+                      WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
+                      ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
+FROM face_clusters c WHERE c.id = ?1;
+
+-- name: ListFaceProposalsForCluster :many
+SELECT id FROM face_appearances WHERE cluster_id = ?1 AND state = 'NEEDS_REVIEW' ORDER BY id;
+
+-- name: DeleteStaleFacePeopleForNode :execrows
+-- DeleteStaleFacePeople scoped to one node (the worker, per committed scan).
+DELETE FROM node_people
+WHERE node_people.node_id = sqlc.arg('node_id') AND node_people.source = 'faces' AND NOT EXISTS (
+    SELECT 1 FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+    WHERE a.node_id = node_people.node_id AND a.state = 'ASSIGNED'
+      AND c.hidden = 0 AND c.person_name = node_people.person_name);
+
+-- name: InsertMissingFacePeopleForNode :execrows
+INSERT INTO node_people (node_id, person_name, source)
+SELECT DISTINCT a.node_id, c.person_name, 'faces'
+FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.node_id = sqlc.arg('node_id') AND a.state = 'ASSIGNED' AND c.hidden = 0
+  AND c.person_name IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = a.node_id AND h.person_name = c.person_name)
+ON CONFLICT (node_id, person_name) DO NOTHING;
+
+-- name: DeleteStaleFacesProxyPeopleForMaster :execrows
+DELETE FROM node_people
+WHERE node_people.source = 'faces_proxy' AND node_people.source_node_id = sqlc.arg('master_id') AND NOT EXISTS (
+    SELECT 1 FROM media_edges e
+    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+                      AND m.person_name = node_people.person_name
+    WHERE e.source_node_id = node_people.source_node_id
+      AND e.target_node_id = node_people.node_id
+      AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'));
+
+-- name: InsertMissingFacesProxyPeopleForMaster :execrows
+INSERT INTO node_people (node_id, person_name, source, source_node_id)
+SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
+FROM media_edges e
+JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+WHERE e.source_node_id = sqlc.arg('master_id')
+  AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
+GROUP BY e.target_node_id, m.person_name
+ON CONFLICT (node_id, person_name) DO NOTHING;

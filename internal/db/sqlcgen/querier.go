@@ -105,6 +105,9 @@ type Querier interface {
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 	// once this reaches 0 even if deferred rows remain PENDING.
 	CountDueAgentEvents(ctx context.Context, nowUnix int64) (int64, error)
+	// Face data made with a different model: embeddings of two models cannot
+	// be compared, so the worker refuses to scan until it is wiped.
+	CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error)
 	CountFaceReviewQueue(ctx context.Context) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
 	CountLocationSuggestions(ctx context.Context) (int64, error)
@@ -334,8 +337,11 @@ type Querier interface {
 	// node_people rows from faces that no assigned appearance of a named,
 	// visible cluster explains any more (renamed, hidden, forgotten, rejected).
 	DeleteStaleFacePeople(ctx context.Context) (int64, error)
+	// DeleteStaleFacePeople scoped to one node (the worker, per committed scan).
+	DeleteStaleFacePeopleForNode(ctx context.Context, nodeID int64) (int64, error)
 	// faces_proxy rows whose master edge or master faces row is gone.
 	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
+	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
@@ -429,6 +435,7 @@ type Querier interface {
 	GetFaceAppearance(ctx context.Context, id int64) (FaceAppearance, error)
 	GetFaceCluster(ctx context.Context, id int64) (FaceCluster, error)
 	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
+	GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
 	// Retrieves the most recent media node at a given path, including archived rows.
 	GetLatestNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
@@ -598,10 +605,12 @@ type Querier interface {
 	// is never re-added; a name the node already has from another source
 	// (immich, user, lineage) is left as it is.
 	InsertMissingFacePeople(ctx context.Context) (int64, error)
+	InsertMissingFacePeopleForNode(ctx context.Context, nodeID int64) (int64, error)
 	// A proxy shows the same picture as its master: copy the master's faces
 	// people to each active, accepted PROXY_OF child (lowest master id wins
 	// when a proxy has several).
 	InsertMissingFacesProxyPeople(ctx context.Context) (int64, error)
+	InsertMissingFacesProxyPeopleForMaster(ctx context.Context, masterID int64) (int64, error)
 	// Phase 1 (#33): EXIF/ffprobe overflow. Upsert on the table's natural key so
 	// a re-scan that re-derives metadata replaces rather than duplicates rows.
 	InsertNodeMetadata(ctx context.Context, arg InsertNodeMetadataParams) error
@@ -757,6 +766,7 @@ type Querier interface {
 	ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error)
 	// Every cluster, id order, for the matcher.
 	ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, error)
+	ListFaceProposalsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	ListFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) ([]int64, error)
 	// Open proposals, highest similarity first, for live nodes only.
 	ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQueueParams) ([]ListFaceReviewQueueRow, error)

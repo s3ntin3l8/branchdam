@@ -720,7 +720,7 @@ var facesFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Faces.Model = v.(string); return nil },
 		Validate: validateFacesModel,
 		Editable: true,
-		Doc:      "Facial-recognition model name the service runs (Immich's default is buffalo_l). Changing it rescans every asset.",
+		Doc:      "Facial-recognition model name the service runs (Immich's default is buffalo_l). Fingerprints of two models are not comparable: to switch, delete all face data first, or scanning stops.",
 	},
 	{
 		Key:      "faces.minScorePercent",

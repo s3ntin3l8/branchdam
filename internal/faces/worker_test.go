@@ -386,7 +386,8 @@ func TestRemovedTagStaysRemovedAndRejectionsStick(t *testing.T) {
 		if err := q.DeleteNodePerson(ctx, sqlcgen.DeleteNodePersonParams{NodeID: a, PersonName: "Anna"}); err != nil {
 			return err
 		}
-		return RefreshPeopleTx(ctx, q)
+		_, err := RefreshPeopleTx(ctx, q)
+		return err
 	})
 	if got := e.people(a); len(got) != 0 {
 		t.Fatalf("hidden name re-added: %v", got)
@@ -488,6 +489,10 @@ func TestHideAndForget(t *testing.T) {
 	if got := e.people(a); got["Anna"] != "faces" {
 		t.Fatalf("unhidden: %v", got)
 	}
+	// The face absorbed while hidden is hers too.
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("absorbed face not tagged after unhide: %v (%+v)", got, e.appearances(b))
+	}
 
 	crop := e.crops.Path(e.appearances(a)[0].ID)
 	var ids []int64
@@ -529,9 +534,92 @@ func TestRescanOnChangeAndModel(t *testing.T) {
 	if got := e.people(a); got["Anna"] != "faces" || second[0].ClusterID != first[0].ClusterID {
 		t.Fatalf("rescan lost the person: people %v, cluster %v -> %v", got, first[0].ClusterID, second[0].ClusterID)
 	}
+	// Another model's embeddings are not comparable: nothing is scanned
+	// (and nothing lost) until the old face data is wiped.
 	e.cfg.Model = "antelopev2"
+	if _, err := e.worker().Run(ctx); !errors.Is(err, ErrModelMismatch) {
+		t.Fatalf("model switch with old data: %v", err)
+	}
+	if got := e.people(a); got["Anna"] != "faces" {
+		t.Fatalf("model switch touched tags: %v", got)
+	}
+	e.tx(func(q *sqlcgen.Queries) error { _, err := WipeTx(ctx, q); return err })
 	if s := e.run(); s.Done != 1 {
-		t.Fatalf("model change not rescanned: %+v", s)
+		t.Fatalf("not rescanned after wipe: %+v", s)
+	}
+}
+
+// A rescan that fails (engine refuses the frame, file unreadable) keeps
+// what the last good scan found.
+func TestFailedRescanKeepsFaces(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, e.clusterOf(a, 0), "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: a, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	e.world.reject = true
+	if s := e.run(); s.Failed != 1 {
+		t.Fatalf("stats = %+v", s)
+	}
+	if len(e.appearances(a)) != 1 || e.people(a)["Anna"] != "faces" {
+		t.Fatalf("failed rescan erased faces: %+v %v", e.appearances(a), e.people(a))
+	}
+}
+
+// Turning faces off stops a running pass before the next asset.
+func TestDisablingStopsAPass(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 4; i++ {
+		e.node(".jpg", e.locID, []int{1})
+	}
+	w := e.worker(WithNotify(func() { e.cfg.Enabled = false }))
+	s, err := w.Run(context.Background())
+	if err != nil || s.Done != 1 {
+		t.Fatalf("scanned %+v (%v), want to stop after the first asset", s, err)
+	}
+}
+
+// Merging a named person into an unnamed one keeps the name.
+func TestMergeNamedIntoUnnamedKeepsName(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Anna"); return err })
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) { kept, err = MergeClustersTx(ctx, q, ca, cb); return err })
+	e.checkSums()
+	if kept != ca || e.people(b)["Anna"] != "faces" || e.people(a)["Anna"] != "faces" {
+		t.Fatalf("kept %d (want %d), people a %v b %v", kept, ca, e.people(a), e.people(b))
+	}
+}
+
+// Forgetting a person keeps faces that were only proposed for them: they
+// may be someone else.
+func TestForgetKeepsProposals(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.cfg.AutoAssign = 0.999
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	if e.appearances(b)[0].State != StateNeedsReview {
+		t.Fatalf("setup: %+v", e.appearances(b))
+	}
+	e.tx(func(q *sqlcgen.Queries) error { _, err := ForgetClusterTx(ctx, q, c); return err })
+	e.checkSums()
+	got := e.appearances(b)
+	if len(got) != 1 || got[0].State != StateUnnamed || got[0].ClusterID.Int64 == c {
+		t.Fatalf("proposal after forget: %+v", got)
 	}
 }
 

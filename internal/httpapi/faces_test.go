@@ -101,6 +101,9 @@ func TestFaceRoutes(t *testing.T) {
 	// MCP read tokens read; assistants cannot write.
 	rr := do(bearerJSON(http.MethodGet, "/api/v1/faces/clusters", readToken, ""))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	// Face crops are not for assistant tokens.
+	rr = do(bearerJSON(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), readToken, ""))
+	assert.NotEqual(t, http.StatusOK, rr.Code)
 	rr = do(bearerJSON(http.MethodPut, fmt.Sprintf("/api/v1/faces/clusters/%d", anna.ID), enrichToken, `{"name":"Anna"}`))
 	assert.Contains(t, []int{http.StatusForbidden, http.StatusUnauthorized}, rr.Code, rr.Body.String())
 
@@ -161,6 +164,10 @@ func TestFaceRoutes(t *testing.T) {
 	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?person=Anna", bobCookie, nil))
 	assert.Empty(t, byPerson.Assets)
 	rr = do(withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/faces/clusters/%d", anna.ID), bobCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+	// A crop file that outlived its face (a race with forget) is not served.
+	require.NoError(t, srv.faceCrops.Write(appA[0], []byte("\xff\xd8stale")))
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 
 	status := getJSON[struct {

@@ -111,7 +111,6 @@ type Config struct {
 	MCP        MCP        `yaml:"mcp"`
 }
 
-// Map configures the asset location map view in the web UI.
 // Faces configures face recognition (internal/faces, docs/people.md).
 // Off by default: face embeddings are biometric data. Detection runs in
 // Immich's machine-learning service at MLURL, which receives sampled frames
@@ -123,7 +122,8 @@ type Faces struct {
 	// http://immich-machine-learning:3003.
 	MLURL string `yaml:"mlUrl"`
 	// Model is the facial-recognition model the service runs (default
-	// buffalo_l, Immich's default). Changing it rescans everything.
+	// buffalo_l, Immich's default). Fingerprints of two models are not
+	// comparable: the worker scans nothing while another model's data exists.
 	Model string `yaml:"model"`
 	// MinScorePercent is the minimum detection confidence, 1-99 (default 70).
 	MinScorePercent int `yaml:"minScorePercent"`
@@ -142,6 +142,7 @@ type Faces struct {
 	Concurrency int `yaml:"concurrency"`
 }
 
+// Map configures the asset location map view in the web UI.
 type Map struct {
 	// Enabled shows the Map view in the web UI and allows the configured
 	// tile host in Content-Security-Policy img-src (default true).

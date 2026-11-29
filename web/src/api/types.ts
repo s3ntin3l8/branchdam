@@ -1138,6 +1138,8 @@ export interface FaceStatus {
   configured: boolean;
   reachable: boolean;
   model: string;
+  // Face data from another model exists; nothing is scanned until it is wiped.
+  modelMismatch: boolean;
   scans: Record<string, number>;
   review: number;
 }
