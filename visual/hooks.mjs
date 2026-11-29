@@ -6,8 +6,20 @@
 // otherwise, and visual-kit emulates the scheme of each shot.
 import { DEMO_HEADERS } from "../scripts/demo/headers.mjs";
 
+const BLANK_TILE_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
 export async function beforeScene({ context }) {
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
+  await context.route("https://tile.openstreetmap.org/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: BLANK_TILE_PNG,
+    }),
+  );
 }
 
 export async function settle({ page, scene }) {

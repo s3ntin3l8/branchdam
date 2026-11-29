@@ -469,6 +469,64 @@ func (q *Queries) ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNode
 	return items, nil
 }
 
+const listLocationsInBBox = `-- name: ListLocationsInBBox :many
+SELECT l.node_id, l.lat, l.lon
+FROM node_locations l
+JOIN media_nodes n ON n.id = l.node_id
+WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+  AND l.lat >= ?1 AND l.lat <= ?2
+  AND (
+    (?3 <= ?4 AND l.lon >= ?3 AND l.lon <= ?4)
+    OR
+    (?3 > ?4 AND (l.lon >= ?3 OR l.lon <= ?4))
+  )
+ORDER BY l.node_id
+`
+
+type ListLocationsInBBoxParams struct {
+	MinLat float64
+	MaxLat float64
+	MinLon interface{}
+	MaxLon interface{}
+}
+
+type ListLocationsInBBoxRow struct {
+	NodeID int64
+	Lat    float64
+	Lon    float64
+}
+
+// Same live-node predicate as ListCountryFacets. Handles normal bboxes
+// (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
+func (q *Queries) ListLocationsInBBox(ctx context.Context, arg ListLocationsInBBoxParams) ([]ListLocationsInBBoxRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLocationsInBBox,
+		arg.MinLat,
+		arg.MaxLat,
+		arg.MinLon,
+		arg.MaxLon,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLocationsInBBoxRow{}
+	for rows.Next() {
+		var i ListLocationsInBBoxRow
+		if err := rows.Scan(&i.NodeID, &i.Lat, &i.Lon); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodePlaces = `-- name: ListNodePlaces :many
 SELECT p.id, p.name
 FROM node_places np

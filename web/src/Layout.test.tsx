@@ -11,6 +11,7 @@ vi.mock("./hooks/useEventStream", () => ({
 vi.mock("./hooks/queries", () => ({
   useMe: vi.fn(),
   useUnlinkedCount: vi.fn(() => ({ data: 0 })),
+  useConfig: vi.fn(() => ({ data: { version: "v1.0.0", map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" } } })),
 }));
 
 vi.mock("./api/client", async (importOriginal) => {
@@ -25,7 +26,7 @@ vi.mock("./api/client", async (importOriginal) => {
   };
 });
 
-import { useMe } from "./hooks/queries";
+import { useMe, useConfig } from "./hooks/queries";
 import { useEventStream } from "./hooks/useEventStream";
 
 function renderLayout(meData: ReturnType<typeof useMe>["data"]) {
@@ -204,5 +205,36 @@ describe("Layout collapsible navigation", () => {
 
     expect(await screen.findByText("audit content")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("Layout map navigation entry", () => {
+  it("shows Map nav link when map.enabled is true and hides it when false", () => {
+    (useConfig as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: {
+        version: "v1.0.0",
+        map: {
+          enabled: true,
+          tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          attribution: "© OpenStreetMap contributors",
+        },
+      },
+    });
+    const first = renderLayout({ kind: "user", authenticated: true, isAdmin: false });
+    expect(screen.getByRole("link", { name: "Map" })).toBeInTheDocument();
+    first.unmount();
+
+    (useConfig as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: {
+        version: "v1.0.0",
+        map: {
+          enabled: false,
+          tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          attribution: "© OpenStreetMap contributors",
+        },
+      },
+    });
+    renderLayout({ kind: "user", authenticated: true, isAdmin: false });
+    expect(screen.queryByRole("link", { name: "Map" })).not.toBeInTheDocument();
   });
 });

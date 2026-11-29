@@ -114,6 +114,12 @@ export interface PathRewrite {
   to: string;
 }
 
+export interface MapConfig {
+  enabled: boolean;
+  tileUrl: string;
+  attribution: string;
+}
+
 export interface Config {
   version: string;
   // spaBuildId is the identifier the backend read from
@@ -124,6 +130,7 @@ export interface Config {
   // Settings page renders to spot a stale local embed.
   spaBuildId?: string;
   pathRewrites?: PathRewrite[];
+  map?: MapConfig;
 }
 
 export interface StorageLocation {
@@ -697,6 +704,13 @@ export interface LocationFacets {
   countries: { countryCode: string; country: string; count: number }[];
   cities: { city: string; admin1: string; countryCode: string; country: string; count: number }[];
   places: { id: number; name: string; count: number }[];
+}
+
+export interface LocationPoint {
+  lat: number;
+  lon: number;
+  count: number;
+  assetId?: number;
 }
 
 export interface RevertAssistantTagsResult {

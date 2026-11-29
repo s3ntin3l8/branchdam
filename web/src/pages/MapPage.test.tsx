@@ -1,0 +1,142 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import MapPage from "./MapPage";
+
+const mockMapInstance = {
+  on: vi.fn(),
+  off: vi.fn(),
+  remove: vi.fn(),
+  getBounds: vi.fn(() => ({
+    getSouth: () => -10,
+    getNorth: () => 50,
+    getWest: () => -20,
+    getEast: () => 20,
+  })),
+  getZoom: vi.fn(() => 4),
+  setView: vi.fn(),
+};
+
+const mockLayerGroup = {
+  addTo: vi.fn(() => mockLayerGroup),
+  clearLayers: vi.fn(),
+};
+
+const mockCircleMarkers: Array<{
+  coords: [number, number];
+  handlers: Record<string, () => void>;
+  bindTooltip: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+  addTo: ReturnType<typeof vi.fn>;
+}> = [];
+
+const mockTileLayer = { addTo: vi.fn() };
+
+vi.mock("leaflet", () => ({
+  default: {
+    map: vi.fn(() => mockMapInstance),
+    tileLayer: vi.fn(() => mockTileLayer),
+    layerGroup: vi.fn(() => mockLayerGroup),
+    circleMarker: vi.fn((coords: [number, number]) => {
+      const handlers: Record<string, () => void> = {};
+      const m = {
+        coords,
+        handlers,
+        bindTooltip: vi.fn(),
+        on: vi.fn((event: string, cb: () => void) => {
+          handlers[event] = cb;
+        }),
+        addTo: vi.fn(),
+      };
+      mockCircleMarkers.push(m);
+      return m;
+    }),
+  },
+}));
+
+vi.mock("leaflet/dist/leaflet.css", () => ({}));
+
+vi.mock("../api/client", () => ({
+  api: {
+    config: vi.fn(),
+    getLocationPoints: vi.fn(),
+  },
+}));
+
+import L from "leaflet";
+import { api } from "../api/client";
+
+function renderMapPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/map"]}>
+        <Routes>
+          <Route path="/map" element={<MapPage />} />
+          <Route path="/assets/:id" element={<div>Asset Detail Page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("MapPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCircleMarkers.length = 0;
+  });
+
+  it("renders disabled message when map.enabled is false", async () => {
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: false,
+        tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution: "© OpenStreetMap contributors",
+      },
+    });
+
+    renderMapPage();
+
+    expect(await screen.findByText(/map view is disabled/i)).toBeInTheDocument();
+    expect(L.map).not.toHaveBeenCalled();
+  });
+
+  it("initializes map with configured tileUrl/attribution and handles single + cluster clicks", async () => {
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
+        attribution: "© Custom Tiles",
+      },
+    });
+    vi.mocked(api.getLocationPoints).mockResolvedValue([
+      { lat: 38.72, lon: -9.14, count: 1, assetId: 42 },
+      { lat: 48.85, lon: 2.35, count: 5 },
+    ]);
+
+    renderMapPage();
+
+    await waitFor(() => {
+      expect(L.tileLayer).toHaveBeenCalledWith("https://tiles.example.com/{z}/{x}/{y}.png", {
+        attribution: "© Custom Tiles",
+        maxZoom: 19,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockCircleMarkers).toHaveLength(2);
+    });
+    expect(screen.getByText("6 located assets in view")).toBeInTheDocument();
+
+    // Clicking cluster zooms in.
+    mockCircleMarkers[1].handlers.click();
+    expect(mockMapInstance.setView).toHaveBeenCalledWith([48.85, 2.35], 6);
+
+    // Clicking single asset navigates to /assets/42.
+    mockCircleMarkers[0].handlers.click();
+    expect(await screen.findByText("Asset Detail Page")).toBeInTheDocument();
+  });
+});

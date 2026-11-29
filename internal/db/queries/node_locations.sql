@@ -274,3 +274,19 @@ LEFT JOIN media_nodes n ON n.id = np.node_id
      AND n.superseded_by IS NULL
 GROUP BY p.id, p.name
 ORDER BY p.name COLLATE NOCASE, p.id;
+
+-- name: ListLocationsInBBox :many
+-- Same live-node predicate as ListCountryFacets. Handles normal bboxes
+-- (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
+SELECT l.node_id, l.lat, l.lon
+FROM node_locations l
+JOIN media_nodes n ON n.id = l.node_id
+WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+  AND l.lat >= sqlc.arg('min_lat') AND l.lat <= sqlc.arg('max_lat')
+  AND (
+    (sqlc.arg('min_lon') <= sqlc.arg('max_lon') AND l.lon >= sqlc.arg('min_lon') AND l.lon <= sqlc.arg('max_lon'))
+    OR
+    (sqlc.arg('min_lon') > sqlc.arg('max_lon') AND (l.lon >= sqlc.arg('min_lon') OR l.lon <= sqlc.arg('max_lon')))
+  )
+ORDER BY l.node_id;

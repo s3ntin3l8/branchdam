@@ -12,6 +12,7 @@ package settings
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
@@ -622,9 +623,69 @@ var metadataFields = []Field{
 	},
 }
 
+var mapFields = []Field{
+	{
+		Key:      "map.enabled",
+		Type:     KindBool,
+		Label:    "Enable Map View",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Show the Map view in the web UI and permit the configured tile host in Content-Security-Policy.",
+	},
+	{
+		Key:      "map.tileUrl",
+		Type:     KindString,
+		Label:    "Tile URL",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.TileURL },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.TileURL = v.(string); return nil },
+		Validate: validateMapTileURL,
+		Editable: true,
+		Doc:      "HTTPS raster tile URL template containing {z}, {x}, and {y} placeholders.",
+	},
+	{
+		Key:      "map.attribution",
+		Type:     KindString,
+		Label:    "Attribution",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.Attribution },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.Attribution = v.(string); return nil },
+		Editable: true,
+		Doc:      "Attribution text displayed on the map.",
+	},
+}
+
+func validateMapTileURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.ContainsAny(s, " \t\r\n;") {
+		return fmt.Errorf("must not contain whitespace or semicolons")
+	}
+	if !strings.HasPrefix(s, "https://") {
+		return fmt.Errorf("must start with https://")
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return fmt.Errorf("must be a valid https:// URL with a host")
+	}
+	for _, ph := range []string{"{z}", "{x}", "{y}"} {
+		if !strings.Contains(s, ph) {
+			return fmt.Errorf("must contain %s placeholder", ph)
+		}
+	}
+	return nil
+}
+
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)

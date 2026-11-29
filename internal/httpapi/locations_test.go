@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -401,4 +402,128 @@ exit 0
 	writes := strings.Split(strings.TrimSpace(string(data)), "\n")
 	assert.Contains(t, writes, "-XMP-photoshop:City=Paris")
 	assert.Contains(t, writes, "-XMP-photoshop:Country=France")
+}
+
+func TestLocationPoints(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	ctx := t.Context()
+	// Seed nodes:
+	// 1, 2: live nodes close together in Lisbon (cluster at low zoom)
+	// 3: live node in Tokyo (outside Lisbon bbox, inside antimeridian bbox)
+	// 4: live node in Hawaii (inside antimeridian bbox 130,-30,-150,40)
+	// 5: ARCHIVED node in Lisbon (must be excluded)
+	// 6: TRASHED node in Lisbon (must be excluded)
+	// 7: superseded live node in Lisbon (must be excluded)
+	var locID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		sl, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "map-locs", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = sl.ID
+		return nil
+	})
+	require.NoError(t, err)
+
+	seq := 0
+	insertLocNode := func(name, state string, supersededBy *int64, lat, lon float64) int64 {
+		seq++
+		var id int64
+		err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198ffff-0000-7000-8000-%012d", seq),
+				StorageLocationID: locID,
+				FilePath:          "/storage/" + name,
+				FileName:          name,
+				FileExt:           "jpg",
+				IndexingStatus:    "INDEXED_FULL",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    state,
+			})
+			if err != nil {
+				return err
+			}
+			id = n.ID
+			if supersededBy != nil {
+				if err := q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{
+					ID:           id,
+					SupersededBy: sql.NullInt64{Int64: *supersededBy, Valid: true},
+				}); err != nil {
+					return err
+				}
+			}
+			_, err = q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+				NodeID:          id,
+				Lat:             lat,
+				Lon:             lon,
+				Source:          "exif",
+				GeocoderVersion: 1,
+			})
+			return err
+		})
+		require.NoError(t, err)
+		return id
+	}
+
+	id1 := insertLocNode("lisbon1.jpg", "ACTIVE", nil, 38.7223, -9.1393)
+	_ = insertLocNode("lisbon2.jpg", "ACTIVE", nil, 38.7224, -9.1394)
+	idTokyo := insertLocNode("tokyo.jpg", "ACTIVE", nil, 35.6762, 139.6503)
+	idHawaii := insertLocNode("hawaii.jpg", "ACTIVE", nil, 21.3069, -157.8583)
+	_ = insertLocNode("archived.jpg", "ARCHIVED", nil, 38.7223, -9.1393)
+	_ = insertLocNode("trashed.jpg", "TRASHED", nil, 38.7223, -9.1393)
+	_ = insertLocNode("superseded.jpg", "ARCHIVED", &id1, 38.7223, -9.1393)
+
+	// 1. Lisbon bbox at zoom 10: lisbon1 + lisbon2 cluster into 1 point with count=2, no assetId.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/locations/points?bbox=-10,38,-8,39&zoom=10", cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	var pts []locationPointDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &pts))
+	require.Len(t, pts, 1)
+	assert.Equal(t, int64(2), pts[0].Count)
+	assert.Nil(t, pts[0].AssetID)
+
+	// 2. Antimeridian bbox (minLon > maxLon): 130,-30,-150,40 includes Tokyo and Hawaii, excludes Lisbon.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/locations/points?bbox=130,-30,-150,40&zoom=4", cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	pts = nil
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &pts))
+	require.Len(t, pts, 2)
+	gotIDs := make(map[int64]bool)
+	for _, p := range pts {
+		assert.Equal(t, int64(1), p.Count)
+		require.NotNil(t, p.AssetID)
+		gotIDs[*p.AssetID] = true
+	}
+	assert.True(t, gotIDs[idTokyo])
+	assert.True(t, gotIDs[idHawaii])
+
+	// 3. Invalid bbox / zoom returns 400.
+	for _, path := range []string{
+		"/api/v1/locations/points?bbox=bad&zoom=4",
+		"/api/v1/locations/points?bbox=-10,40,-8,30&zoom=4",
+		"/api/v1/locations/points?bbox=-10,38,-8,39&zoom=abc",
+	} {
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, path, cookie, nil))
+		assert.Equal(t, http.StatusBadRequest, rr.Code, "path %s: %s", path, rr.Body.String())
+	}
+
+	// 4. Cluster cap of 2000.
+	rows := make([]sqlcgen.ListLocationsInBBoxRow, 2500)
+	for i := range rows {
+		rows[i] = sqlcgen.ListLocationsInBBoxRow{
+			NodeID: int64(i + 1),
+			Lat:    -80.0 + float64(i/50)*2.0,
+			Lon:    -170.0 + float64(i%50)*6.0,
+		}
+	}
+	capped := clusterPointsByGrid(rows, 14, maxLocationClusters)
+	assert.Len(t, capped, maxLocationClusters)
 }
