@@ -61,8 +61,11 @@ export default function AssetListPage() {
   const { data: peopleData } = usePeople();
   const location = searchParams.get("location") || "";
   // Days, inclusive on both ends in the UI; the API range is [from, to).
-  const capturedFrom = searchParams.get("capturedFrom") || "";
-  const capturedTo = searchParams.get("capturedTo") || "";
+  // A malformed day is ignored (not sent, not counted as a filter).
+  const rawCapturedFrom = searchParams.get("capturedFrom") || "";
+  const rawCapturedTo = searchParams.get("capturedTo") || "";
+  const capturedFrom = localDayStart(rawCapturedFrom) ? rawCapturedFrom : "";
+  const capturedTo = localDayStart(rawCapturedTo) ? rawCapturedTo : "";
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const label = searchParams.get("label") || "";

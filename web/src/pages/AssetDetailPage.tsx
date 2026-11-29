@@ -463,7 +463,13 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
         </div>
       )}
 
-      <div className="rounded border border-neutral-800 p-3 max-h-96 overflow-y-auto">
+      {/* Scrolls on narrow screens, so it takes focus for keyboard users. */}
+      <div
+        role="region"
+        aria-label="Extracted metadata"
+        tabIndex={0}
+        className="rounded border border-neutral-800 p-3 max-h-96 overflow-y-auto focus:outline-none focus-visible:ring-1 focus-visible:ring-neutral-500"
+      >
         {isLoading ? (
           <p className="text-xs text-neutral-500">Loading extracted metadata…</p>
         ) : isError ? (
@@ -597,7 +603,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           />
           <div className="min-w-0">
             <h1 className="break-all text-xl font-semibold text-neutral-100">{asset.fileName}</h1>
-            <p className="break-all text-sm text-neutral-500">{asset.filePath}</p>
+            <p className="break-all text-sm text-neutral-400">{asset.filePath}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

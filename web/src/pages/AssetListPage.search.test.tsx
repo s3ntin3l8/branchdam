@@ -74,6 +74,31 @@ beforeEach(() => {
 });
 
 describe("AssetListPage search and sort", () => {
+  it("sends picked capture days as local-midnight instants, with rating and label", async () => {
+    renderAt("/assets?capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red");
+    await screen.findByText("/scratch/photo1.jpg");
+    expect(api.listAssets).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        capturedFrom: new Date(2025, 5, 1).toISOString(),
+        // The UI's "to" day is inclusive: the API bound is the next midnight.
+        capturedTo: new Date(2025, 6, 1).toISOString(),
+        minRating: 4,
+        label: "Red",
+      })
+    );
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
+  });
+
+  it("ignores malformed capture days and ratings, without offering Clear Filters", async () => {
+    renderAt("/assets?capturedFrom=june&capturedTo=2025-13-99x&minRating=7");
+    await screen.findByText("/scratch/photo1.jpg");
+    const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
+    expect(params.capturedFrom).toBeUndefined();
+    expect(params.capturedTo).toBeUndefined();
+    expect(params.minRating).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+  });
+
   it("sends the search box to the server as q (debounced) and resets to page 1", async () => {
     renderAt("/assets?page=3");
     await screen.findByText("/scratch/photo1.jpg");
