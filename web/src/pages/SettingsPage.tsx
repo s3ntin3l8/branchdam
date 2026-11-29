@@ -472,6 +472,23 @@ function PathRewritesEditor({
   );
 }
 
+interface CameraClockOffsetDraft {
+  camera: string;
+  offsetText: string;
+}
+
+function toOffsetDrafts(offsets: CameraClockOffset[]): CameraClockOffsetDraft[] {
+  return offsets.map((entry) => ({
+    camera: entry.camera,
+    offsetText: String(entry.offsetSeconds),
+  }));
+}
+
+function isValidOffsetText(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed !== "" && Number.isInteger(Number(trimmed));
+}
+
 function CameraClockOffsetsEditor({
   field,
   saving,
@@ -494,7 +511,7 @@ function CameraClockOffsetsEditor({
     return field.value as CameraClockOffset[];
   }, [field]);
 
-  const [offsets, setOffsets] = useState<CameraClockOffset[]>(currentOffsets);
+  const [drafts, setDrafts] = useState<CameraClockOffsetDraft[]>(() => toOffsetDrafts(currentOffsets));
   const [prevOffsets, setPrevOffsets] = useState(currentOffsets);
   const [dirty, setDirty] = useState(false);
   const [newCamera, setNewCamera] = useState("");
@@ -509,31 +526,30 @@ function CameraClockOffsetsEditor({
   if (currentOffsets !== prevOffsets) {
     setPrevOffsets(currentOffsets);
     if (!dirty) {
-      setOffsets(currentOffsets);
+      setDrafts(toOffsetDrafts(currentOffsets));
     }
   }
 
-  const parsedNewOffset = Number(newOffsetSeconds.trim());
-  const canAdd =
-    newCamera.trim() !== "" &&
-    newOffsetSeconds.trim() !== "" &&
-    Number.isInteger(parsedNewOffset);
+  const canAdd = newCamera.trim() !== "" && isValidOffsetText(newOffsetSeconds);
 
   const handleAdd = () => {
     if (!canAdd) return;
-    setOffsets((prev) => [...prev, { camera: newCamera.trim(), offsetSeconds: parsedNewOffset }]);
+    setDrafts((prev) => [
+      ...prev,
+      { camera: newCamera.trim(), offsetText: String(Number(newOffsetSeconds.trim())) },
+    ]);
     setNewCamera("");
     setNewOffsetSeconds("0");
     edit();
   };
 
   const handleDelete = (index: number) => {
-    setOffsets((prev) => prev.filter((_, i) => i !== index));
+    setDrafts((prev) => prev.filter((_, i) => i !== index));
     edit();
   };
 
   const handleCameraChange = (index: number, val: string) => {
-    setOffsets((prev) => {
+    setDrafts((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], camera: val };
       return copy;
@@ -542,16 +558,16 @@ function CameraClockOffsetsEditor({
   };
 
   const handleOffsetChange = (index: number, val: string) => {
-    const parsed = Number.parseInt(val, 10);
-    setOffsets((prev) => {
+    setDrafts((prev) => {
       const copy = [...prev];
-      copy[index] = { ...copy[index], offsetSeconds: Number.isNaN(parsed) ? 0 : parsed };
+      copy[index] = { ...copy[index], offsetText: val };
       return copy;
     });
     edit();
   };
 
-  const canSave = field?.editable && dirty;
+  const allOffsetsValid = drafts.every((d) => isValidOffsetText(d.offsetText));
+  const canSave = Boolean(field?.editable && dirty && allOffsetsValid);
 
   return (
     <div className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mb-4">
@@ -577,7 +593,10 @@ function CameraClockOffsetsEditor({
             <button
               type="button"
               onClick={() => {
-                const submitted = offsets;
+                const submitted: CameraClockOffset[] = drafts.map((d) => ({
+                  camera: d.camera,
+                  offsetSeconds: Number(d.offsetText.trim()),
+                }));
                 setDirty(false);
                 markClean();
                 setStatus(null);
@@ -625,7 +644,7 @@ function CameraClockOffsetsEditor({
       </p>
       <SaveStatusText status={status} />
 
-      {offsets.length === 0 ? (
+      {drafts.length === 0 ? (
         loading ? (
           <p className="mb-4 text-sm text-neutral-400">Loading camera clock offsets…</p>
         ) : loadFailed ? (
@@ -644,7 +663,7 @@ function CameraClockOffsetsEditor({
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-800/60 font-mono text-xs">
-              {offsets.map((entry, i) => (
+              {drafts.map((entry, i) => (
                 <tr key={i} className="hover:bg-neutral-800/30">
                   <td className="py-2 pr-4">
                     <input
@@ -660,7 +679,7 @@ function CameraClockOffsetsEditor({
                       type="number"
                       step={1}
                       aria-label={`Offset ${i + 1} seconds`}
-                      value={entry.offsetSeconds}
+                      value={entry.offsetText}
                       onChange={(e) => handleOffsetChange(i, e.target.value)}
                       className="w-full rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-200 focus:border-indigo-500 focus:outline-none"
                     />

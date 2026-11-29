@@ -628,3 +628,31 @@ func TestSuggestionCameraClockOffsetRespectsBudget(t *testing.T) {
 		t.Fatalf("Run 3: got %+v, want Candidates=1 Suggested=1", s3)
 	}
 }
+
+func TestSyncCameraClockOffsetsClampsOutOfRange(t *testing.T) {
+	e := newEnv(t)
+	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset {
+		return []config.CameraClockOffset{
+			{Camera: "SN-HIGH", OffsetSeconds: 99999999},
+			{Camera: "SN-LOW", OffsetSeconds: -99999999},
+		}
+	}))
+	maxOff, err := w.syncCameraClockOffsets(context.Background())
+	if err != nil {
+		t.Fatalf("syncCameraClockOffsets: %v", err)
+	}
+	if maxOff != config.MaxCameraClockOffsetSeconds {
+		t.Fatalf("maxOff = %d, want %d", maxOff, config.MaxCameraClockOffsetSeconds)
+	}
+	rows, err := e.db.Reader.ListCameraClockOffsets(context.Background())
+	if err != nil {
+		t.Fatalf("ListCameraClockOffsets: %v", err)
+	}
+	got := map[string]int64{}
+	for _, r := range rows {
+		got[r.Camera] = r.OffsetSeconds
+	}
+	if got["SN-HIGH"] != config.MaxCameraClockOffsetSeconds || got["SN-LOW"] != -config.MaxCameraClockOffsetSeconds {
+		t.Fatalf("clamped offsets = %+v, want ±%d", got, config.MaxCameraClockOffsetSeconds)
+	}
+}

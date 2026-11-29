@@ -664,7 +664,6 @@ var metadataFields = []Field{
 				return fmt.Errorf("must be a list of camera clock offsets")
 			}
 			seen := make(map[string]struct{}, len(list))
-			const maxOffsetSeconds = 7 * 24 * 3600
 			for i, item := range list {
 				cam := strings.TrimSpace(item.Camera)
 				if cam == "" {
@@ -673,8 +672,9 @@ var metadataFields = []Field{
 				if _, dup := seen[cam]; dup {
 					return fmt.Errorf("item %d: duplicate camera %q", i, cam)
 				}
-				if item.OffsetSeconds < -maxOffsetSeconds || item.OffsetSeconds > maxOffsetSeconds {
-					return fmt.Errorf("item %d: 'offsetSeconds' must be between %d and %d", i, -maxOffsetSeconds, maxOffsetSeconds)
+				if item.OffsetSeconds < -config.MaxCameraClockOffsetSeconds || item.OffsetSeconds > config.MaxCameraClockOffsetSeconds {
+					return fmt.Errorf("item %d: 'offsetSeconds' must be between %d and %d",
+						i, -config.MaxCameraClockOffsetSeconds, config.MaxCameraClockOffsetSeconds)
 				}
 				seen[cam] = struct{}{}
 			}

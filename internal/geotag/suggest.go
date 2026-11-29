@@ -46,6 +46,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -236,6 +237,15 @@ func (w *Worker) syncCameraClockOffsets(ctx context.Context) (int64, error) {
 			continue
 		}
 		off := int64(entry.OffsetSeconds)
+		if off > config.MaxCameraClockOffsetSeconds {
+			slog.Warn("geotag: clamping camera clock offset above maximum",
+				"camera", cam, "offsetSeconds", off, "max", config.MaxCameraClockOffsetSeconds)
+			off = config.MaxCameraClockOffsetSeconds
+		} else if off < -config.MaxCameraClockOffsetSeconds {
+			slog.Warn("geotag: clamping camera clock offset below minimum",
+				"camera", cam, "offsetSeconds", off, "min", -config.MaxCameraClockOffsetSeconds)
+			off = -config.MaxCameraClockOffsetSeconds
+		}
 		want[cam] = off
 		abs := off
 		if abs < 0 {
