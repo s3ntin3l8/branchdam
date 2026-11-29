@@ -497,7 +497,7 @@ func TestHideAndForget(t *testing.T) {
 	crop := e.crops.Path(e.appearances(a)[0].ID)
 	var ids []int64
 	e.tx(func(q *sqlcgen.Queries) (err error) { ids, err = ForgetClusterTx(ctx, q, c); return err })
-	e.crops.Delete(ids...)
+	_ = e.crops.Delete(ids...)
 	if len(ids) != 2 || len(e.appearances(a)) != 0 || len(e.people(a)) != 0 || len(e.people(b)) != 0 {
 		t.Fatalf("forget: ids %v appearances %v people %v", ids, e.appearances(a), e.people(a))
 	}
@@ -700,5 +700,117 @@ func TestStartWaitWithPool(t *testing.T) {
 	sort.Slice(rows, func(i, j int) bool { return rows[i].State < rows[j].State })
 	if len(rows) != 1 || rows[0].State != "DONE" || rows[0].Count != 5 {
 		t.Fatalf("states = %+v", rows)
+	}
+}
+
+// Cluster counts cover live assets only; a trashed clip does not count.
+func TestClusterCountsSkipTrashedAssets(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	count := func() int64 {
+		rows, err := e.db.Reader.ListFaceClusterSummaries(ctx, sqlcgen.ListFaceClusterSummariesParams{Named: -1, Lim: 10})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("summaries = %+v %v", rows, err)
+		}
+		return rows[0].Count
+	}
+	if count() != 2 {
+		t.Fatal("setup")
+	}
+	e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, b) })
+	if got := count(); got != 1 {
+		t.Fatalf("count with a trashed clip = %d, want 1", got)
+	}
+	_ = a
+}
+
+// A named person whose only face is rejected is removed, not stranded:
+// their next face starts an unnamed person that can be named again.
+func TestNamedClusterWithoutFacesIsRemoved(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { return RejectTx(ctx, q, e.appearances(a)[0].ID) })
+	e.checkSums()
+	if _, err := e.db.Reader.GetFaceCluster(ctx, c); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("empty named cluster kept: %v", err)
+	}
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	if e.appearances(b)[0].State != StateUnnamed && e.appearances(b)[0].State != StateAssigned {
+		t.Fatalf("next face = %+v", e.appearances(b)[0])
+	}
+}
+
+// "Not this person" survives a rescan of the asset.
+func TestRejectionSurvivesRescan(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	anna := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, anna, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { return RejectTx(ctx, q, e.appearances(b)[0].ID) })
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: b, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	if s := e.run(); s.Done != 1 {
+		t.Fatalf("not rescanned: %+v", s)
+	}
+	e.checkSums()
+	after := e.appearances(b)[0]
+	if after.ClusterID.Int64 == anna || e.people(b)["Anna"] != "" {
+		t.Fatalf("rejected person re-assigned after rescan: %+v %v", after, e.people(b))
+	}
+	rej, err := e.db.Reader.ListFaceRejectionsForAppearance(ctx, after.ID)
+	if err != nil || len(rej) != 1 || rej[0] != anna {
+		t.Fatalf("rejection not carried over: %v %v", rej, err)
+	}
+}
+
+func TestMergeTwoDifferentNamesIsRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, cb, "Bob"); return err })
+	var err error
+	e.tx(func(q *sqlcgen.Queries) error { _, err = MergeClustersTx(ctx, q, ca, cb); return nil })
+	if !errors.Is(err, ErrNamesDiffer) {
+		t.Fatalf("merge Anna into Bob = %v", err)
+	}
+}
+
+type noFFmpeg struct{ *world }
+
+func (noFFmpeg) HasFFmpeg() bool { return false }
+func (noFFmpeg) VideoFrame(context.Context, string, float64) ([]byte, error) {
+	return nil, nil
+}
+
+// Without ffmpeg a video fails (retried, with the reason) rather than being
+// skipped for good.
+func TestMissingFFmpegIsAFailureNotASkip(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.node(".mp4", e.locID, []int{1})
+	w := e.worker(WithFrameSource(noFFmpeg{e.world}))
+	s, err := w.Run(context.Background())
+	if err != nil || s.Failed != 1 {
+		t.Fatalf("stats = %+v %v", s, err)
+	}
+	rows, _ := e.db.Reader.ListFaceScanCandidates(context.Background(), sqlcgen.ListFaceScanCandidatesParams{Model: e.cfg.Model, Lim: 10})
+	if len(rows) != 1 || rows[0].ID != a {
+		t.Fatalf("a failed scan must be retried: %+v", rows)
 	}
 }

@@ -57,13 +57,17 @@ func (c *Crops) Write(id int64, data []byte) error {
 	return os.Rename(name, p)
 }
 
-// Delete removes crops; missing files are fine.
-func (c *Crops) Delete(ids ...int64) {
+// Delete removes crops; a missing file is fine. It tries every id and
+// returns the other failures joined, for the caller to log (a crop the
+// startup sweep will retry).
+func (c *Crops) Delete(ids ...int64) error {
+	var errs []error
 	for _, id := range ids {
 		if err := os.Remove(c.Path(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			continue
+			errs = append(errs, err)
 		}
 	}
+	return errors.Join(errs...)
 }
 
 // List returns the appearance ids that have a crop on disk.

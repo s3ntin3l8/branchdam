@@ -31,6 +31,9 @@ var (
 	// ErrModelMismatch: face data exists from another model. Embeddings
 	// of two models are not comparable, so nothing is scanned until the
 	// data is wiped (DELETE /api/v1/faces) or the model is changed back.
+	// ErrNamesDiffer: merging two people with different names would
+	// silently drop one name; rename one of them first.
+	ErrNamesDiffer   = errors.New("faces: both people have different names; rename one first")
 	ErrModelMismatch = errors.New("faces: face data was made with a different model; wipe it to switch models")
 )
 
@@ -121,28 +124,72 @@ func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // Tracks are matched against the clusters as they were before the node's
 // old appearances were taken out, so rescanning the only clip of a named
 // person keeps them that person instead of emptying the cluster first.
+//
+// A "not this person" on an old face carries over to the new face that is
+// the same person (similarity >= TrackSimilarity on the same node): the
+// matcher skips that cluster for it, and the rejection is kept.
 func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
 	clusters, err := loadClusters(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	rejected, err := carriedRejections(ctx, q, nodeID, tracks)
 	if err != nil {
 		return nil, nil, err
 	}
 	if removed, err = RemoveNodeAppearancesTx(ctx, q, nodeID); err != nil {
 		return nil, nil, err
 	}
-	added, err = saveTracksTx(ctx, q, nodeID, tracks, model, autoAssign, clusters)
+	added, err = saveTracksTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
 	return removed, added, err
+}
+
+// carriedRejections maps each track index to the clusters rejected for an
+// old face of the same node that the track matches.
+func carriedRejections(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track) ([]map[int64]bool, error) {
+	out := make([]map[int64]bool, len(tracks))
+	rows, err := q.ListFaceRejectionsForNode(ctx, nodeID)
+	if err != nil || len(rows) == 0 {
+		return out, err
+	}
+	old, err := q.ListFaceAppearancesForNode(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	emb := map[int64]Vec{}
+	for _, a := range old {
+		if v, err := Decode(a.Embedding); err == nil {
+			emb[a.ID] = v
+		}
+	}
+	for i := range tracks {
+		t := tracks[i].Embedding()
+		for _, r := range rows {
+			if v, ok := emb[r.AppearanceID]; ok && v.Dot(t) >= TrackSimilarity {
+				if out[i] == nil {
+					out[i] = map[int64]bool{}
+				}
+				out[i][r.ClusterID] = true
+			}
+		}
+	}
+	return out, nil
 }
 
 // saveTracksTx matches each track against clusters (the matcher's view;
 // updated in memory as tracks are added) and stores it as an appearance of
 // nodeID, in track order.
-func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster) ([]int64, error) {
+func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, error) {
 	var err error
 	ids := make([]int64, len(tracks))
 	for i := range tracks {
 		t := &tracks[i]
 		emb := t.Embedding()
-		d := Match(emb, clusters, nil, autoAssign)
+		var rej map[int64]bool
+		if i < len(rejected) {
+			rej = rejected[i]
+		}
+		d := Match(emb, clusters, rej, autoAssign)
 		var clusterID int64
 		state, by := StateUnnamed, sql.NullString{}
 		switch d.Outcome {
@@ -179,6 +226,14 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 			return nil, err
 		}
 		ids[i] = id
+		for cid := range rej {
+			// Keep the decision for clusters that still exist.
+			if _, err := q.GetFaceCluster(ctx, cid); err == nil {
+				if err := q.InsertFaceRejection(ctx, sqlcgen.InsertFaceRejectionParams{AppearanceID: id, ClusterID: cid}); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if counted(state) {
 			if err := adjustCluster(ctx, q, clusterID, emb, +1); err != nil {
 				return nil, err
@@ -199,7 +254,7 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 // reports whether any row changed. Library-wide: run it once per request
 // or pass, not per item (RefreshNodePeopleTx is the per-scan variant).
 func RefreshPeopleTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
-	if _, err := q.DeleteEmptyUnnamedFaceClusters(ctx); err != nil {
+	if err := reapEmptyClusters(ctx, q); err != nil {
 		return false, err
 	}
 	var total int64
@@ -219,7 +274,7 @@ func RefreshPeopleTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 // RefreshNodePeopleTx is RefreshPeopleTx for one scanned node and its
 // proxies.
 func RefreshNodePeopleTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
-	if _, err := q.DeleteEmptyUnnamedFaceClusters(ctx); err != nil {
+	if err := reapEmptyClusters(ctx, q); err != nil {
 		return err
 	}
 	if _, err := q.DeleteStaleFacePeopleForNode(ctx, nodeID); err != nil {
@@ -232,6 +287,16 @@ func RefreshNodePeopleTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) 
 		return err
 	}
 	_, err := q.InsertMissingFacesProxyPeopleForMaster(ctx, nodeID)
+	return err
+}
+
+// reapEmptyClusters removes clusters left without a face, named ones
+// included (see DeleteEmptyFaceClusters), with their rejections.
+func reapEmptyClusters(ctx context.Context, q *sqlcgen.Queries) error {
+	if err := q.DeleteRejectionsOfEmptyFaceClusters(ctx); err != nil {
+		return err
+	}
+	_, err := q.DeleteEmptyFaceClusters(ctx)
 	return err
 }
 
@@ -291,6 +356,9 @@ func MergeClustersTx(ctx context.Context, q *sqlcgen.Queries, from, into int64) 
 	dst, err := getCluster(ctx, q, into)
 	if err != nil {
 		return 0, err
+	}
+	if src.PersonName.Valid && dst.PersonName.Valid && !strings.EqualFold(src.PersonName.String, dst.PersonName.String) {
+		return 0, ErrNamesDiffer
 	}
 	if src.PersonName.Valid && !dst.PersonName.Valid {
 		src, dst, from, into = dst, src, into, from

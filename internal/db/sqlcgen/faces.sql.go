@@ -151,16 +151,19 @@ func (q *Queries) DeleteAllFaceScanStates(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
-const deleteEmptyUnnamedFaceClusters = `-- name: DeleteEmptyUnnamedFaceClusters :execrows
+const deleteEmptyFaceClusters = `-- name: DeleteEmptyFaceClusters :execrows
 DELETE FROM face_clusters
-WHERE person_name IS NULL AND hidden = 0 AND n = 0
+WHERE n = 0
   AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
   AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
 `
 
-// An unnamed cluster whose last member moved away is noise.
-func (q *Queries) DeleteEmptyUnnamedFaceClusters(ctx context.Context) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteEmptyUnnamedFaceClusters)
+// Removes clusters without faces, named ones included: a named person with
+// no face left could never be matched or proposed again, so keeping the
+// name would strand them (their next face starts an unnamed cluster that
+// is named again by hand). Hidden clusters too: they absorb nothing.
+func (q *Queries) DeleteEmptyFaceClusters(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteEmptyFaceClusters)
 	if err != nil {
 		return 0, err
 	}
@@ -253,6 +256,21 @@ func (q *Queries) DeleteFaceScanState(ctx context.Context, nodeID int64) (int64,
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteRejectionsOfEmptyFaceClusters = `-- name: DeleteRejectionsOfEmptyFaceClusters :exec
+DELETE FROM face_rejections
+WHERE cluster_id IN (SELECT c.id FROM face_clusters c
+                     WHERE c.n = 0
+                       AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = c.id))
+`
+
+// A cluster with no face left (every member rejected, moved or rescanned
+// away) cannot match anything: its embedding_sum is zero. Its rejections
+// go first so DeleteEmptyFaceClusters can remove it.
+func (q *Queries) DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteRejectionsOfEmptyFaceClusters)
+	return err
 }
 
 const deleteStaleFacePeople = `-- name: DeleteStaleFacePeople :execrows
@@ -405,10 +423,16 @@ func (q *Queries) GetFaceClusterByName(ctx context.Context, name sql.NullString)
 const getFaceClusterSummary = `-- name: GetFaceClusterSummary :one
 SELECT c.id, c.person_name, c.hidden,
        CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
              WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) AS INTEGER) AS count,
        CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
              WHERE a.cluster_id = c.id AND a.state = 'NEEDS_REVIEW') AS INTEGER) AS review,
        CAST(coalesce((SELECT a.id FROM face_appearances a
+                      JOIN media_nodes ln ON ln.id = a.node_id
+                      AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
                       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
                       ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
 FROM face_clusters c WHERE c.id = ?1
@@ -687,6 +711,7 @@ SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a
        a.frames, a.state, a.assigned_by, a.similarity
 FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
 WHERE a.cluster_id = ?1
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
 ORDER BY a.state = 'NEEDS_REVIEW', a.best_score DESC, a.id
 LIMIT ?2 OFFSET ?3
 `
@@ -749,10 +774,16 @@ func (q *Queries) ListFaceClusterAppearances(ctx context.Context, arg ListFaceCl
 const listFaceClusterSummaries = `-- name: ListFaceClusterSummaries :many
 SELECT c.id, c.person_name, c.hidden,
        CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
              WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) AS INTEGER) AS count,
        CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
              WHERE a.cluster_id = c.id AND a.state = 'NEEDS_REVIEW') AS INTEGER) AS review,
        CAST(coalesce((SELECT a.id FROM face_appearances a
+                      JOIN media_nodes ln ON ln.id = a.node_id
+                      AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
                       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
                       ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
 FROM face_clusters c
@@ -760,6 +791,8 @@ WHERE (c.hidden = ?1)
   AND (CAST(?2 AS INTEGER) = -1
        OR (CAST(?2 AS INTEGER) = 1) = (c.person_name IS NOT NULL))
   AND (SELECT COUNT(*) FROM face_appearances a
+       JOIN media_nodes ln ON ln.id = a.node_id
+        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
        WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?3 AS INTEGER)
 ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
 LIMIT ?5 OFFSET ?4
@@ -784,7 +817,9 @@ type ListFaceClusterSummariesRow struct {
 
 // The people page: named clusters first (by name), then unnamed by size.
 // count is members (ASSIGNED or UNNAMED); review counts open proposals.
-// cover is the member with the best detection score.
+// cover is the member with the best detection score. All three count live
+// assets only (not archived, trashed or superseded), like the review queue;
+// the matcher's embedding_sum still includes every member.
 func (q *Queries) ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFaceClusterSummaries,
 		arg.Hidden,
@@ -907,6 +942,38 @@ func (q *Queries) ListFaceRejectionsForAppearance(ctx context.Context, appearanc
 			return nil, err
 		}
 		items = append(items, cluster_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFaceRejectionsForNode = `-- name: ListFaceRejectionsForNode :many
+SELECT r.appearance_id, r.cluster_id
+FROM face_rejections r JOIN face_appearances a ON a.id = r.appearance_id
+WHERE a.node_id = ?1
+ORDER BY r.appearance_id, r.cluster_id
+`
+
+// The "not this person" decisions on a node's current faces, carried over
+// to the matching new faces when the node is rescanned.
+func (q *Queries) ListFaceRejectionsForNode(ctx context.Context, nodeID int64) ([]FaceRejection, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceRejectionsForNode, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FaceRejection{}
+	for rows.Next() {
+		var i FaceRejection
+		if err := rows.Scan(&i.AppearanceID, &i.ClusterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

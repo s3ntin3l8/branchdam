@@ -303,8 +303,11 @@ type Querier interface {
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error)
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
-	// An unnamed cluster whose last member moved away is noise.
-	DeleteEmptyUnnamedFaceClusters(ctx context.Context) (int64, error)
+	// Removes clusters without faces, named ones included: a named person with
+	// no face left could never be matched or proposed again, so keeping the
+	// name would strand them (their next face starts an unnamed cluster that
+	// is named again by hand). Hidden clusters too: they absorb nothing.
+	DeleteEmptyFaceClusters(ctx context.Context) (int64, error)
 	DeleteFaceAppearance(ctx context.Context, id int64) error
 	DeleteFaceAppearancesForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	DeleteFaceCluster(ctx context.Context, id int64) (int64, error)
@@ -332,6 +335,10 @@ type Querier interface {
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
 	DeleteRecoveryCodes(ctx context.Context, userID int64) error
+	// A cluster with no face left (every member rejected, moved or rescanned
+	// away) cannot match anything: its embedding_sum is zero. Its rejections
+	// go first so DeleteEmptyFaceClusters can remove it.
+	DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
 	// node_people rows from faces that no assigned appearance of a named,
@@ -762,12 +769,17 @@ type Querier interface {
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
 	// The people page: named clusters first (by name), then unnamed by size.
 	// count is members (ASSIGNED or UNNAMED); review counts open proposals.
-	// cover is the member with the best detection score.
+	// cover is the member with the best detection score. All three count live
+	// assets only (not archived, trashed or superseded), like the review queue;
+	// the matcher's embedding_sum still includes every member.
 	ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error)
 	// Every cluster, id order, for the matcher.
 	ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, error)
 	ListFaceProposalsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	ListFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) ([]int64, error)
+	// The "not this person" decisions on a node's current faces, carried over
+	// to the matching new faces when the node is rescanned.
+	ListFaceRejectionsForNode(ctx context.Context, nodeID int64) ([]FaceRejection, error)
 	// Open proposals, highest similarity first, for live nodes only.
 	ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQueueParams) ([]ListFaceReviewQueueRow, error)
 	// Originals the face worker still has to scan, in node-id order after

@@ -65,7 +65,8 @@ A person then works with the results:
 - **Name** an unnamed cluster. Its faces become that person's, and every asset is tagged.
   Using a name another cluster already has merges the two.
 - **Merge** two clusters. Merging a named person into an unnamed one goes the other way, so
-  the name is kept.
+  the name is kept. Two people with different names are not merged (rename one first), so a
+  name never silently disappears.
 - **Hide** a cluster. It tags nothing, but still absorbs that person's faces (as theirs) so
   they don't show up again as "new". Unhiding tags all of them.
 - **Forget** a cluster. Its faces, fingerprints, crops and tags are deleted. Faces that were
@@ -74,6 +75,11 @@ A person then works with the results:
 - **Confirm** or **reject** a proposal, or **reject** an assigned face ("not this person"). A
   rejected face becomes its own unnamed cluster and is never proposed for that person again.
 - **Move** a face to another person.
+
+A person left with no face at all (every face rejected or moved away) is removed, name
+included. With no fingerprint left, they could never be matched again. When they turn up
+again they start as a new unnamed person, ready to be named. Counts and covers on the
+people page include live assets only (not archived, trashed or superseded).
 
 ## Privacy
 
@@ -128,10 +134,14 @@ faces:
 - **Exports are not scanned**; their people come from Immich.
 - **Codecs ffmpeg cannot decode** (e.g. BRAW, R3D) are `SKIPPED` with a reason. Scan their
   proxies' masters, or transcode.
+- **Missing tools.** If ffmpeg is not installed, videos fail with that reason and are retried
+  (up to 3 times). After installing it later, `POST /api/v1/faces/rescan` starts over. RAW
+  and HEIC stills need exiftool for their embedded preview.
 - **Faces between sampled frames** can be missed. Lower `faces.frameIntervalSec` for short
   appearances.
-- **Rescans forget rejections.** A rescan (file changed, admin rescan) replaces an asset's
-  appearances, and rejections made on the old ones are not carried over.
+- **Rejections and rescans.** A rescan (file changed, admin rescan) replaces an asset's
+  appearances. A "not this person" is carried over to the new face that is the same person
+  on that asset (similarity ≥ 0.5).
 - **Switching models means starting over.** Fingerprints from two models cannot be compared.
   While face data from another model exists, the worker scans nothing, and Settings → Faces
   says so (`modelMismatch`). To switch: wipe face data (`DELETE /api/v1/faces`), change

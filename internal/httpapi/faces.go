@@ -72,7 +72,8 @@ func faceError(err error, what string) error {
 		return huma.Error404NotFound(what + " not found")
 	case errors.Is(err, faces.ErrInvalidName):
 		return huma.Error400BadRequest(err.Error())
-	case errors.Is(err, faces.ErrNotAProposal), errors.Is(err, faces.ErrSameCluster), errors.Is(err, faces.ErrModelMismatch):
+	case errors.Is(err, faces.ErrNotAProposal), errors.Is(err, faces.ErrSameCluster), errors.Is(err, faces.ErrModelMismatch),
+		errors.Is(err, faces.ErrNamesDiffer):
 		return huma.Error409Conflict(err.Error())
 	}
 	return huma.Error500InternalServerError(what, err)
@@ -379,7 +380,9 @@ func (s *Server) faceWrite(ctx context.Context, event, resourceID string, detail
 		return err
 	}
 	if s.faceCrops != nil {
-		s.faceCrops.Delete(deleted...)
+		if err := s.faceCrops.Delete(deleted...); err != nil {
+			s.log.Warn("faces: delete crops (the startup sweep retries)", "err", err)
+		}
 	}
 	if event == "" { // the caller audits once it knows what happened
 		return nil

@@ -362,7 +362,9 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 		return "", fmt.Errorf("node %d: save faces: %w", row.ID, err)
 	}
 	if w.crops != nil {
-		w.crops.Delete(oldIDs...)
+		if err := w.crops.Delete(oldIDs...); err != nil {
+			w.log.Warn("faces: delete crops", "err", err)
+		}
 		for i, id := range newIDs {
 			if crops[i] != nil {
 				if err := w.crops.Write(id, crops[i]); err != nil {
@@ -398,7 +400,9 @@ func (w *Worker) sweepCrops(ctx context.Context) {
 			orphans = append(orphans, id)
 		}
 	}
-	w.crops.Delete(orphans...)
+	if err := w.crops.Delete(orphans...); err != nil {
+		w.log.Warn("faces: delete orphaned crops", "err", err)
+	}
 	if len(orphans) > 0 {
 		w.log.Info("faces: removed orphaned crops", "count", len(orphans))
 	}
@@ -438,12 +442,17 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 			times = append(times, int64(sec*1000))
 		}
 		if len(images) == 0 {
-			return scanResult{state: "SKIPPED", reason: "no decodable video frames (codec unsupported by ffmpeg?)"}, nil
+			// A missing tool is fixable: fail (retried) and say which one,
+			// rather than a terminal SKIPPED that outlives the install.
+			if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok && !t.HasFFmpeg() {
+				return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
+			}
+			return scanResult{state: "SKIPPED", reason: "ffmpeg decoded no frames (unsupported codec?)"}, nil
 		}
 	} else {
 		img, err := w.frames.Still(ctx, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
-			return scanResult{state: "SKIPPED", reason: "image format not decodable"}, nil
+			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW and HEIC need exiftool for their embedded preview)"}, nil
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -480,6 +489,9 @@ type mediaFrames struct {
 	prober *probe.Prober
 	cache  *thumbs.Cache
 }
+
+// HasFFmpeg reports whether video frames can be extracted at all.
+func (m mediaFrames) HasFFmpeg() bool { return m.prober != nil && m.prober.HasFFmpeg() }
 
 func (m mediaFrames) Duration(ctx context.Context, path string) float64 {
 	if m.prober == nil {
