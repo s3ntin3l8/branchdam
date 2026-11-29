@@ -209,6 +209,7 @@ Every migration after `00001_init.sql`, in order:
 | `00057_asset_tag_sources.sql` | `asset_tags` rebuilt (00055 recipe, `NO TRANSACTION`) to allow `source` `embedded`, `lineage` and `auto`, with nullable `confidence`, `model` and `source_node_id` (FK RESTRICT); new `asset_tags_hidden (node_id, tag)` `WITHOUT ROWID`; search view and every FTS trigger recreated verbatim from 00055; FTS rebuilt | File keywords, lineage copies and machine tags become tags (see "Tags and annotations"). Projected rows use the system user, so `created_by_user_id` stays NOT NULL. Down deletes rows with the new sources first and drops `asset_tags_hidden` |
 | `00058_tag_rules.sql` | `tag_rules` (`tag` with the `asset_tags` tag CHECK, `prompt` 1–256 characters, `threshold REAL` 0–1, `enabled` 0/1, `created_by_user_id` FK RESTRICT, `created_at`, `updated_at`) | Auto tags from text prompts (see "Smart search"). Auxiliary table: `DELETE /api/v1/tag-rules/{id}` deletes the row. Down deletes every `auto` tag row (nothing maintains them without rules) and drops the table |
 | `00059_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00057 view and triggers |
+| `00058_saved_searches.sql` | `saved_searches` (`user_id` RESTRICT, `name` unique per owner case-insensitively, `query_json` CHECK `json_valid`, `shared` 0/1, `created_at`/`updated_at`), plus partial index `saved_searches_shared` | Smart collections: a saved asset-list search, see "Collections" below. Auxiliary table: deleting a collection deletes its row. Down drops the index and table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -702,7 +703,7 @@ all FKs are `RESTRICT`.
 ### Smart search
 
 Smart (semantic) search is described in [smart-search.md](smart-search.md). Its tables
-(00056) are auxiliary; all FKs are `RESTRICT`.
+(00057) are auxiliary; all FKs are `RESTRICT`.
 
 - **`node_clip_frames`**: one CLIP image embedding per sampled frame (`frame_ms`; a still has
   one frame at 0), float32 little-endian and L2-normalised, with the `model` that produced it.
@@ -732,3 +733,30 @@ only the ids they return.
 - one `faces_proxy` row per accepted `PROXY_OF` child;
 - never a name in `node_people_hidden`;
 - never replacing a name the node already has from another source.
+
+### Collections
+
+A smart collection (00057, issue #699) is a saved search over the asset list. `saved_searches`
+stores the filter params of `GET /api/v1/assets` as a JSON object in `query_json`, never the
+matching assets, so opening one runs the live list query and new matching footage appears
+without anyone adding it.
+
+- **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
+  `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
+  `uploadedByUserId`). `httpapi.validateListParams` reads them off `ListAssetsInput`'s query
+  tags and applies the same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does; an unknown
+  key or a bad value is a 422. `limit`, `offset` and `sort` belong to the request that opens a
+  collection and are stripped. Zero values (no filter) are dropped, so the stored object is
+  minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
+  every reader.
+- **Visibility:** a collection is private to `user_id` unless `shared = 1`, which makes it
+  readable by every user. Every read by id (`GetVisibleSavedSearch`) takes the caller and
+  applies that rule, so a private collection of another user is a 404, not a 403.
+- **Writes:** create, update (rename, replace the query, toggle `shared`) and delete are for
+  the owner, and a person only (assistants and `mcp:*` tokens read). An admin may also delete
+  a shared collection. Each write is audited (`collection.created`, `collection.updated`,
+  `collection.deleted`) and broadcast on the SSE hub.
+- **Counts:** `GET /api/v1/collections` carries no counts. Each collection's total comes from
+  `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
+  collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list
+  with the stored filters plus the request's `limit`, `offset` and `sort`.

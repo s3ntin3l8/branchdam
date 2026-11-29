@@ -30,7 +30,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 	if !knownAssetSort(in.Sort) {
 		return nil, fmt.Errorf("unknown sort %q", in.Sort)
 	}
-	out, err := b.s.handleListAssets(ctx, &ListAssetsInput{
+	listIn := &ListAssetsInput{
 		Limit:             limit,
 		Offset:            in.Offset,
 		CameraModel:       in.CameraModel,
@@ -49,7 +49,11 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		Label:             in.Label,
 		Smart:             in.Smart,
 		Sort:              in.Sort,
-	})
+	}
+	if err := checkListFilters(listIn); err != nil {
+		return nil, err
+	}
+	out, err := b.s.handleListAssets(ctx, listIn)
 	if err != nil {
 		return nil, err
 	}
@@ -456,17 +460,36 @@ func pageLimit(v, def, max int64) (int64, error) {
 	return v, nil
 }
 
-func knownAssetSort(sort string) bool {
-	switch sort {
-	case "", "newest", "relevance", "name_asc", "name_desc", "created_asc", "created_desc", "captured_asc", "captured_desc":
-		return true
-	default:
-		return false
-	}
-}
-
 func (b mcpBackend) ListPeople(ctx context.Context) (any, error) {
 	out, err := b.s.handleListPeople(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
+}
+
+func (b mcpBackend) ListCollections(ctx context.Context) (any, error) {
+	out, err := b.s.handleListCollections(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
+}
+
+func (b mcpBackend) GetCollectionAssets(ctx context.Context, in mcp.CollectionAssetsInput) (any, error) {
+	limit, err := pageLimit(in.Limit, 50, 500)
+	if err != nil {
+		return nil, err
+	}
+	if in.Offset < 0 {
+		return nil, fmt.Errorf("offset must be >= 0")
+	}
+	if !knownAssetSort(in.Sort) {
+		return nil, fmt.Errorf("unknown sort %q", in.Sort)
+	}
+	out, err := b.s.handleCollectionAssets(ctx, &CollectionAssetsInput{
+		ID: in.ID, Limit: limit, Offset: in.Offset, Sort: in.Sort,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -106,7 +106,8 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
   The per-tool check decides what each call may do. An MCP-only token
   presented on any other path gets a 403, except the tag and annotation
   routes: `GET` admits `mcp:read` and `mcp:enrich`, and writes admit
-  `mcp:enrich`. Those routes still do not accept `mcp:review` alone.
+  `mcp:enrich`. `GET` on the location, people, face and collection routes
+  admits the same two scopes; their writes stay person-only. Those routes still do not accept `mcp:review` alone.
 - **Scope check helper:** `auth.PATScopesFrom(ctx)` already exposes
   the token's scopes to handlers. The MCP layer uses it (via
   `scopeSatisfied`, exported as `auth.HasScope`) for per-tool checks.
@@ -168,6 +169,8 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`), and `location` (null when unknown) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations`, `/location` |
 | `list_people` | Recognised names and live-asset counts, from Immich and from branchDAM's own face recognition. Pass an exact name to `search_assets` as `person` | `GET /api/v1/people` |
 | `list_locations` | Countries, the 200 most common cities and the named places, each with a live-asset count. A name or country code from it is a `search_assets` `location` | `GET /api/v1/locations` |
+| `list_collections` | Smart collections the token owner made plus every shared one: `id`, `name`, the stored filter `query` (`search_assets` inputs), `shared`, `ownerUserId`, `ownerName`. No counts | `GET /api/v1/collections` |
+| `get_collection_assets` | A collection's assets and `total`, by running its saved search now. `id`, plus `sort`, `limit`, `offset` as in `search_assets`. A private collection of another user is "not found" | `GET /api/v1/collections/{id}/assets` |
 | `find_similar` | Other `ACTIVE`/`HIDDEN` assets ordered by perceptual-hash Hamming distance. `limit` defaults to 20 (max 100). `maxDistance` defaults to 12 (0-64). A source with no hash returns an empty list and `reason` `no_perceptual_hash` | `GET /api/v1/assets/{id}/similar` |
 | `get_lineage` | `{rootId, nodes, edges}`, `depth` 1–5 | `/assets/{id}/lineage` |
 | `view_asset` | MCP **image content** (the 512px JPEG thumbnail) | `internal/thumbs` cache. While the thumbnail is pending, return a text result saying "thumbnail not ready yet", not a tool error |
