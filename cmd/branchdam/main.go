@@ -857,10 +857,20 @@ func facesConfig(c config.Faces) faces.Config {
 
 // smartSearchConfig converts the settings view into smart search's config.
 // The engine URL is faces.mlUrl: one Immich ML service serves both.
+// config.yaml values bypass the registry validators, so an out-of-range
+// minScorePercent or maxResults falls back to its default here instead of
+// matching everything or lifting the documented cap.
 func smartSearchConfig(c *config.Config) smartsearch.Config {
+	minScore, maxResults := c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults
+	if minScore < 1 || minScore > 99 {
+		minScore = 18 // config.go default
+	}
+	if maxResults < 1 {
+		maxResults = 2000 // config.go default
+	}
 	return smartsearch.Config{
 		Enabled: c.SmartSearch.Enabled, MLURL: c.Faces.MLURL, Model: c.SmartSearch.Model,
-		MinScore: float64(c.SmartSearch.MinScorePercent) / 100, MaxResults: c.SmartSearch.MaxResults,
+		MinScore: float64(minScore) / 100, MaxResults: maxResults,
 		FrameIntervalSec: c.SmartSearch.FrameIntervalSec, MaxFramesPerClip: c.SmartSearch.MaxFramesPerClip,
 	}
 }
