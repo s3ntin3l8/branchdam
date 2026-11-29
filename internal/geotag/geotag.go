@@ -218,6 +218,20 @@ func (w *Worker) Kick() {
 	}
 }
 
+// QueueInherit asks the worker to stamp the given nodes' files with their
+// resolved place on a later pass. It is the worker's own queue -- the one
+// the location pass fills -- so the stamp is bounded by the pass budget,
+// retried when it fails, and happens outside the request that asked for it.
+// A caller that would otherwise stamp a whole page of files inside one
+// request uses this instead: a request must not outlast the server's write
+// timeout. A nil Worker is a no-op.
+func (w *Worker) QueueInherit(nodeIDs []int64) {
+	if w == nil {
+		return
+	}
+	w.enqueueInherit(nodeIDs)
+}
+
 func (w *Worker) run(ctx context.Context, interval time.Duration) {
 	for {
 		if ctx.Err() != nil {
@@ -227,6 +241,11 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 			if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
 				w.log.Warn("geotag: pass failed", "err", err)
 			}
+		} else {
+			// The location pass is off, but a queued file stamp still
+			// has to happen: the queue holds nodes whose place is known
+			// (a person set it), and stamping them writes no location.
+			w.drainPendingInherit(ctx)
 		}
 		if !w.waitNext(ctx, interval) {
 			return

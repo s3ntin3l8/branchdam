@@ -1142,3 +1142,48 @@ exit 0
 		}
 	})
 }
+
+// QueueInherit is how a caller that decided a location outside the worker
+// (a person confirmed a location suggestion) gets the file stamped without
+// doing the write inside the request: the node is queued, and the worker
+// stamps it on a later pass, in its own budget.
+func TestQueueInheritStampsTheQueuedNodeOnALaterPass(t *testing.T) {
+	e := newEnv(t)
+	writeLog := exiftoolDouble(t)
+	prober := probe.New()
+
+	parent := e.nodeNamed("parent", ".jpg")
+	child := e.nodeNamed("child", ".jpg")
+	e.writeFile("parent.jpg", []byte("parent bytes\n"))
+	e.writeFile("child.jpg", []byte("child bytes\n"))
+	e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+	// A person set the child's place by hand.
+	e.tx(func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, child, lisbonLat, lisbonLon, e.userID)
+	})
+
+	w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+	w.QueueInherit([]int64{child})
+
+	// The queue only holds the node: nothing is written until the worker
+	// drains it.
+	if got := writtenTags(t, writeLog); len(got) != 0 {
+		t.Fatalf("queueing must write no file, got %v", got)
+	}
+
+	if _, err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	writes := writtenTags(t, writeLog)
+	if !hasWrittenTag(writes, "-XMP-photoshop:City=Lisbon") {
+		t.Errorf("expected the queued child to be stamped with Lisbon, got %v", writes)
+	}
+}
+
+// A nil worker is a no-op: the queue is optional wiring.
+func TestQueueInheritOnANilWorker(t *testing.T) {
+	var w *Worker
+	w.QueueInherit([]int64{1, 2, 3})
+	w.Kick()
+}

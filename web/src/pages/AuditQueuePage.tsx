@@ -413,6 +413,11 @@ function SuggestionNodePanel({
 // lists the decided ones too, so a row that was already confirmed or
 // rejected carries no buttons: the backend answers a second decision with
 // a conflict, and the row would show it as a failure.
+//
+// A proposal whose clip carries a location now is stale -- a scan found GPS
+// in the file, or a person set the place by hand. The backend refuses to
+// confirm it, so the row offers only a rejection: a confirm button there
+// would be a guaranteed conflict.
 function LocationSuggestionRow({
   suggestion,
   selected,
@@ -433,6 +438,8 @@ function LocationSuggestionRow({
   const busy = confirm.isPending || reject.isPending;
   const state = decided ?? suggestion.state;
   const pending = state === "NEEDS_REVIEW";
+  const stale = pending && suggestion.located;
+  const decidable = pending && !stale;
   const fileName = suggestion.node.fileName || `Node ${suggestion.nodeId}`;
 
   return (
@@ -443,7 +450,7 @@ function LocationSuggestionRow({
       {/* Top Bar: suggestion meta & action buttons */}
       <div className="mb-3 flex items-center justify-between border-b border-neutral-800/80 pb-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          {pending && (
+          {decidable && (
             <input
               type="checkbox"
               aria-label={`Select location suggestion #${suggestion.id}`}
@@ -456,17 +463,27 @@ function LocationSuggestionRow({
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             {state}
           </span>
+          {stale && (
+            <span
+              className="rounded border border-amber-800/80 bg-amber-950/60 px-2 py-0.5 text-xs text-amber-300"
+              title="This clip already has a location, so the proposal can only be rejected."
+            >
+              Clip already located
+            </span>
+          )}
         </div>
         {pending && (
           <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => confirm.mutate(suggestion.id, { onSuccess: () => setDecided("CONFIRMED") })}
-              className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
-            >
-              Confirm
-            </button>
+            {decidable && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => confirm.mutate(suggestion.id, { onSuccess: () => setDecided("CONFIRMED") })}
+                className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+              >
+                Confirm
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -985,20 +1002,22 @@ function LocationSuggestionsPanel() {
   const total = data?.total ?? 0;
   // Only a proposal that still awaits a decision can be decided, so only
   // those are selectable. The queue lists the decided ones too, and they
-  // would be answered with a conflict.
-  const pendingSuggestions = useMemo(
-    () => suggestions.filter((s) => s.state === "NEEDS_REVIEW"),
+  // would be answered with a conflict. A proposal whose clip carries a
+  // location now is stale: the backend would refuse to confirm it, so it
+  // is not selectable either -- the row offers a rejection of its own.
+  const decidableSuggestions = useMemo(
+    () => suggestions.filter((s) => s.state === "NEEDS_REVIEW" && !s.located),
     [suggestions],
   );
   const selectedIds = useMemo(() => {
-    // The ids that are still awaiting a decision in the queue as it stands
-    // now: a proposal decided since it was picked drops out of the
-    // selection instead of being sent to the backend again.
-    const pending = new Set(pendingSuggestions.map((s) => s.id));
-    return Array.from(selected.keys()).filter((id) => pending.has(id));
-  }, [selected, pendingSuggestions]);
+    // The ids that are still decidable in the queue as it stands now: a
+    // proposal decided since it was picked drops out of the selection
+    // instead of being sent to the backend again.
+    const decidable = new Set(decidableSuggestions.map((s) => s.id));
+    return Array.from(selected.keys()).filter((id) => decidable.has(id));
+  }, [selected, decidableSuggestions]);
   const pageAllSelected =
-    pendingSuggestions.length > 0 && pendingSuggestions.every((s) => selected.has(s.id));
+    decidableSuggestions.length > 0 && decidableSuggestions.every((s) => selected.has(s.id));
 
   const toggleSelected = useCallback((suggestion: LocationSuggestion) => {
     setSelected((prev) => {
@@ -1012,8 +1031,8 @@ function LocationSuggestionsPanel() {
   const togglePage = () => {
     setSelected((prev) => {
       const next = new Map(prev);
-      if (pageAllSelected) pendingSuggestions.forEach((s) => next.delete(s.id));
-      else pendingSuggestions.forEach((s) => next.set(s.id, s));
+      if (pageAllSelected) decidableSuggestions.forEach((s) => next.delete(s.id));
+      else decidableSuggestions.forEach((s) => next.set(s.id, s));
       return next;
     });
   };
@@ -1044,7 +1063,7 @@ function LocationSuggestionsPanel() {
 
   return (
     <div className="space-y-4">
-      {pendingSuggestions.length > 0 && (
+      {decidableSuggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
           <label className="flex items-center gap-2 text-neutral-300">
             <input

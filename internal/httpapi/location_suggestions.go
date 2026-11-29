@@ -44,7 +44,13 @@ type locationSuggestionDTO struct {
 	// CaptureDeltaSeconds is how far apart the two clips were shot.
 	CaptureDeltaSeconds *int64 `json:"captureDeltaSeconds,omitempty"`
 	// State is NEEDS_REVIEW, CONFIRMED or REJECTED.
-	State        string `json:"state"`
+	State string `json:"state"`
+	// Located says whether the asset carries a location now. A proposal
+	// whose asset was located since it was made -- a scan found GPS in
+	// the file, or a person set the place by hand -- is stale: the
+	// confirm would be refused with a conflict, so the row offers only
+	// a rejection.
+	Located      bool   `json:"located"`
 	EvidenceJSON string `json:"evidenceJson"`
 	CreatedAt    int64  `json:"createdAt"`
 	// Node is the asset the location is proposed for; BasisNode is the
@@ -59,6 +65,7 @@ func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSug
 		Lat: row.Lat, Lon: row.Lon,
 		BasisNodeID: row.BasisNodeID,
 		State:       row.State, EvidenceJSON: row.EvidenceJson,
+		Located:   row.NodeLocated,
 		CreatedAt: row.CreatedAt,
 		Node: locationSuggestionNodeDTO{
 			ID: row.NodeID, FileName: row.FileName, FilePath: row.FilePath,
@@ -160,7 +167,30 @@ func (s *Server) handleConfirmLocationSuggestion(ctx context.Context, in *Locati
 // confirmed, in one transaction. The confirmed asset's own file is stamped
 // with the place afterwards, and the worker is kicked, so the lineage of the
 // asset gets the location too.
+//
+// The stamp is one file, so it stays inside the request, exactly like a
+// manual location does. A bulk confirm of a whole page is not one file:
+// handleBulkLocationSuggestions decides in the request and hands the files
+// to the worker instead.
 func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64) error {
+	nodeID, err := s.decideLocationSuggestion(ctx, id, userID)
+	if err != nil {
+		return err
+	}
+	// The confirmed asset's own file gets the place stamped into it, the
+	// way a manual location does. Kicking the worker is not a substitute:
+	// the geotag pass only re-nominates a node whose location row is
+	// stale, and a location a person set is never stale, so the file
+	// would keep the empty place it had.
+	s.autoInherit(ctx, nodeID)
+	s.geotag.Kick()
+	return nil
+}
+
+// decideLocationSuggestion writes the location and marks the proposal
+// confirmed, in one transaction, and returns the asset's node id. It does
+// not touch the file: the caller decides when the file is stamped.
+func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64) (int64, error) {
 	var suggestion sqlcgen.NodeLocationSuggestion
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := q.GetLocationSuggestion(ctx, id)
@@ -188,25 +218,18 @@ func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return huma.Error404NotFound("suggestion not found")
+			return 0, huma.Error404NotFound("suggestion not found")
 		}
 		var humaErr huma.StatusError
 		if errors.As(err, &humaErr) {
-			return humaErr
+			return 0, humaErr
 		}
-		return huma.Error500InternalServerError("confirm location suggestion", err)
+		return 0, huma.Error500InternalServerError("confirm location suggestion", err)
 	}
 	if err := s.writeLocationSuggestionAudit(ctx, audit.EventLocationSuggestionConfirmed, suggestion); err != nil {
-		return err
+		return 0, err
 	}
-	// The confirmed asset's own file gets the place stamped into it, the
-	// way a manual location does. Kicking the worker is not a substitute:
-	// the geotag pass only re-nominates a node whose location row is
-	// stale, and a location a person set is never stale, so the file
-	// would keep the empty place it had.
-	s.autoInherit(ctx, suggestion.NodeID)
-	s.geotag.Kick()
-	return nil
+	return suggestion.NodeID, nil
 }
 
 // assertUnlocated refuses a proposal whose asset carries a location already.
@@ -290,22 +313,30 @@ type BulkLocationSuggestionsOutput struct {
 
 // handleBulkLocationSuggestions confirms or rejects several proposals.
 // Each one is its own transaction: one that fails (already reviewed, or an
-// asset that has been located since) does not undo the others. Every
-// confirmed asset has its own file stamped with the place, like a single
-// confirm.
+// asset that has been located since) does not undo the others.
+//
+// The confirmed assets' files are stamped after the request, by the
+// geotag worker: a page of proposals is a page of files, and stamping them
+// one by one inside the request would outlast the server's write timeout,
+// so the browser would see a network error over decisions that were already
+// applied. The decisions themselves stay in the request -- they are writes
+// to the database, and they are quick.
 func (s *Server) handleBulkLocationSuggestions(ctx context.Context, in *BulkLocationSuggestionsInput) (*BulkLocationSuggestionsOutput, error) {
 	userID, err := s.locationEditor(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := &BulkLocationSuggestionsOutput{}
+	var confirmed []int64
 	for _, id := range in.Body.IDs {
 		var err error
 		switch in.Body.Action {
 		case "confirm":
-			err = s.confirmLocationSuggestion(ctx, id, userID)
+			var nodeID int64
+			nodeID, err = s.decideLocationSuggestion(ctx, id, userID)
 			if err == nil {
 				out.Body.Confirmed++
+				confirmed = append(confirmed, nodeID)
 			}
 		case "reject":
 			err = s.rejectLocationSuggestion(ctx, id, userID)
@@ -316,6 +347,13 @@ func (s *Server) handleBulkLocationSuggestions(ctx context.Context, in *BulkLoca
 		if err != nil {
 			out.Body.Failed++
 		}
+	}
+	if len(confirmed) > 0 {
+		// The worker stamps the files in its own budget, on a later pass.
+		s.geotag.QueueInherit(confirmed)
+		// The kick lets the lineage of the confirmed assets pick the
+		// location up without waiting for the interval.
+		s.geotag.Kick()
 	}
 	out.Body.OK = out.Body.Failed == 0
 	return out, nil

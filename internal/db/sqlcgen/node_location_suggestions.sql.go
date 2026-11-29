@@ -287,7 +287,8 @@ SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
        n.file_name, n.file_path, n.thumb_state, n.captured_at_unix, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.captured_at_unix AS basis_captured_at_unix
+       b.thumb_state AS basis_thumb_state, b.captured_at_unix AS basis_captured_at_unix,
+       EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
 JOIN media_nodes b ON b.id = s.basis_node_id
@@ -320,10 +321,14 @@ type ListLocationSuggestionsRow struct {
 	BasisFilePath       string
 	BasisThumbState     string
 	BasisCapturedAtUnix sql.NullInt64
+	NodeLocated         bool
 }
 
 // The review queue: the proposals awaiting review first, then the ones
 // already decided, newest first.
+// node_located says whether the asset carries a location now. A proposal
+// whose asset was located since it was made is stale: the confirm would
+// be refused, so the row offers only a rejection.
 func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLocationSuggestions, arg.Off, arg.Lim)
 	if err != nil {
@@ -353,6 +358,7 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 			&i.BasisFilePath,
 			&i.BasisThumbState,
 			&i.BasisCapturedAtUnix,
+			&i.NodeLocated,
 		); err != nil {
 			return nil, err
 		}

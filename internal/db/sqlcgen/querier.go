@@ -796,6 +796,9 @@ type Querier interface {
 	ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error)
 	// The review queue: the proposals awaiting review first, then the ones
 	// already decided, newest first.
+	// node_located says whether the asset carries a location now. A proposal
+	// whose asset was located since it was made is stale: the confirm would
+	// be refused, so the row offers only a rejection.
 	ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error)
 	// Same live-node predicate as ListCountryFacets. Handles normal bboxes
 	// (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).

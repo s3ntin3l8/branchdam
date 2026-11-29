@@ -298,6 +298,10 @@ export interface LocationSuggestion {
   // seconds. Absent when one of them has no capture time.
   captureDeltaSeconds?: number;
   state: LocationSuggestionState;
+  // True when the asset carries a location now. A proposal whose asset was
+  // located since it was made is stale: the backend refuses to confirm it,
+  // so the row offers only a rejection.
+  located: boolean;
   // JSON string with the match evidence (window, neighbour count,
   // spread in km).
   evidenceJson: string;

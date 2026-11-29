@@ -103,6 +103,8 @@ func TestLocationSuggestionsReviewQueue(t *testing.T) {
 	assert.Equal(t, "PT", row.CountryCode)
 	assert.Equal(t, "camera.mp4", row.Node.FileName)
 	assert.Equal(t, "phone.mov", row.BasisNode.FileName)
+	// The clip has no location of its own, so the proposal is not stale.
+	assert.False(t, row.Located)
 
 	// An assistant may read the queue but never decide: a suggestion
 	// becomes a real location, and only a person sets one.
@@ -410,13 +412,22 @@ func TestConfirmLocationSuggestionRefusesAnAlreadyLocatedAsset(t *testing.T) {
 	row, err := database.Reader.GetLocationSuggestion(ctx, suggestionID)
 	require.NoError(t, err)
 	assert.Equal(t, "NEEDS_REVIEW", row.State)
+
+	// The queue marks the stale proposal, so the panel can offer only a
+	// rejection for it: a confirm would be answered with a conflict.
+	type listOut struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+		Total       int64                   `json:"total"`
+	}
+	queue := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	require.Len(t, queue.Suggestions, 1)
+	assert.True(t, queue.Suggestions[0].Located, "a proposal whose clip is located must be marked stale")
 }
 
-// Confirming a proposal stamps the confirmed asset's own file with the
-// place, the way a manual location does: the geotag pass never re-nominates
-// a node whose location a person set, so kicking the worker would leave the
-// file with an empty place.
-func TestConfirmLocationSuggestionStampsTheAssetFile(t *testing.T) {
+// installExiftoolDouble puts a test double for exiftool on PATH and
+// returns the path of the log it writes every tag it wrote to.
+func installExiftoolDouble(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "writes.log")
 	script := `#!/bin/sh
@@ -453,6 +464,32 @@ exit 0
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+	return logPath
+}
+
+// writtenTagCount counts how often a tag was written to a file.
+func writtenTagCount(t *testing.T, logPath, tag string) int {
+	t.Helper()
+	data, err := os.ReadFile(logPath)
+	if os.IsNotExist(err) {
+		return 0
+	}
+	require.NoError(t, err)
+	count := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line == tag {
+			count++
+		}
+	}
+	return count
+}
+
+// Confirming a proposal stamps the confirmed asset's own file with the
+// place, the way a manual location does: the geotag pass never re-nominates
+// a node whose location a person set, so kicking the worker would leave the
+// file with an empty place.
+func TestConfirmLocationSuggestionStampsTheAssetFile(t *testing.T) {
+	logPath := installExiftoolDouble(t)
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -519,4 +556,117 @@ exit 0
 	writes := strings.Split(strings.TrimSpace(string(data)), "\n")
 	assert.Contains(t, writes, "-XMP-photoshop:City=Lisbon")
 	assert.Contains(t, writes, "-XMP-photoshop:Country=Portugal")
+}
+
+// A bulk confirm decides a page of proposals in one request. The files
+// themselves are stamped after the request, by the geotag worker: a page of
+// files is a page of exiftool writes, and doing them inside the request
+// would outlast the server's write timeout -- the browser would see a
+// network error over decisions that were already applied.
+func TestBulkLocationSuggestionStampsTheFilesAfterTheRequest(t *testing.T) {
+	logPath := installExiftoolDouble(t)
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+
+	// Two proposals, each for an asset with a winning parent, so that
+	// each one can be stamped.
+	var locID int64
+	var basisIDs, nodeIDs []int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+		for i := range 2 {
+			parentPath := filepath.Join(root, fmt.Sprintf("parent%d.jpg", i))
+			childPath := filepath.Join(root, fmt.Sprintf("child%d.jpg", i))
+			for _, p := range []string{parentPath, childPath} {
+				if err := os.WriteFile(p, []byte("bytes\n"), 0o644); err != nil {
+					return err
+				}
+			}
+			parent, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffb-0000-7000-8000-0000000001%02d", i),
+				StorageLocationID: loc.ID, FilePath: parentPath,
+				FileName: filepath.Base(parentPath), FileExt: ".jpg",
+				SizeBytes: 6, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			child, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffb-0000-7000-8000-0000000002%02d", i),
+				StorageLocationID: loc.ID, FilePath: childPath,
+				FileName: filepath.Base(childPath), FileExt: ".jpg",
+				SizeBytes: 6, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: parent.ID, TargetNodeID: child.ID, RelationshipType: "DERIVED_FROM",
+				Confidence: 0.95, Tier: 2, Resolver: "stem", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+			basisIDs = append(basisIDs, parent.ID)
+			nodeIDs = append(nodeIDs, child.ID)
+		}
+		return nil
+	}))
+
+	srv.guard = storage.NewGuard([]storage.Location{{ID: locID, Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Auth:     config.Auth{Mode: "both"},
+		Metadata: config.Metadata{AutoInherit: true},
+	}}
+	worker := geotag.NewWorker(database, srv.guard, nil,
+		geotag.WithAutoInherit(func() bool { return true }, srv.prober))
+	srv.geotag = worker
+
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	ids := make([]int64, 0, len(nodeIDs))
+	for i, id := range nodeIDs {
+		ids = append(ids, seedLocationSuggestion(t, database, id, basisIDs[i], 38.7223, -9.1393))
+	}
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/location-suggestions/bulk", cookie,
+		[]byte(fmt.Sprintf(`{"ids":[%d,%d],"action":"confirm"}`, ids[0], ids[1]))))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	var out struct {
+		OK        bool `json:"ok"`
+		Confirmed int  `json:"confirmed"`
+		Failed    int  `json:"failed"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	assert.True(t, out.OK)
+	assert.Equal(t, 2, out.Confirmed)
+	assert.Equal(t, 0, out.Failed)
+
+	// The decisions are applied, and no file was written inside the
+	// request.
+	for _, id := range nodeIDs {
+		loc, err := database.Reader.GetNodeLocation(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, "user", loc.Source)
+	}
+	assert.Equal(t, 0, writtenTagCount(t, logPath, "-XMP-photoshop:City=Lisbon"),
+		"the bulk confirm must not stamp a file inside the request")
+
+	// The worker stamps the files on its next pass.
+	if _, err := worker.Run(ctx); err != nil {
+		t.Fatalf("worker Run: %v", err)
+	}
+	assert.Equal(t, 2, writtenTagCount(t, logPath, "-XMP-photoshop:City=Lisbon"),
+		"the worker must stamp the confirmed files")
 }

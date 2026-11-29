@@ -69,6 +69,7 @@ function suggestion(overrides: Partial<LocationSuggestion> = {}): LocationSugges
     },
     captureDeltaSeconds: 600,
     state: "NEEDS_REVIEW",
+    located: false,
     evidenceJson: JSON.stringify({ windowMinutes: 30, neighbourCount: 2, spreadKm: 0.4 }),
     createdAt: 1750001000,
     ...overrides,
@@ -214,6 +215,37 @@ describe("AuditQueuePage location suggestions", () => {
       expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [42], action: "confirm" }),
     );
     expect(api.bulkLocationSuggestions).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers only a rejection on a proposal whose clip is already located", async () => {
+    // The clip carries a location now (a scan found GPS in the file, or a
+    // person set the place by hand). The backend refuses to confirm such
+    // a proposal, so the row must not offer a confirm that could only
+    // answer with a conflict, and it must stay out of the bulk selection.
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion({ id: 42, located: true }), suggestion({ id: 43, nodeId: 11 })],
+      total: 2,
+    });
+    vi.mocked(api.bulkLocationSuggestions).mockResolvedValue({
+      ok: true,
+      confirmed: 1,
+      rejected: 0,
+      failed: 0,
+    });
+    const user = await openLocationsTab();
+
+    const stale = await screen.findByTestId("location-suggestion-row-42");
+    expect(within(stale).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(within(stale).getByRole("button", { name: "Reject" })).toBeInTheDocument();
+    expect(within(stale).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(stale).getByText(/already located/i)).toBeInTheDocument();
+
+    // The stale proposal is not part of the bulk selection.
+    await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm selected (1)" }));
+    await waitFor(() =>
+      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [43], action: "confirm" }),
+    );
   });
 
   it("hides the decision buttons once a suggestion was confirmed", async () => {

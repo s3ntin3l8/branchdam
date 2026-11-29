@@ -468,8 +468,10 @@ like the location pass, one writer transaction per batch, with no
 filesystem I/O. An asset with a pending proposal is not a candidate, so a
 second pass writes nothing. An asset with no clip shot alongside it that
 carries a point is not a candidate either: no neighbour can be matched for
-it, so the candidate set drains instead of being examined on every pass
-forever.
+it, so it leaves the candidate set instead of being examined on every pass.
+An asset whose only neighbours disagree -- they are more than 2 km apart --
+stays a candidate: the window still holds a located clip, so the neighbour
+join runs again on every pass, and no proposal is written for it.
 
 **Known limit:** a camera clock without a timezone can be hours away from
 the phone's, and then nothing matches -- the clips fall outside the
@@ -492,7 +494,19 @@ is not a substitute: the location pass only re-nominates a node whose
 location row is stale, and a location a person set never is. A proposal
 whose asset has been located since -- a scan found GPS in the file, or a
 person set the place by hand -- is stale too, and the confirm refuses it
-with a conflict rather than replacing the better point.
+with a conflict rather than replacing the better point. The queue marks
+such a proposal with `located`, and the panel offers it a rejection only: a
+confirm button there could only ever answer with a conflict.
+
+The stamp of a single confirm stays inside the request -- it is one file,
+and the request waits for it, exactly like a manual location. A bulk
+confirm of a page of proposals does not: it decides in the request (the
+decisions are database writes, and they are quick) and hands the files to
+the geotag worker's own stamp queue (`geotag.Worker.QueueInherit`), which
+stamps them on a later pass, in the worker's budget. A page of exiftool
+writes inside one request would outlast the server's write timeout, and
+the browser would see a network error over decisions that were already
+applied.
 
 ### Similar assets
 
