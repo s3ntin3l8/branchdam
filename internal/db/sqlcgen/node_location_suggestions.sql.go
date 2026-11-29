@@ -373,6 +373,42 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 	return items, nil
 }
 
+const listRecentConfirmedSuggestions = `-- name: ListRecentConfirmedSuggestions :many
+SELECT node_id
+FROM node_location_suggestions
+WHERE state = 'CONFIRMED'
+  AND reviewed_at >= COALESCE(?1, 0)
+ORDER BY id
+`
+
+// The assets whose suggestions were confirmed since a given time. The worker
+// re-queues them when it starts: the stamp queue lives in memory, so a
+// restart between a confirm and the pass that would have drained it loses
+// the pending stamps, and these rows are the durable record of a decision
+// whose file still has to be stamped.
+func (q *Queries) ListRecentConfirmedSuggestions(ctx context.Context, since sql.NullInt64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentConfirmedSuggestions, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rejectLocationSuggestion = `-- name: RejectLocationSuggestion :execrows
 UPDATE node_location_suggestions
 SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()

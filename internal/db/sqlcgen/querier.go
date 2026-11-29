@@ -965,6 +965,12 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
+	// The assets whose suggestions were confirmed since a given time. The worker
+	// re-queues them when it starts: the stamp queue lives in memory, so a
+	// restart between a confirm and the pass that would have drained it loses
+	// the pending stamps, and these rows are the durable record of a decision
+	// whose file still has to be stamped.
+	ListRecentConfirmedSuggestions(ctx context.Context, since sql.NullInt64) ([]int64, error)
 	ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJob, error)
 	// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
 	// node id order after after_id, whose current full_hash is only

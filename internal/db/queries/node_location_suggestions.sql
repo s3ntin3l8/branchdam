@@ -107,6 +107,18 @@ WHERE NOT EXISTS (
 ON CONFLICT DO NOTHING
 RETURNING id;
 
+-- name: ListRecentConfirmedSuggestions :many
+-- The assets whose suggestions were confirmed since a given time. The worker
+-- re-queues them when it starts: the stamp queue lives in memory, so a
+-- restart between a confirm and the pass that would have drained it loses
+-- the pending stamps, and these rows are the durable record of a decision
+-- whose file still has to be stamped.
+SELECT node_id
+FROM node_location_suggestions
+WHERE state = 'CONFIRMED'
+  AND reviewed_at >= sqlc.arg('since')
+ORDER BY id;
+
 -- name: ListLocationSuggestions :many
 -- The review queue: the proposals awaiting review first, then the ones
 -- already decided, newest first.

@@ -36,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -80,6 +81,14 @@ const DefaultSuggestBudget = 2000
 // maxInheritRetries caps retries for a node whose InheritMetadata call fails
 // with a transient error, so a permanently broken file does not spin forever.
 const maxInheritRetries = 3
+
+// confirmStampLookback is how far back the worker looks for confirmed
+// suggestions when it re-derives its stamp queue at startup. The queue
+// lives in memory, so a restart loses it; the confirmed suggestion rows are
+// the durable record, and the lookback bounds how many of them one restart
+// re-queues. A day is far more than the drain needs: the queue is emptied
+// every pass, so only a confirm made just before a restart can be lost.
+const confirmStampLookback = 24 * time.Hour
 
 // DefaultMinGap is the shortest time between two kicked passes: during a
 // scan the SSE hub fires for every file, and a pass is a full nomination
@@ -256,6 +265,11 @@ func (w *Worker) QueueInherit(nodeIDs []int64) {
 }
 
 func (w *Worker) run(ctx context.Context, interval time.Duration) {
+	// The stamp queue lives in memory, so a restart between a confirm and
+	// the pass that would have drained it loses the pending stamps. The
+	// confirmed suggestion rows are the durable record: re-derive the
+	// queue from them before the first pass.
+	w.requeueConfirmedSuggestions(ctx)
 	for {
 		if ctx.Err() != nil {
 			return
@@ -264,12 +278,8 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 			s, err := w.Run(ctx)
 			if err != nil && ctx.Err() == nil {
 				w.log.Warn("geotag: pass failed", "err", err)
-			} else if err == nil && (s.Suggested > 0 || s.Candidates > 0) {
-				// The suggestion pass is the only signal that a
-				// proposal was written, and the candidate count is
-				// the only signal that a pass examined rows and
-				// proposed nothing.
-				w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "candidates", s.Candidates)
+			} else if err == nil {
+				w.logSuggestionPass(s)
 			}
 		} else {
 			// The location pass is off, but a queued file stamp still
@@ -280,6 +290,19 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 		if !w.waitNext(ctx, interval) {
 			return
 		}
+	}
+}
+
+// logSuggestionPass reports what the suggestion pass did. The per-pass
+// detail is a debug line: the default log level is info. The one case
+// worth seeing there is a pass that examined rows and proposed nothing --
+// the pass ran, and there is nothing in the review queue to show for it.
+func (w *Worker) logSuggestionPass(s Stats) {
+	switch {
+	case s.Suggested > 0:
+		w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "candidates", s.Candidates)
+	case s.Candidates > 0:
+		w.log.Info("geotag: suggestion pass examined rows and proposed nothing", "candidates", s.Candidates)
 	}
 }
 
@@ -591,6 +614,32 @@ func (w *Worker) enqueueInherit(nodeIDs []int64) {
 		seen[id] = struct{}{}
 		w.pendingInherit = append(w.pendingInherit, pendingInheritItem{nodeID: id})
 	}
+}
+
+// requeueConfirmedSuggestions re-queues the assets whose confirmed
+// suggestion has not been stamped into their file yet. The stamp queue
+// lives in memory, so a restart between a confirm and the pass that would
+// have drained it loses the pending stamps; the confirmed suggestion rows
+// are the durable record, and this re-derives the queue from them.
+//
+// A file that already carries the place is planned away -- the place is
+// never written over what the file has -- so re-queuing one costs a couple
+// of reads and no write.
+func (w *Worker) requeueConfirmedSuggestions(ctx context.Context) {
+	if w.db == nil || w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
+		return
+	}
+	since := clock.Now().Add(-confirmStampLookback).Unix()
+	rows, err := w.db.Reader.ListRecentConfirmedSuggestions(ctx, sql.NullInt64{Int64: since, Valid: true})
+	if err != nil {
+		w.log.Warn("geotag: re-queue confirmed suggestions failed", "err", err)
+		return
+	}
+	if len(rows) == 0 {
+		return
+	}
+	w.enqueueInherit(rows)
+	w.log.Info("geotag: re-queued confirmed suggestions for stamping", "nodes", len(rows))
 }
 
 // drainPendingInherit processes up to inheritBudget queued nodes, preserving

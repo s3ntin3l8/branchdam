@@ -513,6 +513,24 @@ writes inside one request would outlast the server's write timeout, and
 the browser would see a network error over decisions that were already
 applied.
 
+The two are not equivalent. The inline stamp is done when the request
+returns; the queued one happens later, in the worker's budget, and the
+queue lives in the worker's memory -- a restart between the confirm and
+the pass that would have drained it loses the pending stamps. The
+confirmed suggestion rows are the durable record: a worker that starts
+re-derives the queue from them and re-queues every asset whose suggestion
+was confirmed within the last day (`geotag.confirmStampLookback`). A file
+that already carries the place is planned away -- the place is never
+written over what the file has -- so re-queuing one costs a couple of
+reads and no write.
+
+Nothing but the tags inside the file is at stake. A confirmed proposal
+writes `node_locations` in the request, so the asset keeps its place in
+the app whether or not the file was stamped; only the file's own place
+tags are left behind, and only until the asset's metadata is inherited
+again (by hand, or by the next worker start when the confirm is still
+inside the lookback).
+
 ### Similar assets
 
 `GET /api/v1/assets/{id}/similar` returns other `ACTIVE` or `HIDDEN`
