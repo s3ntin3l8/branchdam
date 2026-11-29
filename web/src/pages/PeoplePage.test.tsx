@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import PeoplePage from "./PeoplePage";
+import PersonPage from "./PersonPage";
+import { api } from "../api/client";
+import type { FaceCluster, FaceClusterQuery } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    listFaceClusters: vi.fn(),
+    getFaceCluster: vi.fn(),
+    nameFaceCluster: vi.fn(),
+    mergeFaceCluster: vi.fn(),
+    hideFaceCluster: vi.fn(),
+    unhideFaceCluster: vi.fn(),
+    forgetFaceCluster: vi.fn(),
+    faceCropUrl: (id: number) => `/api/v1/faces/appearances/${id}/crop`,
+  },
+}));
+
+const ANNA: FaceCluster = { id: 1, name: "Anna", hidden: false, count: 4, review: 1, coverAppearanceId: 11 };
+const BEN: FaceCluster = { id: 2, name: "Ben", hidden: false, count: 2, review: 0, coverAppearanceId: 21 };
+const STRANGER: FaceCluster = { id: 3, hidden: false, count: 3, review: 0, coverAppearanceId: 31 };
+const HIDDEN: FaceCluster = { id: 5, hidden: true, count: 2, review: 0, coverAppearanceId: 51 };
+
+function renderPeople() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      { path: "/people", element: <PeoplePage /> },
+      { path: "/people/:id", element: <PersonPage /> },
+    ],
+    { initialEntries: ["/people"] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+describe("PeoplePage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
+      if (q.hidden) return { clusters: [HIDDEN] };
+      if (q.named === "yes") return { clusters: [ANNA, BEN] };
+      return { clusters: [ANNA, BEN, STRANGER] };
+    });
+  });
+
+  it("shows a grid of people with cover crop, name or Unnamed, count and review badge", async () => {
+    renderPeople();
+    const anna = await screen.findByTestId("person-1");
+    expect(anna).toHaveTextContent("Anna");
+    expect(anna).toHaveTextContent("4 faces");
+    expect(anna).toHaveTextContent("1 to review");
+    expect(anna.querySelector("img")).toHaveAttribute("src", "/api/v1/faces/appearances/11/crop");
+    expect(within(anna).getByRole("link", { name: "Open Anna" })).toHaveAttribute("href", "/people/1");
+    const stranger = screen.getByTestId("person-3");
+    expect(stranger).toHaveTextContent("Unnamed");
+    expect(stranger).not.toHaveTextContent("to review");
+    // Named first, in the server's order.
+    const cards = screen.getAllByTestId(/^person-/).map((el) => el.dataset.testid);
+    expect(cards).toEqual(["person-1", "person-2", "person-3"]);
+  });
+
+  it("shows hidden people only with Show hidden", async () => {
+    renderPeople();
+    await screen.findByTestId("person-1");
+    expect(screen.queryByTestId("person-5")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show hidden" }));
+    const hidden = await screen.findByTestId("person-5");
+    expect(hidden).toHaveTextContent("Hidden");
+    expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }));
+    await userEvent.click(within(hidden).getByRole("button", { name: "Unhide Unnamed" }));
+    await waitFor(() => expect(api.unhideFaceCluster).toHaveBeenCalledWith(5));
+  });
+
+  it("renames inline on Enter", async () => {
+    vi.mocked(api.nameFaceCluster).mockResolvedValue({ id: 3 });
+    const router = renderPeople();
+    const stranger = await screen.findByTestId("person-3");
+    await userEvent.click(within(stranger).getByRole("button", { name: "Unnamed" }));
+    await userEvent.type(within(stranger).getByRole("textbox", { name: "Name for Unnamed" }), "Carla{Enter}");
+    await waitFor(() => expect(api.nameFaceCluster).toHaveBeenCalledWith(3, "Carla"));
+    // Same id back: a plain rename stays on the page.
+    expect(router.state.location.pathname).toBe("/people");
+  });
+
+  it("navigates to the surviving person when a rename merges, with a toast", async () => {
+    vi.mocked(api.nameFaceCluster).mockResolvedValue({ id: 1 });
+    vi.mocked(api.getFaceCluster).mockResolvedValue({ cluster: { ...ANNA, count: 7 }, appearances: [] });
+    const router = renderPeople();
+    const stranger = await screen.findByTestId("person-3");
+    await userEvent.click(within(stranger).getByRole("button", { name: "Unnamed" }));
+    await userEvent.type(within(stranger).getByRole("textbox", { name: "Name for Unnamed" }), "Anna{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/people/1"));
+    expect(await screen.findByRole("status")).toHaveTextContent("Merged into Anna");
+    expect(api.getFaceCluster).toHaveBeenCalledWith(1);
+  });
+
+  it("hides a person", async () => {
+    vi.mocked(api.hideFaceCluster).mockResolvedValue({ ok: true });
+    renderPeople();
+    const ben = await screen.findByTestId("person-2");
+    await userEvent.click(within(ben).getByRole("button", { name: "Hide Ben" }));
+    await waitFor(() => expect(api.hideFaceCluster).toHaveBeenCalledWith(2));
+  });
+
+  it("merges into a named person picked from the list", async () => {
+    vi.mocked(api.mergeFaceCluster).mockResolvedValue({ id: 2 });
+    renderPeople();
+    const stranger = await screen.findByTestId("person-3");
+    await userEvent.click(within(stranger).getByRole("button", { name: "Merge Unnamed into…" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Person" }), "Ben");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+    await waitFor(() => expect(api.mergeFaceCluster).toHaveBeenCalledWith(3, 2));
+    expect(await screen.findByRole("status")).toHaveTextContent("Merged into Ben");
+  });
+
+  it("asks before forgetting a person, stating their face data is deleted", async () => {
+    vi.mocked(api.forgetFaceCluster).mockResolvedValue({ ok: true });
+    renderPeople();
+    const anna = await screen.findByTestId("person-1");
+    await userEvent.click(within(anna).getByRole("button", { name: "Forget Anna" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/Delete all face data of Anna/);
+    expect(api.forgetFaceCluster).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.forgetFaceCluster).not.toHaveBeenCalled();
+
+    await userEvent.click(within(anna).getByRole("button", { name: "Forget Anna" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget" }));
+    await waitFor(() => expect(api.forgetFaceCluster).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
