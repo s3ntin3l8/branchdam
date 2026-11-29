@@ -248,6 +248,20 @@ type NodeMetadatum struct {
 	Value  string
 }
 
+type NodePeopleHidden struct {
+	NodeID     int64
+	PersonName string
+}
+
+type NodePerson struct {
+	NodeID         int64
+	PersonName     string
+	Source         string
+	ImmichPersonID sql.NullString
+	SourceNodeID   sql.NullInt64
+	CreatedAt      int64
+}
+
 type NodePlace struct {
 	NodeID  int64
 	PlaceID int64

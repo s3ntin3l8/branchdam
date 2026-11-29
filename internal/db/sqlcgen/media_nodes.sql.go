@@ -108,19 +108,23 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?2 AS TEXT) AS fts_query,
                    CAST(?3 AS TEXT) AS tag_query,
-                   CAST(?4 AS TEXT) AS location_query) AS p
+                   CAST(?4 AS TEXT) AS person_query,
+                   CAST(?5 AS TEXT) AS location_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?5 OR ?5 IS NULL)
-  AND (camera_model = ?6 OR ?6 IS NULL)
-  AND (graph_status = ?7 OR ?7 IS NULL)
-  AND (storage_location_id = ?8 OR ?8 IS NULL)
-  AND (uploaded_by_user_id = ?9 OR ?9 IS NULL)
+WHERE (lifecycle_state = ?6 OR ?6 IS NULL)
+  AND (camera_model = ?7 OR ?7 IS NULL)
+  AND (graph_status = ?8 OR ?8 IS NULL)
+  AND (storage_location_id = ?9 OR ?9 IS NULL)
+  AND (uploaded_by_user_id = ?10 OR ?10 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -139,6 +143,7 @@ type CountMediaNodesFilteredParams struct {
 	NameQuery         sql.NullString
 	FtsQuery          sql.NullString
 	Tag               sql.NullString
+	Person            sql.NullString
 	Location          sql.NullString
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
@@ -158,6 +163,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
+		arg.Person,
 		arg.Location,
 		arg.LifecycleState,
 		arg.CameraModel,
@@ -182,7 +188,8 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?2 AS TEXT) AS fts_query,
                    CAST(?3 AS TEXT) AS tag_query,
-                   CAST(?4 AS TEXT) AS location_query) AS p
+                   CAST(?4 AS TEXT) AS person_query,
+                   CAST(?5 AS TEXT) AS location_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -191,6 +198,9 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -209,6 +219,7 @@ type CountMediaNodesSearchParams struct {
 	NameQuery sql.NullString
 	FtsQuery  sql.NullString
 	Tag       sql.NullString
+	Person    sql.NullString
 	Location  sql.NullString
 }
 
@@ -223,6 +234,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
+		arg.Person,
 		arg.Location,
 	)
 	var count int64
@@ -1214,8 +1226,9 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
                    CAST(?5 AS TEXT) AS tag_query,
-                   CAST(?6 AS TEXT) AS location_query,
-                   CAST(?7 AS TEXT) AS sort_key) AS p
+                   CAST(?6 AS TEXT) AS person_query,
+                   CAST(?7 AS TEXT) AS location_query,
+                   CAST(?8 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -1224,6 +1237,9 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -1259,6 +1275,7 @@ type ListMediaNodesParams struct {
 	NameQuery sql.NullString
 	FtsQuery  sql.NullString
 	Tag       sql.NullString
+	Person    sql.NullString
 	Location  sql.NullString
 	Sort      string
 }
@@ -1281,6 +1298,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
+		arg.Person,
 		arg.Location,
 		arg.Sort,
 	)
@@ -1356,20 +1374,24 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
                    CAST(?5 AS TEXT) AS tag_query,
-                   CAST(?6 AS TEXT) AS location_query,
-                   CAST(?7 AS TEXT) AS sort_key) AS p
+                   CAST(?6 AS TEXT) AS person_query,
+                   CAST(?7 AS TEXT) AS location_query,
+                   CAST(?8 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?8 OR ?8 IS NULL)
-  AND (camera_model = ?9 OR ?9 IS NULL)
-  AND (graph_status = ?10 OR ?10 IS NULL)
-  AND (storage_location_id = ?11 OR ?11 IS NULL)
-  AND (uploaded_by_user_id = ?12 OR ?12 IS NULL)
+WHERE (lifecycle_state = ?9 OR ?9 IS NULL)
+  AND (camera_model = ?10 OR ?10 IS NULL)
+  AND (graph_status = ?11 OR ?11 IS NULL)
+  AND (storage_location_id = ?12 OR ?12 IS NULL)
+  AND (uploaded_by_user_id = ?13 OR ?13 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -1405,6 +1427,7 @@ type ListMediaNodesFilteredParams struct {
 	NameQuery         sql.NullString
 	FtsQuery          sql.NullString
 	Tag               sql.NullString
+	Person            sql.NullString
 	Location          sql.NullString
 	Sort              string
 	LifecycleState    sql.NullString
@@ -1433,6 +1456,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
+		arg.Person,
 		arg.Location,
 		arg.Sort,
 		arg.LifecycleState,

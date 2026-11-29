@@ -822,3 +822,16 @@ export function useDeletePlace() {
     },
   });
 }
+
+export function usePeople() {
+ return useQuery({ queryKey: ["people"], queryFn: api.listPeople });
+}
+export function useAssetPeople(id: number) {
+ return useQuery({ queryKey: ["asset-people", id], queryFn: () => api.getAssetPeople(id), enabled: id > 0 });
+}
+export function useDeleteAssetPerson(id: number) {
+ const queryClient = useQueryClient();
+ return useMutation({ mutationFn: (name: string) => api.deleteAssetPerson(id, name), onSuccess: () => {
+  for (const key of ["people", "asset-people", "assets"]) void queryClient.invalidateQueries({ queryKey: [key] });
+ } });
+}

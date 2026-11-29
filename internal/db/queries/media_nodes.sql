@@ -28,6 +28,7 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -38,6 +39,9 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -92,6 +96,7 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -101,6 +106,9 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -141,6 +149,7 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -159,6 +168,9 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -201,6 +213,7 @@ FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
@@ -218,6 +231,9 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (

@@ -199,6 +199,7 @@ Every migration after `00001_init.sql`, in order:
 | `00046_actor_audit_auth_provider.sql` | `actor_audit.auth_provider` (nullable, CHECK `authentik`/`local`/`pat`/`oauth`), `actor_audit.pat_id` (nullable FK to `user_pats`, ON DELETE RESTRICT) | A PAT request and the owner's own click used to look identical. `auth_provider` is NULL for machine/system/anonymous actors and for rows written before this migration; an empty forward-auth provider is stored as `authentik`. `pat_id` names the token. `oauth` is reserved and unused |
 | `00047_media_edges_review_source.sql` | `media_edges.review_source` (nullable, CHECK `human`/`assistant`); `v_media_edges_resolved` recreated to expose it | An assistant confirm stays `CONFIRMED`. The column records who decided: `human` from the REST confirm, reject and manual-create routes, `assistant` from the MCP review tools. NULL is a resolver row or a reset decision. Down drops the column and restores the previous view |
 | `00049_node_locations.sql` | `node_locations` (one row per node), `places`, `node_places`; `v_media_nodes_search` and every FTS trigger recreated, plus triggers on the three new tables | Where an asset was shot, resolved offline by `internal/geotag`. See "Locations" below. `node_locations` and `node_places` are auxiliary (rows are deleted when evidence goes away); FKs stay `RESTRICT`. Down drops the tables and restores the 00048 view and triggers |
+| `00050_node_people.sql` | `node_people`, `node_people_hidden`; search view and every FTS trigger rebuilt | Recognised people from Immich, single-source lineage and human removal tombstones. Auxiliary rows may be deleted; all FKs are RESTRICT. Down restores the 00049 view/triggers and rebuilds the index |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -428,3 +429,18 @@ source hash, then by id. Defaults are `limit=20` (maximum 100) and
 with no perceptual hash returns an empty `assets` list and
 `reason` `no_perceptual_hash`. The MCP `find_similar` tool calls the
 same handler.
+
+### People
+
+`node_people` (00050) stores `(node_id, person_name)` uniquely, with names of 1–128
+characters, `source` (`immich`, `lineage`, `user`), optional `immich_person_id`, optional
+`source_node_id` (the export for lineage), and `created_at` from `unixepoch()`.
+`node_people_hidden` has primary key `(node_id, person_name)` and persists human removals.
+Imports replace only Immich rows; human rows and hidden records survive every pass.
+
+The name joins `v_media_nodes_search.meta`; insert/update/delete triggers keep FTS in
+step. The four asset list/count queries share an exact `person` filter. People facets
+count live, non-superseded nodes. Lineage nominates only differences and chooses a
+single accepted parent, copying back from export to source. It removes stale inherited
+rows when names, accepted parents or lifecycle states change. Multiple exports naming
+the same person on a source use the smallest export id as deterministic provenance.

@@ -10,7 +10,7 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 16
+        "nodes": 14
       },
       {
         "id": "empty-table-header",
@@ -33,7 +33,7 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 4
+        "nodes": 3
       },
       {
         "id": "empty-table-header",
@@ -128,7 +128,7 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 5
+        "nodes": 2
       }
     ],
     "console": [

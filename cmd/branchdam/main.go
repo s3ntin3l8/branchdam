@@ -258,6 +258,9 @@ func main() {
 	// scan/watch/sweep goroutine starts so a settings write racing early
 	// startup can't be missed.
 	immichSupervisor := sync.NewSupervisor(database, log)
+	peopleEvents, peopleUnsubscribe := hub.Subscribe()
+	defer peopleUnsubscribe()
+	immichSupervisor.SetPeopleEvents(peopleEvents, hub.Broadcast)
 	immichSupervisor.Start(ctx, &cfg)
 	settingsStore.Subscribe(immichSupervisor.Reload)
 
@@ -573,6 +576,7 @@ func main() {
 		Audit:          auditSvc,
 		Watcher:        supervisor,
 		Geotag:         geotagWorker,
+		ImmichPeople:   immichSupervisor,
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,

@@ -12,6 +12,7 @@ vi.mock("../api/client", () => ({
     me: vi.fn(),
     listUsers: vi.fn(),
     listAssets: vi.fn(),
+    listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn(),
     listLocations: vi.fn(),
@@ -184,4 +185,12 @@ describe("AssetListPage uploader names", () => {
     expect(screen.getByText("carol")).toBeInTheDocument();
     expect(api.listUsers).toHaveBeenCalledWith({ ids: [3, 77], limit: 2 });
   });
+});
+
+it("filters by a recognised person and resets pagination", async () => {
+ vi.mocked(api.listPeople).mockResolvedValue({ people: [{ name:"Alice",count:2 }] });
+ renderAt("/assets?page=3");
+ await screen.findByRole("option", { name:"Alice (2)" });
+ await userEvent.selectOptions(screen.getByLabelText("Person"), "Alice");
+ await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ person:"Alice",offset:0 })));
 });

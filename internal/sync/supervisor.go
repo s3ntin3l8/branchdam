@@ -18,14 +18,15 @@ import (
 // these moved, rather than tearing down and restarting the worker on every
 // settings.Store.Apply call regardless of what it actually changed.
 type immichParams struct {
-	apiURL, apiKey, libraryID, exportPath string
+	apiURL, apiKey, libraryID, exportPath, libraryPathPrefix string
 }
 
 func immichParamsFrom(cfg *config.Config) immichParams {
 	return immichParams{
-		apiURL:    cfg.Immich.APIURL,
-		apiKey:    cfg.Immich.APIKey,
-		libraryID: cfg.Immich.LibraryID,
+		apiURL:            cfg.Immich.APIURL,
+		libraryPathPrefix: cfg.Immich.LibraryPathPrefix,
+		apiKey:            cfg.Immich.APIKey,
+		libraryID:         cfg.Immich.LibraryID,
 		// TrimRight to match startLocked's own normalization below -- an
 		// operator edit that only adds/removes a trailing slash must not
 		// register as a change and restart the worker, since the effective
@@ -44,9 +45,15 @@ type Supervisor struct {
 	database *db.DB
 	log      *slog.Logger
 
+	peopleWG     sync.WaitGroup
+	peopleKick   chan struct{}
+	peopleEvents <-chan struct{}
+	peopleNotify func()
+	closing      bool
 	mu           sync.Mutex
 	rootCtx      context.Context // set by Start; every worker's context is derived from this
 	cancel       context.CancelFunc
+	workerCtx    context.Context
 	worker       *Worker
 	immichClient *immich.Client
 	running      immichParams // params of the currently running (or last attempted) worker
@@ -56,18 +63,24 @@ func NewSupervisor(database *db.DB, log *slog.Logger) *Supervisor {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Supervisor{database: database, log: log}
+	return &Supervisor{database: database, log: log, peopleKick: make(chan struct{}, 1)}
 }
 
-// Start begins the initial worker, if Immich is configured, under ctx.
+// Start begins the scan worker when Immich is configured, and the people
+// loop (which also recomputes local lineage), under ctx.
 // ctx is retained as the parent for every future Reload-driven restart, so
 // a process-shutdown cancellation of ctx also stops whatever worker is
 // running at the time -- the same contract Worker.Start itself has.
 func (sv *Supervisor) Start(ctx context.Context, cfg *config.Config) {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
+	if sv.closing || ctx.Err() != nil || sv.rootCtx != nil {
+		return
+	}
 	sv.rootCtx = ctx
 	sv.startLocked(cfg)
+	sv.peopleWG.Add(1)
+	go sv.peopleLoop(ctx)
 }
 
 // Reload is the settings.Store.Subscribe callback: stops the currently
@@ -120,7 +133,7 @@ func (sv *Supervisor) startLocked(cfg *config.Config) {
 	// race window to the gap between this check and worker.Start below,
 	// rather than eliminating it -- the same "bounded, not zero" posture
 	// prune.Execute's own TOCTOU checks take (see AGENTS.md).
-	if sv.rootCtx.Err() != nil {
+	if sv.rootCtx.Err() != nil || sv.closing {
 		return
 	}
 
@@ -181,6 +194,7 @@ func (sv *Supervisor) startLocked(cfg *config.Config) {
 	worker.Start(ctx)
 	sv.worker = worker
 	sv.cancel = cancel
+	sv.workerCtx = ctx
 	sv.immichClient = immichClient
 	sv.log.Info("sync: immich worker started", "libraryID", params.libraryID, "exportPath", exportPath)
 }
@@ -220,8 +234,10 @@ func (sv *Supervisor) TriggerScan(ctx context.Context) error {
 func (sv *Supervisor) Wait() {
 	sv.mu.Lock()
 	worker := sv.worker
+	sv.closing = true
 	sv.mu.Unlock()
 	if worker != nil {
 		worker.Wait()
 	}
+	sv.peopleWG.Wait()
 }

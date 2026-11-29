@@ -136,6 +136,13 @@ type Field struct {
 // reconfiguration needs, so it is the proof case for the whole feature.
 var immichFields = []Field{
 	{
+		Key: "immich.libraryPathPrefix", Type: KindString, Label: "Immich Library Path Prefix", Group: "Immich",
+		Get:   func(cfg *config.Config) any { return cfg.Immich.LibraryPathPrefix },
+		Set:   func(cfg *config.Config, v any) error { cfg.Immich.LibraryPathPrefix = v.(string); return nil },
+		Apply: ApplyLive, Editable: true,
+		Doc: "External-library path seen by Immich. Empty uses the export path.",
+	},
+	{
 		Key:   "immich.apiUrl",
 		Type:  KindString,
 		Label: "Immich API URL",
