@@ -8,9 +8,10 @@
 // The country comes from the boundary polygon, not from the place: near a
 // border the nearest populated place can be on the other side, and its
 // country would name the wrong side. A curated table (data/overrides.tsv.gz)
-// corrects confirmed simplification errors within 1 km of a listed place.
-// The nearest override wins; outside that radius the polygon decides.
-// The city is then picked among the places of that country only.
+// corrects confirmed simplification errors within 1 km of a listed place:
+// places whose centre the simplified boundary runs through instead of
+// around. The nearest override wins; outside that radius the polygon
+// decides. The city is then picked among the places of that country only.
 //
 // Each place covers a radius that grows with its population (radiusKm),
 // so a point in a city centre is named after the city, not after a tiny
@@ -22,7 +23,9 @@
 // countries, simplified to roughly a kilometre. Uncurated border places
 // can still be named for a neighbour. Territorial stances are not overridden:
 // Natural Earth assigns Crimea to Russia, so Kerch still reads as Taman,
-// in Russia. Points in no polygon keep the nearest-place fallback.
+// in Russia, and the Croatian villages the 1993 Međugorje arbitration line
+// runs through keep the polygon country. Points in no polygon keep the
+// nearest-place fallback.
 package geo
 
 import (
@@ -42,7 +45,7 @@ import (
 // Version identifies the embedded dataset and lookup rules. Bump it when
 // data/places.tsv.gz, data/countries.bin.gz, data/overrides.tsv.gz or Lookup
 // changes, so stored locations are recomputed.
-const Version = 3
+const Version = 4
 
 // Coverage radius bounds: a village covers at least minRadiusKm, a
 // metropolis at most maxRadiusKm (both below MaxDistanceKm, so the

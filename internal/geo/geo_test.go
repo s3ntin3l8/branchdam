@@ -162,6 +162,69 @@ func TestLookupKnownLimitBoundaryAccuracy(t *testing.T) {
 	}
 }
 
+// The curated overrides fix the border places whose GeoNames centre the
+// simplified boundary runs through. One centre per curated country pair: the
+// country and the city must both come right at that centre.
+func TestLookupCuratedBorderOverrides(t *testing.T) {
+	cases := []struct {
+		name     string
+		lat, lon float64
+		wantCC   string
+		wantCity string
+	}{
+		{"DE->CH Büsingen (German enclave)", 47.6964, 8.6876, "DE", "Büsingen"},
+		{"FR->BE Wervicq-Sud", 50.7745, 3.0421, "FR", "Wervicq-Sud"},
+		{"RO->BG Corabia", 43.7751, 24.5015, "RO", "Corabia"},
+		{"CI->GH Noé", 5.2939, -2.7848, "CI", "Noé"},
+		{"HR->BA Metković", 43.0542, 17.6483, "HR", "Metković"},
+		{"FR->DE Chalampé", 47.8202, 7.5411, "FR", "Chalampé"},
+		{"LU->DE Vianden", 49.9350, 6.2089, "LU", "Vianden"},
+		{"IT->CH Campione (Italian exclave)", 45.9682, 8.9718, "IT", "Campione"},
+		{"RO->RS Drobeta-Turnu Severin", 44.6269, 22.6529, "RO", "Drobeta-Turnu Severin"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, ok := Lookup(tc.lat, tc.lon)
+			if !ok {
+				t.Fatalf("Lookup(%v, %v) found nothing", tc.lat, tc.lon)
+			}
+			if p.CountryCode != tc.wantCC {
+				t.Fatalf("country = %s (%s), want %s (city %q)", p.CountryCode, p.Country, tc.wantCC, p.City)
+			}
+			if p.City != tc.wantCity {
+				t.Fatalf("city = %q, want %q", p.City, tc.wantCity)
+			}
+		})
+	}
+}
+
+// The 1993 Međugorje arbitration line runs through Grabovci, Gornji Vinjani
+// and Otrić-Seoci, and Croatia has never ratified it: which side of that
+// line a village belongs to is a territorial disagreement, not a
+// simplification error. The curated table leaves them on the polygon
+// country, as it leaves Crimea to Natural Earth.
+func TestLookupDisputedBorderKeepsPolygonCountry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		lat, lon float64
+		wantCC   string
+	}{
+		{"Grabovci", 43.4928, 17.2011, "BA"},
+		{"Gornji Vinjani", 43.4836, 17.2358, "BA"},
+		{"Otrić-Seoci", 43.1586, 17.4508, "BA"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, ok := Lookup(tc.lat, tc.lon)
+			if !ok {
+				t.Fatalf("Lookup(%v, %v) found nothing", tc.lat, tc.lon)
+			}
+			if p.CountryCode != tc.wantCC {
+				t.Fatalf("country = %s (%s), want %s (city %q)", p.CountryCode, p.Country, tc.wantCC, p.City)
+			}
+		})
+	}
+}
+
 // A country that has a hole in it: Lesotho sits inside South Africa, and
 // both must name themselves.
 func TestLookupCountryWithHole(t *testing.T) {

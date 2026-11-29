@@ -21,8 +21,11 @@
 // It also writes disagreements.tsv beside the datasets: every place whose
 // centre is in a foreign polygon, with both country codes. Review this report
 // to maintain scripts/geo-data/overrides.tsv, a curated subset containing only
-// confirmed simplification errors, never territorial stances. The curated
-// input is packed into overrides.tsv.gz; the report is not applied automatically.
+// confirmed simplification errors, never territorial stances. Check every
+// candidate against the place's country and administrative unit, add the
+// confirmed ones to the curated file and record the rows you leave out, with
+// the reason, in its comments. The curated input is packed into
+// overrides.tsv.gz; the report is not applied automatically.
 // Run `make geo-data` and bump geo.Version when the data changes.
 package main
 
