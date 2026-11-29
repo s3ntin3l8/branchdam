@@ -111,7 +111,7 @@ DELETE FROM face_clusters
 WHERE face_clusters.id = CAST(sqlc.arg('cluster') AS INTEGER) AND face_clusters.n = 0
   AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
   AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
-RETURNING person_name;
+RETURNING id, person_name;
 
 -- name: DeleteFaceRejection :exec
 -- A person put the face back into a cluster they once ruled out.

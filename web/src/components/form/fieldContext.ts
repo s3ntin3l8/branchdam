@@ -8,6 +8,9 @@ import { createContext, useContext } from "react";
 export interface FieldIds {
   controlId: string;
   docId?: string;
+  // labelId names the row's <label>, for controls such as a switch button
+  // that need an explicit aria-labelledby.
+  labelId?: string;
 }
 
 export const FieldIdsContext = createContext<FieldIds | null>(null);

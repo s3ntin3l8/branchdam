@@ -11,6 +11,7 @@ export function ToggleField({ checked, onChange, disabled }: ToggleFieldProps) {
   return (
     <button
       id={ids?.controlId}
+      aria-labelledby={ids?.labelId}
       aria-describedby={ids?.docId}
       type="button"
       role="switch"

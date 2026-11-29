@@ -310,7 +310,7 @@ type Querier interface {
 	// A person's own reject or move took the last face of a cluster: remove
 	// it (named or not, since an empty cluster can never match again) and
 	// return its name for the audit log.
-	DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (sql.NullString, error)
+	DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (DeleteFaceClusterIfEmptyRow, error)
 	// A person put the face back into a cluster they once ruled out.
 	DeleteFaceRejection(ctx context.Context, arg DeleteFaceRejectionParams) error
 	DeleteFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) error

@@ -80,7 +80,7 @@ A person whose last face you reject or move away is removed, name included. With
 fingerprint left they could never be matched again, and the removal is logged as
 `face.forgotten` with the reason "no faces left". A rescan never removes a named person: if
 it stops finding their face (a changed file, a stricter `minScorePercent`), they stay on the
-people page with 0 faces until you forget them. Either way, when they turn up again they
+people page with 0 faces until you forget them (under "Show hidden" if they are hidden). Either way, when they turn up again they
 start as a new unnamed person. Naming that person with the old name joins it to the empty
 one.
 

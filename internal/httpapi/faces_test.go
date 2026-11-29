@@ -243,6 +243,7 @@ func TestRejectLastFaceAuditsRemoval(t *testing.T) {
 	for _, r := range rows {
 		if r.Event == "face.forgotten" && strings.Contains(r.DetailsJson, "no faces left") && strings.Contains(r.DetailsJson, "Solo") {
 			found = true
+			assert.NotEmpty(t, r.ResourceID.String, "audit row names the removed cluster")
 		}
 	}
 	assert.True(t, found, "face.forgotten audit for the emptied person")

@@ -219,17 +219,22 @@ DELETE FROM face_clusters
 WHERE face_clusters.id = CAST(?1 AS INTEGER) AND face_clusters.n = 0
   AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
   AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
-RETURNING person_name
+RETURNING id, person_name
 `
+
+type DeleteFaceClusterIfEmptyRow struct {
+	ID         int64
+	PersonName sql.NullString
+}
 
 // A person's own reject or move took the last face of a cluster: remove
 // it (named or not, since an empty cluster can never match again) and
 // return its name for the audit log.
-func (q *Queries) DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (sql.NullString, error) {
+func (q *Queries) DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (DeleteFaceClusterIfEmptyRow, error) {
 	row := q.db.QueryRowContext(ctx, deleteFaceClusterIfEmpty, cluster)
-	var person_name sql.NullString
-	err := row.Scan(&person_name)
-	return person_name, err
+	var i DeleteFaceClusterIfEmptyRow
+	err := row.Scan(&i.ID, &i.PersonName)
+	return i, err
 }
 
 const deleteFaceRejection = `-- name: DeleteFaceRejection :exec

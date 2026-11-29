@@ -11,7 +11,7 @@ function ProvenanceChip({ source }: { source: SettingsFieldSource }) {
     );
   }
   return (
-    <span className="rounded-full border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+    <span className="rounded-full border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">
       from config.yaml / .env
     </span>
   );
@@ -51,6 +51,7 @@ export function FieldRow({
 }: FieldRowProps) {
   const baseId = useId();
   const controlId = `${baseId}-control`;
+  const labelId = `${baseId}-label`;
   const docId = doc ? `${baseId}-doc` : undefined;
   const labelClass = "text-sm font-medium text-neutral-200";
   return (
@@ -60,7 +61,7 @@ export function FieldRow({
     >
       <div className="mb-1 flex flex-wrap items-center gap-2">
         {hasControl ? (
-          <label htmlFor={controlId} className={labelClass}>
+          <label id={labelId} htmlFor={controlId} className={labelClass}>
             {label}
           </label>
         ) : (
@@ -74,12 +75,12 @@ export function FieldRow({
         )}
       </div>
       {doc && (
-        <p id={docId} className="mb-2 text-xs text-neutral-500">
+        <p id={docId} className="mb-2 text-xs text-neutral-400">
           {doc}
         </p>
       )}
-      <FieldIdsContext.Provider value={hasControl ? { controlId, docId } : null}>{children}</FieldIdsContext.Provider>
-      {readOnlyReason && <p className="mt-1 text-xs text-neutral-600">{readOnlyReason}</p>}
+      <FieldIdsContext.Provider value={hasControl ? { controlId, docId, labelId } : null}>{children}</FieldIdsContext.Provider>
+      {readOnlyReason && <p className="mt-1 text-xs text-neutral-400">{readOnlyReason}</p>}
     </div>
   );
 }

@@ -519,7 +519,7 @@ func (s *Server) handleConfirmFace(ctx context.Context, in *FaceAppearancePathIn
 }
 
 func (s *Server) handleRejectFace(ctx context.Context, in *FaceAppearancePathInput) (*OKOutput, error) {
-	var removed string
+	var removed faces.Removed
 	err := s.faceWrite(ctx, audit.EventFaceRejected, strconv.FormatInt(in.ID, 10), nil,
 		func(q *sqlcgen.Queries) (_ []int64, err error) {
 			removed, err = faces.RejectTx(ctx, q, in.ID)
@@ -534,15 +534,21 @@ func (s *Server) handleRejectFace(ctx context.Context, in *FaceAppearancePathInp
 	return okOutput(), nil
 }
 
-// auditEmptiedPeople records people removed because a person's reject or
-// move took their last face: their name and tags are gone, like a forget.
-func (s *Server) auditEmptiedPeople(ctx context.Context, names ...string) error {
-	for _, name := range names {
-		if name == "" {
+// auditEmptiedPeople records named people removed because a person's reject
+// or move took their last face: their name and tags are gone, like a
+// forget (same event and resource id). The write that caused it already
+// broadcast, so this only writes the audit row.
+func (s *Server) auditEmptiedPeople(ctx context.Context, removed ...faces.Removed) error {
+	if s.audit == nil {
+		return nil
+	}
+	for _, r := range removed {
+		if r.ID == 0 || r.Name == "" {
 			continue
 		}
-		if err := s.writeFaceAudit(ctx, audit.EventFaceForgotten, "", map[string]any{"name": name, "reason": "no faces left"}); err != nil {
-			return err
+		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), audit.EventFaceForgotten, "face",
+			strconv.FormatInt(r.ID, 10), map[string]any{"name": r.Name, "reason": "no faces left"}); err != nil {
+			return huma.Error500InternalServerError("write audit", err)
 		}
 	}
 	return nil
@@ -556,7 +562,7 @@ type MoveFaceInput struct {
 }
 
 func (s *Server) handleMoveFace(ctx context.Context, in *MoveFaceInput) (*OKOutput, error) {
-	var removed string
+	var removed faces.Removed
 	err := s.faceWrite(ctx, audit.EventFaceMoved, strconv.FormatInt(in.ID, 10), map[string]any{"clusterId": in.Body.ClusterID},
 		func(q *sqlcgen.Queries) (_ []int64, err error) {
 			removed, err = faces.MoveTx(ctx, q, in.ID, in.Body.ClusterID)
@@ -590,7 +596,7 @@ type FaceReviewBulkOutput struct {
 func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInput) (*FaceReviewBulkOutput, error) {
 	out := &FaceReviewBulkOutput{}
 	out.Body.Skipped = []int64{}
-	var removedNames []string
+	var removedNames []faces.Removed
 	event := audit.EventFaceConfirmed
 	if in.Body.Action == "reject" {
 		event = audit.EventFaceRejected
@@ -606,9 +612,9 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 				if in.Body.Action == "confirm" {
 					err = faces.ConfirmNoRefreshTx(ctx, q, id)
 				} else {
-					var name string
-					name, err = faces.RejectNoRefreshTx(ctx, q, id)
-					removedNames = append(removedNames, name)
+					var r faces.Removed
+					r, err = faces.RejectNoRefreshTx(ctx, q, id)
+					removedNames = append(removedNames, r)
 				}
 				if err != nil {
 					return nil, err
