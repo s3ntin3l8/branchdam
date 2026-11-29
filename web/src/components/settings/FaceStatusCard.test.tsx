@@ -42,7 +42,7 @@ describe("FaceStatusCard", () => {
     expect(await screen.findByText("Reachable")).toBeInTheDocument();
     expect(screen.getByText("buffalo_l")).toBeInTheDocument();
     expect(screen.getByText("14 done · 2 skipped · 1 failed")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "3 faces" })).toHaveAttribute("href", "/audit");
+    expect(screen.getByRole("link", { name: "3 faces" })).toHaveAttribute("href", "/audit?tab=faces");
   });
 
   it("reports an unreachable engine", async () => {

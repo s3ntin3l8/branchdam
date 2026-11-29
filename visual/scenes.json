@@ -128,7 +128,7 @@
       "tags": ["check", "audit"],
       "steps": [
         {
-          "click": "[aria-label=\"Open Anna\"]"
+          "click": "[aria-label^=\"Open Anna\"]"
         }
       ],
       "settle": "[data-testid^=\"appearance-\"]"

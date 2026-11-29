@@ -101,7 +101,7 @@ describe("PeoplePage", () => {
     await userEvent.type(within(stranger).getByRole("textbox", { name: "Name for Unnamed" }), "Anna{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/people/1"));
     expect(await screen.findByRole("status")).toHaveTextContent("Merged into Anna");
-    expect(api.getFaceCluster).toHaveBeenCalledWith(1);
+    expect(api.getFaceCluster).toHaveBeenCalledWith(1, expect.any(Number), 0);
   });
 
   it("hides a person", async () => {

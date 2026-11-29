@@ -40,20 +40,25 @@ function item(overrides: Partial<FaceReviewItem> = {}): FaceReviewItem {
   };
 }
 
-async function openFacesTab() {
+function renderAt(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const router = createMemoryRouter(
     [
       { path: "/audit", element: <AuditQueuePage /> },
       { path: "/assets/:id", element: <div>asset page</div> },
     ],
-    { initialEntries: ["/audit"] },
+    { initialEntries: [path] },
   );
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
+}
+
+async function openFacesTab() {
+  const router = renderAt("/audit");
   await userEvent.click(await screen.findByRole("tab", { name: "Faces" }));
   return router;
 }
@@ -77,6 +82,16 @@ describe("AuditQueuePage Faces tab", () => {
     expect(within(row).getByRole("link", { name: "Anna" })).toHaveAttribute("href", "/people/1");
     expect(row.querySelector("img")).toHaveAttribute("src", "/api/v1/faces/appearances/5/crop");
     expect(screen.getByText(/2 faces awaiting review/)).toBeInTheDocument();
+  });
+
+  it("opens on the Faces tab from ?tab=faces and keeps the selected tab in the URL", async () => {
+    const router = renderAt("/audit?tab=faces");
+    expect(await screen.findByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
+    await screen.findByTestId("face-review-row-5");
+    await userEvent.click(screen.getByRole("tab", { name: "Edges" }));
+    expect(router.state.location.search).toBe("");
+    await userEvent.click(screen.getByRole("tab", { name: "Faces" }));
+    expect(router.state.location.search).toBe("?tab=faces");
   });
 
   it("confirms and rejects a single face", async () => {

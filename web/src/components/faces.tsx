@@ -90,7 +90,10 @@ export function PersonPickerDialog({
   onClose: () => void;
 }) {
   const choices = people.filter((p) => p.name && p.id !== exclude);
-  const [picked, setPicked] = useState<number>(choices[0]?.id ?? 0);
+  // The selection is derived, not frozen at mount: a list that arrives after
+  // the dialog opened (or drops the picked person) falls back to its first entry.
+  const [userPicked, setPicked] = useState<number | null>(null);
+  const picked = choices.some((p) => p.id === userPicked) ? (userPicked as number) : (choices[0]?.id ?? 0);
   const target = choices.find((p) => p.id === picked);
   return (
     <Dialog title={title} onClose={onClose} dismissible={!pending}>

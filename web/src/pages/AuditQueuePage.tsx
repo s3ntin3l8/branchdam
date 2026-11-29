@@ -1186,7 +1186,22 @@ export default function AuditQueuePage() {
   // Only the active panel is mounted, so only the selected tab carries
   // aria-controls (an inactive tab's would point at an id nothing
   // carries) and the inactive panel's query never runs.
-  const [activeTab, setActiveTab] = useState<AuditTab>("edges");
+  // The selected tab lives in the URL (?tab=faces) so other pages can link
+  // straight to it; the default Edges tab keeps the URL bare. The tab is
+  // also held in state, seeded from the URL: deriving it from the URL alone
+  // makes the React compiler skip this component (it then flags the
+  // useCallback calls below as unpreservable memoization).
+  const tabParam = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState<AuditTab>(
+    tabParam === "locations" || tabParam === "faces" ? tabParam : "edges",
+  );
+  const selectTab = (tab: AuditTab) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === "edges") next.delete("tab");
+    else next.set("tab", tab);
+    setSearchParams(next, { replace: true });
+  };
   const baseId = useId();
   const tabId = (tab: AuditTab) => `${baseId}-tab-${tab}`;
   const panelId = (tab: AuditTab) => `${baseId}-panel-${tab}`;
@@ -1217,7 +1232,7 @@ export default function AuditQueuePage() {
         return;
     }
     e.preventDefault();
-    setActiveTab(AUDIT_TABS[next].id);
+    selectTab(AUDIT_TABS[next].id);
     document.getElementById(tabId(AUDIT_TABS[next].id))?.focus();
   };
 
@@ -1422,7 +1437,7 @@ export default function AuditQueuePage() {
               aria-selected={selected}
               aria-controls={selected ? panelId(tab.id) : undefined}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, i)}
               className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
                 selected

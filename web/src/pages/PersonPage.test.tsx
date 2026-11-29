@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import PersonPage from "./PersonPage";
+import PersonPage, { APPEARANCES_PAGE_SIZE } from "./PersonPage";
 import { api } from "../api/client";
 import type { FaceAppearance, FaceCluster } from "../api/types";
 
@@ -90,5 +90,37 @@ describe("PersonPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(api.moveFace).toHaveBeenCalledWith(12, 2));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("offers the named people once they load, even if the dialog opened first", async () => {
+    let resolveNamed: (v: { clusters: FaceCluster[] }) => void = () => {};
+    vi.mocked(api.listFaceClusters).mockReturnValue(new Promise((r) => (resolveNamed = r)));
+    vi.mocked(api.moveFace).mockResolvedValue({ ok: true });
+    renderPerson();
+    const clip = await screen.findByTestId("appearance-12");
+    await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
+    const dialog = await screen.findByRole("dialog");
+    resolveNamed({ clusters: [ANNA, BEN] });
+    const move = await within(dialog).findByRole("button", { name: "Move" });
+    await waitFor(() => expect(move).toBeEnabled());
+    await userEvent.click(move);
+    await waitFor(() => expect(api.moveFace).toHaveBeenCalledWith(12, 2));
+  });
+
+  it("pages through a person with more faces than one request returns", async () => {
+    const many = Array.from({ length: APPEARANCES_PAGE_SIZE }, (_, i) => appearance({ id: 1000 + i, fileName: `C${i}.MP4` }));
+    vi.mocked(api.getFaceCluster).mockImplementation((_id, _limit, offset = 0) =>
+      Promise.resolve({
+        cluster: { ...ANNA, count: APPEARANCES_PAGE_SIZE + 1, review: 0 },
+        appearances: offset === 0 ? many : [appearance({ id: 5000, fileName: "LAST.MP4" })],
+      }),
+    );
+    renderPerson();
+    expect(await screen.findByText(`Showing 1–${APPEARANCES_PAGE_SIZE} of ${APPEARANCES_PAGE_SIZE + 1}`)).toBeInTheDocument();
+    expect(api.getFaceCluster).toHaveBeenCalledWith(1, APPEARANCES_PAGE_SIZE, 0);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByTestId("appearance-5000")).toBeInTheDocument();
+    expect(api.getFaceCluster).toHaveBeenCalledWith(1, APPEARANCES_PAGE_SIZE, APPEARANCES_PAGE_SIZE);
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
   });
 });

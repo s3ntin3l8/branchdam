@@ -56,7 +56,7 @@ export default function FaceStatusCard() {
             <dt className="text-neutral-400">To review</dt>
             <dd className="text-neutral-200">
               {status.review > 0 ? (
-                <Link to="/audit" className="text-indigo-400 hover:underline">
+                <Link to="/audit?tab=faces" className="text-indigo-400 hover:underline">
                   {status.review} face{status.review === 1 ? "" : "s"}
                 </Link>
               ) : (

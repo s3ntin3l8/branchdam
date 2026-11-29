@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import {
   useConfirmEdge,
   useCreateEdge,
+  usePeopleNavVisible,
   useRejectEdge,
   useStartScan,
   useTrashAsset,
@@ -22,6 +23,8 @@ vi.mock("../api/client", async (importOriginal) => {
       confirmEdge: vi.fn(),
       rejectEdge: vi.fn(),
       createEdge: vi.fn(),
+      getFaceStatus: vi.fn(),
+      listFaceClusters: vi.fn(),
       listAssets: vi.fn(),
       listUsers: vi.fn(),
       startScan: vi.fn(),
@@ -184,5 +187,30 @@ describe("useStartScan", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidatedKeys(queryClient)).toEqual(expect.arrayContaining([["progress"], ["jobs"]]));
+  });
+});
+
+describe("usePeopleNavVisible", () => {
+  it("stays visible when face recognition is off and every person is hidden", async () => {
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: false } as Awaited<ReturnType<typeof api.getFaceStatus>>);
+    vi.mocked(api.listFaceClusters).mockImplementation((params = {}) =>
+      Promise.resolve({
+        clusters: params.hidden ? [{ id: 7, hidden: true, count: 2, review: 0 } as never] : [],
+      }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => usePeopleNavVisible(true), { wrapper: wrapper(queryClient) });
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }));
+  });
+
+  it("is hidden when face recognition is off and no face data exists", async () => {
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: false } as Awaited<ReturnType<typeof api.getFaceStatus>>);
+    vi.mocked(api.listFaceClusters).mockClear().mockResolvedValue({ clusters: [] });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => usePeopleNavVisible(true), { wrapper: wrapper(queryClient) });
+    await waitFor(() => expect(api.listFaceClusters).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(result.current).toBe(false);
   });
 });

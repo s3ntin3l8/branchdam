@@ -7,18 +7,28 @@ import { useFaceCluster, useFaceClusters, useMoveFace, useNameFaceCluster, useRe
 
 // One person's faces (/people/:id): each clip they appear in, with what to
 // do when face recognition got it wrong.
+// The most faces the API returns per request.
+export const APPEARANCES_PAGE_SIZE = 200;
+
 export default function PersonPage() {
   const id = Number(useParams().id);
   const location = useLocation();
   const navigate = useNavigate();
-  const { data, isLoading, isError, error } = useFaceCluster(id);
+  // The page offset belongs to one person: a merge that navigates to the
+  // surviving id starts again from its first page.
+  const [page, setPage] = useState({ id, offset: 0 });
+  const offset = page.id === id ? page.offset : 0;
+  const { data: fetched, isLoading, isError, error, isFetching } = useFaceCluster(id, APPEARANCES_PAGE_SIZE, offset);
+  // keepPreviousData holds the last page while the next loads; never show
+  // another person's faces under this one's id.
+  const data = fetched?.cluster.id === id ? fetched : undefined;
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
   const rename = useNameFaceCluster();
   const [editing, setEditing] = useState(false);
   // A merge from the People page lands here with its toast in the router state.
   const [toast, setToast] = useState<string>(() => (location.state as { toast?: string } | null)?.toast ?? "");
 
-  if (isLoading) return <div className="p-6 text-neutral-400">Loading person…</div>;
+  if (isLoading || (!data && !isError && isFetching)) return <div className="p-6 text-neutral-400">Loading person…</div>;
   if (isError || !data) {
     return (
       <div className="space-y-2 p-6">
@@ -38,6 +48,9 @@ export default function PersonPage() {
   }
   const { cluster, appearances } = data;
   const label = personLabel(cluster.name);
+  // Every listed face: the assigned ones (count) and the proposals (review).
+  const total = cluster.count + cluster.review;
+  const hasMore = appearances.length === APPEARANCES_PAGE_SIZE;
 
   const save = (name: string) => {
     rename.mutate(
@@ -102,7 +115,7 @@ export default function PersonPage() {
       {appearances.length === 0 ? (
         <p className="text-neutral-400">No faces left for this person.</p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4">
+        <ul className={`grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4 ${isFetching ? "opacity-70" : ""}`}>
           {appearances.map((a) => (
             <AppearanceCard
               key={a.id}
@@ -112,6 +125,34 @@ export default function PersonPage() {
             />
           ))}
         </ul>
+      )}
+
+      {(offset > 0 || hasMore) && (
+        <div className="flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
+          <div>
+            Showing {offset + 1}–{offset + appearances.length} of {Math.max(total, offset + appearances.length)}
+          </div>
+          <div className="flex items-center space-x-2">
+            <button
+              type="button"
+              aria-label="Previous page"
+              disabled={offset === 0 || isFetching}
+              onClick={() => setPage({ id, offset: Math.max(0, offset - APPEARANCES_PAGE_SIZE) })}
+              className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              aria-label="Next page"
+              disabled={!hasMore || isFetching}
+              onClick={() => setPage({ id, offset: offset + APPEARANCES_PAGE_SIZE })}
+              className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
