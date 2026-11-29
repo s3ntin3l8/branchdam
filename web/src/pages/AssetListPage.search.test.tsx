@@ -90,7 +90,7 @@ describe("AssetListPage search and sort", () => {
   });
 
   it("ignores malformed capture days and ratings, without offering Clear Filters", async () => {
-    renderAt("/assets?capturedFrom=june&capturedTo=2025-13-99x&minRating=7");
+    renderAt("/assets?capturedFrom=2025-13-01&capturedTo=june&minRating=7");
     await screen.findByText("/scratch/photo1.jpg");
     const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
     expect(params.capturedFrom).toBeUndefined();
