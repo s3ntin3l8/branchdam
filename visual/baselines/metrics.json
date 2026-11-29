@@ -18,9 +18,7 @@
         "nodes": 1
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "assets.desktop.light.png": {
     "status": 200,
@@ -41,9 +39,7 @@
         "nodes": 1
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "assets.phone.dark.png": {
     "status": 200,
@@ -59,9 +55,7 @@
         "nodes": 1
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "assets.phone.light.png": {
     "status": 200,
@@ -77,9 +71,7 @@
         "nodes": 1
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "asset-graph.desktop.dark.png": {
     "status": 200,
@@ -92,12 +84,10 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 2
+        "nodes": 1
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "asset-graph.desktop.light.png": {
     "status": 200,
@@ -106,16 +96,8 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "axe": [],
+    "console": []
   },
   "asset-graph.phone.dark.png": {
     "status": 200,
@@ -128,17 +110,10 @@
       {
         "id": "color-contrast",
         "impact": "serious",
-        "nodes": 2
-      },
-      {
-        "id": "scrollable-region-focusable",
-        "impact": "serious",
         "nodes": 1
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "asset-graph.phone.light.png": {
     "status": 200,
@@ -147,21 +122,8 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 1
-      },
-      {
-        "id": "scrollable-region-focusable",
-        "impact": "serious",
-        "nodes": 1
-      }
-    ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "axe": [],
+    "console": []
   },
   "audit-queue.desktop.dark.png": {
     "status": 200,
@@ -177,9 +139,7 @@
         "nodes": 108
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "audit-queue.desktop.light.png": {
     "status": 200,
@@ -195,9 +155,7 @@
         "nodes": 20
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "audit-queue.phone.dark.png": {
     "status": 200,
@@ -213,9 +171,7 @@
         "nodes": 92
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "audit-queue.phone.light.png": {
     "status": 200,
@@ -231,9 +187,7 @@
         "nodes": 4
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "settings-places.desktop.dark.png": {
     "status": 200,
@@ -249,9 +203,7 @@
         "nodes": 3
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "settings-places.desktop.light.png": {
     "status": 200,
@@ -267,9 +219,7 @@
         "nodes": 2
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "settings-places.phone.dark.png": {
     "status": 200,
@@ -285,9 +235,7 @@
         "nodes": 3
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   },
   "settings-places.phone.light.png": {
     "status": 200,
@@ -303,8 +251,6 @@
         "nodes": 2
       }
     ],
-    "console": [
-      "Executing inline script violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-WzckgwhPoE8mcbyEXM8MuSM+XV5HvBDplghMEyWUSgg='), or a nonce ('nonce-...') is required to enable inline execution. Note also that 'script-src' was "
-    ]
+    "console": []
   }
 }
