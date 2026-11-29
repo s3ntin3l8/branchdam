@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -150,6 +151,24 @@ func TestTagSourcesWritePaths(t *testing.T) {
 	// Hidden on the child too: a removed lineage copy stays removed.
 	userDelete(child, "lisbon")
 	assert.NotContains(t, sources(child), "lisbon")
+	// An assistant does not re-add a tag a person removed: 409 over REST,
+	// skipped over MCP, and nothing is written.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, bearerJSON(http.MethodPost, fmt.Sprintf("/api/v1/assets/%d/tags", child), enrichToken, `{"tag":"lisbon"}`))
+	assert.Equal(t, http.StatusConflict, rr.Code, "body: %s", rr.Body.String())
+	hiddenTag := callMCP(t, enrich, "tag_assets", map[string]any{"ids": []any{master, child}, "tags": []any{"beach", "lisbon"}})
+	require.False(t, hiddenTag.IsError, mcpText(hiddenTag))
+	assert.Len(t, structuredSlice(t, hiddenTag, "skipped"), 2, "beach on master and lisbon on child are hidden")
+	assert.Len(t, structuredSlice(t, hiddenTag, "tags"), 2, "lisbon on master and beach on child are written")
+	assert.NotContains(t, sources(master), "beach")
+	assert.NotContains(t, sources(child), "lisbon")
+	assert.Equal(t, "assistant", sources(child)["beach"])
+	assert.Equal(t, "assistant", sources(master)["lisbon"])
+	untagged := callMCP(t, enrich, "untag_assets", map[string]any{"ids": []any{master, child}, "tags": []any{"beach", "lisbon"}})
+	require.False(t, untagged.IsError, mcpText(untagged))
+	assert.Len(t, structuredSlice(t, untagged, "removed"), 2)
+	assert.Equal(t, "embedded", sources(master)["lisbon"], "untag re-derives the keyword")
+	assert.NotContains(t, sources(child), "beach")
 	// Re-adding clears the hidden row and writes a user row.
 	assert.Equal(t, "user", userAdd(master, "beach").Source)
 	assert.Equal(t, "lineage", sources(child)["beach"])
@@ -213,6 +232,13 @@ func TestTagSourcesWritePaths(t *testing.T) {
 		byName[c.Tag] = c.Count
 	}
 	assert.Equal(t, int64(2), byName["beach"], "user + lineage")
+
+	// Every scoped refresh above left the lineage the global pass derives.
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		changed, err := tags.RefreshLineageTx(ctx, q)
+		assert.False(t, changed, "the global pass found nothing the scoped refreshes missed")
+		return err
+	}))
 }
 
 func TestTagDTOProvenance(t *testing.T) {
@@ -228,4 +254,84 @@ func TestTagDTOProvenance(t *testing.T) {
 	assert.Equal(t, "clip", dto.Model)
 	require.NotNil(t, dto.SourceNodeID)
 	assert.Equal(t, int64(7), *dto.SourceNodeID)
+}
+
+// TestTagLineageScopedRefresh: a tag write re-derives lineage only below
+// the written node, but from every ancestor of that scope, so a child with
+// two parents falls back to the other parent's tag; rows outside the scope
+// are left to the global pass.
+func TestTagLineageScopedRefresh(t *testing.T) {
+	_, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	var a, b, c, d, e int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "scope", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		node := func(i int) int64 {
+			if err != nil {
+				return 0
+			}
+			var n sqlcgen.MediaNode
+			n, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198ffff-0000-7000-8000-%012d", 100+i), StorageLocationID: loc.ID,
+				FilePath: fmt.Sprintf("/n%d.jpg", i), FileName: fmt.Sprintf("n%d.jpg", i), FileExt: "jpg",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			return n.ID
+		}
+		a, b, c, d, e = node(1), node(2), node(3), node(4), node(5)
+		if err != nil {
+			return err
+		}
+		system, err := q.EnsureSystemUser(ctx)
+		if err != nil {
+			return err
+		}
+		for _, edge := range [][2]int64{{a, c}, {b, c}, {d, e}} {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{SourceNodeID: edge[0], TargetNodeID: edge[1], RelationshipType: "DERIVED_FROM", Confidence: 1, Tier: 1, ReviewState: "AUTO_ACCEPTED", Resolver: "manual"}); err != nil {
+				return err
+			}
+		}
+		for _, id := range []int64{a, b, d} {
+			if _, err := q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: id, Tag: "x", Source: "user", CreatedByUserID: system}); err != nil {
+				return err
+			}
+		}
+		_, err = tags.RefreshLineageTx(ctx, q)
+		return err
+	}))
+	origin := func(node int64) int64 {
+		t.Helper()
+		row, err := database.Reader.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: node, Tag: "x"})
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0
+		}
+		require.NoError(t, err)
+		require.Equal(t, "lineage", row.Source)
+		return row.SourceNodeID.Int64
+	}
+	require.Equal(t, a, origin(c), "lowest originating id on a tie")
+	require.Equal(t, d, origin(e))
+
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.DeleteAssetTag(ctx, sqlcgen.DeleteAssetTagParams{NodeID: a, Tag: "x"}); err != nil {
+			return err
+		}
+		// Out of scope: d's tag goes too, but only a's subtree is refreshed.
+		if _, err := q.DeleteAssetTag(ctx, sqlcgen.DeleteAssetTagParams{NodeID: d, Tag: "x"}); err != nil {
+			return err
+		}
+		_, err := tags.RefreshTx(ctx, q, []int64{a})
+		return err
+	}))
+	assert.Equal(t, b, origin(c), "c falls back to its other parent")
+	assert.Equal(t, d, origin(e), "e is outside the scope of a write on a")
+
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := tags.RefreshLineageTx(ctx, q)
+		return err
+	}))
+	assert.Equal(t, int64(0), origin(e), "the global pass removes it")
 }

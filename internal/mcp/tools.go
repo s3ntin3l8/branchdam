@@ -315,7 +315,7 @@ func registerTools(s *sdkmcp.Server, b Backend) {
 				countSummary(body, "places", "place", "places", "")), body, nil
 		})
 
-	sdkmcp.AddTool(s, writeTool("tag_assets", "Add tags to assets. At most 100 ids, 100 tags and 1000 id-tag pairs. source is assistant. A tag a person already owns is left unchanged."),
+	sdkmcp.AddTool(s, writeTool("tag_assets", "Add tags to assets. At most 100 ids, 100 tags and 1000 id-tag pairs. source is assistant. A tag a person already owns is left unchanged; a tag a person removed from an asset is not re-added and is reported as skipped."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in TagAssetsInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireEnrich(ctx); err != nil {
 				return nil, nil, err
@@ -324,7 +324,11 @@ func registerTools(s *sdkmcp.Server, b Backend) {
 			if err != nil {
 				return nil, nil, err
 			}
-			return textResult(countSummary(body, "tags", "tag", "tags", "tag_assets")), body, nil
+			summary := countSummary(body, "tags", "tag", "tags", "tag_assets")
+			if skipped, ok := sliceLen(body, "skipped"); ok && skipped > 0 {
+				summary += ", " + counted(skipped, "tag", "tags") + " skipped"
+			}
+			return textResult(summary), body, nil
 		})
 
 	sdkmcp.AddTool(s, writeTool("untag_assets", "Remove assistant tags from assets. At most 100 ids, 100 tags and 1000 id-tag pairs. A user tag is not removed."),

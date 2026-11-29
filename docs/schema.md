@@ -346,8 +346,10 @@ Since 00057 a tag has one of five sources. There is one row per
   (`internal/sync`) backfills every node on its first pass after start.
   A keyword key a fresh exiftool probe no longer reports is deleted from
   `node_metadata` (the only key the pipeline deletes), so removing a
-  file's keywords removes their tags; a pass without exiftool output
-  deletes nothing.
+  file's keywords removes their tags. Only a pass where exiftool actually
+  ran (`Result.ExifProbed`) deletes, even if it reported nothing
+  allowlisted; a pass without exiftool output (absent or failing) deletes
+  nothing.
 - `auto`: a machine tag with `confidence` and `model`. Nothing writes it
   yet.
 - `lineage`: copied down the graph, parent (edge source) to child (edge
@@ -370,16 +372,26 @@ projected one), clearing `confidence`, `model` and `source_node_id`.
 `asset_tags_hidden` keeps removed tags removed. When a person deletes a
 tag (any source), the tag is hidden on that node: no projection re-adds
 it there, and lineage does not copy it to that node or below it. A person
-re-adding the tag deletes the hidden row. Revert and MCP `untag_assets`
-(assistant rows only) hide nothing. An assistant caller of
+re-adding the tag deletes the hidden row. An assistant never re-adds a
+hidden tag: a person's removal outranks an assistant write as it does a
+projection, so `POST /api/v1/assets/{id}/tags` answers 409 and MCP
+`tag_assets` reports the pair as `skipped` (reason `hidden`). Revert and
+MCP `untag_assets` (assistant rows only) hide nothing. An assistant caller of
 `DELETE /api/v1/assets/{id}/tags/{tag}` may likewise only remove assistant
 rows (409 otherwise), since anything else would be re-derived or is a
 person's.
 
-Every tag write (add, delete, claim, revert, MCP tag/untag) re-derives
-the touched nodes' embedded rows and then every lineage row in its own
-transaction (`tags.RefreshTx`), so descendants change with the write. The
-people/tag loop re-derives lineage on the coalesced scan and edge events.
+Every tag write (add, delete, claim, revert, MCP tag/untag) that changed
+a row re-derives the touched nodes' embedded rows and then the lineage
+rows of those nodes and every node below them, in its own transaction
+(`tags.RefreshTx`), so descendants change with the write. The walk for
+that scope starts from every ancestor of it (a descendant's rows also
+depend on its other parents), not from the whole graph. An MCP
+`tag_assets`/`untag_assets` batch is one transaction with one refresh. A
+write that changed nothing (re-adding a tag already held) skips the
+refresh. The people/tag loop re-derives every lineage row on the
+coalesced scan and edge events, which also covers edge review and
+lifecycle changes no tag write saw.
 
 ### Locations
 

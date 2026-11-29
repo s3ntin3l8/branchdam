@@ -54,8 +54,12 @@ RETURNING node_id;
 INSERT INTO asset_tags_hidden (node_id, tag) VALUES (?1, ?2)
 ON CONFLICT (node_id, tag) DO NOTHING;
 
--- name: UnhideAssetTag :exec
+-- name: UnhideAssetTag :execrows
 DELETE FROM asset_tags_hidden WHERE node_id = ?1 AND tag = ?2;
+
+-- name: IsAssetTagHidden :one
+-- Whether a person removed the tag from the node (asset_tags_hidden).
+SELECT EXISTS (SELECT 1 FROM asset_tags_hidden WHERE node_id = ?1 AND tag = ?2) AS hidden;
 
 -- name: ListKeywordMetadata :many
 -- The embedded keyword lists of the given nodes (a JSON array of ids).
@@ -126,11 +130,79 @@ WITH RECURSIVE live_edge AS (
 SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
 FROM walk
 WHERE walk.node_id <> walk.origin_id
+  AND NOT EXISTS (SELECT 1 FROM asset_tags x WHERE x.node_id = walk.node_id AND x.tag = walk.tag AND x.source <> 'lineage')
 GROUP BY walk.node_id, walk.tag
 ORDER BY walk.node_id, walk.tag;
 
 -- name: ListLineageTags :many
 SELECT node_id, tag, source_node_id FROM asset_tags WHERE source = 'lineage'
+ORDER BY node_id, tag;
+
+-- name: ListTagLineageScope :many
+-- The given nodes (a JSON array of ids) and every node below them over the
+-- edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
+-- write on the given nodes can change.
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), down(node_id) AS (
+    SELECT CAST(j.value AS INTEGER) AS node_id FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)) j
+    UNION
+    SELECT le.child_id AS node_id FROM down d JOIN live_edge le ON le.parent_id = d.node_id
+)
+SELECT CAST(down.node_id AS INTEGER) AS node_id FROM down ORDER BY down.node_id;
+
+-- name: ListDerivedTagLineageIn :many
+-- ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
+-- from ListTagLineageScope). The walk only starts from tag rows on those
+-- nodes' ancestors (and the nodes themselves), the only rows that can reach
+-- them, so a tag write costs the size of its connected lineage, not the
+-- whole graph.
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), scope(node_id) AS (
+    SELECT CAST(j.value AS INTEGER) AS node_id FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)) j
+), up(node_id) AS (
+    SELECT s.node_id AS node_id FROM scope s
+    UNION
+    SELECT le.parent_id AS node_id FROM up u JOIN live_edge le ON le.child_id = u.node_id
+), walk(node_id, tag, origin_id) AS (
+    SELECT t.node_id AS node_id, t.tag AS tag, t.node_id AS origin_id
+    FROM asset_tags t JOIN media_nodes n ON n.id = t.node_id
+    WHERE t.source <> 'lineage'
+      AND t.node_id IN (SELECT up.node_id FROM up)
+      AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
+    UNION
+    SELECT le.child_id AS node_id, w.tag AS tag, w.origin_id AS origin_id
+    FROM walk w JOIN live_edge le ON le.parent_id = w.node_id
+    WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = le.child_id AND h.tag = w.tag)
+)
+SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
+FROM walk
+WHERE walk.node_id <> walk.origin_id
+  AND walk.node_id IN (SELECT scope.node_id FROM scope)
+  AND NOT EXISTS (SELECT 1 FROM asset_tags x WHERE x.node_id = walk.node_id AND x.tag = walk.tag AND x.source <> 'lineage')
+GROUP BY walk.node_id, walk.tag
+ORDER BY walk.node_id, walk.tag;
+
+-- name: ListLineageTagsIn :many
+-- The lineage rows of the given nodes (a JSON array of ids).
+SELECT node_id, tag, source_node_id FROM asset_tags
+WHERE source = 'lineage'
+  AND node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
 ORDER BY node_id, tag;
 
 -- name: DeleteLineageTag :exec

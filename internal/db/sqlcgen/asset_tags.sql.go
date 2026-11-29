@@ -269,6 +269,23 @@ func (q *Queries) InsertLineageTag(ctx context.Context, arg InsertLineageTagPara
 	return result.RowsAffected()
 }
 
+const isAssetTagHidden = `-- name: IsAssetTagHidden :one
+SELECT EXISTS (SELECT 1 FROM asset_tags_hidden WHERE node_id = ?1 AND tag = ?2) AS hidden
+`
+
+type IsAssetTagHiddenParams struct {
+	NodeID int64
+	Tag    string
+}
+
+// Whether a person removed the tag from the node (asset_tags_hidden).
+func (q *Queries) IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isAssetTagHidden, arg.NodeID, arg.Tag)
+	var hidden bool
+	err := row.Scan(&hidden)
+	return hidden, err
+}
+
 const listAssetAnnotations = `-- name: ListAssetAnnotations :many
 SELECT id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at
 FROM asset_annotations
@@ -374,6 +391,7 @@ WITH RECURSIVE live_edge AS (
 SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
 FROM walk
 WHERE walk.node_id <> walk.origin_id
+  AND NOT EXISTS (SELECT 1 FROM asset_tags x WHERE x.node_id = walk.node_id AND x.tag = walk.tag AND x.source <> 'lineage')
 GROUP BY walk.node_id, walk.tag
 ORDER BY walk.node_id, walk.tag
 `
@@ -401,6 +419,76 @@ func (q *Queries) ListDerivedTagLineage(ctx context.Context) ([]ListDerivedTagLi
 	items := []ListDerivedTagLineageRow{}
 	for rows.Next() {
 		var i ListDerivedTagLineageRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.OriginID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDerivedTagLineageIn = `-- name: ListDerivedTagLineageIn :many
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), scope(node_id) AS (
+    SELECT CAST(j.value AS INTEGER) AS node_id FROM json_each(CAST(?1 AS TEXT)) j
+), up(node_id) AS (
+    SELECT s.node_id AS node_id FROM scope s
+    UNION
+    SELECT le.parent_id AS node_id FROM up u JOIN live_edge le ON le.child_id = u.node_id
+), walk(node_id, tag, origin_id) AS (
+    SELECT t.node_id AS node_id, t.tag AS tag, t.node_id AS origin_id
+    FROM asset_tags t JOIN media_nodes n ON n.id = t.node_id
+    WHERE t.source <> 'lineage'
+      AND t.node_id IN (SELECT up.node_id FROM up)
+      AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
+    UNION
+    SELECT le.child_id AS node_id, w.tag AS tag, w.origin_id AS origin_id
+    FROM walk w JOIN live_edge le ON le.parent_id = w.node_id
+    WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = le.child_id AND h.tag = w.tag)
+)
+SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
+FROM walk
+WHERE walk.node_id <> walk.origin_id
+  AND walk.node_id IN (SELECT scope.node_id FROM scope)
+  AND NOT EXISTS (SELECT 1 FROM asset_tags x WHERE x.node_id = walk.node_id AND x.tag = walk.tag AND x.source <> 'lineage')
+GROUP BY walk.node_id, walk.tag
+ORDER BY walk.node_id, walk.tag
+`
+
+type ListDerivedTagLineageInRow struct {
+	NodeID   int64
+	Tag      string
+	OriginID int64
+}
+
+// ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
+// from ListTagLineageScope). The walk only starts from tag rows on those
+// nodes' ancestors (and the nodes themselves), the only rows that can reach
+// them, so a tag write costs the size of its connected lineage, not the
+// whole graph.
+func (q *Queries) ListDerivedTagLineageIn(ctx context.Context, nodeIds string) ([]ListDerivedTagLineageInRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDerivedTagLineageIn, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDerivedTagLineageInRow{}
+	for rows.Next() {
+		var i ListDerivedTagLineageInRow
 		if err := rows.Scan(&i.NodeID, &i.Tag, &i.OriginID); err != nil {
 			return nil, err
 		}
@@ -521,6 +609,43 @@ func (q *Queries) ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, er
 	return items, nil
 }
 
+const listLineageTagsIn = `-- name: ListLineageTagsIn :many
+SELECT node_id, tag, source_node_id FROM asset_tags
+WHERE source = 'lineage'
+  AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY node_id, tag
+`
+
+type ListLineageTagsInRow struct {
+	NodeID       int64
+	Tag          string
+	SourceNodeID sql.NullInt64
+}
+
+// The lineage rows of the given nodes (a JSON array of ids).
+func (q *Queries) ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLineageTagsIn, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLineageTagsInRow{}
+	for rows.Next() {
+		var i ListLineageTagsInRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.SourceNodeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeTagSources = `-- name: ListNodeTagSources :many
 SELECT node_id, tag, source FROM asset_tags
 WHERE node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
@@ -597,7 +722,51 @@ func (q *Queries) ListTagCounts(ctx context.Context) ([]ListTagCountsRow, error)
 	return items, nil
 }
 
-const unhideAssetTag = `-- name: UnhideAssetTag :exec
+const listTagLineageScope = `-- name: ListTagLineageScope :many
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), down(node_id) AS (
+    SELECT CAST(j.value AS INTEGER) AS node_id FROM json_each(CAST(?1 AS TEXT)) j
+    UNION
+    SELECT le.child_id AS node_id FROM down d JOIN live_edge le ON le.parent_id = d.node_id
+)
+SELECT CAST(down.node_id AS INTEGER) AS node_id FROM down ORDER BY down.node_id
+`
+
+// The given nodes (a JSON array of ids) and every node below them over the
+// edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
+// write on the given nodes can change.
+func (q *Queries) ListTagLineageScope(ctx context.Context, nodeIds string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listTagLineageScope, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unhideAssetTag = `-- name: UnhideAssetTag :execrows
 DELETE FROM asset_tags_hidden WHERE node_id = ?1 AND tag = ?2
 `
 
@@ -606,9 +775,12 @@ type UnhideAssetTagParams struct {
 	Tag    string
 }
 
-func (q *Queries) UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) error {
-	_, err := q.db.ExecContext(ctx, unhideAssetTag, arg.NodeID, arg.Tag)
-	return err
+func (q *Queries) UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unhideAssetTag, arg.NodeID, arg.Tag)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertAssetDescription = `-- name: UpsertAssetDescription :one

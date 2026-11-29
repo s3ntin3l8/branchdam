@@ -62,17 +62,17 @@ func KeywordTags(key, value string) []string {
 	return out
 }
 
-// RefreshTx re-derives the embedded rows of nodeIDs, then every lineage row,
-// so a write on a node reaches its descendants in the same transaction.
-// Lineage is recomputed for the whole graph rather than only below nodeIDs:
-// a descendant's rows also depend on its other parents, and one walk is
-// cheaper than computing ancestor sets per write.
+// RefreshTx re-derives the embedded rows of nodeIDs, then the lineage rows
+// of nodeIDs and every node below them, so a write on a node reaches its
+// descendants in the same transaction. A descendant's rows also depend on
+// its other parents, so the lineage walk starts from every ancestor of that
+// scope (RefreshLineageBelowTx), never from the whole graph.
 func RefreshTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
 	embedded, err := RefreshEmbeddedTx(ctx, q, nodeIDs)
 	if err != nil {
 		return false, err
 	}
-	lineage, err := RefreshLineageTx(ctx, q)
+	lineage, err := RefreshLineageBelowTx(ctx, q, nodeIDs)
 	return embedded || lineage, err
 }
 
@@ -148,30 +148,90 @@ type lineageKey struct {
 	tag  string
 }
 
-// RefreshLineageTx makes the lineage rows match ListDerivedTagLineage: rows
-// the walk no longer explains (or explains from another origin) go, missing
-// ones are added. An existing row of any other source wins over lineage.
+// lineageRow is one derived (want) or stored (have) lineage row.
+type lineageRow struct {
+	node, origin int64
+	tag          string
+	hasOrigin    bool
+}
+
+// RefreshLineageTx makes every lineage row match ListDerivedTagLineage: the
+// global pass the coalesced scan/edge loop runs (internal/sync), which also
+// catches edge and lifecycle changes no tag write saw.
 func RefreshLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 	derived, err := q.ListDerivedTagLineage(ctx)
 	if err != nil {
 		return false, err
 	}
-	want := make(map[lineageKey]int64, len(derived))
-	for _, row := range derived {
-		want[lineageKey{row.NodeID, row.Tag}] = row.OriginID
-	}
-	have, err := q.ListLineageTags(ctx)
+	stored, err := q.ListLineageTags(ctx)
 	if err != nil {
 		return false, err
 	}
+	want := make([]lineageRow, len(derived))
+	for i, row := range derived {
+		want[i] = lineageRow{node: row.NodeID, tag: row.Tag, origin: row.OriginID, hasOrigin: true}
+	}
+	have := make([]lineageRow, len(stored))
+	for i, row := range stored {
+		have[i] = lineageRow{node: row.NodeID, tag: row.Tag, origin: row.SourceNodeID.Int64, hasOrigin: row.SourceNodeID.Valid}
+	}
+	return applyLineage(ctx, q, want, have)
+}
+
+// RefreshLineageBelowTx makes the lineage rows of nodeIDs and every node
+// below them match the walk (ListTagLineageScope, ListDerivedTagLineageIn):
+// what a tag write on nodeIDs can change. Rows elsewhere are left alone.
+func RefreshLineageBelowTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
+	if len(nodeIDs) == 0 {
+		return false, nil
+	}
+	ids, err := json.Marshal(nodeIDs)
+	if err != nil {
+		return false, err
+	}
+	scope, err := q.ListTagLineageScope(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	if ids, err = json.Marshal(scope); err != nil {
+		return false, err
+	}
+	derived, err := q.ListDerivedTagLineageIn(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	stored, err := q.ListLineageTagsIn(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	want := make([]lineageRow, len(derived))
+	for i, row := range derived {
+		want[i] = lineageRow{node: row.NodeID, tag: row.Tag, origin: row.OriginID, hasOrigin: true}
+	}
+	have := make([]lineageRow, len(stored))
+	for i, row := range stored {
+		have[i] = lineageRow{node: row.NodeID, tag: row.Tag, origin: row.SourceNodeID.Int64, hasOrigin: row.SourceNodeID.Valid}
+	}
+	return applyLineage(ctx, q, want, have)
+}
+
+// applyLineage diffs the derived rows (sorted, never on a node already
+// holding the tag from another source) against the stored ones: a stored
+// row the walk no longer explains (or explains from another origin) goes, a
+// missing one is added.
+func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lineageRow) (bool, error) {
+	want := make(map[lineageKey]int64, len(derived))
+	for _, row := range derived {
+		want[lineageKey{row.node, row.tag}] = row.origin
+	}
 	changed := false
-	for _, row := range have {
-		key := lineageKey{row.NodeID, row.Tag}
-		if origin, ok := want[key]; ok && row.SourceNodeID.Valid && row.SourceNodeID.Int64 == origin {
+	for _, row := range stored {
+		key := lineageKey{row.node, row.tag}
+		if origin, ok := want[key]; ok && row.hasOrigin && row.origin == origin {
 			delete(want, key)
 			continue
 		}
-		if err := q.DeleteLineageTag(ctx, sqlcgen.DeleteLineageTagParams{NodeID: row.NodeID, Tag: row.Tag}); err != nil {
+		if err := q.DeleteLineageTag(ctx, sqlcgen.DeleteLineageTagParams{NodeID: row.node, Tag: row.tag}); err != nil {
 			return false, err
 		}
 		changed = true
@@ -185,12 +245,12 @@ func RefreshLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 	}
 	// derived is sorted; insert in that order so ids are deterministic.
 	for _, row := range derived {
-		origin, ok := want[lineageKey{row.NodeID, row.Tag}]
+		origin, ok := want[lineageKey{row.node, row.tag}]
 		if !ok {
 			continue
 		}
 		n, err := q.InsertLineageTag(ctx, sqlcgen.InsertLineageTagParams{
-			NodeID: row.NodeID, Tag: row.Tag, CreatedByUserID: system,
+			NodeID: row.node, Tag: row.tag, CreatedByUserID: system,
 			SourceNodeID: sql.NullInt64{Int64: origin, Valid: true},
 		})
 		if err != nil {

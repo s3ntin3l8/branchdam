@@ -673,6 +673,8 @@ type Querier interface {
 	// while its node_uuid is preserved (the inherit-metadata endpoint's
 	// post-write DB sync, #188).
 	InvalidateThumbnail(ctx context.Context, id int64) error
+	// Whether a person removed the tag from the node (asset_tags_hidden).
+	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)
@@ -791,6 +793,12 @@ type Querier interface {
 	// A hidden tag stops the copy at that node and below it. UNION (not UNION
 	// ALL) ends a cycle: nothing enforces a DAG.
 	ListDerivedTagLineage(ctx context.Context) ([]ListDerivedTagLineageRow, error)
+	// ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
+	// from ListTagLineageScope). The walk only starts from tag rows on those
+	// nodes' ancestors (and the nodes themselves), the only rows that can reach
+	// them, so a tag write costs the size of its connected lineage, not the
+	// whole graph.
+	ListDerivedTagLineageIn(ctx context.Context, nodeIds string) ([]ListDerivedTagLineageInRow, error)
 	// Recursively list descendant node IDs.
 	// Anchor SELECT explicitly names/aliases all columns to satisfy sqlc's SQLite parser.
 	// The CAST is not a runtime coercion -- root_id is always an int64 id -- it
@@ -871,6 +879,8 @@ type Querier interface {
 	// Values are a JSON array of strings (probe.ParseKeywords).
 	ListKeywordMetadata(ctx context.Context, nodeIds string) ([]ListKeywordMetadataRow, error)
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
+	// The lineage rows of the given nodes (a JSON array of ids).
+	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
 	// Live nodes whose file_path lies in the half-open range [?1, ?2). The watcher
 	// passes "<dir>/" and the exclusive upper bound of that prefix range -- the
 	// prefix with its final byte incremented, which sorts immediately after
@@ -1165,6 +1175,10 @@ type Querier interface {
 	// Same live-node predicate as ListMediaNodes: not archived, not
 	// trashed, not superseded.
 	ListTagCounts(ctx context.Context) ([]ListTagCountsRow, error)
+	// The given nodes (a JSON array of ids) and every node below them over the
+	// edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
+	// write on the given nodes can change.
+	ListTagLineageScope(ctx context.Context, nodeIds string) ([]int64, error)
 	// Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 	// camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
 	// excluding a given node ID.
@@ -1625,7 +1639,7 @@ type Querier interface {
 	TouchUserPAT(ctx context.Context, arg TouchUserPATParams) error
 	// Restores an archived media node back to ACTIVE state.
 	UnarchiveMediaNode(ctx context.Context, id int64) error
-	UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) error
+	UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) (int64, error)
 	// pipeline.RestoreTrashedAsset calls this on the master node and on each
 	// export that master's own trash cascaded (trash_cascades), in the same
 	// transaction. The pipeline function

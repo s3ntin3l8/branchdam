@@ -17,6 +17,7 @@ func TestCommitProjectsEmbeddedKeywords(t *testing.T) {
 	result := Result{
 		Path: "/kw.jpg", FileName: "kw.jpg", FileExt: "jpg",
 		Size: 50, ModTime: time.Now(), FastHash: "eeeeeeeeeeeeeeee",
+		ExifProbed: true,
 		ExifRaw: map[string]string{
 			"XMP:Subject":             `["Sunset","Beach"]`,
 			"XMP:HierarchicalSubject": `["Places|Portugal|Lisbon"]`,
@@ -69,13 +70,25 @@ func TestCommitProjectsEmbeddedKeywords(t *testing.T) {
 		t.Fatalf("tags after XMP:HierarchicalSubject was removed = %v", got)
 	}
 
-	// A pass without exiftool output (an empty exif) deletes nothing.
+	// A pass without exiftool output (exiftool absent or failing) deletes
+	// nothing.
 	result.ExifRaw = nil
+	result.ExifProbed = false
 	result.Make = ""
 	if _, err := Commit(ctx, database, locationID, []Result{result}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got = tagsOf(); len(got) != 1 {
 		t.Fatalf("tags after a probe-less pass = %v", got)
+	}
+
+	// exiftool ran and reported nothing allowlisted: the keywords were the
+	// file's only allowlisted tags and are gone now, so their tags go too.
+	result.ExifProbed = true
+	if _, err := Commit(ctx, database, locationID, []Result{result}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got = tagsOf(); len(got) != 0 {
+		t.Fatalf("tags after a probe that reported no keywords = %v", got)
 	}
 }

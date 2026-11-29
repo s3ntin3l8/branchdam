@@ -670,7 +670,7 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "ffprobe", ffprobeMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
-	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil)
+	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil, r.ExifProbed)
 }
 
 // refreshEmbeddedTags re-derives nodeID's embedded tags (internal/tags) in
@@ -678,16 +678,17 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 // new or differs from prior (nil: every keyword key counts as new). A
 // keyword key in prior that this probe no longer reports is deleted first:
 // the file's keywords were removed, and node_metadata is otherwise
-// upsert-only. An empty exif (exiftool absent, or a probe-less pass) never
-// deletes. Lineage below the node follows on the
+// upsert-only. Only a pass where exiftool actually ran (probed, from
+// Result.ExifProbed) deletes: exiftool absent or failing never does, while a
+// file whose only allowlisted tags were its keywords still loses them. Lineage below the node follows on the
 // coalesced people/tag loop (internal/sync), not per committed file.
-func refreshEmbeddedTags(ctx context.Context, q *sqlcgen.Queries, nodeID int64, exif map[string]string, prior map[metadataRowKey]string) error {
+func refreshEmbeddedTags(ctx context.Context, q *sqlcgen.Queries, nodeID int64, exif map[string]string, prior map[metadataRowKey]string, probed bool) error {
 	changed := false
 	for key := range probe.KeywordKeys {
 		old, seen := prior[metadataRowKey{"exiftool", key}]
 		v, ok := exif[key]
 		switch {
-		case !ok && seen && len(exif) > 0:
+		case !ok && seen && probed:
 			if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: "exiftool", Key: key}); err != nil {
 				return fmt.Errorf("delete node_metadata %s: %w", key, err)
 			}
@@ -763,7 +764,7 @@ type metadataRowKey struct {
 func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode, r Result, stats *Stats, log *slog.Logger) error {
 	exif := exifMetadata(r)
 	ffprobe := ffprobeMetadata(r)
-	if len(exif) > 0 || len(ffprobe) > 0 {
+	if len(exif) > 0 || len(ffprobe) > 0 || r.ExifProbed {
 		// Only spend a ListNodeMetadata read on the writer connection when
 		// the probe actually derived rows to diff against. The pre-#105
 		// persistAllMetadata path made zero DB calls when neither tool
@@ -771,7 +772,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		// reconcileAllMetadata must preserve that. A node that derives
 		// nothing on this pass -- exiftool/ffprobe absent from PATH, or a
 		// genuinely probe-less file -- skips the read and simply keeps its
-		// existing rows untouched.
+		// existing rows untouched. A pass where exiftool ran but reported
+		// nothing allowlisted (r.ExifProbed) still reads: a file whose only
+		// allowlisted tags were its keywords must lose them once removed.
 		existing, err := q.ListNodeMetadata(ctx, node.ID)
 		if err != nil {
 			return fmt.Errorf("list node_metadata for reconcile: %w", err)
@@ -790,7 +793,7 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			return err
 		}
 		written += n
-		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior); err != nil {
+		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
 
@@ -1014,12 +1017,13 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		GPSLatitude:  exif.GPSLatitude,
 		GPSLongitude: exif.GPSLongitude,
 		ExifRaw:      selectExifRaw(exif.Raw),
+		ExifProbed:   true,
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		kv := exifMetadata(r)
 		if err := persistMetadata(ctx, q, nodeID, "exiftool", kv, metadataCap, log); err != nil {
 			return err
 		}
-		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil)
+		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)
 	})
 }
