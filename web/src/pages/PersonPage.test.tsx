@@ -124,6 +124,22 @@ describe("PersonPage", () => {
     expect(api.getFaceCluster).toHaveBeenCalledWith(1, APPEARANCES_PAGE_SIZE, APPEARANCES_PAGE_SIZE);
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
   });
+  it("offers Next from the real total, not from a full page", async () => {
+    const many = Array.from({ length: APPEARANCES_PAGE_SIZE }, (_, i) => appearance({ id: 1000 + i, fileName: `C${i}.MP4` }));
+    vi.mocked(api.getFaceCluster).mockResolvedValue({ cluster: { ...ANNA, count: APPEARANCES_PAGE_SIZE, review: 0 }, appearances: many });
+    renderPerson();
+    expect(await screen.findByTestId("appearance-1000")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next page" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+  });
+
+  it("offers Next when one face more than a page exists", async () => {
+    const many = Array.from({ length: APPEARANCES_PAGE_SIZE }, (_, i) => appearance({ id: 1000 + i, fileName: `C${i}.MP4` }));
+    vi.mocked(api.getFaceCluster).mockResolvedValue({ cluster: { ...ANNA, count: APPEARANCES_PAGE_SIZE + 1, review: 0 }, appearances: many });
+    renderPerson();
+    expect(await screen.findByRole("button", { name: "Next page" })).toBeEnabled();
+  });
+
   it("says the page is empty, not the person, when the last face on a later page goes", async () => {
     const many = Array.from({ length: APPEARANCES_PAGE_SIZE }, (_, i) => appearance({ id: 1000 + i, fileName: `C${i}.MP4` }));
     let rejected = false;
@@ -162,6 +178,22 @@ describe("PersonPage", () => {
     people = [ANNA, BEN];
     await queryClient.invalidateQueries();
     await waitFor(() => expect(within(dialog).queryByRole("option", { name: "Carl" })).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("button", { name: "Move" })).toBeDisabled();
+    expect(api.moveFace).not.toHaveBeenCalled();
+  });
+
+  it("does not retarget the preselected person when they drop out of the list", async () => {
+    let people = [ANNA, BEN, { id: 3, name: "Carl", hidden: false, count: 1, review: 0 } as FaceCluster];
+    vi.mocked(api.listFaceClusters).mockImplementation(() => Promise.resolve({ clusters: people }));
+    const queryClient = renderPerson();
+    const clip = await screen.findByTestId("appearance-12");
+    await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
+    const dialog = await screen.findByRole("dialog");
+    // Anna is excluded (current person), so Ben is preselected without a pick.
+    await waitFor(() => expect(within(dialog).getByRole("combobox")).toHaveValue("2"));
+    people = [ANNA, { id: 3, name: "Carl", hidden: false, count: 1, review: 0 } as FaceCluster];
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(within(dialog).queryByRole("option", { name: "Ben" })).not.toBeInTheDocument());
     expect(within(dialog).getByRole("button", { name: "Move" })).toBeDisabled();
     expect(api.moveFace).not.toHaveBeenCalled();
   });

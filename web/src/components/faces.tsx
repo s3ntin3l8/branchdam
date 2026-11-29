@@ -90,13 +90,14 @@ export function PersonPickerDialog({
   onClose: () => void;
 }) {
   const choices = people.filter((p) => p.name && p.id !== exclude);
-  // Until the user chooses, the first entry is selected, so a list that
-  // arrives after the dialog opened still preselects someone. An explicit
-  // pick is sticky: if that person drops out of a refetched list, nobody is
-  // selected and the confirm button stays disabled until the user picks again,
-  // rather than silently acting on someone else.
-  const [userPicked, setPicked] = useState<number | null>(null);
-  const picked = userPicked ?? choices[0]?.id ?? 0;
+  // The first entry is preselected the first time the list is non-empty (so a
+  // list that arrives after the dialog opened still preselects someone), and
+  // that default is latched like an explicit pick. Either way the selection is
+  // sticky: if that person drops out of a refetched list, nobody is selected
+  // and the confirm button stays disabled until the user picks again, rather
+  // than silently acting on whoever is now first.
+  const [picked, setPicked] = useState<number | null>(null);
+  if (picked === null && choices.length > 0) setPicked(choices[0].id);
   const target = choices.find((p) => p.id === picked);
   return (
     <Dialog title={title} onClose={onClose} dismissible={!pending}>
@@ -107,7 +108,7 @@ export function PersonPickerDialog({
           <label className="block space-y-1 text-neutral-300">
             <span>Person</span>
             <select
-              value={target ? picked : ""}
+              value={target ? target.id : ""}
               onChange={(e) => setPicked(Number(e.target.value))}
               disabled={pending}
               className="block w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-neutral-100"
