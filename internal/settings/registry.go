@@ -701,7 +701,7 @@ var facesFields = []Field{
 	{
 		Key:      "faces.mlUrl",
 		Type:     KindString,
-		Label:    "Immich ML URL",
+		Label:    "Machine-Learning URL",
 		Group:    "Faces",
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.Faces.MLURL },

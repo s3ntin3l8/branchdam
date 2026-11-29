@@ -295,27 +295,27 @@ func TestWorkerScansMastersAndExportsSkipsProxies(t *testing.T) {
 func TestWorkerFailedIsRetriedThenStops(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	// A file the decoder cannot read: FAILED, retried up to three times.
-	bad := filepath.Join(e.root, "archive", "broken.png")
-	if err := os.MkdirAll(filepath.Dir(bad), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bad, []byte("not a png"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	id := e.node(bad, e.locID)
+	// A file the guard refuses to open (outside every storage location):
+	// FAILED, retried until the third attempt, then left alone.
+	stray := filepath.Join(e.root, "elsewhere", "stray.png")
+	writePNG(t, stray)
+	id := e.node(stray, e.locID)
 	w := e.worker()
 	for i := 1; i <= 4; i++ {
 		if _, err := w.Run(ctx); err != nil {
 			t.Fatal(err)
 		}
+		st := e.states()[id]
+		want := int64(i)
+		if want > 3 {
+			want = 3
+		}
+		if st.State != "FAILED" || st.Attempts != want {
+			t.Fatalf("pass %d: state %s attempts %d, want FAILED %d", i, st.State, st.Attempts, want)
+		}
 	}
-	st := e.states()[id]
-	if st.State == "DONE" {
-		t.Fatalf("broken file DONE")
-	}
-	if st.State == "FAILED" && st.Attempts != 3 {
-		t.Fatalf("attempts %d", st.Attempts)
+	if e.idx.Len() != 0 {
+		t.Fatal("failed node indexed")
 	}
 }
 
