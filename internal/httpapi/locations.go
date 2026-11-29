@@ -207,6 +207,7 @@ func (s *Server) handlePutAssetLocation(ctx context.Context, in *PutAssetLocatio
 	}); err != nil {
 		return nil, err
 	}
+	s.autoInherit(ctx, in.ID)
 	out := &AssetLocationOutput{}
 	out.Body.Location = loc
 	return out, nil

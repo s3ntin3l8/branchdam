@@ -138,6 +138,23 @@ func HasResolvedButIneligibleParent(edges []sqlcgen.MediaEdge) bool {
 	return false
 }
 
+// IsExpectedInheritSkip reports whether err means the node is not an eligible
+// inheritance target right now (no parent, ineligible parent, project file,
+// missing/trashed node, read-only tier, or unavailable parent) rather than a
+// transient I/O or tool failure.
+func IsExpectedInheritSkip(err error) bool {
+	var parentUnavail *ErrParentUnavailable
+	var readOnlyTier *storage.ErrReadOnlyTier
+	return errors.Is(err, ErrNoParent) ||
+		errors.Is(err, ErrIneligibleParent) ||
+		errors.Is(err, ErrIsProjectFile) ||
+		errors.Is(err, ErrChildMissing) ||
+		errors.Is(err, ErrChildTrashed) ||
+		errors.Is(err, ErrNodeNotFound) ||
+		errors.As(err, &readOnlyTier) ||
+		errors.As(err, &parentUnavail)
+}
+
 // ErrPostWriteRefreshFailed indicates that WriteTags modified the file on disk,
 // but the subsequent RefreshNodeAfterInPlaceWrite failed to re-read or re-hash it.
 type ErrPostWriteRefreshFailed struct {

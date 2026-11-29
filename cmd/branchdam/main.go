@@ -357,6 +357,7 @@ func main() {
 	defer geotagUnsubscribe()
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
+		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
 	geotagWorker.Start(ctx, 0)
@@ -728,8 +729,8 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		}
 	}
 	if geotagWorker != nil {
-		// Its loop stops on ctx.Done; Wait joins the in-flight batch (one
-		// short writer transaction) before db.Close.
+		// Its loop stops on ctx.Done; Wait joins the current pass (which
+		// may include an in-flight InheritMetadata call) before db.Close.
 		if !waitBounded(joinCtx, log, "geotagWorker.Wait()", geotagWorker.Wait) {
 			*dbUnsafeToClose = true
 		}

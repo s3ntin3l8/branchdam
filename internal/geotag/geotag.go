@@ -40,6 +40,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -65,6 +67,14 @@ const DefaultInterval = 2 * time.Minute
 // DefaultBatchSize bounds the nodes written per writer transaction.
 const DefaultBatchSize = 200
 
+// DefaultInheritBudget bounds how many nodes one Run stamps via exiftool so
+// a large initial index does not stall SSE notifications or shutdown.
+const DefaultInheritBudget = 20
+
+// maxInheritRetries caps retries for a node whose InheritMetadata call fails
+// with a transient error, so a permanently broken file does not spin forever.
+const maxInheritRetries = 3
+
 // DefaultMinGap is the shortest time between two kicked passes: during a
 // scan the SSE hub fires for every file, and a pass is a full nomination
 // query.
@@ -74,16 +84,27 @@ const DefaultMinGap = 10 * time.Second
 // nomination that never settles cannot spin the loop.
 const maxRounds = 16
 
+type pendingInheritItem struct {
+	nodeID   int64
+	attempts int
+}
+
 // Worker is the background geotagger. Create with NewWorker.
 type Worker struct {
-	db        *db.DB
-	guard     *storage.Guard
-	log       *slog.Logger
-	enabled   func() bool
-	notify    func()
-	batchSize int
-	minGap    time.Duration
-	kicks     <-chan struct{}
+	db            *db.DB
+	guard         *storage.Guard
+	log           *slog.Logger
+	enabled       func() bool
+	autoInherit   func() bool
+	prober        *probe.Prober
+	notify        func()
+	batchSize     int
+	inheritBudget int
+	minGap        time.Duration
+	kicks         <-chan struct{}
+
+	inheritMu      sync.Mutex
+	pendingInherit []pendingInheritItem
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -96,6 +117,16 @@ type Option func(*Worker)
 // WithEnabled sets the live on/off switch (metadata.autoLocation). Nil
 // means always on.
 func WithEnabled(fn func() bool) Option { return func(w *Worker) { w.enabled = fn } }
+
+// WithAutoInherit re-runs metadata inheritance for each node whose
+// node_locations row the worker just wrote, when enabled() is true and
+// prober has exiftool. Nil enabled or nil prober leaves it off.
+func WithAutoInherit(enabled func() bool, prober *probe.Prober) Option {
+	return func(w *Worker) {
+		w.autoInherit = enabled
+		w.prober = prober
+	}
+}
 
 // WithNotify sets the callback run after a pass changed anything, normally
 // sse.Hub.Broadcast so open pages re-fetch.
@@ -118,6 +149,15 @@ func WithBatchSize(n int) Option {
 	}
 }
 
+// WithInheritBudget overrides DefaultInheritBudget.
+func WithInheritBudget(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.inheritBudget = n
+		}
+	}
+}
+
 // NewWorker creates a geotag worker. guard reads DJI .srt files; nil
 // skips that source. log may be nil (discarding).
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Worker {
@@ -125,14 +165,15 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		log = slog.New(slog.DiscardHandler)
 	}
 	w := &Worker{
-		db:        database,
-		guard:     guard,
-		log:       log,
-		enabled:   func() bool { return true },
-		notify:    func() {},
-		batchSize: DefaultBatchSize,
-		minGap:    DefaultMinGap,
-		kick:      make(chan struct{}, 1),
+		db:            database,
+		guard:         guard,
+		log:           log,
+		enabled:       func() bool { return true },
+		notify:        func() {},
+		batchSize:     DefaultBatchSize,
+		inheritBudget: DefaultInheritBudget,
+		minGap:        DefaultMinGap,
+		kick:          make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -241,8 +282,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := geo.Ready(); err != nil {
 		return total, err
 	}
+	notified := false
 	defer func() {
-		if total.Written+total.Removed > 0 {
+		if !notified && total.Written+total.Removed > 0 {
 			w.notify()
 		}
 	}()
@@ -261,6 +303,11 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			break
 		}
 	}
+	if total.Written+total.Removed > 0 {
+		notified = true
+		w.notify()
+	}
+	w.drainPendingInherit(ctx)
 	return total, nil
 }
 
@@ -374,20 +421,28 @@ func (w *Worker) pass(ctx context.Context) (Stats, error) {
 		if len(rows) == 0 {
 			return stats, nil
 		}
+		var written []int64
 		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			places, err := q.ListPlaces(ctx)
 			if err != nil {
 				return fmt.Errorf("list places: %w", err)
 			}
 			for _, row := range rows {
-				if err := applyCandidate(ctx, q, row, places, &stats); err != nil {
+				wrote, err := applyCandidate(ctx, q, row, places, &stats)
+				if err != nil {
 					return fmt.Errorf("node %d: %w", row.NodeID, err)
+				}
+				if wrote {
+					written = append(written, row.NodeID)
 				}
 			}
 			return nil
 		})
 		if err != nil {
 			return stats, err
+		}
+		if len(written) > 0 {
+			w.enqueueInherit(written)
 		}
 		after = rows[len(rows)-1].NodeID
 		if len(rows) < w.batchSize {
@@ -396,7 +451,7 @@ func (w *Worker) pass(ctx context.Context) (Stats, error) {
 	}
 }
 
-func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeotagCandidatesRow, places []sqlcgen.Place, stats *Stats) error {
+func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeotagCandidatesRow, places []sqlcgen.Place, stats *Stats) (bool, error) {
 	switch {
 	case row.CurSource == "user":
 		// Only nominated for a stale geocoder_version: refresh the names,
@@ -407,20 +462,20 @@ func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeo
 			Admin1: p.Admin1, City: p.City, GeocoderVersion: geo.Version,
 		})
 		if err != nil {
-			return err
+			return false, err
 		}
 		stats.Written += int(n)
-		return nil
+		return n > 0, nil
 	case row.WantSource == "":
 		n, err := q.DeleteDerivedNodeLocation(ctx, row.NodeID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if n > 0 {
 			stats.Removed++
-			return q.DeleteNodePlacesForNode(ctx, row.NodeID)
+			return false, q.DeleteNodePlacesForNode(ctx, row.NodeID)
 		}
-		return nil
+		return false, nil
 	}
 	p, _ := geo.Lookup(row.WantLat, row.WantLon)
 	n, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
@@ -436,14 +491,99 @@ func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeo
 		GeocoderVersion: geo.Version,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if n == 0 {
 		// A person set this node's location after the candidate was read.
-		return nil
+		return false, nil
 	}
 	stats.Written++
-	return syncNodePlaces(ctx, q, row.NodeID, row.WantLat, row.WantLon, places)
+	return true, syncNodePlaces(ctx, q, row.NodeID, row.WantLat, row.WantLon, places)
+}
+
+// enqueueInherit records node IDs whose node_locations row was just written so
+// drainPendingInherit can re-run metadata inheritance outside any writer
+// transaction. Nodes are queued even when autoInherit is currently toggled off
+// so re-enabling the setting picks them up on the next Run.
+func (w *Worker) enqueueInherit(nodeIDs []int64) {
+	if w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
+		return
+	}
+	w.inheritMu.Lock()
+	defer w.inheritMu.Unlock()
+	seen := make(map[int64]struct{}, len(w.pendingInherit))
+	for _, item := range w.pendingInherit {
+		seen[item.nodeID] = struct{}{}
+	}
+	for _, id := range nodeIDs {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		w.pendingInherit = append(w.pendingInherit, pendingInheritItem{nodeID: id})
+	}
+}
+
+// drainPendingInherit processes up to inheritBudget queued nodes, preserving
+// any unattempted or transiently-failing items for the next Run.
+func (w *Worker) drainPendingInherit(ctx context.Context) {
+	if w.autoInherit == nil || !w.autoInherit() || w.prober == nil || !w.prober.HasExiftool() {
+		return
+	}
+	w.inheritMu.Lock()
+	if len(w.pendingInherit) == 0 {
+		w.inheritMu.Unlock()
+		return
+	}
+	n := len(w.pendingInherit)
+	if w.inheritBudget > 0 && n > w.inheritBudget {
+		n = w.inheritBudget
+	}
+	batch := make([]pendingInheritItem, n)
+	copy(batch, w.pendingInherit[:n])
+	w.pendingInherit = w.pendingInherit[n:]
+	moreBudget := len(w.pendingInherit) > 0
+	w.inheritMu.Unlock()
+
+	deps := pipeline.InheritDeps{
+		DB:     w.db,
+		Guard:  w.guard,
+		Prober: w.prober,
+		Log:    w.log,
+	}
+	var retry []pendingInheritItem
+	for i, item := range batch {
+		if ctx.Err() != nil {
+			retry = append(retry, batch[i:]...)
+			break
+		}
+		if _, err := pipeline.InheritMetadata(ctx, deps, item.nodeID); err != nil {
+			var rErr *pipeline.ErrPostWriteRefreshFailed
+			switch {
+			case errors.As(err, &rErr):
+				w.log.Error("geotag: CRITICAL: auto-inherit wrote file but post-write refresh failed; retrying immediate fallback refresh to prevent version collision", "nodeID", item.nodeID, "err", err)
+				if node, nErr := w.db.Reader.GetMediaNodeByID(ctx, item.nodeID); nErr == nil {
+					_ = pipeline.RefreshNodeAfterInPlaceWrite(ctx, w.db, w.guard, node)
+				}
+			case pipeline.IsExpectedInheritSkip(err):
+				// Not an inheritance child, read-only tier, project file, or missing: nothing to stamp.
+			default:
+				w.log.Warn("geotag: auto-inherit metadata failed", "nodeID", item.nodeID, "err", err)
+				item.attempts++
+				if item.attempts < maxInheritRetries {
+					retry = append(retry, item)
+				}
+			}
+		}
+	}
+	if len(retry) > 0 {
+		w.inheritMu.Lock()
+		w.pendingInherit = append(retry, w.pendingInherit...)
+		w.inheritMu.Unlock()
+	}
+	if moreBudget && ctx.Err() == nil {
+		w.Kick()
+	}
 }
 
 // syncNodePlaces replaces the node's place memberships with the places
