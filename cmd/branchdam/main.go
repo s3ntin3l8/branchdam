@@ -729,8 +729,8 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		}
 	}
 	if geotagWorker != nil {
-		// Its loop stops on ctx.Done; Wait joins the in-flight batch (one
-		// short writer transaction) before db.Close.
+		// Its loop stops on ctx.Done; Wait joins the current pass (which
+		// may include an in-flight InheritMetadata call) before db.Close.
 		if !waitBounded(joinCtx, log, "geotagWorker.Wait()", geotagWorker.Wait) {
 			*dbUnsafeToClose = true
 		}

@@ -67,6 +67,14 @@ const DefaultInterval = 2 * time.Minute
 // DefaultBatchSize bounds the nodes written per writer transaction.
 const DefaultBatchSize = 200
 
+// DefaultInheritBudget bounds how many nodes one Run stamps via exiftool so
+// a large initial index does not stall SSE notifications or shutdown.
+const DefaultInheritBudget = 20
+
+// maxInheritRetries caps retries for a node whose InheritMetadata call fails
+// with a transient error, so a permanently broken file does not spin forever.
+const maxInheritRetries = 3
+
 // DefaultMinGap is the shortest time between two kicked passes: during a
 // scan the SSE hub fires for every file, and a pass is a full nomination
 // query.
@@ -76,18 +84,27 @@ const DefaultMinGap = 10 * time.Second
 // nomination that never settles cannot spin the loop.
 const maxRounds = 16
 
+type pendingInheritItem struct {
+	nodeID   int64
+	attempts int
+}
+
 // Worker is the background geotagger. Create with NewWorker.
 type Worker struct {
-	db          *db.DB
-	guard       *storage.Guard
-	log         *slog.Logger
-	enabled     func() bool
-	autoInherit func() bool
-	prober      *probe.Prober
-	notify      func()
-	batchSize   int
-	minGap      time.Duration
-	kicks       <-chan struct{}
+	db            *db.DB
+	guard         *storage.Guard
+	log           *slog.Logger
+	enabled       func() bool
+	autoInherit   func() bool
+	prober        *probe.Prober
+	notify        func()
+	batchSize     int
+	inheritBudget int
+	minGap        time.Duration
+	kicks         <-chan struct{}
+
+	inheritMu      sync.Mutex
+	pendingInherit []pendingInheritItem
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -132,6 +149,15 @@ func WithBatchSize(n int) Option {
 	}
 }
 
+// WithInheritBudget overrides DefaultInheritBudget.
+func WithInheritBudget(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.inheritBudget = n
+		}
+	}
+}
+
 // NewWorker creates a geotag worker. guard reads DJI .srt files; nil
 // skips that source. log may be nil (discarding).
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Worker {
@@ -139,14 +165,15 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		log = slog.New(slog.DiscardHandler)
 	}
 	w := &Worker{
-		db:        database,
-		guard:     guard,
-		log:       log,
-		enabled:   func() bool { return true },
-		notify:    func() {},
-		batchSize: DefaultBatchSize,
-		minGap:    DefaultMinGap,
-		kick:      make(chan struct{}, 1),
+		db:            database,
+		guard:         guard,
+		log:           log,
+		enabled:       func() bool { return true },
+		notify:        func() {},
+		batchSize:     DefaultBatchSize,
+		inheritBudget: DefaultInheritBudget,
+		minGap:        DefaultMinGap,
+		kick:          make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -255,8 +282,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := geo.Ready(); err != nil {
 		return total, err
 	}
+	notified := false
 	defer func() {
-		if total.Written+total.Removed > 0 {
+		if !notified && total.Written+total.Removed > 0 {
 			w.notify()
 		}
 	}()
@@ -275,6 +303,11 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			break
 		}
 	}
+	if total.Written+total.Removed > 0 {
+		notified = true
+		w.notify()
+	}
+	w.drainPendingInherit(ctx)
 	return total, nil
 }
 
@@ -409,7 +442,7 @@ func (w *Worker) pass(ctx context.Context) (Stats, error) {
 			return stats, err
 		}
 		if len(written) > 0 {
-			w.inheritNodes(ctx, written)
+			w.enqueueInherit(written)
 		}
 		after = rows[len(rows)-1].NodeID
 		if len(rows) < w.batchSize {
@@ -468,51 +501,89 @@ func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeo
 	return true, syncNodePlaces(ctx, q, row.NodeID, row.WantLat, row.WantLon, places)
 }
 
-// inheritNodes re-runs metadata inheritance for each node whose node_locations
-// row was just written, outside the writer transaction so exiftool I/O never
-// holds the SQLite writer connection.
-func (w *Worker) inheritNodes(ctx context.Context, nodeIDs []int64) {
+// enqueueInherit records node IDs whose node_locations row was just written so
+// drainPendingInherit can re-run metadata inheritance outside any writer
+// transaction. Nodes are queued even when autoInherit is currently toggled off
+// so re-enabling the setting picks them up on the next Run.
+func (w *Worker) enqueueInherit(nodeIDs []int64) {
+	if w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
+		return
+	}
+	w.inheritMu.Lock()
+	defer w.inheritMu.Unlock()
+	seen := make(map[int64]struct{}, len(w.pendingInherit))
+	for _, item := range w.pendingInherit {
+		seen[item.nodeID] = struct{}{}
+	}
+	for _, id := range nodeIDs {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		w.pendingInherit = append(w.pendingInherit, pendingInheritItem{nodeID: id})
+	}
+}
+
+// drainPendingInherit processes up to inheritBudget queued nodes, preserving
+// any unattempted or transiently-failing items for the next Run.
+func (w *Worker) drainPendingInherit(ctx context.Context) {
 	if w.autoInherit == nil || !w.autoInherit() || w.prober == nil || !w.prober.HasExiftool() {
 		return
 	}
+	w.inheritMu.Lock()
+	if len(w.pendingInherit) == 0 {
+		w.inheritMu.Unlock()
+		return
+	}
+	n := len(w.pendingInherit)
+	if w.inheritBudget > 0 && n > w.inheritBudget {
+		n = w.inheritBudget
+	}
+	batch := make([]pendingInheritItem, n)
+	copy(batch, w.pendingInherit[:n])
+	w.pendingInherit = w.pendingInherit[n:]
+	moreBudget := len(w.pendingInherit) > 0
+	w.inheritMu.Unlock()
+
 	deps := pipeline.InheritDeps{
 		DB:     w.db,
 		Guard:  w.guard,
 		Prober: w.prober,
 		Log:    w.log,
 	}
-	for _, nodeID := range nodeIDs {
+	var retry []pendingInheritItem
+	for i, item := range batch {
 		if ctx.Err() != nil {
-			return
+			retry = append(retry, batch[i:]...)
+			break
 		}
-		if _, err := pipeline.InheritMetadata(ctx, deps, nodeID); err != nil {
+		if _, err := pipeline.InheritMetadata(ctx, deps, item.nodeID); err != nil {
 			var rErr *pipeline.ErrPostWriteRefreshFailed
 			switch {
 			case errors.As(err, &rErr):
-				w.log.Error("geotag: CRITICAL: auto-inherit wrote file but post-write refresh failed; retrying immediate fallback refresh to prevent version collision", "nodeID", nodeID, "err", err)
-				if node, nErr := w.db.Reader.GetMediaNodeByID(ctx, nodeID); nErr == nil {
+				w.log.Error("geotag: CRITICAL: auto-inherit wrote file but post-write refresh failed; retrying immediate fallback refresh to prevent version collision", "nodeID", item.nodeID, "err", err)
+				if node, nErr := w.db.Reader.GetMediaNodeByID(ctx, item.nodeID); nErr == nil {
 					_ = pipeline.RefreshNodeAfterInPlaceWrite(ctx, w.db, w.guard, node)
 				}
-			case isExpectedInheritSkip(err):
+			case pipeline.IsExpectedInheritSkip(err):
 				// Not an inheritance child, read-only tier, project file, or missing: nothing to stamp.
 			default:
-				w.log.Warn("geotag: auto-inherit metadata failed", "nodeID", nodeID, "err", err)
+				w.log.Warn("geotag: auto-inherit metadata failed", "nodeID", item.nodeID, "err", err)
+				item.attempts++
+				if item.attempts < maxInheritRetries {
+					retry = append(retry, item)
+				}
 			}
 		}
 	}
-}
-
-func isExpectedInheritSkip(err error) bool {
-	var parentUnavail *pipeline.ErrParentUnavailable
-	var readOnlyTier *storage.ErrReadOnlyTier
-	return errors.Is(err, pipeline.ErrNoParent) ||
-		errors.Is(err, pipeline.ErrIneligibleParent) ||
-		errors.Is(err, pipeline.ErrIsProjectFile) ||
-		errors.Is(err, pipeline.ErrChildMissing) ||
-		errors.Is(err, pipeline.ErrChildTrashed) ||
-		errors.Is(err, pipeline.ErrNodeNotFound) ||
-		errors.As(err, &readOnlyTier) ||
-		errors.As(err, &parentUnavail)
+	if len(retry) > 0 {
+		w.inheritMu.Lock()
+		w.pendingInherit = append(retry, w.pendingInherit...)
+		w.inheritMu.Unlock()
+	}
+	if moreBudget && ctx.Err() == nil {
+		w.Kick()
+	}
 }
 
 // syncNodePlaces replaces the node's place memberships with the places

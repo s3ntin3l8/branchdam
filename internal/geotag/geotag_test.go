@@ -961,4 +961,184 @@ func TestWorkerStampsResolvedPlaceIntoInheritanceChild(t *testing.T) {
 			t.Errorf("read-only tier must not be written to, got %v", got)
 		}
 	})
+
+	t.Run("does not touch a node with no winning parent edge", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		standalone := e.nodeNamed("standalone", ".jpg")
+		e.writeFile("standalone.jpg", []byte("standalone bytes\n"))
+		e.gps(standalone, parisLat, parisLon)
+
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+		stats, err := w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if stats.Written != 1 {
+			t.Fatalf("stats.Written = %d, want 1", stats.Written)
+		}
+		if got := writtenTags(t, writeLog); len(got) != 0 {
+			t.Errorf("standalone node must not be written to, got %v", got)
+		}
+	})
+
+	t.Run("retries queued node when autoInherit is toggled off then back on", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("child bytes\n"))
+
+		e.gps(parent, berlinLat, berlinLon)
+		e.gps(child, parisLat, parisLon)
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		enabled := false
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return enabled }, prober))
+		stats, err := w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("first Run: %v", err)
+		}
+		if stats.Written != 2 {
+			t.Fatalf("first stats.Written = %d, want 2", stats.Written)
+		}
+		if got := writtenTags(t, writeLog); len(got) != 0 {
+			t.Fatalf("autoInherit off must write no file, got %v", got)
+		}
+
+		// Re-enabling autoInherit must stamp the queued child on the next Run.
+		enabled = true
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatalf("second Run: %v", err)
+		}
+		writes := writtenTags(t, writeLog)
+		if !hasWrittenTag(writes, "-XMP-photoshop:City=Paris") {
+			t.Errorf("expected queued child to be stamped with Paris after re-enabling, got %v", writes)
+		}
+	})
+
+	t.Run("retries when exiftool fails transiently", func(t *testing.T) {
+		e := newEnv(t)
+		dir := t.TempDir()
+		logPath := filepath.Join(dir, "writes.log")
+		failFlag := filepath.Join(dir, "fail")
+		if err := os.WriteFile(failFlag, []byte("1"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		script := `#!/bin/sh
+if [ -f "$EXIFTOOL_FAIL_FLAG" ]; then
+  echo "transient exiftool error" >&2
+  exit 1
+fi
+mode=read
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    mode=write
+  fi
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ "$mode" = write ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      ?*=*)
+        printf '%s\n' "$arg" >> "$EXIFTOOL_WRITE_LOG"
+        printf '%s\n' "${arg#-}" >> "$path"
+        ;;
+    esac
+  done
+  echo "1 image files updated"
+  exit 0
+fi
+printf '[{"SourceFile":"%s"}]\n' "$path"
+exit 0
+`
+		if err := os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+		t.Setenv("EXIFTOOL_FAIL_FLAG", failFlag)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("child bytes\n"))
+		e.gps(parent, berlinLat, berlinLon)
+		e.gps(child, parisLat, parisLon)
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatalf("first Run: %v", err)
+		}
+		if got := writtenTags(t, logPath); len(got) != 0 {
+			t.Fatalf("expected no writes on failed exiftool run, got %v", got)
+		}
+
+		// Clear transient failure and run again.
+		if err := os.Remove(failFlag); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatalf("second Run: %v", err)
+		}
+		writes := writtenTags(t, logPath)
+		if !hasWrittenTag(writes, "-XMP-photoshop:City=Paris") {
+			t.Errorf("expected retry to stamp Paris, got %v", writes)
+		}
+	})
+
+	t.Run("caps inheritance per Run by inheritBudget and drains the rest next Run", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child1 := e.nodeNamed("child1", ".jpg")
+		child2 := e.nodeNamed("child2", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child1.jpg", []byte("child1 bytes\n"))
+		e.writeFile("child2.jpg", []byte("child2 bytes\n"))
+
+		e.gps(parent, berlinLat, berlinLon)
+		e.gps(child1, parisLat, parisLon)
+		e.gps(child2, lisbonLat, lisbonLon)
+		e.edge(parent, child1, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+		e.edge(parent, child2, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		// Budget of 2 covers parent (expected skip) + child1; child2 waits for the next Run.
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithInheritBudget(2), WithAutoInherit(func() bool { return true }, prober))
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatalf("first Run: %v", err)
+		}
+		writes := writtenTags(t, writeLog)
+		if !hasWrittenTag(writes, "-XMP-photoshop:City=Paris") {
+			t.Errorf("expected child1 (Paris) in first Run, got %v", writes)
+		}
+		if hasWrittenTag(writes, "-XMP-photoshop:City=Lisbon") {
+			t.Errorf("child2 (Lisbon) exceeded inheritBudget=2 in first Run: %v", writes)
+		}
+
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatalf("second Run: %v", err)
+		}
+		writes = writtenTags(t, writeLog)
+		if !hasWrittenTag(writes, "-XMP-photoshop:City=Lisbon") {
+			t.Errorf("expected child2 (Lisbon) in second Run, got %v", writes)
+		}
+	})
 }

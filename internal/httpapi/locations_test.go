@@ -6,13 +6,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 func TestAssetLocationsAndPlaces(t *testing.T) {
@@ -294,4 +300,105 @@ func TestPutLocationRejectsNoFix(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, "/api/v1/assets/1/location", cookie, []byte(`{"lat":0,"lon":0}`)))
 	assert.Equal(t, http.StatusBadRequest, rr.Code, "body: %s", rr.Body.String())
+}
+
+func TestPutAssetLocationAutoInheritsChild(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "writes.log")
+	script := `#!/bin/sh
+mode=read
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    mode=write
+  fi
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ "$mode" = write ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      ?*=*)
+        printf '%s\n' "$arg" >> "$EXIFTOOL_WRITE_LOG"
+        printf '%s\n' "${arg#-}" >> "$path"
+        ;;
+    esac
+  done
+  echo "1 image files updated"
+  exit 0
+fi
+printf '[{"SourceFile":"%s"}]\n' "$path"
+exit 0
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	parentPath := filepath.Join(root, "parent.jpg")
+	childPath := filepath.Join(root, "child.jpg")
+	require.NoError(t, os.WriteFile(parentPath, []byte("parent\n"), 0o644))
+	require.NoError(t, os.WriteFile(childPath, []byte("child\n"), 0o644))
+
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+
+	var locID, childID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+		parent, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abab-0000-7000-8000-000000000010", StorageLocationID: loc.ID,
+			FilePath: parentPath, FileName: "parent.jpg", FileExt: ".jpg",
+			SizeBytes: 7, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		child, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abab-0000-7000-8000-000000000011", StorageLocationID: loc.ID,
+			FilePath: childPath, FileName: "child.jpg", FileExt: ".jpg",
+			SizeBytes: 6, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		childID = child.ID
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: parent.ID, TargetNodeID: child.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.95, Tier: 2, Resolver: "stem", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	srv.guard = storage.NewGuard([]storage.Location{{ID: locID, Name: "exports", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Auth:     config.Auth{Mode: "both"},
+		Metadata: config.Metadata{AutoInherit: true},
+	}}
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/location", childID), cookie,
+		[]byte(`{"lat":48.8566,"lon":2.3522}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+
+	data, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	writes := strings.Split(strings.TrimSpace(string(data)), "\n")
+	assert.Contains(t, writes, "-XMP-photoshop:City=Paris")
+	assert.Contains(t, writes, "-XMP-photoshop:Country=France")
 }
