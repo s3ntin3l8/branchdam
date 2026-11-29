@@ -101,28 +101,48 @@ type SuggestionStats struct {
 // proposal is not a candidate, so a second pass writes nothing.
 //
 // It never writes node_locations, and does no filesystem I/O.
+//
+// The pass is bounded per Run (suggestBudget) and resumes where the
+// previous one stopped, so a catalogue with many assets to examine is
+// swept over several passes instead of being examined in full on every
+// interval. A pass that reaches the end of the candidate set starts over
+// at the first id, so every candidate is examined once per sweep.
 func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	var stats SuggestionStats
 	if w.db == nil {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
 	window := int64(SuggestionWindow / time.Second)
-	var after int64
-	for {
+	after := w.suggestResumePoint()
+	budget := w.suggestBudget
+	if budget <= 0 {
+		budget = DefaultSuggestBudget
+	}
+	examined := 0
+	for examined < budget {
 		if err := ctx.Err(); err != nil {
 			return stats, err
+		}
+		// The batch never reads past the budget, so a pass examines at
+		// most `budget` candidates.
+		lim := int64(suggestionBatch)
+		if remaining := int64(budget - examined); remaining < lim {
+			lim = remaining
 		}
 		candidates, err := w.db.Reader.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
 			AfterID:       after,
 			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
-			Lim:           int64(suggestionBatch),
+			Lim:           lim,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list location suggestion candidates: %w", err)
 		}
 		if len(candidates) == 0 {
+			// The end of the candidate set: the next sweep starts over.
+			w.setSuggestResumePoint(0)
 			return stats, nil
 		}
+		examined += len(candidates)
 		stats.Candidates += len(candidates)
 		maxID := candidates[len(candidates)-1].NodeID
 		neighbours, err := w.db.Reader.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
@@ -165,10 +185,33 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			stats.Suggested += written
 		}
 		after = maxID
-		if len(candidates) < suggestionBatch {
+		if len(candidates) < int(lim) {
+			// The end of the candidate set: the next sweep starts over.
+			w.setSuggestResumePoint(0)
 			return stats, nil
 		}
 	}
+	// The budget ran out before the end of the candidate set: the next
+	// pass resumes here, so the sweep covers the whole set over several
+	// passes.
+	w.setSuggestResumePoint(after)
+	return stats, nil
+}
+
+// suggestResumePoint is the node id the next suggestion pass resumes
+// after, so a budgeted pass sweeps the candidate set over several passes
+// instead of restarting at the first id every time.
+func (w *Worker) suggestResumePoint() int64 {
+	w.suggestMu.Lock()
+	defer w.suggestMu.Unlock()
+	return w.suggestCursor
+}
+
+// setSuggestResumePoint records where the next suggestion pass resumes.
+func (w *Worker) setSuggestResumePoint(nodeID int64) {
+	w.suggestMu.Lock()
+	defer w.suggestMu.Unlock()
+	w.suggestCursor = nodeID
 }
 
 // suggestionProposal is one proposal, ready to be written.

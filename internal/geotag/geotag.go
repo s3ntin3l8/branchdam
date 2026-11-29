@@ -71,6 +71,12 @@ const DefaultBatchSize = 200
 // a large initial index does not stall SSE notifications or shutdown.
 const DefaultInheritBudget = 20
 
+// DefaultSuggestBudget bounds how many candidate assets one suggestion pass
+// examines. A pass over a large catalogue would otherwise examine every
+// GPS-less asset on every interval; the budget spreads the work over
+// several passes, and the next pass resumes where the previous one stopped.
+const DefaultSuggestBudget = 2000
+
 // maxInheritRetries caps retries for a node whose InheritMetadata call fails
 // with a transient error, so a permanently broken file does not spin forever.
 const maxInheritRetries = 3
@@ -100,11 +106,18 @@ type Worker struct {
 	notify        func()
 	batchSize     int
 	inheritBudget int
+	suggestBudget int
 	minGap        time.Duration
 	kicks         <-chan struct{}
 
 	inheritMu      sync.Mutex
 	pendingInherit []pendingInheritItem
+
+	// suggestCursor is the node id the next suggestion pass resumes
+	// after, so a budgeted pass sweeps the candidate set over several
+	// passes instead of restarting at the first id every time.
+	suggestMu     sync.Mutex
+	suggestCursor int64
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -158,6 +171,15 @@ func WithInheritBudget(n int) Option {
 	}
 }
 
+// WithSuggestBudget overrides DefaultSuggestBudget.
+func WithSuggestBudget(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.suggestBudget = n
+		}
+	}
+}
+
 // NewWorker creates a geotag worker. guard reads DJI .srt files; nil
 // skips that source. log may be nil (discarding).
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Worker {
@@ -172,6 +194,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		notify:        func() {},
 		batchSize:     DefaultBatchSize,
 		inheritBudget: DefaultInheritBudget,
+		suggestBudget: DefaultSuggestBudget,
 		minGap:        DefaultMinGap,
 		kick:          make(chan struct{}, 1),
 	}
@@ -238,8 +261,15 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 			return
 		}
 		if w.enabled() {
-			if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			s, err := w.Run(ctx)
+			if err != nil && ctx.Err() == nil {
 				w.log.Warn("geotag: pass failed", "err", err)
+			} else if err == nil && (s.Suggested > 0 || s.Candidates > 0) {
+				// The suggestion pass is the only signal that a
+				// proposal was written, and the candidate count is
+				// the only signal that a pass examined rows and
+				// proposed nothing.
+				w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "candidates", s.Candidates)
 			}
 		} else {
 			// The location pass is off, but a queued file stamp still

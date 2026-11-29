@@ -199,7 +199,7 @@ Every migration after `00001_init.sql`, in order:
 | `00046_actor_audit_auth_provider.sql` | `actor_audit.auth_provider` (nullable, CHECK `authentik`/`local`/`pat`/`oauth`), `actor_audit.pat_id` (nullable FK to `user_pats`, ON DELETE RESTRICT) | A PAT request and the owner's own click used to look identical. `auth_provider` is NULL for machine/system/anonymous actors and for rows written before this migration; an empty forward-auth provider is stored as `authentik`. `pat_id` names the token. `oauth` is reserved and unused |
 | `00047_media_edges_review_source.sql` | `media_edges.review_source` (nullable, CHECK `human`/`assistant`); `v_media_edges_resolved` recreated to expose it | An assistant confirm stays `CONFIRMED`. The column records who decided: `human` from the REST confirm, reject and manual-create routes, `assistant` from the MCP review tools. NULL is a resolver row or a reset decision. Down drops the column and restores the previous view |
 | `00049_node_locations.sql` | `node_locations` (one row per node), `places`, `node_places`; `v_media_nodes_search` and every FTS trigger recreated, plus triggers on the three new tables | Where an asset was shot, resolved offline by `internal/geotag`. See "Locations" below. `node_locations` and `node_places` are auxiliary (rows are deleted when evidence goes away); FKs stay `RESTRICT`. Down drops the tables and restores the 00048 view and triggers |
-| `00050_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
+| `00051_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -428,7 +428,7 @@ already carries and never rewrites it.
 
 ### Location suggestions
 
-`node_location_suggestions` (migration 00050) holds *proposed* locations:
+`node_location_suggestions` (migration 00051) holds *proposed* locations:
 a point a person has not looked at yet. Camera footage has no GPS of its
 own, but the phone clips shot alongside it do, and the two live in separate
 folders -- so the match is made by capture time, not by folder.
@@ -471,7 +471,11 @@ carries a point is not a candidate either: no neighbour can be matched for
 it, so it leaves the candidate set instead of being examined on every pass.
 An asset whose only neighbours disagree -- they are more than 2 km apart --
 stays a candidate: the window still holds a located clip, so the neighbour
-join runs again on every pass, and no proposal is written for it.
+join runs again on every sweep, and no proposal is written for it. One
+pass examines at most `DefaultSuggestBudget` candidates and resumes where
+the previous one stopped, so a large catalogue is swept over several
+passes instead of being read in full on every interval; the sweep starts
+over at the first id once it reaches the end of the candidate set.
 
 **Known limit:** a camera clock without a timezone can be hours away from
 the phone's, and then nothing matches -- the clips fall outside the

@@ -269,6 +269,47 @@ func TestRejectedSuggestionIsNotProposedAgain(t *testing.T) {
 	}
 }
 
+// The pass is bounded per Run and resumes where it stopped, so a large
+// catalogue is swept over several passes instead of being read in full
+// every time. Every candidate is still examined once the sweep completes.
+func TestSuggestionPassIsBoundedAndResumes(t *testing.T) {
+	e := newEnv(t)
+	// Three camera clips, each shot alongside a located phone clip, so
+	// three candidates exist. They are far enough apart in time that no
+	// camera clip matches more than one phone clip.
+	var cameras []int64
+	for i, offset := range []int{0, 3600, 7200} {
+		phone := e.capturedNode("phone", ".MOV", offset, 0)
+		e.gps(phone, lisbonLat, lisbonLon)
+		cameras = append(cameras, e.capturedNode("camera", ".MP4", offset+600, 0))
+		_ = i
+	}
+
+	// A budget of one candidate: the pass examines one, then resumes.
+	w := NewWorker(e.db, e.guard, nil, WithSuggestBudget(1))
+	seen := map[int64]bool{}
+	for pass := 1; pass <= 4; pass++ {
+		s, err := w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if s.Candidates > 1 {
+			t.Fatalf("pass %d examined %d candidates, want at most 1", pass, s.Candidates)
+		}
+		for _, c := range cameras {
+			if len(e.suggestions(c)) > 0 {
+				seen[c] = true
+			}
+		}
+	}
+	// Every camera clip was examined and proposed to within a full sweep.
+	for _, c := range cameras {
+		if !seen[c] {
+			t.Fatalf("camera clip %d was never proposed to", c)
+		}
+	}
+}
+
 // An idle pass writes nothing at all.
 func TestIdlePassWritesNoSuggestion(t *testing.T) {
 	e := newEnv(t)
