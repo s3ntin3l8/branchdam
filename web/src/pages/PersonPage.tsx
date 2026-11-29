@@ -11,7 +11,7 @@ export default function PersonPage() {
   const id = Number(useParams().id);
   const location = useLocation();
   const navigate = useNavigate();
-  const { data, isLoading, isError } = useFaceCluster(id);
+  const { data, isLoading, isError, error } = useFaceCluster(id);
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
   const rename = useNameFaceCluster();
   const [editing, setEditing] = useState(false);
@@ -22,9 +22,14 @@ export default function PersonPage() {
   if (isError || !data) {
     return (
       <div className="space-y-2 p-6">
-        <p role="alert" className="text-red-400">
-          Could not load this person.
-        </p>
+        {(error as { status?: number } | null)?.status === 404 ? (
+          // Rejecting or moving a person's last face removes them.
+          <p className="text-neutral-400">This person no longer exists: they have no faces left, or were forgotten.</p>
+        ) : (
+          <p role="alert" className="text-red-400">
+            Could not load this person.
+          </p>
+        )}
         <Link to="/people" className="text-sm text-indigo-400 hover:underline">
           Back to People
         </Link>
