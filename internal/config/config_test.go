@@ -496,3 +496,39 @@ func TestClockFixed(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadCameraClockOffsetsValidation(t *testing.T) {
+	t.Run("accepts ±7 days bounds", func(t *testing.T) {
+		cfg, err := Load(writeConfig(t, `
+cameraClockOffsets:
+  - camera: "SN-POS"
+    offsetSeconds: 604800
+  - camera: "SN-NEG"
+    offsetSeconds: -604800
+`))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if len(cfg.CameraClockOffsets) != 2 {
+			t.Fatalf("got %d offsets, want 2", len(cfg.CameraClockOffsets))
+		}
+	})
+
+	t.Run("rejects offsetSeconds outside ±7 days", func(t *testing.T) {
+		for _, bad := range []string{"604801", "-604801", "99999999"} {
+			_, err := Load(writeConfig(t, "cameraClockOffsets:\n  - camera: \"SN-1\"\n    offsetSeconds: "+bad+"\n"))
+			if err == nil {
+				t.Errorf("offsetSeconds=%s: expected error, got nil", bad)
+			}
+		}
+	})
+
+	t.Run("rejects empty or duplicate camera", func(t *testing.T) {
+		if _, err := Load(writeConfig(t, "cameraClockOffsets:\n  - camera: \"  \"\n    offsetSeconds: 60\n")); err == nil {
+			t.Error("expected error for empty camera")
+		}
+		if _, err := Load(writeConfig(t, "cameraClockOffsets:\n  - camera: \"X100V\"\n    offsetSeconds: 60\n  - camera: \"X100V\"\n    offsetSeconds: 120\n")); err == nil {
+			t.Error("expected error for duplicate camera")
+		}
+	})
+}

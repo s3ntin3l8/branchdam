@@ -19,8 +19,9 @@ package geotag
 //     pass forever.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
-//     point belongs to a parent) and whose capture time is within 30
-//     minutes of N's.
+//     point belongs to a parent) and whose capture time (plus any
+//     configured per-camera clock offset) is within 30 minutes of N's
+//     (plus N's own offset).
 //  3. If N was uploaded by a person and any neighbour was uploaded by the
 //     same person, only those neighbours count: two shoots on the same
 //     afternoon by different people must not cross-match.
@@ -29,9 +30,11 @@ package geotag
 //     ties going to the lowest id.
 //  5. A (node, point) a person rejected is never proposed again.
 //
-// Known limit: a camera clock without a timezone can be hours away from
-// the phone's, and then nothing matches. A per-camera clock offset is a
-// later change, not this one.
+// Per-camera clock offsets (cameraClockOffsets, keyed by camera_serial
+// falling back to camera_model) are synced into camera_clock_offsets
+// before the pass and applied to both sides of the window comparison so
+// a camera whose clock has no timezone still matches phone clips and
+// still matches its own clips symmetrically.
 //
 // This step never writes node_locations. Only a person's confirm does
 // that (SetUserLocationTx), which is why a proposal can sit in the queue
@@ -43,9 +46,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 )
@@ -73,14 +80,21 @@ type suggestionEvidence struct {
 	NeighbourCount int `json:"neighbourCount"`
 	// SpreadKm is the largest distance between two of them.
 	SpreadKm float64 `json:"spreadKm"`
+	// OffsetSeconds is the clock offset (in seconds) applied to the
+	// candidate's capture time, when non-zero.
+	OffsetSeconds int64 `json:"offsetSeconds,omitempty"`
+	// BasisOffsetSeconds is the clock offset (in seconds) applied to the
+	// basis neighbour's capture time, when non-zero.
+	BasisOffsetSeconds int64 `json:"basisOffsetSeconds,omitempty"`
 }
 
 // suggestionNeighbour is one matched clip.
 type suggestionNeighbour struct {
-	nodeID     int64
-	lat, lon   float64
-	capturedAt int64
-	uploader   sql.NullInt64
+	nodeID        int64
+	lat, lon      float64
+	capturedAt    int64
+	offsetSeconds int64
+	uploader      sql.NullInt64
 }
 
 // Stats fields for the suggestion pass are reported separately: a
@@ -112,6 +126,10 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	if w.db == nil {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
+	maxOffset, err := w.syncCameraClockOffsets(ctx)
+	if err != nil {
+		return stats, err
+	}
 	window := int64(SuggestionWindow / time.Second)
 	after := w.suggestResumePoint()
 	budget := w.suggestBudget
@@ -130,9 +148,10 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			lim = remaining
 		}
 		candidates, err := w.db.Reader.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
-			AfterID:       after,
-			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
-			Lim:           lim,
+			AfterID:          after,
+			WindowSeconds:    sql.NullInt64{Int64: window, Valid: true},
+			MaxOffsetSeconds: sql.NullInt64{Int64: maxOffset, Valid: true},
+			Lim:              lim,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list location suggestion candidates: %w", err)
@@ -146,9 +165,10 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		stats.Candidates += len(candidates)
 		maxID := candidates[len(candidates)-1].NodeID
 		neighbours, err := w.db.Reader.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
-			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
-			AfterID:       after,
-			MaxID:         maxID,
+			WindowSeconds:    sql.NullInt64{Int64: window, Valid: true},
+			MaxOffsetSeconds: sql.NullInt64{Int64: maxOffset, Valid: true},
+			AfterID:          after,
+			MaxID:            maxID,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list location suggestion neighbours: %w", err)
@@ -198,6 +218,88 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	return stats, nil
 }
 
+// syncCameraClockOffsets reconciles camera_clock_offsets with the worker's
+// live offset list, writing only when the set actually changed. When it
+// changes, the suggestion cursor resets to 0 so candidates skipped under the
+// previous offsets are reconsidered on this pass. It returns the largest
+// absolute offset in seconds (0 when empty) so the SQL queries can keep a
+// bounded index range scan on captured_at_unix.
+func (w *Worker) syncCameraClockOffsets(ctx context.Context) (int64, error) {
+	var desired []config.CameraClockOffset
+	if w.cameraOffsets != nil {
+		desired = w.cameraOffsets()
+	}
+	want := make(map[string]int64, len(desired))
+	var maxOffset int64
+	for _, entry := range desired {
+		cam := strings.TrimSpace(entry.Camera)
+		if cam == "" {
+			continue
+		}
+		off := int64(entry.OffsetSeconds)
+		if off > config.MaxCameraClockOffsetSeconds {
+			slog.Warn("geotag: clamping camera clock offset above maximum",
+				"camera", cam, "offsetSeconds", off, "max", config.MaxCameraClockOffsetSeconds)
+			off = config.MaxCameraClockOffsetSeconds
+		} else if off < -config.MaxCameraClockOffsetSeconds {
+			slog.Warn("geotag: clamping camera clock offset below minimum",
+				"camera", cam, "offsetSeconds", off, "min", -config.MaxCameraClockOffsetSeconds)
+			off = -config.MaxCameraClockOffsetSeconds
+		}
+		want[cam] = off
+		abs := off
+		if abs < 0 {
+			abs = -abs
+		}
+		if abs > maxOffset {
+			maxOffset = abs
+		}
+	}
+	existing, err := w.db.Reader.ListCameraClockOffsets(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list camera clock offsets: %w", err)
+	}
+	if offsetsEqual(existing, want) {
+		return maxOffset, nil
+	}
+	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.ClearCameraClockOffsets(ctx); err != nil {
+			return err
+		}
+		keys := make([]string, 0, len(want))
+		for k := range want {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			if err := q.UpsertCameraClockOffset(ctx, sqlcgen.UpsertCameraClockOffsetParams{
+				Camera:        k,
+				OffsetSeconds: want[k],
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return 0, fmt.Errorf("sync camera clock offsets: %w", err)
+	}
+	w.setSuggestResumePoint(0)
+	return maxOffset, nil
+}
+
+func offsetsEqual(existing []sqlcgen.CameraClockOffset, want map[string]int64) bool {
+	if len(existing) != len(want) {
+		return false
+	}
+	for _, row := range existing {
+		v, ok := want[row.Camera]
+		if !ok || v != row.OffsetSeconds {
+			return false
+		}
+	}
+	return true
+}
+
 // suggestResumePoint is the node id the next suggestion pass resumes
 // after, so a budgeted pass sweeps the candidate set over several passes
 // instead of restarting at the first id every time.
@@ -234,11 +336,12 @@ func buildSuggestions(
 			continue
 		}
 		byCandidate[row.CandidateID] = append(byCandidate[row.CandidateID], suggestionNeighbour{
-			nodeID:     row.NeighbourID,
-			lat:        row.Lat,
-			lon:        row.Lon,
-			capturedAt: row.NeighbourCapturedAt.Int64,
-			uploader:   row.NeighbourUploader,
+			nodeID:        row.NeighbourID,
+			lat:           row.Lat,
+			lon:           row.Lon,
+			capturedAt:    row.NeighbourCapturedAt.Int64,
+			offsetSeconds: row.NeighbourOffsetSeconds,
+			uploader:      row.NeighbourUploader,
 		})
 	}
 	var proposals []suggestionProposal
@@ -268,19 +371,23 @@ func buildSuggestions(
 		if !ok {
 			continue
 		}
-		// The point of the clip closest in time; ties go to the lowest
-		// id, which the sorted-by-id order below settles.
+		// The point of the clip closest in time (with offsets applied); ties
+		// go to the lowest id, which the sorted-by-id order below settles.
+		candAdjusted := candidate.CapturedAtUnix.Int64 + candidate.OffsetSeconds
 		basis := matched[0]
+		bestDelta := deltaSeconds(basis.capturedAt+basis.offsetSeconds, candAdjusted)
 		for _, n := range matched[1:] {
-			if deltaSeconds(n.capturedAt, candidate.CapturedAtUnix.Int64) <
-				deltaSeconds(basis.capturedAt, candidate.CapturedAtUnix.Int64) {
+			if d := deltaSeconds(n.capturedAt+n.offsetSeconds, candAdjusted); d < bestDelta {
 				basis = n
+				bestDelta = d
 			}
 		}
 		evidence, err := json.Marshal(suggestionEvidence{
-			WindowMinutes:  int(SuggestionWindow / time.Minute),
-			NeighbourCount: len(matched),
-			SpreadKm:       math.Round(spread*1000) / 1000,
+			WindowMinutes:      int(SuggestionWindow / time.Minute),
+			NeighbourCount:     len(matched),
+			SpreadKm:           math.Round(spread*1000) / 1000,
+			OffsetSeconds:      candidate.OffsetSeconds,
+			BasisOffsetSeconds: basis.offsetSeconds,
 		})
 		if err != nil {
 			continue

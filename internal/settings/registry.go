@@ -28,6 +28,7 @@ const (
 	KindBool
 	KindStringList
 	KindPathRewriteList
+	KindCameraClockOffsetList
 )
 
 func (k Kind) String() string {
@@ -42,6 +43,8 @@ func (k Kind) String() string {
 		return "stringList"
 	case KindPathRewriteList:
 		return "pathRewriteList"
+	case KindCameraClockOffsetList:
+		return "cameraClockOffsetList"
 	default:
 		return "unknown"
 	}
@@ -634,6 +637,51 @@ var metadataFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Metadata.AutoLocation = v.(bool); return nil },
 		Editable: true,
 		Doc:      "Resolve each asset's GPS point (own EXIF, a DJI telemetry proxy, or its parent) to city, region and country offline, and match it against named places. Manual locations are never changed.",
+	},
+	{
+		Key:   "cameraClockOffsets",
+		Type:  KindCameraClockOffsetList,
+		Label: "Camera Clock Offsets",
+		Group: "Metadata",
+		Apply: ApplyLive,
+		Get: func(cfg *config.Config) any {
+			if cfg.CameraClockOffsets == nil {
+				return []config.CameraClockOffset{}
+			}
+			return cfg.CameraClockOffsets
+		},
+		Set: func(cfg *config.Config, v any) error {
+			list, ok := v.([]config.CameraClockOffset)
+			if !ok {
+				return fmt.Errorf("must be a list of camera clock offsets")
+			}
+			cfg.CameraClockOffsets = list
+			return nil
+		},
+		Validate: func(v any) error {
+			list, ok := v.([]config.CameraClockOffset)
+			if !ok {
+				return fmt.Errorf("must be a list of camera clock offsets")
+			}
+			seen := make(map[string]struct{}, len(list))
+			for i, item := range list {
+				cam := strings.TrimSpace(item.Camera)
+				if cam == "" {
+					return fmt.Errorf("item %d: 'camera' cannot be empty", i)
+				}
+				if _, dup := seen[cam]; dup {
+					return fmt.Errorf("item %d: duplicate camera %q", i, cam)
+				}
+				if item.OffsetSeconds < -config.MaxCameraClockOffsetSeconds || item.OffsetSeconds > config.MaxCameraClockOffsetSeconds {
+					return fmt.Errorf("item %d: 'offsetSeconds' must be between %d and %d",
+						i, -config.MaxCameraClockOffsetSeconds, config.MaxCameraClockOffsetSeconds)
+				}
+				seen[cam] = struct{}{}
+			}
+			return nil
+		},
+		Editable: true,
+		Doc:      "Per-camera clock offsets (in seconds) added to capture time when matching location suggestions. Keyed by camera serial, falling back to camera model.",
 	},
 }
 

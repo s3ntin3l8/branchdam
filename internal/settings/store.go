@@ -266,6 +266,13 @@ func (s *Store) decodeRow(field Field, row sqlcgen.AppSetting) (any, error) {
 			v = []config.PathRewrite{}
 		}
 		return v, err
+	case KindCameraClockOffsetList:
+		var v []config.CameraClockOffset
+		err := json.Unmarshal([]byte(row.Value), &v)
+		if v == nil {
+			v = []config.CameraClockOffset{}
+		}
+		return v, err
 	default:
 		return nil, fmt.Errorf("unknown field kind %v", field.Type)
 	}

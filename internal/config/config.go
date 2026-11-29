@@ -97,6 +97,10 @@ type Config struct {
 	// PathRewrites maps host path prefixes to container path prefixes (PR 44/45).
 	PathRewrites []PathRewrite `yaml:"pathRewrites"`
 
+	// CameraClockOffsets shifts per-camera capture times during location-suggestion
+	// matching (keyed by camera_serial, falling back to camera_model).
+	CameraClockOffsets []CameraClockOffset `yaml:"cameraClockOffsets"`
+
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Pruning    Pruning    `yaml:"pruning"`
 	Ingest     Ingest     `yaml:"ingest"`
@@ -235,6 +239,21 @@ type Thumbnails struct {
 type PathRewrite struct {
 	From string `json:"from" yaml:"from"`
 	To   string `json:"to" yaml:"to"`
+}
+
+// MaxCameraClockOffsetSeconds is the maximum absolute per-camera clock offset
+// (±7 days) allowed by config validation, settings validation, and the
+// location-suggestion pass. Keeping it bounded keeps the widened
+// captured_at_unix index range scan bounded too.
+const MaxCameraClockOffsetSeconds = 7 * 24 * 3600
+
+// CameraClockOffset records a per-camera clock offset (in seconds) added to
+// captured_at_unix when matching location suggestions. Camera is keyed by
+// media_nodes.camera_serial, falling back to media_nodes.camera_model when
+// camera_serial is empty.
+type CameraClockOffset struct {
+	Camera        string `json:"camera" yaml:"camera"`
+	OffsetSeconds int    `json:"offsetSeconds" yaml:"offsetSeconds"`
 }
 
 // Authz configures group-based authorization (internal/auth, PR 2 / issue 37).
@@ -623,7 +642,30 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 
+	if err := validateCameraClockOffsets(cfg); err != nil {
+		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
 	return cfg, nil
+}
+
+func validateCameraClockOffsets(cfg Config) error {
+	seen := make(map[string]struct{}, len(cfg.CameraClockOffsets))
+	for i, entry := range cfg.CameraClockOffsets {
+		cam := strings.TrimSpace(entry.Camera)
+		if cam == "" {
+			return fmt.Errorf("cameraClockOffsets[%d]: camera cannot be empty", i)
+		}
+		if _, dup := seen[cam]; dup {
+			return fmt.Errorf("cameraClockOffsets[%d]: duplicate camera %q", i, cam)
+		}
+		if entry.OffsetSeconds < -MaxCameraClockOffsetSeconds || entry.OffsetSeconds > MaxCameraClockOffsetSeconds {
+			return fmt.Errorf("cameraClockOffsets[%d]: offsetSeconds %d must be between %d and %d",
+				i, entry.OffsetSeconds, -MaxCameraClockOffsetSeconds, MaxCameraClockOffsetSeconds)
+		}
+		seen[cam] = struct{}{}
+	}
+	return nil
 }
 
 func expandEnv(s string) string {

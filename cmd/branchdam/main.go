@@ -361,8 +361,12 @@ func main() {
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
+		geotag.WithCameraClockOffsets(func() []config.CameraClockOffset { return settingsStore.Effective().CameraClockOffsets }),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
+	settingsStore.Subscribe(func(_ *config.Config) {
+		geotagWorker.Kick()
+	})
 	geotagWorker.Start(ctx, 0)
 
 	spa, err := web.Dist()

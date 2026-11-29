@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -240,6 +243,53 @@ func normalizeSettingValue(f settings.Field, v any) (any, error) {
 			out[i] = config.PathRewrite{
 				From: fromStr,
 				To:   toStr,
+			}
+		}
+		return out, nil
+	case settings.KindCameraClockOffsetList:
+		arr, ok := v.([]any)
+		if !ok {
+			return nil, fmt.Errorf("must be a list of camera clock offsets")
+		}
+		out := make([]config.CameraClockOffset, len(arr))
+		for i, item := range arr {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("item %d must be an object with 'camera' and 'offsetSeconds'", i)
+			}
+			camVal, ok := m["camera"]
+			if !ok {
+				camVal = m["Camera"]
+			}
+			camStr, ok := camVal.(string)
+			if !ok {
+				return nil, fmt.Errorf("item %d: 'camera' must be a string", i)
+			}
+			offVal, ok := m["offsetSeconds"]
+			if !ok {
+				offVal = m["OffsetSeconds"]
+			}
+			var offFloat float64
+			switch n := offVal.(type) {
+			case float64:
+				offFloat = n
+			case int:
+				offFloat = float64(n)
+			case json.Number:
+				parsed, err := n.Int64()
+				if err != nil {
+					return nil, fmt.Errorf("item %d: 'offsetSeconds' must be an integer", i)
+				}
+				offFloat = float64(parsed)
+			default:
+				return nil, fmt.Errorf("item %d: 'offsetSeconds' must be an integer", i)
+			}
+			if math.IsNaN(offFloat) || math.IsInf(offFloat, 0) || math.Trunc(offFloat) != offFloat {
+				return nil, fmt.Errorf("item %d: 'offsetSeconds' must be an integer", i)
+			}
+			out[i] = config.CameraClockOffset{
+				Camera:        strings.TrimSpace(camStr),
+				OffsetSeconds: int(offFloat),
 			}
 		}
 		return out, nil

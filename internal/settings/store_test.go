@@ -405,6 +405,80 @@ func TestStoreApplyPathRewrites(t *testing.T) {
 	}
 }
 
+func TestStoreApplyCameraClockOffsets(t *testing.T) {
+	ctx := context.Background()
+	base := config.Config{
+		CameraClockOffsets: []config.CameraClockOffset{
+			{Camera: "SN-BASE", OffsetSeconds: 3600},
+		},
+	}
+	store, err := NewStore(ctx, testDB(t), base, testBox(t), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	if len(store.Effective().CameraClockOffsets) != 1 || store.Effective().CameraClockOffsets[0].Camera != "SN-BASE" {
+		t.Fatalf("unexpected base CameraClockOffsets: %+v", store.Effective().CameraClockOffsets)
+	}
+
+	// Empty camera rejected
+	err = store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{{Camera: "  ", OffsetSeconds: 3600}},
+	}, nil, "tester")
+	if err == nil {
+		t.Fatal("expected error for empty camera, got nil")
+	}
+
+	// Duplicate camera rejected
+	err = store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{
+			{Camera: "X100V", OffsetSeconds: 3600},
+			{Camera: "X100V", OffsetSeconds: -3600},
+		},
+	}, nil, "tester")
+	if err == nil {
+		t.Fatal("expected error for duplicate camera, got nil")
+	}
+
+	// Out-of-range offset (> 7 days) rejected
+	err = store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{
+			{Camera: "X100V", OffsetSeconds: 7*24*3600 + 1},
+		},
+	}, nil, "tester")
+	if err == nil {
+		t.Fatal("expected error for offset exceeding 7 days, got nil")
+	}
+
+	// Apply valid override (positive and negative offsets)
+	newOffsets := []config.CameraClockOffset{
+		{Camera: "SN-1", OffsetSeconds: 7200},
+		{Camera: "Sony A7IV", OffsetSeconds: -3600},
+	}
+	if err := store.Apply(ctx, map[string]any{"cameraClockOffsets": newOffsets}, nil, "tester"); err != nil {
+		t.Fatalf("Apply cameraClockOffsets: %v", err)
+	}
+	eff := store.Effective().CameraClockOffsets
+	if len(eff) != 2 || eff[0].Camera != "SN-1" || eff[0].OffsetSeconds != 7200 || eff[1].Camera != "Sony A7IV" || eff[1].OffsetSeconds != -3600 {
+		t.Errorf("Effective CameraClockOffsets mismatch: %+v", eff)
+	}
+	if !store.IsOverridden("cameraClockOffsets") {
+		t.Error("IsOverridden(cameraClockOffsets) = false, want true")
+	}
+
+	// Revert override
+	if err := store.Apply(ctx, nil, []string{"cameraClockOffsets"}, "tester"); err != nil {
+		t.Fatalf("Apply unset cameraClockOffsets: %v", err)
+	}
+	eff = store.Effective().CameraClockOffsets
+	if len(eff) != 1 || eff[0].Camera != "SN-BASE" {
+		t.Errorf("after revert, Effective CameraClockOffsets mismatch: %+v", eff)
+	}
+	if store.IsOverridden("cameraClockOffsets") {
+		t.Error("IsOverridden(cameraClockOffsets) after revert = true, want false")
+	}
+}
+
 func TestStoreSecretsAvailable(t *testing.T) {
 	ctx := context.Background()
 	storeWithBox, err := NewStore(ctx, testDB(t), config.Config{}, testBox(t), nil)
