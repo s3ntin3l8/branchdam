@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/immich"
+	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
 // SetPeopleEvents connects edge-change notifications and UI refreshes before Start.
@@ -44,6 +45,9 @@ func (sv *Supervisor) peopleLoop(ctx context.Context) {
 	debounce := time.NewTicker(time.Second)
 	defer debounce.Stop()
 	dirty := true
+	// The first pass also backfills embedded tags for every node: files
+	// indexed before the tag projection existed carry keywords but no rows.
+	backfilled := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -55,6 +59,13 @@ func (sv *Supervisor) peopleLoop(ctx context.Context) {
 				dirty = false
 				if err := sv.refreshPeopleLineage(ctx); err != nil && ctx.Err() == nil {
 					sv.log.Warn("sync: people lineage", "err", err)
+				}
+				if err := sv.refreshTagLineage(ctx, !backfilled); err != nil {
+					if ctx.Err() == nil {
+						sv.log.Warn("sync: tag lineage", "err", err)
+					}
+				} else {
+					backfilled = true
 				}
 			}
 		case <-timer.C:
@@ -228,6 +239,48 @@ func refreshPeopleLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, erro
 func (sv *Supervisor) refreshPeopleLineage(ctx context.Context) error {
 	var changed bool
 	err := sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) { changed, err = refreshPeopleLineageTx(ctx, q); return err })
+	if err == nil && changed && sv.peopleNotify != nil {
+		sv.peopleNotify()
+	}
+	return err
+}
+
+// refreshTagLineageTx re-derives every lineage tag (internal/tags): tags
+// follow active, accepted edges down from master to proxies and exports.
+func refreshTagLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
+	return tags.RefreshLineageTx(ctx, q)
+}
+
+// refreshTagLineage runs refreshTagLineageTx. withEmbedded first re-derives
+// the embedded (file keyword) tags of every node that carries keywords, the
+// one-time backfill after start, one writer transaction per batch so the
+// single writer is never held for the whole library.
+func (sv *Supervisor) refreshTagLineage(ctx context.Context, withEmbedded bool) error {
+	var changed bool
+	if withEmbedded {
+		ids, err := sv.database.Reader.ListEmbeddedTagCandidates(ctx)
+		if err != nil {
+			return err
+		}
+		const batchSize = 200
+		for start := 0; start < len(ids); start += batchSize {
+			batch := ids[start:min(start+batchSize, len(ids))]
+			var c bool
+			if err := sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+				c, err = tags.RefreshEmbeddedTx(ctx, q, batch)
+				return err
+			}); err != nil {
+				return err
+			}
+			changed = changed || c
+		}
+	}
+	err := sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		var c bool
+		c, err = refreshTagLineageTx(ctx, q)
+		changed = changed || c
+		return err
+	})
 	if err == nil && changed && sv.peopleNotify != nil {
 		sv.peopleNotify()
 	}

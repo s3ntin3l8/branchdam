@@ -1,14 +1,42 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { useAddAssetTag, useAssetAnnotations, useAssetTags, useDeleteAssetTag } from "../hooks/queries";
 import type { AssetAnnotation, AssetTag } from "../api/types";
 
+const badgeClass = "rounded border border-violet-800 bg-violet-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-violet-200";
+const provenanceClass = "text-[10px] text-neutral-400";
+
 function SourceBadge({ source }: { source: AssetTag["source"] | AssetAnnotation["source"] }) {
   if (source !== "assistant") return null;
-  return (
-    <span className="rounded border border-violet-800 bg-violet-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-violet-200">
-      AI
-    </span>
-  );
+  return <span className={badgeClass}>AI</span>;
+}
+
+// Where a tag the server projected came from: the file's own keywords, a
+// tag copied down from the asset it derives from, or a machine tag.
+function TagProvenance({ tag }: { tag: AssetTag }) {
+  switch (tag.source) {
+    case "embedded":
+      return <span className={provenanceClass} title="A keyword embedded in the file">from file</span>;
+    case "lineage":
+      if (tag.sourceNodeId === undefined) return null;
+      return (
+        <Link
+          to={`/assets/${tag.sourceNodeId}`}
+          className="text-[10px] text-indigo-400 hover:underline"
+          title={`Copied from asset #${tag.sourceNodeId}`}
+        >
+          from #{tag.sourceNodeId}
+        </Link>
+      );
+    case "auto":
+      return (
+        <span className={badgeClass} title={tag.model ? `Machine tag (${tag.model})` : "Machine tag"}>
+          auto{tag.confidence !== undefined ? ` ${tag.confidence.toFixed(2)}` : ""}
+        </span>
+      );
+    default:
+      return <SourceBadge source={tag.source} />;
+  }
 }
 
 export default function AssetTagsPanel({ assetId }: { assetId: number }) {
@@ -59,7 +87,7 @@ export default function AssetTagsPanel({ assetId }: { assetId: number }) {
             {(tags?.tags ?? []).map((row) => (
               <li key={row.id} className="flex items-center gap-1 rounded-full border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-200">
                 <span>{row.tag}</span>
-                <SourceBadge source={row.source} />
+                <TagProvenance tag={row} />
                 <button
                   type="button"
                   aria-label={`Remove tag ${row.tag}`}

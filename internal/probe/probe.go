@@ -487,9 +487,84 @@ func valFloatPtr(row map[string]any, key string) *float64 {
 func flattenToStrings(row map[string]any) map[string]string {
 	out := make(map[string]string, len(row))
 	for k, v := range row {
+		if KeywordKeys[k] {
+			out[k] = keywordsJSON(v)
+			continue
+		}
 		out[k] = fmt.Sprint(v)
 	}
 	return out
+}
+
+// KeywordKeys are the list-valued keyword tags. exiftool reports several
+// keywords as a JSON array and a single one as a bare scalar; fmt.Sprint
+// would flatten an array to "[a b multi word]", losing where one keyword
+// ends. These keys are stored as a JSON array of strings instead, whatever
+// exiftool reported, so a reader can split them exactly (ParseKeywords).
+var KeywordKeys = map[string]bool{
+	"XMP:Subject":             true,
+	"XMP:HierarchicalSubject": true,
+	"IPTC:Keywords":           true,
+}
+
+// keywordsJSON encodes a keyword tag's value as a JSON array of strings.
+// Numbers (exiftool -n reports a keyword such as "2025" as a number) are
+// formatted the way valString formats them.
+func keywordsJSON(v any) string {
+	var items []any
+	if arr, ok := v.([]any); ok {
+		items = arr
+	} else {
+		items = []any{v}
+	}
+	words := make([]string, 0, len(items))
+	for _, it := range items {
+		var s string
+		switch t := it.(type) {
+		case nil:
+			continue
+		case string:
+			s = t
+		case float64:
+			s = strconv.FormatFloat(t, 'f', -1, 64)
+		default:
+			s = fmt.Sprint(t)
+		}
+		if s = strings.TrimSpace(s); s != "" {
+			words = append(words, s)
+		}
+	}
+	// No HTML escaping: json.Marshal would store "B&W" as "B\u0026W",
+	// which FTS then indexes as the tokens "b" and "u0026w".
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(words); err != nil {
+		return "[]"
+	}
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+// ParseKeywords reads a stored keyword value back into its keywords. A
+// JSON array (the stored form since migration 00056) splits exactly. Any other
+// value is a single keyword, except the legacy fmt.Sprint form of an
+// array ("[a b multi word]"), whose boundaries are lost: it yields nil,
+// and the next full scan's re-probe rewrites it in the JSON form.
+func ParseKeywords(value string) []string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if strings.HasPrefix(value, "[") {
+		var words []string
+		if err := json.Unmarshal([]byte(value), &words); err == nil {
+			return words
+		}
+		if strings.HasSuffix(value, "]") {
+			return nil
+		}
+	}
+	return []string{value}
 }
 
 // FFProbeResult holds the video/audio stream shape spec directive 9.4

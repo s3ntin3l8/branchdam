@@ -70,6 +70,14 @@ type AssetTag struct {
 	CreatedByUserID int64
 	PatID           sql.NullInt64
 	CreatedAt       int64
+	Confidence      sql.NullFloat64
+	Model           sql.NullString
+	SourceNodeID    sql.NullInt64
+}
+
+type AssetTagsHidden struct {
+	NodeID int64
+	Tag    string
 }
 
 type CameraClockOffset struct {

@@ -96,6 +96,11 @@ var exifRawAllowlist = map[string]bool{
 	"XMP:Rating":                   true,
 	"XMP:Label":                    true,
 	"XMP:Subject":                  true,
+	// The other keyword lists (probe.KeywordKeys): IPTC-IIM keywords and
+	// Lightroom's hierarchical keywords ("Places|Portugal|Lisbon"). All
+	// three feed the search index and are stored as a JSON array.
+	"XMP:HierarchicalSubject": true,
+	"IPTC:Keywords":           true,
 	// The IPTC/XMP location the file itself carries (#673). Persisted so
 	// the inheritance plan can tell a file that already names its place
 	// from one that has room for the resolved place names. The IPTC-IIM

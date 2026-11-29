@@ -163,9 +163,10 @@ func TestExifSidecarMerge(t *testing.T) {
 	if result.OriginalDocumentID != "sidecar-orig-999" {
 		t.Errorf("OriginalDocumentID = %q, want sidecar-orig-999 (the sidecar's value)", result.OriginalDocumentID)
 	}
-	// A tag only the sidecar carries must show up in Raw too.
-	if result.Raw["XMP:Subject"] != "sidecar-keyword" {
-		t.Errorf("Raw[XMP:Subject] = %q, want sidecar-keyword (raw=%v)", result.Raw["XMP:Subject"], result.Raw)
+	// A tag only the sidecar carries must show up in Raw too. XMP:Subject
+	// is a keyword list, stored as a JSON array (KeywordKeys).
+	if result.Raw["XMP:Subject"] != `["sidecar-keyword"]` {
+		t.Errorf("Raw[XMP:Subject] = %q, want [\"sidecar-keyword\"] (raw=%v)", result.Raw["XMP:Subject"], result.Raw)
 	}
 	// RAW-only fields the sidecar never mentions must survive the merge
 	// untouched -- this is what makes it a merge and not a replace.

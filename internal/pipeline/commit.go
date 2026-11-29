@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
 // Commit applies results to media_nodes inside a single write transaction
@@ -662,10 +663,46 @@ func persistMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, sour
 // touched/rebased node (see #86), use reconcileAllMetadata instead so an
 // unchanged file doesn't rewrite every row on every scan pass (#105).
 func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r Result, log *slog.Logger) error {
-	if err := persistMetadata(ctx, q, nodeID, "exiftool", exifMetadata(r), metadataCap, log); err != nil {
+	exif := exifMetadata(r)
+	if err := persistMetadata(ctx, q, nodeID, "exiftool", exif, metadataCap, log); err != nil {
 		return err
 	}
-	return persistMetadata(ctx, q, nodeID, "ffprobe", ffprobeMetadata(r), metadataCap, log)
+	if err := persistMetadata(ctx, q, nodeID, "ffprobe", ffprobeMetadata(r), metadataCap, log); err != nil {
+		return err
+	}
+	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil)
+}
+
+// refreshEmbeddedTags re-derives nodeID's embedded tags (internal/tags) in
+// the caller's transaction when a keyword key (probe.KeywordKeys) in exif is
+// new or differs from prior (nil: every keyword key counts as new). A
+// keyword key in prior that this probe no longer reports is deleted first:
+// the file's keywords were removed, and node_metadata is otherwise
+// upsert-only. An empty exif (exiftool absent, or a probe-less pass) never
+// deletes. Lineage below the node follows on the
+// coalesced people/tag loop (internal/sync), not per committed file.
+func refreshEmbeddedTags(ctx context.Context, q *sqlcgen.Queries, nodeID int64, exif map[string]string, prior map[metadataRowKey]string) error {
+	changed := false
+	for key := range probe.KeywordKeys {
+		old, seen := prior[metadataRowKey{"exiftool", key}]
+		v, ok := exif[key]
+		switch {
+		case !ok && seen && len(exif) > 0:
+			if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: "exiftool", Key: key}); err != nil {
+				return fmt.Errorf("delete node_metadata %s: %w", key, err)
+			}
+			changed = true
+		case ok && (!seen || old != v):
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if _, err := tags.RefreshEmbeddedTx(ctx, q, []int64{nodeID}); err != nil {
+		return fmt.Errorf("refresh embedded tags: %w", err)
+	}
+	return nil
 }
 
 // reconcileMetadata writes only the rows in kv (after the same sort+cap
@@ -753,6 +790,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			return err
 		}
 		written += n
+		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior); err != nil {
+			return err
+		}
 
 		if stats != nil {
 			stats.MetadataWritten += written
@@ -976,6 +1016,10 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		ExifRaw:      selectExifRaw(exif.Raw),
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return persistMetadata(ctx, q, nodeID, "exiftool", exifMetadata(r), metadataCap, log)
+		kv := exifMetadata(r)
+		if err := persistMetadata(ctx, q, nodeID, "exiftool", kv, metadataCap, log); err != nil {
+			return err
+		}
+		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil)
 	})
 }

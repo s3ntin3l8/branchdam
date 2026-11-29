@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const deleteNodeMetadataKey = `-- name: DeleteNodeMetadataKey :exec
+DELETE FROM node_metadata WHERE node_id = ?1 AND source = ?2 AND key = ?3
+`
+
+type DeleteNodeMetadataKeyParams struct {
+	NodeID int64
+	Source string
+	Key    string
+}
+
+// A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
+// reports: the keywords were removed from the file, so its tags must go.
+func (q *Queries) DeleteNodeMetadataKey(ctx context.Context, arg DeleteNodeMetadataKeyParams) error {
+	_, err := q.db.ExecContext(ctx, deleteNodeMetadataKey, arg.NodeID, arg.Source, arg.Key)
+	return err
+}
+
 const insertNodeMetadata = `-- name: InsertNodeMetadata :exec
 INSERT INTO node_metadata (node_id, source, key, value)
 VALUES (?1, ?2, ?3, ?4)
