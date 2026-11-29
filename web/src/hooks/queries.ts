@@ -509,6 +509,57 @@ export function useCreateEdge() {
   });
 }
 
+// Location suggestions: GPS-less clips the backend located by matching
+// their capture time against clips shot alongside that carry a location.
+// A person confirms or rejects each proposal in the audit queue's
+// "Locations" tab.
+export function useLocationSuggestions(
+  params: import("../api/types").LocationSuggestionListParams = {}
+) {
+  return useQuery({
+    queryKey: ["location-suggestions", params],
+    queryFn: () => api.listLocationSuggestions(params),
+    // Keep the current page on screen while the next one loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+// invalidateLocationSuggestionQueries is shared by the confirm, reject and
+// bulk mutations: a confirmed suggestion writes a location onto the
+// GPS-less node, so the asset list, the asset's own location and the
+// location facets all change alongside the suggestion queue.
+function invalidateLocationSuggestionQueries(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ["location-suggestions"] });
+  void queryClient.invalidateQueries({ queryKey: ["assets"] });
+  void queryClient.invalidateQueries({ queryKey: ["locations"] });
+  void queryClient.invalidateQueries({ queryKey: ["asset-location"] });
+}
+
+export function useConfirmLocationSuggestion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.confirmLocationSuggestion(id),
+    onSuccess: () => invalidateLocationSuggestionQueries(queryClient),
+  });
+}
+
+export function useRejectLocationSuggestion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.rejectLocationSuggestion(id),
+    onSuccess: () => invalidateLocationSuggestionQueries(queryClient),
+  });
+}
+
+export function useBulkLocationSuggestions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").LocationSuggestionBulkRequest) =>
+      api.bulkLocationSuggestions(body),
+    onSuccess: () => invalidateLocationSuggestionQueries(queryClient),
+  });
+}
+
 export function useStartScan() {
   const queryClient = useQueryClient();
   return useMutation({

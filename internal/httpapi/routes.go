@@ -87,6 +87,10 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/places", s.handleCreatePlace)
 	huma.Put(api, "/api/v1/places/{id}", s.handleUpdatePlace)
 	huma.Delete(api, "/api/v1/places/{id}", s.handleDeletePlace)
+	huma.Get(api, "/api/v1/location-suggestions", s.handleListLocationSuggestions)
+	huma.Post(api, "/api/v1/location-suggestions/{id}/confirm", s.handleConfirmLocationSuggestion)
+	huma.Post(api, "/api/v1/location-suggestions/{id}/reject", s.handleRejectLocationSuggestion)
+	huma.Post(api, "/api/v1/location-suggestions/bulk", s.handleBulkLocationSuggestions)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Register(api, huma.Operation{

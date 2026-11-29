@@ -33,6 +33,11 @@ import type {
   ListUsersResponse,
   LocationFacets,
   LocationPoint,
+  LocationSuggestionActionResponse,
+  LocationSuggestionBulkRequest,
+  LocationSuggestionBulkResponse,
+  LocationSuggestionListParams,
+  LocationSuggestionListResponse,
   SimilarAssetsResponse,
   LoginInput,
   LoginResponse,
@@ -370,6 +375,32 @@ export const api = {
     request<Edge>("/api/v1/edges", {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+
+  // Location suggestions: GPS-less clips located by capture-time matching
+  // against clips that carry a location. A person confirms or rejects each
+  // proposal (or a batch of them).
+  listLocationSuggestions: (params: LocationSuggestionListParams = {}) => {
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const query = qs.toString();
+    return request<LocationSuggestionListResponse>(
+      `/api/v1/location-suggestions${query ? `?${query}` : ""}`
+    );
+  },
+  confirmLocationSuggestion: (id: number) =>
+    request<LocationSuggestionActionResponse>(`/api/v1/location-suggestions/${id}/confirm`, {
+      method: "POST",
+    }),
+  rejectLocationSuggestion: (id: number) =>
+    request<LocationSuggestionActionResponse>(`/api/v1/location-suggestions/${id}/reject`, {
+      method: "POST",
+    }),
+  bulkLocationSuggestions: (body: LocationSuggestionBulkRequest) =>
+    request<LocationSuggestionBulkResponse>("/api/v1/location-suggestions/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 
   inheritMetadata: (id: number, opts: { dryRun?: boolean } = {}) =>

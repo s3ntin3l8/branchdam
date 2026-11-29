@@ -1,0 +1,277 @@
+package geotag
+
+// Location suggestions: a location proposed for an asset that has none of
+// its own, matched by capture time against the clips shot alongside it.
+//
+// The owner's footage comes from two devices that never meet on disk: a
+// mirrorless or cinema camera with no GPS at all, and a phone that has
+// GPS. They sit in separate folders, so a folder rule cannot pair them,
+// but they were shot minutes apart. The worker proposes the phone's point
+// for the camera's clip; a person confirms or rejects it in the review
+// queue.
+//
+// The rule, in full:
+//
+//  1. A live node N with no node_locations row, a captured_at_unix and no
+//     own GPS fix is a candidate.
+//  2. The neighbours are the located live nodes whose own point is
+//     first-hand (source exif, dji_srt or user -- never lineage, whose
+//     point belongs to a parent) and whose capture time is within 30
+//     minutes of N's.
+//  3. If N was uploaded by a person and any neighbour was uploaded by the
+//     same person, only those neighbours count: two shoots on the same
+//     afternoon by different people must not cross-match.
+//  4. All remaining neighbours must agree on a place: within 2 km of each
+//     other, pairwise. The proposed point is the closest one in time,
+//     ties going to the lowest id.
+//  5. A (node, point) a person rejected is never proposed again.
+//
+// Known limit: a camera clock without a timezone can be hours away from
+// the phone's, and then nothing matches. A per-camera clock offset is a
+// later change, not this one.
+//
+// This step never writes node_locations. Only a person's confirm does
+// that (SetUserLocationTx), which is why a proposal can sit in the queue
+// without changing anything about the asset.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
+)
+
+const (
+	// SuggestionWindow is how far apart two capture times may be and
+	// still count as "shot alongside".
+	SuggestionWindow = 30 * time.Minute
+
+	// SuggestionSpreadKm is how far apart the matched clips may be and
+	// still agree on a place.
+	SuggestionSpreadKm = 2.0
+
+	// suggestionBatch bounds the candidates one writer transaction
+	// covers, like DefaultBatchSize for the location pass.
+	suggestionBatch = 200
+)
+
+// suggestionEvidence is the JSON stored in node_location_suggestions.
+// evidence_json: what the pass saw.
+type suggestionEvidence struct {
+	// WindowMinutes is the capture-time window that was searched.
+	WindowMinutes int `json:"windowMinutes"`
+	// NeighbourCount is how many clips were matched.
+	NeighbourCount int `json:"neighbourCount"`
+	// SpreadKm is the largest distance between two of them.
+	SpreadKm float64 `json:"spreadKm"`
+}
+
+// suggestionNeighbour is one matched clip.
+type suggestionNeighbour struct {
+	nodeID     int64
+	lat, lon   float64
+	capturedAt int64
+	uploader   sql.NullInt64
+}
+
+// Stats fields for the suggestion pass are reported separately: a
+// suggestion is a proposal, not a location, and must not be counted as a
+// written location.
+
+// SuggestionStats summarizes one suggestion pass.
+type SuggestionStats struct {
+	// Suggested is the number of proposals written.
+	Suggested int
+	// Candidates is the number of assets examined.
+	Candidates int
+}
+
+// suggest proposes locations for the assets that have none, in node-id
+// order, one writer transaction per batch. It is deterministic (node-id
+// order, ties by lowest id) and idempotent: an asset with a pending
+// proposal is not a candidate, so a second pass writes nothing.
+//
+// It never writes node_locations, and does no filesystem I/O.
+func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
+	var stats SuggestionStats
+	if w.db == nil {
+		return stats, fmt.Errorf("geotag: database not configured")
+	}
+	window := int64(SuggestionWindow / time.Second)
+	var after int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return stats, err
+		}
+		candidates, err := w.db.Reader.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
+			AfterID: after,
+			Lim:     int64(suggestionBatch),
+		})
+		if err != nil {
+			return stats, fmt.Errorf("list location suggestion candidates: %w", err)
+		}
+		if len(candidates) == 0 {
+			return stats, nil
+		}
+		stats.Candidates += len(candidates)
+		maxID := candidates[len(candidates)-1].NodeID
+		neighbours, err := w.db.Reader.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
+			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
+			AfterID:       after,
+			MaxID:         maxID,
+		})
+		if err != nil {
+			return stats, fmt.Errorf("list location suggestion neighbours: %w", err)
+		}
+		proposals := buildSuggestions(candidates, neighbours)
+		if len(proposals) > 0 {
+			// The count is only added once the transaction committed: a
+			// rolled-back batch wrote nothing.
+			var written int
+			err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+				for _, p := range proposals {
+					_, err := q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+						NodeID: p.nodeID, Lat: p.lat, Lon: p.lon,
+						BasisNodeID: p.basisNodeID, EvidenceJson: p.evidenceJSON,
+					})
+					if err != nil {
+						// No row comes back when the statement declines
+						// to write one: the partial unique index refuses
+						// a second pending proposal for the same asset,
+						// and the statement refuses a point a person
+						// rejected. Neither is a failure.
+						if errors.Is(err, sql.ErrNoRows) {
+							continue
+						}
+						return err
+					}
+					written++
+				}
+				return nil
+			})
+			if err != nil {
+				return stats, fmt.Errorf("insert location suggestions: %w", err)
+			}
+			stats.Suggested += written
+		}
+		after = maxID
+		if len(candidates) < suggestionBatch {
+			return stats, nil
+		}
+	}
+}
+
+// suggestionProposal is one proposal, ready to be written.
+type suggestionProposal struct {
+	nodeID       int64
+	lat, lon     float64
+	basisNodeID  int64
+	evidenceJSON string
+}
+
+// buildSuggestions applies the rule to one batch. It is pure: the same
+// rows always yield the same proposals.
+func buildSuggestions(
+	candidates []sqlcgen.ListLocationSuggestionCandidatesRow,
+	neighbours []sqlcgen.ListLocationSuggestionNeighboursRow,
+) []suggestionProposal {
+	byCandidate := map[int64][]suggestionNeighbour{}
+	for _, row := range neighbours {
+		if !row.NeighbourCapturedAt.Valid {
+			continue
+		}
+		byCandidate[row.CandidateID] = append(byCandidate[row.CandidateID], suggestionNeighbour{
+			nodeID:     row.NeighbourID,
+			lat:        row.Lat,
+			lon:        row.Lon,
+			capturedAt: row.NeighbourCapturedAt.Int64,
+			uploader:   row.NeighbourUploader,
+		})
+	}
+	var proposals []suggestionProposal
+	for _, candidate := range candidates {
+		if !candidate.CapturedAtUnix.Valid {
+			continue
+		}
+		matched := byCandidate[candidate.NodeID]
+		if len(matched) == 0 {
+			continue
+		}
+		// The same uploader wins over everyone else, so two shoots on
+		// the same afternoon by different people do not cross-match.
+		if candidate.UploadedByUserID.Valid {
+			var sameUploader []suggestionNeighbour
+			for _, n := range matched {
+				if n.uploader.Valid && n.uploader.Int64 == candidate.UploadedByUserID.Int64 {
+					sameUploader = append(sameUploader, n)
+				}
+			}
+			if len(sameUploader) > 0 {
+				matched = sameUploader
+			}
+		}
+		// All of them must agree on a place.
+		spread, ok := agreementKm(matched)
+		if !ok {
+			continue
+		}
+		// The point of the clip closest in time; ties go to the lowest
+		// id, which the sorted-by-id order below settles.
+		basis := matched[0]
+		for _, n := range matched[1:] {
+			if deltaSeconds(n.capturedAt, candidate.CapturedAtUnix.Int64) <
+				deltaSeconds(basis.capturedAt, candidate.CapturedAtUnix.Int64) {
+				basis = n
+			}
+		}
+		evidence, err := json.Marshal(suggestionEvidence{
+			WindowMinutes:  int(SuggestionWindow / time.Minute),
+			NeighbourCount: len(matched),
+			SpreadKm:       math.Round(spread*1000) / 1000,
+		})
+		if err != nil {
+			continue
+		}
+		proposals = append(proposals, suggestionProposal{
+			nodeID:       candidate.NodeID,
+			lat:          basis.lat,
+			lon:          basis.lon,
+			basisNodeID:  basis.nodeID,
+			evidenceJSON: string(evidence),
+		})
+	}
+	return proposals
+}
+
+// agreementKm reports the largest distance between two of the matched
+// clips, and whether they agree at all: every pair must be within
+// SuggestionSpreadKm.
+func agreementKm(matched []suggestionNeighbour) (float64, bool) {
+	spread := 0.0
+	for i := 0; i < len(matched); i++ {
+		for j := i + 1; j < len(matched); j++ {
+			d := geo.DistanceKm(matched[i].lat, matched[i].lon, matched[j].lat, matched[j].lon)
+			if d > spread {
+				spread = d
+			}
+			if d > SuggestionSpreadKm {
+				return spread, false
+			}
+		}
+	}
+	return spread, true
+}
+
+// deltaSeconds is the capture-time distance between two moments.
+func deltaSeconds(a, b int64) int64 {
+	if a >= b {
+		return a - b
+	}
+	return b - a
+}

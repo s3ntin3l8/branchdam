@@ -241,6 +241,19 @@ type NodeLocation struct {
 	UpdatedAt       int64
 }
 
+type NodeLocationSuggestion struct {
+	ID               int64
+	NodeID           int64
+	Lat              float64
+	Lon              float64
+	BasisNodeID      int64
+	State            string
+	EvidenceJson     string
+	ReviewedByUserID sql.NullInt64
+	ReviewedAt       sql.NullInt64
+	CreatedAt        int64
+}
+
 type NodeMetadatum struct {
 	NodeID int64
 	Source string

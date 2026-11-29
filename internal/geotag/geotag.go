@@ -271,6 +271,10 @@ type Stats struct {
 	Written int // rows inserted or updated
 	Removed int // derived rows deleted (evidence gone)
 	Rounds  int
+	// Suggested is the number of location suggestions written. A
+	// suggestion is a proposal for a person to review, not a location,
+	// so it is counted apart from Written.
+	Suggested int
 }
 
 // Run makes passes until one changes nothing (or maxRounds), notifying
@@ -284,7 +288,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	}
 	notified := false
 	defer func() {
-		if !notified && total.Written+total.Removed > 0 {
+		if !notified && total.Written+total.Removed+total.Suggested > 0 {
 			w.notify()
 		}
 	}()
@@ -303,7 +307,18 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			break
 		}
 	}
-	if total.Written+total.Removed > 0 {
+	// Suggestions run after the location pass, so the neighbours they
+	// match on already carry their points. They never write
+	// node_locations, so they do not feed the pass loop.
+	suggest, err := w.suggest(ctx)
+	total.Suggested += suggest.Suggested
+	if err != nil {
+		return total, err
+	}
+	// Notify before the inherit drain below, which is the slow part:
+	// SSE listeners learn about the new locations and the proposals
+	// without waiting for the file stamping.
+	if total.Written+total.Removed+total.Suggested > 0 {
 		notified = true
 		w.notify()
 	}

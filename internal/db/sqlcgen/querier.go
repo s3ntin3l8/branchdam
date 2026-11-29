@@ -79,6 +79,7 @@ type Querier interface {
 	// an operator can tell "swept nothing because there was genuinely nothing to
 	// see" apart from "swept nothing because the walk aborted."
 	CompleteScanJobWithWarning(ctx context.Context, arg CompleteScanJobWithWarningParams) error
+	ConfirmLocationSuggestion(ctx context.Context, arg ConfirmLocationSuggestionParams) (int64, error)
 	// RETURNING target_node_id (rather than plain :exec) doubles as the
 	// existence check: sql.ErrNoRows means id didn't match any row, which the
 	// caller (internal/httpapi) turns into a 404 instead of a silent no-op
@@ -101,6 +102,7 @@ type Querier interface {
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 	// once this reaches 0 even if deferred rows remain PENDING.
 	CountDueAgentEvents(ctx context.Context, nowUnix int64) (int64, error)
+	CountLocationSuggestions(ctx context.Context) (int64, error)
 	// Counterpart to ListLoginAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows.
 	CountLoginAudit(ctx context.Context, arg CountLoginAuditParams) (int64, error)
@@ -405,6 +407,7 @@ type Querier interface {
 	// non-archived node at this exact path? Backed by ux_media_nodes_live_path
 	// (docs/schema.md fix #3).
 	GetLiveNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
+	GetLocationSuggestion(ctx context.Context, id int64) (NodeLocationSuggestion, error)
 	// MFA queries. All positional params use bare ?1/?2 per AGENTS.md's
 	// "SQL Syntax Traps" note.
 	GetMFACredentials(ctx context.Context, userID int64) (MfaCredential, error)
@@ -544,6 +547,14 @@ type Querier interface {
 	// "SQL Syntax Traps" note.
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
+	// One proposal per asset while it awaits review: the partial unique index
+	// on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
+	// the conflict makes this statement return no row.
+	// A point a person rejected is never proposed again. The guard sits in
+	// the statement rather than in the caller, so it is evaluated on the
+	// writer inside the transaction: a rejection that lands between the
+	// candidate read and the write cannot slip a duplicate through.
+	InsertLocationSuggestion(ctx context.Context, arg InsertLocationSuggestionParams) (int64, error)
 	// Append-only. The two indexes on (user_id, created_at) and (ip, created_at)
 	// cover the admin UI's tail queries without a sort.
 	InsertLoginAudit(ctx context.Context, arg InsertLoginAuditParams) error
@@ -759,6 +770,28 @@ type Querier interface {
 	// bounded chunks, each its own short writer transaction.
 	// Plain comparisons: sqlc drops the parameters of a second BETWEEN.
 	ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNodesInBoxParams) ([]ListLocatedNodesInBoxRow, error)
+	// Live nodes a location could be suggested for: no location row yet, a
+	// capture time to match on, and no own GPS fix (a node with its own GPS
+	// is located by the geotag pass, not by a suggestion). A node whose own
+	// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a
+	// GPS tag, but there is no point in it.
+	// Keyset-paged by node id, like the geotag pass.
+	// A node with a pending suggestion is not a candidate: one proposal per
+	// asset, until a person decides.
+	ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error)
+	// The located live nodes whose capture time falls inside the window around
+	// a candidate's, with the point each one carries. Only first-hand points
+	// count (the node's own GPS, its own DJI telemetry, a point a person set
+	// on it): a point copied from a parent is the parent's location, not the
+	// clip's, and is never used to suggest one.
+	// The candidate set is the same as ListLocationSuggestionCandidates',
+	// restricted to the id range of one batch.
+	// Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
+	// BETWEEN in one statement (see ListLocatedNodesInBox).
+	ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error)
+	// The review queue: the proposals awaiting review first, then the ones
+	// already decided, newest first.
+	ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error)
 	// Same live-node predicate as ListCountryFacets. Handles normal bboxes
 	// (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
 	// Bounded by lim so large libraries do not pull the full table per pan.
@@ -1246,6 +1279,7 @@ type Querier interface {
 	// keeping their coordinates and attribution.
 	RegeocodeUserNodeLocation(ctx context.Context, arg RegeocodeUserNodeLocationParams) (int64, error)
 	RegisterResolveTimelineScope(ctx context.Context, arg RegisterResolveTimelineScopeParams) error
+	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
 	// Backs POST /api/v1/edges/{id}/reset-review: hands a human decision

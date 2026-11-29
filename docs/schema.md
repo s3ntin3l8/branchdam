@@ -199,6 +199,7 @@ Every migration after `00001_init.sql`, in order:
 | `00046_actor_audit_auth_provider.sql` | `actor_audit.auth_provider` (nullable, CHECK `authentik`/`local`/`pat`/`oauth`), `actor_audit.pat_id` (nullable FK to `user_pats`, ON DELETE RESTRICT) | A PAT request and the owner's own click used to look identical. `auth_provider` is NULL for machine/system/anonymous actors and for rows written before this migration; an empty forward-auth provider is stored as `authentik`. `pat_id` names the token. `oauth` is reserved and unused |
 | `00047_media_edges_review_source.sql` | `media_edges.review_source` (nullable, CHECK `human`/`assistant`); `v_media_edges_resolved` recreated to expose it | An assistant confirm stays `CONFIRMED`. The column records who decided: `human` from the REST confirm, reject and manual-create routes, `assistant` from the MCP review tools. NULL is a resolver row or a reset decision. Down drops the column and restores the previous view |
 | `00049_node_locations.sql` | `node_locations` (one row per node), `places`, `node_places`; `v_media_nodes_search` and every FTS trigger recreated, plus triggers on the three new tables | Where an asset was shot, resolved offline by `internal/geotag`. See "Locations" below. `node_locations` and `node_places` are auxiliary (rows are deleted when evidence goes away); FKs stay `RESTRICT`. Down drops the tables and restores the 00048 view and triggers |
+| `00050_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -424,6 +425,62 @@ stamped keeps the names it was stamped with. A later geocoder data update
 (a `geocoder_version` bump, e.g. new country polygons) refreshes the
 `node_locations` row, but not the file -- the plan sees the place the file
 already carries and never rewrites it.
+
+### Location suggestions
+
+`node_location_suggestions` (migration 00050) holds *proposed* locations:
+a point a person has not looked at yet. Camera footage has no GPS of its
+own, but the phone clips shot alongside it do, and the two live in separate
+folders -- so the match is made by capture time, not by folder.
+
+A row is never a location. `node_locations` stays the single source of
+truth for where an asset was shot: the suggestion pass
+(`internal/geotag`, `Worker.suggest`) only ever writes proposals, and only
+a person's confirm writes the location (`geotag.SetUserLocationTx`, so the
+location carries the reviewer's name and outranks the automatic sources,
+like a manual location).
+
+The rule, for a live node N with no `node_locations` row, a non-null
+`captured_at_unix` and no own GPS fix:
+
+1. The neighbours are the located live nodes whose own point is
+   first-hand -- `node_locations.source IN ('exif', 'dji_srt', 'user')`,
+   never `lineage`, whose point belongs to a parent -- and whose
+   `captured_at_unix` is within **30 minutes** of N's.
+2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
+   those neighbours count: two shoots on the same afternoon by different
+   people must not cross-match.
+3. All remaining neighbours must agree on a place: within **2 km** of each
+   other, pairwise (`geo.DistanceKm`). The proposed point is the closest
+   one in time, ties going to the lowest id. If they disagree, or none
+   remain, there is no suggestion.
+4. A `(node, point)` a person rejected is never proposed again. The
+   rejected row is that memory.
+
+`state` is `NEEDS_REVIEW` until a person decides, then `CONFIRMED` or
+`REJECTED`; a partial unique index on `(node_id)` keeps one pending
+proposal per asset. `basis_node_id` is the clip the point came from and
+`evidence_json` records what the pass saw (the window, how many clips
+matched, how far apart they were).
+
+The pass is deterministic (node-id order), idempotent and keyset-paged
+like the location pass, one writer transaction per batch, with no
+filesystem I/O. An asset with a pending proposal is not a candidate, so a
+second pass writes nothing.
+
+**Known limit:** a camera clock without a timezone can be hours away from
+the phone's, and then nothing matches -- the clips fall outside the
+30-minute window. A per-camera clock-offset setting is a later change,
+not part of this one.
+
+`GET /api/v1/location-suggestions` returns the queue (the proposals
+awaiting review first, then the ones already decided).
+`POST /api/v1/location-suggestions/{id}/confirm` and `/reject` decide one,
+`POST /api/v1/location-suggestions/bulk` decides several at once. Only a
+person may decide: an assistant (an OAuth MCP session or an `mcp:*` token)
+is refused, exactly as it is for a manual location. The decisions are
+audited as `location.suggestion_confirmed` and
+`location.suggestion_rejected`.
 
 ### Similar assets
 

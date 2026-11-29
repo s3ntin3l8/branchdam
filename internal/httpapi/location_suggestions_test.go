@@ -1,0 +1,348 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
+)
+
+// seedLocationSuggestion writes a proposal the way the worker writes it:
+// an asset with no location of its own, and the point of the clip it was
+// matched with. It returns the proposal's id.
+func seedLocationSuggestion(t *testing.T, database *db.DB, nodeID, basisID int64, lat, lon float64) int64 {
+	t.Helper()
+	var id int64
+	err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		row, err := q.InsertLocationSuggestion(context.Background(), sqlcgen.InsertLocationSuggestionParams{
+			NodeID: nodeID, Lat: lat, Lon: lon, BasisNodeID: basisID,
+			EvidenceJson: `{"windowMinutes":30,"neighbourCount":1,"spreadKm":0}`,
+		})
+		if err != nil {
+			return err
+		}
+		id = row
+		return nil
+	})
+	require.NoError(t, err)
+	return id
+}
+
+func TestLocationSuggestionsReviewQueue(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+
+	adminCookie, adminID := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+	enrichToken, _, err := patSvc.Mint(ctx, adminID, "enrich", []string{"mcp:enrich"}, 0)
+	require.NoError(t, err)
+
+	// Two assets: one with a location (the clip the point comes from) and
+	// one without (the asset the point is proposed for).
+	var basisID, nodeID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"phone.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198ffff-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "mov", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				basisID = node.ID
+			} else {
+				nodeID = node.ID
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+
+	// The queue lists the proposal, with the point named.
+	type listOut struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+		Total       int64                   `json:"total"`
+	}
+	got := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	require.Len(t, got.Suggestions, 1)
+	assert.Equal(t, int64(1), got.Total)
+	row := got.Suggestions[0]
+	assert.Equal(t, suggestionID, row.ID)
+	assert.Equal(t, nodeID, row.NodeID)
+	assert.Equal(t, basisID, row.BasisNodeID)
+	assert.Equal(t, "NEEDS_REVIEW", row.State)
+	assert.Equal(t, "Lisbon", row.City)
+	assert.Equal(t, "PT", row.CountryCode)
+	assert.Equal(t, "camera.mp4", row.Node.FileName)
+	assert.Equal(t, "phone.mov", row.BasisNode.FileName)
+
+	// An assistant may read the queue but never decide: a suggestion
+	// becomes a real location, and only a person sets one.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, bearerJSON(http.MethodGet, "/api/v1/location-suggestions", enrichToken, ""))
+	assert.Equal(t, http.StatusOK, rr.Code, "read body: %s", rr.Body.String())
+
+	for _, req := range []*http.Request{
+		bearerJSON(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID), enrichToken, ""),
+		bearerJSON(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/reject", suggestionID), enrichToken, ""),
+		bearerJSON(http.MethodPost, "/api/v1/location-suggestions/bulk", enrichToken, fmt.Sprintf(`{"ids":[%d],"action":"confirm"}`, suggestionID)),
+	} {
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		assert.Contains(t, []int{http.StatusForbidden, http.StatusUnauthorized}, rr.Code,
+			"%s %s: %s", req.Method, req.URL, rr.Body.String())
+	}
+
+	// A person rejects it.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/reject", suggestionID), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "reject body: %s", rr.Body.String())
+
+	// The rejection is remembered and the asset is still unlocated.
+	after := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	require.Len(t, after.Suggestions, 1)
+	assert.Equal(t, "REJECTED", after.Suggestions[0].State)
+	_, err = database.Reader.GetNodeLocation(ctx, nodeID)
+	assert.Error(t, err, "a rejected suggestion must not locate the asset")
+
+	// The audit log records the decision.
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{
+		Limit: 50, Offset: 0,
+		Event: audit.EventLocationSuggestionRejected,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "asset", rows[0].ResourceType)
+	assert.Equal(t, fmt.Sprintf("%d", nodeID), rows[0].ResourceID.String)
+
+	// A second rejection of the same proposal is a conflict, not a
+	// second decision.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/reject", suggestionID), adminCookie, nil))
+	assert.Equal(t, http.StatusConflict, rr.Code, "body: %s", rr.Body.String())
+}
+
+func TestLocationSuggestionConfirmLocatesTheAsset(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	adminCookie, adminID := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+
+	var basisID, nodeID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"phone.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffe-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "mov", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				basisID = node.ID
+			} else {
+				nodeID = node.ID
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "confirm body: %s", rr.Body.String())
+
+	// The asset is located, with the reviewer's name on it.
+	loc, err := database.Reader.GetNodeLocation(ctx, nodeID)
+	require.NoError(t, err)
+	assert.Equal(t, "user", loc.Source)
+	assert.Equal(t, "Lisbon", loc.City)
+	require.True(t, loc.SetByUserID.Valid)
+	assert.Equal(t, adminID, loc.SetByUserID.Int64)
+
+	// The proposal is confirmed.
+	row, err := database.Reader.GetLocationSuggestion(ctx, suggestionID)
+	require.NoError(t, err)
+	assert.Equal(t, "CONFIRMED", row.State)
+	require.True(t, row.ReviewedAt.Valid)
+	require.True(t, row.ReviewedByUserID.Valid)
+	assert.Equal(t, adminID, row.ReviewedByUserID.Int64)
+
+	// The audit log records the confirmation.
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{
+		Limit: 50, Offset: 0,
+		Event: audit.EventLocationSuggestionConfirmed,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, fmt.Sprintf("%d", nodeID), rows[0].ResourceID.String)
+}
+
+func TestLocationSuggestionBulk(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	adminCookie, _ := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+
+	var basisID int64
+	var nodeIDs []int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		basis, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198fffd-0000-7000-8000-000000000001", StorageLocationID: loc.ID,
+			FilePath: "/archive/phone.mov", FileName: "phone.mov", FileExt: "mov",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		basisID = basis.ID
+		for i := 2; i <= 4; i++ {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffd-0000-7000-8000-00000000000%d", i),
+				StorageLocationID: loc.ID,
+				FilePath:          fmt.Sprintf("/archive/camera%d.mp4", i),
+				FileName:          fmt.Sprintf("camera%d.mp4", i),
+				FileExt:           "mp4", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			nodeIDs = append(nodeIDs, node.ID)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	ids := make([]int64, 0, len(nodeIDs))
+	for _, id := range nodeIDs {
+		ids = append(ids, seedLocationSuggestion(t, database, id, basisID, 38.7223, -9.1393))
+	}
+
+	// Two confirmed, one rejected, in one call.
+	body := fmt.Sprintf(`{"ids":[%d,%d,%d],"action":"confirm"}`, ids[0], ids[1], ids[2])
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/location-suggestions/bulk", adminCookie, []byte(body)))
+	require.Equal(t, http.StatusOK, rr.Code, "bulk body: %s", rr.Body.String())
+	var out struct {
+		OK        bool `json:"ok"`
+		Confirmed int  `json:"confirmed"`
+		Rejected  int  `json:"rejected"`
+		Failed    int  `json:"failed"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	assert.True(t, out.OK)
+	assert.Equal(t, 3, out.Confirmed)
+	assert.Equal(t, 0, out.Failed)
+
+	// Every asset is located now.
+	for _, id := range nodeIDs {
+		loc, err := database.Reader.GetNodeLocation(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, "user", loc.Source)
+	}
+
+	// A bulk reject turns a fresh proposal down. The ones confirmed
+	// above are already decided, so rejecting them again fails.
+	freshID := seedLocationSuggestion(t, database, nodeIDs[0], basisID, 38.7223, -9.1393)
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/location-suggestions/bulk", adminCookie,
+		[]byte(fmt.Sprintf(`{"ids":[%d,%d],"action":"reject"}`, freshID, ids[0]))))
+	require.Equal(t, http.StatusOK, rr.Code, "bulk body: %s", rr.Body.String())
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	assert.Equal(t, 1, out.Rejected)
+	assert.Equal(t, 1, out.Failed, "the already confirmed one cannot be rejected again")
+	assert.False(t, out.OK)
+}
+
+func TestLocationSuggestionGeotagSetUserLocationIsUsed(t *testing.T) {
+	// The confirm path writes the location through the geotag helper, so
+	// a person's location outranks the automatic evidence, exactly like a
+	// manual location does.
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	adminCookie, _ := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+
+	var basisID, nodeID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"phone.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffc-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "mov", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				basisID = node.ID
+			} else {
+				nodeID = node.ID
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "confirm body: %s", rr.Body.String())
+
+	// The geotag pass leaves a person's location alone.
+	_, err = geotag.NewWorker(database, nil, nil).Run(ctx)
+	require.NoError(t, err)
+	loc, err := database.Reader.GetNodeLocation(ctx, nodeID)
+	require.NoError(t, err)
+	assert.Equal(t, "user", loc.Source)
+	assert.Equal(t, "Lisbon", loc.City)
+}

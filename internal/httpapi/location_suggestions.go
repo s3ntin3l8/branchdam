@@ -1,0 +1,311 @@
+package httpapi
+
+// Location suggestions: a location proposed for an asset that has none of
+// its own, matched by capture time against the clips shot alongside it (see
+// internal/geotag for the rule). The proposals are reviewed here; only a
+// person's confirm writes a location, and only then.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
+)
+
+// locationSuggestionNodeDTO is one side of a suggestion: the asset the
+// point is proposed for, or the clip it was taken from.
+type locationSuggestionNodeDTO struct {
+	ID             int64   `json:"id"`
+	FileName       string  `json:"fileName"`
+	FilePath       string  `json:"filePath"`
+	ThumbState     string  `json:"thumbState"`
+	CapturedAtUnix *int64  `json:"capturedAtUnix,omitempty"`
+	CameraModel    *string `json:"cameraModel,omitempty"`
+}
+
+// locationSuggestionDTO is a proposal in the review queue.
+type locationSuggestionDTO struct {
+	ID          int64   `json:"id"`
+	NodeID      int64   `json:"nodeId"`
+	Lat         float64 `json:"lat"`
+	Lon         float64 `json:"lon"`
+	City        string  `json:"city"`
+	Country     string  `json:"country"`
+	CountryCode string  `json:"countryCode"`
+	// BasisNodeID is the clip the point was taken from.
+	BasisNodeID int64 `json:"basisNodeId"`
+	// CaptureDeltaSeconds is how far apart the two clips were shot.
+	CaptureDeltaSeconds *int64 `json:"captureDeltaSeconds,omitempty"`
+	// State is NEEDS_REVIEW, CONFIRMED or REJECTED.
+	State        string `json:"state"`
+	EvidenceJSON string `json:"evidenceJson"`
+	CreatedAt    int64  `json:"createdAt"`
+	// Node is the asset the location is proposed for; BasisNode is the
+	// clip it came from.
+	Node      locationSuggestionNodeDTO `json:"node"`
+	BasisNode locationSuggestionNodeDTO `json:"basisNode"`
+}
+
+func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSuggestionDTO {
+	dto := locationSuggestionDTO{
+		ID: row.ID, NodeID: row.NodeID,
+		Lat: row.Lat, Lon: row.Lon,
+		BasisNodeID: row.BasisNodeID,
+		State:       row.State, EvidenceJSON: row.EvidenceJson,
+		CreatedAt: row.CreatedAt,
+		Node: locationSuggestionNodeDTO{
+			ID: row.NodeID, FileName: row.FileName, FilePath: row.FilePath,
+			ThumbState: row.ThumbState,
+		},
+		BasisNode: locationSuggestionNodeDTO{
+			ID: row.BasisNodeID, FileName: row.BasisFileName, FilePath: row.BasisFilePath,
+			ThumbState: row.BasisThumbState,
+		},
+	}
+	if row.CapturedAtUnix.Valid {
+		v := row.CapturedAtUnix.Int64
+		dto.Node.CapturedAtUnix = &v
+	}
+	if row.CameraModel.Valid {
+		v := row.CameraModel.String
+		dto.Node.CameraModel = &v
+	}
+	if row.BasisCapturedAtUnix.Valid {
+		v := row.BasisCapturedAtUnix.Int64
+		dto.BasisNode.CapturedAtUnix = &v
+	}
+	if row.CapturedAtUnix.Valid && row.BasisCapturedAtUnix.Valid {
+		d := row.BasisCapturedAtUnix.Int64 - row.CapturedAtUnix.Int64
+		if d < 0 {
+			d = -d
+		}
+		dto.CaptureDeltaSeconds = &d
+	}
+	// The suggestion stores the coordinates; the city comes from the
+	// offline geocoder, like every other location in the app.
+	if p, ok := geo.Lookup(row.Lat, row.Lon); ok {
+		dto.City = p.City
+		dto.Country = p.Country
+		dto.CountryCode = p.CountryCode
+	}
+	return dto
+}
+
+// ListLocationSuggestionsInput pages the review queue.
+type ListLocationSuggestionsInput struct {
+	// Limit caps the page size. 50 matches the SPA's page size.
+	Limit int64 `query:"limit" default:"50" minimum:"1" maximum:"500"`
+	// Offset is the page start. The queue is ordered, not keyset-paged:
+	// it holds a handful of proposals a person works through.
+	Offset int64 `query:"offset" default:"0" minimum:"0"`
+}
+
+// ListLocationSuggestionsOutput is one page of the review queue.
+type ListLocationSuggestionsOutput struct {
+	Body struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+		Total       int64                   `json:"total"`
+	}
+}
+
+// handleListLocationSuggestions returns the proposals awaiting review
+// first, then the ones already decided.
+func (s *Server) handleListLocationSuggestions(ctx context.Context, in *ListLocationSuggestionsInput) (*ListLocationSuggestionsOutput, error) {
+	rows, err := s.db.Reader.ListLocationSuggestions(ctx, sqlcgen.ListLocationSuggestionsParams{
+		Lim: in.Limit, Off: in.Offset,
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list location suggestions", err)
+	}
+	total, err := s.db.Reader.CountLocationSuggestions(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("count location suggestions", err)
+	}
+	out := &ListLocationSuggestionsOutput{}
+	out.Body.Suggestions = make([]locationSuggestionDTO, len(rows))
+	for i, row := range rows {
+		out.Body.Suggestions[i] = toLocationSuggestionDTO(row)
+	}
+	out.Body.Total = total
+	return out, nil
+}
+
+// LocationSuggestionIDInput addresses one proposal.
+type LocationSuggestionIDInput struct {
+	ID int64 `path:"id"`
+}
+
+// handleConfirmLocationSuggestion accepts a proposal: the asset gets the
+// proposed location, a person's name on it, and the worker is kicked so
+// the lineage picks it up.
+func (s *Server) handleConfirmLocationSuggestion(ctx context.Context, in *LocationSuggestionIDInput) (*OKOutput, error) {
+	userID, err := s.locationEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.confirmLocationSuggestion(ctx, in.ID, userID); err != nil {
+		return nil, err
+	}
+	return okOutput(), nil
+}
+
+// confirmLocationSuggestion writes the location and marks the proposal
+// confirmed, in one transaction. The worker is kicked afterwards, so the
+// lineage of the asset gets the location too.
+func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64) error {
+	var suggestion sqlcgen.NodeLocationSuggestion
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		row, err := q.GetLocationSuggestion(ctx, id)
+		if err != nil {
+			return err
+		}
+		suggestion = row
+		if row.State != "NEEDS_REVIEW" {
+			return huma.Error409Conflict("suggestion was already reviewed")
+		}
+		if err := geotag.SetUserLocationTx(ctx, q, row.NodeID, row.Lat, row.Lon, userID); err != nil {
+			return err
+		}
+		_, err = q.ConfirmLocationSuggestion(ctx, sqlcgen.ConfirmLocationSuggestionParams{
+			ID: id, ReviewedByUserID: sql.NullInt64{Int64: userID, Valid: true},
+		})
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return huma.Error404NotFound("suggestion not found")
+		}
+		var humaErr huma.StatusError
+		if errors.As(err, &humaErr) {
+			return humaErr
+		}
+		return huma.Error500InternalServerError("confirm location suggestion", err)
+	}
+	if err := s.writeLocationSuggestionAudit(ctx, audit.EventLocationSuggestionConfirmed, suggestion); err != nil {
+		return err
+	}
+	s.geotag.Kick()
+	return nil
+}
+
+// handleRejectLocationSuggestion turns a proposal down. The rejected
+// (asset, point) is remembered: the worker never proposes it again.
+func (s *Server) handleRejectLocationSuggestion(ctx context.Context, in *LocationSuggestionIDInput) (*OKOutput, error) {
+	userID, err := s.locationEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.rejectLocationSuggestion(ctx, in.ID, userID); err != nil {
+		return nil, err
+	}
+	return okOutput(), nil
+}
+
+// rejectLocationSuggestion marks a proposal rejected, in one transaction.
+func (s *Server) rejectLocationSuggestion(ctx context.Context, id, userID int64) error {
+	var suggestion sqlcgen.NodeLocationSuggestion
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		row, err := q.GetLocationSuggestion(ctx, id)
+		if err != nil {
+			return err
+		}
+		suggestion = row
+		if row.State != "NEEDS_REVIEW" {
+			return huma.Error409Conflict("suggestion was already reviewed")
+		}
+		_, err = q.RejectLocationSuggestion(ctx, sqlcgen.RejectLocationSuggestionParams{
+			ID: id, ReviewedByUserID: sql.NullInt64{Int64: userID, Valid: true},
+		})
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return huma.Error404NotFound("suggestion not found")
+		}
+		var humaErr huma.StatusError
+		if errors.As(err, &humaErr) {
+			return humaErr
+		}
+		return huma.Error500InternalServerError("reject location suggestion", err)
+	}
+	return s.writeLocationSuggestionAudit(ctx, audit.EventLocationSuggestionRejected, suggestion)
+}
+
+// BulkLocationSuggestionsInput decides several proposals at once.
+type BulkLocationSuggestionsInput struct {
+	Body struct {
+		// IDs are the proposals to decide.
+		IDs []int64 `json:"ids" minItems:"1" maxItems:"500"`
+		// Action is "confirm" or "reject".
+		Action string `json:"action" enum:"confirm,reject"`
+	}
+}
+
+// BulkLocationSuggestionsOutput reports what the decisions did.
+type BulkLocationSuggestionsOutput struct {
+	Body struct {
+		OK        bool `json:"ok"`
+		Confirmed int  `json:"confirmed"`
+		Rejected  int  `json:"rejected"`
+		Failed    int  `json:"failed"`
+	}
+}
+
+// handleBulkLocationSuggestions confirms or rejects several proposals.
+// Each one is its own transaction: one that fails (already reviewed, or a
+// node that cannot be located) does not undo the others.
+func (s *Server) handleBulkLocationSuggestions(ctx context.Context, in *BulkLocationSuggestionsInput) (*BulkLocationSuggestionsOutput, error) {
+	userID, err := s.locationEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &BulkLocationSuggestionsOutput{}
+	for _, id := range in.Body.IDs {
+		var err error
+		switch in.Body.Action {
+		case "confirm":
+			err = s.confirmLocationSuggestion(ctx, id, userID)
+			if err == nil {
+				out.Body.Confirmed++
+			}
+		case "reject":
+			err = s.rejectLocationSuggestion(ctx, id, userID)
+			if err == nil {
+				out.Body.Rejected++
+			}
+		}
+		if err != nil {
+			out.Body.Failed++
+		}
+	}
+	out.Body.OK = out.Body.Failed == 0
+	return out, nil
+}
+
+// writeLocationSuggestionAudit records the decision. The asset the
+// suggestion was for is the resource, so the audit log reads like the
+// other location actions.
+func (s *Server) writeLocationSuggestionAudit(ctx context.Context, event string, suggestion sqlcgen.NodeLocationSuggestion) error {
+	if s.audit != nil {
+		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "asset",
+			strconv.FormatInt(suggestion.NodeID, 10), map[string]any{
+				"suggestionId": suggestion.ID,
+				"lat":          suggestion.Lat,
+				"lon":          suggestion.Lon,
+				"basisNodeId":  suggestion.BasisNodeID,
+			}); err != nil {
+			return huma.Error500InternalServerError("write audit", err)
+		}
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+	return nil
+}

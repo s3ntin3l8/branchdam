@@ -261,6 +261,78 @@ export interface AuditQueueResponse {
   resolvers?: string[];
 }
 
+// Location suggestions: a GPS-less clip located by matching its capture
+// time against clips shot alongside that DO carry a location. The backend
+// proposes the point; a person confirms or rejects it in the review queue.
+//
+// LocationSuggestionNode is the node shape the suggestion endpoints return
+// (id, fileName, filePath, thumbState + optional capture metadata). It is
+// NOT AuditNode: these responses carry no nodeUuid and no phash.
+export interface LocationSuggestionNode {
+  id: number;
+  fileName: string;
+  filePath: string;
+  thumbState: ThumbState;
+  capturedAtUnix?: number;
+  cameraModel?: string;
+}
+
+export type LocationSuggestionState = "NEEDS_REVIEW" | "CONFIRMED" | "REJECTED";
+
+export interface LocationSuggestion {
+  id: number;
+  // nodeId/node: the GPS-less asset the location is proposed FOR.
+  nodeId: number;
+  node: LocationSuggestionNode;
+  lat: number;
+  lon: number;
+  // The resolved place names of the suggested point; empty strings when
+  // the point resolved to no place.
+  city: string;
+  country: string;
+  countryCode: string;
+  // basisNodeId/basisNode: the clip the location was taken FROM.
+  basisNodeId: number;
+  basisNode: LocationSuggestionNode;
+  // Absolute difference in capture time between the two clips, in
+  // seconds. Absent when one of them has no capture time.
+  captureDeltaSeconds?: number;
+  state: LocationSuggestionState;
+  // JSON string with the match evidence (window, neighbour count,
+  // spread in km).
+  evidenceJson: string;
+  createdAt: number;
+}
+
+// GET /api/v1/location-suggestions?limit=&offset=
+export interface LocationSuggestionListParams {
+  limit?: number;
+  offset?: number;
+}
+
+export interface LocationSuggestionListResponse {
+  suggestions: LocationSuggestion[];
+  total: number;
+}
+
+// POST /api/v1/location-suggestions/{id}/confirm and .../reject
+export interface LocationSuggestionActionResponse {
+  ok: boolean;
+}
+
+// POST /api/v1/location-suggestions/bulk
+export interface LocationSuggestionBulkRequest {
+  ids: number[];
+  action: "confirm" | "reject";
+}
+
+export interface LocationSuggestionBulkResponse {
+  ok: boolean;
+  confirmed: number;
+  rejected: number;
+  failed: number;
+}
+
 // POST /api/v1/edges/{id}/reset-review: a human CONFIRMED/REJECTED edge
 // back to NEEDS_REVIEW. Admin-only; 409 for a non-human-reviewed edge.
 export interface ResetEdgeReviewResponse {

@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import AuditQueuePage from "./AuditQueuePage";
+import { api } from "../api/client";
+import type { LocationSuggestion } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    me: vi.fn().mockResolvedValue({ kind: "user", name: "bob", isAdmin: false }),
+    listAuditQueue: vi.fn().mockResolvedValue({ entries: [], total: 0 }),
+    confirmEdge: vi.fn(),
+    rejectEdge: vi.fn(),
+    resetEdgeReview: vi.fn(),
+    createEdge: vi.fn(),
+    listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
+    listLocationSuggestions: vi.fn(),
+    confirmLocationSuggestion: vi.fn(),
+    rejectLocationSuggestion: vi.fn(),
+    bulkLocationSuggestions: vi.fn(),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
+  },
+}));
+
+function renderPage() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      { path: "/audit", element: <AuditQueuePage /> },
+      { path: "/assets/:id", element: <div>asset page</div> },
+    ],
+    { initialEntries: ["/audit"] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+function suggestion(overrides: Partial<LocationSuggestion> = {}): LocationSuggestion {
+  return {
+    id: 42,
+    nodeId: 10,
+    node: {
+      id: 10,
+      fileName: "A001.MP4",
+      filePath: "/media/cam/A001.MP4",
+      thumbState: "READY",
+      capturedAtUnix: 1750000000,
+      cameraModel: "Sony FX3",
+    },
+    lat: 38.7223,
+    lon: -9.1393,
+    city: "Lisbon",
+    country: "Portugal",
+    countryCode: "PT",
+    basisNodeId: 12,
+    basisNode: {
+      id: 12,
+      fileName: "IMG_0042.MOV",
+      filePath: "/media/phone/IMG_0042.MOV",
+      thumbState: "READY",
+      capturedAtUnix: 1750000600,
+      cameraModel: "iPhone",
+    },
+    captureDeltaSeconds: 600,
+    state: "NEEDS_REVIEW",
+    evidenceJson: JSON.stringify({ windowMinutes: 30, neighbourCount: 2, spreadKm: 0.4 }),
+    createdAt: 1750001000,
+    ...overrides,
+  };
+}
+
+// The Locations tab is the second panel of the audit queue page.
+async function openLocationsTab() {
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("tab", { name: "Locations" }));
+  return user;
+}
+
+beforeEach(() => {
+  vi.mocked(api.listLocationSuggestions).mockReset();
+  vi.mocked(api.confirmLocationSuggestion).mockReset();
+  vi.mocked(api.rejectLocationSuggestion).mockReset();
+  vi.mocked(api.bulkLocationSuggestions).mockReset();
+});
+
+describe("AuditQueuePage location suggestions", () => {
+  it("keeps the edge queue as the default tab", async () => {
+    vi.mocked(api.listAuditQueue).mockResolvedValue({ entries: [], total: 0 });
+    renderPage();
+
+    const edges = await screen.findByRole("tab", { name: "Edges" });
+    expect(edges).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText(/nothing needs review/i)).toBeInTheDocument();
+    // The locations list is not fetched while its tab is closed.
+    expect(api.listLocationSuggestions).not.toHaveBeenCalled();
+  });
+
+  it("lists a suggestion with its clip, the suggested city and the basis clip", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    expect(within(row).getByRole("link", { name: "A001.MP4" })).toHaveAttribute("href", "/assets/10");
+    expect(within(row).getByText("Lisbon, Portugal")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "IMG_0042.MOV" })).toHaveAttribute("href", "/assets/12");
+    expect(within(row).getByText("10 min apart")).toBeInTheDocument();
+    expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
+  });
+
+  it("confirms a suggestion through the confirm endpoint", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });
+    const user = await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    await user.click(within(row).getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42));
+  });
+
+  it("rejects a suggestion only after the confirm step", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.rejectLocationSuggestion).mockResolvedValue({ ok: true });
+    const user = await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    await user.click(within(row).getByRole("button", { name: "Reject" }));
+    const dialog = await screen.findByRole("dialog", { name: /reject suggestion #42/i });
+    expect(api.rejectLocationSuggestion).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Reject Suggestion" }));
+    await waitFor(() => expect(api.rejectLocationSuggestion).toHaveBeenCalledWith(42));
+  });
+
+  it("sends the selected suggestions to the bulk endpoint", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion(), suggestion({ id: 43, nodeId: 11 })],
+      total: 2,
+    });
+    vi.mocked(api.bulkLocationSuggestions).mockResolvedValue({
+      ok: true,
+      confirmed: 1,
+      rejected: 0,
+      failed: 0,
+    });
+    const user = await openLocationsTab();
+
+    await screen.findByTestId("location-suggestion-row-42");
+    await user.click(screen.getByRole("checkbox", { name: "Select location suggestion #42" }));
+    await user.click(screen.getByRole("button", { name: "Confirm selected (1)" }));
+
+    await waitFor(() =>
+      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [42], action: "confirm" }),
+    );
+  });
+
+  it("shows an empty state when nothing needs review", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [], total: 0 });
+    await openLocationsTab();
+
+    expect(await screen.findByText(/no location suggestions awaiting review/i)).toBeInTheDocument();
+  });
+});
