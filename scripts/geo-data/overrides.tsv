@@ -1,0 +1,4 @@
+#overrides name lat lon country_code (GeoNames, CC BY 4.0)
+# Confirmed simplification errors only; do not copy territorial disagreements.
+# Konstanz: its GeoNames centre falls in the simplified Swiss polygon (#682).
+Konstanz	47.6603	9.1758	DE

@@ -7,8 +7,10 @@
 //
 // The country comes from the boundary polygon, not from the place: near a
 // border the nearest populated place can be on the other side, and its
-// country would name the wrong side. The city is then picked among the
-// places of that country only.
+// country would name the wrong side. A curated table (data/overrides.tsv.gz)
+// corrects confirmed simplification errors within 1 km of a listed place.
+// The nearest override wins; outside that radius the polygon decides.
+// The city is then picked among the places of that country only.
 //
 // Each place covers a radius that grows with its population (radiusKm),
 // so a point in a city centre is named after the city, not after a tiny
@@ -17,13 +19,10 @@
 // nearest place within MaxDistanceKm when no radius covers it.
 //
 // Known limit: the boundaries are Natural Earth's 1:10m admin-0
-// countries, simplified to roughly a kilometre. A point that lies inside
-// one country but within about a kilometre of the border can fall inside
-// the neighbour's polygon and be named for the neighbour (Konstanz, in
-// Germany, reads as Switzerland). The dataset's own stance shows through
-// as well: Natural Earth assigns Crimea to Russia, so a Ukrainian town
-// there with a Russian place in reach reads as Russian (Kerch reads as
-// Taman, in Russia).
+// countries, simplified to roughly a kilometre. Uncurated border places
+// can still be named for a neighbour. Territorial stances are not overridden:
+// Natural Earth assigns Crimea to Russia, so Kerch still reads as Taman,
+// in Russia. Points in no polygon keep the nearest-place fallback.
 package geo
 
 import (
@@ -41,9 +40,9 @@ import (
 )
 
 // Version identifies the embedded dataset and lookup rules. Bump it when
-// data/places.tsv.gz, data/countries.bin.gz or Lookup changes, so stored
-// locations are recomputed.
-const Version = 2
+// data/places.tsv.gz, data/countries.bin.gz, data/overrides.tsv.gz or Lookup
+// changes, so stored locations are recomputed.
+const Version = 3
 
 // Coverage radius bounds: a village covers at least minRadiusKm, a
 // metropolis at most maxRadiusKm (both below MaxDistanceKm, so the
@@ -99,6 +98,7 @@ type index struct {
 	// boundaries holds the country polygons, in the order they were
 	// decoded (by country code).
 	boundaries []poly.Country
+	overrides  []entry
 }
 
 var (
@@ -108,7 +108,7 @@ var (
 )
 
 func load() (*index, error) {
-	loadOnce.Do(func() { loaded, loadErr = parse(placesGz, countriesGz) })
+	loadOnce.Do(func() { loaded, loadErr = parse(placesGz, countriesGz, overridesGz) })
 	return loaded, loadErr
 }
 
@@ -119,11 +119,12 @@ func Ready() error {
 	return err
 }
 
-func parse(placesData, countryData []byte) (*index, error) {
+func parse(placesData, countryData, overrideData []byte) (*index, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(placesData))
 	if err != nil {
 		return nil, fmt.Errorf("geo: open dataset: %w", err)
 	}
+	defer func() { _ = zr.Close() }()
 	idx := &index{cells: map[cell][]int{}, countries: map[string]string{}}
 	sc := bufio.NewScanner(zr)
 	inCountries := false
@@ -172,6 +173,9 @@ func parse(placesData, countryData []byte) (*index, error) {
 		return nil, err
 	}
 	idx.boundaries = boundaries
+	if err := idx.parseOverrides(overrideData); err != nil {
+		return nil, err
+	}
 	return idx, nil
 }
 
@@ -197,8 +201,9 @@ func Valid(lat, lon float64) bool {
 }
 
 // Lookup names the place a coordinate is in. The country comes from the
-// boundary polygon: near a border the nearest populated place can be on the
-// other side, and its country would name the wrong side. The city is then
+// boundary polygon, with curated corrections within 1 km of listed places
+// (except in no-country areas). Near a border the nearest populated place
+// can be on the other side, and its country would name the wrong side. The city is then
 // the best place of that country: among the places of that country whose
 // coverage radius contains the point, the one it is most central to
 // (distance / radius); otherwise the nearest place within MaxDistanceKm.
@@ -212,10 +217,15 @@ func Lookup(lat, lon float64) (Place, bool) {
 		return Place{}, false
 	}
 
-	// The country comes from the boundary polygon, not from the place.
+	// Curated corrections take precedence over the boundary polygon.
 	// A point in no country (open sea) has no code and keeps the old
 	// behaviour: the nearest place names it, country included.
 	countryCode, _ := poly.Contains(idx.boundaries, lon, lat)
+	if countryCode != "" {
+		if cc := idx.overrideCountry(lat, lon); cc != "" {
+			countryCode = cc
+		}
+	}
 
 	best, bestKm := idx.bestPlace(lat, lon, countryCode)
 	if best < 0 && countryCode != "" {
