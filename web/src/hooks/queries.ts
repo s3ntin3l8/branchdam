@@ -7,7 +7,7 @@ import { ApiError, api } from "../api/client";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-location"] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -735,5 +735,90 @@ export function usePairingAudit(id: number | undefined, params: { limit?: number
     queryKey: ["companion-pairing-audit", id, params],
     queryFn: () => api.pairingAudit(id as number, params),
     enabled: id !== undefined,
+  });
+}
+
+export function useAssetLocation(id: number | undefined) {
+  return useQuery({
+    queryKey: ["asset-location", id],
+    queryFn: () => api.getAssetLocation(id as number),
+    enabled: id !== undefined,
+  });
+}
+
+export function usePutAssetLocation(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ lat, lon }: { lat: number; lon: number }) => api.putAssetLocation(id, lat, lon),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["asset-location", id] });
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+  });
+}
+
+export function useDeleteAssetLocation(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.deleteAssetLocation(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["asset-location", id] });
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+  });
+}
+
+export function useLocationFacets() {
+  return useQuery({
+    queryKey: ["locations"],
+    queryFn: api.listLocations,
+  });
+}
+
+export function usePlaces() {
+  return useQuery({
+    queryKey: ["places"],
+    queryFn: api.listPlaces,
+  });
+}
+
+export function useCreatePlace() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").PlaceInput) => api.createPlace(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["places"] });
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      void queryClient.invalidateQueries({ queryKey: ["asset-location"] });
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+  });
+}
+
+export function useUpdatePlace() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: import("../api/types").PlaceInput }) => api.updatePlace(id, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["places"] });
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      void queryClient.invalidateQueries({ queryKey: ["asset-location"] });
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+  });
+}
+
+export function useDeletePlace() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.deletePlace(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["places"] });
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      void queryClient.invalidateQueries({ queryKey: ["asset-location"] });
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
   });
 }

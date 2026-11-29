@@ -99,6 +99,13 @@
         "div.h-2\\.5.w-full.rounded-full",
         "div.grid.grid-cols-3 > div:nth-child(n+2)"
       ]
+    },
+    {
+      "name": "settings-places",
+      "path": "/settings#places",
+      "tags": ["presentation", "check", "audit"],
+      "baseline": true,
+      "settle": "ul[aria-label=\"Named places\"], p:has-text(\"Failed to load places.\"), p:has-text(\"No named places yet.\")"
     }
   ]
 }

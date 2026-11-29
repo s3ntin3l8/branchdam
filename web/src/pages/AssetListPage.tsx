@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useAssetFacets, useAssets, useDeleteAsset, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssets, useDeleteAsset, useLocationFacets, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
 import type { Asset, AssetSort } from "../api/types";
@@ -52,6 +52,7 @@ export default function AssetListPage() {
   const myUploads = searchParams.get("myUploads") === "true";
   const q = searchParams.get("q") || "";
   const tag = searchParams.get("tag") || "";
+  const location = searchParams.get("location") || "";
   const rawSort = searchParams.get("sort") || "newest";
   const sort: AssetSort = SORT_OPTIONS.some((o) => o.value === rawSort) ? (rawSort as AssetSort) : "newest";
   const parsedPage = Number(searchParams.get("page") || "1");
@@ -79,10 +80,12 @@ export default function AssetListPage() {
     uploadedByUserId: effectiveMyUploads ? myUserID : undefined,
     q: q || undefined,
     tag: tag || undefined,
+    location: location || undefined,
     sort: sort === "newest" ? undefined : sort,
   });
 
   const { data: tagData } = useTagCounts();
+  const { data: locationFacets } = useLocationFacets();
   const tagCounts = tagData?.tags ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
   const locations = locsData?.locations ?? [];
@@ -340,7 +343,7 @@ export default function AssetListPage() {
   };
 
   const hasActiveFilters = Boolean(
-    q || tag || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
+    q || tag || location || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
   );
 
   return (
@@ -495,6 +498,72 @@ export default function AssetListPage() {
                   {loc.name} ({loc.tier})
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* Location */}
+          <div>
+            <label htmlFor="location-filter" className="block text-neutral-400 mb-1">Location</label>
+            <select
+              id="location-filter"
+              value={location}
+              onChange={(e) => updateFilters({ location: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            >
+              <option value="">Any Location</option>
+              {location &&
+                !(locationFacets?.countries ?? []).some((c) => (c.country || c.countryCode) === location) &&
+                !(locationFacets?.cities ?? []).some((c) => c.city === location) &&
+                !(locationFacets?.places ?? []).some((p) => p.name === location) && (
+                  <option value={location}>{location}</option>
+                )}
+              {(locationFacets?.places ?? []).length > 0 && (
+                <optgroup label="Places">
+                  {locationFacets!.places.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name} ({p.count})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {(() => {
+                const byName = new Map<
+                  string,
+                  { city: string; admin1: string; countryCode: string; count: number; ambiguous: boolean }
+                >();
+                for (const c of locationFacets?.cities ?? []) {
+                  const existing = byName.get(c.city);
+                  if (!existing) {
+                    byName.set(c.city, { ...c, ambiguous: false });
+                  } else {
+                    existing.count += c.count;
+                    existing.ambiguous = true;
+                  }
+                }
+                const cities = Array.from(byName.values());
+                return (
+                  cities.length > 0 && (
+                    <optgroup label="Cities">
+                      {cities.map((c) => (
+                        <option key={c.city} value={c.city}>
+                          {c.city}
+                          {!c.ambiguous && c.admin1 ? `, ${c.admin1}` : ""}
+                          {!c.ambiguous && c.countryCode ? `, ${c.countryCode}` : ""} ({c.count})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })()}
+              {(locationFacets?.countries ?? []).length > 0 && (
+                <optgroup label="Countries">
+                  {locationFacets!.countries.map((c) => (
+                    <option key={c.countryCode || c.country} value={c.country || c.countryCode}>
+                      {c.country || c.countryCode} ({c.count})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 

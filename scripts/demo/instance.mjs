@@ -263,6 +263,15 @@ export async function startDemo({ keep = false } = {}) {
         serverAlive,
       );
     await thumbnailsDone();
+    try {
+      await api("/api/v1/places", {
+        method: "POST",
+        body: JSON.stringify({ name: "Dolomites Basecamp", lat: 46.5405, lon: 12.1357, radiusM: 1000 }),
+      });
+    } catch (err) {
+      // Ignore 404/405 when running against a server build that predates /api/v1/places.
+      if (err.status !== 404 && err.status !== 405) throw err;
+    }
     if (demoNow)
       console.log(`[demo] server clock frozen at ${cfg.clock.fixed} (DEMO_NOW ${demoNow.toISOString()})`);
     return { demoDir, url, api, stop };
