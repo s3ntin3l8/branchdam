@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -168,6 +169,11 @@ func (sv *Supervisor) startLocked(cfg *config.Config) {
 	// the operator will see it.
 	if err := immich.ValidateLibraryID(params.libraryID); err != nil {
 		sv.log.Warn("sync: immich.libraryId is not a usable library id, not starting the sync worker", "err", err)
+		return
+	}
+
+	if params.libraryPathPrefix != "" && !filepath.IsAbs(params.libraryPathPrefix) {
+		sv.log.Warn("sync: immich.libraryPathPrefix must be absolute, not starting the sync worker")
 		return
 	}
 

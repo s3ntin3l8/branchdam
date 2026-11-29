@@ -122,6 +122,8 @@ immich:
   apiKey: ${IMMICH_API_KEY}
   libraryId: ${IMMICH_LIBRARY_ID}
   exportPath: /storage/exports/immich
+  # Absolute external-library mount path as seen by Immich. Empty uses exportPath.
+  libraryPathPrefix: ""
 
 # Operator-declared host-path -> container-path prefix rewrites for Tier-1
 # project-file introspection (.dam.json, .drp, .fcpxml, .edl) -- without at

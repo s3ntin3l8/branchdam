@@ -1518,9 +1518,11 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	}
 	details["source"] = "manual"
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewConfirmed, createdEdge.ID, details)
-
 	if createdEdge.Tier != 3 && pipeline.ValidParentRelationships[createdEdge.RelationshipType] {
 		s.autoInherit(ctx, in.Body.TargetNodeID)
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
 	}
 
 	out := &CreateEdgeOutput{}
@@ -1922,9 +1924,11 @@ func (s *Server) confirmEdge(ctx context.Context, id int64, source string) error
 		details["reviewSource"] = afterEdge.ReviewSource.String
 	}
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewConfirmed, confirmedEdge.ID, details)
-
 	if confirmedEdge.Tier != 3 && pipeline.ValidParentRelationships[confirmedEdge.RelationshipType] {
 		s.autoInherit(ctx, targetNodeID)
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
 	}
 	return nil
 }
@@ -1983,6 +1987,9 @@ func (s *Server) rejectEdge(ctx context.Context, id int64, source string) error 
 		details["reviewSource"] = afterEdge.ReviewSource.String
 	}
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewRejected, rejectedEdge.ID, details)
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
 	return nil
 }
 
@@ -2081,6 +2088,9 @@ func (s *Server) resetEdgeReview(ctx context.Context, id int64, source string) (
 		details["previousReviewSource"] = before.ReviewSource.String
 	}
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewReset, before.ID, details)
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
 
 	out := &EdgeResetReviewOutput{}
 	out.Body.OK = true

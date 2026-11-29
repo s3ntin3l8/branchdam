@@ -51,7 +51,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 
 `applyMode` per registered field (authoritative: `internal/settings/registry.go`):
 
-- `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`,
+- `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`,
   `metadata.autoInherit`.
 - `restart`: `logLevel`, `workers.*`, `thumbnails.*`, `http.readTimeoutSecs`,
@@ -231,10 +231,10 @@ Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_U
 ## `immich`
 
 Configures the external-library scan-trigger client (`internal/immich`) and its sync worker
-(`internal/sync`). All four fields matter together — the worker is either fully configured or off,
-there's no partial mode.
+(`internal/sync`). The API URL and library ID enable the worker; the export path and optional
+library path prefix control how imported people are matched to branchDAM assets.
 
-All four are `applyMode: "live"` in the settings registry — the only fields that are. A
+All five Immich fields are `applyMode: "live"` in the settings registry. A
 `PUT /api/v1/settings` changing any of them runs synchronously inside `internal/sync.Supervisor`'s
 `Reload` (registered via `settingsStore.Subscribe` in `cmd/branchdam/main.go`), which stops the
 currently running worker, waits for it to fully exit, and starts a replacement built from the new
@@ -248,6 +248,7 @@ worker. No restart of the branchDAM process itself is needed for an Immich chang
 | `apiKey` | string | — | Immich API key. An unresolved `${VAR}` here is a fatal load error only when `apiUrl` is set; with no `apiUrl` it is ignored. |
 | `libraryId` | string | — | Immich external-library ID to trigger scans against. **Also disables the worker if empty or unresolved** — an empty library ID would otherwise call `POST /api/libraries//scan` and 404 forever, retrying until the per-row retry bound trips and the row is stuck `PUSH_FAILED` with no recovery short of a config fix. branchDAM refuses to start the worker rather than run one that can only fail. |
 | `exportPath` | string | `/storage/exports/immich` | Container path where Immich's external-library mount indexes; the worker enqueues live nodes under this path. |
+| `libraryPathPrefix` | string | empty | Absolute external-library mount path as seen by Immich. Empty uses `exportPath`. People imports replace this prefix with `exportPath` to find branchDAM nodes; relative prefixes are rejected by settings and disable the worker at startup. |
 
 ## `pathRewrites`
 

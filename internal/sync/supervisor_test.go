@@ -251,3 +251,13 @@ func TestSupervisorWaitSafeWhenNoWorkerRunning(t *testing.T) {
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	sv.Wait() // must return immediately, not block
 }
+
+func TestSupervisorRejectsRelativeLibraryPathPrefix(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	sv := NewSupervisor(openTestDB(t), nil)
+	sv.Start(ctx, &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", LibraryID: "library", LibraryPathPrefix: "photos/exports"}})
+	defer func() { cancel(); sv.Wait() }()
+	if sv.TriggerPeopleSync() {
+		t.Fatal("relative library prefix enabled people imports")
+	}
+}

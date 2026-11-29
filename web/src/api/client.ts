@@ -322,7 +322,6 @@ export const api = {
   getAssetPeople: (id: number) => request<{ people: AssetPerson[] }>(`/api/v1/assets/${id}/people`),
   deleteAssetPerson: (id: number, name: string) => request<{ ok: boolean }>(`/api/v1/assets/${id}/people/${encodeURIComponent(name)}`, { method: "DELETE" }),
   listPeople: () => request<{ people: PersonCount[] }>("/api/v1/people"),
-  syncPeople: () => request<{ ok: boolean }>("/api/v1/immich/people/sync", { method: "POST" }),
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
   getLocationPoints: (bbox: string, zoom: number) =>
     request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),

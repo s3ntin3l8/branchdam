@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
@@ -141,6 +142,12 @@ var immichFields = []Field{
 		Set:   func(cfg *config.Config, v any) error { cfg.Immich.LibraryPathPrefix = v.(string); return nil },
 		Apply: ApplyLive, Editable: true,
 		Doc: "External-library path seen by Immich. Empty uses the export path.",
+		Validate: func(v any) error {
+			if prefix := v.(string); prefix != "" && !filepath.IsAbs(prefix) {
+				return fmt.Errorf("must be an absolute path or empty")
+			}
+			return nil
+		},
 	},
 	{
 		Key:   "immich.apiUrl",

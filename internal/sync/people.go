@@ -160,8 +160,9 @@ func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, exp
 	nodeIDs = slices.Compact(nodeIDs)
 	// Refuse a snapshot fetched under settings that changed while the network was in flight.
 	sv.mu.Lock()
-	defer sv.mu.Unlock()
-	if sv.rootCtx != nil && (sv.rootCtx.Err() != nil || sv.closing || sv.immichClient != client || sv.running.exportPath != export || sv.running.libraryPathPrefix != prefix) {
+	stale := sv.rootCtx != nil && (sv.rootCtx.Err() != nil || sv.closing || sv.immichClient != client || sv.running.exportPath != export || sv.running.libraryPathPrefix != prefix)
+	sv.mu.Unlock()
+	if stale {
 		return 0, context.Canceled
 	}
 	const batchSize = 200

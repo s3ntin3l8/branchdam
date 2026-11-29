@@ -99,6 +99,7 @@ describe("useEventStream", () => {
       ["asset-tags"],
       ["asset-annotations"],
       ["asset-location"],
+      ["asset-people"],
       ["audit-entries"],
       ["companion-pairings"],
       ["users"],
@@ -106,7 +107,6 @@ describe("useEventStream", () => {
       ["locations"],
       ["location-points"],
       ["people"],
-      ["asset-people"],
       ["places"],
       ["config"],
     ]);
