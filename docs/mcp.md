@@ -166,7 +166,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `limit`, `offset` (offset pagination; the list has no cursor) | list query behind `GET /api/v1/assets` |
 | `list_facets` | Filter values with counts | `/assets/facets` |
 | `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`), and `location` (null when unknown) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations`, `/location` |
-| `list_people` | Recognised names and live-asset counts. Pass an exact name to `search_assets` as `person` | `GET /api/v1/people` |
+| `list_people` | Recognised names and live-asset counts, from Immich and from branchDAM's own face recognition. Pass an exact name to `search_assets` as `person` | `GET /api/v1/people` |
 | `list_locations` | Countries, the 200 most common cities and the named places, each with a live-asset count. A name or country code from it is a `search_assets` `location` | `GET /api/v1/locations` |
 | `find_similar` | Other `ACTIVE`/`HIDDEN` assets ordered by perceptual-hash Hamming distance. `limit` defaults to 20 (max 100). `maxDistance` defaults to 12 (0-64). A source with no hash returns an empty list and `reason` `no_perceptual_hash` | `GET /api/v1/assets/{id}/similar` |
 | `get_lineage` | `{rootId, nodes, edges}`, `depth` 1–5 | `/assets/{id}/lineage` |
@@ -200,7 +200,10 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `untag_assets` | `ids`, `tags` | remove assistant tags only |
 | `set_description` | `id`, `text`, `model?` | set the assistant description |
 
-`get_asset` also returns `tags` and `annotations`, each with `source`.
+`get_asset` also returns `tags` and `annotations`, each with `source`, and `faces`: the
+recognised people with the time range they appear in. Face fingerprints are never returned.
+MCP has no face write tools; naming and reviewing people needs a person
+([people.md](people.md)).
 
 `GET /api/v1/edges/audit?reviewSource=assistant` lists assistant-reviewed edges (they are not `NEEDS_REVIEW`, so this replaces the queue predicate rather than adding to it). Lineage and graph edges include `reviewSource`. The web queue has an assistant-reviewed filter, and an assistant decision is marked `AI` on the graph and in the queue.
 

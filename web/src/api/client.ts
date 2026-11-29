@@ -5,7 +5,13 @@ import type {
   AssetAnnotation,
   AssetGraph,
   AssetLocation,
+  AssetFace,
   AssetPerson,
+  FaceAppearance,
+  FaceCluster,
+  FaceClusterQuery,
+  FaceReviewItem,
+  FaceStatus,
   PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
@@ -327,6 +333,43 @@ export const api = {
   getAssetPeople: (id: number) => request<{ people: AssetPerson[] }>(`/api/v1/assets/${id}/people`),
   deleteAssetPerson: (id: number, name: string) => request<{ ok: boolean }>(`/api/v1/assets/${id}/people/${encodeURIComponent(name)}`, { method: "DELETE" }),
   listPeople: () => request<{ people: PersonCount[] }>("/api/v1/people"),
+  getAssetFaces: (id: number) => request<{ faces: AssetFace[] }>(`/api/v1/assets/${id}/faces`),
+  getFaceStatus: () => request<FaceStatus>("/api/v1/faces/status"),
+  listFaceClusters: (params: FaceClusterQuery = {}) => {
+    const qs = new URLSearchParams();
+    if (params.named) qs.set("named", params.named);
+    if (params.hidden) qs.set("hidden", "true");
+    if (params.minAppearances !== undefined) qs.set("minAppearances", String(params.minAppearances));
+    if (params.limit) qs.set("limit", String(params.limit));
+    if (params.offset) qs.set("offset", String(params.offset));
+    return request<{ clusters: FaceCluster[] }>(`/api/v1/faces/clusters?${qs.toString()}`);
+  },
+  getFaceCluster: (id: number, limit = 100, offset = 0) =>
+    request<{ cluster: FaceCluster; appearances: FaceAppearance[] }>(
+      `/api/v1/faces/clusters/${id}?limit=${limit}&offset=${offset}`,
+    ),
+  nameFaceCluster: (id: number, name: string) =>
+    request<{ id: number }>(`/api/v1/faces/clusters/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  mergeFaceCluster: (id: number, into: number) =>
+    request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/merge`, { method: "POST", body: JSON.stringify({ into }) }),
+  hideFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/hide`, { method: "POST" }),
+  unhideFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/unhide`, { method: "POST" }),
+  forgetFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}`, { method: "DELETE" }),
+  listFaceReview: (limit = 50, offset = 0) =>
+    request<{ items: FaceReviewItem[]; total: number }>(`/api/v1/faces/review?limit=${limit}&offset=${offset}`),
+  reviewFacesBulk: (ids: number[], action: "confirm" | "reject") =>
+    request<{ done: number; skipped: number[] }>("/api/v1/faces/review/bulk", {
+      method: "POST",
+      body: JSON.stringify({ ids, action }),
+    }),
+  confirmFace: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/appearances/${id}/confirm`, { method: "POST" }),
+  rejectFace: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/appearances/${id}/reject`, { method: "POST" }),
+  moveFace: (id: number, clusterId: number) =>
+    request<{ ok: boolean }>(`/api/v1/faces/appearances/${id}/move`, { method: "POST", body: JSON.stringify({ clusterId }) }),
+  rescanFaces: (assetId?: number) =>
+    request<{ ok: boolean }>("/api/v1/faces/rescan", { method: "POST", body: JSON.stringify(assetId ? { assetId } : {}) }),
+  wipeFaces: () => request<{ ok: boolean }>("/api/v1/faces", { method: "DELETE" }),
+  faceCropUrl: (appearanceId: number) => `/api/v1/faces/appearances/${appearanceId}/crop`,
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
   getLocationPoints: (bbox: string, zoom: number) =>
     request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),

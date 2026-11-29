@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/immich"
 )
 
 // Kind is the wire/storage type of a Field's value.
@@ -685,6 +686,146 @@ var metadataFields = []Field{
 	},
 }
 
+var facesFields = []Field{
+	{
+		Key:      "faces.enabled",
+		Type:     KindBool,
+		Label:    "Enable Face Recognition",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Detect and recognise faces in original footage (not proxies or exports). Off by default: face fingerprints are biometric data. They stay on this server and never appear in an API response.",
+	},
+	{
+		Key:      "faces.mlUrl",
+		Type:     KindString,
+		Label:    "Machine-Learning URL",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.MLURL },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.MLURL = v.(string); return nil },
+		Validate: validateFacesMLURL,
+		Editable: true,
+		Doc:      "Base URL of an immich-machine-learning service, e.g. http://immich-machine-learning:3003. It receives sampled frames without authentication: keep it on the internal network.",
+	},
+	{
+		Key:      "faces.model",
+		Type:     KindString,
+		Label:    "Model",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.Model },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.Model = v.(string); return nil },
+		Validate: validateFacesModel,
+		Editable: true,
+		Doc:      "Facial-recognition model name the service runs (Immich's default is buffalo_l). Changing it rescans every asset.",
+	},
+	{
+		Key:      "faces.minScorePercent",
+		Type:     KindInt,
+		Label:    "Minimum Detection Score",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.MinScorePercent },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.MinScorePercent = v.(int); return nil },
+		Validate: percentInt,
+		Editable: true,
+		Doc:      "Minimum face-detection confidence in percent (1-99).",
+	},
+	{
+		Key:      "faces.autoAssignPercent",
+		Type:     KindInt,
+		Label:    "Auto-Assign Similarity",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.AutoAssignPercent },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.AutoAssignPercent = v.(int); return nil },
+		Validate: percentInt,
+		Editable: true,
+		Doc:      "Similarity in percent (1-99) at or above which a face is tagged with a named person without review. Lower values tag more and make more mistakes.",
+	},
+	{
+		Key:      "faces.frameIntervalSec",
+		Type:     KindInt,
+		Label:    "Video Frame Interval",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.FrameIntervalSec },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.FrameIntervalSec = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Seconds between sampled video frames.",
+	},
+	{
+		Key:      "faces.maxFramesPerClip",
+		Type:     KindInt,
+		Label:    "Max Frames per Clip",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.MaxFramesPerClip },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.MaxFramesPerClip = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly.",
+	},
+	{
+		Key:      "faces.frameMaxPx",
+		Type:     KindInt,
+		Label:    "Frame Size",
+		Group:    "Faces",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.FrameMaxPx },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.FrameMaxPx = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Longest edge in pixels frames are scaled to before detection.",
+	},
+	{
+		Key:      "faces.concurrency",
+		Type:     KindInt,
+		Label:    "Concurrency",
+		Group:    "Faces",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.Faces.Concurrency },
+		Set:      func(cfg *config.Config, v any) error { cfg.Faces.Concurrency = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Assets sampled and detected at once.",
+	},
+}
+
+func validateFacesMLURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return immich.ValidateAPIURL(s)
+}
+
+func validateFacesModel(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if s == "" || len(s) > 64 || strings.ContainsAny(s, "/\\ \t\n") {
+		return fmt.Errorf("must be a model name without separators or spaces")
+	}
+	return nil
+}
+
+func percentInt(v any) error {
+	n, ok := v.(int)
+	if !ok || n < 1 || n > 99 {
+		return fmt.Errorf("must be between 1 and 99")
+	}
+	return nil
+}
+
 var mapFields = []Field{
 	{
 		Key:      "map.enabled",
@@ -770,7 +911,7 @@ func validateMapTileURL(v any) error {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)

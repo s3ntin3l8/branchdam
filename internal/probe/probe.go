@@ -631,6 +631,32 @@ func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, e
 // package handles, and thus the most likely to be mid-flight when either
 // happens) must land on the latter, not silently and permanently give up on
 // that node.
+// ExtractVideoFrame extracts the frame at seekSeconds from the video at path
+// as a JPEG (internal/faces samples several per clip). It uses the same
+// argv shape as the poster frame: input-side seek, one frame, MJPEG on
+// stdout, never touching the source. Returns nil, nil when ffmpeg is
+// missing or produced nothing at that time (past the end, an undecodable
+// codec); a ctx cancellation is returned as an error.
+func (p *Prober) ExtractVideoFrame(ctx context.Context, path string, seekSeconds float64) ([]byte, error) {
+	if !p.HasFFmpeg() {
+		return nil, nil
+	}
+	if seekSeconds < 0 {
+		seekSeconds = 0
+	}
+	cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, strconv.FormatFloat(seekSeconds, 'f', 3, 64))...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
+		}
+		return nil, nil
+	}
+	return stdout.Bytes(), nil
+}
+
 func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, error) {
 	if !p.HasFFmpeg() {
 		return nil, nil

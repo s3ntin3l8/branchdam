@@ -24,6 +24,8 @@ type Querier interface {
 	// row can never share file_path even for an instant within the
 	// transaction -- archiving first, not after, is what keeps that true.
 	ArchiveMediaNode(ctx context.Context, id int64) error
+	// A person named an unnamed cluster: its members become that person's.
+	AssignUnnamedAppearancesInCluster(ctx context.Context, clusterID sql.NullInt64) error
 	// Sets uploaded_by_user_id on a node that dedup returned unchanged, so a
 	// dedup'd upload from an authenticated/paired identity still gets
 	// attribution even though the row itself predates it. The IS NULL guard
@@ -103,6 +105,8 @@ type Querier interface {
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 	// once this reaches 0 even if deferred rows remain PENDING.
 	CountDueAgentEvents(ctx context.Context, nowUnix int64) (int64, error)
+	CountFaceReviewQueue(ctx context.Context) (int64, error)
+	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
 	CountLocationSuggestions(ctx context.Context) (int64, error)
 	// Counterpart to ListLoginAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows.
@@ -283,6 +287,11 @@ type Querier interface {
 	// the database on a misconfigured or empty config.yaml).
 	DeactivateStorageLocationsNotIn(ctx context.Context, currentRootPaths string) (int64, error)
 	DeleteAgentScratchTelemetry(ctx context.Context, agentID string) error
+	DeleteAllFaceAppearances(ctx context.Context) ([]int64, error)
+	DeleteAllFaceClusters(ctx context.Context) (int64, error)
+	DeleteAllFacePeople(ctx context.Context) (int64, error)
+	DeleteAllFaceRejections(ctx context.Context) error
+	DeleteAllFaceScanStates(ctx context.Context) (int64, error)
 	// "Revert to config" deletes the row -- this is what makes provenance
 	// recoverable rather than merely resettable to some other stored value.
 	DeleteAppSetting(ctx context.Context, key string) error
@@ -291,6 +300,15 @@ type Querier interface {
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error)
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
+	// An unnamed cluster whose last member moved away is noise.
+	DeleteEmptyUnnamedFaceClusters(ctx context.Context) (int64, error)
+	DeleteFaceAppearance(ctx context.Context, id int64) error
+	DeleteFaceAppearancesForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
+	DeleteFaceCluster(ctx context.Context, id int64) (int64, error)
+	DeleteFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) error
+	DeleteFaceRejectionsForCluster(ctx context.Context, clusterID int64) error
+	DeleteFaceRejectionsForClusterMembers(ctx context.Context, clusterID sql.NullInt64) error
+	DeleteFaceScanState(ctx context.Context, nodeID int64) (int64, error)
 	// Removes the provenance row of node ?1 when it names the hash ?2 the
 	// server has just disproved.
 	//
@@ -313,6 +331,11 @@ type Querier interface {
 	DeleteRecoveryCodes(ctx context.Context, userID int64) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
+	// node_people rows from faces that no assigned appearance of a named,
+	// visible cluster explains any more (renamed, hidden, forgotten, rejected).
+	DeleteStaleFacePeople(ctx context.Context) (int64, error)
+	// faces_proxy rows whose master edge or master faces row is gone.
+	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
@@ -403,6 +426,9 @@ type Querier interface {
 	// Returns just the qr_svg column for the ActiveQRSVG hot path. Skips
 	// the row-wide scan if all the caller wants is the bytes.
 	GetDevicePairingQRSVG(ctx context.Context, id int64) ([]byte, error)
+	GetFaceAppearance(ctx context.Context, id int64) (FaceAppearance, error)
+	GetFaceCluster(ctx context.Context, id int64) (FaceCluster, error)
+	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
 	// Retrieves the most recent media node at a given path, including archived rows.
 	GetLatestNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
@@ -552,6 +578,9 @@ type Querier interface {
 	// "SQL Syntax Traps" note.
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
+	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
+	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
+	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
 	// One proposal per asset while it awaits review: the partial unique index
 	// on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
 	// the conflict makes this statement return no row.
@@ -564,6 +593,15 @@ type Querier interface {
 	// cover the admin UI's tail queries without a sort.
 	InsertLoginAudit(ctx context.Context, arg InsertLoginAuditParams) error
 	InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams) (MediaNode, error)
+	// One faces row per node and named, visible person among its assigned
+	// appearances. A name a person removed from the node (node_people_hidden)
+	// is never re-added; a name the node already has from another source
+	// (immich, user, lineage) is left as it is.
+	InsertMissingFacePeople(ctx context.Context) (int64, error)
+	// A proxy shows the same picture as its master: copy the master's faces
+	// people to each active, accepted PROXY_OF child (lowest master id wins
+	// when a proxy has several).
+	InsertMissingFacesProxyPeople(ctx context.Context) (int64, error)
 	// Phase 1 (#33): EXIF/ffprobe overflow. Upsert on the table's natural key so
 	// a re-scan that re-derives metadata replaces rather than duplicates rows.
 	InsertNodeMetadata(ctx context.Context, arg InsertNodeMetadataParams) error
@@ -710,6 +748,27 @@ type Querier interface {
 	ListEdgesBySource(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]MediaEdge, error)
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
+	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
+	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
+	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
+	// The people page: named clusters first (by name), then unnamed by size.
+	// count is members (ASSIGNED or UNNAMED); review counts open proposals.
+	// cover is the member with the best detection score.
+	ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error)
+	// Every cluster, id order, for the matcher.
+	ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, error)
+	ListFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) ([]int64, error)
+	// Open proposals, highest similarity first, for live nodes only.
+	ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQueueParams) ([]ListFaceReviewQueueRow, error)
+	// Originals the face worker still has to scan, in node-id order after
+	// after_id (keyset). An original is a live image or video that is not on an
+	// exports tier and is not the target of an active, accepted PROXY_OF or
+	// FINAL_EXPORT edge (proxies inherit their master's people; exports keep the
+	// Immich import). Rescanned when the file changed (stamp is
+	// mtime_unix:size_bytes) or the model changed; a FAILED scan is retried
+	// until it has failed 3 times for the same stamp and model. .lrf is a DJI
+	// low-res proxy and is left out.
+	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
@@ -870,6 +929,7 @@ type Querier interface {
 	// hash alone must not steal a node from an unrelated location.
 	ListMissingNodesByFastHash(ctx context.Context, fastHash *string) ([]MediaNode, error)
 	ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCountsByLocationRow, error)
+	ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]ListNodeFaceAppearancesRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
@@ -1137,6 +1197,9 @@ type Querier interface {
 	// refreshed -- UpsertMediaEdge's RETURNING row looks the same either way.
 	// Backs scan_jobs.edges_created (fix(pipeline): #90).
 	MediaEdgeExists(ctx context.Context, arg MediaEdgeExistsParams) (bool, error)
+	// Merging cluster from into into. Counted members (ASSIGNED, UNNAMED) take
+	// into's state; proposals (NEEDS_REVIEW) follow along as proposals.
+	MoveFaceAppearancesToCluster(ctx context.Context, arg MoveFaceAppearancesToClusterParams) error
 	// Used by /agent/handshake to find the device's newest unexpired key that
 	// the caller hasn't been told about yet. ?2 is the caller's current
 	// key_id; we filter strictly newer (created_at, id) so the caller is
@@ -1399,6 +1462,8 @@ type Querier interface {
 	SetActiveKeyExpirations(ctx context.Context, arg SetActiveKeyExpirationsParams) error
 	// Toggles the is_admin flag.
 	SetAdmin(ctx context.Context, arg SetAdminParams) error
+	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
+	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
 	// Records the paired device that created a node through the agent API.
 	// First writer wins: a node's creator never changes.
@@ -1472,6 +1537,8 @@ type Querier interface {
 	// deliberately NOT unique (migration 00017 comment): two pairings may
 	// share a label; only agent_id is UNIQUE.
 	UpdateDevicePairingFriendlyLabel(ctx context.Context, arg UpdateDevicePairingFriendlyLabelParams) error
+	UpdateFaceAppearanceAssignment(ctx context.Context, arg UpdateFaceAppearanceAssignmentParams) error
+	UpdateFaceClusterSum(ctx context.Context, arg UpdateFaceClusterSumParams) error
 	// Compare-and-set: only advances the step. Zero rows affected means a
 	// concurrent request already consumed this (or a later) step, i.e. replay.
 	UpdateLastUsedStep(ctx context.Context, arg UpdateLastUsedStepParams) (int64, error)
@@ -1528,6 +1595,7 @@ type Querier interface {
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
+	UpsertFaceScanState(ctx context.Context, arg UpsertFaceScanStateParams) error
 	UpsertMFACredentials(ctx context.Context, arg UpsertMFACredentialsParams) error
 	// A human decision outranks any resolver, permanently: the UPDATE branch is
 	// gated by a WHERE that skips rows already CONFIRMED or REJECTED entirely.

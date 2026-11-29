@@ -35,6 +35,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/email"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -369,6 +370,24 @@ func main() {
 	})
 	geotagWorker.Start(ctx, 0)
 
+	// Face recognition (docs/people.md): opt-in (faces.enabled), detection in
+	// an immich-machine-learning service. Frames and stills are read like
+	// thumbnails; crops live next to them on the /data volume.
+	faceCacheDir := cfg.Thumbnails.CacheDir
+	if faceCacheDir == "" {
+		faceCacheDir = "/data/thumbs"
+	}
+	faceDecoder := thumbCache
+	if faceDecoder == nil {
+		faceDecoder = thumbs.New(faceCacheDir, guard, prober, 0)
+	}
+	faceCrops := faces.NewCrops(faces.CropDir(faceCacheDir))
+	faceWorker := faces.NewWorker(database, guard, prober, faceDecoder, faceCrops,
+		func() faces.Config { return facesConfig(settingsStore.Effective().Faces) },
+		cfg.Faces.Concurrency, log, faces.WithNotify(hub.Broadcast))
+	settingsStore.Subscribe(func(_ *config.Config) { faceWorker.Kick() })
+	faceWorker.Start(ctx, 0)
+
 	spa, err := web.Dist()
 	if err != nil {
 		log.Error("embed spa", "err", err)
@@ -580,6 +599,8 @@ func main() {
 		Audit:          auditSvc,
 		Watcher:        supervisor,
 		Geotag:         geotagWorker,
+		Faces:          faceWorker,
+		FaceCrops:      faceCrops,
 		ImmichPeople:   immichSupervisor,
 	})
 	httpServer := &http.Server{
@@ -590,7 +611,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, pool, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, faceWorker, pool, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -637,7 +658,7 @@ func main() {
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
-	geotagWorker *geotag.Worker, pool *workers.Pool[string], dbUnsafeToClose *bool,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, pool *workers.Pool[string], dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
 	// not run() is still around to receive it by the time it does.
@@ -743,6 +764,14 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 			*dbUnsafeToClose = true
 		}
 	}
+	if faceWorker != nil {
+		// The pass loop stops on ctx.Done; Wait joins it and drains the
+		// pool, whose in-flight scans end with one short writer transaction.
+		if !waitBounded(joinCtx, log, "faceWorker.Wait()", faceWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+
 	// Drain waits for worker goroutines to finish their current job before the database closes.
 	if !waitBounded(joinCtx, log, "pool.Drain()", pool.Drain) {
 		*dbUnsafeToClose = true
@@ -809,6 +838,15 @@ func closeDatabase(log *slog.Logger, database *db.DB, unsafe bool) {
 // if it's since been turned off -- only new generation is gated on the
 // config flag. worker is nil when disabled or the cache dir couldn't be
 // created; cache is nil only in the latter case.
+// facesConfig converts the settings view into the worker's config.
+func facesConfig(c config.Faces) faces.Config {
+	return faces.Config{
+		Enabled: c.Enabled, MLURL: c.MLURL, Model: c.Model,
+		MinScore: float64(c.MinScorePercent) / 100, AutoAssign: float64(c.AutoAssignPercent) / 100,
+		FrameIntervalSec: c.FrameIntervalSec, MaxFramesPerClip: c.MaxFramesPerClip, FrameMaxPx: c.FrameMaxPx,
+	}
+}
+
 func startThumbWorker(ctx context.Context, cfg *config.Config, database *db.DB, guard *storage.Guard, prober *probe.Prober, log *slog.Logger, hub *sse.Hub) (worker *thumbs.Worker, cache *thumbs.Cache) {
 	cacheDir := cfg.Thumbnails.CacheDir
 	if cacheDir == "" {

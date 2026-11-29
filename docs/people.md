@@ -1,0 +1,128 @@
+# People: who is in the footage
+
+branchDAM knows who appears in an asset from three sources, all stored in `node_people`
+(see [schema.md](schema.md) "People" and "Faces"):
+
+| `source` | Where it comes from |
+|---|---|
+| `immich` | Named people Immich recognised on an **export** ([integrations.md](integrations.md) "Recognised people import") |
+| `lineage` | Copied from an export back to its single source |
+| `faces`, `faces_proxy` | branchDAM's own face recognition on **originals**, and copied to their proxies (this page) |
+| `user` | Reserved for people a person adds by hand |
+
+Search with `GET /api/v1/assets?person=Anna`, the `q` full-text search, or MCP
+`search_assets {person}`. Removing a person from an asset (`DELETE
+/api/v1/assets/{id}/people/{name}`) is remembered: no source adds them to that asset again.
+
+## Decision (2026-11-29, #672)
+
+Immich only sees the end products that are exported to it, and it detects faces on **one
+frame per video** (its preview image). Camera originals never reach it. So branchDAM runs its
+own recognition on originals, sampling many frames per clip. It does not ship a model.
+Detection and face fingerprints come from **Immich's machine-learning service**
+(`immich-machine-learning`), called over HTTP. That service is maintained, has CPU and GPU
+builds, and can be the one an existing Immich already runs.
+
+- **Scope:** originals only, meaning live images and videos that are not on a `TIER2_EXPORTS`
+  location and are not the target of an accepted `PROXY_OF` or `FINAL_EXPORT` edge.
+  - Proxies get their master's people (`faces_proxy`).
+  - Exports keep the Immich import.
+- **Assignment:** a face is tagged automatically when it is very similar to a named person.
+  Borderline matches wait in the review queue, and a person's "not this person" or removal
+  sticks.
+- **Opt-in:** `faces.enabled` is off by default. Face fingerprints are biometric data.
+
+## How it works
+
+1. **Candidates.** `faces.Worker` picks originals that have no scan yet, whose file changed
+   (`mtime:size`), or whose scan used a different model. A scan that failed is retried up to
+   3 times.
+2. **Frames.** No transaction is open while this runs.
+   - **Videos:** a frame every `faces.frameIntervalSec` seconds, at most
+     `faces.maxFramesPerClip` spread evenly over the clip. Each frame is one ffmpeg seek.
+   - **Stills:** decoded like thumbnails, including RAW and HEIC embedded previews.
+   - Frames are scaled to `faces.frameMaxPx` and sent to `POST /predict` (faces at or above
+     `faces.minScorePercent`).
+3. **Tracks.** Within one clip, faces that look alike (cosine ≥ 0.5) across frames become one
+   *appearance*. Two faces in the same frame are never merged. An appearance keeps:
+   - the mean fingerprint;
+   - the best face (time and box) and a 256 px crop;
+   - the first and last time seen.
+4. **Match.** Each appearance is compared with every known person (*cluster*):
+   - **Named, similarity ≥ `faces.autoAssignPercent`:** tagged (`ASSIGNED`, by `auto`).
+   - **Unnamed or hidden, ≥ 0.5:** joins that cluster (`UNNAMED`).
+   - **Named, 0.45 up to the auto-assign threshold:** a proposal (`NEEDS_REVIEW`).
+   - **Otherwise:** a new unnamed cluster.
+5. **Tags.** Each named, visible person with an assigned appearance gets a `faces` row on that
+   asset, and its accepted `PROXY_OF` children get a `faces_proxy` row. A name the asset
+   already has from Immich keeps its Immich row.
+
+A person then works with the results:
+
+- **Name** an unnamed cluster. Its faces become that person's, and every asset is tagged.
+  Using a name another cluster already has merges the two.
+- **Merge** two clusters.
+- **Hide** a cluster. It tags nothing, but still absorbs that person's faces so they don't
+  show up again as "new".
+- **Forget** a cluster. Its faces, fingerprints, crops and tags are deleted. The person may
+  be found again later as a new unnamed cluster.
+- **Confirm** or **reject** a proposal, or **reject** an assigned face ("not this person"). A
+  rejected face becomes its own unnamed cluster and is never proposed for that person again.
+- **Move** a face to another person.
+
+## Privacy
+
+- **Off by default.** Nothing is scanned or stored until `faces.enabled` is on.
+- **Fingerprints stay in the database.** They are stored in `face_appearances.embedding` and
+  `face_clusters.embedding_sum`, and are never in any API or MCP response. Crops are files on
+  the `/data` volume (`<thumbnails.cacheDir>/faces/`), served only to signed-in users.
+- **The engine has no authentication.** Sampled frames are sent to `faces.mlUrl`
+  unauthenticated, so keep that service on a private network:
+  - the shipped compose file puts it on a private network with no published port;
+  - do not expose it through a reverse proxy.
+- **Forget and wipe.**
+  - Forgetting a person deletes their data.
+  - `DELETE /api/v1/faces` (admin) wipes all face data: appearances, clusters, rejections,
+    scan state, face tags and crops. Turn `faces.enabled` off first, or scanning starts over.
+- **Writes need a person.** Assistants (MCP tokens, OAuth sessions) can read names and times
+  but cannot name, merge, hide, forget, confirm or reject. Every write is in the activity log
+  (`face.*` events).
+- **Model licence.** The InsightFace models Immich uses (e.g. `buffalo_l`) are published for
+  non-commercial research use. That fits a personal library; check the licence before
+  commercial use.
+
+## Setup
+
+```sh
+docker compose --profile faces up -d     # starts immich-machine-learning (pinned tag)
+```
+
+Then set the following in `config.yaml` or Settings → Faces:
+
+```yaml
+faces:
+  enabled: true
+  mlUrl: http://immich-machine-learning:3003
+```
+
+- **First start:** the service downloads its models on first use, which takes a few hundred
+  MB.
+- **Reusing an existing Immich:** `mlUrl` can point at the `immich-machine-learning` service
+  an Immich already runs, as long as branchDAM can reach it on a private network.
+- **CPU defaults:** a frame takes roughly 0.2–1 s, so a large backlog takes days in the
+  background. Settings → Faces shows progress and the review count (`GET
+  /api/v1/faces/status`).
+- **With a GPU:** use a `-cuda`/`-openvino`/`-rocm`/`-armnn` image tag, and raise
+  `faces.maxFramesPerClip` and `faces.concurrency`.
+
+## Limits
+
+- **Exports are not scanned**; their people come from Immich.
+- **Codecs ffmpeg cannot decode** (e.g. BRAW, R3D) are `SKIPPED` with a reason. Scan their
+  proxies' masters, or transcode.
+- **Faces between sampled frames** can be missed. Lower `faces.frameIntervalSec` for short
+  appearances.
+- **Rescans forget rejections.** A rescan (file changed, model changed, admin rescan)
+  replaces an asset's appearances, and rejections made on the old ones are not carried over.
+- **The engine's API is internal to Immich.** branchDAM's client is pinned and tested against
+  the image tag in `compose.yaml`; check the contract test before changing that tag.

@@ -116,10 +116,40 @@ services:
       traefik.http.routers.branchdam-outpost.service: "authentik"
     networks:
       - proxy
+      # Private link to the optional face-recognition service below.
+      - faces
+
+  # Optional face recognition (docs/people.md). Start it with
+  # `docker compose --profile faces up -d`, then set faces.enabled and
+  # faces.mlUrl=http://immich-machine-learning:3003 in config.yaml or
+  # Settings. It is Immich's machine-learning service: it has no
+  # authentication and receives sampled frames of your footage, so it sits
+  # only on the private `faces` network -- no published port, no Traefik.
+  # (Not `internal: true`: it downloads its models on first use.)
+  # Pinned: its API is internal to Immich; branchDAM's client is tested
+  # against this tag. For a GPU, append -cuda, -openvino, -rocm or -armnn to
+  # the tag (see Immich's hardware-accelerated ML docs). You can instead
+  # point faces.mlUrl at the machine-learning container of an Immich you
+  # already run, if branchDAM can reach it on a private network.
+  immich-machine-learning:
+    profiles: ["faces"]
+    image: ghcr.io/immich-app/immich-machine-learning:v3.4.2
+    container_name: branchdam-immich-ml
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - MACHINE_LEARNING_MODEL_REVISION=v2
+    volumes:
+      - immich-model-cache:/cache
+    networks:
+      - faces
 
 networks:
   proxy:
     external: true
+  faces: {}
 
 volumes:
   branchdam-data:
+  immich-model-cache:

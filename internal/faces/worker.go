@@ -1,0 +1,448 @@
+package faces
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	_ "image/png" // frames from ffmpeg are JPEG; stills may be PNG
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+	"github.com/s3ntin3l8/branchdam/internal/workers"
+)
+
+// DefaultInterval is the idle wait between passes (and the retry wait
+// while the machine-learning service is down).
+const DefaultInterval = 5 * time.Minute
+
+// DefaultBatchSize is how many candidates one pass claims at a time.
+const DefaultBatchSize = 32
+
+// maxAttempts matches ListFaceScanCandidates' retry bound for FAILED scans.
+const maxAttempts = 3
+
+// Config is the live configuration the worker reads before every pass.
+type Config struct {
+	Enabled          bool
+	MLURL            string
+	Model            string
+	MinScore         float64 // 0..1
+	AutoAssign       float64 // 0..1
+	FrameIntervalSec int
+	MaxFramesPerClip int
+	FrameMaxPx       int
+}
+
+// Detector is the machine-learning service as the worker uses it.
+type Detector interface {
+	Ping(ctx context.Context) error
+	Detect(ctx context.Context, jpeg []byte) ([]Detection, error)
+}
+
+// FrameSource extracts frames from media. The production implementation
+// wraps probe (ffmpeg) and the thumbnail cache's still decoder.
+type FrameSource interface {
+	// Duration of a video in seconds; 0 when unknown.
+	Duration(ctx context.Context, path string) float64
+	// VideoFrame is the JPEG frame at sec, or nil when there is none.
+	VideoFrame(ctx context.Context, path string, sec float64) ([]byte, error)
+	// Still decodes an image file; thumbs.ErrUnsupported when it cannot.
+	Still(ctx context.Context, path string) (image.Image, error)
+}
+
+// Worker scans originals for faces in the background. Create with
+// NewWorker, then Start; Wait joins it on shutdown.
+type Worker struct {
+	db        *db.DB
+	guard     *storage.Guard
+	frames    FrameSource
+	crops     *Crops
+	cfg       func() Config
+	detector  func(Config) Detector
+	log       *slog.Logger
+	notify    func()
+	batchSize int
+	pool      *workers.Pool[int64]
+	pooled    bool // pool running (Start); otherwise Run processes inline
+
+	kick      chan struct{}
+	startOnce sync.Once
+	wg        sync.WaitGroup
+}
+
+// Option configures a Worker.
+type Option func(*Worker)
+
+// WithNotify sets the callback run after a node's faces are committed
+// (normally sse.Hub.Broadcast).
+func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
+
+// WithDetector overrides how a Detector is built from the config (tests).
+func WithDetector(fn func(Config) Detector) Option { return func(w *Worker) { w.detector = fn } }
+
+// WithFrameSource overrides frame extraction (tests).
+func WithFrameSource(fs FrameSource) Option { return func(w *Worker) { w.frames = fs } }
+
+// WithBatchSize overrides DefaultBatchSize.
+func WithBatchSize(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.batchSize = n
+		}
+	}
+}
+
+// NewWorker creates a face worker. concurrency is how many assets are
+// sampled and detected at once (faces.concurrency, applied at restart).
+func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober, cache *thumbs.Cache, crops *Crops,
+	cfg func() Config, concurrency int, log *slog.Logger, opts ...Option,
+) *Worker {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	w := &Worker{
+		db:        database,
+		guard:     guard,
+		frames:    mediaFrames{prober: prober, cache: cache},
+		crops:     crops,
+		cfg:       cfg,
+		detector:  func(c Config) Detector { return NewClient(c.MLURL, c.Model, c.MinScore) },
+		log:       log,
+		notify:    func() {},
+		batchSize: DefaultBatchSize,
+		pool:      workers.New[int64](concurrency, 2*concurrency),
+		kick:      make(chan struct{}, 1),
+	}
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w
+}
+
+// Start runs the pool and the pass loop; a second call is a no-op. A ctx
+// already cancelled (shutdown under way) starts nothing.
+func (w *Worker) Start(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = DefaultInterval
+	}
+	w.startOnce.Do(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		w.pool.Run(ctx)
+		w.pooled = true
+		w.wg.Add(1)
+		go func() {
+			defer w.wg.Done()
+			w.loop(ctx, interval)
+		}()
+	})
+}
+
+// Wait joins the pass loop and drains the pool. Call after cancelling the
+// Start context, before the database closes.
+func (w *Worker) Wait() {
+	w.wg.Wait()
+	w.pool.Drain()
+}
+
+// Kick asks for a pass soon (a setting changed, a rescan was requested).
+// Never blocks; safe on a nil Worker.
+func (w *Worker) Kick() {
+	if w == nil {
+		return
+	}
+	select {
+	case w.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) loop(ctx context.Context, interval time.Duration) {
+	for {
+		if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			if errors.Is(err, ErrUnavailable) {
+				w.log.Debug("faces: machine-learning service unavailable", "err", err)
+			} else {
+				w.log.Warn("faces: pass failed", "err", err)
+			}
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-w.kick:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+// Stats summarises a Run.
+type Stats struct {
+	Done, Skipped, Failed int
+}
+
+// Run scans every current candidate once. It returns ErrUnavailable (and
+// records nothing for the affected node) when the service is down.
+func (w *Worker) Run(ctx context.Context) (Stats, error) {
+	var stats Stats
+	cfg := w.cfg()
+	if !cfg.Enabled || strings.TrimSpace(cfg.MLURL) == "" || w.db == nil {
+		return stats, nil
+	}
+	det := w.detector(cfg)
+	if err := det.Ping(ctx); err != nil {
+		return stats, err
+	}
+	var after int64
+	for {
+		rows, err := w.db.Reader.ListFaceScanCandidates(ctx, sqlcgen.ListFaceScanCandidatesParams{
+			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
+		})
+		if err != nil {
+			return stats, fmt.Errorf("list face candidates: %w", err)
+		}
+		if len(rows) == 0 {
+			return stats, nil
+		}
+		var (
+			mu       sync.Mutex
+			wg       sync.WaitGroup
+			firstErr error
+		)
+		record := func(outcome string, err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err != nil:
+				if firstErr == nil {
+					firstErr = err
+				}
+			case outcome == "DONE":
+				stats.Done++
+			case outcome == "SKIPPED":
+				stats.Skipped++
+			case outcome == "FAILED":
+				stats.Failed++
+			}
+		}
+		for _, row := range rows {
+			row := row
+			if !w.pooled {
+				record(w.process(ctx, det, cfg, row))
+				continue
+			}
+			wg.Add(1)
+			ok := w.pool.SubmitWait(ctx, workers.Job[int64]{
+				Key: row.ID,
+				Run: func(jctx context.Context) error {
+					defer wg.Done()
+					outcome, err := w.process(jctx, det, cfg, row)
+					record(outcome, err)
+					return err
+				},
+				OnAbandon: wg.Done,
+			})
+			if !ok {
+				wg.Done()
+			}
+		}
+		wg.Wait()
+		if firstErr != nil {
+			return stats, firstErr
+		}
+		if err := ctx.Err(); err != nil {
+			return stats, err
+		}
+		after = rows[len(rows)-1].ID
+		if len(rows) < w.batchSize {
+			return stats, nil
+		}
+	}
+}
+
+type scanResult struct {
+	state  string
+	reason string
+	frames []Frame
+	images []image.Image // index-aligned with frames, for crops
+}
+
+// process scans one node: sampling and detection with no transaction open
+// (ffmpeg and HTTP can block for a long time), then one short writer
+// transaction. An unavailable service returns ErrUnavailable and records
+// nothing, so the node is retried once the service is back.
+func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlcgen.ListFaceScanCandidatesRow) (string, error) {
+	res, err := w.scan(ctx, det, cfg, row)
+	if err != nil {
+		return "", err
+	}
+	var tracks []Track
+	if res.state == "DONE" {
+		tracks = GroupTracks(res.frames)
+	}
+	crops := make([][]byte, len(tracks))
+	for i, t := range tracks {
+		if t.BestFrame < len(res.images) && res.images[t.BestFrame] != nil {
+			crops[i], _ = Crop(res.images[t.BestFrame], t.BestBox)
+		}
+	}
+	attempts := int64(0)
+	if res.state == "FAILED" {
+		attempts = row.Attempts + 1
+	}
+	var newIDs, oldIDs []int64
+	err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		if oldIDs, newIDs, err = RescanTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
+			return err
+		}
+		if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
+			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
+			Model: cfg.Model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
+		}); err != nil {
+			return err
+		}
+		return RefreshPeopleTx(ctx, q)
+	})
+	if err != nil {
+		return "", fmt.Errorf("node %d: save faces: %w", row.ID, err)
+	}
+	if w.crops != nil {
+		w.crops.Delete(oldIDs...)
+		for i, id := range newIDs {
+			if crops[i] != nil {
+				if err := w.crops.Write(id, crops[i]); err != nil {
+					w.log.Warn("faces: write crop", "appearance", id, "err", err)
+				}
+			}
+		}
+	}
+	if len(oldIDs)+len(newIDs) > 0 {
+		w.notify()
+	}
+	return res.state, nil
+}
+
+func isVideo(ext string) bool {
+	return pipeline.IsVideoExt(ext) || strings.EqualFold(strings.TrimPrefix(ext, "."), "mxf")
+}
+
+func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen.ListFaceScanCandidatesRow) (scanResult, error) {
+	// The source must resolve inside a configured storage location; ffmpeg
+	// and the still decoder only ever read it.
+	if w.guard != nil {
+		f, err := w.guard.OpenRead(row.FilePath)
+		if err != nil {
+			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil
+		}
+		_ = f.Close()
+	}
+	var images []image.Image
+	var times []int64
+	if isVideo(row.FileExt) {
+		dur := w.frames.Duration(ctx, row.FilePath)
+		for _, sec := range PlanTimestamps(dur, cfg.FrameIntervalSec, cfg.MaxFramesPerClip) {
+			data, err := w.frames.VideoFrame(ctx, row.FilePath, sec)
+			if err != nil {
+				return scanResult{}, err // ctx cancelled
+			}
+			if len(data) == 0 {
+				continue
+			}
+			img, _, err := image.Decode(bytes.NewReader(data))
+			if err != nil {
+				continue
+			}
+			images = append(images, img)
+			times = append(times, int64(sec*1000))
+		}
+		if len(images) == 0 {
+			return scanResult{state: "SKIPPED", reason: "no decodable video frames (codec unsupported by ffmpeg?)"}, nil
+		}
+	} else {
+		img, err := w.frames.Still(ctx, row.FilePath)
+		if errors.Is(err, thumbs.ErrUnsupported) {
+			return scanResult{state: "SKIPPED", reason: "image format not decodable"}, nil
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return scanResult{}, ctx.Err()
+			}
+			return scanResult{state: "FAILED", reason: err.Error()}, nil
+		}
+		images, times = []image.Image{img}, []int64{0}
+	}
+
+	res := scanResult{state: "DONE"}
+	for i, img := range images {
+		scaled := thumbs.ScaleToMaxEdge(img, cfg.FrameMaxPx)
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: 90}); err != nil {
+			continue
+		}
+		faces, err := det.Detect(ctx, buf.Bytes())
+		if err != nil {
+			if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+				return scanResult{}, err
+			}
+			return scanResult{state: "FAILED", reason: "detect: " + err.Error()}, nil
+		}
+		b := scaled.Bounds()
+		res.frames = append(res.frames, Frame{Ms: times[i], Width: b.Dx(), Height: b.Dy(), Faces: faces})
+		res.images = append(res.images, scaled)
+	}
+	return res, nil
+}
+
+// mediaFrames is the production FrameSource.
+type mediaFrames struct {
+	prober *probe.Prober
+	cache  *thumbs.Cache
+}
+
+func (m mediaFrames) Duration(ctx context.Context, path string) float64 {
+	if m.prober == nil {
+		return 0
+	}
+	r, err := m.prober.FFProbe(ctx, path)
+	if err != nil || r == nil || r.DurationSeconds == nil {
+		return 0
+	}
+	return *r.DurationSeconds
+}
+
+func (m mediaFrames) VideoFrame(ctx context.Context, path string, sec float64) ([]byte, error) {
+	if m.prober == nil {
+		return nil, nil
+	}
+	return m.prober.ExtractVideoFrame(ctx, path, sec)
+}
+
+func (m mediaFrames) Still(ctx context.Context, path string) (image.Image, error) {
+	if m.cache == nil {
+		return nil, thumbs.ErrUnsupported
+	}
+	return m.cache.Frame(ctx, path)
+}
+
+// CropDir is the conventional crop directory under a thumbnail cache root.
+func CropDir(thumbCacheDir string) string { return filepath.Join(thumbCacheDir, "faces") }
