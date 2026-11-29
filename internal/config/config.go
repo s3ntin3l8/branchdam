@@ -102,7 +102,20 @@ type Config struct {
 	Ingest     Ingest     `yaml:"ingest"`
 	Trash      Trash      `yaml:"trash"`
 	Metadata   Metadata   `yaml:"metadata"`
+	Map        Map        `yaml:"map"`
 	MCP        MCP        `yaml:"mcp"`
+}
+
+// Map configures the asset location map view in the web UI.
+type Map struct {
+	// Enabled shows the Map view in the web UI and allows the configured
+	// tile host in Content-Security-Policy img-src (default true).
+	Enabled bool `yaml:"enabled"`
+	// TileURL is the raster tile URL template (default OpenStreetMap).
+	TileURL string `yaml:"tileUrl"`
+	// Attribution is the attribution text shown on the map
+	// (default "© OpenStreetMap contributors").
+	Attribution string `yaml:"attribution"`
 }
 
 // Metadata configures EXIF/XMP identity metadata inheritance.
@@ -535,6 +548,11 @@ func defaultConfig() Config {
 		Metadata: Metadata{
 			AutoInherit:  true,
 			AutoLocation: true,
+		},
+		Map: Map{
+			Enabled:     true,
+			TileURL:     "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+			Attribution: "© OpenStreetMap contributors",
 		},
 	}
 }

@@ -759,6 +759,10 @@ type Querier interface {
 	// bounded chunks, each its own short writer transaction.
 	// Plain comparisons: sqlc drops the parameters of a second BETWEEN.
 	ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNodesInBoxParams) ([]ListLocatedNodesInBoxRow, error)
+	// Same live-node predicate as ListCountryFacets. Handles normal bboxes
+	// (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
+	// Bounded by lim so large libraries do not pull the full table per pan.
+	ListLocationsInBBox(ctx context.Context, arg ListLocationsInBBoxParams) ([]ListLocationsInBBoxRow, error)
 	// login_audit: append-only log of authentication events (PR #407).
 	// Read by /api/v1/audit?type=login alongside /api/v1/audit?type=activity
 	// (which reads actor_audit). login_audit is owned by internal/auth/users;

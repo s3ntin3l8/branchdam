@@ -32,6 +32,7 @@ import type {
   ListUsersParams,
   ListUsersResponse,
   LocationFacets,
+  LocationPoint,
   SimilarAssetsResponse,
   LoginInput,
   LoginResponse,
@@ -316,6 +317,8 @@ export const api = {
   deleteAssetLocation: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/assets/${id}/location`, { method: "DELETE" }),
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
+  getLocationPoints: (bbox: string, zoom: number) =>
+    request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),
   listPlaces: () => request<{ places: Place[] }>("/api/v1/places"),
   createPlace: (body: PlaceInput) =>
     request<Place>("/api/v1/places", { method: "POST", body: JSON.stringify(body) }),

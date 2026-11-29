@@ -82,6 +82,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Put(api, "/api/v1/assets/{id}/location", s.handlePutAssetLocation)
 	huma.Delete(api, "/api/v1/assets/{id}/location", s.handleDeleteAssetLocation)
 	huma.Get(api, "/api/v1/locations", s.handleListLocations)
+	huma.Get(api, "/api/v1/locations/points", s.handleListLocationPoints)
 	huma.Get(api, "/api/v1/places", s.handleListPlaces)
 	huma.Post(api, "/api/v1/places", s.handleCreatePlace)
 	huma.Put(api, "/api/v1/places/{id}", s.handleUpdatePlace)
@@ -274,6 +275,12 @@ type PathRewriteDTO struct {
 	To   string `json:"to"`
 }
 
+type MapConfigDTO struct {
+	Enabled     bool   `json:"enabled"`
+	TileURL     string `json:"tileUrl"`
+	Attribution string `json:"attribution"`
+}
+
 type ConfigOutput struct {
 	Body struct {
 		Version string `json:"version"`
@@ -285,6 +292,7 @@ type ConfigOutput struct {
 		// embed (binary rebuilt, old web/dist re-embedded).
 		SPABuildID   string           `json:"spaBuildId"`
 		PathRewrites []PathRewriteDTO `json:"pathRewrites"`
+		Map          MapConfigDTO     `json:"map"`
 	}
 }
 
@@ -299,6 +307,11 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 				From: rw.From,
 				To:   rw.To,
 			})
+		}
+		out.Body.Map = MapConfigDTO{
+			Enabled:     cfg.Map.Enabled,
+			TileURL:     cfg.Map.TileURL,
+			Attribution: cfg.Map.Attribution,
 		}
 	}
 	return out, nil

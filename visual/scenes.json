@@ -106,6 +106,12 @@
       "tags": ["presentation", "check", "audit"],
       "baseline": true,
       "settle": "ul[aria-label=\"Named places\"], p:has-text(\"Failed to load places.\"), p:has-text(\"No named places yet.\")"
+    },
+    {
+      "name": "map",
+      "path": "/map",
+      "tags": ["presentation", "check", "audit"],
+      "settle": "[aria-label=\"Asset locations map\"]"
     }
   ]
 }

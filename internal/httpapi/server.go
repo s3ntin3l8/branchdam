@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -383,17 +384,39 @@ func New(d Deps) *Server {
 	return s
 }
 
-// contentSecurityPolicy: the frontend build (PR 10) self-hosts its fonts
-// via Tailwind rather than pulling from a Google Fonts CDN, so there is no
-// third-party style-src/font-src to allow. img-src permits data: and
-// blob: for inline thumbnail previews rendered client-side; connect-src
-// 'self' covers the SSE stream, which is same-origin.
-const contentSecurityPolicy = "default-src 'self'; " +
-	"img-src 'self' data: blob:; " +
-	"style-src 'self' 'unsafe-inline'; " +
-	"font-src 'self'; " +
-	"connect-src 'self'; " +
-	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+// contentSecurityPolicy builds the Content-Security-Policy header value for
+// each request. The frontend build self-hosts its fonts via Tailwind rather
+// than pulling from a Google Fonts CDN, so there is no third-party
+// style-src/font-src to allow. img-src permits data: and blob: for inline
+// thumbnail previews rendered client-side, plus the configured map tile
+// origin when map.enabled is true; connect-src 'self' covers the SSE
+// stream, which is same-origin.
+func (s *Server) contentSecurityPolicy() string {
+	imgSrc := "'self' data: blob:"
+	if cfg := s.cfg(); cfg != nil && cfg.Map.Enabled {
+		if origin := tileOrigin(cfg.Map.TileURL); origin != "" {
+			imgSrc += " " + origin
+		}
+	}
+	return "default-src 'self'; " +
+		"img-src " + imgSrc + "; " +
+		"style-src 'self' 'unsafe-inline'; " +
+		"font-src 'self'; " +
+		"connect-src 'self'; " +
+		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+}
+
+func tileOrigin(tileURL string) string {
+	s := strings.TrimSpace(tileURL)
+	if strings.ContainsAny(s, " \t\r\n;") {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(u.Host, "{}") {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
 
 // Handler returns the root mux wrapped in the middleware chain: recover ->
 // securityHeaders -> log -> auth.Route -> openAPIMiddleware -> mux. auth.Route is innermost
@@ -644,7 +667,7 @@ func (s *Server) Handler() http.Handler {
 	routed = s.crossSiteGuard(routed)
 	routed = s.pairingForwardedMiddleware(routed)
 
-	return recoverMiddleware(s.log, securityHeaders(logMiddleware(s.log, routed)))
+	return recoverMiddleware(s.log, s.securityHeaders(logMiddleware(s.log, routed)))
 }
 
 // noAuthLocalAuthPaths are the local-auth endpoints that MUST be reachable
@@ -875,13 +898,13 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 	})
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Content-Security-Policy", s.contentSecurityPolicy())
 		next.ServeHTTP(w, r)
 	})
 }

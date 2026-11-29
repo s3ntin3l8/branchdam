@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -19,8 +21,12 @@ import (
 )
 
 const (
-	placeNameMaxRunes = 64
-	cityFacetLimit    = 200
+	placeNameMaxRunes   = 64
+	cityFacetLimit      = 200
+	maxLocationClusters = 2000
+	maxLocationRows     = 10000
+	defaultMapZoom      = 2
+	maxMapZoom          = 22
 )
 
 // isLocationReadAPI reports the location routes an MCP read token may GET
@@ -30,7 +36,7 @@ func isLocationReadAPI(method, path string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
 	}
-	if path == "/api/v1/locations" || path == "/api/v1/places" {
+	if path == "/api/v1/locations" || path == "/api/v1/locations/points" || path == "/api/v1/places" {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
@@ -311,6 +317,149 @@ func (s *Server) handleListLocations(ctx context.Context, _ *struct{}) (*ListLoc
 		out.Body.Places[i] = placeFacetDTO{ID: r.ID, Name: r.Name, Count: r.Count}
 	}
 	return out, nil
+}
+
+type locationPointDTO struct {
+	Lat     float64 `json:"lat"`
+	Lon     float64 `json:"lon"`
+	Count   int64   `json:"count"`
+	AssetID *int64  `json:"assetId,omitempty"`
+}
+
+type ListLocationPointsInput struct {
+	BBox string `query:"bbox" doc:"Bounding box minLon,minLat,maxLon,maxLat"`
+	Zoom string `query:"zoom" doc:"Map zoom level (0..22)"`
+}
+
+type ListLocationPointsOutput struct {
+	Body []locationPointDTO `json:"body"`
+}
+
+func parseBBox(raw string) (minLon, minLat, maxLon, maxLat float64, err error) {
+	parts := strings.Split(strings.TrimSpace(raw), ",")
+	if len(parts) != 4 {
+		return 0, 0, 0, 0, huma.Error400BadRequest("bbox must be minLon,minLat,maxLon,maxLat")
+	}
+	vals := make([]float64, 4)
+	for i, p := range parts {
+		v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, 0, 0, 0, huma.Error400BadRequest("bbox coordinates must be finite numbers")
+		}
+		vals[i] = v
+	}
+	minLon, minLat, maxLon, maxLat = vals[0], vals[1], vals[2], vals[3]
+	if minLat < -90 || maxLat > 90 || minLat > maxLat {
+		return 0, 0, 0, 0, huma.Error400BadRequest("bbox latitude must satisfy -90 <= minLat <= maxLat <= 90")
+	}
+	if minLon < -180 || minLon > 180 || maxLon < -180 || maxLon > 180 {
+		return 0, 0, 0, 0, huma.Error400BadRequest("bbox longitude must be in -180..180")
+	}
+	return minLon, minLat, maxLon, maxLat, nil
+}
+
+func parseZoom(raw string) (int, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return defaultMapZoom, nil
+	}
+	z, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, huma.Error400BadRequest("zoom must be an integer")
+	}
+	if z < 0 {
+		z = 0
+	} else if z > maxMapZoom {
+		z = maxMapZoom
+	}
+	return z, nil
+}
+
+func clusterPointsByGrid(rows []sqlcgen.ListLocationsInBBoxRow, zoom, maxClusters int) []locationPointDTO {
+	if len(rows) == 0 {
+		return make([]locationPointDTO, 0)
+	}
+	// Divide each web-mercator tile width (360 / 2^zoom) into 8 grid cells.
+	cellDeg := 360.0 / (math.Pow(2, float64(zoom)) * 8.0)
+	type cellKey struct {
+		x int64
+		y int64
+	}
+	type acc struct {
+		sumLat float64
+		sumLon float64
+		count  int64
+		lastID int64
+	}
+	cells := make(map[cellKey]*acc)
+	for _, r := range rows {
+		k := cellKey{
+			x: int64(math.Floor((r.Lon + 180.0) / cellDeg)),
+			y: int64(math.Floor((r.Lat + 90.0) / cellDeg)),
+		}
+		a := cells[k]
+		if a == nil {
+			a = &acc{}
+			cells[k] = a
+		}
+		a.sumLat += r.Lat
+		a.sumLon += r.Lon
+		a.count++
+		a.lastID = r.NodeID
+	}
+
+	out := make([]locationPointDTO, 0, len(cells))
+	for _, a := range cells {
+		dto := locationPointDTO{
+			Lat:   a.sumLat / float64(a.count),
+			Lon:   a.sumLon / float64(a.count),
+			Count: a.count,
+		}
+		if a.count == 1 {
+			id := a.lastID
+			dto.AssetID = &id
+		}
+		out = append(out, dto)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		if out[i].Lat != out[j].Lat {
+			return out[i].Lat < out[j].Lat
+		}
+		return out[i].Lon < out[j].Lon
+	})
+	if len(out) > maxClusters {
+		out = out[:maxClusters]
+	}
+	return out
+}
+
+func (s *Server) handleListLocationPoints(ctx context.Context, in *ListLocationPointsInput) (*ListLocationPointsOutput, error) {
+	minLon, minLat, maxLon, maxLat, err := parseBBox(in.BBox)
+	if err != nil {
+		return nil, err
+	}
+	zoom, err := parseZoom(in.Zoom)
+	if err != nil {
+		return nil, err
+	}
+	// Bounded by maxLocationRows so large libraries do not pull the full table
+	// per pan; clusters are sampled from those rows.
+	rows, err := s.db.Reader.ListLocationsInBBox(ctx, sqlcgen.ListLocationsInBBoxParams{
+		MinLat: minLat,
+		MaxLat: maxLat,
+		MinLon: minLon,
+		MaxLon: maxLon,
+		Lim:    maxLocationRows,
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list location points", err)
+	}
+	return &ListLocationPointsOutput{
+		Body: clusterPointsByGrid(rows, zoom, maxLocationClusters),
+	}, nil
 }
 
 type ListPlacesOutput struct {

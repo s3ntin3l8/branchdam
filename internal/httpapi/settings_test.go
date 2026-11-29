@@ -541,3 +541,82 @@ func TestSettingsPutPathRewrites(t *testing.T) {
 		t.Errorf("PUT pathRewrites with non-string 'from' status = %d, want %d", rrType.Code, http.StatusUnprocessableEntity)
 	}
 }
+
+func TestMapCSPDynamicHeader(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+
+	getCSP := func() string {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		return rr.Header().Get("Content-Security-Policy")
+	}
+
+	// 1. Enable map with OSM tile URL.
+	rrInit := httptest.NewRecorder()
+	handler.ServeHTTP(rrInit, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+		"set": map[string]any{
+			"map.enabled": true,
+			"map.tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+		},
+	})))
+	if rrInit.Code != http.StatusOK {
+		t.Fatalf("PUT map init status = %d, body = %s", rrInit.Code, rrInit.Body.String())
+	}
+	csp := getCSP()
+	if !strings.Contains(csp, "img-src 'self' data: blob: https://tile.openstreetmap.org;") {
+		t.Fatalf("enabled CSP = %q, want OSM tile origin in img-src", csp)
+	}
+
+	// 2. Changing tileUrl updates CSP img-src immediately.
+	rrPut := httptest.NewRecorder()
+	handler.ServeHTTP(rrPut, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+		"set": map[string]any{
+			"map.tileUrl": "https://tiles.example.com:8443/osm/{z}/{x}/{y}.png",
+		},
+	})))
+	if rrPut.Code != http.StatusOK {
+		t.Fatalf("PUT map.tileUrl status = %d, body = %s", rrPut.Code, rrPut.Body.String())
+	}
+	csp = getCSP()
+	if !strings.Contains(csp, "img-src 'self' data: blob: https://tiles.example.com:8443;") {
+		t.Fatalf("updated CSP = %q, want custom tile origin", csp)
+	}
+	if strings.Contains(csp, "tile.openstreetmap.org") {
+		t.Fatalf("updated CSP = %q, still contains old OSM origin", csp)
+	}
+
+	// 3. Disabling map removes the tile origin from CSP img-src.
+	rrDisable := httptest.NewRecorder()
+	handler.ServeHTTP(rrDisable, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+		"set": map[string]any{
+			"map.enabled": false,
+		},
+	})))
+	if rrDisable.Code != http.StatusOK {
+		t.Fatalf("PUT map.enabled=false status = %d, body = %s", rrDisable.Code, rrDisable.Body.String())
+	}
+	csp = getCSP()
+	if !strings.Contains(csp, "img-src 'self' data: blob:;") {
+		t.Fatalf("disabled CSP = %q, want bare img-src without tile origin", csp)
+	}
+	if strings.Contains(csp, "tiles.example.com") {
+		t.Fatalf("disabled CSP = %q, unexpectedly contains tile origin", csp)
+	}
+
+	// 4. Invalid tileUrl (http://, missing placeholder, or unsupported placeholder) is rejected.
+	for _, badURL := range []string{
+		"http://tile.openstreetmap.org/{z}/{x}/{y}.png",
+		"https://tile.openstreetmap.org/{z}/{x}.png",
+		"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+		"https://tile.openstreetmap.org/{z}/{x}/{y}/{r}.png",
+	} {
+		rrBad := httptest.NewRecorder()
+		handler.ServeHTTP(rrBad, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+			"set": map[string]any{"map.tileUrl": badURL},
+		})))
+		if rrBad.Code != http.StatusUnprocessableEntity {
+			t.Errorf("PUT invalid map.tileUrl %q status = %d, want 422", badURL, rrBad.Code)
+		}
+	}
+}
