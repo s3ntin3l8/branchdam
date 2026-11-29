@@ -144,7 +144,7 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
       </p>
       <p className="text-xs text-neutral-300">
         <CollectionCount id={collection.id} />
-        <span className="text-neutral-500"> · by {isOwner ? "you" : collection.ownerName}</span>
+        <span className="text-neutral-400"> · by {isOwner ? "you" : collection.ownerName}</span>
       </p>
       {update.isError && (
         <p role="alert" className="text-xs text-red-400">

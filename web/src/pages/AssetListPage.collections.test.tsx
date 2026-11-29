@@ -57,6 +57,8 @@ describe("AssetListPage smart collections", () => {
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ location: "Lisbon", uploadedByUserId: 2 })),
     );
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "name_asc");
+    expect(screen.getByText(/Collection: Lisbon/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove collection" }));
     expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument();
   });
@@ -72,6 +74,13 @@ describe("AssetListPage smart collections", () => {
     await waitFor(() =>
       expect(api.createCollection).toHaveBeenCalledWith({ name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7 } }),
     );
+  });
+
+  it("drops the chip when a filter changes", async () => {
+    renderAt("/assets?location=Lisbon&collection=4");
+    expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    await waitFor(() => expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument());
   });
 
   it("offers no save button without filters", async () => {

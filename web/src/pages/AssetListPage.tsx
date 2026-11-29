@@ -174,6 +174,7 @@ export default function AssetListPage() {
       if ((prev.get("q") || "") === next) return prev;
       const nextParams = new URLSearchParams(prev);
       nextParams.set("page", "1");
+      nextParams.delete("collection"); // the list no longer is the saved search
       if (next) nextParams.set("q", next);
       else nextParams.delete("q");
       return nextParams;
@@ -347,6 +348,9 @@ export default function AssetListPage() {
   const updateFilters = (updates: Record<string, string | null>) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", "1"); // Reset to first page on filter change
+    // A changed filter means the list no longer is the open collection's
+    // saved search; sort is a view preference and keeps it.
+    if (Object.keys(updates).some((key) => key !== "sort")) nextParams.delete("collection");
     Object.entries(updates).forEach(([key, value]) => {
       if (value === null || value === "") {
         nextParams.delete(key);

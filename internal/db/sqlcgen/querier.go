@@ -370,7 +370,9 @@ type Querier interface {
 	DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
-	DeleteSavedSearch(ctx context.Context, id int64) (int64, error)
+	// Repeats the visibility rule (owner ?2, or shared) so a collection made
+	// private after the handler's check is never deleted by someone else.
+	DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error)
 	// node_people rows from faces that no assigned appearance of a named,
 	// visible cluster explains any more (renamed, hidden, forgotten, rejected).
 	DeleteStaleFacePeople(ctx context.Context) (int64, error)

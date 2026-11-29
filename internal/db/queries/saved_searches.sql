@@ -35,4 +35,6 @@ WHERE id = ?1 AND user_id = ?2
 RETURNING *;
 
 -- name: DeleteSavedSearch :execrows
-DELETE FROM saved_searches WHERE id = ?1;
+-- Repeats the visibility rule (owner ?2, or shared) so a collection made
+-- private after the handler's check is never deleted by someone else.
+DELETE FROM saved_searches WHERE id = ?1 AND (user_id = ?2 OR shared = 1);

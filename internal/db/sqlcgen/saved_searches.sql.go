@@ -48,11 +48,18 @@ func (q *Queries) CreateSavedSearch(ctx context.Context, arg CreateSavedSearchPa
 }
 
 const deleteSavedSearch = `-- name: DeleteSavedSearch :execrows
-DELETE FROM saved_searches WHERE id = ?1
+DELETE FROM saved_searches WHERE id = ?1 AND (user_id = ?2 OR shared = 1)
 `
 
-func (q *Queries) DeleteSavedSearch(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSavedSearch, id)
+type DeleteSavedSearchParams struct {
+	ID     int64
+	UserID int64
+}
+
+// Repeats the visibility rule (owner ?2, or shared) so a collection made
+// private after the handler's check is never deleted by someone else.
+func (q *Queries) DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSavedSearch, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

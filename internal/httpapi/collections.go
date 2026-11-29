@@ -521,7 +521,7 @@ func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathI
 	}
 	var deleted int64
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
-		deleted, err = q.DeleteSavedSearch(ctx, in.ID)
+		deleted, err = q.DeleteSavedSearch(ctx, sqlcgen.DeleteSavedSearchParams{ID: in.ID, UserID: userID})
 		return err
 	})
 	if err != nil {
