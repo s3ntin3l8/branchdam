@@ -259,7 +259,10 @@ func toCollectionDTO(id, userID int64, name, queryJSON string, shared, createdAt
 }
 
 // collectionReader is the caller of a collection read: any signed-in
-// user, person or assistant. Devices are refused.
+// user, person or assistant. Devices are refused. It resolves the caller
+// the same way the writes do (enrichmentActor), so a forward-auth user's
+// reads and writes always agree on the owner id. Its lazy users-row
+// provisioning is the same one GET /api/v1/me runs on every SPA load.
 func (s *Server) collectionReader(ctx context.Context) (int64, error) {
 	actor, err := s.enrichmentActor(ctx)
 	if err != nil {
