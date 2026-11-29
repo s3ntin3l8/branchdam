@@ -147,26 +147,18 @@ func TestLookupNearBorderIgnoresNeighbouringPlace(t *testing.T) {
 	}
 }
 
-// The known limit of the boundary dataset: Natural Earth's 1:10m admin-0
-// polygons are simplified to roughly a kilometre, so a point that lies
-// inside one country but within about a kilometre of the border can fall
-// inside the neighbour's polygon. Konstanz, in Germany, sits 1.1 km from
-// Kreuzlingen, in Switzerland, and its own coordinate is inside the
-// Swiss polygon.
-//
-// The data is the limit, not the lookup: preferring the nearer place
-// would bring back the bug the polygons fix (a shot in Kehl naming
-// Strasbourg). This test pins the trade-off so it stays visible.
+// Konstanz's GeoNames centre falls in the simplified Swiss polygon.
+// The curated override corrects the country without changing city coverage.
 func TestLookupKnownLimitBoundaryAccuracy(t *testing.T) {
 	p, ok := Lookup(47.6603, 9.1758) // Konstanz
 	if !ok {
 		t.Fatal("nothing found near Konstanz")
 	}
-	if p.CountryCode != "CH" {
-		t.Fatalf("country = %s (%s), want CH", p.CountryCode, p.Country)
+	if p.CountryCode != "DE" {
+		t.Fatalf("country = %s (%s), want DE", p.CountryCode, p.Country)
 	}
-	if p.City != "Kreuzlingen" {
-		t.Fatalf("city = %q, want Kreuzlingen", p.City)
+	if p.City != "Konstanz" {
+		t.Fatalf("city = %q, want Konstanz", p.City)
 	}
 }
 

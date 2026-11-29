@@ -18,6 +18,11 @@
 //
 //	go run ./scripts/geo-data -dir <dump dir> -ne-dir <shapefile dir>
 //
+// It also writes disagreements.tsv beside the datasets: every place whose
+// centre is in a foreign polygon, with both country codes. Review this report
+// to maintain scripts/geo-data/overrides.tsv, a curated subset containing only
+// confirmed simplification errors, never territorial stances. The curated
+// input is packed into overrides.tsv.gz; the report is not applied automatically.
 // Run `make geo-data` and bump geo.Version when the data changes.
 package main
 
@@ -52,6 +57,7 @@ func main() {
 	out := flag.String("out", "internal/geo/data/places.tsv.gz", "output path")
 	neDir := flag.String("ne-dir", "", "directory holding the Natural Earth "+neShapefile+".shp and .dbf")
 	countriesOut := flag.String("countries-out", "internal/geo/data/countries.bin.gz", "output path for the packed country boundaries")
+	curated := flag.String("overrides", "scripts/geo-data/overrides.tsv", "curated simplification corrections (name, lat, lon, country_code)")
 	flag.Parse()
 	if *dir == "" {
 		fmt.Fprintln(os.Stderr, "geo-data: -dir is required")
@@ -66,6 +72,12 @@ func main() {
 		return
 	}
 	if err := writeCountries(*neDir, *countriesOut); err != nil {
+		fmt.Fprintln(os.Stderr, "geo-data:", err)
+		os.Exit(1)
+	}
+	outputDir := filepath.Dir(*out)
+	if err := writeCorrections(*out, *countriesOut, *curated,
+		filepath.Join(outputDir, "overrides.tsv.gz"), filepath.Join(outputDir, "disagreements.tsv")); err != nil {
 		fmt.Fprintln(os.Stderr, "geo-data:", err)
 		os.Exit(1)
 	}

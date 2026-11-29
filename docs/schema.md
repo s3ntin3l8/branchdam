@@ -356,9 +356,17 @@ so a city centre is named after the city rather than a small locality
 nearby. The country comes from an embedded Natural Earth boundary
 polygon, not from the place, so near a border it follows the polygon
 rather than the nearest town; the city is then picked among the places of
-that country only. The 1:10m boundary is simplified to about a kilometre,
-so a point that close to a border can still be named for the neighbouring
-country.
+that country only. The 1:10m boundary is simplified to about a kilometre.
+A curated `internal/geo/data/overrides.tsv.gz` corrects confirmed simplification
+errors (such as Konstanz): within 1 km of a listed place, its country wins
+and city selection still uses the existing coverage rule. If overrides overlap,
+the nearest wins (table order breaks ties). Outside those circles the polygon
+still decides; points in no polygon keep the existing fallback. Territorial
+stances, including Crimea and Israel/Palestine, are not overridden.
+`make geo-data` rebuilds both datasets, packs `scripts/geo-data/overrides.tsv`,
+and writes `internal/geo/data/disagreements.tsv` listing every place centre in
+a foreign polygon with both codes. This report is for manual curation, not an
+automatic override list. Geo version 3 refreshes previously stored names.
 
 `places` are named areas a person defines (centre and `radius_m`).
 `node_places` lists which located nodes fall inside each one. It is
