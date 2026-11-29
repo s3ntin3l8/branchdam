@@ -115,6 +115,34 @@
       "settle": "[data-testid^=\"location-suggestion-row-\"], p:has-text(\"No location suggestions awaiting review.\")"
     },
     {
+      "name": "audit-queue-faces",
+      "path": "/audit",
+      "tags": ["check", "audit"],
+      "steps": [
+        {
+          "click": "[role=tab]:has-text(\"Faces\")"
+        }
+      ],
+      "settle": "[data-testid^=\"face-review-row-\"], p:has-text(\"No faces awaiting review.\")"
+    },
+    {
+      "name": "people",
+      "path": "/people",
+      "tags": ["presentation", "check", "audit"],
+      "settle": "[data-testid^=\"person-\"], p:has-text(\"No people yet.\")"
+    },
+    {
+      "name": "people-detail",
+      "path": "/people",
+      "tags": ["check", "audit"],
+      "steps": [
+        {
+          "click": "[aria-label^=\"Open Anna\"]"
+        }
+      ],
+      "settle": "[data-testid^=\"appearance-\"]"
+    },
+    {
       "name": "jobs",
       "path": "/jobs",
       "tags": ["presentation", "check", "audit"]

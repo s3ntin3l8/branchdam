@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ASSET_DETAIL_QUERY_KEYS } from "./queries";
+import { ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS } from "./queries";
 
 const EVENTS_URL = "/api/v1/events";
 
@@ -110,6 +110,12 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // (or resolves one of them) changes the audit queue's "Locations"
         // tab, which is otherwise only refreshed by its own mutations.
         void queryClient.invalidateQueries({ queryKey: ["location-suggestions"] });
+        // The face worker (and a face write in another session) changes the
+        // people page, a person's faces, the Faces review tab, an asset's
+        // face strip and the Settings status card.
+        for (const key of FACE_QUERY_KEYS) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
       }, 200);
     };
 
