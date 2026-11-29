@@ -764,6 +764,8 @@ type Querier interface {
 	// FAILED scan is retried until it has failed 3 times for the same stamp and
 	// model. .lrf is a DJI low-res proxy and is left out.
 	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
+	// Every scan state row (tests and diagnostics).
+	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// Recursively list descendant node IDs.

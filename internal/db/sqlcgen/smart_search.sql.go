@@ -218,6 +218,44 @@ func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCa
 	return items, nil
 }
 
+const listClipScanStatesForTest = `-- name: ListClipScanStatesForTest :many
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+FROM clip_scan_state ORDER BY node_id
+`
+
+// Every scan state row (tests and diagnostics).
+func (q *Queries) ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error) {
+	rows, err := q.db.QueryContext(ctx, listClipScanStatesForTest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClipScanState{}
+	for rows.Next() {
+		var i ClipScanState
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.State,
+			&i.Reason,
+			&i.Attempts,
+			&i.Model,
+			&i.Stamp,
+			&i.Frames,
+			&i.ScannedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMediaNodeIDsFiltered = `-- name: ListMediaNodeIDsFiltered :many
 WITH hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,

@@ -1,0 +1,454 @@
+package smartsearch
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	_ "image/png" // frames from ffmpeg are JPEG; stills may be PNG
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
+	"github.com/s3ntin3l8/branchdam/internal/immichml"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+	"github.com/s3ntin3l8/branchdam/internal/workers"
+)
+
+// DefaultInterval is the idle wait between passes (and the retry wait
+// while the machine-learning service is down).
+const DefaultInterval = 5 * time.Minute
+
+// DefaultBatchSize is how many candidates one pass claims at a time.
+const DefaultBatchSize = 32
+
+// FrameMaxPx is the longest edge frames are scaled to before encoding.
+// CLIP ViT-B-32 looks at 224 px; 448 keeps detail for its own resize.
+const FrameMaxPx = 448
+
+// ErrUnavailable is immichml.ErrUnavailable: the service is down.
+var ErrUnavailable = immichml.ErrUnavailable
+
+// Config is the live configuration, re-read before every pass and asset.
+type Config struct {
+	Enabled          bool
+	MLURL            string
+	Model            string
+	MinScore         float64
+	MaxResults       int
+	FrameIntervalSec int
+	MaxFramesPerClip int
+}
+
+// Usable reports whether smart search is on and has an engine URL.
+func (c Config) Usable() bool { return c.Enabled && strings.TrimSpace(c.MLURL) != "" && c.Model != "" }
+
+// Encoder is the CLIP side of the machine-learning service.
+type Encoder interface {
+	Ping(ctx context.Context) error
+	EncodeImage(ctx context.Context, jpeg []byte) ([]float32, error)
+	EncodeText(ctx context.Context, text string) ([]float32, error)
+}
+
+// NewEncoder is the production Encoder for c.
+func NewEncoder(c Config) Encoder { return immichml.NewCLIP(c.MLURL, c.Model) }
+
+// Worker embeds frames of masters and exports in the background and keeps
+// the Index current. Create with NewWorker, then Start; Wait joins it.
+type Worker struct {
+	db        *db.DB
+	guard     *storage.Guard
+	frames    faces.FrameSource
+	idx       *Index
+	cfg       func() Config
+	encoder   func(Config) Encoder
+	log       *slog.Logger
+	batchSize int
+	pool      *workers.Pool[int64]
+	pooled    bool
+
+	kick      chan struct{}
+	startOnce sync.Once
+	wg        sync.WaitGroup
+}
+
+// Option configures a Worker.
+type Option func(*Worker)
+
+// WithEncoder overrides how an Encoder is built from the config (tests).
+func WithEncoder(fn func(Config) Encoder) Option { return func(w *Worker) { w.encoder = fn } }
+
+// WithFrameSource overrides frame extraction (tests).
+func WithFrameSource(fs faces.FrameSource) Option { return func(w *Worker) { w.frames = fs } }
+
+// WithBatchSize overrides DefaultBatchSize.
+func WithBatchSize(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.batchSize = n
+		}
+	}
+}
+
+// NewWorker creates the worker. concurrency is how many assets are sampled
+// and encoded at once (smartSearch.concurrency, applied at restart).
+func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober, cache *thumbs.Cache, idx *Index,
+	cfg func() Config, concurrency int, log *slog.Logger, opts ...Option,
+) *Worker {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	w := &Worker{
+		db:        database,
+		guard:     guard,
+		frames:    faces.NewMediaFrames(prober, cache),
+		idx:       idx,
+		cfg:       cfg,
+		encoder:   NewEncoder,
+		log:       log,
+		batchSize: DefaultBatchSize,
+		pool:      workers.New[int64](concurrency, 2*concurrency),
+		kick:      make(chan struct{}, 1),
+	}
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w
+}
+
+// Index is the index the worker maintains.
+func (w *Worker) Index() *Index { return w.idx }
+
+// Start runs the pool and the pass loop; a second call is a no-op. A ctx
+// already cancelled (shutdown under way) starts nothing.
+func (w *Worker) Start(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = DefaultInterval
+	}
+	w.startOnce.Do(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		w.pool.Run(ctx)
+		w.pooled = true
+		w.wg.Add(1)
+		go func() {
+			defer w.wg.Done()
+			w.loop(ctx, interval)
+		}()
+	})
+}
+
+// Wait joins the pass loop and drains the pool. Call after cancelling the
+// Start context, before the database closes.
+func (w *Worker) Wait() {
+	w.wg.Wait()
+	w.pool.Drain()
+}
+
+// Kick asks for a pass soon. Never blocks; safe on a nil Worker.
+func (w *Worker) Kick() {
+	if w == nil {
+		return
+	}
+	select {
+	case w.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) loop(ctx context.Context, interval time.Duration) {
+	for {
+		if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			if errors.Is(err, ErrUnavailable) {
+				w.log.Debug("smartsearch: machine-learning service unavailable", "err", err)
+			} else {
+				w.log.Warn("smartsearch: pass failed", "err", err)
+			}
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-w.kick:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+// LoadIndex makes the index hold exactly model's stored vectors. A no-op
+// when it already does; a model change drops the old vectors first.
+func (w *Worker) LoadIndex(ctx context.Context, model string) error {
+	if w.idx == nil || w.idx.Model() == model {
+		return nil
+	}
+	rows, err := w.db.Reader.ListClipFrames(ctx, model)
+	if err != nil {
+		return fmt.Errorf("load smart search index: %w", err)
+	}
+	w.idx.Reset(model)
+	var (
+		cur    int64
+		frames []Frame
+	)
+	flush := func() {
+		if len(frames) > 0 {
+			if err := w.idx.Set(model, cur, frames); err != nil {
+				w.log.Warn("smartsearch: skip stored vectors", "node", cur, "err", err)
+			}
+		}
+		frames = nil
+	}
+	for _, r := range rows {
+		if r.NodeID != cur {
+			flush()
+			cur = r.NodeID
+		}
+		v, err := DecodeVec(r.Embedding)
+		if err != nil {
+			continue
+		}
+		frames = append(frames, Frame{Ms: r.FrameMs, Vec: v})
+	}
+	flush()
+	return nil
+}
+
+// Stats summarises a Run.
+type Stats struct {
+	Done, Skipped, Failed int
+}
+
+// Run embeds every current candidate once. It returns ErrUnavailable (and
+// records nothing for the affected node) when the service is down.
+func (w *Worker) Run(ctx context.Context) (Stats, error) {
+	var stats Stats
+	cfg := w.cfg()
+	if !cfg.Usable() || w.db == nil {
+		return stats, nil
+	}
+	// The index follows the configured model before anything else, so a
+	// model switch stops serving the old vectors even with the engine down.
+	if err := w.LoadIndex(ctx, cfg.Model); err != nil {
+		return stats, err
+	}
+	enc := w.encoder(cfg)
+	if err := enc.Ping(ctx); err != nil {
+		return stats, err
+	}
+	changed := func(now Config) bool {
+		return !now.Usable() || now.MLURL != cfg.MLURL || now.Model != cfg.Model
+	}
+	var after int64
+	for {
+		rows, err := w.db.Reader.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
+			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
+		})
+		if err != nil {
+			return stats, fmt.Errorf("list smart search candidates: %w", err)
+		}
+		if len(rows) == 0 {
+			return stats, nil
+		}
+		var (
+			mu       sync.Mutex
+			wg       sync.WaitGroup
+			firstErr error
+		)
+		record := func(outcome string, err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err != nil:
+				if firstErr == nil {
+					firstErr = err
+				}
+			case outcome == "DONE":
+				stats.Done++
+			case outcome == "SKIPPED":
+				stats.Skipped++
+			case outcome == "FAILED":
+				stats.Failed++
+			}
+		}
+		for _, row := range rows {
+			row := row
+			// Config is live: a change stops the pass before the next asset.
+			now := w.cfg()
+			if changed(now) {
+				break
+			}
+			if !w.pooled {
+				record(w.process(ctx, enc, now, cfg.Model, row))
+				continue
+			}
+			wg.Add(1)
+			ok := w.pool.SubmitWait(ctx, workers.Job[int64]{
+				Key: row.ID,
+				Run: func(jctx context.Context) error {
+					defer wg.Done()
+					outcome, err := w.process(jctx, enc, now, cfg.Model, row)
+					record(outcome, err)
+					return err
+				},
+				OnAbandon: wg.Done,
+			})
+			if !ok {
+				wg.Done()
+			}
+		}
+		wg.Wait()
+		if firstErr != nil {
+			return stats, firstErr
+		}
+		if changed(w.cfg()) {
+			return stats, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return stats, err
+		}
+		after = rows[len(rows)-1].ID
+		if len(rows) < w.batchSize {
+			return stats, nil
+		}
+	}
+}
+
+type scanResult struct {
+	state  string
+	reason string
+	frames []Frame
+}
+
+// process embeds one node: sampling and encoding with no transaction open
+// (ffmpeg and HTTP can block for a long time), then one short writer
+// transaction for its frames and state, then the index. An unavailable
+// service returns ErrUnavailable and records nothing.
+func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model string, row sqlcgen.ListClipScanCandidatesRow) (string, error) {
+	res, err := w.scan(ctx, enc, cfg, row)
+	if err != nil {
+		return "", err
+	}
+	attempts := int64(0)
+	if res.state == "FAILED" {
+		attempts = row.Attempts + 1
+	}
+	err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// Only a completed scan replaces the node's vectors (of any model):
+		// a FAILED or SKIPPED one must not erase what an earlier scan found.
+		if res.state == "DONE" {
+			if err := q.DeleteClipFramesForNode(ctx, row.ID); err != nil {
+				return err
+			}
+			for _, f := range res.frames {
+				if err := q.InsertClipFrame(ctx, sqlcgen.InsertClipFrameParams{
+					NodeID: row.ID, FrameMs: f.Ms, Embedding: EncodeVec(f.Vec), Model: model,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
+			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
+			Model: model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
+		})
+	})
+	if err != nil {
+		return "", fmt.Errorf("node %d: save smart search frames: %w", row.ID, err)
+	}
+	if res.state == "DONE" && w.idx != nil {
+		if err := w.idx.Set(model, row.ID, res.frames); err != nil {
+			w.log.Warn("smartsearch: index node", "node", row.ID, "err", err)
+		}
+	}
+	return res.state, nil
+}
+
+func isVideo(ext string) bool {
+	return pipeline.IsVideoExt(ext) || strings.EqualFold(strings.TrimPrefix(ext, "."), "mxf")
+}
+
+func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.ListClipScanCandidatesRow) (scanResult, error) {
+	// The source must resolve inside a configured storage location; ffmpeg
+	// and the still decoder only ever read it.
+	if w.guard != nil {
+		f, err := w.guard.OpenRead(row.FilePath)
+		if err != nil {
+			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil
+		}
+		_ = f.Close()
+	}
+	var images []image.Image
+	var times []int64
+	if isVideo(row.FileExt) {
+		dur := w.frames.Duration(ctx, row.FilePath)
+		for _, sec := range faces.PlanTimestamps(dur, cfg.FrameIntervalSec, cfg.MaxFramesPerClip) {
+			data, err := w.frames.VideoFrame(ctx, row.FilePath, sec)
+			if err != nil {
+				return scanResult{}, err // ctx cancelled
+			}
+			if len(data) == 0 {
+				continue
+			}
+			img, _, err := image.Decode(bytes.NewReader(data))
+			if err != nil {
+				continue
+			}
+			images = append(images, img)
+			times = append(times, int64(sec*1000))
+		}
+		if len(images) == 0 {
+			if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok && !t.HasFFmpeg() {
+				return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
+			}
+			return scanResult{state: "SKIPPED", reason: "ffmpeg decoded no frames (unsupported codec?)"}, nil
+		}
+	} else {
+		img, err := w.frames.Still(ctx, row.FilePath)
+		if errors.Is(err, thumbs.ErrUnsupported) {
+			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW and HEIC need exiftool for their embedded preview)"}, nil
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return scanResult{}, ctx.Err()
+			}
+			return scanResult{state: "FAILED", reason: err.Error()}, nil
+		}
+		images, times = []image.Image{img}, []int64{0}
+	}
+
+	res := scanResult{state: "DONE"}
+	for i, img := range images {
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, thumbs.ScaleToMaxEdge(img, FrameMaxPx), &jpeg.Options{Quality: 90}); err != nil {
+			continue
+		}
+		vec, err := enc.EncodeImage(ctx, buf.Bytes())
+		if err != nil {
+			if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+				return scanResult{}, err
+			}
+			return scanResult{state: "FAILED", reason: "encode: " + err.Error()}, nil
+		}
+		res.frames = append(res.frames, Frame{Ms: times[i], Vec: vec})
+	}
+	if len(res.frames) == 0 {
+		return scanResult{state: "SKIPPED", reason: "no frame could be encoded"}, nil
+	}
+	return res, nil
+}

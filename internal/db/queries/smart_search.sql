@@ -186,3 +186,8 @@ WHERE e.is_active = 1
   AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
   AND e.relationship_type = 'PROXY_OF'
 ORDER BY e.target_node_id, e.source_node_id;
+
+-- name: ListClipScanStatesForTest :many
+-- Every scan state row (tests and diagnostics).
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+FROM clip_scan_state ORDER BY node_id;
