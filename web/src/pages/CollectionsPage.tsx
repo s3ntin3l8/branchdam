@@ -139,11 +139,15 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
           <span className="shrink-0 rounded bg-sky-950 px-1.5 py-0.5 text-xs text-sky-300 border border-sky-800/60">Shared</span>
         )}
       </div>
-      <p className="truncate text-xs text-neutral-400" title={describeQuery(collection.query)}>
-        {describeQuery(collection.query)}
-      </p>
+      {collection.queryValid ? (
+        <p className="truncate text-xs text-neutral-400" title={describeQuery(collection.query)}>
+          {describeQuery(collection.query)}
+        </p>
+      ) : (
+        <p className="text-xs text-amber-400">Saved query is no longer valid</p>
+      )}
       <p className="text-xs text-neutral-300">
-        <CollectionCount id={collection.id} />
+        {collection.queryValid ? <CollectionCount id={collection.id} /> : <span className="text-neutral-500">No count</span>}
         <span className="text-neutral-400"> · by {isOwner ? "you" : collection.ownerName}</span>
       </p>
       {update.isError && (

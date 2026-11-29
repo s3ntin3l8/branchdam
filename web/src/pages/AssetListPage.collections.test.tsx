@@ -33,6 +33,7 @@ const LISBON: Collection = {
   ownerName: "anna",
   createdAt: 1,
   updatedAt: 1,
+  queryValid: true,
 };
 
 function renderAt(url: string) {
@@ -48,6 +49,8 @@ function renderAt(url: string) {
 
 describe("AssetListPage smart collections", () => {
   beforeEach(() => {
+    vi.mocked(api.listCollections).mockClear();
+    vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 7 } as never);
     vi.mocked(api.listCollections).mockResolvedValue({ collections: [LISBON] });
   });
 
@@ -66,10 +69,11 @@ describe("AssetListPage smart collections", () => {
   it("saves the current filters, without page or sort, as a collection", async () => {
     vi.mocked(api.createCollection).mockResolvedValue({ ...LISBON, id: 9, name: "Trams", shared: false, ownerUserId: 7 });
     renderAt("/assets?q=tram&myUploads=true&page=3&sort=name_asc");
-    await userEvent.click(await screen.findByRole("button", { name: "Save as collection" }));
+    const open = await screen.findByRole("button", { name: "Save as collection" });
+    await waitFor(() => expect(open).toBeEnabled());
+    await userEvent.click(open);
     await userEvent.type(screen.getByLabelText("Name"), "Trams");
     await userEvent.click(screen.getByLabelText("Share with every user"));
-    await waitFor(() => expect(api.me).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(api.createCollection).toHaveBeenCalledWith({ name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7 } }),
@@ -87,5 +91,15 @@ describe("AssetListPage smart collections", () => {
     renderAt("/assets");
     await waitFor(() => expect(api.listAssets).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Save as collection" })).not.toBeInTheDocument();
+    // No chip to name, so the collections list is not fetched.
+    expect(api.listCollections).not.toHaveBeenCalled();
+  });
+
+  it("holds the save while my user id is unknown on a my-uploads list", async () => {
+    vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 0 } as never);
+    renderAt("/assets?q=tram&myUploads=true");
+    const open = await screen.findByRole("button", { name: "Save as collection" });
+    await waitFor(() => expect(api.me).toHaveBeenCalled());
+    expect(open).toBeDisabled();
   });
 });

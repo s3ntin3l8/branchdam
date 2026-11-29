@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ASSET_DETAIL_QUERY_KEYS,
-  COLLECTION_QUERY_KEYS,
-  FACE_QUERY_KEYS,
-  TAG_RULE_QUERY_KEYS,
-} from "./queries";
+import { ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS, TAG_RULE_QUERY_KEYS } from "./queries";
 
 const EVENTS_URL = "/api/v1/events";
 
@@ -130,10 +125,10 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
         // Smart collections: another user sharing, renaming or deleting
-        // one, and new footage changing a collection's count.
-        for (const key of COLLECTION_QUERY_KEYS) {
-          void queryClient.invalidateQueries({ queryKey: [key] });
-        }
+        // one. Per-card counts are deliberately left out (see
+        // COLLECTION_QUERY_KEYS): one count query per card per ingest batch
+        // is what would make the collections page slow.
+        void queryClient.invalidateQueries({ queryKey: ["collections"] });
       }, 200);
     };
 

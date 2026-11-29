@@ -828,10 +828,12 @@ export function useLocationFacets() {
   });
 }
 
-// COLLECTION_QUERY_KEYS are the smart-collection queries a server write
-// (or an SSE nudge) makes stale. A count depends on the assets too, so the
-// event stream invalidates it on every nudge.
-export const COLLECTION_QUERY_KEYS = ["collections", "collection-count"] as const;
+// COLLECTION_QUERY_KEYS are the smart-collection queries a collection
+// write makes stale. The SSE nudge (useEventStream) only refreshes the
+// list: the hub has no topics, so refetching every card's count on each
+// ingest broadcast would cost one count query per card per batch. Counts
+// refresh on mount, window focus and this session's own writes.
+const COLLECTION_QUERY_KEYS = ["collections", "collection-count"] as const;
 
 function invalidateCollectionQueries(queryClient: QueryClient) {
   for (const key of COLLECTION_QUERY_KEYS) {
@@ -839,8 +841,8 @@ function invalidateCollectionQueries(queryClient: QueryClient) {
   }
 }
 
-export function useCollections() {
-  return useQuery({ queryKey: ["collections"], queryFn: api.listCollections });
+export function useCollections({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: ["collections"], queryFn: api.listCollections, enabled });
 }
 
 export function useCollectionCount(id: number) {

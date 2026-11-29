@@ -244,16 +244,27 @@ type collectionDTO struct {
 	OwnerName   string         `json:"ownerName"`
 	CreatedAt   int64          `json:"createdAt"`
 	UpdatedAt   int64          `json:"updatedAt"`
+	// QueryValid is false when the stored query no longer decodes or
+	// validates (a filter since removed or tightened); /count and /assets
+	// answer 422 for such a collection, and the SPA says so on its card
+	// instead of summarising the (empty) query as "All assets".
+	QueryValid bool `json:"queryValid"`
 }
 
 func toCollectionDTO(id, userID int64, name, queryJSON string, shared, createdAt, updatedAt int64, ownerName string) collectionDTO {
 	query := map[string]any{}
 	// query_json is written only by this file, from listParamsMap; a row
-	// that fails to decode shows an empty query rather than failing the
+	// that fails to decode or validate is flagged rather than failing the
 	// whole list.
-	_ = json.Unmarshal([]byte(queryJSON), &query)
+	valid := json.Unmarshal([]byte(queryJSON), &query) == nil
+	if valid {
+		_, err := validateListParams(query)
+		valid = err == nil
+	} else {
+		query = map[string]any{}
+	}
 	return collectionDTO{
-		ID: id, Name: name, Query: query, Shared: shared == 1,
+		ID: id, Name: name, Query: query, Shared: shared == 1, QueryValid: valid,
 		OwnerUserID: userID, OwnerName: ownerName, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	}
 }

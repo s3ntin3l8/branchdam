@@ -135,7 +135,7 @@
       "name": "collections",
       "path": "/collections",
       "tags": ["presentation", "check", "audit"],
-      "settle": "ul:not(:has([data-count-loading])) > li[data-testid^=\"collection-\"], p:has-text(\"No collections yet.\")"
+      "settle": "ul:not(:has([data-count-loading])) > li[data-testid^=\"collection-\"]:has-text(\"Shared\")"
     },
     {
       "name": "people-detail",

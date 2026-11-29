@@ -383,9 +383,13 @@ export default function AssetListPage() {
   // The open smart collection (?collection=<id>), named in a chip. The
   // filters themselves are ordinary URL params; removing the chip keeps
   // them and only forgets which collection they came from.
-  const { data: collectionsData } = useCollections();
+  // The collections list is only fetched to name that chip.
+  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
   const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
   const [saving, setSaving] = useState(false);
+  // "My uploads" is saved as the caller's literal user id; until /me has
+  // resolved it the saved query would be narrower than the list shown.
+  const myUploadsPending = myUploads && myUserID <= 0;
   const removeCollectionChip = () => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("collection");
@@ -407,7 +411,8 @@ export default function AssetListPage() {
             <button
               type="button"
               onClick={() => setSaving(true)}
-              className="text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
+              disabled={myUploadsPending}
+              className="disabled:opacity-50 text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
             >
               Save as collection
             </button>
@@ -1010,8 +1015,9 @@ function SaveCollectionDialog({
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
   const trimmed = name.trim();
+  const myUploadsPending = searchParams.get("myUploads") === "true" && myUserId <= 0;
   const submit = () => {
-    if (!trimmed) return;
+    if (!trimmed || myUploadsPending) return;
     create.mutate(
       { name: trimmed, shared, query: collectionQueryFromParams(searchParams, myUserId) },
       { onSuccess: (c) => onSaved(c.id) },
@@ -1066,7 +1072,7 @@ function SaveCollectionDialog({
           </button>
           <button
             type="submit"
-            disabled={!trimmed || create.isPending}
+            disabled={!trimmed || myUploadsPending || create.isPending}
             className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
           >
             {create.isPending ? "Saving…" : "Save"}

@@ -350,4 +350,26 @@ func TestValidateListParams(t *testing.T) {
 	assert.True(t, knownAssetSort(""))
 	assert.True(t, knownAssetSort("captured_desc"))
 	assert.False(t, knownAssetSort("bogus"))
+
+	// CollectionAssetsInput.Sort is a hand copy of ListAssetsInput.Sort's
+	// enum (Huma needs it as a literal tag); a sort added to the list must
+	// be added to the collection route too.
+	listSort, ok := reflect.TypeFor[ListAssetsInput]().FieldByName("Sort")
+	require.True(t, ok)
+	collSort, ok := reflect.TypeFor[CollectionAssetsInput]().FieldByName("Sort")
+	require.True(t, ok)
+	assert.Equal(t, listSort.Tag.Get("enum"), collSort.Tag.Get("enum"))
+}
+
+// TestCollectionDTOQueryValid: a stored query that no longer decodes or
+// validates is flagged on the list DTO rather than shown as "All assets".
+func TestCollectionDTOQueryValid(t *testing.T) {
+	assert.True(t, toCollectionDTO(1, 1, "ok", `{"person":"Anna"}`, 0, 0, 0, "a").QueryValid)
+	assert.True(t, toCollectionDTO(1, 1, "all", `{}`, 0, 0, 0, "a").QueryValid)
+	bad := toCollectionDTO(1, 1, "bad", `{"minRating":9}`, 0, 0, 0, "a")
+	assert.False(t, bad.QueryValid)
+	assert.Equal(t, map[string]any{"minRating": float64(9)}, bad.Query)
+	broken := toCollectionDTO(1, 1, "broken", `[1]`, 0, 0, 0, "a")
+	assert.False(t, broken.QueryValid)
+	assert.Equal(t, map[string]any{}, broken.Query)
 }

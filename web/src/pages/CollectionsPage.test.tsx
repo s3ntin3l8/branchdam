@@ -26,6 +26,7 @@ const MINE: Collection = {
   ownerName: "me",
   createdAt: 1,
   updatedAt: 1,
+  queryValid: true,
 };
 const THEIRS: Collection = {
   id: 2,
@@ -36,6 +37,7 @@ const THEIRS: Collection = {
   ownerName: "anna",
   createdAt: 1,
   updatedAt: 1,
+  queryValid: true,
 };
 
 function renderPage() {
@@ -103,6 +105,17 @@ describe("CollectionsPage", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(api.deleteCollection).toHaveBeenCalledWith(1));
+  });
+
+  it("flags a stored query that no longer validates instead of summarising it", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [{ ...MINE, query: {}, queryValid: false }],
+    });
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+    expect(mine).toHaveTextContent("Saved query is no longer valid");
+    expect(mine).not.toHaveTextContent("All assets");
+    expect(api.getCollectionCount).not.toHaveBeenCalled();
   });
 
   it("lets an admin delete another user's shared collection", async () => {

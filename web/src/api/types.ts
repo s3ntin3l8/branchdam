@@ -830,6 +830,9 @@ export interface Collection {
   ownerName: string;
   createdAt: number;
   updatedAt: number;
+  // false when the stored query no longer decodes or validates; /count and
+  // /assets answer 422 for such a collection.
+  queryValid: boolean;
 }
 
 // CollectionInput is the POST and PUT body. PUT replaces all three.
