@@ -859,7 +859,9 @@ func facesConfig(c config.Faces) faces.Config {
 // The engine URL is faces.mlUrl: one Immich ML service serves both.
 // config.yaml values bypass the registry validators, so an out-of-range
 // minScorePercent or maxResults falls back to its default here instead of
-// matching everything or lifting the documented cap.
+// matching everything or lifting the documented cap, and a non-positive
+// frameIntervalSec or maxFramesPerClip falls back instead of silently
+// indexing every clip from a single frame.
 func smartSearchConfig(c *config.Config) smartsearch.Config {
 	minScore, maxResults := c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults
 	if minScore < 1 || minScore > 99 {
@@ -868,10 +870,17 @@ func smartSearchConfig(c *config.Config) smartsearch.Config {
 	if maxResults < 1 {
 		maxResults = 2000 // config.go default
 	}
+	frameInterval, maxFrames := c.SmartSearch.FrameIntervalSec, c.SmartSearch.MaxFramesPerClip
+	if frameInterval < 1 {
+		frameInterval = 10 // config.go default
+	}
+	if maxFrames < 1 {
+		maxFrames = 8 // config.go default
+	}
 	return smartsearch.Config{
 		Enabled: c.SmartSearch.Enabled, MLURL: c.Faces.MLURL, Model: c.SmartSearch.Model,
 		MinScore: float64(minScore) / 100, MaxResults: maxResults,
-		FrameIntervalSec: c.SmartSearch.FrameIntervalSec, MaxFramesPerClip: c.SmartSearch.MaxFramesPerClip,
+		FrameIntervalSec: frameInterval, MaxFramesPerClip: maxFrames,
 	}
 }
 
