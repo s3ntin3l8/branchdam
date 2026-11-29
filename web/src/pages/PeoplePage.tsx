@@ -101,7 +101,7 @@ function PersonCard({
 
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3" data-testid={`person-${cluster.id}`}>
-      <Link to={`/people/${cluster.id}`} className="relative block" aria-label={`Open ${label}`}>
+      <Link to={`/people/${cluster.id}`} className="relative block" aria-label={cluster.review > 0 ? `Open ${label}, ${cluster.review} to review` : `Open ${label}`}>
         <FaceCrop appearanceId={cluster.coverAppearanceId} className="aspect-square h-auto w-full" />
         {cluster.review > 0 && (
           <span
@@ -143,7 +143,7 @@ function PersonCard({
         <button
           type="button"
           onClick={() => setMerging(true)}
-          aria-label={`Merge ${label} into…`}
+          aria-label={`Merge into… (${label})`}
           className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-300 hover:bg-neutral-700"
         >
           Merge into…

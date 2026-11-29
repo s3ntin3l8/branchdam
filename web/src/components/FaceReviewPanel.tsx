@@ -180,14 +180,14 @@ function FaceReviewRow({ item, selected, onToggle }: { item: FaceReviewItem; sel
       <div className="min-w-0 flex-1 space-y-1">
         <p className="text-sm font-medium text-neutral-100">
           Is this{" "}
-          <Link to={`/people/${item.clusterId}`} className="text-indigo-400 hover:underline">
+          <Link to={`/people/${item.clusterId}`} className="text-indigo-400 underline">
             {item.name}
           </Link>
           ?
         </p>
         <p className="text-xs text-neutral-400">
           {Math.round(item.similarity * 100)}% similar ·{" "}
-          <Link to={`/assets/${item.assetId}`} className="hover:underline [overflow-wrap:anywhere]">
+          <Link to={`/assets/${item.assetId}`} className="underline [overflow-wrap:anywhere]">
             {item.fileName}
           </Link>
         </p>

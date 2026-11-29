@@ -60,7 +60,7 @@ describe("PeoplePage", () => {
     expect(anna).toHaveTextContent("4 faces");
     expect(anna).toHaveTextContent("1 to review");
     expect(anna.querySelector("img")).toHaveAttribute("src", "/api/v1/faces/appearances/11/crop");
-    expect(within(anna).getByRole("link", { name: "Open Anna" })).toHaveAttribute("href", "/people/1");
+    expect(within(anna).getByRole("link", { name: "Open Anna, 1 to review" })).toHaveAttribute("href", "/people/1");
     const stranger = screen.getByTestId("person-3");
     expect(stranger).toHaveTextContent("Unnamed");
     expect(stranger).not.toHaveTextContent("to review");
@@ -116,7 +116,7 @@ describe("PeoplePage", () => {
     vi.mocked(api.mergeFaceCluster).mockResolvedValue({ id: 2 });
     renderPeople();
     const stranger = await screen.findByTestId("person-3");
-    await userEvent.click(within(stranger).getByRole("button", { name: "Merge Unnamed into…" }));
+    await userEvent.click(within(stranger).getByRole("button", { name: "Merge into… (Unnamed)" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Person" }), "Ben");
     await userEvent.click(within(dialog).getByRole("button", { name: "Merge" }));

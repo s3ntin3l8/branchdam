@@ -108,7 +108,6 @@ export default function PersonPage() {
               key={a.id}
               appearance={a}
               clusterId={cluster.id}
-              personName={label}
               named={named.data?.clusters ?? []}
             />
           ))}
@@ -121,12 +120,10 @@ export default function PersonPage() {
 function AppearanceCard({
   appearance: a,
   clusterId,
-  personName,
   named,
 }: {
   appearance: FaceAppearance;
   clusterId: number;
-  personName: string;
   named: import("../api/types").FaceCluster[];
 }) {
   const reject = useRejectFace();
@@ -137,7 +134,7 @@ function AppearanceCard({
   const href = `/assets/${a.assetId}`;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3" data-testid={`appearance-${a.id}`}>
-      <Link to={href} aria-hidden="true" tabIndex={-1}>
+      <Link to={href} aria-label={`Open ${a.fileName}`}>
         <FaceCrop appearanceId={a.id} className="aspect-square h-auto w-full" />
       </Link>
       <Link to={href} className="truncate text-sm text-indigo-400 hover:underline" title={a.fileName}>
@@ -153,7 +150,7 @@ function AppearanceCard({
           type="button"
           disabled={reject.isPending}
           onClick={() => reject.mutate(a.id)}
-          aria-label={`Not ${personName} in ${a.fileName}`}
+          aria-label={`Not this person (${a.fileName})`}
           className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
         >
           Not this person
@@ -161,7 +158,7 @@ function AppearanceCard({
         <button
           type="button"
           onClick={() => setMoving(true)}
-          aria-label={`Move the face in ${a.fileName} to…`}
+          aria-label={`Move to… (${a.fileName})`}
           className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-300 hover:bg-neutral-700"
         >
           Move to…

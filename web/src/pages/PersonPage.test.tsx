@@ -74,7 +74,7 @@ describe("PersonPage", () => {
     vi.mocked(api.rejectFace).mockResolvedValue({ ok: true });
     renderPerson();
     const clip = await screen.findByTestId("appearance-11");
-    await userEvent.click(within(clip).getByRole("button", { name: "Not Anna in A001.MP4" }));
+    await userEvent.click(within(clip).getByRole("button", { name: "Not this person (A001.MP4)" }));
     await waitFor(() => expect(api.rejectFace).toHaveBeenCalledWith(11));
     await waitFor(() => expect(vi.mocked(api.getFaceCluster).mock.calls.length).toBeGreaterThan(1));
   });
@@ -83,7 +83,7 @@ describe("PersonPage", () => {
     vi.mocked(api.moveFace).mockResolvedValue({ ok: true });
     renderPerson();
     const clip = await screen.findByTestId("appearance-12");
-    await userEvent.click(within(clip).getByRole("button", { name: "Move the face in DSC01401.RAF to…" }));
+    await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
     const dialog = await screen.findByRole("dialog");
     // The current person is not offered.
     expect(within(dialog).queryByRole("option", { name: "Anna" })).not.toBeInTheDocument();
