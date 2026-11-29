@@ -54,7 +54,7 @@ func TestWriteCorrections(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "#name\tlat\tlon\tcountry_code\tpolygon_country_code\nCorrection\t1\t1\tDE\tCH\nTerritorial\t1.5\t1.5\tUA\tCH\n"
+		want := "#name\tlat\tlon\tcountry_code\tpolygon_country_code (GeoNames, CC BY 4.0; polygons: Natural Earth, public domain)\nCorrection\t1\t1\tDE\tCH\nTerritorial\t1.5\t1.5\tUA\tCH\n"
 		if string(report) != want {
 			t.Fatalf("report = %q, want %q", report, want)
 		}

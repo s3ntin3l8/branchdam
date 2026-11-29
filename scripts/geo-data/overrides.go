@@ -83,7 +83,7 @@ func readGzip(path string) ([]byte, error) {
 
 func disagreements(places []byte, countries []poly.Country) ([]byte, map[string]bool, error) {
 	var report bytes.Buffer
-	report.WriteString("#name\tlat\tlon\tcountry_code\tpolygon_country_code\n")
+	report.WriteString("#name\tlat\tlon\tcountry_code\tpolygon_country_code (GeoNames, CC BY 4.0; polygons: Natural Earth, public domain)\n")
 	rows := map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(places))
 	for sc.Scan() {
