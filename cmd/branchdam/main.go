@@ -357,6 +357,7 @@ func main() {
 	defer geotagUnsubscribe()
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
+		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
 	geotagWorker.Start(ctx, 0)

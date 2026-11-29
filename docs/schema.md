@@ -375,7 +375,11 @@ facets with live-node counts.
 `geotag.Worker` nominates only nodes whose stored row differs from what
 the evidence calls for (`ListGeotagCandidates`), so an idle pass writes
 nothing. A pass that changed something is followed by another, so
-multi-hop lineage converges. An SSE broadcast (a scan commit or an edge
+multi-hop lineage converges. When `metadata.autoInherit` is on, each node
+whose `node_locations` row the worker just wrote also has metadata
+inheritance re-run (outside the writer transaction) so an inheritance child
+gets its newly resolved place stamped into its file without waiting for
+another scan. An SSE broadcast (a scan commit or an edge
 review) kicks a pass, at most every 10 s. `metadata.autoLocation`
 switches it off live. Inherited GPS that `InheritMetadata` wrote into a
 child file reads back as `exif` after a rescan: `source` is where the

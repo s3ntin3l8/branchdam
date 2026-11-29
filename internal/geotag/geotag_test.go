@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -684,4 +686,279 @@ func TestSetUserLocationRejectsNoFix(t *testing.T) {
 	if !errors.Is(err, ErrInvalidCoordinate) {
 		t.Fatalf("err = %v, want ErrInvalidCoordinate", err)
 	}
+}
+
+const parisLat, parisLon = 48.8566, 2.3522
+
+// exiftoolDouble installs a test double for exiftool on PATH, matching the
+// double in internal/pipeline/inherit_test.go.
+func exiftoolDouble(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "writes.log")
+	script := `#!/bin/sh
+mode=read
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    mode=write
+  fi
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ "$mode" = write ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      ?*=*)
+        printf '%s\n' "$arg" >> "$EXIFTOOL_WRITE_LOG"
+        printf '%s\n' "${arg#-}" >> "$path"
+        ;;
+    esac
+  done
+  echo "1 image files updated"
+  exit 0
+fi
+tags=""
+while IFS= read -r line; do
+  case "$line" in
+    *:*=*)
+      name="${line%%=*}"
+      value="${line#*=}"
+      case "$name" in
+        XMP-*:*) key="XMP:${name#*:}" ;;
+        *) key="$name" ;;
+      esac
+      value=$(printf '%s' "$value" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      if [ -z "$tags" ]; then
+        tags="\"$key\":\"$value\""
+      else
+        tags="$tags,\"$key\":\"$value\""
+      fi
+      ;;
+  esac
+done < "$path"
+if [ -z "$tags" ]; then
+  printf '[{"SourceFile":"%s"}]\n' "$path"
+else
+  printf '[{"SourceFile":"%s",%s}]\n' "$path" "$tags"
+fi
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write exiftool double: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+	return logPath
+}
+
+func writtenTags(t *testing.T, logPath string) []string {
+	t.Helper()
+	data, err := os.ReadFile(logPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("read exiftool write log: %v", err)
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func hasWrittenTag(tags []string, want string) bool {
+	for _, t := range tags {
+		if t == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasWrittenKeyPrefix(tags []string, prefix string) bool {
+	for _, t := range tags {
+		if strings.HasPrefix(t, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestWorkerStampsResolvedPlaceIntoInheritanceChild(t *testing.T) {
+	t.Run("stamps child's own resolved place, not parent's", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("child bytes\n"))
+
+		// Parent was shot in Berlin, child has its own GPS in Paris.
+		e.gps(parent, berlinLat, berlinLon)
+		e.gps(child, parisLat, parisLon)
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+		stats, err := w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if stats.Written != 2 {
+			t.Fatalf("stats.Written = %d, want 2", stats.Written)
+		}
+
+		// Child must be stamped with Paris (its own resolved place), not Berlin.
+		writes := writtenTags(t, writeLog)
+		for _, want := range []string{
+			"-XMP-iptcExt:LocationShownCity=Paris",
+			"-XMP-photoshop:City=Paris",
+			"-XMP-photoshop:Country=France",
+			"-XMP-iptcCore:CountryCode=FR",
+		} {
+			if !hasWrittenTag(writes, want) {
+				t.Errorf("missing write %q in %v", want, writes)
+			}
+		}
+		if hasWrittenTag(writes, "-XMP-photoshop:City=Berlin") {
+			t.Errorf("child was stamped with parent's place Berlin: %v", writes)
+		}
+
+		// A second pass changes nothing and must not re-inherit.
+		if err := os.RemoveAll(writeLog); err != nil {
+			t.Fatal(err)
+		}
+		stats, err = w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("second Run: %v", err)
+		}
+		if stats.Written != 0 {
+			t.Fatalf("second stats.Written = %d, want 0", stats.Written)
+		}
+		if got := writtenTags(t, writeLog); len(got) != 0 {
+			t.Errorf("second pass must not write anything, got %v", got)
+		}
+	})
+
+	t.Run("does not overwrite a place field the file already carries", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("XMP-photoshop:City=Montmartre\n"))
+
+		e.gps(parent, berlinLat, berlinLon)
+		e.gps(child, parisLat, parisLon)
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+
+		writes := writtenTags(t, writeLog)
+		if hasWrittenKeyPrefix(writes, "-XMP-photoshop:City=") || hasWrittenKeyPrefix(writes, "-XMP-iptcExt:LocationShownCity=") {
+			t.Errorf("must not overwrite city the file already carries, got %v", writes)
+		}
+		if !hasWrittenTag(writes, "-XMP-photoshop:Country=France") || !hasWrittenTag(writes, "-XMP-iptcCore:CountryCode=FR") {
+			t.Errorf("missing missing-field writes in %v", writes)
+		}
+	})
+
+	t.Run("writes no file when metadata.autoInherit is off", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		parent := e.nodeNamed("parent", ".jpg")
+		child := e.nodeNamed("child", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.writeFile("child.jpg", []byte("child bytes\n"))
+
+		e.gps(parent, berlinLat, berlinLon)
+		e.gps(child, parisLat, parisLon)
+		e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return false }, prober))
+		stats, err := w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if stats.Written != 2 {
+			t.Fatalf("stats.Written = %d, want 2", stats.Written)
+		}
+		if got := writtenTags(t, writeLog); len(got) != 0 {
+			t.Errorf("autoInherit off must write no file, got %v", got)
+		}
+	})
+
+	t.Run("writes no file on a read-only tier", func(t *testing.T) {
+		e := newEnv(t)
+		writeLog := exiftoolDouble(t)
+		prober := probe.New()
+
+		roRoot, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var roLocID int64
+		e.tx(func(q *sqlcgen.Queries) error {
+			loc, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+				Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: 1,
+			})
+			roLocID = loc.ID
+			return err
+		})
+		guard := storage.NewGuard([]storage.Location{
+			{ID: e.locID, Name: "exports", RootPath: e.root, Tier: "TIER2_EXPORTS"},
+			{ID: roLocID, Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: true},
+		})
+
+		parent := e.nodeNamed("parent", ".jpg")
+		e.writeFile("parent.jpg", []byte("parent bytes\n"))
+		e.gps(parent, berlinLat, berlinLon)
+
+		roChildPath := filepath.Join(roRoot, "ro_child.jpg")
+		if err := os.WriteFile(roChildPath, []byte("ro child bytes\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var roChild int64
+		e.tx(func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "ro-child-uuid", StorageLocationID: roLocID,
+				FilePath: roChildPath, FileName: "ro_child.jpg", FileExt: ".jpg",
+				SizeBytes: 15, IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			})
+			roChild = n.ID
+			return err
+		})
+		e.gps(roChild, parisLat, parisLon)
+		e.edge(parent, roChild, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+		w := NewWorker(e.db, guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+		stats, err := w.Run(context.Background())
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if stats.Written != 2 {
+			t.Fatalf("stats.Written = %d, want 2", stats.Written)
+		}
+		if got := writtenTags(t, writeLog); len(got) != 0 {
+			t.Errorf("read-only tier must not be written to, got %v", got)
+		}
+	})
 }
