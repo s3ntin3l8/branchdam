@@ -194,3 +194,21 @@ func TestTrustedProxiesFieldSetRejectsWrongType(t *testing.T) {
 		t.Fatal("Set with wrong type = nil, want error")
 	}
 }
+
+func TestImmichLibraryPathPrefixValidation(t *testing.T) {
+	for _, field := range Fields() {
+		if field.Key != "immich.libraryPathPrefix" {
+			continue
+		}
+		for _, prefix := range []string{"", "/photos/exports"} {
+			if err := field.Validate(prefix); err != nil {
+				t.Errorf("valid prefix %q: %v", prefix, err)
+			}
+		}
+		if err := field.Validate("photos/exports"); err == nil {
+			t.Error("relative library prefix accepted")
+		}
+		return
+	}
+	t.Fatal("library path prefix setting missing")
+}

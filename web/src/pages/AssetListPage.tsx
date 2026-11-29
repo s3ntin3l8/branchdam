@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useAssetFacets, useAssets, useDeleteAsset, useLocationFacets, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssets, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
 import type { Asset, AssetSort } from "../api/types";
@@ -52,6 +52,8 @@ export default function AssetListPage() {
   const myUploads = searchParams.get("myUploads") === "true";
   const q = searchParams.get("q") || "";
   const tag = searchParams.get("tag") || "";
+  const person = searchParams.get("person") || "";
+  const { data: peopleData } = usePeople();
   const location = searchParams.get("location") || "";
   const rawSort = searchParams.get("sort") || "newest";
   const sort: AssetSort = SORT_OPTIONS.some((o) => o.value === rawSort) ? (rawSort as AssetSort) : "newest";
@@ -81,6 +83,7 @@ export default function AssetListPage() {
     q: q || undefined,
     tag: tag || undefined,
     location: location || undefined,
+    person: person || undefined,
     sort: sort === "newest" ? undefined : sort,
   });
 
@@ -343,7 +346,7 @@ export default function AssetListPage() {
   };
 
   const hasActiveFilters = Boolean(
-    q || tag || location || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
+    q || tag || location || person || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
   );
 
   return (
@@ -501,7 +504,16 @@ export default function AssetListPage() {
             </select>
           </div>
 
-          {/* Location */}
+          {/* Person */}
+          <div>
+            <label htmlFor="person-filter" className="block text-neutral-400 mb-1">Person</label>
+            <select id="person-filter" value={person} onChange={(e) => updateFilters({ person: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500">
+              <option value="">All people</option>
+              {person && !(peopleData?.people ?? []).some((p) => p.name === person) && <option value={person}>{person}</option>}
+              {(peopleData?.people ?? []).map((p) => <option key={p.name} value={p.name}>{p.name} ({p.count})</option>)}
+            </select>
+          </div>
           <div>
             <label htmlFor="location-filter" className="block text-neutral-400 mb-1">Location</label>
             <select

@@ -83,6 +83,10 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Delete(api, "/api/v1/assets/{id}/location", s.handleDeleteAssetLocation)
 	huma.Get(api, "/api/v1/locations", s.handleListLocations)
 	huma.Get(api, "/api/v1/locations/points", s.handleListLocationPoints)
+	huma.Get(api, "/api/v1/assets/{id}/people", s.handleGetAssetPeople)
+	huma.Delete(api, "/api/v1/assets/{id}/people/{name}", s.handleDeleteAssetPerson)
+	huma.Get(api, "/api/v1/people", s.handleListPeople)
+	huma.Post(api, "/api/v1/immich/people/sync", s.handleSyncPeople)
 	huma.Get(api, "/api/v1/places", s.handleListPlaces)
 	huma.Post(api, "/api/v1/places", s.handleCreatePlace)
 	huma.Put(api, "/api/v1/places/{id}", s.handleUpdatePlace)
@@ -455,6 +459,7 @@ type ListAssetsInput struct {
 	// Location matches a resolved city, region, country (name or ISO
 	// code) or named place, case-insensitively. Blank disables it.
 	Location string `query:"location" maxLength:"128"`
+	Person   string `query:"person" maxLength:"128"`
 	// Sort picks the list order from a fixed whitelist; anything else is
 	// a 422 from Huma's enum validation before the handler runs. The
 	// default uses bm25 for q, otherwise id DESC; explicit newest uses id DESC.
@@ -536,6 +541,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	nameQuery := nameQueryParam(in.Q)
 	ftsQuery := assetFTSQuery(in.Q)
 	locationQuery := nameQueryParam(in.Location)
+	personQuery := nameQueryParam(in.Person)
 	tagQuery, err := tagQueryParam(in.Tag)
 	if err != nil {
 		return nil, err
@@ -550,13 +556,13 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 
 	if !hasFilters {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Sort: sortKey,
+			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Sort: sortKey,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
 		}
 		total, err = s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
-			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery,
+			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
 		})
 		if err != nil {
 			total = int64(len(rows))
@@ -569,6 +575,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			FtsQuery:          ftsQuery,
 			Tag:               tagQuery,
 			Location:          locationQuery,
+			Person:            personQuery,
 			Sort:              sortKey,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
@@ -585,6 +592,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			FtsQuery:          ftsQuery,
 			Tag:               tagQuery,
 			Location:          locationQuery,
+			Person:            personQuery,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
 			GraphStatus:       graphStatus,
@@ -1510,9 +1518,11 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	}
 	details["source"] = "manual"
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewConfirmed, createdEdge.ID, details)
-
 	if createdEdge.Tier != 3 && pipeline.ValidParentRelationships[createdEdge.RelationshipType] {
 		s.autoInherit(ctx, in.Body.TargetNodeID)
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
 	}
 
 	out := &CreateEdgeOutput{}
@@ -1914,9 +1924,11 @@ func (s *Server) confirmEdge(ctx context.Context, id int64, source string) error
 		details["reviewSource"] = afterEdge.ReviewSource.String
 	}
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewConfirmed, confirmedEdge.ID, details)
-
 	if confirmedEdge.Tier != 3 && pipeline.ValidParentRelationships[confirmedEdge.RelationshipType] {
 		s.autoInherit(ctx, targetNodeID)
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
 	}
 	return nil
 }
@@ -1975,6 +1987,9 @@ func (s *Server) rejectEdge(ctx context.Context, id int64, source string) error 
 		details["reviewSource"] = afterEdge.ReviewSource.String
 	}
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewRejected, rejectedEdge.ID, details)
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
 	return nil
 }
 
@@ -2073,6 +2088,9 @@ func (s *Server) resetEdgeReview(ctx context.Context, id int64, source string) (
 		details["previousReviewSource"] = before.ReviewSource.String
 	}
 	s.writeEdgeAudit(ctx, auditPkg.EventEdgeReviewReset, before.ID, details)
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
 
 	out := &EdgeResetReviewOutput{}
 	out.Body.OK = true

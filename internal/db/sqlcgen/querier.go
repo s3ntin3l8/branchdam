@@ -299,7 +299,9 @@ type Querier interface {
 	// really did compute. Only the row that asserts the disproved value is
 	// removed.
 	DeleteFullHashProvenance(ctx context.Context, arg DeleteFullHashProvenanceParams) error
+	DeleteImmichNodePeople(ctx context.Context, nodeID int64) error
 	DeleteMFACredentials(ctx context.Context, userID int64) error
+	DeleteNodePerson(ctx context.Context, arg DeleteNodePersonParams) error
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
 	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
@@ -308,6 +310,7 @@ type Querier interface {
 	DeleteRecoveryCodes(ctx context.Context, userID int64) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
+	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
 	// PromoteUserToAdmin, used by user-management flows (an admin-UI
@@ -524,6 +527,7 @@ type Querier interface {
 	// or path -- because a fast hash is not proof of content; the caller must
 	// confirm with the full hash.
 	HasLiveNodeByFastHash(ctx context.Context, arg HasLiveNodeByFastHashParams) (bool, error)
+	HideNodePerson(ctx context.Context, arg HideNodePersonParams) error
 	InactivateResolveEdge(ctx context.Context, id int64) error
 	// actor_audit: append-only event log for admin actions that aren't
 	// otherwise audited (scan start, restart, settings PUT, storage location
@@ -551,12 +555,14 @@ type Querier interface {
 	// Phase 1 (#33): EXIF/ffprobe overflow. Upsert on the table's natural key so
 	// a re-scan that re-derives metadata replaces rather than duplicates rows.
 	InsertNodeMetadata(ctx context.Context, arg InsertNodeMetadataParams) error
+	InsertNodePerson(ctx context.Context, arg InsertNodePersonParams) error
 	InsertNodePlace(ctx context.Context, arg InsertNodePlaceParams) error
 	// Records that a device's node_uuid was content-deduplicated onto an
 	// existing node (see migration 00038). First writer wins: an alias never
 	// changes target once recorded.
 	InsertNodeUUIDAlias(ctx context.Context, arg InsertNodeUUIDAliasParams) error
 	InsertPairingAudit(ctx context.Context, arg InsertPairingAuditParams) error
+	InsertPeopleLineage(ctx context.Context) (int64, error)
 	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	// Resets a node's thumbnail generation state to PENDING with attempts
@@ -711,6 +717,7 @@ type Querier interface {
 	// NULLs come back as sentinels (empty source, 0) so sqlc types stay plain;
 	// want_source '' means "no location".
 	ListGeotagCandidates(ctx context.Context, arg ListGeotagCandidatesParams) ([]ListGeotagCandidatesRow, error)
+	ListImmichPeopleNodes(ctx context.Context) ([]int64, error)
 	ListKeysByPairing(ctx context.Context, pairingID int64) ([]DevicePairingKey, error)
 	// Live nodes whose file_path lies in the half-open range [?1, ?2). The watcher
 	// passes "<dir>/" and the exclusive upper bound of that prefix range -- the
@@ -819,6 +826,7 @@ type Querier interface {
 	ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCountsByLocationRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
+	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	// Backs POST /api/v1/agent/node-status: batch alias lookup for the UUIDs
 	// that matched no media_nodes row directly.
@@ -869,6 +877,7 @@ type Querier interface {
 	// scratch, Tier 2 exports, Tier 3 masters, and PROJECTS are all
 	// server-readable.
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
+	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	ListPlaces(ctx context.Context) ([]Place, error)
 	// #61's TTL cache pruning eligibility: a Tier-1 node past its TTL

@@ -24,6 +24,7 @@ func TestSupervisorStartDisabledWhenAPIURLNotConfigured(t *testing.T) {
 			defer cancel()
 			sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 			sv.Start(ctx, &config.Config{Immich: config.Immich{APIURL: apiURL}})
+			t.Cleanup(func() { cancel(); sv.Wait() })
 			if sv.worker != nil {
 				t.Fatalf("Start with apiUrl %q started a worker, want none", apiURL)
 			}
@@ -42,6 +43,7 @@ func TestSupervisorStartDisabledWhenLibraryIDMissing(t *testing.T) {
 			sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 			cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: libraryID, ExportPath: "/e"}}
 			sv.Start(ctx, cfg)
+			t.Cleanup(func() { cancel(); sv.Wait() })
 			if sv.worker != nil {
 				t.Fatalf("Start with libraryId %q started a worker, want none (an empty libraryId would 404 every push forever, see #182)", libraryID)
 			}
@@ -68,6 +70,7 @@ func TestSupervisorStartDisabledWhenLibraryIDInvalid(t *testing.T) {
 			sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 			cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: libraryID, ExportPath: "/e"}}
 			sv.Start(ctx, cfg)
+			t.Cleanup(func() { cancel(); sv.Wait() })
 			if sv.worker != nil {
 				t.Fatalf("Start with libraryId %q started a worker, want none (an unusable libraryId fails every trigger forever)", libraryID)
 			}
@@ -80,6 +83,7 @@ func TestSupervisorStartEnabledWhenConfigured(t *testing.T) {
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: "lib", ExportPath: "/e"}}
 	sv.Start(ctx, cfg)
+	t.Cleanup(func() { cancel(); sv.Wait() })
 	if sv.worker == nil {
 		t.Fatal("Start with APIURL set started no worker")
 	}
@@ -92,6 +96,7 @@ func TestSupervisorReloadNoopWhenImmichFieldsUnchanged(t *testing.T) {
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: "lib", ExportPath: "/e"}}
 	sv.Start(ctx, cfg)
+	t.Cleanup(func() { cancel(); sv.Wait() })
 	original := sv.worker
 	if original == nil {
 		t.Fatal("Start with APIURL set started no worker")
@@ -123,6 +128,7 @@ func TestSupervisorReloadNoopWhenExportPathOnlyTrailingSlashDiffers(t *testing.T
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: "lib", ExportPath: "/e"}}
 	sv.Start(ctx, cfg)
+	t.Cleanup(func() { cancel(); sv.Wait() })
 	original := sv.worker
 	if original == nil {
 		t.Fatal("Start with APIURL set started no worker")
@@ -145,6 +151,7 @@ func TestSupervisorReloadRestartsWorkerWhenImmichFieldsChange(t *testing.T) {
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: "lib", ExportPath: "/e"}}
 	sv.Start(ctx, cfg)
+	t.Cleanup(func() { cancel(); sv.Wait() })
 	original := sv.worker
 	if original == nil {
 		t.Fatal("Start with APIURL set started no worker")
@@ -174,6 +181,7 @@ func TestSupervisorReloadStopsWorkerWhenImmichBecomesUnconfigured(t *testing.T) 
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: "lib", ExportPath: "/e"}}
 	sv.Start(ctx, cfg)
+	t.Cleanup(func() { cancel(); sv.Wait() })
 	if sv.worker == nil {
 		t.Fatal("Start with APIURL set started no worker")
 	}
@@ -184,11 +192,11 @@ func TestSupervisorReloadStopsWorkerWhenImmichBecomesUnconfigured(t *testing.T) 
 
 	// Reload's stopLocked already joined the old worker synchronously
 	// before returning, and startLocked never started a replacement for an
-	// empty apiUrl -- nothing left running, so sv.Wait() here is only for
-	// symmetry with the other cases, not a fix for a leak.
+	// empty apiUrl. The people lineage loop remains active until shutdown.
 	if sv.worker != nil {
 		t.Fatal("Reload clearing apiUrl left a worker running, want it stopped")
 	}
+	cancel()
 	sv.Wait()
 }
 
@@ -206,6 +214,7 @@ func TestSupervisorReloadRefusesToStartAfterShutdown(t *testing.T) {
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	cfg := &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", APIKey: "k", LibraryID: "lib", ExportPath: "/e"}}
 	sv.Start(ctx, cfg)
+	t.Cleanup(func() { cancel(); sv.Wait() })
 	if sv.worker == nil {
 		t.Fatal("Start with APIURL set started no worker")
 	}
@@ -241,4 +250,14 @@ func TestSupervisorReloadNoopBeforeStart(t *testing.T) {
 func TestSupervisorWaitSafeWhenNoWorkerRunning(t *testing.T) {
 	sv := NewSupervisor(openTestDB(t), slog.New(slog.DiscardHandler))
 	sv.Wait() // must return immediately, not block
+}
+
+func TestSupervisorRejectsRelativeLibraryPathPrefix(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	sv := NewSupervisor(openTestDB(t), nil)
+	sv.Start(ctx, &config.Config{Immich: config.Immich{APIURL: "http://immich:2283", LibraryID: "library", LibraryPathPrefix: "photos/exports"}})
+	defer func() { cancel(); sv.Wait() }()
+	if sv.TriggerPeopleSync() {
+		t.Fatal("relative library prefix enabled people imports")
+	}
 }

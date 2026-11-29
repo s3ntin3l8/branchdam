@@ -103,6 +103,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         void queryClient.invalidateQueries({ queryKey: ["asset-sync-status"] });
         void queryClient.invalidateQueries({ queryKey: ["locations"] });
         void queryClient.invalidateQueries({ queryKey: ["location-points"] });
+        void queryClient.invalidateQueries({ queryKey: ["people"] });
         void queryClient.invalidateQueries({ queryKey: ["places"] });
         void queryClient.invalidateQueries({ queryKey: ["config"] });
       }, 200);

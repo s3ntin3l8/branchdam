@@ -42,6 +42,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		Q:                 in.Q,
 		Tag:               in.Tag,
 		Location:          in.Location,
+		Person:            in.Person,
 		Sort:              in.Sort,
 	})
 	if err != nil {
@@ -434,4 +435,12 @@ func knownAssetSort(sort string) bool {
 	default:
 		return false
 	}
+}
+
+func (b mcpBackend) ListPeople(ctx context.Context) (any, error) {
+	out, err := b.s.handleListPeople(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
 }

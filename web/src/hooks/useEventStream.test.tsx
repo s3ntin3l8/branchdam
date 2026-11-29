@@ -99,12 +99,14 @@ describe("useEventStream", () => {
       ["asset-tags"],
       ["asset-annotations"],
       ["asset-location"],
+      ["asset-people"],
       ["audit-entries"],
       ["companion-pairings"],
       ["users"],
       ["asset-sync-status"],
       ["locations"],
       ["location-points"],
+      ["people"],
       ["places"],
       ["config"],
     ]);
@@ -139,8 +141,8 @@ describe("useEventStream", () => {
       vi.advanceTimersByTime(200);
     });
 
-    // Only 23 invalidation calls (one batch for the 23 query keys)
-    expect(spy).toHaveBeenCalledTimes(23);
+    // One invalidation batch despite several progress nudges.
+    expect(spy).toHaveBeenCalledTimes(25);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

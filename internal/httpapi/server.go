@@ -157,7 +157,8 @@ type Deps struct {
 
 	// Geotag, if set, is kicked after a manual location is cleared so the
 	// automatic one comes back without waiting for the interval.
-	Geotag *geotag.Worker
+	Geotag       *geotag.Worker
+	ImmichPeople peopleSyncer
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -235,6 +236,7 @@ type Server struct {
 	tracker        *pipeline.ScanTracker
 	watcher        *pipeline.WatcherSupervisor
 	geotag         *geotag.Worker
+	immichPeople   peopleSyncer
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -346,6 +348,7 @@ func New(d Deps) *Server {
 		tracker:        d.Tracker,
 		watcher:        d.Watcher,
 		geotag:         d.Geotag,
+		immichPeople:   d.ImmichPeople,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,
 		requestRestart: d.RequestRestart,
@@ -745,7 +748,7 @@ func isOwnPATManagement(r *http.Request) bool {
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path)) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path)) {
 		return false
 	}
 	p, ok := auth.From(r.Context())

@@ -1,13 +1,11 @@
-// Package immich is a minimal Immich API client for the external-library scan
-// trigger (spec §4 Immich Integration). It is pure HTTP -- no database access.
-// branchDAM never uploads bytes: Immich indexes the shared export mount
-// natively (zero-copy disk scan), so the only call needed is the library scan
-// trigger: POST /api/libraries/{library_id}/scan.
+// Package immich provides HTTP calls for external-library scan triggers and
+// recognised people. It has no database access and never uploads media bytes.
 package immich
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -297,4 +295,112 @@ func parseRetryAfter(v string) time.Duration {
 		}
 	}
 	return 0
+}
+
+// Person is a named face cluster in Immich.
+type Person struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	IsHidden bool   `json:"isHidden"`
+}
+
+// Asset is an external-library asset as seen by Immich.
+type Asset struct {
+	ID           string `json:"id"`
+	OriginalPath string `json:"originalPath"`
+}
+
+// AssetPage holds one metadata search page. NextPage is empty at the end.
+type AssetPage struct {
+	Items    []Asset `json:"items"`
+	NextPage string  `json:"nextPage"`
+}
+
+// ListPeople returns named, visible people. Immich paginates this endpoint.
+func (c *Client) ListPeople(ctx context.Context) ([]Person, error) {
+	people := make([]Person, 0)
+	for page := 1; ; page++ {
+		var result struct {
+			People      []Person `json:"people"`
+			HasNextPage bool     `json:"hasNextPage"`
+		}
+		if err := c.requestJSON(ctx, http.MethodGet, fmt.Sprintf("/api/people?page=%d&size=250&withHidden=false", page), nil, &result); err != nil {
+			return nil, err
+		}
+		for _, p := range result.People {
+			if strings.TrimSpace(p.Name) != "" && !p.IsHidden {
+				people = append(people, p)
+			}
+		}
+		if !result.HasNextPage {
+			return people, nil
+		}
+	}
+}
+
+// ListAssetsForPerson reads a metadata-search page (pages start at one).
+func (c *Client) ListAssetsForPerson(ctx context.Context, personID string, page int) (AssetPage, error) {
+	payload, err := json.Marshal(struct {
+		PersonIDs []string `json:"personIds"`
+		Page      int      `json:"page"`
+		Size      int      `json:"size"`
+	}{[]string{personID}, page, 250})
+	if err != nil {
+		return AssetPage{}, err
+	}
+	var result struct {
+		Assets AssetPage `json:"assets"`
+	}
+	err = c.requestJSON(ctx, http.MethodPost, "/api/search/metadata", payload, &result)
+	return result.Assets, err
+}
+
+// requestJSON shares the scan client's credentials, redirect guard and retry policy.
+func (c *Client) requestJSON(ctx context.Context, method, path string, payload []byte, out any) error {
+	if c.err != nil {
+		return c.err
+	}
+	wait := triggerBaseWait
+	var lastErr error
+	for attempt := 0; attempt < triggerAttempts; attempt++ {
+		lastErr = c.jsonOnce(ctx, method, path, payload, out)
+		if lastErr == nil {
+			return nil
+		}
+		var httpErr *ErrImmichHTTP
+		if errors.As(lastErr, &httpErr) && httpErr.Status < 500 && httpErr.Status != http.StatusTooManyRequests {
+			return lastErr
+		}
+		if attempt < triggerAttempts-1 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(retryDelay(wait, httpErr)):
+			}
+			wait *= 2
+		}
+	}
+	return lastErr
+}
+
+func (c *Client) jsonOnce(ctx context.Context, method, path string, payload []byte, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set(apiKeyHeader, c.apiKey)
+	req.Header.Set("Accept", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return &ErrImmichHTTP{Status: resp.StatusCode, Body: string(body), RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 }

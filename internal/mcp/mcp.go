@@ -57,6 +57,7 @@ type SearchAssetsInput struct {
 	UploadedByUserID  int64  `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
 	Sort              string `json:"sort,omitempty" jsonschema:"newest, name_asc, name_desc, created_asc, created_desc, captured_asc or captured_desc"`
 	Tag               string `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
+	Person            string `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
 	Location          string `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
 	Limit             int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset            int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
@@ -108,6 +109,7 @@ type Backend interface {
 	RetrySync(ctx context.Context, id int64) (any, error)
 	ListTags(ctx context.Context) (any, error)
 	ListLocations(ctx context.Context) (any, error)
+	ListPeople(ctx context.Context) (any, error)
 	TagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	UntagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	SetDescription(ctx context.Context, in SetDescriptionInput) (any, error)

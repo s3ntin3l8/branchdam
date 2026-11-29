@@ -438,10 +438,11 @@ func (a Agent) ReplayWindow() time.Duration {
 // Immich configures the Immich external-library scan trigger (internal/immich,
 // phase 7 #55). Leave APIURL empty to disable the sync worker entirely.
 type Immich struct {
-	APIURL     string `yaml:"apiUrl"`
-	APIKey     string `yaml:"apiKey"`
-	LibraryID  string `yaml:"libraryId"`
-	ExportPath string `yaml:"exportPath"`
+	LibraryPathPrefix string `yaml:"libraryPathPrefix"`
+	APIURL            string `yaml:"apiUrl"`
+	APIKey            string `yaml:"apiKey"`
+	LibraryID         string `yaml:"libraryId"`
+	ExportPath        string `yaml:"exportPath"`
 }
 
 // StorageLocation is one row to seed into storage_locations at startup.
