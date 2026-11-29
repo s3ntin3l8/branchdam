@@ -482,6 +482,7 @@ WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
     (?3 > ?4 AND (l.lon >= ?3 OR l.lon <= ?4))
   )
 ORDER BY l.node_id
+LIMIT ?5
 `
 
 type ListLocationsInBBoxParams struct {
@@ -489,6 +490,7 @@ type ListLocationsInBBoxParams struct {
 	MaxLat float64
 	MinLon interface{}
 	MaxLon interface{}
+	Lim    int64
 }
 
 type ListLocationsInBBoxRow struct {
@@ -499,12 +501,14 @@ type ListLocationsInBBoxRow struct {
 
 // Same live-node predicate as ListCountryFacets. Handles normal bboxes
 // (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
+// Bounded by lim so large libraries do not pull the full table per pan.
 func (q *Queries) ListLocationsInBBox(ctx context.Context, arg ListLocationsInBBoxParams) ([]ListLocationsInBBoxRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLocationsInBBox,
 		arg.MinLat,
 		arg.MaxLat,
 		arg.MinLon,
 		arg.MaxLon,
+		arg.Lim,
 	)
 	if err != nil {
 		return nil, err

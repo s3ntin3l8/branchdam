@@ -278,6 +278,7 @@ ORDER BY p.name COLLATE NOCASE, p.id;
 -- name: ListLocationsInBBox :many
 -- Same live-node predicate as ListCountryFacets. Handles normal bboxes
 -- (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
+-- Bounded by lim so large libraries do not pull the full table per pan.
 SELECT l.node_id, l.lat, l.lon
 FROM node_locations l
 JOIN media_nodes n ON n.id = l.node_id
@@ -289,4 +290,5 @@ WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
     OR
     (sqlc.arg('min_lon') > sqlc.arg('max_lon') AND (l.lon >= sqlc.arg('min_lon') OR l.lon <= sqlc.arg('max_lon')))
   )
-ORDER BY l.node_id;
+ORDER BY l.node_id
+LIMIT sqlc.arg('lim');

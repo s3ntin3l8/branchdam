@@ -13,12 +13,16 @@ const BLANK_TILE_PNG = Buffer.from(
 
 export async function beforeScene({ context }) {
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
-  await context.route("https://tile.openstreetmap.org/**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "image/png",
-      body: BLANK_TILE_PNG,
-    }),
+  await context.route(
+    (url) =>
+      /\/\d+\/\d+\/\d+\.(png|jpg|jpeg|webp)$/i.test(url.pathname) ||
+      url.hostname === "tile.openstreetmap.org",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: BLANK_TILE_PNG,
+      }),
   );
 }
 

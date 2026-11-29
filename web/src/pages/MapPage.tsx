@@ -28,7 +28,12 @@ function formatBoundsBBox(bounds: L.LatLngBounds): string {
 
 export default function MapPage() {
   const navigate = useNavigate();
-  const { data: config, isLoading: configLoading } = useConfig();
+  const {
+    data: config,
+    isLoading: configLoading,
+    isError: configIsError,
+    error: configError,
+  } = useConfig();
   const mapConfig = config?.map;
   const mapEnabled = mapConfig?.enabled === true;
 
@@ -37,7 +42,12 @@ export default function MapPage() {
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
 
-  const { data: points, isError, error } = useQuery({
+  const {
+    data: points,
+    isPending: pointsLoading,
+    isError,
+    error,
+  } = useQuery({
     queryKey: ["location-points", viewport?.bbox, viewport?.zoom],
     queryFn: () => api.getLocationPoints(viewport!.bbox, viewport!.zoom),
     enabled: mapEnabled && viewport !== null,
@@ -135,6 +145,17 @@ export default function MapPage() {
     return <div className="p-6 text-neutral-400">Loading map configuration…</div>;
   }
 
+  if (configIsError) {
+    return (
+      <div className="p-6">
+        <h1 className="mb-2 text-xl font-semibold text-neutral-100">Map</h1>
+        <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
+          Failed to load map configuration: {String(configError)}
+        </div>
+      </div>
+    );
+  }
+
   if (!mapEnabled) {
     return (
       <div className="p-6">
@@ -151,7 +172,11 @@ export default function MapPage() {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold text-neutral-100">Map</h1>
         <span className="text-xs text-neutral-400">
-          {points ? `${totalAssets} located asset${totalAssets === 1 ? "" : "s"} in view` : "Loading points…"}
+          {points
+            ? `${totalAssets} located asset${totalAssets === 1 ? "" : "s"} in view`
+            : pointsLoading
+              ? "Loading points…"
+              : null}
         </span>
       </div>
       {isError && (

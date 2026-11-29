@@ -24,6 +24,7 @@ const (
 	placeNameMaxRunes   = 64
 	cityFacetLimit      = 200
 	maxLocationClusters = 2000
+	maxLocationRows     = 10000
 	defaultMapZoom      = 2
 	maxMapZoom          = 22
 )
@@ -444,11 +445,14 @@ func (s *Server) handleListLocationPoints(ctx context.Context, in *ListLocationP
 	if err != nil {
 		return nil, err
 	}
+	// Bounded by maxLocationRows so large libraries do not pull the full table
+	// per pan; clusters are sampled from those rows.
 	rows, err := s.db.Reader.ListLocationsInBBox(ctx, sqlcgen.ListLocationsInBBoxParams{
 		MinLat: minLat,
 		MaxLat: maxLat,
 		MinLon: minLon,
 		MaxLon: maxLon,
+		Lim:    maxLocationRows,
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list location points", err)

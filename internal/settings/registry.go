@@ -675,9 +675,32 @@ func validateMapTileURL(v any) error {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return fmt.Errorf("must be a valid https:// URL with a host")
 	}
+	if strings.ContainsAny(u.Host, "{}") {
+		return fmt.Errorf("host must not contain template placeholders")
+	}
 	for _, ph := range []string{"{z}", "{x}", "{y}"} {
 		if !strings.Contains(s, ph) {
 			return fmt.Errorf("must contain %s placeholder", ph)
+		}
+	}
+	// Reject any {...} placeholder other than {z}, {x}, {y} (e.g. {s} would emit
+	// an invalid CSP host-source).
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			end := strings.IndexByte(s[i:], '}')
+			if end < 0 {
+				return fmt.Errorf("unclosed placeholder")
+			}
+			ph := s[i : i+end+1]
+			switch ph {
+			case "{z}", "{x}", "{y}":
+			default:
+				return fmt.Errorf("unsupported placeholder %s (only {z}, {x}, {y} are allowed)", ph)
+			}
+			i += end
+		case '}':
+			return fmt.Errorf("unmatched '}' in URL")
 		}
 	}
 	return nil

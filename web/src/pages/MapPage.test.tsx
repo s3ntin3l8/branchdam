@@ -139,4 +139,33 @@ describe("MapPage", () => {
     mockCircleMarkers[0].handlers.click();
     expect(await screen.findByText("Asset Detail Page")).toBeInTheDocument();
   });
+
+  it("renders error alert instead of disabled message when config fails to load", async () => {
+    vi.mocked(api.config).mockRejectedValue(new Error("Internal Server Error"));
+
+    renderMapPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/failed to load map configuration/i);
+    expect(screen.queryByText(/map view is disabled/i)).not.toBeInTheDocument();
+    expect(L.map).not.toHaveBeenCalled();
+  });
+
+  it("clears loading indicator when points query fails", async () => {
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution: "© OpenStreetMap contributors",
+      },
+    });
+    vi.mocked(api.getLocationPoints).mockRejectedValue(new Error("Network error"));
+
+    renderMapPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/failed to load map points/i);
+    expect(screen.queryByText(/loading points/i)).not.toBeInTheDocument();
+  });
 });

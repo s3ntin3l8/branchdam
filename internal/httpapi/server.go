@@ -412,7 +412,7 @@ func tileOrigin(tileURL string) string {
 		return ""
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(u.Host, "{}") {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host

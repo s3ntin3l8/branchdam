@@ -56,6 +56,7 @@ export const GROUP_TO_CATEGORY: Record<string, string> = {
   Pruning: "maintenance",
   "Trash & Retention": "maintenance",
   "Ingest & Archive": "maintenance",
+  Map: "appearance",
 };
 
 function ReadOnlyValue({ field }: { field: SettingsField }) {
@@ -737,6 +738,23 @@ export default function SettingsPage() {
         <section id="appearance" data-settings-section="appearance" className="mb-8 scroll-mt-6">
           <h2 className="mb-4 text-lg font-semibold text-neutral-200">Appearance</h2>
           <AppearanceSettings />
+          {categoryGroups.get("appearance")?.map(([group, fields]) => (
+            <div key={group} className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mt-4">
+              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">{group}</h3>
+              <div>
+                {fields.map((f) => (
+                  <SettingsFieldEditor
+                    key={f.key}
+                    field={f}
+                    saving={putSettings.isPending}
+                    secretsAvailable={settings?.secretsAvailable ?? true}
+                    onSave={handleSave}
+                    onRevert={handleRevert}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
 
         {/* Loading / error states */}

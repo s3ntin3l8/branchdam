@@ -604,10 +604,12 @@ func TestMapCSPDynamicHeader(t *testing.T) {
 		t.Fatalf("disabled CSP = %q, unexpectedly contains tile origin", csp)
 	}
 
-	// 4. Invalid tileUrl (http:// or missing placeholder) is rejected.
+	// 4. Invalid tileUrl (http://, missing placeholder, or unsupported placeholder) is rejected.
 	for _, badURL := range []string{
 		"http://tile.openstreetmap.org/{z}/{x}/{y}.png",
 		"https://tile.openstreetmap.org/{z}/{x}.png",
+		"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+		"https://tile.openstreetmap.org/{z}/{x}/{y}/{r}.png",
 	} {
 		rrBad := httptest.NewRecorder()
 		handler.ServeHTTP(rrBad, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{

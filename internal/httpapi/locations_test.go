@@ -416,7 +416,7 @@ func TestLocationPoints(t *testing.T) {
 	// 4: live node in Hawaii (inside antimeridian bbox 130,-30,-150,40)
 	// 5: ARCHIVED node in Lisbon (must be excluded)
 	// 6: TRASHED node in Lisbon (must be excluded)
-	// 7: superseded live node in Lisbon (must be excluded)
+	// 7: superseded node in Lisbon (must be excluded; DB CHECK requires ARCHIVED when superseded_by is set)
 	var locID int64
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		sl, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
