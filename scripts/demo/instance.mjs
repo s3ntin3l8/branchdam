@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseDemoNow, serverInstant } from "./clock.mjs";
 import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
+import { seedFaces } from "./faces.mjs";
 import { generateMedia } from "./media.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
 
@@ -272,6 +273,9 @@ export async function startDemo({ keep = false } = {}) {
       // Ignore 404/405 when running against a server build that predates /api/v1/places.
       if (err.status !== 404 && err.status !== 405) throw err;
     }
+    // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
+    const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
+    console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     if (demoNow)
       console.log(`[demo] server clock frozen at ${cfg.clock.fixed} (DEMO_NOW ${demoNow.toISOString()})`);
     return { demoDir, url, api, stop };
