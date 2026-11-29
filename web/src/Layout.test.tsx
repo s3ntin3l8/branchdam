@@ -11,6 +11,7 @@ vi.mock("./hooks/useEventStream", () => ({
 vi.mock("./hooks/queries", () => ({
   useMe: vi.fn(),
   useUnlinkedCount: vi.fn(() => ({ data: 0 })),
+  usePeopleNavVisible: vi.fn(() => false),
   useConfig: vi.fn(() => ({ data: { version: "v1.0.0", map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" } } })),
 }));
 
@@ -26,7 +27,7 @@ vi.mock("./api/client", async (importOriginal) => {
   };
 });
 
-import { useMe, useConfig } from "./hooks/queries";
+import { useMe, useConfig, usePeopleNavVisible } from "./hooks/queries";
 import { useEventStream } from "./hooks/useEventStream";
 
 function renderLayout(meData: ReturnType<typeof useMe>["data"]) {
@@ -236,5 +237,19 @@ describe("Layout map navigation entry", () => {
     });
     renderLayout({ kind: "user", authenticated: true, isAdmin: false });
     expect(screen.queryByRole("link", { name: "Map" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Layout people navigation entry", () => {
+  it("shows the People link only when face recognition is on or face data exists", () => {
+    const visible = usePeopleNavVisible as ReturnType<typeof vi.fn>;
+    visible.mockReturnValue(true);
+    const first = renderLayout({ kind: "user", authenticated: true, isAdmin: false });
+    expect(screen.getByRole("link", { name: "People" })).toHaveAttribute("href", "/people");
+    first.unmount();
+
+    visible.mockReturnValue(false);
+    renderLayout({ kind: "user", authenticated: true, isAdmin: false });
+    expect(screen.queryByRole("link", { name: "People" })).not.toBeInTheDocument();
   });
 });

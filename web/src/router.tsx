@@ -7,6 +7,8 @@ const AssetListPage = lazy(() => import("./pages/AssetListPage"));
 const AssetDetailPage = lazy(() => import("./pages/AssetDetailPage"));
 const AuditQueuePage = lazy(() => import("./pages/AuditQueuePage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
+const PeoplePage = lazy(() => import("./pages/PeoplePage"));
+const PersonPage = lazy(() => import("./pages/PersonPage"));
 const IngestPage = lazy(() => import("./pages/IngestPage"));
 const IngestJobsPage = lazy(() => import("./pages/IngestJobsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
@@ -71,6 +73,8 @@ export const routeConfig: RouteObject[] = [
       { path: "assets", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense> },
       { path: "assets/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading asset…</div>}><AssetDetailPage /></Suspense> },
       { path: "audit", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading audit queue…</div>}><AuditQueuePage /></Suspense> },
+      { path: "people", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading people…</div>}><PeoplePage /></Suspense> },
+      { path: "people/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading person…</div>}><PersonPage /></Suspense> },
       { path: "map", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading map…</div>}><MapPage /></Suspense> },
       { path: "ingest", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading ingest…</div>}><IngestPage /></Suspense> },
       { path: "jobs", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading jobs…</div>}><IngestJobsPage /></Suspense> },

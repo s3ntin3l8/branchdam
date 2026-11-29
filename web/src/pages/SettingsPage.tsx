@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { Fragment, useContext, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import type { CameraClockOffset, SettingsField } from "../api/types";
@@ -15,6 +15,7 @@ import { SettingsLayout } from "../components/settings/SettingsLayout";
 import type { SettingsCategory } from "../components/settings/SettingsLayout";
 import { AppearanceSettings } from "../components/settings/AppearanceSettings";
 import { PlacesSettings } from "../components/settings/PlacesSettings";
+import FaceStatusCard from "../components/settings/FaceStatusCard";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
 import AssistantTagRevert from "../components/AssistantTagRevert";
@@ -930,7 +931,8 @@ export default function SettingsPage() {
             </Link>
           </div>
           {categoryGroups.get("integrations")?.map(([group, fields]) => (
-            <div key={group} className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mb-4">
+            <Fragment key={group}>
+            <div className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mb-4">
               <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">{group}</h3>
               <div>
                 {fields.map((f) => (
@@ -945,6 +947,9 @@ export default function SettingsPage() {
                 ))}
               </div>
             </div>
+            {/* The registry renders the Faces settings; the status card sits next to them. */}
+            {group === "Faces" && <FaceStatusCard />}
+            </Fragment>
           ))}
           <PathRewritesEditor
             field={pathRewritesField}

@@ -18,6 +18,7 @@ import Thumbnail from "../components/Thumbnail";
 import NodePickerModal from "../components/NodePickerModal";
 import Dialog from "../components/Dialog";
 import ConfirmDialog from "../components/ConfirmDialog";
+import FaceReviewPanel from "../components/FaceReviewPanel";
 import type {
   AuditNode,
   AuditQueueParams,
@@ -46,14 +47,21 @@ const RELATIONSHIP_TYPES: { value: EdgeAuditEntry["relationshipType"]; label: st
 
 const MIN_CONFIDENCE_OPTIONS = ["0.5", "0.6", "0.7", "0.8", "0.9"];
 
-// The two review queues this page hosts: the edge resolution candidates
-// and the location suggestions for GPS-less footage.
-type AuditTab = "edges" | "locations";
+// The review queues this page hosts: the edge resolution candidates, the
+// location suggestions for GPS-less footage and the faces matched to a
+// named person with too little certainty.
+type AuditTab = "edges" | "locations" | "faces";
 
 const AUDIT_TABS: { id: AuditTab; label: string }[] = [
   { id: "edges", label: "Edges" },
   { id: "locations", label: "Locations" },
+  { id: "faces", label: "Faces" },
 ];
+
+// The tab a ?tab= value selects; anything unknown (or none) is Edges.
+function tabFromUrl(param: string | null): AuditTab {
+  return AUDIT_TABS.find((t) => t.id === param)?.id ?? "edges";
+}
 
 type ReviewAction = "confirm" | "reject";
 
@@ -1183,7 +1191,28 @@ export default function AuditQueuePage() {
   // Only the active panel is mounted, so only the selected tab carries
   // aria-controls (an inactive tab's would point at an id nothing
   // carries) and the inactive panel's query never runs.
-  const [activeTab, setActiveTab] = useState<AuditTab>("edges");
+  // The selected tab lives in the URL (?tab=faces) so other pages can link
+  // straight to it; the default Edges tab keeps the URL bare. The tab is
+  // also held in state, seeded from the URL: deriving it from the URL alone
+  // makes the React compiler skip this component (it then flags the
+  // useCallback calls below as unpreservable memoization).
+  // A later change of the param (the sidebar's bare /audit link, back and
+  // forward) resyncs the state while rendering, so the panel never shows a
+  // tab the URL does not.
+  const tabParam = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState<AuditTab>(() => tabFromUrl(tabParam));
+  const [syncedParam, setSyncedParam] = useState(tabParam);
+  if (tabParam !== syncedParam) {
+    setSyncedParam(tabParam);
+    setActiveTab(tabFromUrl(tabParam));
+  }
+  const selectTab = (tab: AuditTab) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === "edges") next.delete("tab");
+    else next.set("tab", tab);
+    setSearchParams(next, { replace: true });
+  };
   const baseId = useId();
   const tabId = (tab: AuditTab) => `${baseId}-tab-${tab}`;
   const panelId = (tab: AuditTab) => `${baseId}-panel-${tab}`;
@@ -1214,7 +1243,7 @@ export default function AuditQueuePage() {
         return;
     }
     e.preventDefault();
-    setActiveTab(AUDIT_TABS[next].id);
+    selectTab(AUDIT_TABS[next].id);
     document.getElementById(tabId(AUDIT_TABS[next].id))?.focus();
   };
 
@@ -1419,7 +1448,7 @@ export default function AuditQueuePage() {
               aria-selected={selected}
               aria-controls={selected ? panelId(tab.id) : undefined}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, i)}
               className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
                 selected
@@ -1657,8 +1686,10 @@ export default function AuditQueuePage() {
         )}
 
           </>
-        ) : (
+        ) : activeTab === "locations" ? (
           <LocationSuggestionsPanel />
+        ) : (
+          <FaceReviewPanel />
         )}
       </div>
 

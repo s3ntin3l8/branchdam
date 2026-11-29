@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import AuditQueuePage from "./AuditQueuePage";
+import { api } from "../api/client";
+import type { FaceReviewItem } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    me: vi.fn().mockResolvedValue({ kind: "user", name: "bob", isAdmin: false }),
+    listAuditQueue: vi.fn().mockResolvedValue({ entries: [], total: 0 }),
+    confirmEdge: vi.fn(),
+    rejectEdge: vi.fn(),
+    resetEdgeReview: vi.fn(),
+    createEdge: vi.fn(),
+    listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
+    listLocationSuggestions: vi.fn().mockResolvedValue({ suggestions: [], total: 0 }),
+    listFaceReview: vi.fn(),
+    confirmFace: vi.fn(),
+    rejectFace: vi.fn(),
+    reviewFacesBulk: vi.fn(),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
+    faceCropUrl: (id: number) => `/api/v1/faces/appearances/${id}/crop`,
+  },
+}));
+
+function item(overrides: Partial<FaceReviewItem> = {}): FaceReviewItem {
+  return {
+    appearanceId: 5,
+    assetId: 27,
+    assetUuid: "u-27",
+    fileName: "DSC01401.RAF",
+    clusterId: 1,
+    name: "Anna",
+    similarity: 0.52,
+    bestFrameMs: 0,
+    ...overrides,
+  };
+}
+
+function renderAt(path: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      { path: "/audit", element: <AuditQueuePage /> },
+      { path: "/assets/:id", element: <div>asset page</div> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+async function openFacesTab() {
+  const router = renderAt("/audit");
+  await userEvent.click(await screen.findByRole("tab", { name: "Faces" }));
+  return router;
+}
+
+describe("AuditQueuePage Faces tab", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.listFaceReview).mockResolvedValue({
+      items: [item(), item({ appearanceId: 8, assetId: 9, fileName: "DSC01101.ARW", clusterId: 2, name: "Ben", similarity: 0.48 })],
+      total: 2,
+    });
+  });
+
+  it("asks whether each face is the proposed person, with similarity, file and crop", async () => {
+    await openFacesTab();
+    expect(screen.getByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
+    const row = await screen.findByTestId("face-review-row-5");
+    expect(row).toHaveTextContent("Is this Anna?");
+    expect(row).toHaveTextContent("52% similar");
+    expect(within(row).getByRole("link", { name: "DSC01401.RAF" })).toHaveAttribute("href", "/assets/27");
+    expect(within(row).getByRole("link", { name: "Anna" })).toHaveAttribute("href", "/people/1");
+    expect(row.querySelector("img")).toHaveAttribute("src", "/api/v1/faces/appearances/5/crop");
+    expect(screen.getByText(/2 faces awaiting review/)).toBeInTheDocument();
+  });
+
+  it("opens on the Faces tab from ?tab=faces and keeps the selected tab in the URL", async () => {
+    const router = renderAt("/audit?tab=faces");
+    expect(await screen.findByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
+    await screen.findByTestId("face-review-row-5");
+    await userEvent.click(screen.getByRole("tab", { name: "Edges" }));
+    expect(router.state.location.search).toBe("");
+    await userEvent.click(screen.getByRole("tab", { name: "Faces" }));
+    expect(router.state.location.search).toBe("?tab=faces");
+  });
+
+  it("follows a later change of ?tab= such as the sidebar's bare /audit link", async () => {
+    const router = renderAt("/audit?tab=faces");
+    expect(await screen.findByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
+    await act(() => router.navigate("/audit"));
+    expect(screen.getByRole("tab", { name: "Edges" })).toHaveAttribute("aria-selected", "true");
+    await act(() => router.navigate("/audit?tab=faces"));
+    expect(screen.getByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("confirms and rejects a single face", async () => {
+    vi.mocked(api.confirmFace).mockResolvedValue({ ok: true });
+    vi.mocked(api.rejectFace).mockResolvedValue({ ok: true });
+    await openFacesTab();
+    const anna = await screen.findByTestId("face-review-row-5");
+    await userEvent.click(within(anna).getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(api.confirmFace).toHaveBeenCalledWith(5));
+    const ben = screen.getByTestId("face-review-row-8");
+    await userEvent.click(within(ben).getByRole("button", { name: /^Reject/ }));
+    await waitFor(() => expect(api.rejectFace).toHaveBeenCalledWith(8));
+    // Each write refreshes the queue.
+    await waitFor(() => expect(vi.mocked(api.listFaceReview).mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("bulk-confirms and bulk-rejects the selected faces", async () => {
+    vi.mocked(api.reviewFacesBulk).mockResolvedValue({ done: 2, skipped: [] });
+    await openFacesTab();
+    await screen.findByTestId("face-review-row-5");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm selected (2)" }));
+    await waitFor(() => expect(api.reviewFacesBulk).toHaveBeenCalledWith([5, 8], "confirm"));
+    expect(await screen.findByText("2 confirmed.")).toBeInTheDocument();
+
+    vi.mocked(api.reviewFacesBulk).mockResolvedValue({ done: 0, skipped: [8] });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select the face in DSC01101.ARW" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reject selected (1)" }));
+    await waitFor(() => expect(api.reviewFacesBulk).toHaveBeenCalledWith([8], "reject"));
+    expect(await screen.findByText("0 rejected, 1 skipped (no longer awaiting review).")).toBeInTheDocument();
+  });
+
+  it("shows the empty state", async () => {
+    vi.mocked(api.listFaceReview).mockResolvedValue({ items: [], total: 0 });
+    await openFacesTab();
+    expect(await screen.findByText("No faces awaiting review.")).toBeInTheDocument();
+  });
+
+  it("steps back a page when deciding empties the last one", async () => {
+    let remaining = 51;
+    vi.mocked(api.listFaceReview).mockImplementation(async (limit = 50, offset = 0) => {
+      const count = Math.max(0, Math.min(limit, remaining - offset));
+      const items = Array.from({ length: count }, (_, i) => item({ appearanceId: 100 + offset + i, fileName: `F${offset + i}.MP4` }));
+      return { items, total: remaining };
+    });
+    vi.mocked(api.confirmFace).mockImplementation(async () => {
+      remaining = 50;
+      return { ok: true };
+    });
+    await openFacesTab();
+    await screen.findByTestId("face-review-row-100");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const last = await screen.findByTestId("face-review-row-150");
+    await userEvent.click(within(last).getByRole("button", { name: /^Confirm/ }));
+    expect(await screen.findByTestId("face-review-row-100")).toBeInTheDocument();
+    expect(screen.queryByText("No faces awaiting review.")).not.toBeInTheDocument();
+  });
+});
