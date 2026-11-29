@@ -595,28 +595,28 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	var smartParam sql.NullString
 	var smartBy map[int64]smartsearch.Match
 	if text := strings.TrimSpace(in.Smart); text != "" {
-		// Any other filter: score only the assets it lets through, so
+		// Score only the assets the list's other filters let through, so
 		// smart=beach&person=Anna ranks all of Anna's clips rather than
-		// intersecting with a global top-N.
+		// intersecting with a global top-N. With no other filter this is
+		// every live asset: the maxResults cap then counts only assets the
+		// list can show (never a trashed or superseded one).
 		var ids []int64
-		if hasFilters || nameQuery.Valid || tagQuery.Valid || personQuery.Valid || locationQuery.Valid {
-			if !hasFilters {
-				ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
-					NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
-				})
-			} else {
-				ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-					NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
-					LifecycleState: lifecycleState, CameraModel: cameraModel, GraphStatus: graphStatus,
-					StorageLocationID: storageLocationID, UploadedByUserID: uploadedByUserID,
-				})
-			}
-			if err != nil {
-				return nil, huma.Error500InternalServerError("list asset ids", err)
-			}
-			if ids == nil {
-				ids = []int64{}
-			}
+		if !hasFilters {
+			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
+				NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
+			})
+		} else {
+			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+				NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
+				LifecycleState: lifecycleState, CameraModel: cameraModel, GraphStatus: graphStatus,
+				StorageLocationID: storageLocationID, UploadedByUserID: uploadedByUserID,
+			})
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list asset ids", err)
+		}
+		if ids == nil {
+			ids = []int64{}
 		}
 		matches, err := s.smartSearchMatches(ctx, text, ids)
 		if err != nil {
