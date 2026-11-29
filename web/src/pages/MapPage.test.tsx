@@ -16,6 +16,7 @@ const mockMapInstance = {
   })),
   getZoom: vi.fn(() => 4),
   setView: vi.fn(),
+  invalidateSize: vi.fn(),
 };
 
 const mockLayerGroup = {
@@ -191,14 +192,17 @@ describe("MapPage", () => {
     expect(initialContainer.isConnected).toBe(true);
 
     vi.mocked(api.config).mockRejectedValueOnce(new Error("Temporary 503"));
+    mockMapInstance.invalidateSize.mockClear();
     await qc.invalidateQueries({ queryKey: ["config"] });
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/failed to refresh map configuration/i);
     expect(initialContainer.isConnected).toBe(true);
     expect(mockMapInstance.remove).not.toHaveBeenCalled();
+    expect(mockMapInstance.invalidateSize).toHaveBeenCalledTimes(1);
 
     vi.mocked(api.config).mockResolvedValueOnce(validConfig);
+    mockMapInstance.invalidateSize.mockClear();
     await qc.invalidateQueries({ queryKey: ["config"] });
 
     await waitFor(() => {
@@ -207,5 +211,6 @@ describe("MapPage", () => {
     expect(L.map).toHaveBeenCalledTimes(1);
     expect(initialContainer.isConnected).toBe(true);
     expect(screen.getByRole("region", { name: "Asset locations map" })).toBe(initialContainer);
+    expect(mockMapInstance.invalidateSize).toHaveBeenCalledTimes(1);
   });
 });

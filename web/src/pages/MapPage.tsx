@@ -100,6 +100,10 @@ export default function MapPage() {
   }, [mapEnabled, mapConfig?.tileUrl, mapConfig?.attribution]);
 
   useEffect(() => {
+    mapRef.current?.invalidateSize();
+  }, [configIsError, isError]);
+
+  useEffect(() => {
     const map = mapRef.current;
     const layerGroup = layerGroupRef.current;
     if (!map || !layerGroup || !points) {
