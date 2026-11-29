@@ -701,14 +701,14 @@ var facesFields = []Field{
 	{
 		Key:      "faces.mlUrl",
 		Type:     KindString,
-		Label:    "Machine-Learning URL",
+		Label:    "Immich ML URL",
 		Group:    "Faces",
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.Faces.MLURL },
 		Set:      func(cfg *config.Config, v any) error { cfg.Faces.MLURL = v.(string); return nil },
 		Validate: validateFacesMLURL,
 		Editable: true,
-		Doc:      "Base URL of an immich-machine-learning service, e.g. http://immich-machine-learning:3003. It receives sampled frames without authentication: keep it on the internal network.",
+		Doc:      "Immich ML URL, used by faces and smart search: the base URL of an immich-machine-learning service, e.g. http://immich-machine-learning:3003. It receives sampled frames without authentication: keep it on the internal network.",
 	},
 	{
 		Key:      "faces.model",
@@ -793,6 +793,92 @@ var facesFields = []Field{
 		Validate: positiveInt,
 		Editable: true,
 		Doc:      "Assets sampled and detected at once.",
+	},
+}
+
+var smartSearchFields = []Field{
+	{
+		Key:      "smartSearch.enabled",
+		Type:     KindBool,
+		Label:    "Enable Smart Search",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Search footage by what it shows (\"red car on a bridge\"): sampled frames of masters and exports are embedded with a CLIP model by the Immich ML service at faces.mlUrl. Off by default; the vectors stay on this server.",
+	},
+	{
+		Key:      "smartSearch.model",
+		Type:     KindString,
+		Label:    "CLIP Model",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.Model },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.Model = v.(string); return nil },
+		Validate: validateFacesModel,
+		Editable: true,
+		Doc:      "CLIP model name the service runs (ViT-B-32__openai, English only). Changing it drops the stored vectors from search and re-indexes everything.",
+	},
+	{
+		Key:      "smartSearch.minScorePercent",
+		Type:     KindInt,
+		Label:    "Minimum Match Score",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.MinScorePercent },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.MinScorePercent = v.(int); return nil },
+		Validate: percentInt,
+		Editable: true,
+		Doc:      "Minimum text-to-frame similarity in percent (1-99) for an asset to match. A good match scores about 20-35; lower values return more, weaker results.",
+	},
+	{
+		Key:      "smartSearch.maxResults",
+		Type:     KindInt,
+		Label:    "Max Results",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.MaxResults },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.MaxResults = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Most assets one smart search returns (best first). Combined with other filters, only the filtered assets are ranked.",
+	},
+	{
+		Key:      "smartSearch.frameIntervalSec",
+		Type:     KindInt,
+		Label:    "Video Frame Interval",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.FrameIntervalSec },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.FrameIntervalSec = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Seconds between sampled video frames.",
+	},
+	{
+		Key:      "smartSearch.maxFramesPerClip",
+		Type:     KindInt,
+		Label:    "Max Frames per Clip",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.MaxFramesPerClip },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.MaxFramesPerClip = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly.",
+	},
+	{
+		Key:      "smartSearch.concurrency",
+		Type:     KindInt,
+		Label:    "Concurrency",
+		Group:    "Smart search",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.SmartSearch.Concurrency },
+		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.Concurrency = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Assets sampled and encoded at once.",
 	},
 }
 
@@ -911,7 +997,7 @@ func validateMapTileURL(v any) error {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)
