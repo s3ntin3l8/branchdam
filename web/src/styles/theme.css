@@ -13,8 +13,9 @@
  * and `text-neutral-100` reads as primary text in both modes).
  *
  * `:root` defaults to the dark theme -- this matches what the app shipped with
- * before this commit and is what the inline script in index.html falls back
- * to if localStorage / matchMedia are unavailable.
+ * before this commit and is what the bootstrap script (public/theme-init.js,
+ * loaded from index.html) falls back to if localStorage / matchMedia are
+ * unavailable.
  */
 
 /*
@@ -41,8 +42,8 @@
  * of the OS). Redefining the variant on data-theme keeps `dark:` utilities
  * in sync with the rendered palette -- without it, `dark:` classes apply
  * under the OS preference while the CSS variables resolve to the
- * app-forced theme. Zero live usage today; registered so future `dark:`
- * pairs mean what they say (#493 S3).
+ * app-forced theme, so `dark:` pairs mean what they say (#493 S3); the
+ * first live one is AssetGraphCanvas's "(Root Asset)" label.
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 

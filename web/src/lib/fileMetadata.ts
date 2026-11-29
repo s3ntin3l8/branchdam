@@ -9,8 +9,12 @@
 export function localDayStart(day: string, addDays = 0): string | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!m) return undefined;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + addDays);
-  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  const [y, mo, day0] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  // Date rolls an out-of-range day over ("2025-13-01" is next January), so
+  // the day must round-trip before addDays is applied.
+  const check = new Date(y, mo, day0);
+  if (check.getFullYear() !== y || check.getMonth() !== mo || check.getDate() !== day0) return undefined;
+  return new Date(y, mo, day0 + addDays).toISOString();
 }
 
 // The keyword tags, in display order. Mirrors probe.KeywordKeys.

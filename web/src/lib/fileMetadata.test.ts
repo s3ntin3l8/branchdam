@@ -10,6 +10,9 @@ describe("localDayStart", () => {
   it("rejects malformed days", () => {
     expect(localDayStart("June 1")).toBeUndefined();
     expect(localDayStart("")).toBeUndefined();
+    expect(localDayStart("2025-13-01")).toBeUndefined();
+    expect(localDayStart("2025-02-30")).toBeUndefined();
+    expect(localDayStart("2024-02-29")).toBe(new Date(2024, 1, 29).toISOString());
   });
 });
 
