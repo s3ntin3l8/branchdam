@@ -360,11 +360,13 @@ that country only. The 1:10m boundary is simplified to about a kilometre.
 A curated `internal/geo/data/overrides.tsv.gz` corrects confirmed simplification
 errors: within 1 km of a listed place, its country wins and city selection
 still uses the existing coverage rule. If overrides overlap, the nearest wins
-(table order breaks ties). Outside those circles the polygon still decides;
+(table order breaks ties). A correction stands down where the polygon country
+has a place of its own within 250 m, so the twin town across the border keeps
+its own country. Outside those circles the polygon still decides;
 points in no polygon keep the existing fallback. Territorial stances,
 including Crimea and Israel/Palestine, are not overridden, and the Croatian
-villages the 1993 Međugorje arbitration line runs through keep the polygon
-country.
+villages whose country the unsettled Croatia-BiH border leaves open keep the
+polygon country.
 `make geo-data` rebuilds both datasets, packs `scripts/geo-data/overrides.tsv`,
 and writes `internal/geo/data/disagreements.tsv` listing every place centre in
 a foreign polygon with both codes. This report is for manual curation, not an

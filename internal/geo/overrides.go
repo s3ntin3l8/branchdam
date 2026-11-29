@@ -15,6 +15,15 @@ import (
 // large city's population-based coverage across the border.
 const overrideRadiusKm = 1.0
 
+// overrideSkipKm is how close a place of the country the polygon gives a
+// point must be for a curated override to stand down. An override names the
+// place it corrects; it must not re-label the centre of the twin town
+// across the border, which keeps the country the polygon gives it. In the
+// current dataset the nearest place of the polygon country is 464 m from the
+// closest curated place, so 250 m stands down for a twin town's own centre
+// and never for a curated one.
+const overrideSkipKm = 0.25
+
 //go:embed data/overrides.tsv.gz
 var overridesGz []byte
 
@@ -60,7 +69,15 @@ func (idx *index) parseOverrides(data []byte) error {
 	return nil
 }
 
-func (idx *index) overrideCountry(lat, lon float64) string {
+// overrideCountry returns the curated country code for a point, or "" to keep
+// the country the polygon gives it. The nearest override within the radius
+// wins; equal distances retain the curated table order.
+//
+// An override stands down where the polygon country has a place of its own
+// within overrideSkipKm: the curated correction names the place it lists and
+// corrects that place's country, so it must not re-label the centre of the
+// twin town across the border, which keeps the country the polygon gives it.
+func (idx *index) overrideCountry(lat, lon float64, polyCC string) string {
 	latR, lonR := lat*math.Pi/180, lon*math.Pi/180
 	cosLat := math.Cos(latR)
 	cc, nearest := "", math.MaxFloat64
@@ -71,5 +88,45 @@ func (idx *index) overrideCountry(lat, lon float64) string {
 			cc, nearest = e.cc, km
 		}
 	}
+	if cc == "" || cc == polyCC {
+		return cc
+	}
+	if idx.hasPlaceOfCountry(lat, lon, polyCC, overrideSkipKm) {
+		return ""
+	}
 	return cc
+}
+
+// hasPlaceOfCountry reports whether a place of the given country lies within
+// maxKm of the point. The cells are a degree wide, so the neighbourhood
+// scanned is generous and the distance test decides.
+func (idx *index) hasPlaceOfCountry(lat, lon float64, cc string, maxKm float64) bool {
+	latR, lonR := lat*math.Pi/180, lon*math.Pi/180
+	cosLat := math.Cos(latR)
+	// A bounding box around the point keeps the distance test cheap: the
+	// longitude is wrapped, so the antimeridian does not hide a neighbour.
+	dLat := maxKm / 111.0
+	dLon := maxKm / (111.32 * math.Max(math.Cos(lat*math.Pi/180), 0.01))
+	c := cellOf(lat, lon)
+	for dLa := -1; dLa <= 1; dLa++ {
+		for dLo := -1; dLo <= 1; dLo++ {
+			for _, i := range idx.cells[cell{c.lat + dLa, wrapLonCell(c.lon + dLo)}] {
+				e := &idx.entries[i]
+				if e.cc != cc {
+					continue
+				}
+				d := math.Abs(e.lon - lon)
+				if d > 180 {
+					d = 360 - d
+				}
+				if math.Abs(e.lat-lat) > dLat || d > dLon {
+					continue
+				}
+				if haversineRad(latR, cosLat, lonR, e.latRads, e.cosLat, e.lonRads) <= maxKm {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

@@ -10,10 +10,25 @@
 # internal/geo/data/disagreements.tsv: that report is curation input, never
 # an automatic override list.
 #
+# A row corrects the place it names and nothing else. The correction covers a
+# fixed 1 km circle, and on six rows that circle reaches the twin town across
+# the border: Wervicq-Sud (FR) reaches Wervik (BE, 734 m), Rheinfelden (DE)
+# reaches Rheinfelden AG (CH, 818 m), Stara Gradiška (HR) reaches Gradiška
+# (BA, 743 m), Grosbliederstroff (FR) reaches Kleinblittersdorf (DE, 960 m),
+# Stadtbredimus (LU) reaches Palzem (DE, 464 m) and Ronago (IT) reaches
+# Novazzano (CH, 939 m). The correction stands down where the polygon
+# country has a place of its own nearby, so each of those twin towns keeps
+# its own country and names itself. Do not add a row that re-labels a place
+# the polygon already gives the right country to: the geo test fails if one
+# does.
+#
 # Excluded on purpose: Grabovci, Gornji Vinjani and Otrić-Seoci (HR -> BA).
-# The 1993 Međugorje arbitration line runs through those three villages and
-# was never ratified by Croatia, so their country is a territorial
-# disagreement, not a simplification error; they keep the polygon country.
+# Which country those three villages belong to is a territorial
+# disagreement, not a simplification error: the Croatia-BiH border is fixed
+# by the Treaty on the State Border of 30 July 1999, which neither
+# parliament has ratified and which is therefore only provisionally applied,
+# so the line in that stretch stays unsettled. They keep the polygon
+# country.
 #
 # DE -> CH: the simplified High Rhine border runs through the German towns;
 # Büsingen is a German enclave inside Switzerland, Campione the Italian one
@@ -78,8 +93,8 @@ N'Détiesso-Sokoura	7.4743	-2.9437	CI
 #
 # HR -> BA: the simplified Neretva and Sava border runs through the Croatian
 # border towns. Grabovci, Gornji Vinjani and Otrić-Seoci are excluded: the
-# arbitration line of 1993 runs through those three villages, so their
-# country is a territorial disagreement and not a simplification error.
+# Croatia-BiH border is unsettled there, so their country is a territorial
+# disagreement and not a simplification error.
 Stara Gradiška	45.1486	17.2467	HR
 Slavonski Kobaš	45.1064	17.7456	HR
 Oprisavci	45.1464	18.2158	HR

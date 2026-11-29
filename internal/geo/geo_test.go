@@ -72,6 +72,46 @@ func TestLookupNothingNear(t *testing.T) {
 	}
 }
 
+// The curated corrections name the place they correct, and their circle
+// reaches across the border to the twin town: the twin town keeps its own
+// country and names itself. A correction must not re-label the place the
+// polygon already gives the right country to.
+func TestLookupOverrideKeepsTwinTownCountry(t *testing.T) {
+	cases := []struct {
+		name     string
+		lat, lon float64
+		wantCC   string
+		wantCity string
+	}{
+		// Wervik faces Wervicq-Sud across the Franco-Belgian border.
+		{"Wervik (Belgian twin of Wervicq-Sud)", 50.7807, 3.0385, "BE", "Wervik"},
+		// Rheinfelden (AG) faces Rheinfelden (Baden) across the Rhine.
+		{"Rheinfelden AG (Swiss twin of Rheinfelden)", 47.5544, 7.7940, "CH", "Rheinfelden"},
+		// Gradiška and Stara Gradiška are one town split by the Sava.
+		{"Gradiška (Bosnian twin of Stara Gradiška)", 45.1448, 17.2545, "BA", "Gradiška"},
+		// Kleinblittersdorf faces Grosbliederstroff across the Saar.
+		{"Kleinblittersdorf (German twin of Grosbliederstroff)", 49.1578, 7.0373, "DE", "Kleinblittersdorf"},
+		// Palzem lies on the Luxembourg border, next to Stadtbredimus.
+		{"Palzem (twin of Stadtbredimus)", 49.5667, 6.3667, "DE", "Palzem"},
+		// Novazzano faces Ronago across the Ticino.
+		{"Novazzano (Swiss twin of Ronago)", 45.8407, 8.9824, "CH", "Novazzano"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, ok := Lookup(tc.lat, tc.lon)
+			if !ok {
+				t.Fatalf("Lookup(%v, %v) found nothing", tc.lat, tc.lon)
+			}
+			if p.CountryCode != tc.wantCC {
+				t.Fatalf("country = %s (%s), want %s (city %q)", p.CountryCode, p.Country, tc.wantCC, p.City)
+			}
+			if p.City != tc.wantCity {
+				t.Fatalf("city = %q, want %q", p.City, tc.wantCity)
+			}
+		})
+	}
+}
+
 // The country comes from the boundary polygon, not from the place that
 // happens to be nearest: the towns on both sides of the Rhine and of the
 // Rio Grande must each keep their own country. The coordinates are the
@@ -198,11 +238,12 @@ func TestLookupCuratedBorderOverrides(t *testing.T) {
 	}
 }
 
-// The 1993 Međugorje arbitration line runs through Grabovci, Gornji Vinjani
-// and Otrić-Seoci, and Croatia has never ratified it: which side of that
-// line a village belongs to is a territorial disagreement, not a
-// simplification error. The curated table leaves them on the polygon
-// country, as it leaves Crimea to Natural Earth.
+// Which country Grabovci, Gornji Vinjani and Otrić-Seoci belong to is a
+// territorial disagreement, not a simplification error: the Croatia-BiH
+// border is fixed by the Treaty on the State Border of 30 July 1999, which
+// neither parliament has ratified and which is therefore only provisionally
+// applied, so the line there stays unsettled. The curated table leaves them
+// on the polygon country, as it leaves Crimea to Natural Earth.
 func TestLookupDisputedBorderKeepsPolygonCountry(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
