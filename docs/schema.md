@@ -203,6 +203,8 @@ Every migration after `00001_init.sql`, in order:
 | `00051_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
 | `00052_node_location_suggestions_stamped_at.sql` | `node_location_suggestions.stamped_at INTEGER`, plus partial index `idx_node_location_suggestions_unstamped` on `(id) WHERE state = 'CONFIRMED' AND stamped_at IS NULL` | Exact record of whether a confirmed suggestion's asset file has been stamped (`pipeline.InheritMetadata`). `NULL` means the file still has to be stamped (or the stamp was skipped). Replaces the 24-hour startup lookback. Down drops the index and column |
 | `00053_camera_clock_offsets.sql` | `camera_clock_offsets` (`camera` PK, `offset_seconds`) | Per-camera clock offsets synced from `cameraClockOffsets` (`config.yaml` + `app_settings` override) before each suggestion pass so SQL window matching stays keyset-paged and bounded. Auxiliary table (rows are replaced on sync); Down drops the table |
+| `00054_faces.sql` | `face_clusters`, `face_appearances` (both `AUTOINCREMENT`), `face_rejections`, `face_scan_state` | Face recognition on originals ([people.md](people.md)). Auxiliary tables: rows are deleted to forget a person, rescan or wipe. All FKs are RESTRICT. Down drops them |
+| `00055_node_people_face_sources.sql` | `node_people` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `source` `faces` and `faces_proxy`; search view and every FTS trigger recreated verbatim from 00050; FTS rebuilt | Face-derived names sit beside Immich names. They are kept off `lineage`, because `DeleteStalePeopleLineage` deletes lineage rows its own rule does not explain. Down deletes face rows first |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -557,7 +559,7 @@ same handler.
 ### People
 
 `node_people` (00050) stores `(node_id, person_name)` uniquely, with names of 1–128
-characters, `source` (`immich`, `lineage`, `user`), optional `immich_person_id`, optional
+characters, `source` (`immich`, `lineage`, `user`, and since 00055 `faces`, `faces_proxy`), optional `immich_person_id`, optional
 `source_node_id` (the export for lineage), and `created_at` from `unixepoch()`.
 `node_people_hidden` has primary key `(node_id, person_name)` and persists human removals.
 Imports replace only Immich rows; human rows and hidden records survive every pass.
@@ -568,3 +570,39 @@ count live, non-superseded nodes. Lineage nominates only differences and chooses
 single accepted parent, copying back from export to source. It removes stale inherited
 rows when names, accepted parents or lifecycle states change. Multiple exports naming
 the same person on a source use the smallest export id as deterministic provenance.
+
+### Faces
+
+Face recognition is described in [people.md](people.md). Its tables (00054) are auxiliary;
+all FKs are `RESTRICT`.
+
+- **`face_clusters`**: one row per person, named (`person_name`, unique case-insensitively)
+  or not, plus `hidden`. It holds the float32 **sum** of its members' normalised
+  embeddings (`embedding_sum`, 512 × 4 bytes little-endian) and their count `n`. The
+  direction of the sum is the centroid. Storing the sum lets a member be removed or moved
+  exactly.
+- **`face_appearances`**: one row per person per asset, a track of the same face across the
+  sampled frames. It holds the mean embedding, the best face (`best_frame_ms`, box `x1..y2`
+  as fractions of the frame), `first_ms`/`last_ms`/`frames`, `state` and `assigned_by`.
+  - States: `ASSIGNED` (by `auto` or `user`), `NEEDS_REVIEW` (a proposal for `cluster_id`),
+    `UNNAMED`, `REJECTED`.
+  - Only `ASSIGNED` and `UNNAMED` rows count towards their cluster's sum.
+  - Ids are `AUTOINCREMENT` because crops are files named by id and must never be reused.
+- **`face_rejections`**: `(appearance_id, cluster_id)` pairs a person ruled out. The matcher
+  skips those clusters, and a rescan carries the pairs over to the same person's new face.
+  An unnamed cluster left with no faces (n = 0) is removed with its rejections on every
+  refresh. A named one is only removed when a person's own reject or move took its last
+  face (`DeleteFaceClusterIfEmpty`, audited as `face.forgotten`). After a rescan it stays,
+  with no faces, until forgotten. Moving or confirming a face into a cluster deletes any
+  rejection of that pair.
+- **`face_scan_state`**: one row per scanned node, with `DONE`/`SKIPPED`/`FAILED`, `attempts`,
+  `model`, and `stamp` (`mtime_unix:size_bytes`).
+  - `ListFaceScanCandidates` rescans a node when its stamp or model differs.
+  - It retries `FAILED` until 3 attempts.
+
+`RefreshPeopleTx` keeps `node_people` in step after every change:
+
+- one `faces` row per assigned, named, visible person;
+- one `faces_proxy` row per accepted `PROXY_OF` child;
+- never a name in `node_people_hidden`;
+- never replacing a name the node already has from another source.

@@ -120,6 +120,7 @@ For detailed bring-up instructions and reverse proxy configurations, see [`docs/
 - [`docs/forward-auth.md`](docs/forward-auth.md) — Traefik v3 and Authentik ForwardAuth configuration.
 - [`docs/local-auth.md`](docs/local-auth.md) — Password-login surface (setup, cookies, argon2id, rate limits, audit log).
 - [`docs/multi-user-attribution.md`](docs/multi-user-attribution.md) — Multi-user attribution, activity audit trail, and user management.
+- [`docs/people.md`](docs/people.md) — Who is in the footage: the Immich people import and opt-in face recognition on originals.
 
 ### Workflows & Lineage
 - [`docs/integrations.md`](docs/integrations.md) — DaVinci Resolve, NLE timelines, Luminar, Immich, workstation agent, Google Photos spike.

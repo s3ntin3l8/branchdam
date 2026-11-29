@@ -1072,9 +1072,82 @@ export interface LoginResponse {
 
 export interface AssetPerson {
   name: string;
-  source: "immich" | "lineage" | "user";
+  source: "immich" | "lineage" | "user" | "faces" | "faces_proxy";
   immichPersonId?: string;
   sourceNodeId?: number;
   createdAt: number;
 }
 export interface PersonCount { name: string; count: number }
+
+// Face recognition (internal/httpapi/faces.go). Embeddings never leave the
+// server; crops are at /api/v1/faces/appearances/{id}/crop.
+export type FaceState = "ASSIGNED" | "NEEDS_REVIEW" | "UNNAMED" | "REJECTED";
+
+export interface FaceCluster {
+  id: number;
+  name?: string;
+  hidden: boolean;
+  count: number;
+  review: number;
+  coverAppearanceId?: number;
+}
+
+export interface FaceAppearance {
+  id: number;
+  assetId: number;
+  assetUuid: string;
+  fileName: string;
+  bestFrameMs: number;
+  firstMs: number;
+  lastMs: number;
+  frames: number;
+  state: FaceState;
+  assignedBy?: "auto" | "user";
+  similarity: number;
+}
+
+export interface AssetFace {
+  id: number;
+  clusterId?: number;
+  name?: string;
+  hidden: boolean;
+  bestFrameMs: number;
+  firstMs: number;
+  lastMs: number;
+  frames: number;
+  state: FaceState;
+  assignedBy?: "auto" | "user";
+  similarity: number;
+  // x1, y1, x2, y2 as fractions of the frame.
+  box: [number, number, number, number];
+}
+
+export interface FaceReviewItem {
+  appearanceId: number;
+  assetId: number;
+  assetUuid: string;
+  fileName: string;
+  clusterId: number;
+  name: string;
+  similarity: number;
+  bestFrameMs: number;
+}
+
+export interface FaceStatus {
+  enabled: boolean;
+  configured: boolean;
+  reachable: boolean;
+  model: string;
+  // Face data from another model exists; nothing is scanned until it is wiped.
+  modelMismatch: boolean;
+  scans: Record<string, number>;
+  review: number;
+}
+
+export interface FaceClusterQuery {
+  named?: "all" | "yes" | "no";
+  hidden?: boolean;
+  minAppearances?: number;
+  limit?: number;
+  offset?: number;
+}

@@ -1,0 +1,202 @@
+package faces
+
+// Similarity thresholds (cosine, on normalised InsightFace embeddings).
+// Immich clusters at a cosine distance of 0.5, i.e. similarity 0.5.
+const (
+	// TrackSimilarity groups faces within one clip into a track.
+	TrackSimilarity = 0.5
+	// JoinSimilarity joins a track to an unnamed (or hidden) cluster.
+	JoinSimilarity = 0.5
+	// ReviewSimilarity is the floor for proposing a named person for review;
+	// at or above the auto-assign setting the person is tagged directly.
+	ReviewSimilarity = 0.45
+)
+
+// Frame is one sampled frame and the faces detected in it.
+type Frame struct {
+	Ms     int64
+	Width  int
+	Height int
+	Faces  []Detection
+}
+
+// NormBox is a bounding box as fractions (0..1) of the frame.
+type NormBox struct {
+	X1, Y1, X2, Y2 float64
+}
+
+// Track is one person within one clip: the faces across frames that look
+// alike, reduced to a mean embedding and the best face.
+type Track struct {
+	Sum       Vec // sum of member embeddings
+	Frames    int
+	BestScore float64
+	BestMs    int64
+	BestFrame int // index into the frames passed to GroupTracks
+	BestBox   NormBox
+	FirstMs   int64
+	LastMs    int64
+}
+
+// Embedding is the track's normalised mean embedding.
+func (t *Track) Embedding() Vec { return t.Sum.Normalize() }
+
+// GroupTracks groups the faces of one clip, in frame order, into tracks: a
+// face joins the most similar track at or above TrackSimilarity, otherwise
+// it starts a new one. Two faces in the same frame never join the same
+// track (they are two people). Deterministic for a given input.
+func GroupTracks(frames []Frame) []Track {
+	var tracks []Track
+	for fi, fr := range frames {
+		used := map[int]bool{}
+		for _, face := range fr.Faces {
+			best, bestSim := -1, TrackSimilarity
+			for ti := range tracks {
+				if used[ti] {
+					continue
+				}
+				if s := tracks[ti].Embedding().Dot(face.Embedding); s >= bestSim {
+					if best == -1 || s > bestSim {
+						best, bestSim = ti, s
+					}
+				}
+			}
+			box := normalize(face.Box, fr.Width, fr.Height)
+			if best == -1 {
+				tracks = append(tracks, Track{
+					Sum: face.Embedding.Add(nil), Frames: 1, BestScore: face.Score, BestMs: fr.Ms,
+					BestFrame: fi, BestBox: box, FirstMs: fr.Ms, LastMs: fr.Ms,
+				})
+				used[len(tracks)-1] = true
+				continue
+			}
+			t := &tracks[best]
+			t.Sum = t.Sum.Add(face.Embedding)
+			t.Frames++
+			t.LastMs = fr.Ms
+			if face.Score > t.BestScore {
+				t.BestScore, t.BestMs, t.BestFrame, t.BestBox = face.Score, fr.Ms, fi, box
+			}
+			used[best] = true
+		}
+	}
+	return tracks
+}
+
+func normalize(b Box, w, h int) NormBox {
+	if w <= 0 || h <= 0 {
+		return NormBox{}
+	}
+	clamp := func(x float64) float64 {
+		if x < 0 {
+			return 0
+		}
+		if x > 1 {
+			return 1
+		}
+		return x
+	}
+	return NormBox{
+		X1: clamp(b.X1 / float64(w)), Y1: clamp(b.Y1 / float64(h)),
+		X2: clamp(b.X2 / float64(w)), Y2: clamp(b.Y2 / float64(h)),
+	}
+}
+
+// Cluster is a known person (named or not) as the matcher sees it.
+type Cluster struct {
+	ID     int64
+	Named  bool
+	Hidden bool
+	Sum    Vec
+	N      int64
+}
+
+// Outcome of matching one track.
+type Outcome int
+
+const (
+	// Assign tags the named cluster without review.
+	Assign Outcome = iota
+	// Review proposes the named cluster for a person to confirm.
+	Review
+	// Join adds the track to an unnamed or hidden cluster.
+	Join
+	// NewCluster starts a new unnamed cluster.
+	NewCluster
+)
+
+// Decision is the matcher's verdict for one track.
+type Decision struct {
+	Outcome    Outcome
+	ClusterID  int64 // 0 for NewCluster
+	Similarity float64
+}
+
+// Match decides where a track embedding belongs. autoAssign is the
+// similarity at or above which a named, visible person is tagged directly.
+// rejected lists clusters a person already said this face is not.
+//
+//  1. best named, visible cluster >= autoAssign            -> Assign
+//  2. best unnamed/hidden cluster >= JoinSimilarity and at
+//     least as similar as the best named one               -> Join
+//  3. best named, visible cluster >= ReviewSimilarity      -> Review
+//  4. otherwise                                            -> NewCluster
+//
+// Ties go to the lowest cluster id (clusters are scanned in the given order,
+// which callers keep id-ascending).
+func Match(emb Vec, clusters []Cluster, rejected map[int64]bool, autoAssign float64) Decision {
+	namedID, namedSim := int64(0), -2.0
+	otherID, otherSim := int64(0), -2.0
+	for _, c := range clusters {
+		if c.N <= 0 || rejected[c.ID] {
+			continue
+		}
+		s := c.Sum.Normalize().Dot(emb)
+		if c.Named && !c.Hidden {
+			if s > namedSim {
+				namedID, namedSim = c.ID, s
+			}
+		} else if s > otherSim {
+			otherID, otherSim = c.ID, s
+		}
+	}
+	switch {
+	case namedID != 0 && namedSim >= autoAssign:
+		return Decision{Outcome: Assign, ClusterID: namedID, Similarity: namedSim}
+	case otherID != 0 && otherSim >= JoinSimilarity && otherSim >= namedSim:
+		return Decision{Outcome: Join, ClusterID: otherID, Similarity: otherSim}
+	case namedID != 0 && namedSim >= ReviewSimilarity:
+		return Decision{Outcome: Review, ClusterID: namedID, Similarity: namedSim}
+	}
+	return Decision{Outcome: NewCluster}
+}
+
+// PlanTimestamps returns the seconds to sample from a clip of duration
+// seconds: every interval seconds starting at half an interval (skipping a
+// black first frame), at most max of them spread evenly over the clip, and
+// at least one (the middle) for a clip shorter than an interval or of
+// unknown (<= 0) duration.
+func PlanTimestamps(duration float64, interval, max int) []float64 {
+	if interval <= 0 {
+		interval = 10
+	}
+	if max <= 0 {
+		max = 1
+	}
+	if duration <= 0 {
+		return []float64{0}
+	}
+	n := int(duration / float64(interval))
+	if n < 1 {
+		return []float64{duration / 2}
+	}
+	if n > max {
+		n = max
+	}
+	step := duration / float64(n)
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = step*float64(i) + step/2
+	}
+	return out
+}

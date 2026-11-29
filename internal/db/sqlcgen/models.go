@@ -125,6 +125,53 @@ type EventQueue struct {
 	NextAttemptAt int64
 }
 
+type FaceAppearance struct {
+	ID          int64
+	NodeID      int64
+	ClusterID   sql.NullInt64
+	Embedding   []byte
+	BestScore   float64
+	BestFrameMs int64
+	X1          float64
+	Y1          float64
+	X2          float64
+	Y2          float64
+	FirstMs     int64
+	LastMs      int64
+	Frames      int64
+	State       string
+	AssignedBy  sql.NullString
+	Similarity  float64
+	Model       string
+	CreatedAt   int64
+}
+
+type FaceCluster struct {
+	ID           int64
+	PersonName   sql.NullString
+	Hidden       int64
+	EmbeddingSum []byte
+	N            int64
+	CreatedAt    int64
+	UpdatedAt    int64
+}
+
+type FaceRejection struct {
+	AppearanceID int64
+	ClusterID    int64
+}
+
+type FaceScanState struct {
+	NodeID    int64
+	State     string
+	Reason    string
+	Attempts  int64
+	Model     string
+	Stamp     string
+	Frames    int64
+	ScannedAt int64
+}
+
 type FullHashProvenance struct {
 	NodeID           int64
 	FullHash         string

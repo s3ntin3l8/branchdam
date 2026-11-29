@@ -104,6 +104,19 @@ const (
 	// from.
 	EventLocationSuggestionConfirmed = "location.suggestion_confirmed"
 	EventLocationSuggestionRejected  = "location.suggestion_rejected"
+	// Face recognition (docs/people.md): a person naming, merging, hiding or
+	// forgetting a recognised person, deciding a proposal, and the admin
+	// rescan and wipe.
+	EventFaceNamed     = "face.named"
+	EventFaceMerged    = "face.merged"
+	EventFaceHidden    = "face.hidden"
+	EventFaceUnhidden  = "face.unhidden"
+	EventFaceForgotten = "face.forgotten"
+	EventFaceConfirmed = "face.confirmed"
+	EventFaceRejected  = "face.rejected"
+	EventFaceMoved     = "face.moved"
+	EventFaceRescan    = "face.rescan"
+	EventFaceWiped     = "face.wiped"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

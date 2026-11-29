@@ -123,6 +123,38 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Frame decodes the still image at filePath at full resolution through
+// the same paths as Generate (Go's decoders, then an exiftool-extracted
+// embedded preview for RAW/HEIC), without scaling or caching. Used by
+// internal/faces, which needs more pixels than a thumbnail. Returns
+// ErrUnsupported when nothing decodes. Videos are not handled here.
+func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error) {
+	f, err := c.guard.OpenRead(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("thumbs: open source: %w", err)
+	}
+	img, _, decodeErr := probe.DecodeBounded(f)
+	_ = f.Close()
+	if decodeErr == nil {
+		return img, nil
+	}
+	preview, pErr := c.prober.ExtractPreviewJPEG(ctx, filePath)
+	if pErr != nil {
+		return nil, fmt.Errorf("thumbs: extract preview: %w", pErr)
+	}
+	if len(preview) > 0 {
+		if img, _, err := image.Decode(bytes.NewReader(preview)); err == nil {
+			return img, nil
+		}
+	}
+	return nil, ErrUnsupported
+}
+
+// ScaleToMaxEdge is scaleToMaxEdge for other packages (internal/faces).
+func ScaleToMaxEdge(img image.Image, maxEdgePx int) image.Image {
+	return scaleToMaxEdge(img, maxEdgePx)
+}
+
 // decodeFallback tries, in order, an exiftool-extracted embedded preview
 // (RAW stills) and then -- ONLY for a recognized video extension -- an
 // ffmpeg-extracted representative frame, for a source Go's stdlib image

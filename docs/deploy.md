@@ -211,6 +211,13 @@ candidate between the RAW and its JPEG. Check **Storage Health** shows every con
 active — an inactive one means `storage.LoadGuard` couldn't resolve that mount at startup, usually
 a path mismatch between `config.yaml` and the compose volume.
 
+### Optional: face recognition
+
+`docker compose --profile faces up -d` starts a pinned `immich-machine-learning` service on a
+private network (no published port). Then set `faces.enabled: true` and
+`faces.mlUrl: http://immich-machine-learning:3003`. See [people.md](people.md) for what it
+does, the privacy model, GPU image tags, and reusing an existing Immich's ML service.
+
 ## 9. Multi-machine topology
 
 Setup: ingest and editing on a Windows workstation and a MacBook; a Tier-3 master archive on a

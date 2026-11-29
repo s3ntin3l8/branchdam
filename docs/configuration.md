@@ -205,6 +205,22 @@ Configures the `/map` view in the web UI. By default, the browser loads raster m
 | `tileUrl` | string | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster tile URL template. Must start with `https://` and include `{z}`, `{x}`, and `{y}` placeholders. Only the `{z}`, `{x}`, `{y}` placeholders are supported; `{s}` and `{r}` are rejected because they cannot be expressed as a CSP host. Live-editable via the settings API. |
 | `attribution` | string | `© OpenStreetMap contributors` | Attribution text displayed on the map. Live-editable via the settings API. |
 
+## `faces`
+
+Face recognition on originals; see [people.md](people.md). Off by default, because face fingerprints are biometric data. Detection runs in an `immich-machine-learning` service at `mlUrl`, which receives sampled frames **without authentication**: keep it on a private network. All fields are live-editable via the settings API except `concurrency`, which applies on restart.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `enabled` | bool | `false` | Scan originals (not proxies or exports) for faces and tag recognised people. |
+| `mlUrl` | string | empty | Base URL of the machine-learning service, e.g. `http://immich-machine-learning:3003`. Empty idles the worker. |
+| `model` | string | `buffalo_l` | Facial-recognition model the service runs (Immich's default). Fingerprints of two models are not comparable: while face data from another model exists, nothing is scanned. To switch, wipe face data (`DELETE /api/v1/faces`) first. |
+| `minScorePercent` | int | `70` | Minimum face-detection confidence, 1–99. |
+| `autoAssignPercent` | int | `60` | Similarity, 1–99, at or above which a face is tagged with a named person without review. From 45 up to this value it is proposed for review. |
+| `frameIntervalSec` | int | `10` | Seconds between sampled video frames. |
+| `maxFramesPerClip` | int | `20` | Most frames sampled from one video; longer clips are sampled evenly. |
+| `frameMaxPx` | int | `1600` | Longest edge frames are scaled to before detection. |
+| `concurrency` | int | `1` | Assets sampled and detected at once. Applies on restart. |
+
 ## `admin`
 
 | Key | Type | Default | Effect |

@@ -1,0 +1,895 @@
+package faces
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+)
+
+// The fake world: each node path maps to frames, each frame to the people
+// (and sample numbers) visible in it. The frame source encodes
+// (node, frame) into the frame image's size; the fake engine decodes it
+// back. No ffmpeg, no network.
+type world struct {
+	mu      sync.Mutex
+	frames  map[string][][]int // path -> frames -> person ids
+	byIndex map[int]string     // image width-100 -> path
+	still   map[string]bool    // path is a still image
+	unsup   map[string]bool    // still that cannot be decoded
+	down    bool               // engine unavailable
+	reject  bool               // engine answers 4xx
+	calls   int
+}
+
+func newWorld() *world {
+	return &world{frames: map[string][][]int{}, byIndex: map[int]string{}, still: map[string]bool{}, unsup: map[string]bool{}}
+}
+
+func (w *world) add(path string, frames ...[]int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.frames[path] = frames
+	w.byIndex[len(w.byIndex)] = path
+}
+
+func (w *world) index(path string) int {
+	for i, p := range w.byIndex {
+		if p == path {
+			return i
+		}
+	}
+	return -1
+}
+
+func frameImage(node, frame int) image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, 100+node, 100+frame))
+	for x := 0; x < img.Bounds().Dx(); x++ {
+		for y := 0; y < img.Bounds().Dy(); y++ {
+			img.Set(x, y, color.RGBA{uint8(x), uint8(y), 128, 255})
+		}
+	}
+	return img
+}
+
+func (w *world) Duration(_ context.Context, path string) float64 {
+	return float64(len(w.frames[path])) * 10
+}
+
+func (w *world) VideoFrame(_ context.Context, path string, sec float64) ([]byte, error) {
+	i := int(sec / 10)
+	if i >= len(w.frames[path]) {
+		return nil, nil
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, frameImage(w.index(path), i), nil); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (w *world) Still(_ context.Context, path string) (image.Image, error) {
+	if w.unsup[path] {
+		return nil, thumbs.ErrUnsupported
+	}
+	return frameImage(w.index(path), 0), nil
+}
+
+func (w *world) Ping(context.Context) error {
+	if w.down {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func (w *world) Detect(_ context.Context, data []byte) ([]Detection, error) {
+	w.mu.Lock()
+	w.calls++
+	w.mu.Unlock()
+	if w.down {
+		return nil, ErrUnavailable
+	}
+	if w.reject {
+		return nil, errors.New("faces: predict status 422")
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	path := w.byIndex[cfg.Width-100]
+	people := w.frames[path][cfg.Height-100]
+	out := make([]Detection, 0, len(people))
+	for k, p := range people {
+		out = append(out, Detection{
+			Box:   Box{X1: float64(10 + 20*k), Y1: 10, X2: float64(25 + 20*k), Y2: 40},
+			Score: 0.9, Embedding: person(p, cfg.Height+7*cfg.Width),
+		})
+	}
+	return out, nil
+}
+
+type env struct {
+	t     *testing.T
+	db    *db.DB
+	world *world
+	crops *Crops
+	cfg   Config
+	locID int64
+	expID int64
+	n     int
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "faces.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	e := &env{t: t, db: database, world: newWorld(), crops: NewCrops(t.TempDir()), cfg: Config{
+		Enabled: true, MLURL: "http://ml.invalid:3003", Model: "buffalo_l", MinScore: 0.7, AutoAssign: 0.6,
+		FrameIntervalSec: 10, MaxFramesPerClip: 20, FrameMaxPx: 1600,
+	}}
+	e.tx(func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "archive", RootPath: "/archive", Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		exp, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "exports", RootPath: "/exports", Tier: "TIER2_EXPORTS"})
+		e.locID, e.expID = loc.ID, exp.ID
+		return err
+	})
+	return e
+}
+
+func (e *env) tx(fn func(q *sqlcgen.Queries) error) {
+	e.t.Helper()
+	if err := e.db.InTx(context.Background(), fn); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// node inserts a media node; frames lists the people in each frame (a
+// still has one frame).
+func (e *env) node(ext string, loc int64, frames ...[]int) (int64, string) {
+	e.t.Helper()
+	e.n++
+	root := "/archive"
+	if loc == e.expID {
+		root = "/exports"
+	}
+	path := fmt.Sprintf("%s/clip%d%s", root, e.n, ext)
+	var id int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: fmt.Sprintf("n-%d", e.n), StorageLocationID: loc, FilePath: path,
+			FileName: filepath.Base(path), FileExt: ext, SizeBytes: 100, MtimeUnix: 1000,
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		id = n.ID
+		return err
+	})
+	e.world.add(path, frames...)
+	return id, path
+}
+
+func (e *env) worker(opts ...Option) *Worker {
+	all := append([]Option{
+		WithDetector(func(Config) Detector { return e.world }),
+		WithFrameSource(e.world),
+	}, opts...)
+	return NewWorker(e.db, nil, nil, nil, e.crops, func() Config { return e.cfg }, 1, nil, all...)
+}
+
+func (e *env) run() Stats {
+	e.t.Helper()
+	s, err := e.worker().Run(context.Background())
+	if err != nil {
+		e.t.Fatalf("Run: %v", err)
+	}
+	e.checkSums()
+	return s
+}
+
+func (e *env) people(nodeID int64) map[string]string {
+	e.t.Helper()
+	rows, err := e.db.Reader.ListNodePeople(context.Background(), nodeID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[r.PersonName] = r.Source
+	}
+	return out
+}
+
+func (e *env) appearances(nodeID int64) []sqlcgen.ListNodeFaceAppearancesRow {
+	e.t.Helper()
+	rows, err := e.db.Reader.ListNodeFaceAppearances(context.Background(), nodeID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return rows
+}
+
+// clusterOf returns the cluster holding person p's appearance on nodeID.
+func (e *env) clusterOf(nodeID int64, idx int) int64 {
+	e.t.Helper()
+	a := e.appearances(nodeID)
+	if idx >= len(a) || !a[idx].ClusterID.Valid {
+		e.t.Fatalf("node %d has %d appearances, want index %d with a cluster", nodeID, len(a), idx)
+	}
+	return a[idx].ClusterID.Int64
+}
+
+// checkSums asserts every cluster's n and embedding_sum equal its counted
+// members, the invariant every store operation must keep.
+func (e *env) checkSums() {
+	e.t.Helper()
+	ctx := context.Background()
+	clusters, err := e.db.Reader.ListFaceClusters(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, c := range clusters {
+		members, err := e.db.Reader.ListFaceAppearanceIDsForCluster(ctx, sql.NullInt64{Int64: c.ID, Valid: true})
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		want, n := Zero(), int64(0)
+		for _, m := range members {
+			if counted(m.State) {
+				v, _ := Decode(m.Embedding)
+				want, n = want.Add(v), n+1
+			}
+		}
+		got, _ := Decode(c.EmbeddingSum)
+		if c.N != n {
+			e.t.Fatalf("cluster %d n = %d, members %d", c.ID, c.N, n)
+		}
+		for i := range got {
+			if math.Abs(float64(got[i]-want[i])) > 1e-3 {
+				e.t.Fatalf("cluster %d sum drifted at %d: %v vs %v", c.ID, i, got[i], want[i])
+			}
+		}
+	}
+}
+
+func TestScanGroupsAndNamesPeople(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// Anna (1) and Bob (2) in a clip; Anna alone in a still.
+	clip, _ := e.node(".mp4", e.locID, []int{1, 2}, []int{1}, []int{2, 1})
+	still, _ := e.node(".jpg", e.locID, []int{1})
+
+	s := e.run()
+	if s.Done != 2 {
+		t.Fatalf("stats = %+v", s)
+	}
+	app := e.appearances(clip)
+	if len(app) != 2 || app[0].Frames != 3 || app[1].Frames != 2 {
+		t.Fatalf("clip appearances = %+v", app)
+	}
+	for _, a := range app {
+		if a.State != StateUnnamed {
+			t.Fatalf("unnamed people tagged: %+v", a)
+		}
+		if _, err := os.Stat(e.crops.Path(a.ID)); err != nil {
+			t.Fatalf("crop missing: %v", err)
+		}
+	}
+	if got := e.people(clip); len(got) != 0 {
+		t.Fatalf("tags before naming: %v", got)
+	}
+	// The still's Anna joined the clip's Anna cluster.
+	annaCluster := e.clusterOf(clip, 0)
+	if e.clusterOf(still, 0) != annaCluster {
+		t.Fatal("anna in the still is a different cluster")
+	}
+
+	// Naming tags every clip with that person.
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, annaCluster, "  Anna "); return err })
+	e.checkSums()
+	if got := e.people(clip); got["Anna"] != "faces" || len(got) != 1 {
+		t.Fatalf("clip people = %v", got)
+	}
+	if got := e.people(still); got["Anna"] != "faces" {
+		t.Fatalf("still people = %v", got)
+	}
+
+	// A new clip with Anna is tagged automatically.
+	later, _ := e.node(".mov", e.locID, []int{1})
+	e.run()
+	if got := e.people(later); got["Anna"] != "faces" {
+		t.Fatalf("auto-assign: %v (appearances %+v)", got, e.appearances(later))
+	}
+	if a := e.appearances(later)[0]; a.State != StateAssigned || a.AssignedBy.String != "auto" {
+		t.Fatalf("later appearance = %+v", a)
+	}
+	// An idle pass scans nothing.
+	if s := e.run(); s.Done+s.Skipped+s.Failed != 0 {
+		t.Fatalf("idle pass scanned %+v", s)
+	}
+}
+
+func TestProxiesInheritAndExportsAreSkipped(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	master, _ := e.node(".mov", e.locID, []int{1})
+	proxy, _ := e.node(".mp4", e.locID, []int{9})
+	export, _ := e.node(".mp4", e.expID, []int{9})
+	final, _ := e.node(".mp4", e.locID, []int{9})
+	e.tx(func(q *sqlcgen.Queries) error {
+		for _, ed := range []struct {
+			child int64
+			rel   string
+		}{{proxy, "PROXY_OF"}, {final, "FINAL_EXPORT"}} {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: master, TargetNodeID: ed.child, RelationshipType: ed.rel,
+				Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if s := e.run(); s.Done != 1 {
+		t.Fatalf("scanned %+v, want only the master", s)
+	}
+	for _, id := range []int64{proxy, export, final} {
+		if len(e.appearances(id)) != 0 {
+			t.Fatalf("node %d scanned", id)
+		}
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, e.clusterOf(master, 0), "Anna")
+		return err
+	})
+	if got := e.people(proxy); got["Anna"] != "faces_proxy" {
+		t.Fatalf("proxy people = %v", got)
+	}
+	if got := e.people(final); len(got) != 0 {
+		t.Fatalf("export inherited faces: %v", got)
+	}
+}
+
+func TestRemovedTagStaysRemovedAndRejectionsStick(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, e.clusterOf(a, 0), "Anna"); return err })
+
+	// A person removes Anna from node a (the #681 people route does this).
+	e.tx(func(q *sqlcgen.Queries) error {
+		if err := q.HideNodePerson(ctx, sqlcgen.HideNodePersonParams{NodeID: a, PersonName: "Anna"}); err != nil {
+			return err
+		}
+		if err := q.DeleteNodePerson(ctx, sqlcgen.DeleteNodePersonParams{NodeID: a, PersonName: "Anna"}); err != nil {
+			return err
+		}
+		_, err := RefreshPeopleTx(ctx, q)
+		return err
+	})
+	if got := e.people(a); len(got) != 0 {
+		t.Fatalf("hidden name re-added: %v", got)
+	}
+
+	// "Not Anna" on node b: the tag goes, the face becomes its own cluster.
+	app := e.appearances(b)[0]
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, app.ID); return err })
+	e.checkSums()
+	if got := e.people(b); len(got) != 0 {
+		t.Fatalf("rejected tag kept: %v", got)
+	}
+	after := e.appearances(b)[0]
+	if after.State != StateUnnamed || after.ClusterID == app.ClusterID {
+		t.Fatalf("after reject = %+v", after)
+	}
+	rej, err := e.db.Reader.ListFaceRejectionsForAppearance(ctx, app.ID)
+	if err != nil || len(rej) != 1 || rej[0] != app.ClusterID.Int64 {
+		t.Fatalf("rejections = %v %v", rej, err)
+	}
+	// Moving it back by hand is allowed (a person can change their mind).
+	e.tx(func(q *sqlcgen.Queries) error { _, err := MoveTx(ctx, q, app.ID, app.ClusterID.Int64); return err })
+	e.checkSums()
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("after move back: %v", got)
+	}
+}
+
+func TestReviewProposalConfirm(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, e.clusterOf(a, 0), "Anna"); return err })
+	// Raise auto-assign above any real similarity: the next Anna is a proposal.
+	e.cfg.AutoAssign = 0.999
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	app := e.appearances(b)[0]
+	if app.State != StateNeedsReview || len(e.people(b)) != 0 {
+		t.Fatalf("proposal = %+v people %v", app, e.people(b))
+	}
+	n, err := e.db.Reader.CountFaceReviewQueue(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("review queue = %d %v", n, err)
+	}
+	e.tx(func(q *sqlcgen.Queries) error { return ConfirmTx(ctx, q, app.ID) })
+	e.checkSums()
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("confirmed people = %v", got)
+	}
+	var err2 error
+	e.tx(func(q *sqlcgen.Queries) error { err2 = ConfirmTx(ctx, q, app.ID); return nil })
+	if !errors.Is(err2, ErrNotAProposal) {
+		t.Fatalf("second confirm = %v", err2)
+	}
+}
+
+func TestNamingAnExistingNameMerges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Anna"); return err })
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) { kept, err = NameClusterTx(ctx, q, cb, "anna"); return err })
+	e.checkSums()
+	if kept != ca {
+		t.Fatalf("merged into %d, want %d", kept, ca)
+	}
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("merged people = %v", got)
+	}
+	if _, err := e.db.Reader.GetFaceCluster(ctx, cb); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("merged cluster still exists: %v", err)
+	}
+}
+
+func TestHideAndForget(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { return SetHiddenTx(ctx, q, c, true) })
+	if got := e.people(a); len(got) != 0 {
+		t.Fatalf("hidden person still tags: %v", got)
+	}
+	// A hidden person absorbs new faces instead of a new unnamed cluster.
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	if e.clusterOf(b, 0) != c || len(e.people(b)) != 0 {
+		t.Fatalf("hidden absorb: %+v %v", e.appearances(b), e.people(b))
+	}
+	e.tx(func(q *sqlcgen.Queries) error { return SetHiddenTx(ctx, q, c, false) })
+	if got := e.people(a); got["Anna"] != "faces" {
+		t.Fatalf("unhidden: %v", got)
+	}
+	// The face absorbed while hidden is hers too.
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("absorbed face not tagged after unhide: %v (%+v)", got, e.appearances(b))
+	}
+
+	crop := e.crops.Path(e.appearances(a)[0].ID)
+	var ids []int64
+	e.tx(func(q *sqlcgen.Queries) (err error) { ids, err = ForgetClusterTx(ctx, q, c); return err })
+	_ = e.crops.Delete(ids...)
+	if len(ids) != 2 || len(e.appearances(a)) != 0 || len(e.people(a)) != 0 || len(e.people(b)) != 0 {
+		t.Fatalf("forget: ids %v appearances %v people %v", ids, e.appearances(a), e.people(a))
+	}
+	if _, err := os.Stat(crop); !os.IsNotExist(err) {
+		t.Fatalf("crop survived forget: %v", err)
+	}
+}
+
+func TestRescanOnChangeAndModel(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".mp4", e.locID, []int{1}, []int{1})
+	e.run()
+	first := e.appearances(a)
+	// The only clip of a named person: a rescan must keep the name.
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, first[0].ClusterID.Int64, "Anna")
+		return err
+	})
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: a, SizeBytes: 200, MtimeUnix: 2000, FastHash: &hash})
+	})
+	if s := e.run(); s.Done != 1 {
+		t.Fatalf("changed file not rescanned: %+v", s)
+	}
+	second := e.appearances(a)
+	if len(second) != 1 || second[0].ID == first[0].ID {
+		t.Fatalf("appearances not replaced: %+v -> %+v", first, second)
+	}
+	if _, err := os.Stat(e.crops.Path(first[0].ID)); !os.IsNotExist(err) {
+		t.Fatal("old crop kept")
+	}
+	if got := e.people(a); got["Anna"] != "faces" || second[0].ClusterID != first[0].ClusterID {
+		t.Fatalf("rescan lost the person: people %v, cluster %v -> %v", got, first[0].ClusterID, second[0].ClusterID)
+	}
+	// Another model's embeddings are not comparable: nothing is scanned
+	// (and nothing lost) until the old face data is wiped.
+	e.cfg.Model = "antelopev2"
+	if _, err := e.worker().Run(ctx); !errors.Is(err, ErrModelMismatch) {
+		t.Fatalf("model switch with old data: %v", err)
+	}
+	if got := e.people(a); got["Anna"] != "faces" {
+		t.Fatalf("model switch touched tags: %v", got)
+	}
+	e.tx(func(q *sqlcgen.Queries) error { _, err := WipeTx(ctx, q); return err })
+	if s := e.run(); s.Done != 1 {
+		t.Fatalf("not rescanned after wipe: %+v", s)
+	}
+}
+
+// A rescan that fails (engine refuses the frame, file unreadable) keeps
+// what the last good scan found.
+func TestFailedRescanKeepsFaces(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, e.clusterOf(a, 0), "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: a, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	e.world.reject = true
+	if s := e.run(); s.Failed != 1 {
+		t.Fatalf("stats = %+v", s)
+	}
+	if len(e.appearances(a)) != 1 || e.people(a)["Anna"] != "faces" {
+		t.Fatalf("failed rescan erased faces: %+v %v", e.appearances(a), e.people(a))
+	}
+}
+
+// Turning faces off stops a running pass before the next asset.
+func TestDisablingStopsAPass(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 4; i++ {
+		e.node(".jpg", e.locID, []int{1})
+	}
+	w := e.worker(WithNotify(func() { e.cfg.Enabled = false }))
+	s, err := w.Run(context.Background())
+	if err != nil || s.Done != 1 {
+		t.Fatalf("scanned %+v (%v), want to stop after the first asset", s, err)
+	}
+}
+
+// Merging a named person into an unnamed one keeps the name.
+func TestMergeNamedIntoUnnamedKeepsName(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Anna"); return err })
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) { kept, err = MergeClustersTx(ctx, q, ca, cb); return err })
+	e.checkSums()
+	if kept != ca || e.people(b)["Anna"] != "faces" || e.people(a)["Anna"] != "faces" {
+		t.Fatalf("kept %d (want %d), people a %v b %v", kept, ca, e.people(a), e.people(b))
+	}
+}
+
+// Forgetting a person keeps faces that were only proposed for them: they
+// may be someone else.
+func TestForgetKeepsProposals(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.cfg.AutoAssign = 0.999
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	if e.appearances(b)[0].State != StateNeedsReview {
+		t.Fatalf("setup: %+v", e.appearances(b))
+	}
+	e.tx(func(q *sqlcgen.Queries) error { _, err := ForgetClusterTx(ctx, q, c); return err })
+	e.checkSums()
+	got := e.appearances(b)
+	if len(got) != 1 || got[0].State != StateUnnamed || got[0].ClusterID.Int64 == c {
+		t.Fatalf("proposal after forget: %+v", got)
+	}
+}
+
+func TestEngineDownAndFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.world.down = true
+	if _, err := e.worker().Run(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("down: %v", err)
+	}
+	if n, _ := e.db.Reader.CountFaceScanStates(ctx); len(n) != 0 {
+		t.Fatalf("state written while down: %v", n)
+	}
+	e.world.down = false
+	e.world.reject = true
+	for i := 1; i <= 4; i++ {
+		s := e.run()
+		want := 1
+		if i > maxAttempts {
+			want = 0
+		}
+		if s.Failed != want {
+			t.Fatalf("pass %d failed = %d, want %d", i, s.Failed, want)
+		}
+	}
+	e.world.reject = false
+	unsup, path := e.node(".heic", e.locID, []int{1})
+	e.world.unsup[path] = true
+	if s := e.run(); s.Skipped != 1 {
+		t.Fatalf("unsupported still: %+v", s)
+	}
+	_ = a
+	_ = unsup
+}
+
+func TestDisabledDoesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.node(".jpg", e.locID, []int{1})
+	e.cfg.Enabled = false
+	if s, err := e.worker().Run(context.Background()); err != nil || s != (Stats{}) {
+		t.Fatalf("disabled run: %+v %v", s, err)
+	}
+	if e.world.calls != 0 {
+		t.Fatal("engine called while disabled")
+	}
+}
+
+func TestStartWaitWithPool(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 5; i++ {
+		e.node(".jpg", e.locID, []int{i % 2})
+	}
+	notified := make(chan struct{}, 16)
+	w := NewWorker(e.db, nil, nil, nil, e.crops, func() Config { return e.cfg }, 3, nil,
+		WithDetector(func(Config) Detector { return e.world }), WithFrameSource(e.world),
+		WithNotify(func() { notified <- struct{}{} }))
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	deadline := time.After(10 * time.Second)
+	for got := 0; got < 5; got++ {
+		select {
+		case <-notified:
+		case <-deadline:
+			t.Fatalf("only %d of 5 nodes committed", got)
+		}
+	}
+	cancel()
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait did not return")
+	}
+	e.checkSums()
+	rows, _ := e.db.Reader.CountFaceScanStates(context.Background())
+	sort.Slice(rows, func(i, j int) bool { return rows[i].State < rows[j].State })
+	if len(rows) != 1 || rows[0].State != "DONE" || rows[0].Count != 5 {
+		t.Fatalf("states = %+v", rows)
+	}
+}
+
+// Cluster counts cover live assets only; a trashed clip does not count.
+func TestClusterCountsSkipTrashedAssets(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	count := func() int64 {
+		rows, err := e.db.Reader.ListFaceClusterSummaries(ctx, sqlcgen.ListFaceClusterSummariesParams{Named: -1, Lim: 10})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("summaries = %+v %v", rows, err)
+		}
+		return rows[0].Count
+	}
+	if count() != 2 {
+		t.Fatal("setup")
+	}
+	e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, b) })
+	if got := count(); got != 1 {
+		t.Fatalf("count with a trashed clip = %d, want 1", got)
+	}
+	_ = a
+}
+
+// A named person whose only face is rejected is removed, not stranded:
+// their next face starts an unnamed person that can be named again.
+func TestNamedClusterWithoutFacesIsRemoved(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, e.appearances(a)[0].ID); return err })
+	e.checkSums()
+	if _, err := e.db.Reader.GetFaceCluster(ctx, c); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("empty named cluster kept: %v", err)
+	}
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	if e.appearances(b)[0].State != StateUnnamed && e.appearances(b)[0].State != StateAssigned {
+		t.Fatalf("next face = %+v", e.appearances(b)[0])
+	}
+}
+
+// "Not this person" survives a rescan of the asset.
+func TestRejectionSurvivesRescan(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	anna := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, anna, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, e.appearances(b)[0].ID); return err })
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: b, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	if s := e.run(); s.Done != 1 {
+		t.Fatalf("not rescanned: %+v", s)
+	}
+	e.checkSums()
+	after := e.appearances(b)[0]
+	if after.ClusterID.Int64 == anna || e.people(b)["Anna"] != "" {
+		t.Fatalf("rejected person re-assigned after rescan: %+v %v", after, e.people(b))
+	}
+	rej, err := e.db.Reader.ListFaceRejectionsForAppearance(ctx, after.ID)
+	if err != nil || len(rej) != 1 || rej[0] != anna {
+		t.Fatalf("rejection not carried over: %v %v", rej, err)
+	}
+}
+
+func TestMergeTwoDifferentNamesIsRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Anna"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, cb, "Bob"); return err })
+	var err error
+	e.tx(func(q *sqlcgen.Queries) error { _, err = MergeClustersTx(ctx, q, ca, cb); return nil })
+	if !errors.Is(err, ErrNamesDiffer) {
+		t.Fatalf("merge Anna into Bob = %v", err)
+	}
+}
+
+type noFFmpeg struct{ *world }
+
+func (noFFmpeg) HasFFmpeg() bool { return false }
+func (noFFmpeg) VideoFrame(context.Context, string, float64) ([]byte, error) {
+	return nil, nil
+}
+
+// Without ffmpeg a video fails (retried, with the reason) rather than being
+// skipped for good.
+func TestMissingFFmpegIsAFailureNotASkip(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.node(".mp4", e.locID, []int{1})
+	w := e.worker(WithFrameSource(noFFmpeg{e.world}))
+	s, err := w.Run(context.Background())
+	if err != nil || s.Failed != 1 {
+		t.Fatalf("stats = %+v %v", s, err)
+	}
+	rows, _ := e.db.Reader.ListFaceScanCandidates(context.Background(), sqlcgen.ListFaceScanCandidatesParams{Model: e.cfg.Model, Lim: 10})
+	if len(rows) != 1 || rows[0].ID != a {
+		t.Fatalf("a failed scan must be retried: %+v", rows)
+	}
+}
+
+// A rescan that no longer finds a named person's face does not delete the
+// person: they stay, with no faces, until a person forgets them.
+func TestRescanNeverRemovesANamedPerson(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, path := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.world.frames[path] = [][]int{{}} // the face is no longer detected
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: a, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	e.run()
+	if _, err := e.db.Reader.GetFaceCluster(ctx, c); err != nil {
+		t.Fatalf("named person removed by a rescan: %v", err)
+	}
+	rows, err := e.db.Reader.ListFaceClusterSummaries(ctx, sqlcgen.ListFaceClusterSummariesParams{Named: -1, MinCount: 2, Lim: 10})
+	if err != nil || len(rows) != 1 || rows[0].PersonName.String != "Anna" || rows[0].Count != 0 {
+		t.Fatalf("named person with no faces must stay listed: %+v %v", rows, err)
+	}
+	// Naming the person again when they reappear joins the old name.
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) {
+		kept, err = NameClusterTx(ctx, q, e.clusterOf(b, 0), "anna")
+		return err
+	})
+	e.checkSums()
+	if kept != c || e.people(b)["Anna"] != "faces" {
+		t.Fatalf("rename into empty named person: kept %d want %d, people %v", kept, c, e.people(b))
+	}
+}
+
+// Moving a rejected face back into the person clears the rejection, so the
+// next rescan does not undo the correction.
+func TestMoveBackClearsRejection(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	anna := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, anna, "Anna"); return err })
+	app := e.appearances(b)[0]
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, app.ID); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := MoveTx(ctx, q, app.ID, anna); return err })
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: b, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	e.run()
+	e.checkSums()
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("correction undone by rescan: %v %+v", got, e.appearances(b))
+	}
+}
+
+// Renaming a person to another person's name merges them, even when the
+// renamed one already had a different name.
+func TestRenameIntoAnotherNameMerges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Alice"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, cb, "Alicia"); return err })
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) { kept, err = NameClusterTx(ctx, q, cb, "Alice"); return err })
+	e.checkSums()
+	if kept != ca || e.people(b)["Alice"] != "faces" || e.people(b)["Alicia"] != "" {
+		t.Fatalf("kept %d want %d, people %v", kept, ca, e.people(b))
+	}
+}

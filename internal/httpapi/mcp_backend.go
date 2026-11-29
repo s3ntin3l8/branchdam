@@ -88,6 +88,14 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 	if location != nil {
 		loc = location.Body.Location
 	}
+	faceList, err := b.s.handleAssetFaces(ctx, &AssetPathInput{ID: id})
+	if err != nil && !humaNotFound(err) {
+		return nil, err
+	}
+	faceRows := []assetFaceDTO{}
+	if faceList != nil {
+		faceRows = faceList.Body.Faces
+	}
 	tagRows := []tagDTO{}
 	if tags != nil {
 		tagRows = tags.Body.Tags
@@ -103,6 +111,7 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 		Tags        []tagDTO           `json:"tags"`
 		Annotations []annotationDTO    `json:"annotations"`
 		Location    *locationDTO       `json:"location"`
+		Faces       []assetFaceDTO     `json:"faces"`
 	}{
 		Asset:       asset.Body,
 		Metadata:    meta.Body.Metadata,
@@ -110,6 +119,7 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 		Tags:        tagRows,
 		Annotations: noteRows,
 		Location:    loc,
+		Faces:       faceRows,
 	}, nil
 }
 

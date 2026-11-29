@@ -1,0 +1,250 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
+)
+
+func faceVec(p int) faces.Vec {
+	r := rand.New(rand.NewPCG(uint64(p), 7))
+	v := make(faces.Vec, faces.Dim)
+	for i := range v {
+		v[i] = float32(r.NormFloat64())
+	}
+	return v.Normalize()
+}
+
+func faceTrack(p int) faces.Track {
+	return faces.Track{Sum: faceVec(p), Frames: 2, BestScore: 0.9, BestMs: 5000,
+		BestBox: faces.NormBox{X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.4}, FirstMs: 0, LastMs: 10000}
+}
+
+func TestFaceRoutes(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	srv.faceCrops = faces.NewCrops(t.TempDir())
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	adminCookie, adminID := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+	bobCookie, _ := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	readToken, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	enrichToken, _, err := patSvc.Mint(ctx, adminID, "enrich", []string{"mcp:enrich"}, 0)
+	require.NoError(t, err)
+
+	// Two clips with Anna (person 1), one with Bob (person 2).
+	var clipA, clipB, clipC int64
+	var appA []int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "f", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		ids := make([]int64, 3)
+		for i := range ids {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198cccc-0000-7000-8000-00000000000%d", i+1), StorageLocationID: loc.ID,
+				FilePath: fmt.Sprintf("/archive/c%d.mov", i), FileName: fmt.Sprintf("c%d.mov", i), FileExt: "mov",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[i] = n.ID
+		}
+		clipA, clipB, clipC = ids[0], ids[1], ids[2]
+		if _, appA, err = faces.RescanTx(ctx, q, clipA, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
+			return err
+		}
+		if _, _, err = faces.RescanTx(ctx, q, clipB, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
+			return err
+		}
+		_, _, err = faces.RescanTx(ctx, q, clipC, []faces.Track{faceTrack(2)}, "buffalo_l", 0.6)
+		return err
+	})
+	require.NoError(t, err)
+	require.NoError(t, srv.faceCrops.Write(appA[0], []byte("\xff\xd8jpeg")))
+
+	do := func(req *http.Request) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		// No face fingerprint ever leaves the server.
+		assert.NotContains(t, strings.ToLower(rr.Body.String()), "embedding", "%s %s", req.Method, req.URL)
+		return rr
+	}
+
+	type clustersOut struct {
+		Clusters []faceClusterDTO `json:"clusters"`
+	}
+	list := getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters?minAppearances=1", bobCookie, nil))
+	require.Len(t, list.Clusters, 2)
+	anna := list.Clusters[0]
+	assert.Equal(t, int64(2), anna.Count)
+	assert.Equal(t, appA[0], anna.CoverID)
+	// minAppearances=2 (the default) hides one-off strangers.
+	byDefault := getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters", bobCookie, nil))
+	require.Len(t, byDefault.Clusters, 1)
+
+	// MCP read tokens read; assistants cannot write.
+	rr := do(bearerJSON(http.MethodGet, "/api/v1/faces/clusters", readToken, ""))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	// Face crops are not for assistant tokens.
+	rr = do(bearerJSON(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), readToken, ""))
+	assert.NotEqual(t, http.StatusOK, rr.Code)
+	rr = do(bearerJSON(http.MethodPut, fmt.Sprintf("/api/v1/faces/clusters/%d", anna.ID), enrichToken, `{"name":"Anna"}`))
+	assert.Contains(t, []int{http.StatusForbidden, http.StatusUnauthorized}, rr.Code, rr.Body.String())
+
+	// A non-admin person names Anna: both clips are tagged.
+	rr = do(withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/faces/clusters/%d", anna.ID), bobCookie, []byte(`{"name":" Anna "}`)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	byPerson := getJSON[struct {
+		Assets []assetDTO `json:"assets"`
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?person=Anna", bobCookie, nil))
+	require.Len(t, byPerson.Assets, 2)
+
+	assetFaces := getJSON[struct {
+		Faces []assetFaceDTO `json:"faces"`
+	}](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/faces", clipA), bobCookie, nil))
+	require.Len(t, assetFaces.Faces, 1)
+	assert.Equal(t, "Anna", assetFaces.Faces[0].Name)
+	assert.Equal(t, int64(5000), assetFaces.Faces[0].BestFrameMs)
+
+	// The crop is served; an unknown one is a 404.
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "image/jpeg", rr.Header().Get("Content-Type"))
+	rr = do(withSessionCookie(http.MethodGet, "/api/v1/faces/appearances/999/crop", bobCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+
+	// Naming Bob "anna" merges him into Anna (the same person).
+	bobCluster := list.Clusters[1].ID
+	rr = do(withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/faces/clusters/%d", bobCluster), adminCookie, []byte(`{"name":"anna"}`)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var kept struct {
+		ID int64 `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &kept))
+	assert.Equal(t, anna.ID, kept.ID)
+
+	// Reject on clip C: "not Anna".
+	cFaces := getJSON[struct {
+		Faces []assetFaceDTO `json:"faces"`
+	}](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/faces", clipC), bobCookie, nil))
+	rr = do(withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/reject", cFaces.Faces[0].ID), bobCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	rr = do(withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/confirm", cFaces.Faces[0].ID), bobCookie, nil))
+	assert.Equal(t, http.StatusConflict, rr.Code, "confirm of a non-proposal")
+
+	// A crop of a trashed asset is not served; it is again after restore.
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, clipA) }))
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code, "crop of a trashed asset")
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.UntrashNode(ctx, clipA) }))
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
+	assert.Equal(t, http.StatusOK, rr.Code, "crop after restore")
+
+	// Rescan and wipe are admin-only.
+	rr = do(withSessionCookie(http.MethodPost, "/api/v1/faces/rescan", bobCookie, []byte(`{}`)))
+	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	rr = do(withSessionCookie(http.MethodDelete, "/api/v1/faces", bobCookie, nil))
+	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+
+	// Forget Anna: tags, appearances and crops go.
+	rr = do(withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/faces/clusters/%d", anna.ID), bobCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	_, statErr := os.Stat(srv.faceCrops.Path(appA[0]))
+	assert.True(t, os.IsNotExist(statErr), "crop survived forget")
+	byPerson = getJSON[struct {
+		Assets []assetDTO `json:"assets"`
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?person=Anna", bobCookie, nil))
+	assert.Empty(t, byPerson.Assets)
+	rr = do(withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/faces/clusters/%d", anna.ID), bobCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+	// A crop file that outlived its face (a race with forget) is not served.
+	require.NoError(t, srv.faceCrops.Write(appA[0], []byte("\xff\xd8stale")))
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+
+	status := getJSON[struct {
+		Enabled bool             `json:"enabled"`
+		Scans   map[string]int64 `json:"scans"`
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/status", bobCookie, nil))
+	assert.False(t, status.Enabled)
+
+	rr = do(withSessionCookie(http.MethodDelete, "/api/v1/faces", adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	list = getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters?minAppearances=0", adminCookie, nil))
+	assert.Empty(t, list.Clusters)
+
+	events := map[string]bool{}
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 100})
+	require.NoError(t, err)
+	for _, r := range rows {
+		events[r.Event] = true
+	}
+	for _, e := range []string{"face.named", "face.merged", "face.rejected", "face.forgotten", "face.wiped"} {
+		assert.True(t, events[e], "audit event %s missing", e)
+	}
+	_ = clipB
+}
+
+// A person's reject that takes a named person's last face removes them and
+// writes face.forgotten with the reason.
+func TestRejectLastFaceAuditsRemoval(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	var appID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "r", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198dede-0000-7000-8000-000000000001", StorageLocationID: loc.ID,
+			FilePath: "/archive/solo.mov", FileName: "solo.mov", FileExt: "mov",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		_, ids, err := faces.RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(5)}, "buffalo_l", 0.6)
+		if err != nil {
+			return err
+		}
+		appID = ids[0]
+		a, err := q.GetFaceAppearance(ctx, appID)
+		if err != nil {
+			return err
+		}
+		_, err = faces.NameClusterTx(ctx, q, a.ClusterID.Int64, "Solo")
+		return err
+	}))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/reject", appID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 20})
+	require.NoError(t, err)
+	found := false
+	for _, r := range rows {
+		if r.Event == "face.forgotten" && strings.Contains(r.DetailsJson, "no faces left") && strings.Contains(r.DetailsJson, "Solo") {
+			found = true
+			assert.NotEmpty(t, r.ResourceID.String, "audit row names the removed cluster")
+		}
+	}
+	assert.True(t, found, "face.forgotten audit for the emptied person")
+}

@@ -88,7 +88,7 @@ func registerTools(s *sdkmcp.Server, b Backend) {
 			return textResult(countSummary(body, "cameraModels", "camera model", "camera models", "list_facets")), body, nil
 		})
 
-	sdkmcp.AddTool(s, tool("get_asset", "Fetch one asset: detail, extracted metadata, sync status, tags, annotations and location. Tags and annotations include source (user or assistant). location is null when unknown; its source is exif, dji_srt, lineage or user."),
+	sdkmcp.AddTool(s, tool("get_asset", "Fetch one asset: detail, extracted metadata, sync status, tags, annotations and location. Tags and annotations include source (user or assistant). location is null when unknown; its source is exif, dji_srt, lineage or user. faces lists recognised people with the time range they appear in (milliseconds), when face recognition is on."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err

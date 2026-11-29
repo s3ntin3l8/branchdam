@@ -97,6 +97,7 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/audit` | `actor_audit` log writes/reads for admin actions (scan, settings, prune, restart, pairing lifecycle) |
 | `internal/djisrt` | Parses a DJI `.srt` flight-telemetry sidecar down to one representative GPS point |
 | `internal/email` | Outbound email `Notifier` (`smtp` or `log` provider) for password-reset links |
+| `internal/faces` | Opt-in face recognition on originals: frame sampling, Immich ML client, within-clip tracks, cluster matching, background worker; embeddings never leave the server (`docs/people.md`) |
 | `internal/immich` | Minimal Immich HTTP client for the external-library scan trigger; no DB access |
 | `internal/metadata` | Pure planning of which EXIF/XMP identity tags a child inherits from its parent |
 | `internal/naming` | Filename-stem normalization and the ingest naming template, shared by pipeline and graph |

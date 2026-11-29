@@ -107,7 +107,39 @@ type Config struct {
 	Trash      Trash      `yaml:"trash"`
 	Metadata   Metadata   `yaml:"metadata"`
 	Map        Map        `yaml:"map"`
+	Faces      Faces      `yaml:"faces"`
 	MCP        MCP        `yaml:"mcp"`
+}
+
+// Faces configures face recognition (internal/faces, docs/people.md).
+// Off by default: face embeddings are biometric data. Detection runs in
+// Immich's machine-learning service at MLURL, which receives sampled frames
+// unauthenticated, so it must stay on the internal network.
+type Faces struct {
+	// Enabled turns the face worker on (default false).
+	Enabled bool `yaml:"enabled"`
+	// MLURL is the base URL of an immich-machine-learning service, e.g.
+	// http://immich-machine-learning:3003.
+	MLURL string `yaml:"mlUrl"`
+	// Model is the facial-recognition model the service runs (default
+	// buffalo_l, Immich's default). Fingerprints of two models are not
+	// comparable: the worker scans nothing while another model's data exists.
+	Model string `yaml:"model"`
+	// MinScorePercent is the minimum detection confidence, 1-99 (default 70).
+	MinScorePercent int `yaml:"minScorePercent"`
+	// AutoAssignPercent is the cosine similarity, 1-99, at or above which a
+	// face is tagged with a named person without review (default 60).
+	AutoAssignPercent int `yaml:"autoAssignPercent"`
+	// FrameIntervalSec is the spacing of sampled video frames (default 10).
+	FrameIntervalSec int `yaml:"frameIntervalSec"`
+	// MaxFramesPerClip caps the frames sampled from one video (default 20).
+	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
+	// FrameMaxPx is the longest edge frames are scaled to before detection
+	// (default 1600).
+	FrameMaxPx int `yaml:"frameMaxPx"`
+	// Concurrency is how many assets are sampled and detected at once
+	// (default 1).
+	Concurrency int `yaml:"concurrency"`
 }
 
 // Map configures the asset location map view in the web UI.
@@ -568,6 +600,15 @@ func defaultConfig() Config {
 		Metadata: Metadata{
 			AutoInherit:  true,
 			AutoLocation: true,
+		},
+		Faces: Faces{
+			Model:             "buffalo_l",
+			MinScorePercent:   70,
+			AutoAssignPercent: 60,
+			FrameIntervalSec:  10,
+			MaxFramesPerClip:  20,
+			FrameMaxPx:        1600,
+			Concurrency:       1,
 		},
 		Map: Map{
 			Enabled:     true,

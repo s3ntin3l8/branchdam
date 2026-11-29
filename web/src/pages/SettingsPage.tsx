@@ -57,6 +57,7 @@ export const GROUP_TO_CATEGORY: Record<string, string> = {
   "Trash & Retention": "maintenance",
   "Ingest & Archive": "maintenance",
   Map: "appearance",
+  Faces: "integrations",
 };
 
 function ReadOnlyValue({ field }: { field: SettingsField }) {

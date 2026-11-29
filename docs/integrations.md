@@ -132,6 +132,9 @@ branchDAM integrates with self-hosted [Immich](https://immich.app) instances to 
 
 ### Recognised people import
 
+This covers exports only. For camera originals, see branchDAM's own face recognition in
+[people.md](people.md); both write `node_people`, and a name from either is searchable.
+
 The API key needs **`person.read` and `asset.read`**, in addition to the library scan
 permission. Every six hours branchDAM reads named, non-hidden people from `GET /api/people`
 (trimming surrounding name whitespace) and paginates `POST /api/search/metadata` with `personIds`, `page` and `size: 250`.

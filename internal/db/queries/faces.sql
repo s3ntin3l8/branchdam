@@ -1,0 +1,382 @@
+-- name: ListFaceScanCandidates :many
+-- Originals the face worker still has to scan, in node-id order after
+-- after_id (keyset). An original is a live image or video that is not on an
+-- exports tier and is not the target of an active, accepted PROXY_OF or
+-- FINAL_EXPORT edge (proxies inherit their master's people; exports keep the
+-- Immich import). Rescanned when the file changed (stamp is
+-- mtime_unix:size_bytes) or the model changed; a FAILED scan is retried
+-- until it has failed 3 times for the same stamp and model. .lrf is a DJI
+-- low-res proxy and is left out.
+SELECT n.id, n.node_uuid, n.file_path, n.file_ext,
+       CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
+       CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
+                      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                 THEN s.attempts ELSE 0 END AS INTEGER) AS attempts
+FROM media_nodes n
+JOIN storage_locations l ON l.id = n.storage_location_id
+LEFT JOIN face_scan_state s ON s.node_id = n.id
+WHERE n.id > sqlc.arg('after_id')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND l.tier <> 'TIER2_EXPORTS'
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+  AND (s.node_id IS NULL
+       OR s.model <> sqlc.arg('model')
+       OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (s.state = 'FAILED' AND s.attempts < 3))
+ORDER BY n.id
+LIMIT sqlc.arg('lim');
+
+-- name: UpsertFaceScanState :exec
+INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+ON CONFLICT (node_id) DO UPDATE SET
+    state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
+    model = excluded.model, stamp = excluded.stamp, frames = excluded.frames,
+    scanned_at = unixepoch();
+
+-- name: CountFaceScanStates :many
+SELECT state, COUNT(*) AS count FROM face_scan_state GROUP BY state ORDER BY state;
+
+-- name: DeleteFaceScanState :execrows
+DELETE FROM face_scan_state WHERE node_id = ?1;
+
+-- name: DeleteAllFaceScanStates :execrows
+DELETE FROM face_scan_state;
+
+-- name: ListFaceClusters :many
+-- Every cluster, id order, for the matcher.
+SELECT id, person_name, hidden, embedding_sum, n FROM face_clusters ORDER BY id;
+
+-- name: GetFaceCluster :one
+SELECT id, person_name, hidden, embedding_sum, n, created_at, updated_at FROM face_clusters WHERE id = ?1;
+
+-- name: GetFaceClusterByName :one
+SELECT id, person_name, hidden, embedding_sum, n, created_at, updated_at
+FROM face_clusters WHERE person_name = sqlc.arg('name') COLLATE NOCASE;
+
+-- name: InsertFaceCluster :one
+INSERT INTO face_clusters (person_name, embedding_sum, n) VALUES (?1, ?2, ?3)
+RETURNING id;
+
+-- name: UpdateFaceClusterSum :exec
+UPDATE face_clusters SET embedding_sum = ?2, n = ?3, updated_at = unixepoch() WHERE id = ?1;
+
+-- name: SetFaceClusterName :exec
+UPDATE face_clusters SET person_name = ?2, updated_at = unixepoch() WHERE id = ?1;
+
+-- name: SetFaceClusterHidden :execrows
+UPDATE face_clusters SET hidden = ?2, updated_at = unixepoch() WHERE id = ?1;
+
+-- name: DeleteFaceCluster :execrows
+DELETE FROM face_clusters WHERE id = ?1;
+
+-- name: DeleteRejectionsOfEmptyFaceClusters :exec
+-- An unnamed cluster with no face left (every member rejected, moved or
+-- rescanned away) is noise. Its rejections go first so
+-- DeleteEmptyFaceClusters can remove it. Named clusters are never removed
+-- automatically: a person's name is only dropped by that person's own
+-- action (DeleteFaceClusterIfEmpty, audited) or by forgetting them.
+DELETE FROM face_rejections
+WHERE cluster_id IN (SELECT c.id FROM face_clusters c
+                     WHERE c.n = 0 AND c.person_name IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = c.id));
+
+-- name: DeleteEmptyFaceClusters :execrows
+DELETE FROM face_clusters
+WHERE n = 0 AND person_name IS NULL
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
+  AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id);
+
+-- name: DeleteRejectionsOfClusterIfEmpty :exec
+DELETE FROM face_rejections
+WHERE face_rejections.cluster_id = CAST(sqlc.arg('cluster') AS INTEGER)
+  AND (SELECT c.n FROM face_clusters c WHERE c.id = CAST(sqlc.arg('cluster') AS INTEGER)) = 0
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = CAST(sqlc.arg('cluster') AS INTEGER));
+
+-- name: DeleteFaceClusterIfEmpty :one
+-- A person's own reject or move took the last face of a cluster: remove
+-- it (named or not, since an empty cluster can never match again) and
+-- return its name for the audit log.
+DELETE FROM face_clusters
+WHERE face_clusters.id = CAST(sqlc.arg('cluster') AS INTEGER) AND face_clusters.n = 0
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
+  AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
+RETURNING id, person_name;
+
+-- name: DeleteFaceRejection :exec
+-- A person put the face back into a cluster they once ruled out.
+DELETE FROM face_rejections WHERE appearance_id = ?1 AND cluster_id = ?2;
+
+-- name: DeleteAllFaceClusters :execrows
+DELETE FROM face_clusters;
+
+-- name: InsertFaceAppearance :one
+INSERT INTO face_appearances (node_id, cluster_id, embedding, best_score, best_frame_ms,
+                              x1, y1, x2, y2, first_ms, last_ms, frames,
+                              state, assigned_by, similarity, model)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+RETURNING id;
+
+-- name: GetFaceAppearance :one
+SELECT id, node_id, cluster_id, embedding, best_score, best_frame_ms, x1, y1, x2, y2,
+       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at
+FROM face_appearances WHERE id = ?1;
+
+-- name: ListFaceAppearancesForNode :many
+SELECT id, node_id, cluster_id, embedding, state FROM face_appearances WHERE node_id = ?1 ORDER BY id;
+
+-- name: ListFaceAppearanceIDsForCluster :many
+SELECT id, embedding, state FROM face_appearances WHERE cluster_id = ?1 ORDER BY id;
+
+-- name: UpdateFaceAppearanceAssignment :exec
+UPDATE face_appearances SET cluster_id = ?2, state = ?3, assigned_by = ?4, similarity = ?5 WHERE id = ?1;
+
+-- name: AssignUnnamedAppearancesInCluster :exec
+-- A person named an unnamed cluster: its members become that person's.
+UPDATE face_appearances SET state = 'ASSIGNED', assigned_by = 'user'
+WHERE cluster_id = ?1 AND state = 'UNNAMED';
+
+-- name: MoveFaceAppearancesToCluster :exec
+-- Merging cluster from into into. Counted members (ASSIGNED, UNNAMED) take
+-- into's state; proposals (NEEDS_REVIEW) follow along as proposals.
+UPDATE face_appearances
+SET cluster_id = CAST(sqlc.arg('into_id') AS INTEGER),
+    state = CASE WHEN state = 'NEEDS_REVIEW' THEN 'NEEDS_REVIEW'
+                 WHEN CAST(sqlc.arg('into_named') AS INTEGER) = 1 THEN 'ASSIGNED' ELSE 'UNNAMED' END,
+    assigned_by = CASE WHEN state = 'NEEDS_REVIEW' THEN NULL
+                       WHEN CAST(sqlc.arg('into_named') AS INTEGER) = 1 THEN coalesce(assigned_by, 'user') ELSE NULL END
+WHERE cluster_id = CAST(sqlc.arg('from_id') AS INTEGER);
+
+-- name: DeleteFaceAppearance :exec
+DELETE FROM face_appearances WHERE id = ?1;
+
+-- name: DeleteFaceAppearancesForCluster :many
+DELETE FROM face_appearances WHERE cluster_id = ?1 RETURNING id;
+
+-- name: DeleteAllFaceAppearances :many
+DELETE FROM face_appearances RETURNING id;
+
+-- name: InsertFaceRejection :exec
+INSERT INTO face_rejections (appearance_id, cluster_id) VALUES (?1, ?2)
+ON CONFLICT (appearance_id, cluster_id) DO NOTHING;
+
+-- name: ListFaceRejectionsForAppearance :many
+SELECT cluster_id FROM face_rejections WHERE appearance_id = ?1;
+
+-- name: DeleteFaceRejectionsForAppearance :exec
+DELETE FROM face_rejections WHERE appearance_id = ?1;
+
+-- name: DeleteFaceRejectionsForCluster :exec
+DELETE FROM face_rejections WHERE cluster_id = ?1;
+
+-- name: DeleteFaceRejectionsForClusterMembers :exec
+DELETE FROM face_rejections
+WHERE appearance_id IN (SELECT fa.id FROM face_appearances fa WHERE fa.cluster_id = sqlc.arg('cluster_id'));
+
+-- name: DeleteAllFaceRejections :exec
+DELETE FROM face_rejections;
+
+-- name: DeleteStaleFacePeople :execrows
+-- node_people rows from faces that no assigned appearance of a named,
+-- visible cluster explains any more (renamed, hidden, forgotten, rejected).
+DELETE FROM node_people
+WHERE source = 'faces' AND NOT EXISTS (
+    SELECT 1 FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+    WHERE a.node_id = node_people.node_id AND a.state = 'ASSIGNED'
+      AND c.hidden = 0 AND c.person_name = node_people.person_name);
+
+-- name: InsertMissingFacePeople :execrows
+-- One faces row per node and named, visible person among its assigned
+-- appearances. A name a person removed from the node (node_people_hidden)
+-- is never re-added; a name the node already has from another source
+-- (immich, user, lineage) is left as it is.
+INSERT INTO node_people (node_id, person_name, source)
+SELECT DISTINCT a.node_id, c.person_name, 'faces'
+FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.state = 'ASSIGNED' AND c.hidden = 0 AND c.person_name IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = a.node_id AND h.person_name = c.person_name)
+ON CONFLICT (node_id, person_name) DO NOTHING;
+
+-- name: DeleteStaleFacesProxyPeople :execrows
+-- faces_proxy rows whose master edge or master faces row is gone.
+DELETE FROM node_people
+WHERE source = 'faces_proxy' AND NOT EXISTS (
+    SELECT 1 FROM media_edges e
+    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+                      AND m.person_name = node_people.person_name
+    WHERE e.source_node_id = node_people.source_node_id
+      AND e.target_node_id = node_people.node_id
+      AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'));
+
+-- name: InsertMissingFacesProxyPeople :execrows
+-- A proxy shows the same picture as its master: copy the master's faces
+-- people to each active, accepted PROXY_OF child (lowest master id wins
+-- when a proxy has several).
+INSERT INTO node_people (node_id, person_name, source, source_node_id)
+SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
+FROM media_edges e
+JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+WHERE e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
+GROUP BY e.target_node_id, m.person_name
+ON CONFLICT (node_id, person_name) DO NOTHING;
+
+-- name: DeleteAllFacePeople :execrows
+DELETE FROM node_people WHERE source IN ('faces', 'faces_proxy');
+
+-- name: ListFaceClusterSummaries :many
+-- The people page: named clusters first (by name), then unnamed by size.
+-- count is members (ASSIGNED or UNNAMED); review counts open proposals.
+-- cover is the member with the best detection score. All three count live
+-- assets only (not archived, trashed or superseded), like the review queue;
+-- the matcher's embedding_sum still includes every member.
+SELECT c.id, c.person_name, c.hidden,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+             WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) AS INTEGER) AS count,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+             WHERE a.cluster_id = c.id AND a.state = 'NEEDS_REVIEW') AS INTEGER) AS review,
+       CAST(coalesce((SELECT a.id FROM face_appearances a
+                      JOIN media_nodes ln ON ln.id = a.node_id
+                      AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+                      WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
+                      ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
+FROM face_clusters c
+WHERE (c.hidden = sqlc.arg('hidden'))
+  AND (CAST(sqlc.arg('named') AS INTEGER) = -1
+       OR (CAST(sqlc.arg('named') AS INTEGER) = 1) = (c.person_name IS NOT NULL))
+  -- min_count hides one-off unnamed strangers; a named person is always
+  -- listed, even with no live face left, so they can be seen and forgotten.
+  AND (c.person_name IS NOT NULL
+       OR (SELECT COUNT(*) FROM face_appearances a
+           JOIN media_nodes ln ON ln.id = a.node_id
+            AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER))
+ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: ListFaceClusterAppearances :many
+SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a.last_ms,
+       a.frames, a.state, a.assigned_by, a.similarity
+FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
+WHERE a.cluster_id = ?1
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
+ORDER BY a.state = 'NEEDS_REVIEW', a.best_score DESC, a.id
+LIMIT ?2 OFFSET ?3;
+
+-- name: ListNodeFaceAppearances :many
+SELECT a.id, a.cluster_id, c.person_name, CAST(coalesce(c.hidden, 0) AS INTEGER) AS hidden,
+       a.best_frame_ms, a.first_ms, a.last_ms, a.frames, a.state, a.assigned_by, a.similarity,
+       a.x1, a.y1, a.x2, a.y2
+FROM face_appearances a LEFT JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.node_id = ?1
+ORDER BY a.first_ms, a.id;
+
+-- name: ListFaceReviewQueue :many
+-- Open proposals, highest similarity first, for live nodes only.
+SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.cluster_id, c.person_name,
+       a.similarity, a.best_frame_ms
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+JOIN media_nodes n ON n.id = a.node_id
+WHERE a.state = 'NEEDS_REVIEW'
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
+ORDER BY a.similarity DESC, a.id
+LIMIT ?1 OFFSET ?2;
+
+-- name: CountFaceReviewQueue :one
+SELECT COUNT(*) FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
+WHERE a.state = 'NEEDS_REVIEW'
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL;
+
+-- name: CountFaceAppearancesOtherModel :one
+-- Face data made with a different model: embeddings of two models cannot
+-- be compared, so the worker refuses to scan until it is wiped.
+SELECT COUNT(*) FROM face_appearances WHERE model <> sqlc.arg('model');
+
+-- name: GetFaceClusterSummary :one
+SELECT c.id, c.person_name, c.hidden,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+             WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) AS INTEGER) AS count,
+       CAST((SELECT COUNT(*) FROM face_appearances a
+             JOIN media_nodes ln ON ln.id = a.node_id
+             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+             WHERE a.cluster_id = c.id AND a.state = 'NEEDS_REVIEW') AS INTEGER) AS review,
+       CAST(coalesce((SELECT a.id FROM face_appearances a
+                      JOIN media_nodes ln ON ln.id = a.node_id
+                      AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+                      WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
+                      ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
+FROM face_clusters c WHERE c.id = ?1;
+
+-- name: ListFaceProposalsForCluster :many
+SELECT id FROM face_appearances WHERE cluster_id = ?1 AND state = 'NEEDS_REVIEW' ORDER BY id;
+
+-- name: DeleteStaleFacePeopleForNode :execrows
+-- DeleteStaleFacePeople scoped to one node (the worker, per committed scan).
+DELETE FROM node_people
+WHERE node_people.node_id = sqlc.arg('node_id') AND node_people.source = 'faces' AND NOT EXISTS (
+    SELECT 1 FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+    WHERE a.node_id = node_people.node_id AND a.state = 'ASSIGNED'
+      AND c.hidden = 0 AND c.person_name = node_people.person_name);
+
+-- name: InsertMissingFacePeopleForNode :execrows
+INSERT INTO node_people (node_id, person_name, source)
+SELECT DISTINCT a.node_id, c.person_name, 'faces'
+FROM face_appearances a JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.node_id = sqlc.arg('node_id') AND a.state = 'ASSIGNED' AND c.hidden = 0
+  AND c.person_name IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = a.node_id AND h.person_name = c.person_name)
+ON CONFLICT (node_id, person_name) DO NOTHING;
+
+-- name: DeleteStaleFacesProxyPeopleForMaster :execrows
+DELETE FROM node_people
+WHERE node_people.source = 'faces_proxy' AND node_people.source_node_id = sqlc.arg('master_id') AND NOT EXISTS (
+    SELECT 1 FROM media_edges e
+    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+                      AND m.person_name = node_people.person_name
+    WHERE e.source_node_id = node_people.source_node_id
+      AND e.target_node_id = node_people.node_id
+      AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'));
+
+-- name: InsertMissingFacesProxyPeopleForMaster :execrows
+INSERT INTO node_people (node_id, person_name, source, source_node_id)
+SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
+FROM media_edges e
+JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+WHERE e.source_node_id = sqlc.arg('master_id')
+  AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
+GROUP BY e.target_node_id, m.person_name
+ON CONFLICT (node_id, person_name) DO NOTHING;
+
+-- name: ListFaceRejectionsForNode :many
+-- The "not this person" decisions on a node's current faces, carried over
+-- to the matching new faces when the node is rescanned.
+SELECT r.appearance_id, r.cluster_id
+FROM face_rejections r JOIN face_appearances a ON a.id = r.appearance_id
+WHERE a.node_id = ?1
+ORDER BY r.appearance_id, r.cluster_id;

@@ -33,6 +33,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/email"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
@@ -159,6 +160,11 @@ type Deps struct {
 	// automatic one comes back without waiting for the interval.
 	Geotag       *geotag.Worker
 	ImmichPeople peopleSyncer
+
+	// Faces, if set, is kicked after an admin rescan; FaceCrops serves
+	// face crop images and is cleaned when people are forgotten.
+	Faces     *faces.Worker
+	FaceCrops *faces.Crops
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -237,6 +243,8 @@ type Server struct {
 	watcher        *pipeline.WatcherSupervisor
 	geotag         *geotag.Worker
 	immichPeople   peopleSyncer
+	faces          *faces.Worker
+	faceCrops      *faces.Crops
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -349,6 +357,8 @@ func New(d Deps) *Server {
 		watcher:        d.Watcher,
 		geotag:         d.Geotag,
 		immichPeople:   d.ImmichPeople,
+		faces:          d.Faces,
+		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,
 		requestRestart: d.RequestRestart,
@@ -462,6 +472,8 @@ func (s *Server) Handler() http.Handler {
 	// reason -- Huma's response model expects a JSON body, not a raw
 	// image/jpeg byte stream.
 	mux.HandleFunc("GET /api/v1/assets/{id}/thumbnail", s.handleThumbnail)
+	// Face crops, raw image/jpeg for the same reason.
+	mux.HandleFunc("GET /api/v1/faces/appearances/{id}/crop", s.handleFaceCrop)
 	// Asset media streaming with HTTP byte-range support for video and full-res preview
 	mux.HandleFunc("GET /api/v1/assets/{id}/stream", s.handleAssetStream)
 	// Companion pairing /qr.svg is registered directly on the mux, for
@@ -748,7 +760,7 @@ func isOwnPATManagement(r *http.Request) bool {
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path)) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path)) {
 		return false
 	}
 	p, ok := auth.From(r.Context())
