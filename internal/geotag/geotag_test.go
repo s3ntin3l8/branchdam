@@ -1,10 +1,12 @@
 package geotag
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -794,6 +796,24 @@ func hasWrittenKeyPrefix(tags []string, prefix string) bool {
 	return false
 }
 
+// waitForWrittenTag waits until the exiftool double has logged the tag. The
+// worker stamps in the background, so the write lands a moment after the
+// queue is handed over.
+func waitForWrittenTag(t *testing.T, logPath, want string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		tags := writtenTags(t, logPath)
+		if hasWrittenTag(tags, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %q, got %v", want, tags)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestWorkerStampsResolvedPlaceIntoInheritanceChild(t *testing.T) {
 	t.Run("stamps child's own resolved place, not parent's", func(t *testing.T) {
 		e := newEnv(t)
@@ -1141,4 +1161,150 @@ exit 0
 			t.Errorf("expected child2 (Lisbon) in second Run, got %v", writes)
 		}
 	})
+}
+
+// QueueInherit is how a caller that decided a location outside the worker
+// (a person confirmed a location suggestion) gets the file stamped without
+// doing the write inside the request: the node is queued, and the worker
+// stamps it on a later pass, in its own budget.
+func TestQueueInheritStampsTheQueuedNodeOnALaterPass(t *testing.T) {
+	e := newEnv(t)
+	writeLog := exiftoolDouble(t)
+	prober := probe.New()
+
+	parent := e.nodeNamed("parent", ".jpg")
+	child := e.nodeNamed("child", ".jpg")
+	e.writeFile("parent.jpg", []byte("parent bytes\n"))
+	e.writeFile("child.jpg", []byte("child bytes\n"))
+	e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+	// A person set the child's place by hand.
+	e.tx(func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, child, lisbonLat, lisbonLon, e.userID)
+	})
+
+	w := NewWorker(e.db, e.guard, nil, WithBatchSize(10), WithAutoInherit(func() bool { return true }, prober))
+	w.QueueInherit([]int64{child})
+
+	// The queue only holds the node: nothing is written until the worker
+	// drains it.
+	if got := writtenTags(t, writeLog); len(got) != 0 {
+		t.Fatalf("queueing must write no file, got %v", got)
+	}
+
+	if _, err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	writes := writtenTags(t, writeLog)
+	if !hasWrittenTag(writes, "-XMP-photoshop:City=Lisbon") {
+		t.Errorf("expected the queued child to be stamped with Lisbon, got %v", writes)
+	}
+}
+
+// A nil worker is a no-op: the queue is optional wiring.
+func TestQueueInheritOnANilWorker(t *testing.T) {
+	var w *Worker
+	w.QueueInherit([]int64{1, 2, 3})
+	w.Kick()
+}
+
+// The location pass can be off while a queued stamp still has to happen:
+// the queue holds assets whose place a person set, and stamping one writes
+// no location.
+func TestQueuedStampRunsWithTheLocationPassDisabled(t *testing.T) {
+	e := newEnv(t)
+	writeLog := exiftoolDouble(t)
+	prober := probe.New()
+
+	parent := e.nodeNamed("parent", ".jpg")
+	child := e.nodeNamed("child", ".jpg")
+	e.writeFile("parent.jpg", []byte("parent bytes\n"))
+	e.writeFile("child.jpg", []byte("child bytes\n"))
+	e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+	// A person set the child's place by hand.
+	e.tx(func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, child, lisbonLat, lisbonLon, e.userID)
+	})
+
+	w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }),
+		WithAutoInherit(func() bool { return true }, prober))
+	w.QueueInherit([]int64{child})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	defer func() { cancel(); w.Wait() }()
+
+	waitForWrittenTag(t, writeLog, "-XMP-photoshop:City=Lisbon")
+
+	// The disabled worker wrote no location of its own: the child's row is
+	// still the person's.
+	loc := e.mustLoc(child, "user", "Lisbon")
+	if !loc.SetByUserID.Valid || loc.SetByUserID.Int64 != e.userID {
+		t.Errorf("location set_by_user_id = %v, want %d", loc.SetByUserID, e.userID)
+	}
+}
+
+// The stamp queue lives in memory, so a restart between a confirm and the
+// pass that would have drained it loses the pending stamp. The confirmed
+// suggestion row is the durable record: a worker that starts after the
+// restart re-queues it and the file gets its place.
+func TestWorkerRequeuesAConfirmedSuggestionAfterARestart(t *testing.T) {
+	e := newEnv(t)
+	writeLog := exiftoolDouble(t)
+	prober := probe.New()
+
+	parent := e.nodeNamed("parent", ".jpg")
+	child := e.nodeNamed("child", ".jpg")
+	e.writeFile("parent.jpg", []byte("parent bytes\n"))
+	e.writeFile("child.jpg", []byte("child bytes\n"))
+	e.edge(parent, child, "DERIVED_FROM", "AUTO_ACCEPTED", 0.95, "test", "")
+
+	// A person confirmed a suggestion for the child: the asset has the
+	// place, its file does not carry it yet.
+	e.tx(func(q *sqlcgen.Queries) error {
+		if err := SetUserLocationTx(context.Background(), q, child, lisbonLat, lisbonLon, e.userID); err != nil {
+			return err
+		}
+		id, err := q.InsertLocationSuggestion(context.Background(), sqlcgen.InsertLocationSuggestionParams{
+			NodeID: child, Lat: lisbonLat, Lon: lisbonLon, BasisNodeID: parent, EvidenceJson: "{}",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = q.ConfirmLocationSuggestion(context.Background(), sqlcgen.ConfirmLocationSuggestionParams{
+			ID: id, ReviewedByUserID: sql.NullInt64{Int64: e.userID, Valid: true},
+		})
+		return err
+	})
+
+	// A worker that starts now knows nothing about the pending stamp: it
+	// re-derives the queue from the confirmed suggestion.
+	w := NewWorker(e.db, e.guard, nil, WithEnabled(func() bool { return false }),
+		WithAutoInherit(func() bool { return true }, prober))
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	defer func() { cancel(); w.Wait() }()
+
+	waitForWrittenTag(t, writeLog, "-XMP-photoshop:City=Lisbon")
+}
+
+// The default log level is info, so the pass detail stays a debug line --
+// except for the one case worth seeing there: a pass that examined rows
+// and proposed nothing.
+func TestSuggestionPassLogsTheEmptyPassAtInfo(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	w := NewWorker(nil, nil, logger)
+
+	w.logSuggestionPass(Stats{Candidates: 3})
+	if !strings.Contains(buf.String(), `"level":"INFO"`) {
+		t.Errorf("a pass that examined rows and proposed nothing logged no info line: %s", buf.String())
+	}
+
+	buf.Reset()
+	w.logSuggestionPass(Stats{Suggested: 2, Candidates: 3})
+	if strings.Contains(buf.String(), `"level":"INFO"`) {
+		t.Errorf("a pass that proposed something logged at info: %s", buf.String())
+	}
 }

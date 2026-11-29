@@ -106,6 +106,10 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         void queryClient.invalidateQueries({ queryKey: ["people"] });
         void queryClient.invalidateQueries({ queryKey: ["places"] });
         void queryClient.invalidateQueries({ queryKey: ["config"] });
+        // A backend pass that proposes new locations for GPS-less footage
+        // (or resolves one of them) changes the audit queue's "Locations"
+        // tab, which is otherwise only refreshed by its own mutations.
+        void queryClient.invalidateQueries({ queryKey: ["location-suggestions"] });
       }, 200);
     };
 

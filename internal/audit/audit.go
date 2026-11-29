@@ -98,6 +98,12 @@ const (
 	EventPlaceCreated    = "place.created"
 	EventPlaceUpdated    = "place.updated"
 	EventPlaceDeleted    = "place.deleted"
+	// A person accepting or turning down a proposed location (POST
+	// /api/v1/location-suggestions/{id}/confirm and /reject). The
+	// details carry the suggestion id, the point and the clip it came
+	// from.
+	EventLocationSuggestionConfirmed = "location.suggestion_confirmed"
+	EventLocationSuggestionRejected  = "location.suggestion_rejected"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

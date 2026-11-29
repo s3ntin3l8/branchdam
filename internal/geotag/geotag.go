@@ -36,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -71,9 +72,23 @@ const DefaultBatchSize = 200
 // a large initial index does not stall SSE notifications or shutdown.
 const DefaultInheritBudget = 20
 
+// DefaultSuggestBudget bounds how many candidate assets one suggestion pass
+// examines. A pass over a large catalogue would otherwise examine every
+// GPS-less asset on every interval; the budget spreads the work over
+// several passes, and the next pass resumes where the previous one stopped.
+const DefaultSuggestBudget = 2000
+
 // maxInheritRetries caps retries for a node whose InheritMetadata call fails
 // with a transient error, so a permanently broken file does not spin forever.
 const maxInheritRetries = 3
+
+// confirmStampLookback is how far back the worker looks for confirmed
+// suggestions when it re-derives its stamp queue at startup. The queue
+// lives in memory, so a restart loses it; the confirmed suggestion rows are
+// the durable record, and the lookback bounds how many of them one restart
+// re-queues. A day is far more than the drain needs: the queue is emptied
+// every pass, so only a confirm made just before a restart can be lost.
+const confirmStampLookback = 24 * time.Hour
 
 // DefaultMinGap is the shortest time between two kicked passes: during a
 // scan the SSE hub fires for every file, and a pass is a full nomination
@@ -100,11 +115,18 @@ type Worker struct {
 	notify        func()
 	batchSize     int
 	inheritBudget int
+	suggestBudget int
 	minGap        time.Duration
 	kicks         <-chan struct{}
 
 	inheritMu      sync.Mutex
 	pendingInherit []pendingInheritItem
+
+	// suggestCursor is the node id the next suggestion pass resumes
+	// after, so a budgeted pass sweeps the candidate set over several
+	// passes instead of restarting at the first id every time.
+	suggestMu     sync.Mutex
+	suggestCursor int64
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -158,6 +180,15 @@ func WithInheritBudget(n int) Option {
 	}
 }
 
+// WithSuggestBudget overrides DefaultSuggestBudget.
+func WithSuggestBudget(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.suggestBudget = n
+		}
+	}
+}
+
 // NewWorker creates a geotag worker. guard reads DJI .srt files; nil
 // skips that source. log may be nil (discarding).
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Worker {
@@ -172,6 +203,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		notify:        func() {},
 		batchSize:     DefaultBatchSize,
 		inheritBudget: DefaultInheritBudget,
+		suggestBudget: DefaultSuggestBudget,
 		minGap:        DefaultMinGap,
 		kick:          make(chan struct{}, 1),
 	}
@@ -218,19 +250,59 @@ func (w *Worker) Kick() {
 	}
 }
 
+// QueueInherit asks the worker to stamp the given nodes' files with their
+// resolved place on a later pass. It is the worker's own queue -- the one
+// the location pass fills -- so the stamp is bounded by the pass budget,
+// retried when it fails, and happens outside the request that asked for it.
+// A caller that would otherwise stamp a whole page of files inside one
+// request uses this instead: a request must not outlast the server's write
+// timeout. A nil Worker is a no-op.
+func (w *Worker) QueueInherit(nodeIDs []int64) {
+	if w == nil {
+		return
+	}
+	w.enqueueInherit(nodeIDs)
+}
+
 func (w *Worker) run(ctx context.Context, interval time.Duration) {
+	// The stamp queue lives in memory, so a restart between a confirm and
+	// the pass that would have drained it loses the pending stamps. The
+	// confirmed suggestion rows are the durable record: re-derive the
+	// queue from them before the first pass.
+	w.requeueConfirmedSuggestions(ctx)
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 		if w.enabled() {
-			if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			s, err := w.Run(ctx)
+			if err != nil && ctx.Err() == nil {
 				w.log.Warn("geotag: pass failed", "err", err)
+			} else if err == nil {
+				w.logSuggestionPass(s)
 			}
+		} else {
+			// The location pass is off, but a queued file stamp still
+			// has to happen: the queue holds nodes whose place is known
+			// (a person set it), and stamping them writes no location.
+			w.drainPendingInherit(ctx)
 		}
 		if !w.waitNext(ctx, interval) {
 			return
 		}
+	}
+}
+
+// logSuggestionPass reports what the suggestion pass did. The per-pass
+// detail is a debug line: the default log level is info. The one case
+// worth seeing there is a pass that examined rows and proposed nothing --
+// the pass ran, and there is nothing in the review queue to show for it.
+func (w *Worker) logSuggestionPass(s Stats) {
+	switch {
+	case s.Suggested > 0:
+		w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "candidates", s.Candidates)
+	case s.Candidates > 0:
+		w.log.Info("geotag: suggestion pass examined rows and proposed nothing", "candidates", s.Candidates)
 	}
 }
 
@@ -271,6 +343,14 @@ type Stats struct {
 	Written int // rows inserted or updated
 	Removed int // derived rows deleted (evidence gone)
 	Rounds  int
+	// Suggested is the number of location suggestions written. A
+	// suggestion is a proposal for a person to review, not a location,
+	// so it is counted apart from Written.
+	Suggested int
+	// Candidates is the number of assets the suggestion pass looked
+	// at. It is the pass's own measure of the work it did: a pass that
+	// examined rows and proposed nothing is still a pass that ran.
+	Candidates int
 }
 
 // Run makes passes until one changes nothing (or maxRounds), notifying
@@ -284,7 +364,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	}
 	notified := false
 	defer func() {
-		if !notified && total.Written+total.Removed > 0 {
+		if !notified && total.Written+total.Removed+total.Suggested > 0 {
 			w.notify()
 		}
 	}()
@@ -303,7 +383,19 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			break
 		}
 	}
-	if total.Written+total.Removed > 0 {
+	// Suggestions run after the location pass, so the neighbours they
+	// match on already carry their points. They never write
+	// node_locations, so they do not feed the pass loop.
+	suggest, err := w.suggest(ctx)
+	total.Suggested += suggest.Suggested
+	total.Candidates += suggest.Candidates
+	if err != nil {
+		return total, err
+	}
+	// Notify before the inherit drain below, which is the slow part:
+	// SSE listeners learn about the new locations and the proposals
+	// without waiting for the file stamping.
+	if total.Written+total.Removed+total.Suggested > 0 {
 		notified = true
 		w.notify()
 	}
@@ -522,6 +614,32 @@ func (w *Worker) enqueueInherit(nodeIDs []int64) {
 		seen[id] = struct{}{}
 		w.pendingInherit = append(w.pendingInherit, pendingInheritItem{nodeID: id})
 	}
+}
+
+// requeueConfirmedSuggestions re-queues the assets whose confirmed
+// suggestion has not been stamped into their file yet. The stamp queue
+// lives in memory, so a restart between a confirm and the pass that would
+// have drained it loses the pending stamps; the confirmed suggestion rows
+// are the durable record, and this re-derives the queue from them.
+//
+// A file that already carries the place is planned away -- the place is
+// never written over what the file has -- so re-queuing one costs a couple
+// of reads and no write.
+func (w *Worker) requeueConfirmedSuggestions(ctx context.Context) {
+	if w.db == nil || w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
+		return
+	}
+	since := clock.Now().Add(-confirmStampLookback).Unix()
+	rows, err := w.db.Reader.ListRecentConfirmedSuggestions(ctx, sql.NullInt64{Int64: since, Valid: true})
+	if err != nil {
+		w.log.Warn("geotag: re-queue confirmed suggestions failed", "err", err)
+		return
+	}
+	if len(rows) == 0 {
+		return
+	}
+	w.enqueueInherit(rows)
+	w.log.Info("geotag: re-queued confirmed suggestions for stamping", "nodes", len(rows))
 }
 
 // drainPendingInherit processes up to inheritBudget queued nodes, preserving

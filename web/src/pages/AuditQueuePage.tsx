@@ -1,12 +1,16 @@
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   useAuditQueue,
+  useBulkLocationSuggestions,
   useConfirmEdge,
+  useConfirmLocationSuggestion,
   useCreateEdge,
   useInvalidateEdgeReviewQueries,
+  useLocationSuggestions,
   useMe,
   useRejectEdge,
+  useRejectLocationSuggestion,
   useResetEdgeReview,
 } from "../hooks/queries";
 import { api } from "../api/client";
@@ -14,7 +18,13 @@ import Thumbnail from "../components/Thumbnail";
 import NodePickerModal from "../components/NodePickerModal";
 import Dialog from "../components/Dialog";
 import ConfirmDialog from "../components/ConfirmDialog";
-import type { AuditNode, AuditQueueParams, EdgeAuditEntry } from "../api/types";
+import type {
+  AuditNode,
+  AuditQueueParams,
+  EdgeAuditEntry,
+  LocationSuggestion,
+  LocationSuggestionNode,
+} from "../api/types";
 import { formatEvidence, type EvidenceRow } from "../lib/formatEvidence";
 
 const PAGE_SIZE = 50;
@@ -36,6 +46,15 @@ const RELATIONSHIP_TYPES: { value: EdgeAuditEntry["relationshipType"]; label: st
 
 const MIN_CONFIDENCE_OPTIONS = ["0.5", "0.6", "0.7", "0.8", "0.9"];
 
+// The two review queues this page hosts: the edge resolution candidates
+// and the location suggestions for GPS-less footage.
+type AuditTab = "edges" | "locations";
+
+const AUDIT_TABS: { id: AuditTab; label: string }[] = [
+  { id: "edges", label: "Edges" },
+  { id: "locations", label: "Locations" },
+];
+
 type ReviewAction = "confirm" | "reject";
 
 // A decision made on this page this session, kept so it can be undone
@@ -55,6 +74,24 @@ function edgeSummary(entry: EdgeAuditEntry): string {
 function formatTimestamp(unix?: number): string {
   if (!unix) return "—";
   return new Date(unix * 1000).toLocaleString();
+}
+
+// formatCaptureDelta renders the capture-time gap between a GPS-less clip
+// and the basis clip its location was taken from ("10 min apart").
+function formatCaptureDelta(seconds?: number): string {
+  if (seconds === undefined || seconds === null) return "unknown time apart";
+  const abs = Math.abs(seconds);
+  if (abs < 60) return `${abs}s apart`;
+  const minutes = Math.round(abs / 60);
+  if (minutes < 60) return `${minutes} min apart`;
+  return `${Math.round(minutes / 60)} h apart`;
+}
+
+// The suggested point's place names; both may be empty when the point
+// resolved to no place.
+function formatPlace(suggestion: LocationSuggestion): string {
+  const place = [suggestion.city, suggestion.country].filter(Boolean).join(", ");
+  return place || "Unknown place";
 }
 
 function EvidenceRows({ rows }: { rows: EvidenceRow[] }) {
@@ -309,6 +346,253 @@ function AuditRow({
               onSuccess: () => {
                 setRejectOpen(false);
                 record("reject");
+              },
+            })
+          }
+          onCancel={() => setRejectOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// LocationSuggestionNodePanel renders one side of a suggestion row: the
+// clip (thumbnail, file name, capture metadata) a location is proposed
+// for, or the basis clip it was taken from.
+function SuggestionNodePanel({
+  heading,
+  headingClass,
+  nodeId,
+  node,
+  footer,
+}: {
+  heading: string;
+  headingClass: string;
+  nodeId: number;
+  node: LocationSuggestionNode;
+  footer?: React.ReactNode;
+}) {
+  const name = node.fileName || `Node ${nodeId}`;
+  return (
+    <div className="rounded border border-neutral-800/60 bg-neutral-950/40 p-3">
+      <div className={`mb-2 text-xs font-bold uppercase tracking-wider ${headingClass}`}>
+        {heading} (Node #{nodeId})
+      </div>
+      <div className="mb-2 flex items-start gap-3">
+        <Link to={`/assets/${nodeId}`} aria-hidden="true" tabIndex={-1} className="shrink-0">
+          <Thumbnail
+            assetId={nodeId}
+            thumbState={node.thumbState}
+            alt={name}
+            className="h-20 w-20 shrink-0 rounded object-cover"
+          />
+        </Link>
+        <div className="min-w-0">
+          <Link
+            to={`/assets/${nodeId}`}
+            className="block truncate text-sm font-semibold text-sky-400 hover:underline"
+            title={node.fileName}
+          >
+            {name}
+          </Link>
+          <div className="truncate text-xs text-neutral-500" title={node.filePath}>
+            {node.filePath || "—"}
+          </div>
+        </div>
+      </div>
+      {footer && <div className="mt-2 space-y-1 text-xs text-neutral-400">{footer}</div>}
+    </div>
+  );
+}
+
+// LocationSuggestionRow is one proposal: a GPS-less clip, the point the
+// backend suggests for it, and the clip that point came from. A person
+// confirms (the location is written onto the clip) or rejects it.
+//
+// Only a proposal that still awaits a decision can be decided. The queue
+// lists the decided ones too, so a row that was already confirmed or
+// rejected carries no buttons: the backend answers a second decision with
+// a conflict, and the row would show it as a failure.
+//
+// A proposal whose clip carries a location now is stale -- a scan found GPS
+// in the file, or a person set the place by hand. The backend refuses to
+// confirm it, so the row offers only a rejection: a confirm button there
+// would be a guaranteed conflict.
+function LocationSuggestionRow({
+  suggestion,
+  selected,
+  onToggleSelected,
+}: {
+  suggestion: LocationSuggestion;
+  selected: boolean;
+  onToggleSelected: (suggestion: LocationSuggestion) => void;
+}) {
+  const confirm = useConfirmLocationSuggestion();
+  const reject = useRejectLocationSuggestion();
+  const [rejectOpen, setRejectOpen] = useState(false);
+  // The state this row was decided into, until the refetched queue catches
+  // up. Without it the buttons would stay clickable between the decision
+  // and the refetch, and the second click would be answered with a
+  // conflict.
+  const [decided, setDecided] = useState<string | null>(null);
+  const busy = confirm.isPending || reject.isPending;
+  const state = decided ?? suggestion.state;
+  const pending = state === "NEEDS_REVIEW";
+  const stale = pending && suggestion.located;
+  const decidable = pending && !stale;
+  const fileName = suggestion.node.fileName || `Node ${suggestion.nodeId}`;
+
+  return (
+    <div
+      className={`rounded border bg-neutral-900/50 p-4 ${selected ? "border-indigo-600/70" : "border-neutral-800"}`}
+      data-testid={`location-suggestion-row-${suggestion.id}`}
+    >
+      {/* Top Bar: suggestion meta & action buttons */}
+      <div className="mb-3 flex items-center justify-between border-b border-neutral-800/80 pb-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {decidable && (
+            <input
+              type="checkbox"
+              aria-label={`Select location suggestion #${suggestion.id}`}
+              checked={selected}
+              onChange={() => onToggleSelected(suggestion)}
+              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+            />
+          )}
+          <span className="font-semibold text-neutral-200">Suggestion #{suggestion.id}</span>
+          <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
+            {state}
+          </span>
+          {stale && (
+            <span
+              className="rounded border border-amber-800/80 bg-amber-950/60 px-2 py-0.5 text-xs text-amber-300"
+              title="This clip already has a location, so the proposal can only be rejected."
+            >
+              Clip already located
+            </span>
+          )}
+        </div>
+        {pending && (
+          <div className="flex shrink-0 gap-2">
+            {decidable && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => confirm.mutate(suggestion.id, { onSuccess: () => setDecided("CONFIRMED") })}
+                className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+              >
+                Confirm
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                reject.reset();
+                setRejectOpen(true);
+              }}
+              className="rounded bg-neutral-800 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+            >
+              Reject
+            </button>
+          </div>
+        )}
+      </div>
+
+      {confirm.isError && (
+        <div className="mb-3 text-xs text-red-400">
+          Failed to confirm location suggestion: {String(confirm.error)}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <SuggestionNodePanel
+          heading="Clip without GPS"
+          headingClass="text-blue-400"
+          nodeId={suggestion.nodeId}
+          node={suggestion.node}
+          footer={
+            <>
+              <div>
+                <span className="text-neutral-500">Captured:</span>{" "}
+                {formatTimestamp(suggestion.node.capturedAtUnix)}
+              </div>
+              <div>
+                <span className="text-neutral-500">Camera:</span>{" "}
+                {suggestion.node.cameraModel || "—"}
+              </div>
+            </>
+          }
+        />
+
+        {/* The proposed point and the evidence behind it */}
+        <div className="flex flex-col justify-between rounded border border-neutral-800/60 bg-neutral-950/20 p-3">
+          <div>
+            <div className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-400">
+              Suggested location
+            </div>
+            <div className="space-y-1 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-neutral-500">Place:</span>
+                <span className="text-right font-medium text-neutral-200">{formatPlace(suggestion)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-neutral-500">Coordinates:</span>
+                <span className="font-mono font-medium text-neutral-200">
+                  {suggestion.lat.toFixed(5)}, {suggestion.lon.toFixed(5)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-neutral-500">Country:</span>
+                <span className="font-medium text-neutral-200">
+                  {suggestion.country || suggestion.countryCode || "—"}
+                </span>
+              </div>
+            </div>
+          </div>
+          <EvidencePanel evidenceJson={suggestion.evidenceJson} />
+        </div>
+
+        <SuggestionNodePanel
+          heading="Basis clip"
+          headingClass="text-emerald-400"
+          nodeId={suggestion.basisNodeId}
+          node={suggestion.basisNode}
+          footer={
+            <>
+              <div>
+                <span className="text-neutral-500">Captured:</span>{" "}
+                {formatTimestamp(suggestion.basisNode.capturedAtUnix)}
+              </div>
+              <div>
+                <span className="text-neutral-500">Time apart:</span>{" "}
+                {formatCaptureDelta(suggestion.captureDeltaSeconds)}
+              </div>
+            </>
+          }
+        />
+      </div>
+
+      {rejectOpen && (
+        <ConfirmDialog
+          titleId={`reject-location-suggestion-${suggestion.id}-title`}
+          title={`Reject Suggestion #${suggestion.id}`}
+          body={
+            <>
+              Reject the suggested location for <strong className="text-neutral-100">{fileName}</strong> (
+              {formatPlace(suggestion)})? The clip keeps no location.
+            </>
+          }
+          confirmLabel="Reject Suggestion"
+          pendingLabel="Rejecting…"
+          isPending={reject.isPending}
+          error={reject.isError ? reject.error : undefined}
+          errorLabel="Failed to reject location suggestion"
+          onConfirm={() =>
+            reject.mutate(suggestion.id, {
+              onSuccess: () => {
+                setRejectOpen(false);
+                setDecided("REJECTED");
               },
             })
           }
@@ -699,8 +983,240 @@ function parseTrail(raw: string | null): number[] {
     .filter((v) => Number.isInteger(v) && v > 0);
 }
 
+// LocationSuggestionsPanel lists the backend's location proposals: a
+// GPS-less clip, the point proposed for it and the clip that point came
+// from. A person confirms (the location is written onto the clip) or
+// rejects each one; a selection can be decided in bulk.
+function LocationSuggestionsPanel() {
+  const [offset, setOffset] = useState(0);
+  const { data, isLoading, isError, isFetching } = useLocationSuggestions({
+    limit: PAGE_SIZE,
+    offset,
+  });
+  const [selected, setSelected] = useState<Map<number, LocationSuggestion>>(() => new Map());
+  const bulk = useBulkLocationSuggestions();
+  const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
+  const [bulkSummary, setBulkSummary] = useState("");
+
+  const suggestions = useMemo(() => data?.suggestions ?? [], [data?.suggestions]);
+  const total = data?.total ?? 0;
+  // Only a proposal that still awaits a decision can be decided, so only
+  // those are selectable. The queue lists the decided ones too, and they
+  // would be answered with a conflict. A proposal whose clip carries a
+  // location now is stale: the backend would refuse to confirm it, so it
+  // is not selectable either -- the row offers a rejection of its own.
+  const decidableSuggestions = useMemo(
+    () => suggestions.filter((s) => s.state === "NEEDS_REVIEW" && !s.located),
+    [suggestions],
+  );
+  const selectedIds = useMemo(() => {
+    // The ids that are still decidable in the queue as it stands now: a
+    // proposal decided since it was picked drops out of the selection
+    // instead of being sent to the backend again.
+    const decidable = new Set(decidableSuggestions.map((s) => s.id));
+    return Array.from(selected.keys()).filter((id) => decidable.has(id));
+  }, [selected, decidableSuggestions]);
+  const pageAllSelected =
+    decidableSuggestions.length > 0 && decidableSuggestions.every((s) => selected.has(s.id));
+
+  const toggleSelected = useCallback((suggestion: LocationSuggestion) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(suggestion.id)) next.delete(suggestion.id);
+      else next.set(suggestion.id, suggestion);
+      return next;
+    });
+  }, []);
+
+  const togglePage = () => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (pageAllSelected) decidableSuggestions.forEach((s) => next.delete(s.id));
+      else decidableSuggestions.forEach((s) => next.set(s.id, s));
+      return next;
+    });
+  };
+
+  const runBulk = (action: "confirm" | "reject") => {
+    setBulkSummary("");
+    bulk.mutate(
+      { ids: selectedIds, action },
+      {
+        onSuccess: (res) => {
+          setBulkSummary(
+            `${res?.confirmed ?? 0} confirmed, ${res?.rejected ?? 0} rejected` +
+              (res?.failed ? `, ${res.failed} failed` : "") +
+              ".",
+          );
+          setSelected(new Map());
+          setBulkRejectOpen(false);
+        },
+      },
+    );
+  };
+
+  if (isLoading) return <div className="text-neutral-400">Loading…</div>;
+  if (isError) return <div className="text-red-400">Failed to load location suggestions.</div>;
+
+  const firstOnPage = total === 0 ? 0 : offset + 1;
+  const lastOnPage = offset + suggestions.length;
+
+  return (
+    <div className="space-y-4">
+      {decidableSuggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
+          <label className="flex items-center gap-2 text-neutral-300">
+            <input
+              type="checkbox"
+              checked={pageAllSelected}
+              onChange={togglePage}
+              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+            />
+            Select this page
+          </label>
+          {selectedIds.length > 0 && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-indigo-200">{selectedIds.length} selected</span>
+              <button
+                type="button"
+                onClick={() => setSelected(new Map())}
+                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
+              >
+                Clear selection
+              </button>
+              <button
+                type="button"
+                disabled={bulk.isPending}
+                onClick={() => runBulk("confirm")}
+                className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 shadow disabled:opacity-50"
+              >
+                Confirm selected ({selectedIds.length})
+              </button>
+              <button
+                type="button"
+                disabled={bulk.isPending}
+                onClick={() => setBulkRejectOpen(true)}
+                className="rounded bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 border border-red-900/60 disabled:opacity-50"
+              >
+                Reject selected ({selectedIds.length})
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {bulkSummary && <p className="text-xs text-neutral-400">{bulkSummary}</p>}
+      {bulk.isError && (
+        <p className="text-xs text-red-400">Bulk action failed: {String(bulk.error)}</p>
+      )}
+
+      {suggestions.length === 0 ? (
+        <p className="text-neutral-500">No location suggestions awaiting review.</p>
+      ) : (
+        <div className={`space-y-4 ${isFetching ? "opacity-70" : ""}`}>
+          {suggestions.map((s) => (
+            <LocationSuggestionRow
+              key={s.id}
+              suggestion={s}
+              selected={selected.has(s.id)}
+              onToggleSelected={toggleSelected}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="mt-4 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
+        <div>
+          {total} suggestion{total === 1 ? "" : "s"} in the queue
+          {suggestions.length > 0 && ` · showing ${firstOnPage}–${lastOnPage}`}
+        </div>
+        <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            aria-label="Previous page"
+            disabled={offset === 0 || isFetching}
+            onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
+            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            aria-label="Next page"
+            disabled={offset + PAGE_SIZE >= total || isFetching}
+            onClick={() => setOffset((o) => o + PAGE_SIZE)}
+            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+
+      {bulkRejectOpen && (
+        <ConfirmDialog
+          titleId="bulk-reject-location-suggestions-title"
+          title={`Reject ${selectedIds.length} Location Suggestion${selectedIds.length === 1 ? "" : "s"}`}
+          body={
+            <>
+              Reject the suggested location for the{" "}
+              <strong className="text-neutral-100">{selectedIds.length}</strong> selected clip
+              {selectedIds.length === 1 ? "" : "s"}? The clips keep no location.
+            </>
+          }
+          confirmLabel="Reject Selected"
+          pendingLabel="Rejecting…"
+          isPending={bulk.isPending}
+          error={bulk.isError ? bulk.error : undefined}
+          errorLabel="Failed to reject location suggestions"
+          onConfirm={() => runBulk("reject")}
+          onCancel={() => setBulkRejectOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function AuditQueuePage() {
   const [searchParams, setSearchParams] = useSearchParams();
+
+  // Panel switcher: the WAI-ARIA tabs pattern (as on the Ingest page).
+  // Only the active panel is mounted, so only the selected tab carries
+  // aria-controls (an inactive tab's would point at an id nothing
+  // carries) and the inactive panel's query never runs.
+  const [activeTab, setActiveTab] = useState<AuditTab>("edges");
+  const baseId = useId();
+  const tabId = (tab: AuditTab) => `${baseId}-tab-${tab}`;
+  const panelId = (tab: AuditTab) => `${baseId}-panel-${tab}`;
+
+  // Arrow keys, Home and End move between tabs and select the one they
+  // land on (automatic activation); Tab leaves the tablist for the panel.
+  // The focus is moved by id rather than through a ref: reading a ref
+  // inside this component makes the React compiler skip the whole
+  // component, which then trips its manual-memoization check on the
+  // pre-existing useCallback calls below.
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = AUDIT_TABS.length - 1;
+    let next: number;
+    switch (e.key) {
+      case "ArrowRight":
+        next = index === last ? 0 : index + 1;
+        break;
+      case "ArrowLeft":
+        next = index === 0 ? last : index - 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = last;
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    setActiveTab(AUDIT_TABS[next].id);
+    document.getElementById(tabId(AUDIT_TABS[next].id))?.focus();
+  };
 
   // Filters live in the URL and are applied server-side, so they cover the
   // whole queue (and its total), not just the loaded page.
@@ -887,225 +1403,264 @@ export default function AuditQueuePage() {
         </button>
       </div>
 
-      {me?.isAdmin && (
-        <RecentlyReviewed
-          decisions={recent}
-          onUndone={(id) => setRecent((prev) => prev.filter((d) => d.id !== id))}
-          onDismiss={() => setRecent([])}
-        />
-      )}
+      {/* Panel switcher: the WAI-ARIA tabs pattern (as on the Ingest page).
+          Only the active panel is mounted, so only the selected tab carries
+          aria-controls (an inactive tab's would point at an id nothing
+          carries) and the inactive panel's query never runs. */}
+      <div role="tablist" aria-label="Audit queue" className="flex border-b border-neutral-800">
+        {AUDIT_TABS.map((tab, i) => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={tabId(tab.id)}
+              aria-selected={selected}
+              aria-controls={selected ? panelId(tab.id) : undefined}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, i)}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                selected
+                  ? "border-brand text-neutral-100"
+                  : "border-transparent text-neutral-400 hover:border-neutral-700 hover:text-neutral-200"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-      {(entries.length > 0 || hasActiveFilters) && (
-        <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label htmlFor="tier-filter" className="block text-neutral-400 mb-1">Tier</label>
-              <select
-                id="tier-filter"
-                value={tierFilter}
-                onChange={(e) => updateFilters({ tier: e.target.value })}
-                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-              >
-                <option value="">All Tiers</option>
-                <option value="1">Tier 1 (Sidecars)</option>
-                <option value="2">Tier 2 (Stems / XMP)</option>
-                <option value="3">Tier 3 (Perceptual)</option>
-              </select>
-            </div>
+      <div role="tabpanel" id={panelId(activeTab)} aria-labelledby={tabId(activeTab)} className="space-y-6">
+        {activeTab === "edges" ? (
+          <>
+        {me?.isAdmin && (
+          <RecentlyReviewed
+            decisions={recent}
+            onUndone={(id) => setRecent((prev) => prev.filter((d) => d.id !== id))}
+            onDismiss={() => setRecent([])}
+          />
+        )}
 
-            <div>
-              <label htmlFor="resolver-filter" className="block text-neutral-400 mb-1">Resolver</label>
-              <select
-                id="resolver-filter"
-                value={resolverFilter}
-                onChange={(e) => updateFilters({ resolver: e.target.value })}
-                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-              >
-                <option value="">All Resolvers</option>
-                {resolvers.map((r) => (
-                  <option key={r} value={r}>{r}</option>
-                ))}
-              </select>
-            </div>
+        {(entries.length > 0 || hasActiveFilters) && (
+          <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label htmlFor="tier-filter" className="block text-neutral-400 mb-1">Tier</label>
+                <select
+                  id="tier-filter"
+                  value={tierFilter}
+                  onChange={(e) => updateFilters({ tier: e.target.value })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                >
+                  <option value="">All Tiers</option>
+                  <option value="1">Tier 1 (Sidecars)</option>
+                  <option value="2">Tier 2 (Stems / XMP)</option>
+                  <option value="3">Tier 3 (Perceptual)</option>
+                </select>
+              </div>
 
-            <div>
-              <label htmlFor="relationship-filter" className="block text-neutral-400 mb-1">Relationship</label>
-              <select
-                id="relationship-filter"
-                value={relFilter}
-                onChange={(e) => updateFilters({ relationshipType: e.target.value })}
-                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-              >
-                <option value="">All Relationships</option>
-                {RELATIONSHIP_TYPES.map((r) => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
-            </div>
+              <div>
+                <label htmlFor="resolver-filter" className="block text-neutral-400 mb-1">Resolver</label>
+                <select
+                  id="resolver-filter"
+                  value={resolverFilter}
+                  onChange={(e) => updateFilters({ resolver: e.target.value })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                >
+                  <option value="">All Resolvers</option>
+                  {resolvers.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label htmlFor="min-confidence-filter" className="block text-neutral-400 mb-1">Min confidence</label>
-              <select
-                id="min-confidence-filter"
-                value={minConfFilter}
-                onChange={(e) => updateFilters({ minConfidence: e.target.value })}
-                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-              >
-                <option value="">Any</option>
-                {MIN_CONFIDENCE_OPTIONS.map((v) => (
-                  <option key={v} value={v}>{`≥ ${Math.round(Number(v) * 100)}%`}</option>
-                ))}
-              </select>
-            </div>
+              <div>
+                <label htmlFor="relationship-filter" className="block text-neutral-400 mb-1">Relationship</label>
+                <select
+                  id="relationship-filter"
+                  value={relFilter}
+                  onChange={(e) => updateFilters({ relationshipType: e.target.value })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                >
+                  <option value="">All Relationships</option>
+                  {RELATIONSHIP_TYPES.map((r) => (
+                    <option key={r.value} value={r.value}>{r.label}</option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label htmlFor="review-source-filter" className="block text-neutral-400 mb-1">Reviewed by</label>
-              <select
-                id="review-source-filter"
-                value={reviewSourceFilter}
-                onChange={(e) => updateFilters({ reviewSource: e.target.value })}
-                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-              >
-                <option value="">Needs review</option>
-                <option value="assistant">Assistant-reviewed</option>
-              </select>
-            </div>
+              <div>
+                <label htmlFor="min-confidence-filter" className="block text-neutral-400 mb-1">Min confidence</label>
+                <select
+                  id="min-confidence-filter"
+                  value={minConfFilter}
+                  onChange={(e) => updateFilters({ minConfidence: e.target.value })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                >
+                  <option value="">Any</option>
+                  {MIN_CONFIDENCE_OPTIONS.map((v) => (
+                    <option key={v} value={v}>{`≥ ${Math.round(Number(v) * 100)}%`}</option>
+                  ))}
+                </select>
+              </div>
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={() => updateFilters({ tier: "", resolver: "", relationshipType: "", minConfidence: "", reviewSource: "" })}
-                className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1.5 bg-amber-950/40"
-              >
-                Clear Filters
-              </button>
-            )}
-          </div>
+              <div>
+                <label htmlFor="review-source-filter" className="block text-neutral-400 mb-1">Reviewed by</label>
+                <select
+                  id="review-source-filter"
+                  value={reviewSourceFilter}
+                  onChange={(e) => updateFilters({ reviewSource: e.target.value })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                >
+                  <option value="">Needs review</option>
+                  <option value="assistant">Assistant-reviewed</option>
+                </select>
+              </div>
 
-          {entries.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 pt-3">
-              <label className="flex items-center gap-2 text-neutral-300">
-                <input
-                  type="checkbox"
-                  checked={pageAllSelected}
-                  onChange={togglePage}
-                  className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-                />
-                Select this page
-              </label>
-              {total > entries.length && selected.size < Math.min(total, SELECT_ALL_CAP) && (
+              {hasActiveFilters && (
                 <button
                   type="button"
-                  disabled={selectingAll}
-                  onClick={() => void selectAllMatching()}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+                  onClick={() => updateFilters({ tier: "", resolver: "", relationshipType: "", minConfidence: "", reviewSource: "" })}
+                  className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1.5 bg-amber-950/40"
                 >
-                  {selectingAll
-                    ? "Selecting…"
-                    : total > SELECT_ALL_CAP
-                      ? `Select first ${SELECT_ALL_CAP} of ${total} matching`
-                      : `Select all ${total} matching`}
+                  Clear Filters
                 </button>
               )}
-              {selectAllError && <span className="text-red-400">Could not select all: {selectAllError}</span>}
-              {selected.size > 0 && (
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-indigo-200">
-                    {selected.size} selected{hasActiveFilters ? " (filtered)" : ""}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(new Map())}
-                    className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
-                  >
-                    Clear selection
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBatchAction("confirm")}
-                    className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 shadow"
-                  >
-                    Confirm selected ({selected.size})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBatchAction("reject")}
-                    className="rounded bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 border border-red-900/60"
-                  >
-                    Reject selected ({selected.size})
-                  </button>
-                </div>
-              )}
             </div>
-          )}
-        </div>
-      )}
 
-      {entries.length === 0 ? (
-        hasActiveFilters ? (
-          <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
-            No edge candidates match the selected filters.
+            {entries.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 pt-3">
+                <label className="flex items-center gap-2 text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={pageAllSelected}
+                    onChange={togglePage}
+                    className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+                  />
+                  Select this page
+                </label>
+                {total > entries.length && selected.size < Math.min(total, SELECT_ALL_CAP) && (
+                  <button
+                    type="button"
+                    disabled={selectingAll}
+                    onClick={() => void selectAllMatching()}
+                    className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+                  >
+                    {selectingAll
+                      ? "Selecting…"
+                      : total > SELECT_ALL_CAP
+                        ? `Select first ${SELECT_ALL_CAP} of ${total} matching`
+                        : `Select all ${total} matching`}
+                  </button>
+                )}
+                {selectAllError && <span className="text-red-400">Could not select all: {selectAllError}</span>}
+                {selected.size > 0 && (
+                  <div className="ml-auto flex items-center gap-2">
+                    <span className="text-indigo-200">
+                      {selected.size} selected{hasActiveFilters ? " (filtered)" : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(new Map())}
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
+                    >
+                      Clear selection
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchAction("confirm")}
+                      className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 shadow"
+                    >
+                      Confirm selected ({selected.size})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchAction("reject")}
+                      className="rounded bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 border border-red-900/60"
+                    >
+                      Reject selected ({selected.size})
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        ) : trail.length > 0 ? (
-          <p className="text-neutral-500">
-            No more edges past this point.{" "}
-            <button type="button" onClick={handleFirst} className="text-sky-400 hover:underline">
-              Back to the first page
-            </button>
-          </p>
+        )}
+
+        {entries.length === 0 ? (
+          hasActiveFilters ? (
+            <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
+              No edge candidates match the selected filters.
+            </div>
+          ) : trail.length > 0 ? (
+            <p className="text-neutral-500">
+              No more edges past this point.{" "}
+              <button type="button" onClick={handleFirst} className="text-sky-400 hover:underline">
+                Back to the first page
+              </button>
+            </p>
+          ) : (
+            <p className="text-neutral-500">Nothing needs review right now.</p>
+          )
         ) : (
-          <p className="text-neutral-500">Nothing needs review right now.</p>
-        )
-      ) : (
-        <>
-          <div className={`space-y-4 ${isFetching ? "opacity-70" : ""}`}>
-            {entries.map((e) => (
-              <AuditRow
-                key={e.id}
-                entry={e}
-                selected={selected.has(e.id)}
-                onToggleSelected={toggleSelected}
-                onReviewed={onReviewed}
-              />
-            ))}
-          </div>
+          <>
+            <div className={`space-y-4 ${isFetching ? "opacity-70" : ""}`}>
+              {entries.map((e) => (
+                <AuditRow
+                  key={e.id}
+                  entry={e}
+                  selected={selected.has(e.id)}
+                  onToggleSelected={toggleSelected}
+                  onReviewed={onReviewed}
+                />
+              ))}
+            </div>
 
-          <div className="flex items-center justify-between pt-4 border-t border-neutral-800 text-xs text-neutral-400 mt-4">
-            <div>
-              {total} item{total === 1 ? "" : "s"} awaiting review{hasActiveFilters ? " (filtered)" : ""}
-              {" · "}showing {firstOnPage}–{firstOnPage + entries.length - 1} (page {pageNumber})
+            <div className="flex items-center justify-between pt-4 border-t border-neutral-800 text-xs text-neutral-400 mt-4">
+              <div>
+                {total} item{total === 1 ? "" : "s"} awaiting review{hasActiveFilters ? " (filtered)" : ""}
+                {" · "}showing {firstOnPage}–{firstOnPage + entries.length - 1} (page {pageNumber})
+              </div>
+              <div className="flex items-center space-x-2">
+                <button
+                  aria-label="First page"
+                  disabled={trail.length === 0 || isFetching}
+                  onClick={handleFirst}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+                >
+                  First
+                </button>
+                <button
+                  aria-label="Previous page"
+                  disabled={trail.length === 0 || isFetching}
+                  onClick={handlePrev}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+                >
+                  Previous
+                </button>
+                <button
+                  aria-label="Next page"
+                  // Disabled while a page loads: the cursor comes from the
+                  // rows on screen, so a second click would repeat it.
+                  disabled={!hasMore || isFetching}
+                  onClick={handleNext}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
+                >
+                  Next
+                </button>
+              </div>
             </div>
-            <div className="flex items-center space-x-2">
-              <button
-                aria-label="First page"
-                disabled={trail.length === 0 || isFetching}
-                onClick={handleFirst}
-                className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-              >
-                First
-              </button>
-              <button
-                aria-label="Previous page"
-                disabled={trail.length === 0 || isFetching}
-                onClick={handlePrev}
-                className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-              >
-                Previous
-              </button>
-              <button
-                aria-label="Next page"
-                // Disabled while a page loads: the cursor comes from the
-                // rows on screen, so a second click would repeat it.
-                disabled={!hasMore || isFetching}
-                onClick={handleNext}
-                className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+          </>
+        )}
+
+          </>
+        ) : (
+          <LocationSuggestionsPanel />
+        )}
+      </div>
 
       <ManualLinkModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
 

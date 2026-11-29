@@ -200,6 +200,7 @@ Every migration after `00001_init.sql`, in order:
 | `00047_media_edges_review_source.sql` | `media_edges.review_source` (nullable, CHECK `human`/`assistant`); `v_media_edges_resolved` recreated to expose it | An assistant confirm stays `CONFIRMED`. The column records who decided: `human` from the REST confirm, reject and manual-create routes, `assistant` from the MCP review tools. NULL is a resolver row or a reset decision. Down drops the column and restores the previous view |
 | `00049_node_locations.sql` | `node_locations` (one row per node), `places`, `node_places`; `v_media_nodes_search` and every FTS trigger recreated, plus triggers on the three new tables | Where an asset was shot, resolved offline by `internal/geotag`. See "Locations" below. `node_locations` and `node_places` are auxiliary (rows are deleted when evidence goes away); FKs stay `RESTRICT`. Down drops the tables and restores the 00048 view and triggers |
 | `00050_node_people.sql` | `node_people`, `node_people_hidden`; search view and every FTS trigger rebuilt | Recognised people from Immich, single-source lineage and human removal tombstones. Auxiliary rows may be deleted; all FKs are RESTRICT. Down restores the 00049 view/triggers and rebuilds the index |
+| `00051_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -425,6 +426,110 @@ stamped keeps the names it was stamped with. A later geocoder data update
 (a `geocoder_version` bump, e.g. new country polygons) refreshes the
 `node_locations` row, but not the file -- the plan sees the place the file
 already carries and never rewrites it.
+
+### Location suggestions
+
+`node_location_suggestions` (migration 00051) holds *proposed* locations:
+a point a person has not looked at yet. Camera footage has no GPS of its
+own, but the phone clips shot alongside it do, and the two live in separate
+folders -- so the match is made by capture time, not by folder.
+
+A row is never a location. `node_locations` stays the single source of
+truth for where an asset was shot: the suggestion pass
+(`internal/geotag`, `Worker.suggest`) only ever writes proposals, and only
+a person's confirm writes the location (`geotag.SetUserLocationTx`, so the
+location carries the reviewer's name and outranks the automatic sources,
+like a manual location).
+
+The rule, for a live node N with no `node_locations` row, a non-null
+`captured_at_unix` and no own GPS fix:
+
+1. The neighbours are the located live nodes whose own point is
+   first-hand -- `node_locations.source IN ('exif', 'dji_srt', 'user')`,
+   never `lineage`, whose point belongs to a parent -- and whose
+   `captured_at_unix` is within **30 minutes** of N's.
+2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
+   those neighbours count: two shoots on the same afternoon by different
+   people must not cross-match.
+3. All remaining neighbours must agree on a place: within **2 km** of each
+   other, pairwise (`geo.DistanceKm`). The proposed point is the closest
+   one in time, ties going to the lowest id. If they disagree, or none
+   remain, there is no suggestion.
+4. A `(node, point)` a person rejected is never proposed again. The
+   rejected row is that memory.
+
+`state` is `NEEDS_REVIEW` until a person decides, then `CONFIRMED` or
+`REJECTED`; a partial unique index on `(node_id)` keeps one pending
+proposal per asset. `basis_node_id` is the clip the point came from and
+`evidence_json` records what the pass saw (the window, how many clips
+matched, how far apart they were).
+
+The pass is deterministic (node-id order), idempotent and keyset-paged
+like the location pass, one writer transaction per batch, with no
+filesystem I/O. An asset with a pending proposal is not a candidate, so a
+second pass writes nothing. An asset with no clip shot alongside it that
+carries a point is not a candidate either: no neighbour can be matched for
+it, so it leaves the candidate set instead of being examined on every pass.
+An asset whose only neighbours disagree -- they are more than 2 km apart --
+stays a candidate: the window still holds a located clip, so the neighbour
+join runs again on every sweep, and no proposal is written for it. One
+pass examines at most `DefaultSuggestBudget` candidates and resumes where
+the previous one stopped, so a large catalogue is swept over several
+passes instead of being read in full on every interval; the sweep starts
+over at the first id once it reaches the end of the candidate set.
+
+**Known limit:** a camera clock without a timezone can be hours away from
+the phone's, and then nothing matches -- the clips fall outside the
+30-minute window. A per-camera clock-offset setting is a later change,
+not part of this one.
+
+`GET /api/v1/location-suggestions` returns the queue (the proposals
+awaiting review first, then the ones already decided).
+`POST /api/v1/location-suggestions/{id}/confirm` and `/reject` decide one,
+`POST /api/v1/location-suggestions/bulk` decides several at once. Only a
+person may decide: an assistant (an OAuth MCP session or an `mcp:*` token)
+is refused, exactly as it is for a manual location. The decisions are
+audited as `location.suggestion_confirmed` and
+`location.suggestion_rejected`.
+
+A confirm writes the location and marks the proposal confirmed in one
+transaction, and then stamps the confirmed asset's own file with the place
+(`pipeline.InheritMetadata`, as a manual location does). Kicking the worker
+is not a substitute: the location pass only re-nominates a node whose
+location row is stale, and a location a person set never is. A proposal
+whose asset has been located since -- a scan found GPS in the file, or a
+person set the place by hand -- is stale too, and the confirm refuses it
+with a conflict rather than replacing the better point. The queue marks
+such a proposal with `located`, and the panel offers it a rejection only: a
+confirm button there could only ever answer with a conflict.
+
+The stamp of a single confirm stays inside the request -- it is one file,
+and the request waits for it, exactly like a manual location. A bulk
+confirm of a page of proposals does not: it decides in the request (the
+decisions are database writes, and they are quick) and hands the files to
+the geotag worker's own stamp queue (`geotag.Worker.QueueInherit`), which
+stamps them on a later pass, in the worker's budget. A page of exiftool
+writes inside one request would outlast the server's write timeout, and
+the browser would see a network error over decisions that were already
+applied.
+
+The two are not equivalent. The inline stamp is done when the request
+returns; the queued one happens later, in the worker's budget, and the
+queue lives in the worker's memory -- a restart between the confirm and
+the pass that would have drained it loses the pending stamps. The
+confirmed suggestion rows are the durable record: a worker that starts
+re-derives the queue from them and re-queues every asset whose suggestion
+was confirmed within the last day (`geotag.confirmStampLookback`). A file
+that already carries the place is planned away -- the place is never
+written over what the file has -- so re-queuing one costs a couple of
+reads and no write.
+
+Nothing but the tags inside the file is at stake. A confirmed proposal
+writes `node_locations` in the request, so the asset keeps its place in
+the app whether or not the file was stamped; only the file's own place
+tags are left behind, and only until the asset's metadata is inherited
+again (by hand, or by the next worker start when the confirm is still
+inside the lookback).
 
 ### Similar assets
 

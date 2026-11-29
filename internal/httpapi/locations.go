@@ -36,7 +36,7 @@ func isLocationReadAPI(method, path string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
 	}
-	if path == "/api/v1/locations" || path == "/api/v1/locations/points" || path == "/api/v1/places" {
+	if path == "/api/v1/locations" || path == "/api/v1/locations/points" || path == "/api/v1/places" || path == "/api/v1/location-suggestions" {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
@@ -48,13 +48,21 @@ func isLocationReadAPI(method, path string) bool {
 }
 
 // isLocationWriteAPI reports the paths whose writes a non-admin person
-// may make: their manual location on an asset and the named places.
+// may make: their manual location on an asset, the named places, and the
+// location suggestions they review.
 func isLocationWriteAPI(path string) bool {
-	if path == "/api/v1/places" {
+	if path == "/api/v1/places" || path == "/api/v1/location-suggestions/bulk" {
 		return true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/v1/places/"); ok {
 		return rest != "" && !strings.Contains(rest, "/")
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v1/location-suggestions/"); ok {
+		parts := strings.Split(rest, "/")
+		if len(parts) == 2 && parts[0] != "" {
+			return parts[1] == "confirm" || parts[1] == "reject"
+		}
+		return false
 	}
 	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
 	if !ok {
