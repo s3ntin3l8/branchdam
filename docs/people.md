@@ -65,8 +65,8 @@ A person then works with the results:
 - **Name** an unnamed cluster. Its faces become that person's, and every asset is tagged.
   Using a name another cluster already has merges the two.
 - **Merge** two clusters. Merging a named person into an unnamed one goes the other way, so
-  the name is kept. Two people with different names are not merged (rename one first), so a
-  name never silently disappears.
+  the name is kept. A plain merge of two people with different names is refused, so a name
+  never silently disappears; renaming one to the other's name merges them deliberately.
 - **Hide** a cluster. It tags nothing, but still absorbs that person's faces (as theirs) so
   they don't show up again as "new". Unhiding tags all of them.
 - **Forget** a cluster. Its faces, fingerprints, crops and tags are deleted. Faces that were
@@ -76,10 +76,19 @@ A person then works with the results:
   rejected face becomes its own unnamed cluster and is never proposed for that person again.
 - **Move** a face to another person.
 
-A person left with no face at all (every face rejected or moved away) is removed, name
-included. With no fingerprint left, they could never be matched again. When they turn up
-again they start as a new unnamed person, ready to be named. Counts and covers on the
-people page include live assets only (not archived, trashed or superseded).
+A person whose last face you reject or move away is removed, name included. With no
+fingerprint left they could never be matched again, and the removal is logged as
+`face.forgotten` with the reason "no faces left". A rescan never removes a named person: if
+it stops finding their face (a changed file, a stricter `minScorePercent`), they stay on the
+people page with 0 faces until you forget them. Either way, when they turn up again they
+start as a new unnamed person. Naming that person with the old name joins it to the empty
+one.
+
+Renaming a person to a name another person already has merges the two. Putting a face back
+into a person you had ruled out ("move", "confirm") clears that earlier rejection.
+
+Counts and covers on the people page include live assets only (not archived, trashed or
+superseded). Crops of a trashed asset's faces are not served until it is restored.
 
 ## Privacy
 

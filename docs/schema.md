@@ -590,7 +590,11 @@ all FKs are `RESTRICT`.
   - Ids are `AUTOINCREMENT` because crops are files named by id and must never be reused.
 - **`face_rejections`**: `(appearance_id, cluster_id)` pairs a person ruled out. The matcher
   skips those clusters, and a rescan carries the pairs over to the same person's new face.
-  A cluster left with no faces (n = 0) is removed with its rejections, named or not.
+  An unnamed cluster left with no faces (n = 0) is removed with its rejections on every
+  refresh. A named one is only removed when a person's own reject or move took its last
+  face (`DeleteFaceClusterIfEmpty`, audited as `face.forgotten`). After a rescan it stays,
+  with no faces, until forgotten. Moving or confirming a face into a cluster deletes any
+  rejection of that pair.
 - **`face_scan_state`**: one row per scanned node, with `DONE`/`SKIPPED`/`FAILED`, `attempts`,
   `model`, and `stamp` (`mtime_unix:size_bytes`).
   - `ListFaceScanCandidates` rescans a node when its stamp or model differs.

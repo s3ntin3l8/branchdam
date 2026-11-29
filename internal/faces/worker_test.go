@@ -395,7 +395,7 @@ func TestRemovedTagStaysRemovedAndRejectionsStick(t *testing.T) {
 
 	// "Not Anna" on node b: the tag goes, the face becomes its own cluster.
 	app := e.appearances(b)[0]
-	e.tx(func(q *sqlcgen.Queries) error { return RejectTx(ctx, q, app.ID) })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, app.ID); return err })
 	e.checkSums()
 	if got := e.people(b); len(got) != 0 {
 		t.Fatalf("rejected tag kept: %v", got)
@@ -409,7 +409,7 @@ func TestRemovedTagStaysRemovedAndRejectionsStick(t *testing.T) {
 		t.Fatalf("rejections = %v %v", rej, err)
 	}
 	// Moving it back by hand is allowed (a person can change their mind).
-	e.tx(func(q *sqlcgen.Queries) error { return MoveTx(ctx, q, app.ID, app.ClusterID.Int64) })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := MoveTx(ctx, q, app.ID, app.ClusterID.Int64); return err })
 	e.checkSums()
 	if got := e.people(b); got["Anna"] != "faces" {
 		t.Fatalf("after move back: %v", got)
@@ -736,7 +736,7 @@ func TestNamedClusterWithoutFacesIsRemoved(t *testing.T) {
 	e.run()
 	c := e.clusterOf(a, 0)
 	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
-	e.tx(func(q *sqlcgen.Queries) error { return RejectTx(ctx, q, e.appearances(a)[0].ID) })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, e.appearances(a)[0].ID); return err })
 	e.checkSums()
 	if _, err := e.db.Reader.GetFaceCluster(ctx, c); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("empty named cluster kept: %v", err)
@@ -757,7 +757,7 @@ func TestRejectionSurvivesRescan(t *testing.T) {
 	e.run()
 	anna := e.clusterOf(a, 0)
 	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, anna, "Anna"); return err })
-	e.tx(func(q *sqlcgen.Queries) error { return RejectTx(ctx, q, e.appearances(b)[0].ID) })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, e.appearances(b)[0].ID); return err })
 	e.tx(func(q *sqlcgen.Queries) error {
 		hash := "0123456789abcdef"
 		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: b, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
@@ -812,5 +812,84 @@ func TestMissingFFmpegIsAFailureNotASkip(t *testing.T) {
 	rows, _ := e.db.Reader.ListFaceScanCandidates(context.Background(), sqlcgen.ListFaceScanCandidatesParams{Model: e.cfg.Model, Lim: 10})
 	if len(rows) != 1 || rows[0].ID != a {
 		t.Fatalf("a failed scan must be retried: %+v", rows)
+	}
+}
+
+// A rescan that no longer finds a named person's face does not delete the
+// person: they stay, with no faces, until a person forgets them.
+func TestRescanNeverRemovesANamedPerson(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, path := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	c := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
+	e.world.frames[path] = [][]int{{}} // the face is no longer detected
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: a, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	e.run()
+	if _, err := e.db.Reader.GetFaceCluster(ctx, c); err != nil {
+		t.Fatalf("named person removed by a rescan: %v", err)
+	}
+	rows, err := e.db.Reader.ListFaceClusterSummaries(ctx, sqlcgen.ListFaceClusterSummariesParams{Named: -1, MinCount: 2, Lim: 10})
+	if err != nil || len(rows) != 1 || rows[0].PersonName.String != "Anna" || rows[0].Count != 0 {
+		t.Fatalf("named person with no faces must stay listed: %+v %v", rows, err)
+	}
+	// Naming the person again when they reappear joins the old name.
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) {
+		kept, err = NameClusterTx(ctx, q, e.clusterOf(b, 0), "anna")
+		return err
+	})
+	e.checkSums()
+	if kept != c || e.people(b)["Anna"] != "faces" {
+		t.Fatalf("rename into empty named person: kept %d want %d, people %v", kept, c, e.people(b))
+	}
+}
+
+// Moving a rejected face back into the person clears the rejection, so the
+// next rescan does not undo the correction.
+func TestMoveBackClearsRejection(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{1})
+	e.run()
+	anna := e.clusterOf(a, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, anna, "Anna"); return err })
+	app := e.appearances(b)[0]
+	e.tx(func(q *sqlcgen.Queries) error { _, err := RejectTx(ctx, q, app.ID); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := MoveTx(ctx, q, app.ID, anna); return err })
+	e.tx(func(q *sqlcgen.Queries) error {
+		hash := "0123456789abcdef"
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{ID: b, SizeBytes: 300, MtimeUnix: 3000, FastHash: &hash})
+	})
+	e.run()
+	e.checkSums()
+	if got := e.people(b); got["Anna"] != "faces" {
+		t.Fatalf("correction undone by rescan: %v %+v", got, e.appearances(b))
+	}
+}
+
+// Renaming a person to another person's name merges them, even when the
+// renamed one already had a different name.
+func TestRenameIntoAnotherNameMerges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".jpg", e.locID, []int{1})
+	b, _ := e.node(".jpg", e.locID, []int{2})
+	e.run()
+	ca, cb := e.clusterOf(a, 0), e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, ca, "Alice"); return err })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, cb, "Alicia"); return err })
+	var kept int64
+	e.tx(func(q *sqlcgen.Queries) (err error) { kept, err = NameClusterTx(ctx, q, cb, "Alice"); return err })
+	e.checkSums()
+	if kept != ca || e.people(b)["Alice"] != "faces" || e.people(b)["Alicia"] != "" {
+		t.Fatalf("kept %d want %d, people %v", kept, ca, e.people(b))
 	}
 }

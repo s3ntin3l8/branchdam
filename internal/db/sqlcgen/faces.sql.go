@@ -153,15 +153,11 @@ func (q *Queries) DeleteAllFaceScanStates(ctx context.Context) (int64, error) {
 
 const deleteEmptyFaceClusters = `-- name: DeleteEmptyFaceClusters :execrows
 DELETE FROM face_clusters
-WHERE n = 0
+WHERE n = 0 AND person_name IS NULL
   AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
   AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
 `
 
-// Removes clusters without faces, named ones included: a named person with
-// no face left could never be matched or proposed again, so keeping the
-// name would strand them (their next face starts an unnamed cluster that
-// is named again by hand). Hidden clusters too: they absorb nothing.
 func (q *Queries) DeleteEmptyFaceClusters(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteEmptyFaceClusters)
 	if err != nil {
@@ -218,6 +214,39 @@ func (q *Queries) DeleteFaceCluster(ctx context.Context, id int64) (int64, error
 	return result.RowsAffected()
 }
 
+const deleteFaceClusterIfEmpty = `-- name: DeleteFaceClusterIfEmpty :one
+DELETE FROM face_clusters
+WHERE face_clusters.id = CAST(?1 AS INTEGER) AND face_clusters.n = 0
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
+  AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
+RETURNING person_name
+`
+
+// A person's own reject or move took the last face of a cluster: remove
+// it (named or not, since an empty cluster can never match again) and
+// return its name for the audit log.
+func (q *Queries) DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, deleteFaceClusterIfEmpty, cluster)
+	var person_name sql.NullString
+	err := row.Scan(&person_name)
+	return person_name, err
+}
+
+const deleteFaceRejection = `-- name: DeleteFaceRejection :exec
+DELETE FROM face_rejections WHERE appearance_id = ?1 AND cluster_id = ?2
+`
+
+type DeleteFaceRejectionParams struct {
+	AppearanceID int64
+	ClusterID    int64
+}
+
+// A person put the face back into a cluster they once ruled out.
+func (q *Queries) DeleteFaceRejection(ctx context.Context, arg DeleteFaceRejectionParams) error {
+	_, err := q.db.ExecContext(ctx, deleteFaceRejection, arg.AppearanceID, arg.ClusterID)
+	return err
+}
+
 const deleteFaceRejectionsForAppearance = `-- name: DeleteFaceRejectionsForAppearance :exec
 DELETE FROM face_rejections WHERE appearance_id = ?1
 `
@@ -258,16 +287,30 @@ func (q *Queries) DeleteFaceScanState(ctx context.Context, nodeID int64) (int64,
 	return result.RowsAffected()
 }
 
+const deleteRejectionsOfClusterIfEmpty = `-- name: DeleteRejectionsOfClusterIfEmpty :exec
+DELETE FROM face_rejections
+WHERE face_rejections.cluster_id = CAST(?1 AS INTEGER)
+  AND (SELECT c.n FROM face_clusters c WHERE c.id = CAST(?1 AS INTEGER)) = 0
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = CAST(?1 AS INTEGER))
+`
+
+func (q *Queries) DeleteRejectionsOfClusterIfEmpty(ctx context.Context, cluster int64) error {
+	_, err := q.db.ExecContext(ctx, deleteRejectionsOfClusterIfEmpty, cluster)
+	return err
+}
+
 const deleteRejectionsOfEmptyFaceClusters = `-- name: DeleteRejectionsOfEmptyFaceClusters :exec
 DELETE FROM face_rejections
 WHERE cluster_id IN (SELECT c.id FROM face_clusters c
-                     WHERE c.n = 0
+                     WHERE c.n = 0 AND c.person_name IS NULL
                        AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = c.id))
 `
 
-// A cluster with no face left (every member rejected, moved or rescanned
-// away) cannot match anything: its embedding_sum is zero. Its rejections
-// go first so DeleteEmptyFaceClusters can remove it.
+// An unnamed cluster with no face left (every member rejected, moved or
+// rescanned away) is noise. Its rejections go first so
+// DeleteEmptyFaceClusters can remove it. Named clusters are never removed
+// automatically: a person's name is only dropped by that person's own
+// action (DeleteFaceClusterIfEmpty, audited) or by forgetting them.
 func (q *Queries) DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, deleteRejectionsOfEmptyFaceClusters)
 	return err
@@ -790,10 +833,13 @@ FROM face_clusters c
 WHERE (c.hidden = ?1)
   AND (CAST(?2 AS INTEGER) = -1
        OR (CAST(?2 AS INTEGER) = 1) = (c.person_name IS NOT NULL))
-  AND (SELECT COUNT(*) FROM face_appearances a
-       JOIN media_nodes ln ON ln.id = a.node_id
-        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
-       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?3 AS INTEGER)
+  -- min_count hides one-off unnamed strangers; a named person is always
+  -- listed, even with no live face left, so they can be seen and forgotten.
+  AND (c.person_name IS NOT NULL
+       OR (SELECT COUNT(*) FROM face_appearances a
+           JOIN media_nodes ln ON ln.id = a.node_id
+            AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?3 AS INTEGER))
 ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
 LIMIT ?5 OFFSET ?4
 `

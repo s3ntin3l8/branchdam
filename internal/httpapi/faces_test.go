@@ -148,6 +148,14 @@ func TestFaceRoutes(t *testing.T) {
 	rr = do(withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/confirm", cFaces.Faces[0].ID), bobCookie, nil))
 	assert.Equal(t, http.StatusConflict, rr.Code, "confirm of a non-proposal")
 
+	// A crop of a trashed asset is not served; it is again after restore.
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, clipA) }))
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code, "crop of a trashed asset")
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.UntrashNode(ctx, clipA) }))
+	rr = do(withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/appearances/%d/crop", appA[0]), bobCookie, nil))
+	assert.Equal(t, http.StatusOK, rr.Code, "crop after restore")
+
 	// Rescan and wipe are admin-only.
 	rr = do(withSessionCookie(http.MethodPost, "/api/v1/faces/rescan", bobCookie, []byte(`{}`)))
 	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
@@ -191,4 +199,51 @@ func TestFaceRoutes(t *testing.T) {
 		assert.True(t, events[e], "audit event %s missing", e)
 	}
 	_ = clipB
+}
+
+// A person's reject that takes a named person's last face removes them and
+// writes face.forgotten with the reason.
+func TestRejectLastFaceAuditsRemoval(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	var appID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "r", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198dede-0000-7000-8000-000000000001", StorageLocationID: loc.ID,
+			FilePath: "/archive/solo.mov", FileName: "solo.mov", FileExt: "mov",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		_, ids, err := faces.RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(5)}, "buffalo_l", 0.6)
+		if err != nil {
+			return err
+		}
+		appID = ids[0]
+		a, err := q.GetFaceAppearance(ctx, appID)
+		if err != nil {
+			return err
+		}
+		_, err = faces.NameClusterTx(ctx, q, a.ClusterID.Int64, "Solo")
+		return err
+	}))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/reject", appID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 20})
+	require.NoError(t, err)
+	found := false
+	for _, r := range rows {
+		if r.Event == "face.forgotten" && strings.Contains(r.DetailsJson, "no faces left") && strings.Contains(r.DetailsJson, "Solo") {
+			found = true
+		}
+	}
+	assert.True(t, found, "face.forgotten audit for the emptied person")
 }

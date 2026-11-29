@@ -303,14 +303,16 @@ type Querier interface {
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error)
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
-	// Removes clusters without faces, named ones included: a named person with
-	// no face left could never be matched or proposed again, so keeping the
-	// name would strand them (their next face starts an unnamed cluster that
-	// is named again by hand). Hidden clusters too: they absorb nothing.
 	DeleteEmptyFaceClusters(ctx context.Context) (int64, error)
 	DeleteFaceAppearance(ctx context.Context, id int64) error
 	DeleteFaceAppearancesForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	DeleteFaceCluster(ctx context.Context, id int64) (int64, error)
+	// A person's own reject or move took the last face of a cluster: remove
+	// it (named or not, since an empty cluster can never match again) and
+	// return its name for the audit log.
+	DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (sql.NullString, error)
+	// A person put the face back into a cluster they once ruled out.
+	DeleteFaceRejection(ctx context.Context, arg DeleteFaceRejectionParams) error
 	DeleteFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) error
 	DeleteFaceRejectionsForCluster(ctx context.Context, clusterID int64) error
 	DeleteFaceRejectionsForClusterMembers(ctx context.Context, clusterID sql.NullInt64) error
@@ -335,9 +337,12 @@ type Querier interface {
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
 	DeleteRecoveryCodes(ctx context.Context, userID int64) error
-	// A cluster with no face left (every member rejected, moved or rescanned
-	// away) cannot match anything: its embedding_sum is zero. Its rejections
-	// go first so DeleteEmptyFaceClusters can remove it.
+	DeleteRejectionsOfClusterIfEmpty(ctx context.Context, cluster int64) error
+	// An unnamed cluster with no face left (every member rejected, moved or
+	// rescanned away) is noise. Its rejections go first so
+	// DeleteEmptyFaceClusters can remove it. Named clusters are never removed
+	// automatically: a person's name is only dropped by that person's own
+	// action (DeleteFaceClusterIfEmpty, audited) or by forgetting them.
 	DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error

@@ -81,23 +81,41 @@ UPDATE face_clusters SET hidden = ?2, updated_at = unixepoch() WHERE id = ?1;
 DELETE FROM face_clusters WHERE id = ?1;
 
 -- name: DeleteRejectionsOfEmptyFaceClusters :exec
--- A cluster with no face left (every member rejected, moved or rescanned
--- away) cannot match anything: its embedding_sum is zero. Its rejections
--- go first so DeleteEmptyFaceClusters can remove it.
+-- An unnamed cluster with no face left (every member rejected, moved or
+-- rescanned away) is noise. Its rejections go first so
+-- DeleteEmptyFaceClusters can remove it. Named clusters are never removed
+-- automatically: a person's name is only dropped by that person's own
+-- action (DeleteFaceClusterIfEmpty, audited) or by forgetting them.
 DELETE FROM face_rejections
 WHERE cluster_id IN (SELECT c.id FROM face_clusters c
-                     WHERE c.n = 0
+                     WHERE c.n = 0 AND c.person_name IS NULL
                        AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = c.id));
 
 -- name: DeleteEmptyFaceClusters :execrows
--- Removes clusters without faces, named ones included: a named person with
--- no face left could never be matched or proposed again, so keeping the
--- name would strand them (their next face starts an unnamed cluster that
--- is named again by hand). Hidden clusters too: they absorb nothing.
 DELETE FROM face_clusters
-WHERE n = 0
+WHERE n = 0 AND person_name IS NULL
   AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
   AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id);
+
+-- name: DeleteRejectionsOfClusterIfEmpty :exec
+DELETE FROM face_rejections
+WHERE face_rejections.cluster_id = CAST(sqlc.arg('cluster') AS INTEGER)
+  AND (SELECT c.n FROM face_clusters c WHERE c.id = CAST(sqlc.arg('cluster') AS INTEGER)) = 0
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = CAST(sqlc.arg('cluster') AS INTEGER));
+
+-- name: DeleteFaceClusterIfEmpty :one
+-- A person's own reject or move took the last face of a cluster: remove
+-- it (named or not, since an empty cluster can never match again) and
+-- return its name for the audit log.
+DELETE FROM face_clusters
+WHERE face_clusters.id = CAST(sqlc.arg('cluster') AS INTEGER) AND face_clusters.n = 0
+  AND NOT EXISTS (SELECT 1 FROM face_appearances a WHERE a.cluster_id = face_clusters.id)
+  AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.cluster_id = face_clusters.id)
+RETURNING person_name;
+
+-- name: DeleteFaceRejection :exec
+-- A person put the face back into a cluster they once ruled out.
+DELETE FROM face_rejections WHERE appearance_id = ?1 AND cluster_id = ?2;
 
 -- name: DeleteAllFaceClusters :execrows
 DELETE FROM face_clusters;
@@ -244,10 +262,13 @@ FROM face_clusters c
 WHERE (c.hidden = sqlc.arg('hidden'))
   AND (CAST(sqlc.arg('named') AS INTEGER) = -1
        OR (CAST(sqlc.arg('named') AS INTEGER) = 1) = (c.person_name IS NOT NULL))
-  AND (SELECT COUNT(*) FROM face_appearances a
-       JOIN media_nodes ln ON ln.id = a.node_id
-        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
-       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER)
+  -- min_count hides one-off unnamed strangers; a named person is always
+  -- listed, even with no live face left, so they can be seen and forgotten.
+  AND (c.person_name IS NOT NULL
+       OR (SELECT COUNT(*) FROM face_appearances a
+           JOIN media_nodes ln ON ln.id = a.node_id
+            AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER))
 ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 

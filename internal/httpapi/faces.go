@@ -335,8 +335,16 @@ func (s *Server) handleFaceCrop(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// A forgotten face's crop is never served, even if a file outlived it.
-	if _, err := s.db.Reader.GetFaceAppearance(r.Context(), id); err != nil {
+	// A forgotten face's crop is never served, even if a file outlived it;
+	// nor one whose asset is trashed, archived or superseded (a restored
+	// asset shows its faces again).
+	a, err := s.db.Reader.GetFaceAppearance(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if node, err := s.db.Reader.GetMediaNodeByID(r.Context(), a.NodeID); err != nil ||
+		node.LifecycleState == "ARCHIVED" || node.LifecycleState == "TRASHED" || node.SupersededBy.Valid {
 		http.NotFound(w, r)
 		return
 	}
@@ -511,12 +519,33 @@ func (s *Server) handleConfirmFace(ctx context.Context, in *FaceAppearancePathIn
 }
 
 func (s *Server) handleRejectFace(ctx context.Context, in *FaceAppearancePathInput) (*OKOutput, error) {
+	var removed string
 	err := s.faceWrite(ctx, audit.EventFaceRejected, strconv.FormatInt(in.ID, 10), nil,
-		func(q *sqlcgen.Queries) ([]int64, error) { return nil, faces.RejectTx(ctx, q, in.ID) })
+		func(q *sqlcgen.Queries) (_ []int64, err error) {
+			removed, err = faces.RejectTx(ctx, q, in.ID)
+			return nil, err
+		})
 	if err != nil {
 		return nil, faceError(err, "face")
 	}
+	if err := s.auditEmptiedPeople(ctx, removed); err != nil {
+		return nil, err
+	}
 	return okOutput(), nil
+}
+
+// auditEmptiedPeople records people removed because a person's reject or
+// move took their last face: their name and tags are gone, like a forget.
+func (s *Server) auditEmptiedPeople(ctx context.Context, names ...string) error {
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if err := s.writeFaceAudit(ctx, audit.EventFaceForgotten, "", map[string]any{"name": name, "reason": "no faces left"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type MoveFaceInput struct {
@@ -527,10 +556,17 @@ type MoveFaceInput struct {
 }
 
 func (s *Server) handleMoveFace(ctx context.Context, in *MoveFaceInput) (*OKOutput, error) {
+	var removed string
 	err := s.faceWrite(ctx, audit.EventFaceMoved, strconv.FormatInt(in.ID, 10), map[string]any{"clusterId": in.Body.ClusterID},
-		func(q *sqlcgen.Queries) ([]int64, error) { return nil, faces.MoveTx(ctx, q, in.ID, in.Body.ClusterID) })
+		func(q *sqlcgen.Queries) (_ []int64, err error) {
+			removed, err = faces.MoveTx(ctx, q, in.ID, in.Body.ClusterID)
+			return nil, err
+		})
 	if err != nil {
 		return nil, faceError(err, "face")
+	}
+	if err := s.auditEmptiedPeople(ctx, removed); err != nil {
+		return nil, err
 	}
 	return okOutput(), nil
 }
@@ -554,6 +590,7 @@ type FaceReviewBulkOutput struct {
 func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInput) (*FaceReviewBulkOutput, error) {
 	out := &FaceReviewBulkOutput{}
 	out.Body.Skipped = []int64{}
+	var removedNames []string
 	event := audit.EventFaceConfirmed
 	if in.Body.Action == "reject" {
 		event = audit.EventFaceRejected
@@ -569,7 +606,9 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 				if in.Body.Action == "confirm" {
 					err = faces.ConfirmNoRefreshTx(ctx, q, id)
 				} else {
-					err = faces.RejectNoRefreshTx(ctx, q, id)
+					var name string
+					name, err = faces.RejectNoRefreshTx(ctx, q, id)
+					removedNames = append(removedNames, name)
 				}
 				if err != nil {
 					return nil, err
@@ -581,6 +620,9 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 		})
 	if err != nil {
 		return nil, faceError(err, "face")
+	}
+	if err := s.auditEmptiedPeople(ctx, removedNames...); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

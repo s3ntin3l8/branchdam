@@ -328,7 +328,9 @@ func NameClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64, raw string
 	other, err := q.GetFaceClusterByName(ctx, sql.NullString{String: name, Valid: true})
 	switch {
 	case err == nil && other.ID != id:
-		return MergeClustersTx(ctx, q, id, other.ID)
+		// Renaming to a name someone already has says they are one
+		// person: merge, even if this cluster had another name.
+		return mergeTx(ctx, q, id, other.ID, true)
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return 0, err
 	}
@@ -346,6 +348,12 @@ func NameClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64, raw string
 // merges into into; merging a named person into an unnamed one goes the
 // other way, so the name is never lost.
 func MergeClustersTx(ctx context.Context, q *sqlcgen.Queries, from, into int64) (int64, error) {
+	return mergeTx(ctx, q, from, into, false)
+}
+
+// mergeTx is MergeClustersTx; renaming (NameClusterTx) may merge two
+// differently named clusters, a plain merge may not.
+func mergeTx(ctx context.Context, q *sqlcgen.Queries, from, into int64, renaming bool) (int64, error) {
 	if from == into {
 		return 0, ErrSameCluster
 	}
@@ -357,7 +365,7 @@ func MergeClustersTx(ctx context.Context, q *sqlcgen.Queries, from, into int64) 
 	if err != nil {
 		return 0, err
 	}
-	if src.PersonName.Valid && dst.PersonName.Valid && !strings.EqualFold(src.PersonName.String, dst.PersonName.String) {
+	if !renaming && src.PersonName.Valid && dst.PersonName.Valid && !strings.EqualFold(src.PersonName.String, dst.PersonName.String) {
 		return 0, ErrNamesDiffer
 	}
 	if src.PersonName.Valid && !dst.PersonName.Valid {
@@ -431,7 +439,7 @@ func ForgetClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64) ([]int64
 		if err != nil {
 			return nil, err
 		}
-		if err := moveTx(ctx, q, a, newID); err != nil {
+		if _, err := moveTx(ctx, q, a, newID); err != nil {
 			return nil, err
 		}
 	}
@@ -477,65 +485,80 @@ func ConfirmNoRefreshTx(ctx context.Context, q *sqlcgen.Queries, appearanceID in
 	if a.State != StateNeedsReview || !a.ClusterID.Valid {
 		return ErrNotAProposal
 	}
-	return moveTx(ctx, q, a, a.ClusterID.Int64)
+	_, err = moveTx(ctx, q, a, a.ClusterID.Int64)
+	return err
 }
 
 // RejectTx says "not this person" for an assigned face or a proposal: the
-// pair is remembered and the face becomes its own unnamed cluster.
-func RejectTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) error {
-	if err := RejectNoRefreshTx(ctx, q, appearanceID); err != nil {
-		return err
+// pair is remembered and the face becomes its own unnamed cluster. If that
+// was the person's last face they are removed, and their name is returned
+// for the audit log ("" otherwise).
+func RejectTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) (string, error) {
+	removed, err := RejectNoRefreshTx(ctx, q, appearanceID)
+	if err != nil {
+		return "", err
 	}
-	return refresh(ctx, q)
+	return removed, refresh(ctx, q)
 }
 
 // RejectNoRefreshTx is RejectTx without the node_people refresh.
-func RejectNoRefreshTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) error {
+func RejectNoRefreshTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) (string, error) {
 	a, err := getAppearance(ctx, q, appearanceID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !a.ClusterID.Valid {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	if err := q.InsertFaceRejection(ctx, sqlcgen.InsertFaceRejectionParams{AppearanceID: a.ID, ClusterID: a.ClusterID.Int64}); err != nil {
-		return err
+		return "", err
 	}
 	newID, err := q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{EmbeddingSum: Zero().Encode(), N: 0})
 	if err != nil {
-		return err
+		return "", err
 	}
 	return moveTx(ctx, q, a, newID)
 }
 
 // MoveTx puts a face into another cluster (the person a user says it is).
-func MoveTx(ctx context.Context, q *sqlcgen.Queries, appearanceID, clusterID int64) error {
+// Like RejectTx it returns the name of a person left with no face (and
+// therefore removed), or "".
+func MoveTx(ctx context.Context, q *sqlcgen.Queries, appearanceID, clusterID int64) (string, error) {
 	a, err := getAppearance(ctx, q, appearanceID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := getCluster(ctx, q, clusterID); err != nil {
-		return err
+		return "", err
 	}
-	if err := moveTx(ctx, q, a, clusterID); err != nil {
-		return err
+	removed, err := moveTx(ctx, q, a, clusterID)
+	if err != nil {
+		return "", err
 	}
-	return refresh(ctx, q)
+	return removed, refresh(ctx, q)
 }
 
-func moveTx(ctx context.Context, q *sqlcgen.Queries, a sqlcgen.FaceAppearance, to int64) error {
+// moveTx moves appearance a into cluster to. Putting a face into a cluster
+// clears any earlier "not this person" for that pair (a carried rejection
+// must not undo the correction on the next rescan). If the move took the
+// last face of the source cluster, the source is removed (an empty cluster
+// can never match again) and its name returned.
+func moveTx(ctx context.Context, q *sqlcgen.Queries, a sqlcgen.FaceAppearance, to int64) (string, error) {
 	emb, err := Decode(a.Embedding)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if a.ClusterID.Valid && counted(a.State) {
 		if err := adjustCluster(ctx, q, a.ClusterID.Int64, emb, -1); err != nil {
-			return err
+			return "", err
 		}
+	}
+	if err := q.DeleteFaceRejection(ctx, sqlcgen.DeleteFaceRejectionParams{AppearanceID: a.ID, ClusterID: to}); err != nil {
+		return "", err
 	}
 	dst, err := q.GetFaceCluster(ctx, to)
 	if err != nil {
-		return err
+		return "", err
 	}
 	state, by := StateUnnamed, sql.NullString{}
 	if dst.PersonName.Valid {
@@ -544,9 +567,23 @@ func moveTx(ctx context.Context, q *sqlcgen.Queries, a sqlcgen.FaceAppearance, t
 	if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
 		ID: a.ID, ClusterID: sql.NullInt64{Int64: to, Valid: true}, State: state, AssignedBy: by, Similarity: a.Similarity,
 	}); err != nil {
-		return err
+		return "", err
 	}
-	return adjustCluster(ctx, q, to, emb, +1)
+	if err := adjustCluster(ctx, q, to, emb, +1); err != nil {
+		return "", err
+	}
+	if !a.ClusterID.Valid || a.ClusterID.Int64 == to {
+		return "", nil
+	}
+	from := a.ClusterID.Int64
+	if err := q.DeleteRejectionsOfClusterIfEmpty(ctx, from); err != nil {
+		return "", err
+	}
+	name, err := q.DeleteFaceClusterIfEmpty(ctx, from)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil // still has faces
+	}
+	return name.String, err
 }
 
 // WipeTx deletes all face data: appearances, clusters, rejections, scan
