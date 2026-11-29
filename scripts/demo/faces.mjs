@@ -1,0 +1,181 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
+/**
+ * Face recognition data for the demo (docs/people.md). The demo has no
+ * machine-learning engine, so the rows the face worker would write are
+ * inserted directly into the demo's own SQLite database, after the scans,
+ * and each face crop is a solid-colour JPEG. Everything is fixed: the same
+ * people, the same clips, the same timestamps and colours on every run, and
+ * a fresh database hands out the same AUTOINCREMENT ids.
+ *
+ * The people (nothing here is a real person):
+ *   Anna    named, four faces, one of them a proposal awaiting review
+ *   Ben     named, three faces, one of them a proposal awaiting review
+ *   two unnamed groups of strangers, and one hidden group
+ */
+
+// The model the server's config defaults to (internal/config): face data of
+// another model would flag a mismatch on the status card.
+export const DEMO_FACE_MODEL = "buffalo_l";
+
+// 2026-09-20T00:00:00Z: after every demo shoot, before DEMO_NOW.
+const SEEDED_AT = 1789862400;
+const EMBEDDING_DIM = 512;
+
+// clusters: name (null = unnamed), hidden, colour of its crops.
+// faces: file, state, assignedBy, similarity, bestFrameMs, firstMs, lastMs, frames, box.
+export const DEMO_PEOPLE = [
+  {
+    name: "Anna",
+    colour: "0xC98B6B",
+    faces: [
+      { file: "DSC01101.ARW", state: "ASSIGNED", by: "auto", sim: 0.82, best: 0, first: 0, last: 0, frames: 1, box: [0.42, 0.22, 0.58, 0.48] },
+      { file: "DSC01102.ARW", state: "ASSIGNED", by: "user", sim: 0.91, best: 0, first: 0, last: 0, frames: 1, box: [0.3, 0.2, 0.44, 0.44] },
+      { file: "DSC01201.RAF", state: "ASSIGNED", by: "auto", sim: 0.74, best: 0, first: 0, last: 0, frames: 1, box: [0.55, 0.25, 0.7, 0.5] },
+      { file: "DSC01101_proxy.mp4", state: "ASSIGNED", by: "auto", sim: 0.79, best: 1000, first: 0, last: 2000, frames: 3, box: [0.4, 0.2, 0.56, 0.46] },
+      { file: "DSC01401.RAF", state: "NEEDS_REVIEW", sim: 0.52, best: 0, first: 0, last: 0, frames: 1, box: [0.2, 0.3, 0.33, 0.52] },
+    ],
+  },
+  {
+    name: "Ben",
+    colour: "0x6B8FC9",
+    faces: [
+      { file: "DSC01103.ARW", state: "ASSIGNED", by: "auto", sim: 0.77, best: 0, first: 0, last: 0, frames: 1, box: [0.6, 0.24, 0.74, 0.48] },
+      { file: "DSC01301.ARW", state: "ASSIGNED", by: "auto", sim: 0.8, best: 0, first: 0, last: 0, frames: 1, box: [0.35, 0.28, 0.48, 0.5] },
+      { file: "DSC01101.ARW", state: "NEEDS_REVIEW", sim: 0.48, best: 0, first: 0, last: 0, frames: 1, box: [0.66, 0.3, 0.78, 0.5] },
+    ],
+  },
+  {
+    name: null,
+    colour: "0x8FB07A",
+    faces: [
+      { file: "DSC01202.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.4, 0.3, 0.52, 0.5] },
+      { file: "DSC01402.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.5, 0.26, 0.63, 0.47] },
+      { file: "DSC01403.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.25, 0.22, 0.38, 0.45] },
+    ],
+  },
+  {
+    name: null,
+    colour: "0xB07AA8",
+    faces: [
+      { file: "DSC01302.ARW", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.45, 0.3, 0.57, 0.5] },
+      { file: "DSC01303.ARW", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.3, 0.25, 0.42, 0.46] },
+    ],
+  },
+  {
+    name: null,
+    hidden: true,
+    colour: "0x9A9A9A",
+    faces: [
+      { file: "DSC01204.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.5, 0.3, 0.6, 0.48] },
+      { file: "DSC01205.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.52, 0.32, 0.62, 0.5] },
+    ],
+  },
+];
+
+/** Where the server reads a crop: internal/faces/crops.go's Crops.Path under CropDir. */
+export function cropPath(thumbsDir, id) {
+  return path.join(thumbsDir, "faces", (id % 256).toString(16).padStart(2, "0"), `${id}.jpg`);
+}
+
+// A unit vector along one axis per person: the stored fingerprints only have
+// to be well-formed (512 float32), the demo never compares them.
+function axis(index, scale = 1) {
+  const buf = Buffer.alloc(EMBEDDING_DIM * 4);
+  buf.writeFloatLE(scale, (index % EMBEDDING_DIM) * 4);
+  return buf;
+}
+
+/**
+ * Inserts the demo people into the database at dbPath, after the scans.
+ * Runs while the server holds the database open (WAL), so it waits on a
+ * busy writer instead of failing.
+ */
+export async function seedFaces({ dbPath, thumbsDir }) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+  const crops = [];
+  let appearances = 0;
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    // Every demo file name is unique among the live nodes; refuse to guess otherwise.
+    const findNode = db.prepare(
+      "SELECT id FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
+    );
+    const nodeId = (file) => {
+      const rows = findNode.all(file);
+      if (rows.length !== 1) throw new Error(`demo faces: ${rows.length} live assets named ${file}, want 1`);
+      return rows[0].id;
+    };
+    const insertCluster = db.prepare(
+      "INSERT INTO face_clusters (person_name, hidden, embedding_sum, n, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    const insertFace = db.prepare(
+      `INSERT INTO face_appearances (node_id, cluster_id, embedding, best_score, best_frame_ms, x1, y1, x2, y2,
+         first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const tagNode = db.prepare(
+      "INSERT OR IGNORE INTO node_people (node_id, person_name, source, created_at) VALUES (?, ?, ?, ?)",
+    );
+    const scanned = db.prepare(
+      `INSERT OR IGNORE INTO face_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
+       VALUES (?, 'DONE', '', 1, ?, '', ?, ?)`,
+    );
+    DEMO_PEOPLE.forEach((person, index) => {
+      // n and the sum count members only (ASSIGNED/UNNAMED), not proposals.
+      const members = person.faces.filter((f) => f.state !== "NEEDS_REVIEW").length;
+      const cluster = insertCluster.run(
+        person.name,
+        person.hidden ? 1 : 0,
+        axis(index, members),
+        members,
+        SEEDED_AT,
+        SEEDED_AT,
+      ).lastInsertRowid;
+      person.faces.forEach((face, n) => {
+        const node = nodeId(face.file);
+        const id = insertFace.run(
+          node,
+          cluster,
+          axis(index),
+          0.9 - n * 0.02,
+          face.best,
+          ...face.box,
+          face.first,
+          face.last,
+          face.frames,
+          face.state,
+          face.state === "ASSIGNED" ? face.by : null,
+          face.sim,
+          DEMO_FACE_MODEL,
+          SEEDED_AT,
+        ).lastInsertRowid;
+        appearances++;
+        crops.push({ id: Number(id), colour: person.colour });
+        scanned.run(node, DEMO_FACE_MODEL, face.frames, SEEDED_AT);
+        if (person.name && !person.hidden && face.state === "ASSIGNED") {
+          tagNode.run(node, person.name, "faces", SEEDED_AT);
+        }
+      });
+    });
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
+  for (const { id, colour } of crops) {
+    const file = cropPath(thumbsDir, id);
+    mkdirSync(path.dirname(file), { recursive: true });
+    execFileSync("ffmpeg", [
+      "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=${colour}:s=256x256`,
+      "-frames:v", "1", "-q:v", "4", file,
+    ]);
+  }
+  return { people: DEMO_PEOPLE.length, appearances };
+}
