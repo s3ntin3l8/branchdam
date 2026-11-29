@@ -101,6 +101,10 @@ type Querier interface {
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
 	CountActorAudit(ctx context.Context, arg CountActorAuditParams) (int64, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
+	// How many nodes ListClipScanCandidates would still return (status).
+	CountClipScanBacklog(ctx context.Context, model string) (int64, error)
+	// Scan outcomes for one model (status: indexed and failed counts).
+	CountClipScanStates(ctx context.Context, model string) ([]CountClipScanStatesRow, error)
 	CountDevicePairings(ctx context.Context) (int64, error)
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 	// once this reaches 0 even if deferred rows remain PENDING.
@@ -119,6 +123,8 @@ type Querier interface {
 	CountMediaNodes(ctx context.Context) (int64, error)
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -130,6 +136,8 @@ type Querier interface {
 	// name_query (NULL = no search).
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
 	// Last-admin guard for DisableUser / SetAdmin(false): the number of
 	// enabled source='local' admins other than ?1. Only source='local' rows
@@ -301,6 +309,7 @@ type Querier interface {
 	DeleteAssetTag(ctx context.Context, arg DeleteAssetTagParams) (int64, error)
 	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) (int64, error)
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error)
+	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
 	DeleteEmptyFaceClusters(ctx context.Context) (int64, error)
@@ -597,6 +606,7 @@ type Querier interface {
 	// "SQL Syntax Traps" note.
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
+	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
@@ -744,6 +754,16 @@ type Querier interface {
 	// the result always non-NULL.
 	ListCameraModelFacets(ctx context.Context) ([]string, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
+	// Every stored frame vector of one model, for loading the in-memory index.
+	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
+	// Nodes the smart-search worker still has to embed, in node-id order after
+	// after_id (keyset): live images and videos on any tier (masters and
+	// exports alike) that are not the target of an active, accepted PROXY_OF
+	// edge (a proxy is searched through its master's vectors). Rescanned when
+	// the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
+	// FAILED scan is retried until it has failed 3 times for the same stamp and
+	// model. .lrf is a DJI low-res proxy and is left out.
+	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// Recursively list descendant node IDs.
@@ -918,6 +938,23 @@ type Querier interface {
 	// outcome (shown as the event), source (shown as the resource id) and a
 	// created_at window.
 	ListLoginAudit(ctx context.Context, arg ListLoginAuditParams) ([]ListLoginAuditRow, error)
+	// Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+	// sqlc's SQLite type inference only picks up the column's own (nullable)
+	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+	// makes it fall back to interface{} for every param.
+	ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error)
+	// Smart (CLIP) search: the id-only variants of the asset list filters
+	// (GET /api/v1/assets with smart= and another filter scores only these
+	// ids), the scan worker's candidates and bookkeeping, and the frame vectors.
+	// See internal/smartsearch and docs/smart-search.md.
+	// Ids ListMediaNodes would list (same WHERE, no smart filter): smart
+	// search scores only these when q, tag, person or location is set.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error)
 	// Backs POST /api/v1/agent/node-status: bulk status check for a batch of UUIDs.
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
 	// whether full_hash is server-computed (full_hash_provenance vouches for the
@@ -929,6 +966,8 @@ type Querier interface {
 	// the main asset list.
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -938,6 +977,8 @@ type Querier interface {
 	ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]MediaNode, error)
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1013,6 +1054,9 @@ type Querier interface {
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	ListPlaces(ctx context.Context) ([]Place, error)
+	// (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy
+	// is scored with its master's vectors.
+	ListProxyMasters(ctx context.Context) ([]ListProxyMastersRow, error)
 	// #61's TTL cache pruning eligibility: a Tier-1 node past its TTL
 	// (mtime_unix < cutoff_unix) is only a candidate if a LIVE ancestor on a
 	// TIER3_MASTER_ARCHIVE location has a verified (non-NULL, 64-hex) full_hash.
@@ -1619,6 +1663,7 @@ type Querier interface {
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) (AppSetting, error)
 	UpsertAssetDescription(ctx context.Context, arg UpsertAssetDescriptionParams) (AssetAnnotation, error)
 	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
+	UpsertClipScanState(ctx context.Context, arg UpsertClipScanStateParams) error
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)

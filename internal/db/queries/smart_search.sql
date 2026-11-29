@@ -1,0 +1,188 @@
+-- Smart (CLIP) search: the id-only variants of the asset list filters
+-- (GET /api/v1/assets with smart= and another filter scores only these
+-- ids), the scan worker's candidates and bookkeeping, and the frame vectors.
+-- See internal/smartsearch and docs/smart-search.md.
+
+-- name: ListMediaNodeIDsSearch :many
+-- Ids ListMediaNodes would list (same WHERE, no smart filter): smart
+-- search scores only these when q, tag, person or location is set.
+-- Materialize once: flattening this join makes MATCH/rank quadratic.
+-- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+WITH hits AS (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+           CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+)
+SELECT media_nodes.id
+FROM media_nodes
+CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
+                   CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
+                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
+LEFT JOIN hits AS h ON h.rid = media_nodes.id
+WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND superseded_by IS NULL
+  AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
+       OR h.rid IS NOT NULL)
+  AND (p.tag_query IS NULL OR EXISTS (
+       SELECT 1 FROM asset_tags
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+ORDER BY media_nodes.id;
+
+-- name: ListMediaNodeIDsFiltered :many
+-- Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
+-- Materialize once: flattening this join makes MATCH/rank quadratic.
+-- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+WITH hits AS (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+           CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+)
+SELECT media_nodes.id
+FROM media_nodes
+CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
+                   CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
+                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
+LEFT JOIN hits AS h ON h.rid = media_nodes.id
+-- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+-- sqlc's SQLite type inference only picks up the column's own (nullable)
+-- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+-- makes it fall back to interface{} for every param.
+WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_state') IS NULL)
+  AND (camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
+  AND (graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
+  AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
+  AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
+  AND superseded_by IS NULL
+  AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
+       OR h.rid IS NOT NULL)
+  AND (p.tag_query IS NULL OR EXISTS (
+       SELECT 1 FROM asset_tags
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+ORDER BY media_nodes.id;
+
+-- name: ListClipScanCandidates :many
+-- Nodes the smart-search worker still has to embed, in node-id order after
+-- after_id (keyset): live images and videos on any tier (masters and
+-- exports alike) that are not the target of an active, accepted PROXY_OF
+-- edge (a proxy is searched through its master's vectors). Rescanned when
+-- the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
+-- FAILED scan is retried until it has failed 3 times for the same stamp and
+-- model. .lrf is a DJI low-res proxy and is left out.
+SELECT n.id, n.file_path, n.file_ext,
+       CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
+       CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
+                      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                 THEN s.attempts ELSE 0 END AS INTEGER) AS attempts
+FROM media_nodes n
+LEFT JOIN clip_scan_state s ON s.node_id = n.id
+WHERE n.id > sqlc.arg('after_id')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type = 'PROXY_OF')
+  AND (s.node_id IS NULL
+       OR s.model <> sqlc.arg('model')
+       OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (s.state = 'FAILED' AND s.attempts < 3))
+ORDER BY n.id
+LIMIT sqlc.arg('lim');
+
+-- name: CountClipScanBacklog :one
+-- How many nodes ListClipScanCandidates would still return (status).
+SELECT COUNT(*)
+FROM media_nodes n
+LEFT JOIN clip_scan_state s ON s.node_id = n.id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type = 'PROXY_OF')
+  AND (s.node_id IS NULL
+       OR s.model <> sqlc.arg('model')
+       OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (s.state = 'FAILED' AND s.attempts < 3));
+
+-- name: UpsertClipScanState :exec
+INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+ON CONFLICT (node_id) DO UPDATE SET
+    state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
+    model = excluded.model, stamp = excluded.stamp, frames = excluded.frames,
+    scanned_at = unixepoch();
+
+-- name: CountClipScanStates :many
+-- Scan outcomes for one model (status: indexed and failed counts).
+SELECT state, COUNT(*) AS count FROM clip_scan_state
+WHERE model = sqlc.arg('model') GROUP BY state ORDER BY state;
+
+-- name: DeleteClipFramesForNode :exec
+DELETE FROM node_clip_frames WHERE node_id = ?1;
+
+-- name: InsertClipFrame :exec
+INSERT INTO node_clip_frames (node_id, frame_ms, embedding, model) VALUES (?1, ?2, ?3, ?4);
+
+-- name: ListClipFrames :many
+-- Every stored frame vector of one model, for loading the in-memory index.
+SELECT node_id, frame_ms, embedding FROM node_clip_frames
+WHERE model = sqlc.arg('model') ORDER BY node_id, frame_ms;
+
+-- name: ListProxyMasters :many
+-- (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy
+-- is scored with its master's vectors.
+SELECT e.target_node_id AS proxy_id, e.source_node_id AS master_id
+FROM media_edges e
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type = 'PROXY_OF'
+ORDER BY e.target_node_id, e.source_node_id;
