@@ -1109,6 +1109,111 @@ func TestInheritMetadataKeepsTheLocationShownStructTheFileCarries(t *testing.T) 
 	}
 }
 
+// TestInheritMetadataResultReportsPlaceStamped verifies that PlaceStamped is
+// true when the place is written or already carried by the file, and false
+// when the child's current place could not be probed (so location tags were
+// stripped from the plan even though identity tags still wrote cleanly).
+func TestInheritMetadataResultReportsPlaceStamped(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("place written and already carried both report PlaceStamped=true", func(t *testing.T) {
+		database := openTestDB(t)
+		locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+		_ = exiftoolDouble(t)
+
+		dir := t.TempDir()
+		childPath := filepath.Join(dir, "child.jpg")
+		if err := os.WriteFile(childPath, []byte("child bytes\n"), 0o644); err != nil {
+			t.Fatalf("write child file: %v", err)
+		}
+		_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
+
+		deps := InheritDeps{DB: database, Prober: probe.New()}
+		res, err := InheritMetadataResult(ctx, deps, child.ID)
+		if err != nil {
+			t.Fatalf("InheritMetadataResult: %v", err)
+		}
+		if !res.PlaceStamped {
+			t.Errorf("expected PlaceStamped=true after writing place")
+		}
+
+		// Second run: file already carries the place, short-circuits, still PlaceStamped=true.
+		res2, err := InheritMetadataResult(ctx, deps, child.ID)
+		if err != nil {
+			t.Fatalf("second InheritMetadataResult: %v", err)
+		}
+		if len(res2.Tags) != 0 {
+			t.Errorf("expected empty tags on second run, got %v", res2.Tags)
+		}
+		if !res2.PlaceStamped {
+			t.Errorf("expected PlaceStamped=true when file already carries the place")
+		}
+	})
+
+	t.Run("probe read failure reports PlaceStamped=false even when write succeeds", func(t *testing.T) {
+		database := openTestDB(t)
+		locID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+		binDir := t.TempDir()
+		logPath := filepath.Join(binDir, "writes.log")
+		// exiftool double that fails on read (-j) but succeeds on write (-overwrite_original).
+		script := `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    for w in "$@"; do
+      case "$w" in
+        ?*=*) printf '%s\n' "$w" >> "$EXIFTOOL_WRITE_LOG" ;;
+      esac
+    done
+    echo "1 image files updated"
+    exit 0
+  fi
+done
+echo "simulated read timeout" >&2
+exit 1
+`
+		binPath := filepath.Join(binDir, "exiftool")
+		if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
+			t.Fatalf("write exiftool double: %v", err)
+		}
+		t.Setenv("EXIFTOOL_WRITE_LOG", logPath)
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		dir := t.TempDir()
+		childPath := filepath.Join(dir, "child.jpg")
+		if err := os.WriteFile(childPath, []byte("child bytes\n"), 0o644); err != nil {
+			t.Fatalf("write child file: %v", err)
+		}
+		_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
+
+		deps := InheritDeps{DB: database, Prober: probe.New()}
+		plan, err := PlanInheritMetadata(ctx, deps, child.ID)
+		if err != nil {
+			t.Fatalf("PlanInheritMetadata: %v", err)
+		}
+		if plan.PlaceStamped {
+			t.Errorf("expected plan.PlaceStamped=false when probe read fails")
+		}
+
+		res, err := InheritMetadataResult(ctx, deps, child.ID)
+		if err != nil {
+			t.Fatalf("InheritMetadataResult: %v", err)
+		}
+		if res.PlaceStamped {
+			t.Errorf("expected res.PlaceStamped=false when probe read failed")
+		}
+		writes := writtenTags(t, logPath)
+		if len(writes) == 0 {
+			t.Errorf("expected identity tags to still be written, got none")
+		}
+		for _, w := range writes {
+			if strings.HasPrefix(w, "-XMP-photoshop:City=") {
+				t.Errorf("location tag must not be written when probe failed, got %q", w)
+			}
+		}
+	})
+}
+
 // containsTag reports whether want is among haystack.
 func containsTag(haystack []string, want string) bool {
 	for _, s := range haystack {

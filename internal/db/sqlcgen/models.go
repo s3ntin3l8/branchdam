@@ -252,6 +252,7 @@ type NodeLocationSuggestion struct {
 	ReviewedByUserID sql.NullInt64
 	ReviewedAt       sql.NullInt64
 	CreatedAt        int64
+	StampedAt        sql.NullInt64
 }
 
 type NodeMetadatum struct {

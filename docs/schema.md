@@ -201,6 +201,7 @@ Every migration after `00001_init.sql`, in order:
 | `00049_node_locations.sql` | `node_locations` (one row per node), `places`, `node_places`; `v_media_nodes_search` and every FTS trigger recreated, plus triggers on the three new tables | Where an asset was shot, resolved offline by `internal/geotag`. See "Locations" below. `node_locations` and `node_places` are auxiliary (rows are deleted when evidence goes away); FKs stay `RESTRICT`. Down drops the tables and restores the 00048 view and triggers |
 | `00050_node_people.sql` | `node_people`, `node_people_hidden`; search view and every FTS trigger rebuilt | Recognised people from Immich, single-source lineage and human removal tombstones. Auxiliary rows may be deleted; all FKs are RESTRICT. Down restores the 00049 view/triggers and rebuilds the index |
 | `00051_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
+| `00052_node_location_suggestions_stamped_at.sql` | `node_location_suggestions.stamped_at INTEGER`, plus partial index `idx_node_location_suggestions_unstamped` on `(id) WHERE state = 'CONFIRMED' AND stamped_at IS NULL` | Exact record of whether a confirmed suggestion's asset file has been stamped (`pipeline.InheritMetadata`). `NULL` means the file still has to be stamped (or the stamp was skipped). Replaces the 24-hour startup lookback. Down drops the index and column |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -516,20 +517,23 @@ applied.
 The two are not equivalent. The inline stamp is done when the request
 returns; the queued one happens later, in the worker's budget, and the
 queue lives in the worker's memory -- a restart between the confirm and
-the pass that would have drained it loses the pending stamps. The
-confirmed suggestion rows are the durable record: a worker that starts
-re-derives the queue from them and re-queues every asset whose suggestion
-was confirmed within the last day (`geotag.confirmStampLookback`). A file
-that already carries the place is planned away -- the place is never
-written over what the file has -- so re-queuing one costs a couple of
-reads and no write.
+the pass that would have drained it loses the pending stamps.
+`node_location_suggestions.stamped_at` (migration 00052) is the exact
+durable record: it stays `NULL` until `pipeline.InheritMetadata`
+succeeds (in the worker's `drainPendingInherit` or the inline stamp of a
+single confirm), and a skipped stamp (the file is not an inheritance
+child, the tier is read-only, or the write failed) leaves it `NULL`. At
+startup, the worker re-queues every row with `state = 'CONFIRMED' AND
+stamped_at IS NULL`, with no time window. A file that already carries the
+place is planned away -- the place is never written over what the file
+has -- so re-queuing one costs a couple of reads and no write, and marks
+`stamped_at`.
 
 Nothing but the tags inside the file is at stake. A confirmed proposal
 writes `node_locations` in the request, so the asset keeps its place in
 the app whether or not the file was stamped; only the file's own place
-tags are left behind, and only until the asset's metadata is inherited
-again (by hand, or by the next worker start when the confirm is still
-inside the lookback).
+tags are left behind, until the worker drains them or restarts and
+re-queues every unstamped confirmed row.
 
 ### Similar assets
 
