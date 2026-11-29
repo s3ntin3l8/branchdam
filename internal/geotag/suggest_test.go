@@ -408,7 +408,7 @@ func TestConfirmingASuggestionLocatesTheAssetAndItsLineage(t *testing.T) {
 	}
 }
 
-func (e *env) capturedCameraNode(folder, ext string, offsetSeconds int, uploader int64, serial, model string) int64 {
+func (e *env) capturedCameraNode(folder, ext string, captureShiftSeconds int, uploader int64, serial, model string) int64 {
 	e.t.Helper()
 	e.n++
 	var id int64
@@ -437,7 +437,7 @@ func (e *env) capturedCameraNode(folder, ext string, offsetSeconds int, uploader
 			IndexingStatus:    "INDEXED_SHALLOW",
 			GraphStatus:       "LINKED",
 			LifecycleState:    "ACTIVE",
-			CapturedAtUnix:    sql.NullInt64{Int64: baseTime + int64(offsetSeconds), Valid: true},
+			CapturedAtUnix:    sql.NullInt64{Int64: baseTime + int64(captureShiftSeconds), Valid: true},
 			CameraSerial:      ser,
 			CameraModel:       mod,
 			UploadedByUserID:  up,

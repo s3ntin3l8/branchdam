@@ -440,6 +440,16 @@ func TestStoreApplyCameraClockOffsets(t *testing.T) {
 		t.Fatal("expected error for duplicate camera, got nil")
 	}
 
+	// Out-of-range offset (> 7 days) rejected
+	err = store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{
+			{Camera: "X100V", OffsetSeconds: 7*24*3600 + 1},
+		},
+	}, nil, "tester")
+	if err == nil {
+		t.Fatal("expected error for offset exceeding 7 days, got nil")
+	}
+
 	// Apply valid override (positive and negative offsets)
 	newOffsets := []config.CameraClockOffset{
 		{Camera: "SN-1", OffsetSeconds: 7200},

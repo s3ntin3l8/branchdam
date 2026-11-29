@@ -58,7 +58,12 @@ WHERE n.id > sqlc.arg('after_id')
       JOIN node_locations ml ON ml.node_id = m.id
       LEFT JOIN camera_clock_offsets mo
         ON mo.camera = COALESCE(NULLIF(m.camera_serial, ''), m.camera_model)
-      WHERE m.captured_at_unix + COALESCE(mo.offset_seconds, 0) >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - sqlc.arg('window_seconds')
+      -- Load-bearing for idx_media_nodes_captured_at: the widened range on
+      -- bare m.captured_at_unix keeps the planner on an index range scan
+      -- before applying the exact per-neighbour offset filter below.
+      WHERE m.captured_at_unix >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - sqlc.arg('window_seconds') - sqlc.arg('max_offset_seconds')
+        AND m.captured_at_unix <= n.captured_at_unix + COALESCE(co.offset_seconds, 0) + sqlc.arg('window_seconds') + sqlc.arg('max_offset_seconds')
+        AND m.captured_at_unix + COALESCE(mo.offset_seconds, 0) >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - sqlc.arg('window_seconds')
         AND m.captured_at_unix + COALESCE(mo.offset_seconds, 0) <= n.captured_at_unix + COALESCE(co.offset_seconds, 0) + sqlc.arg('window_seconds')
         AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
         AND m.superseded_by IS NULL
@@ -78,7 +83,6 @@ LIMIT sqlc.arg('lim');
 -- BETWEEN in one statement (see ListLocatedNodesInBox).
 SELECT c.id AS candidate_id,
        c.captured_at_unix AS candidate_captured_at,
-       CAST(COALESCE(co.offset_seconds, 0) AS INTEGER) AS candidate_offset_seconds,
        c.uploaded_by_user_id AS candidate_uploader,
        n.id AS neighbour_id,
        n.captured_at_unix AS neighbour_captured_at,
@@ -100,6 +104,11 @@ WHERE c.id > sqlc.arg('after_id')
   AND c.captured_at_unix IS NOT NULL
   AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND c.superseded_by IS NULL
+  -- Load-bearing for idx_media_nodes_captured_at: the widened range on
+  -- bare n.captured_at_unix keeps the planner on an index range scan
+  -- before applying the exact per-neighbour offset filter below.
+  AND n.captured_at_unix >= c.captured_at_unix + COALESCE(co.offset_seconds, 0) - sqlc.arg('window_seconds') - sqlc.arg('max_offset_seconds')
+  AND n.captured_at_unix <= c.captured_at_unix + COALESCE(co.offset_seconds, 0) + sqlc.arg('window_seconds') + sqlc.arg('max_offset_seconds')
   AND n.captured_at_unix + COALESCE(no.offset_seconds, 0) >= c.captured_at_unix + COALESCE(co.offset_seconds, 0) - sqlc.arg('window_seconds')
   AND n.captured_at_unix + COALESCE(no.offset_seconds, 0) <= c.captured_at_unix + COALESCE(co.offset_seconds, 0) + sqlc.arg('window_seconds')
   AND NOT EXISTS (SELECT 1 FROM node_locations cl WHERE cl.node_id = c.id)

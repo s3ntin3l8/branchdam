@@ -125,7 +125,8 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	if w.db == nil {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
-	if err := w.syncCameraClockOffsets(ctx); err != nil {
+	maxOffset, err := w.syncCameraClockOffsets(ctx)
+	if err != nil {
 		return stats, err
 	}
 	window := int64(SuggestionWindow / time.Second)
@@ -146,9 +147,10 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			lim = remaining
 		}
 		candidates, err := w.db.Reader.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
-			AfterID:       after,
-			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
-			Lim:           lim,
+			AfterID:          after,
+			WindowSeconds:    sql.NullInt64{Int64: window, Valid: true},
+			MaxOffsetSeconds: sql.NullInt64{Int64: maxOffset, Valid: true},
+			Lim:              lim,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list location suggestion candidates: %w", err)
@@ -162,9 +164,10 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		stats.Candidates += len(candidates)
 		maxID := candidates[len(candidates)-1].NodeID
 		neighbours, err := w.db.Reader.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
-			WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
-			AfterID:       after,
-			MaxID:         maxID,
+			WindowSeconds:    sql.NullInt64{Int64: window, Valid: true},
+			MaxOffsetSeconds: sql.NullInt64{Int64: maxOffset, Valid: true},
+			AfterID:          after,
+			MaxID:            maxID,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list location suggestion neighbours: %w", err)
@@ -217,26 +220,37 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 // syncCameraClockOffsets reconciles camera_clock_offsets with the worker's
 // live offset list, writing only when the set actually changed. When it
 // changes, the suggestion cursor resets to 0 so candidates skipped under the
-// previous offsets are reconsidered on this pass.
-func (w *Worker) syncCameraClockOffsets(ctx context.Context) error {
+// previous offsets are reconsidered on this pass. It returns the largest
+// absolute offset in seconds (0 when empty) so the SQL queries can keep a
+// bounded index range scan on captured_at_unix.
+func (w *Worker) syncCameraClockOffsets(ctx context.Context) (int64, error) {
 	var desired []config.CameraClockOffset
 	if w.cameraOffsets != nil {
 		desired = w.cameraOffsets()
 	}
 	want := make(map[string]int64, len(desired))
+	var maxOffset int64
 	for _, entry := range desired {
 		cam := strings.TrimSpace(entry.Camera)
 		if cam == "" {
 			continue
 		}
-		want[cam] = int64(entry.OffsetSeconds)
+		off := int64(entry.OffsetSeconds)
+		want[cam] = off
+		abs := off
+		if abs < 0 {
+			abs = -abs
+		}
+		if abs > maxOffset {
+			maxOffset = abs
+		}
 	}
 	existing, err := w.db.Reader.ListCameraClockOffsets(ctx)
 	if err != nil {
-		return fmt.Errorf("list camera clock offsets: %w", err)
+		return 0, fmt.Errorf("list camera clock offsets: %w", err)
 	}
 	if offsetsEqual(existing, want) {
-		return nil
+		return maxOffset, nil
 	}
 	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		if err := q.ClearCameraClockOffsets(ctx); err != nil {
@@ -257,10 +271,10 @@ func (w *Worker) syncCameraClockOffsets(ctx context.Context) error {
 		}
 		return nil
 	}); err != nil {
-		return fmt.Errorf("sync camera clock offsets: %w", err)
+		return 0, fmt.Errorf("sync camera clock offsets: %w", err)
 	}
 	w.setSuggestResumePoint(0)
-	return nil
+	return maxOffset, nil
 }
 
 func offsetsEqual(existing []sqlcgen.CameraClockOffset, want map[string]int64) bool {

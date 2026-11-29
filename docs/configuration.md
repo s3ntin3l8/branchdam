@@ -53,7 +53,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`,
-  `metadata.autoInherit`.
+  `metadata.autoInherit`, `cameraClockOffsets`.
 - `restart`: `logLevel`, `workers.*`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
   `agent.replayWindowSecs`, `agent.signedMaxBodyBytes`, `agent.skipSignaturePaths`.
@@ -269,6 +269,25 @@ pathRewrites:
 ```
 
 `pathRewrites` can also be configured and updated live via the Settings UI / Settings API (`PUT /api/v1/settings`), taking effect immediately for all subsequent project file parses without requiring a server restart. Reverting the UI override restores the base rules from `config.yaml`.
+
+## `cameraClockOffsets`
+
+Per-camera clock offsets (in seconds, bounded to ±7 days / `±604800`) added to `captured_at_unix`
+on both sides of the +/-30-minute location-suggestion window so a camera whose clock has no
+timezone still matches phone clips shot alongside it. Keyed by `media_nodes.camera_serial`,
+falling back to `media_nodes.camera_model` when the serial is empty.
+
+```yaml
+cameraClockOffsets:
+  - camera: "SN-123456"
+    offsetSeconds: 7200
+  - camera: "Sony A7IV"
+    offsetSeconds: -3600
+```
+
+`cameraClockOffsets` is registered with `applyMode: "live"` and `editable: true` — UI overrides
+via the Settings page or `PUT /api/v1/settings` take effect on the next location-suggestion pass
+without a restart. Reverting the override restores the list from `config.yaml`.
 
 ## `storageLocations`
 

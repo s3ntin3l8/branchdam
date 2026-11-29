@@ -174,19 +174,25 @@ WHERE n.id > ?1
       JOIN node_locations ml ON ml.node_id = m.id
       LEFT JOIN camera_clock_offsets mo
         ON mo.camera = COALESCE(NULLIF(m.camera_serial, ''), m.camera_model)
-      WHERE m.captured_at_unix + COALESCE(mo.offset_seconds, 0) >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?2
+      -- Load-bearing for idx_media_nodes_captured_at: the widened range on
+      -- bare m.captured_at_unix keeps the planner on an index range scan
+      -- before applying the exact per-neighbour offset filter below.
+      WHERE m.captured_at_unix >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?2 - ?3
+        AND m.captured_at_unix <= n.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?2 + ?3
+        AND m.captured_at_unix + COALESCE(mo.offset_seconds, 0) >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?2
         AND m.captured_at_unix + COALESCE(mo.offset_seconds, 0) <= n.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?2
         AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
         AND m.superseded_by IS NULL
         AND ml.source IN ('exif', 'dji_srt', 'user'))
 ORDER BY n.id
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListLocationSuggestionCandidatesParams struct {
-	AfterID       int64
-	WindowSeconds sql.NullInt64
-	Lim           int64
+	AfterID          int64
+	WindowSeconds    sql.NullInt64
+	MaxOffsetSeconds sql.NullInt64
+	Lim              int64
 }
 
 type ListLocationSuggestionCandidatesRow struct {
@@ -213,7 +219,12 @@ type ListLocationSuggestionCandidatesRow struct {
 // camera_model) are added to both the candidate's and each neighbour's
 // captured_at_unix before the window comparison.
 func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates, arg.AfterID, arg.WindowSeconds, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates,
+		arg.AfterID,
+		arg.WindowSeconds,
+		arg.MaxOffsetSeconds,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +254,6 @@ func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg List
 const listLocationSuggestionNeighbours = `-- name: ListLocationSuggestionNeighbours :many
 SELECT c.id AS candidate_id,
        c.captured_at_unix AS candidate_captured_at,
-       CAST(COALESCE(co.offset_seconds, 0) AS INTEGER) AS candidate_offset_seconds,
        c.uploaded_by_user_id AS candidate_uploader,
        n.id AS neighbour_id,
        n.captured_at_unix AS neighbour_captured_at,
@@ -265,6 +275,11 @@ WHERE c.id > ?1
   AND c.captured_at_unix IS NOT NULL
   AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND c.superseded_by IS NULL
+  -- Load-bearing for idx_media_nodes_captured_at: the widened range on
+  -- bare n.captured_at_unix keeps the planner on an index range scan
+  -- before applying the exact per-neighbour offset filter below.
+  AND n.captured_at_unix >= c.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?3 - ?4
+  AND n.captured_at_unix <= c.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?3 + ?4
   AND n.captured_at_unix + COALESCE(no.offset_seconds, 0) >= c.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?3
   AND n.captured_at_unix + COALESCE(no.offset_seconds, 0) <= c.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?3
   AND NOT EXISTS (SELECT 1 FROM node_locations cl WHERE cl.node_id = c.id)
@@ -286,15 +301,15 @@ ORDER BY c.id, n.id
 `
 
 type ListLocationSuggestionNeighboursParams struct {
-	AfterID       int64
-	MaxID         int64
-	WindowSeconds sql.NullInt64
+	AfterID          int64
+	MaxID            int64
+	WindowSeconds    sql.NullInt64
+	MaxOffsetSeconds sql.NullInt64
 }
 
 type ListLocationSuggestionNeighboursRow struct {
 	CandidateID            int64
 	CandidateCapturedAt    sql.NullInt64
-	CandidateOffsetSeconds int64
 	CandidateUploader      sql.NullInt64
 	NeighbourID            int64
 	NeighbourCapturedAt    sql.NullInt64
@@ -314,7 +329,12 @@ type ListLocationSuggestionNeighboursRow struct {
 // Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 // BETWEEN in one statement (see ListLocatedNodesInBox).
 func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionNeighbours, arg.AfterID, arg.MaxID, arg.WindowSeconds)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionNeighbours,
+		arg.AfterID,
+		arg.MaxID,
+		arg.WindowSeconds,
+		arg.MaxOffsetSeconds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +345,6 @@ func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg List
 		if err := rows.Scan(
 			&i.CandidateID,
 			&i.CandidateCapturedAt,
-			&i.CandidateOffsetSeconds,
 			&i.CandidateUploader,
 			&i.NeighbourID,
 			&i.NeighbourCapturedAt,
