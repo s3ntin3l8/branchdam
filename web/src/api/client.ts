@@ -67,6 +67,8 @@ import type {
   PathRewrite,
   Place,
   PlaceInput,
+  Collection,
+  CollectionInput,
   PostRestartResponse,
   PruneRequest,
   PruneResponse,
@@ -402,6 +404,13 @@ export const api = {
     request<TagRulePreview>("/api/v1/tag-rules/preview", { method: "POST", body: JSON.stringify(body) }),
   previewSavedTagRule: (id: number) =>
     request<TagRulePreview>(`/api/v1/tag-rules/${id}/preview`, { method: "POST" }),
+  listCollections: () => request<{ collections: Collection[] }>("/api/v1/collections"),
+  getCollectionCount: (id: number) => request<{ total: number }>(`/api/v1/collections/${id}/count`),
+  createCollection: (body: CollectionInput) =>
+    request<Collection>("/api/v1/collections", { method: "POST", body: JSON.stringify(body) }),
+  updateCollection: (id: number, body: CollectionInput) =>
+    request<Collection>(`/api/v1/collections/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteCollection: (id: number) => request<{ ok: boolean }>(`/api/v1/collections/${id}`, { method: "DELETE" }),
   getAssetFacets: () => request<{ cameraModels: string[] }>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<Asset>(`/api/v1/assets/${id}`),
   getSimilarAssets: (id: number) => request<SimilarAssetsResponse>(`/api/v1/assets/${id}/similar`),

@@ -803,6 +803,42 @@ export interface AssetLocation {
   places: PlaceRef[];
 }
 
+// CollectionQuery is a smart collection's stored filter set: the filter
+// params of GET /api/v1/assets (internal/httpapi validateListParams).
+// limit, offset and sort are never stored; the server strips them.
+export interface CollectionQuery {
+  q?: string;
+  tag?: string;
+  person?: string;
+  location?: string;
+  cameraModel?: string;
+  graphStatus?: string;
+  lifecycleState?: string;
+  storageLocationId?: number;
+  unlinkedOnly?: boolean;
+  uploadedByUserId?: number;
+}
+
+// Collection mirrors internal/httpapi collectionDTO. No count: each card
+// asks /api/v1/collections/{id}/count on its own.
+export interface Collection {
+  id: number;
+  name: string;
+  query: CollectionQuery;
+  shared: boolean;
+  ownerUserId: number;
+  ownerName: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// CollectionInput is the POST and PUT body. PUT replaces all three.
+export interface CollectionInput {
+  name: string;
+  query: CollectionQuery;
+  shared?: boolean;
+}
+
 export interface Place {
   id: number;
   name: string;

@@ -1,0 +1,115 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import CollectionsPage from "./CollectionsPage";
+import { api } from "../api/client";
+import type { Collection } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    me: vi.fn(),
+    listCollections: vi.fn(),
+    getCollectionCount: vi.fn(),
+    updateCollection: vi.fn(),
+    deleteCollection: vi.fn(),
+  },
+}));
+
+const MINE: Collection = {
+  id: 1,
+  name: "Lisbon trams",
+  query: { q: "tram", location: "Lisbon" },
+  shared: false,
+  ownerUserId: 7,
+  ownerName: "me",
+  createdAt: 1,
+  updatedAt: 1,
+};
+const THEIRS: Collection = {
+  id: 2,
+  name: "Anna uploads",
+  query: { uploadedByUserId: 3 },
+  shared: true,
+  ownerUserId: 3,
+  ownerName: "anna",
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+function renderPage() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <CollectionsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("CollectionsPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 7 } as never);
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [THEIRS, MINE] });
+    vi.mocked(api.getCollectionCount).mockImplementation(async (id: number) => {
+      if (id === 2) throw new Error("boom");
+      return { total: 12 };
+    });
+  });
+
+  it("lists cards with owner, shared badge and a lazily loaded count", async () => {
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+    await waitFor(() => expect(mine).toHaveTextContent("12 assets"));
+    expect(mine).toHaveTextContent("by you");
+    expect(within(mine).getByRole("link", { name: "Lisbon trams" })).toHaveAttribute(
+      "href",
+      "/assets?q=tram&location=Lisbon&collection=1",
+    );
+
+    const theirs = screen.getByTestId("collection-2");
+    expect(theirs).toHaveTextContent("Shared");
+    expect(theirs).toHaveTextContent("by anna");
+    // One failing count does not break the list.
+    await waitFor(() => expect(theirs).toHaveTextContent("Count unavailable"));
+    // Not the owner, not an admin: no controls.
+    expect(within(theirs).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("lets the owner rename, share and delete", async () => {
+    vi.mocked(api.updateCollection).mockResolvedValue({ ...MINE, shared: true });
+    vi.mocked(api.deleteCollection).mockResolvedValue({ ok: true });
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+
+    await userEvent.click(within(mine).getByRole("button", { name: "Share with everyone" }));
+    await waitFor(() =>
+      expect(api.updateCollection).toHaveBeenCalledWith(1, { name: "Lisbon trams", query: MINE.query, shared: true }),
+    );
+
+    await userEvent.click(within(mine).getByRole("button", { name: "Rename" }));
+    const input = within(mine).getByLabelText("New name for Lisbon trams");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Trams");
+    await userEvent.click(within(mine).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateCollection).toHaveBeenLastCalledWith(1, { name: "Trams", query: MINE.query, shared: false }),
+    );
+
+    await userEvent.click(within(mine).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(api.deleteCollection).toHaveBeenCalledWith(1));
+  });
+
+  it("lets an admin delete another user's shared collection", async () => {
+    vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: true, attributionUserId: 7 } as never);
+    renderPage();
+    const theirs = await screen.findByTestId("collection-2");
+    await waitFor(() => expect(within(theirs).getByRole("button", { name: "Delete" })).toBeInTheDocument());
+    expect(within(theirs).queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+  });
+});

@@ -132,6 +132,12 @@
       "settle": "[data-testid^=\"person-\"], p:has-text(\"No people yet.\")"
     },
     {
+      "name": "collections",
+      "path": "/collections",
+      "tags": ["presentation", "check", "audit"],
+      "settle": "ul:not(:has([data-count-loading])) > li[data-testid^=\"collection-\"], p:has-text(\"No collections yet.\")"
+    },
+    {
       "name": "people-detail",
       "path": "/people",
       "tags": ["check", "audit"],

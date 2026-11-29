@@ -828,6 +828,49 @@ export function useLocationFacets() {
   });
 }
 
+// COLLECTION_QUERY_KEYS are the smart-collection queries a server write
+// (or an SSE nudge) makes stale. A count depends on the assets too, so the
+// event stream invalidates it on every nudge.
+export const COLLECTION_QUERY_KEYS = ["collections", "collection-count"] as const;
+
+function invalidateCollectionQueries(queryClient: QueryClient) {
+  for (const key of COLLECTION_QUERY_KEYS) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
+export function useCollections() {
+  return useQuery({ queryKey: ["collections"], queryFn: api.listCollections });
+}
+
+export function useCollectionCount(id: number) {
+  return useQuery({ queryKey: ["collection-count", id], queryFn: () => api.getCollectionCount(id), retry: false });
+}
+
+export function useCreateCollection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").CollectionInput) => api.createCollection(body),
+    onSuccess: () => invalidateCollectionQueries(queryClient),
+  });
+}
+
+export function useUpdateCollection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: import("../api/types").CollectionInput }) => api.updateCollection(id, body),
+    onSuccess: () => invalidateCollectionQueries(queryClient),
+  });
+}
+
+export function useDeleteCollection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.deleteCollection(id),
+    onSuccess: () => invalidateCollectionQueries(queryClient),
+  });
+}
+
 export function usePlaces() {
   return useQuery({
     queryKey: ["places"],

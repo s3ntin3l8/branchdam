@@ -226,6 +226,7 @@ export function Layout() {
               </span>
             ) : null}
           </NavItem>
+          <NavItem to="/collections">Collections</NavItem>
           <NavItem to="/audit">Audit Queue</NavItem>
           {mapEnabled && <NavItem to="/map">Map</NavItem>}
           {peopleEnabled && <NavItem to="/people">People</NavItem>}

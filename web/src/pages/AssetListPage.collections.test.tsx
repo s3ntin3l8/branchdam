@@ -1,0 +1,82 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import AssetListPage from "./AssetListPage";
+import { api } from "../api/client";
+import type { Collection } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
+    listPeople: vi.fn().mockResolvedValue({ people: [] }),
+    getAssetFacets: vi.fn().mockResolvedValue({ cameraModels: [] }),
+    listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
+    listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
+    listTags: vi.fn().mockResolvedValue({ tags: [] }),
+    me: vi.fn().mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 7 }),
+    listCollections: vi.fn(),
+    createCollection: vi.fn(),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
+    deleteAsset: vi.fn(),
+    restoreAsset: vi.fn(),
+  },
+}));
+
+const LISBON: Collection = {
+  id: 4,
+  name: "Lisbon",
+  query: { location: "Lisbon", uploadedByUserId: 2 },
+  shared: true,
+  ownerUserId: 2,
+  ownerName: "anna",
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+function renderAt(url: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[url]}>
+        <AssetListPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("AssetListPage smart collections", () => {
+  beforeEach(() => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [LISBON] });
+  });
+
+  it("opens a collection: applies its literal uploader id and names it in a removable chip", async () => {
+    renderAt("/assets?location=Lisbon&uploadedByUserId=2&collection=4");
+    expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ location: "Lisbon", uploadedByUserId: 2 })),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remove collection" }));
+    expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument();
+  });
+
+  it("saves the current filters, without page or sort, as a collection", async () => {
+    vi.mocked(api.createCollection).mockResolvedValue({ ...LISBON, id: 9, name: "Trams", shared: false, ownerUserId: 7 });
+    renderAt("/assets?q=tram&myUploads=true&page=3&sort=name_asc");
+    await userEvent.click(await screen.findByRole("button", { name: "Save as collection" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Trams");
+    await userEvent.click(screen.getByLabelText("Share with every user"));
+    await waitFor(() => expect(api.me).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.createCollection).toHaveBeenCalledWith({ name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7 } }),
+    );
+  });
+
+  it("offers no save button without filters", async () => {
+    renderAt("/assets");
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Save as collection" })).not.toBeInTheDocument();
+  });
+});
