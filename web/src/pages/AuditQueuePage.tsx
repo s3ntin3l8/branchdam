@@ -18,6 +18,7 @@ import Thumbnail from "../components/Thumbnail";
 import NodePickerModal from "../components/NodePickerModal";
 import Dialog from "../components/Dialog";
 import ConfirmDialog from "../components/ConfirmDialog";
+import FaceReviewPanel from "../components/FaceReviewPanel";
 import type {
   AuditNode,
   AuditQueueParams,
@@ -46,13 +47,15 @@ const RELATIONSHIP_TYPES: { value: EdgeAuditEntry["relationshipType"]; label: st
 
 const MIN_CONFIDENCE_OPTIONS = ["0.5", "0.6", "0.7", "0.8", "0.9"];
 
-// The two review queues this page hosts: the edge resolution candidates
-// and the location suggestions for GPS-less footage.
-type AuditTab = "edges" | "locations";
+// The review queues this page hosts: the edge resolution candidates, the
+// location suggestions for GPS-less footage and the faces matched to a
+// named person with too little certainty.
+type AuditTab = "edges" | "locations" | "faces";
 
 const AUDIT_TABS: { id: AuditTab; label: string }[] = [
   { id: "edges", label: "Edges" },
   { id: "locations", label: "Locations" },
+  { id: "faces", label: "Faces" },
 ];
 
 type ReviewAction = "confirm" | "reject";
@@ -1657,8 +1660,10 @@ export default function AuditQueuePage() {
         )}
 
           </>
-        ) : (
+        ) : activeTab === "locations" ? (
           <LocationSuggestionsPanel />
+        ) : (
+          <FaceReviewPanel />
         )}
       </div>
 

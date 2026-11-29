@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEventStream } from "./hooks/useEventStream";
-import { useMe, useUnlinkedCount, useConfig } from "./hooks/queries";
+import { useMe, useUnlinkedCount, useConfig, usePeopleNavVisible } from "./hooks/queries";
 import { api, API_AUTH_ERROR_EVENT, ME_PATH, type ApiAuthErrorDetail } from "./api/client";
 import { AuthErrorBanner } from "./components/AuthErrorBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -103,6 +103,7 @@ export function Layout() {
   const { data: unlinkedCount } = useUnlinkedCount();
   const { data: config } = useConfig();
   const mapEnabled = config?.map?.enabled === true;
+  const peopleEnabled = usePeopleNavVisible(signedIn && !me?.mfaRequired);
 
   // Any 401/403 from another endpoint may mean the session just expired:
   // re-check /me so the redirect below can fire. Skipped for /me's own
@@ -227,6 +228,7 @@ export function Layout() {
           </NavItem>
           <NavItem to="/audit">Audit Queue</NavItem>
           {mapEnabled && <NavItem to="/map">Map</NavItem>}
+          {peopleEnabled && <NavItem to="/people">People</NavItem>}
           <NavItem to="/ingest">Ingest</NavItem>
           <NavItem to="/jobs">Ingest Jobs</NavItem>
           <NavItem to="/storage-health">Storage Health</NavItem>

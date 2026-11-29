@@ -886,3 +886,74 @@ export function useDeleteAssetPerson(id: number) {
   for (const key of ["people", "asset-people", "assets"]) void queryClient.invalidateQueries({ queryKey: [key] });
  } });
 }
+
+// --- Face recognition (docs/people.md) ------------------------------------
+// Every query key a face write (or a background face scan, via the SSE
+// nudge in useEventStream) can change. A face write also moves the
+// face-derived people tags, so the people chips, the people facet and the
+// asset list's person filter refresh with it.
+export const FACE_QUERY_KEYS = ["face-status", "face-clusters", "face-cluster", "face-review", "asset-faces"] as const;
+
+function invalidateFaceQueries(queryClient: QueryClient) {
+  for (const key of [...FACE_QUERY_KEYS, "people", "asset-people", "assets"]) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
+export function useFaceStatus(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: ["face-status"], queryFn: api.getFaceStatus, enabled: options.enabled ?? true });
+}
+
+export function useFaceClusters(params: import("../api/types").FaceClusterQuery = {}, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ["face-clusters", params],
+    queryFn: () => api.listFaceClusters(params),
+    enabled: options.enabled ?? true,
+  });
+}
+
+// usePeopleNavVisible: the People nav entry shows when face recognition is
+// on, or when any face data exists (it was switched off after a scan).
+export function usePeopleNavVisible(enabled: boolean): boolean {
+  const status = useFaceStatus({ enabled });
+  const any = useFaceClusters({ minAppearances: 0, limit: 1 }, { enabled });
+  return status.data?.enabled === true || (any.data?.clusters?.length ?? 0) > 0;
+}
+
+export function useFaceCluster(id: number) {
+  return useQuery({ queryKey: ["face-cluster", id], queryFn: () => api.getFaceCluster(id), enabled: id > 0 });
+}
+
+export function useFaceReview(limit: number, offset: number) {
+  return useQuery({
+    queryKey: ["face-review", { limit, offset }],
+    queryFn: () => api.listFaceReview(limit, offset),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAssetFaces(id: number) {
+  return useQuery({ queryKey: ["asset-faces", id], queryFn: () => api.getAssetFaces(id), enabled: id > 0 });
+}
+
+function useFaceMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => invalidateFaceQueries(queryClient) });
+}
+
+export const useNameFaceCluster = () =>
+  useFaceMutation(({ id, name }: { id: number; name: string }) => api.nameFaceCluster(id, name));
+export const useMergeFaceCluster = () =>
+  useFaceMutation(({ id, into }: { id: number; into: number }) => api.mergeFaceCluster(id, into));
+export const useSetFaceClusterHidden = () =>
+  useFaceMutation(({ id, hidden }: { id: number; hidden: boolean }) =>
+    hidden ? api.hideFaceCluster(id) : api.unhideFaceCluster(id));
+export const useForgetFaceCluster = () => useFaceMutation((id: number) => api.forgetFaceCluster(id));
+export const useConfirmFace = () => useFaceMutation((id: number) => api.confirmFace(id));
+export const useRejectFace = () => useFaceMutation((id: number) => api.rejectFace(id));
+export const useMoveFace = () =>
+  useFaceMutation(({ id, clusterId }: { id: number; clusterId: number }) => api.moveFace(id, clusterId));
+export const useReviewFacesBulk = () =>
+  useFaceMutation(({ ids, action }: { ids: number[]; action: "confirm" | "reject" }) => api.reviewFacesBulk(ids, action));
+export const useRescanFaces = () => useFaceMutation(() => api.rescanFaces());
+export const useWipeFaces = () => useFaceMutation(() => api.wipeFaces());
