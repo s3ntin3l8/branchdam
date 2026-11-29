@@ -223,7 +223,7 @@ does, the privacy model, GPU image tags, and reusing an existing Immich's ML ser
 The same container serves CLIP, so semantic search ("red car on a bridge") needs no new
 service: start the `faces` profile as above, set `faces.mlUrl`, then `smartSearch.enabled: true`.
 Face recognition itself can stay off. The first request downloads the CLIP model
-(`ViT-B-32__openai`, about 600 MB) into the container's model cache. See
+(`ViT-B-32__openai`) into the container's model cache. See
 [smart-search.md](smart-search.md).
 
 ## 9. Multi-machine topology

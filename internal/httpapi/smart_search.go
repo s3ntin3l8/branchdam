@@ -65,7 +65,8 @@ type SmartSearchStatusOutput struct {
 		// Indexed counts assets embedded with the configured model;
 		// Backlog those still to embed (new, changed, other model, or a
 		// FAILED scan with retries left); Failed and Skipped the scans that
-		// gave up for the configured model.
+		// last ended FAILED (retried up to 3 times) or SKIPPED for the
+		// configured model.
 		Indexed int64 `json:"indexed"`
 		Backlog int64 `json:"backlog"`
 		Failed  int64 `json:"failed"`
