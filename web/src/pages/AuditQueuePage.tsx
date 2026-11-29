@@ -58,6 +58,11 @@ const AUDIT_TABS: { id: AuditTab; label: string }[] = [
   { id: "faces", label: "Faces" },
 ];
 
+// The tab a ?tab= value selects; anything unknown (or none) is Edges.
+function tabFromUrl(param: string | null): AuditTab {
+  return AUDIT_TABS.find((t) => t.id === param)?.id ?? "edges";
+}
+
 type ReviewAction = "confirm" | "reject";
 
 // A decision made on this page this session, kept so it can be undone
@@ -1191,10 +1196,16 @@ export default function AuditQueuePage() {
   // also held in state, seeded from the URL: deriving it from the URL alone
   // makes the React compiler skip this component (it then flags the
   // useCallback calls below as unpreservable memoization).
+  // A later change of the param (the sidebar's bare /audit link, back and
+  // forward) resyncs the state while rendering, so the panel never shows a
+  // tab the URL does not.
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<AuditTab>(
-    tabParam === "locations" || tabParam === "faces" ? tabParam : "edges",
-  );
+  const [activeTab, setActiveTab] = useState<AuditTab>(() => tabFromUrl(tabParam));
+  const [syncedParam, setSyncedParam] = useState(tabParam);
+  if (tabParam !== syncedParam) {
+    setSyncedParam(tabParam);
+    setActiveTab(tabFromUrl(tabParam));
+  }
   const selectTab = (tab: AuditTab) => {
     setActiveTab(tab);
     const next = new URLSearchParams(searchParams);

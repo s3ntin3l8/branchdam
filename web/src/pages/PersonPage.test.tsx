@@ -45,6 +45,7 @@ function renderPerson() {
       <RouterProvider router={createMemoryRouter([{ path: "/people/:id", element: <PersonPage /> }], { initialEntries: ["/people/1"] })} />
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 describe("PersonPage", () => {
@@ -122,5 +123,46 @@ describe("PersonPage", () => {
     expect(await screen.findByTestId("appearance-5000")).toBeInTheDocument();
     expect(api.getFaceCluster).toHaveBeenCalledWith(1, APPEARANCES_PAGE_SIZE, APPEARANCES_PAGE_SIZE);
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  });
+  it("says the page is empty, not the person, when the last face on a later page goes", async () => {
+    const many = Array.from({ length: APPEARANCES_PAGE_SIZE }, (_, i) => appearance({ id: 1000 + i, fileName: `C${i}.MP4` }));
+    let rejected = false;
+    vi.mocked(api.rejectFace).mockImplementation(() => {
+      rejected = true;
+      return Promise.resolve({ ok: true });
+    });
+    vi.mocked(api.getFaceCluster).mockImplementation((_id, _limit, offset = 0) =>
+      Promise.resolve({
+        cluster: { ...ANNA, count: rejected ? APPEARANCES_PAGE_SIZE : APPEARANCES_PAGE_SIZE + 1, review: 0 },
+        appearances: offset === 0 ? many : rejected ? [] : [appearance({ id: 5000, fileName: "LAST.MP4" })],
+      }),
+    );
+    renderPerson();
+    await userEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    const last = await screen.findByTestId("appearance-5000");
+    await userEvent.click(within(last).getByRole("button", { name: "Not this person (LAST.MP4)" }));
+    expect(await screen.findByText(/No faces on this page/)).toBeInTheDocument();
+    expect(screen.queryByText("No faces left for this person.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+    expect(screen.getByText(`${APPEARANCES_PAGE_SIZE} faces in all`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled());
+  });
+
+  it("does not move a face into someone else when the picked person drops out of the list", async () => {
+    const CARL: FaceCluster = { id: 3, name: "Carl", hidden: false, count: 1, review: 0, coverAppearanceId: 31 };
+    let people = [ANNA, BEN, CARL];
+    vi.mocked(api.listFaceClusters).mockImplementation(() => Promise.resolve({ clusters: people }));
+    const queryClient = renderPerson();
+    const clip = await screen.findByTestId("appearance-12");
+    await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox"), "Carl");
+    // Carl is merged away elsewhere and the named list refetches.
+    people = [ANNA, BEN];
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(within(dialog).queryByRole("option", { name: "Carl" })).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("button", { name: "Move" })).toBeDisabled();
+    expect(api.moveFace).not.toHaveBeenCalled();
   });
 });

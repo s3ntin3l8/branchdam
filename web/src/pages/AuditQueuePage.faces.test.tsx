@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -92,6 +92,15 @@ describe("AuditQueuePage Faces tab", () => {
     expect(router.state.location.search).toBe("");
     await userEvent.click(screen.getByRole("tab", { name: "Faces" }));
     expect(router.state.location.search).toBe("?tab=faces");
+  });
+
+  it("follows a later change of ?tab= such as the sidebar's bare /audit link", async () => {
+    const router = renderAt("/audit?tab=faces");
+    expect(await screen.findByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
+    await act(() => router.navigate("/audit"));
+    expect(screen.getByRole("tab", { name: "Edges" })).toHaveAttribute("aria-selected", "true");
+    await act(() => router.navigate("/audit?tab=faces"));
+    expect(screen.getByRole("tab", { name: "Faces" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("confirms and rejects a single face", async () => {

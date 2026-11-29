@@ -50,7 +50,12 @@ export default function PersonPage() {
   const label = personLabel(cluster.name);
   // Every listed face: the assigned ones (count) and the proposals (review).
   const total = cluster.count + cluster.review;
-  const hasMore = appearances.length === APPEARANCES_PAGE_SIZE;
+  // Paged against the real total, not a full-page guess: a person with
+  // exactly one page plus one face would otherwise offer a Next that lands on
+  // an empty page. The range end is clamped because keepPreviousData can hold
+  // the previous page's rows while `offset` already points at the next one.
+  const hasMore = offset + appearances.length < total;
+  const shownEnd = Math.min(total, offset + appearances.length);
 
   const save = (name: string) => {
     rename.mutate(
@@ -112,7 +117,11 @@ export default function PersonPage() {
 
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
 
-      {appearances.length === 0 ? (
+      {appearances.length === 0 && offset > 0 ? (
+        // Faces rejected or moved off the last page leave it empty while the
+        // earlier pages still hold this person's faces.
+        <p className="text-neutral-400">No faces on this page. Go back to the previous page.</p>
+      ) : appearances.length === 0 ? (
         <p className="text-neutral-400">No faces left for this person.</p>
       ) : (
         <ul className={`grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4 ${isFetching ? "opacity-70" : ""}`}>
@@ -130,7 +139,7 @@ export default function PersonPage() {
       {(offset > 0 || hasMore) && (
         <div className="flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
           <div>
-            Showing {offset + 1}–{offset + appearances.length} of {Math.max(total, offset + appearances.length)}
+            {shownEnd > offset ? `Showing ${offset + 1}–${shownEnd} of ${total}` : `${total} face${total === 1 ? "" : "s"} in all`}
           </div>
           <div className="flex items-center space-x-2">
             <button
