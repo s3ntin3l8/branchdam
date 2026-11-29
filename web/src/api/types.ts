@@ -691,6 +691,15 @@ export interface AssetQueryParams {
   // or named place, case-insensitively.
   location?: string;
   person?: string;
+  // capturedFrom / capturedTo bound the capture time as RFC 3339
+  // instants, half-open [from, to). The page turns picked days into
+  // instants in the browser's time zone.
+  capturedFrom?: string;
+  capturedTo?: string;
+  // minRating (1-5) keeps files whose own XMP rating is at least this.
+  minRating?: number;
+  // label is the file's XMP colour label, case-insensitive.
+  label?: string;
   // sort is one of the server's whitelisted orders; omitted = "newest"
   // (id DESC, the historical order).
   sort?: AssetSort;

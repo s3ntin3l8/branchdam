@@ -27,10 +27,10 @@ const PALETTES = {
 };
 
 export const SHOOTS = [
-  { slug: "dolomites", title: "Dolomites", palette: "alpine", date: "2026:09:14", first: 1101, frames: 6, body: 0, gps: { lat: 46.5405, lon: 12.1357 } },
-  { slug: "lisbon-coast", title: "Lisbon coast", palette: "ocean", date: "2026:08:02", first: 1201, frames: 5, body: 1, gps: { lat: 38.7223, lon: -9.1393 } },
-  { slug: "atacama", title: "Atacama", palette: "desert", date: "2026:07:19", first: 1301, frames: 5, body: 0 },
-  { slug: "midsummer", title: "Midsummer", palette: "dusk", date: "2026:06:28", first: 1401, frames: 6, body: 1 },
+  { slug: "dolomites", title: "Dolomites", palette: "alpine", date: "2026:09:14", first: 1101, frames: 6, body: 0, keywords: ["mountains", "hiking trail"], gps: { lat: 46.5405, lon: 12.1357 } },
+  { slug: "lisbon-coast", title: "Lisbon coast", palette: "ocean", date: "2026:08:02", first: 1201, frames: 5, body: 1, keywords: ["coast", "lighthouse"], gps: { lat: 38.7223, lon: -9.1393 } },
+  { slug: "atacama", title: "Atacama", palette: "desert", date: "2026:07:19", first: 1301, frames: 5, body: 0, keywords: ["desert", "night sky"] },
+  { slug: "midsummer", title: "Midsummer", palette: "dusk", date: "2026:06:28", first: 1401, frames: 6, body: 1, keywords: ["sunset", "festival"] },
 ];
 
 const BODIES = [
@@ -59,8 +59,10 @@ function landscape(file, palette, seed, grade = "") {
   ]);
 }
 
+// An array value writes a list tag (one -TAG=item per item).
 function exif(file, tags) {
-  execFileSync("exiftool", ["-q", "-overwrite_original", ...Object.entries(tags).map(([k, v]) => `-${k}=${v}`), file]);
+  const args = Object.entries(tags).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((item) => `-${k}=${item}`));
+  execFileSync("exiftool", ["-q", "-overwrite_original", ...args, file]);
 }
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -104,7 +106,15 @@ export function generateMedia(roots) {
       // The original. Written as .jpg so exiftool knows the format, then renamed.
       const work = path.join(rawDir, `${stem}.jpg`);
       landscape(work, shoot.palette, seed);
-      exif(work, { ...camera, "XMP-xmpMM:DocumentID": documentId });
+      // The originals carry what a culling pass in Lightroom/Bridge leaves
+      // behind: a star rating, a colour label on the pick, and keywords.
+      exif(work, {
+        ...camera,
+        "XMP-xmpMM:DocumentID": documentId,
+        "XMP-xmp:Rating": (seed % 5) + 1,
+        ...(i === 0 ? { "XMP-xmp:Label": "Red" } : {}),
+        "XMP-dc:Subject": shoot.keywords,
+      });
       const raw = path.join(rawDir, `${stem}.${body.ext}`);
       renameSync(work, raw);
       raws.push(`${stem}.${body.ext}`);

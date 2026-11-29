@@ -480,6 +480,18 @@ type ListAssetsInput struct {
 	// code) or named place, case-insensitively. Blank disables it.
 	Location string `query:"location" maxLength:"128"`
 	Person   string `query:"person" maxLength:"128"`
+	// CapturedFrom and CapturedTo bound the capture time as RFC 3339
+	// instants, half-open [from, to). The client turns a picked day into
+	// instants in its own time zone; the server never guesses one. A node
+	// without a capture time never matches a range. Blank disables a bound.
+	CapturedFrom string `query:"capturedFrom" maxLength:"64"`
+	CapturedTo   string `query:"capturedTo" maxLength:"64"`
+	// MinRating keeps files whose own XMP:Rating is at least this many
+	// stars. 0 disables it.
+	MinRating int64 `query:"minRating" default:"0" minimum:"0" maximum:"5"`
+	// Label matches the file's XMP:Label (Lightroom/Bridge colour label,
+	// e.g. "Red"), case-insensitively. Blank disables it.
+	Label string `query:"label" maxLength:"64"`
 	// Sort picks the list order from a fixed whitelist; anything else is
 	// a 422 from Huma's enum validation before the handler runs. The
 	// default uses bm25 for q, otherwise id DESC; explicit newest uses id DESC.
@@ -516,6 +528,53 @@ func assetFTSQuery(q string) sql.NullString {
 		terms[i] = `"` + strings.ReplaceAll(term, `"`, `""`) + `"*`
 	}
 	return sql.NullString{String: strings.Join(terms, " AND "), Valid: true}
+}
+
+// metadataFilters are the capture-range, rating and label filters in the
+// nullable form the list queries take.
+type metadataFilters struct {
+	capturedFrom, capturedTo sql.NullInt64
+	minRating                sql.NullInt64
+	label                    sql.NullString
+}
+
+// metadataFilterParams validates and converts the capture-range, rating
+// and label inputs. It runs in the handler, not only through Huma's tags,
+// because the MCP backend calls handleListAssets directly.
+func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
+	var f metadataFilters
+	parse := func(name, v string) (sql.NullInt64, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return sql.NullInt64{}, nil
+		}
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return sql.NullInt64{}, huma.Error422UnprocessableEntity(name + " must be an RFC 3339 date-time, e.g. 2025-06-01T00:00:00+02:00")
+		}
+		return sql.NullInt64{Int64: t.Unix(), Valid: true}, nil
+	}
+	var err error
+	if f.capturedFrom, err = parse("capturedFrom", in.CapturedFrom); err != nil {
+		return f, err
+	}
+	if f.capturedTo, err = parse("capturedTo", in.CapturedTo); err != nil {
+		return f, err
+	}
+	if f.capturedFrom.Valid && f.capturedTo.Valid && f.capturedTo.Int64 <= f.capturedFrom.Int64 {
+		return f, huma.Error422UnprocessableEntity("capturedTo must be after capturedFrom")
+	}
+	if in.MinRating < 0 || in.MinRating > 5 {
+		return f, huma.Error422UnprocessableEntity("minRating must be between 0 and 5")
+	}
+	if in.MinRating > 0 {
+		f.minRating = sql.NullInt64{Int64: in.MinRating, Valid: true}
+	}
+	if len(in.Label) > 64 {
+		return f, huma.Error422UnprocessableEntity("label is too long")
+	}
+	f.label = nameQueryParam(in.Label)
+	return f, nil
 }
 
 type ListAssetsOutput struct {
@@ -566,6 +625,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if err != nil {
 		return nil, err
 	}
+	meta, err := metadataFilterParams(in)
+	if err != nil {
+		return nil, err
+	}
 	sortKey := in.Sort
 	if sortKey == "" && !nameQuery.Valid {
 		sortKey = "newest"
@@ -577,12 +640,14 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if !hasFilters {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Sort: sortKey,
+			CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
 		}
 		total, err = s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
+			CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
 		})
 		if err != nil {
 			total = int64(len(rows))
@@ -597,6 +662,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			Location:          locationQuery,
 			Person:            personQuery,
 			Sort:              sortKey,
+			CapturedFrom:      meta.capturedFrom,
+			CapturedTo:        meta.capturedTo,
+			MinRating:         meta.minRating,
+			Label:             meta.label,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
 			GraphStatus:       graphStatus,
@@ -613,6 +682,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			Tag:               tagQuery,
 			Location:          locationQuery,
 			Person:            personQuery,
+			CapturedFrom:      meta.capturedFrom,
+			CapturedTo:        meta.capturedTo,
+			MinRating:         meta.minRating,
+			Label:             meta.label,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
 			GraphStatus:       graphStatus,

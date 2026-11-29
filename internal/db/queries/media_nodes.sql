@@ -30,6 +30,10 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
                    CAST(sqlc.narg('person') AS TEXT) AS person_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
+                   CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
+                   CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -54,6 +58,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
@@ -97,7 +114,11 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
                    CAST(sqlc.narg('person') AS TEXT) AS person_query,
-                   CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query,
+                   CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
+                   CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -120,7 +141,20 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
               OR nl.country_code = p.location_query COLLATE NOCASE))
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
-       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query));
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE));
 
 -- name: ListMediaNodesFiltered :many
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -151,6 +185,10 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
                    CAST(sqlc.narg('person') AS TEXT) AS person_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
+                   CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
+                   CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
@@ -183,6 +221,19 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
@@ -214,7 +265,11 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
                    CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
                    CAST(sqlc.narg('person') AS TEXT) AS person_query,
-                   CAST(sqlc.narg('location') AS TEXT) AS location_query) AS p
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query,
+                   CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
+                   CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
@@ -245,7 +300,20 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
               OR nl.country_code = p.location_query COLLATE NOCASE))
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
-       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query));
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE));
 
 -- name: ListCameraModelFacets :many
 -- COALESCE is not a null-guard here -- the WHERE clause already excludes

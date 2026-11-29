@@ -59,6 +59,10 @@ type SearchAssetsInput struct {
 	Tag               string `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
 	Person            string `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
 	Location          string `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
+	CapturedFrom      string `json:"capturedFrom,omitempty" jsonschema:"RFC 3339 date-time; only assets captured at or after it"`
+	CapturedTo        string `json:"capturedTo,omitempty" jsonschema:"RFC 3339 date-time; only assets captured before it"`
+	MinRating         int64  `json:"minRating,omitempty" jsonschema:"1 to 5; only files whose own star rating is at least this"`
+	Label             string `json:"label,omitempty" jsonschema:"the file's colour label, e.g. Red, case-insensitive"`
 	Limit             int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset            int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }

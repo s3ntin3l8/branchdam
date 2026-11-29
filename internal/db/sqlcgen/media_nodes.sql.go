@@ -109,13 +109,17 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?2 AS TEXT) AS fts_query,
                    CAST(?3 AS TEXT) AS tag_query,
                    CAST(?4 AS TEXT) AS person_query,
-                   CAST(?5 AS TEXT) AS location_query) AS p
+                   CAST(?5 AS TEXT) AS location_query,
+                   CAST(?6 AS INTEGER) AS captured_from,
+                   CAST(?7 AS INTEGER) AS captured_to,
+                   CAST(?8 AS INTEGER) AS min_rating,
+                   CAST(?9 AS TEXT) AS label_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?6 OR ?6 IS NULL)
-  AND (camera_model = ?7 OR ?7 IS NULL)
-  AND (graph_status = ?8 OR ?8 IS NULL)
-  AND (storage_location_id = ?9 OR ?9 IS NULL)
-  AND (uploaded_by_user_id = ?10 OR ?10 IS NULL)
+WHERE (lifecycle_state = ?10 OR ?10 IS NULL)
+  AND (camera_model = ?11 OR ?11 IS NULL)
+  AND (graph_status = ?12 OR ?12 IS NULL)
+  AND (storage_location_id = ?13 OR ?13 IS NULL)
+  AND (uploaded_by_user_id = ?14 OR ?14 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
@@ -137,6 +141,19 @@ WHERE (lifecycle_state = ?6 OR ?6 IS NULL)
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE))
 `
 
 type CountMediaNodesFilteredParams struct {
@@ -145,6 +162,10 @@ type CountMediaNodesFilteredParams struct {
 	Tag               sql.NullString
 	Person            sql.NullString
 	Location          sql.NullString
+	CapturedFrom      sql.NullInt64
+	CapturedTo        sql.NullInt64
+	MinRating         sql.NullInt64
+	Label             sql.NullString
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
 	GraphStatus       sql.NullString
@@ -165,6 +186,10 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.Tag,
 		arg.Person,
 		arg.Location,
+		arg.CapturedFrom,
+		arg.CapturedTo,
+		arg.MinRating,
+		arg.Label,
 		arg.LifecycleState,
 		arg.CameraModel,
 		arg.GraphStatus,
@@ -189,7 +214,11 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?2 AS TEXT) AS fts_query,
                    CAST(?3 AS TEXT) AS tag_query,
                    CAST(?4 AS TEXT) AS person_query,
-                   CAST(?5 AS TEXT) AS location_query) AS p
+                   CAST(?5 AS TEXT) AS location_query,
+                   CAST(?6 AS INTEGER) AS captured_from,
+                   CAST(?7 AS INTEGER) AS captured_to,
+                   CAST(?8 AS INTEGER) AS min_rating,
+                   CAST(?9 AS TEXT) AS label_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -213,14 +242,31 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE))
 `
 
 type CountMediaNodesSearchParams struct {
-	NameQuery sql.NullString
-	FtsQuery  sql.NullString
-	Tag       sql.NullString
-	Person    sql.NullString
-	Location  sql.NullString
+	NameQuery    sql.NullString
+	FtsQuery     sql.NullString
+	Tag          sql.NullString
+	Person       sql.NullString
+	Location     sql.NullString
+	CapturedFrom sql.NullInt64
+	CapturedTo   sql.NullInt64
+	MinRating    sql.NullInt64
+	Label        sql.NullString
 }
 
 // Backs GET /api/v1/assets' search-aware total (q, no structural filter;
@@ -236,6 +282,10 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.Tag,
 		arg.Person,
 		arg.Location,
+		arg.CapturedFrom,
+		arg.CapturedTo,
+		arg.MinRating,
+		arg.Label,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -1228,7 +1278,11 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?5 AS TEXT) AS tag_query,
                    CAST(?6 AS TEXT) AS person_query,
                    CAST(?7 AS TEXT) AS location_query,
-                   CAST(?8 AS TEXT) AS sort_key) AS p
+                   CAST(?8 AS INTEGER) AS captured_from,
+                   CAST(?9 AS INTEGER) AS captured_to,
+                   CAST(?10 AS INTEGER) AS min_rating,
+                   CAST(?11 AS TEXT) AS label_query,
+                   CAST(?12 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -1252,6 +1306,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
@@ -1270,14 +1337,18 @@ LIMIT ?1 OFFSET ?2
 `
 
 type ListMediaNodesParams struct {
-	Limit     int64
-	Offset    int64
-	NameQuery sql.NullString
-	FtsQuery  sql.NullString
-	Tag       sql.NullString
-	Person    sql.NullString
-	Location  sql.NullString
-	Sort      string
+	Limit        int64
+	Offset       int64
+	NameQuery    sql.NullString
+	FtsQuery     sql.NullString
+	Tag          sql.NullString
+	Person       sql.NullString
+	Location     sql.NullString
+	CapturedFrom sql.NullInt64
+	CapturedTo   sql.NullInt64
+	MinRating    sql.NullInt64
+	Label        sql.NullString
+	Sort         string
 }
 
 // Backs GET /api/v1/assets. Excludes archived rows by default -- an
@@ -1300,6 +1371,10 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.Tag,
 		arg.Person,
 		arg.Location,
+		arg.CapturedFrom,
+		arg.CapturedTo,
+		arg.MinRating,
+		arg.Label,
 		arg.Sort,
 	)
 	if err != nil {
@@ -1376,13 +1451,17 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?5 AS TEXT) AS tag_query,
                    CAST(?6 AS TEXT) AS person_query,
                    CAST(?7 AS TEXT) AS location_query,
-                   CAST(?8 AS TEXT) AS sort_key) AS p
+                   CAST(?8 AS INTEGER) AS captured_from,
+                   CAST(?9 AS INTEGER) AS captured_to,
+                   CAST(?10 AS INTEGER) AS min_rating,
+                   CAST(?11 AS TEXT) AS label_query,
+                   CAST(?12 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?9 OR ?9 IS NULL)
-  AND (camera_model = ?10 OR ?10 IS NULL)
-  AND (graph_status = ?11 OR ?11 IS NULL)
-  AND (storage_location_id = ?12 OR ?12 IS NULL)
-  AND (uploaded_by_user_id = ?13 OR ?13 IS NULL)
+WHERE (lifecycle_state = ?13 OR ?13 IS NULL)
+  AND (camera_model = ?14 OR ?14 IS NULL)
+  AND (graph_status = ?15 OR ?15 IS NULL)
+  AND (storage_location_id = ?16 OR ?16 IS NULL)
+  AND (uploaded_by_user_id = ?17 OR ?17 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
@@ -1404,6 +1483,19 @@ WHERE (lifecycle_state = ?9 OR ?9 IS NULL)
        OR EXISTS (
        SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
+         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
+         AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
@@ -1429,6 +1521,10 @@ type ListMediaNodesFilteredParams struct {
 	Tag               sql.NullString
 	Person            sql.NullString
 	Location          sql.NullString
+	CapturedFrom      sql.NullInt64
+	CapturedTo        sql.NullInt64
+	MinRating         sql.NullInt64
+	Label             sql.NullString
 	Sort              string
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
@@ -1458,6 +1554,10 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.Tag,
 		arg.Person,
 		arg.Location,
+		arg.CapturedFrom,
+		arg.CapturedTo,
+		arg.MinRating,
+		arg.Label,
 		arg.Sort,
 		arg.LifecycleState,
 		arg.CameraModel,

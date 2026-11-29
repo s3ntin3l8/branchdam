@@ -23,6 +23,7 @@ import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
 import type { Asset, InheritMetadataResponse } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
+import { summarizeFileMetadata } from "../lib/fileMetadata";
 
 // identityTags are the two tags Plan (internal/metadata) always emits
 // regardless of whether there was anything to inherit -- excluded from the
@@ -400,6 +401,8 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
   const { data, isLoading, isError } = useAssetMetadata(assetId);
   const [filter, setFilter] = useState("");
   const metadata = data?.metadata ?? [];
+  const summary = summarizeFileMetadata(metadata);
+  const hasSummary = summary.rating !== null || summary.label !== "" || summary.keywords.length > 0;
 
   const filtered = filter.trim()
     ? metadata.filter((m) =>
@@ -426,6 +429,39 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
           />
         )}
       </div>
+
+      {hasSummary && (
+        // The file's own rating, colour label and keywords, each linking to
+        // the asset list filtered by it.
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs" aria-label="Embedded rating, label and keywords">
+          {summary.rating !== null && (
+            <Link
+              to={summary.rating > 0 ? `/assets?minRating=${summary.rating}` : "/assets"}
+              className="rounded border border-neutral-700 px-2 py-0.5 text-amber-300 hover:border-neutral-500"
+              title={summary.rating < 0 ? "Rejected" : `${summary.rating} of 5 stars`}
+            >
+              {summary.rating < 0 ? "Rejected" : summary.rating === 0 ? "No stars" : "★".repeat(summary.rating)}
+            </Link>
+          )}
+          {summary.label && (
+            <Link
+              to={`/assets?label=${encodeURIComponent(summary.label)}`}
+              className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-200 hover:border-neutral-500"
+            >
+              Label: {summary.label}
+            </Link>
+          )}
+          {summary.keywords.map((kw) => (
+            <Link
+              key={kw}
+              to={`/assets?q=${encodeURIComponent(kw)}`}
+              className="rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-neutral-300 hover:border-neutral-500"
+            >
+              {kw}
+            </Link>
+          ))}
+        </div>
+      )}
 
       <div className="rounded border border-neutral-800 p-3 max-h-96 overflow-y-auto">
         {isLoading ? (

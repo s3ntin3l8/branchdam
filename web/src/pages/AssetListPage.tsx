@@ -6,6 +6,7 @@ import { useAssetFacets, useAssets, useDeleteAsset, useLocationFacets, usePeople
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
 import type { Asset, AssetSort } from "../api/types";
+import { localDayStart } from "../lib/fileMetadata";
 
 const statusColor: Record<string, string> = {
   LINKED: "text-emerald-400 font-medium",
@@ -28,6 +29,10 @@ const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "captured_desc", label: "Captured (newest)" },
   { value: "captured_asc", label: "Captured (oldest)" },
 ];
+
+// The colour labels Lightroom and Bridge write to XMP:Label. A file can
+// carry any other string; the select keeps an unknown ?label= as an option.
+const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"];
 
 // canTrash reports whether a row may be trashed, individually or as part of
 // the bulk selection. ARCHIVED/TRASHED rows are already out (they offer
@@ -55,6 +60,12 @@ export default function AssetListPage() {
   const person = searchParams.get("person") || "";
   const { data: peopleData } = usePeople();
   const location = searchParams.get("location") || "";
+  // Days, inclusive on both ends in the UI; the API range is [from, to).
+  const capturedFrom = searchParams.get("capturedFrom") || "";
+  const capturedTo = searchParams.get("capturedTo") || "";
+  const rawMinRating = Number(searchParams.get("minRating"));
+  const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
+  const label = searchParams.get("label") || "";
   const rawSort = searchParams.get("sort") || "newest";
   const sort: AssetSort = SORT_OPTIONS.some((o) => o.value === rawSort) ? (rawSort as AssetSort) : "newest";
   const parsedPage = Number(searchParams.get("page") || "1");
@@ -84,6 +95,10 @@ export default function AssetListPage() {
     tag: tag || undefined,
     location: location || undefined,
     person: person || undefined,
+    capturedFrom: capturedFrom ? localDayStart(capturedFrom) : undefined,
+    capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
+    minRating: minRating || undefined,
+    label: label || undefined,
     sort: sort === "newest" ? undefined : sort,
   });
 
@@ -346,7 +361,7 @@ export default function AssetListPage() {
   };
 
   const hasActiveFilters = Boolean(
-    q || tag || location || person || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
+    q || tag || location || person || capturedFrom || capturedTo || minRating || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
   );
 
   return (
@@ -388,7 +403,7 @@ export default function AssetListPage() {
               type="search"
               value={searchInput}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search by filename…"
+              placeholder="Search by filename, keyword, tag, place…"
               className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
             />
           </form>
@@ -576,6 +591,68 @@ export default function AssetListPage() {
                   ))}
                 </optgroup>
               )}
+            </select>
+          </div>
+
+          {/* Capture date range: whole days, both ends inclusive. */}
+          <div>
+            <label htmlFor="captured-from-filter" className="block text-neutral-400 mb-1">Captured from</label>
+            <input
+              id="captured-from-filter"
+              type="date"
+              value={capturedFrom}
+              max={capturedTo || undefined}
+              onChange={(e) => updateFilters({ capturedFrom: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="captured-to-filter" className="block text-neutral-400 mb-1">Captured to</label>
+            <input
+              id="captured-to-filter"
+              type="date"
+              value={capturedTo}
+              min={capturedFrom || undefined}
+              onChange={(e) => updateFilters({ capturedTo: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
+
+          {/* The file's own star rating and colour label (XMP). */}
+          <div>
+            <label htmlFor="rating-filter" className="block text-neutral-400 mb-1">Rating</label>
+            <select
+              id="rating-filter"
+              value={minRating || ""}
+              onChange={(e) => updateFilters({ minRating: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            >
+              <option value="">Any rating</option>
+              {[5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>
+                  {"★".repeat(n)}
+                  {n < 5 ? " or more" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="label-filter" className="block text-neutral-400 mb-1">Colour label</label>
+            <select
+              id="label-filter"
+              value={label}
+              onChange={(e) => updateFilters({ label: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            >
+              <option value="">Any label</option>
+              {label && !LABEL_OPTIONS.some((l) => l.toLowerCase() === label.toLowerCase()) && (
+                <option value={label}>{label}</option>
+              )}
+              {LABEL_OPTIONS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
             </select>
           </div>
 

@@ -298,6 +298,10 @@ export const api = {
     if (params.tag?.trim()) qs.set("tag", params.tag.trim());
     if (params.person?.trim()) qs.set("person", params.person.trim());
     if (params.location?.trim()) qs.set("location", params.location.trim());
+    if (params.capturedFrom) qs.set("capturedFrom", params.capturedFrom);
+    if (params.capturedTo) qs.set("capturedTo", params.capturedTo);
+    if (params.minRating) qs.set("minRating", String(params.minRating));
+    if (params.label?.trim()) qs.set("label", params.label.trim());
     if (params.sort && params.sort !== "newest") qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },

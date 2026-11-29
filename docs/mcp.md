@@ -163,7 +163,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 | Tool | Returns | Backed by |
 |---|---|---|
-| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `limit`, `offset` (offset pagination; the list has no cursor) | list query behind `GET /api/v1/assets` |
+| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `limit`, `offset` (offset pagination; the list has no cursor). `q` also matches keywords embedded in the files | list query behind `GET /api/v1/assets` |
 | `list_facets` | Filter values with counts | `/assets/facets` |
 | `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`), and `location` (null when unknown) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations`, `/location` |
 | `list_people` | Recognised names and live-asset counts, from Immich and from branchDAM's own face recognition. Pass an exact name to `search_assets` as `person` | `GET /api/v1/people` |

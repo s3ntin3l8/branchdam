@@ -43,6 +43,10 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		Tag:               in.Tag,
 		Location:          in.Location,
 		Person:            in.Person,
+		CapturedFrom:      in.CapturedFrom,
+		CapturedTo:        in.CapturedTo,
+		MinRating:         in.MinRating,
+		Label:             in.Label,
 		Sort:              in.Sort,
 	})
 	if err != nil {
