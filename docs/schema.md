@@ -743,8 +743,11 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`). `httpapi.validateListParams` reads them off `ListAssetsInput`'s query
-  tags and applies the same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does; an unknown
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`).
+  `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
+  same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
+  capture-range check (`metadataFilterParams`); the capture range is stored as the instants the
+  list page sends, so a shared collection covers the same range for every reader; an unknown
   key or a bad value is a 422. `limit`, `offset` and `sort` belong to the request that opens a
   collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for

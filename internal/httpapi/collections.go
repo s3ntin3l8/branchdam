@@ -127,6 +127,11 @@ func checkListFilters(in *ListAssetsInput) error {
 	if _, err := tagQueryParam(in.Tag); err != nil {
 		return huma.Error422UnprocessableEntity("tag: " + err.Error())
 	}
+	// The capture range must parse and be ordered; metadataFilterParams
+	// answers 422 itself, like the list route.
+	if _, err := metadataFilterParams(in); err != nil {
+		return err
+	}
 	return nil
 }
 

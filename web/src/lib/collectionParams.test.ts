@@ -31,4 +31,24 @@ describe("collectionHref", () => {
     expect(params.get("collection")).toBe("12");
     expect(collectionQueryFromParams(params, 99)).toEqual(query);
   });
+
+  it("round-trips capture days, rating and label", () => {
+    const params = new URLSearchParams("capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red");
+    const query = collectionQueryFromParams(params, 0);
+    expect(query).toEqual({
+      capturedFrom: new Date(2025, 5, 1).toISOString(),
+      capturedTo: new Date(2025, 6, 1).toISOString(),
+      minRating: 4,
+      label: "Red",
+    });
+    const back = new URLSearchParams(collectionHref(3, query).slice("/assets?".length));
+    expect(back.get("capturedFrom")).toBe("2025-06-01");
+    expect(back.get("capturedTo")).toBe("2025-06-30");
+    expect(back.get("minRating")).toBe("4");
+    expect(back.get("label")).toBe("Red");
+  });
+
+  it("drops malformed capture days and out-of-range ratings", () => {
+    expect(collectionQueryFromParams(new URLSearchParams("capturedFrom=2025-13-01&minRating=9"), 0)).toEqual({});
+  });
 });

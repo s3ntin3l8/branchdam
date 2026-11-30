@@ -1,10 +1,11 @@
 import type { CollectionQuery } from "../api/types";
+import { localDayStart } from "./fileMetadata";
 
 // The asset list page keeps its filters in the URL as strings; a smart
 // collection stores them typed (internal/httpapi validateListParams).
 // These two functions convert between the shapes.
 
-const STRING_KEYS = ["q", "tag", "person", "location", "cameraModel", "graphStatus", "lifecycleState"] as const;
+const STRING_KEYS = ["q", "tag", "person", "location", "label", "cameraModel", "graphStatus", "lifecycleState"] as const;
 
 function positiveInt(raw: string | null): number | undefined {
   if (!raw) return undefined;
@@ -27,6 +28,15 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (params.get("unlinkedOnly") === "true") query.unlinkedOnly = true;
   const uploadedBy = params.get("myUploads") === "true" && myUserId > 0 ? myUserId : positiveInt(params.get("uploadedByUserId"));
   if (uploadedBy) query.uploadedByUserId = uploadedBy;
+  // The page's capture days are inclusive local dates; the API (and so the
+  // stored query) takes the half-open [from, to) range as RFC 3339
+  // instants, exactly what the list page sends.
+  const capturedFrom = localDayStart(params.get("capturedFrom") ?? "");
+  if (capturedFrom) query.capturedFrom = capturedFrom;
+  const capturedTo = localDayStart(params.get("capturedTo") ?? "", 1);
+  if (capturedTo) query.capturedTo = capturedTo;
+  const minRating = positiveInt(params.get("minRating"));
+  if (minRating && minRating <= 5) query.minRating = minRating;
   return query;
 }
 
@@ -41,6 +51,23 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (query.storageLocationId) params.set("storageLocationId", String(query.storageLocationId));
   if (query.unlinkedOnly) params.set("unlinkedOnly", "true");
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
+  const from = query.capturedFrom ? localDay(query.capturedFrom) : undefined;
+  if (from) params.set("capturedFrom", from);
+  // capturedTo is the exclusive end, so the page's inclusive last day is
+  // the local day just before it.
+  const to = query.capturedTo ? localDay(query.capturedTo, -1) : undefined;
+  if (to) params.set("capturedTo", to);
+  if (query.minRating) params.set("minRating", String(query.minRating));
   params.set("collection", String(id));
   return `/assets?${params.toString()}`;
+}
+
+// localDay is the viewer's local YYYY-MM-DD of an RFC 3339 instant shifted
+// by offsetMs, or undefined when it does not parse.
+function localDay(instant: string, offsetMs = 0): string | undefined {
+  const t = Date.parse(instant);
+  if (Number.isNaN(t)) return undefined;
+  const d = new Date(t + offsetMs);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

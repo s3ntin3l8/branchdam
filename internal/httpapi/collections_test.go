@@ -308,6 +308,11 @@ func TestValidateListParams(t *testing.T) {
 	// collection filter, except the ones listed as unsupported. When the
 	// asset list grows a filter, this fails until validateListParams can
 	// store it.
+	// Filters whose rules reject an arbitrary "x" get a valid sample.
+	samples := map[string]any{
+		"capturedFrom": "2025-06-01T00:00:00Z",
+		"capturedTo":   "2025-07-01T00:00:00Z",
+	}
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {
 		name := rt.Field(i).Tag.Get("query")
@@ -323,6 +328,9 @@ func TestValidateListParams(t *testing.T) {
 		case reflect.Int64:
 			v = float64(3)
 		}
+		if sample, ok := samples[name]; ok {
+			v = sample
+		}
 		in, err := validateListParams(map[string]any{name: v})
 		require.NoError(t, err, name)
 		assert.Equal(t, map[string]any{name: reflect.ValueOf(in).Field(i).Interface()}, listParamsMap(in), name)
@@ -337,6 +345,9 @@ func TestValidateListParams(t *testing.T) {
 
 	for _, params := range []map[string]any{
 		{"minRating": float64(9)},
+		{"capturedFrom": "2025-06-01"},
+		{"capturedFrom": "2025-07-01T00:00:00Z", "capturedTo": "2025-06-01T00:00:00Z"},
+		{"label": strings.Repeat("l", 65)},
 		{"person": strings.Repeat("p", 129)},
 		{"tag": strings.Repeat("t", 65)},
 		{"uploadedByUserId": "1"},

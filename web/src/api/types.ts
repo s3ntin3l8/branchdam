@@ -817,6 +817,11 @@ export interface CollectionQuery {
   storageLocationId?: number;
   unlinkedOnly?: boolean;
   uploadedByUserId?: number;
+  // RFC 3339 instants, half-open [capturedFrom, capturedTo).
+  capturedFrom?: string;
+  capturedTo?: string;
+  minRating?: number;
+  label?: string;
 }
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card
