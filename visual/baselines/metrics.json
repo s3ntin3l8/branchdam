@@ -8,11 +8,6 @@
     "offscreenSample": [],
     "axe": [
       {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 14
-      },
-      {
         "id": "empty-table-header",
         "impact": "minor",
         "nodes": 1
@@ -28,11 +23,6 @@
     "offscreen": 0,
     "offscreenSample": [],
     "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 3
-      },
       {
         "id": "empty-table-header",
         "impact": "minor",
@@ -80,48 +70,10 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 5
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "asset-graph.desktop.light.png": {
-    "status": 200,
-    "overflow": false,
-    "unnamed": 0,
-    "unnamedSample": [],
-    "offscreen": 0,
-    "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
-    "console": []
-  },
-  "asset-graph.phone.dark.png": {
-    "status": 200,
-    "overflow": false,
-    "unnamed": 0,
-    "unnamedSample": [],
-    "offscreen": 0,
-    "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
-    "console": []
-  },
-  "asset-graph.phone.light.png": {
     "status": 200,
     "overflow": false,
     "unnamed": 0,
@@ -137,6 +89,26 @@
     ],
     "console": []
   },
+  "asset-graph.phone.dark.png": {
+    "status": 200,
+    "overflow": false,
+    "unnamed": 0,
+    "unnamedSample": [],
+    "offscreen": 0,
+    "offscreenSample": [],
+    "axe": [],
+    "console": []
+  },
+  "asset-graph.phone.light.png": {
+    "status": 200,
+    "overflow": false,
+    "unnamed": 0,
+    "unnamedSample": [],
+    "offscreen": 0,
+    "offscreenSample": [],
+    "axe": [],
+    "console": []
+  },
   "audit-queue.desktop.dark.png": {
     "status": 200,
     "overflow": false,
@@ -144,13 +116,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 108
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "audit-queue.desktop.light.png": {
@@ -160,13 +126,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 20
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "audit-queue.phone.dark.png": {
@@ -176,13 +136,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 92
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "audit-queue.phone.light.png": {
@@ -192,13 +146,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 4
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.desktop.dark.png": {
@@ -208,13 +156,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 3
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.desktop.light.png": {
@@ -224,13 +166,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.phone.dark.png": {
@@ -240,13 +176,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 3
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.phone.light.png": {
@@ -256,13 +186,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
+    "axe": [],
     "console": []
   }
 }
