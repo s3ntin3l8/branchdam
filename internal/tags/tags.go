@@ -66,13 +66,13 @@ func KeywordTags(key, value string) []string {
 // of nodeIDs and every node below them, so a write on a node reaches its
 // descendants in the same transaction. A descendant's rows also depend on
 // its other parents, so the lineage walk starts from every ancestor of that
-// scope (RefreshLineageBelowTx), never from the whole graph.
+// scope (refreshLineageBelowTx), never from the whole graph.
 func RefreshTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
 	embedded, err := RefreshEmbeddedTx(ctx, q, nodeIDs)
 	if err != nil {
 		return false, err
 	}
-	lineage, err := RefreshLineageBelowTx(ctx, q, nodeIDs)
+	lineage, err := refreshLineageBelowTx(ctx, q, nodeIDs)
 	return embedded || lineage, err
 }
 
@@ -178,10 +178,10 @@ func RefreshLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 	return applyLineage(ctx, q, want, have)
 }
 
-// RefreshLineageBelowTx makes the lineage rows of nodeIDs and every node
+// refreshLineageBelowTx makes the lineage rows of nodeIDs and every node
 // below them match the walk (ListTagLineageScope, ListDerivedTagLineageIn):
 // what a tag write on nodeIDs can change. Rows elsewhere are left alone.
-func RefreshLineageBelowTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
+func refreshLineageBelowTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
 	if len(nodeIDs) == 0 {
 		return false, nil
 	}

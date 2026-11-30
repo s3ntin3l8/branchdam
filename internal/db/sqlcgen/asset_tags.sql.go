@@ -459,6 +459,7 @@ WITH RECURSIVE live_edge AS (
     SELECT le.child_id AS node_id, w.tag AS tag, w.origin_id AS origin_id
     FROM walk w JOIN live_edge le ON le.parent_id = w.node_id
     WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = le.child_id AND h.tag = w.tag)
+      AND le.child_id IN (SELECT up.node_id FROM up)
 )
 SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
 FROM walk
@@ -478,8 +479,9 @@ type ListDerivedTagLineageInRow struct {
 // ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
 // from ListTagLineageScope). The walk only starts from tag rows on those
 // nodes' ancestors (and the nodes themselves), the only rows that can reach
-// them, so a tag write costs the size of its connected lineage, not the
-// whole graph.
+// them, and only descends into nodes in up (every node on a path from an
+// ancestor to a scope node is itself an ancestor of it), so a tag write
+// costs its scope plus their ancestors, not the ancestors' whole subtrees.
 func (q *Queries) ListDerivedTagLineageIn(ctx context.Context, nodeIds string) ([]ListDerivedTagLineageInRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDerivedTagLineageIn, nodeIds)
 	if err != nil {

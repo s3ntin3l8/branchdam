@@ -796,8 +796,9 @@ type Querier interface {
 	// ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
 	// from ListTagLineageScope). The walk only starts from tag rows on those
 	// nodes' ancestors (and the nodes themselves), the only rows that can reach
-	// them, so a tag write costs the size of its connected lineage, not the
-	// whole graph.
+	// them, and only descends into nodes in up (every node on a path from an
+	// ancestor to a scope node is itself an ancestor of it), so a tag write
+	// costs its scope plus their ancestors, not the ancestors' whole subtrees.
 	ListDerivedTagLineageIn(ctx context.Context, nodeIds string) ([]ListDerivedTagLineageInRow, error)
 	// Recursively list descendant node IDs.
 	// Anchor SELECT explicitly names/aliases all columns to satisfy sqlc's SQLite parser.
