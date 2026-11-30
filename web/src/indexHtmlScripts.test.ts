@@ -9,24 +9,36 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
-const html = readFileSync(join(web, "index.html"), "utf8");
-const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+// Parsed as HTML (not matched with a regex), so tag case and spacing cannot
+// hide a script from the check.
+const doc = new DOMParser().parseFromString(
+  readFileSync(join(web, "index.html"), "utf8"),
+  "text/html",
+);
+const scripts = [...doc.querySelectorAll("script")];
 
 describe("index.html scripts under the CSP", () => {
   it("has no inline script: every <script> loads a file", () => {
     expect(scripts.length).toBeGreaterThan(0);
-    for (const [, attrs, body] of scripts) {
-      expect(attrs, `inline <script>${body.slice(0, 40)}…`).toMatch(/\bsrc=/);
+    for (const script of scripts) {
+      const body = script.textContent ?? "";
+      expect(
+        script.getAttribute("src"),
+        `inline <script>${body.slice(0, 40)}…`,
+      ).toBeTruthy();
       expect(body.trim()).toBe("");
     }
   });
 
   it("loads the theme bootstrap synchronously, before the app module", () => {
-    const srcs = scripts.map(([, attrs]) => attrs);
-    const theme = srcs.findIndex((a) => a.includes('src="/theme-init.js"'));
-    const app = srcs.findIndex((a) => a.includes('type="module"'));
+    const theme = scripts.findIndex(
+      (s) => s.getAttribute("src") === "/theme-init.js",
+    );
+    const app = scripts.findIndex((s) => s.getAttribute("type") === "module");
     expect(theme).toBeGreaterThanOrEqual(0);
-    expect(srcs[theme]).not.toMatch(/\b(defer|async|type="module")/);
+    const el = scripts[theme];
+    expect(el.hasAttribute("defer") || el.hasAttribute("async")).toBe(false);
+    expect(el.getAttribute("type")).toBeNull();
     expect(theme).toBeLessThan(app);
     expect(existsSync(join(web, "public", "theme-init.js"))).toBe(true);
   });
