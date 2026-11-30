@@ -1,0 +1,602 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+)
+
+// Smart collections (issue #699): a saved asset-list search. The row
+// stores only the filter params; opening it runs the live list query.
+// Collections are private to their owner unless shared, which makes them
+// readable (never writable) by every user. A private collection of
+// another user is a 404, so its existence does not leak.
+
+const collectionNameMaxRunes = 80
+
+// listParamsUnstored are ListAssetsInput's paging and ordering params.
+// They belong to the request that opens a collection, not to the
+// collection, so validateListParams strips them.
+var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true}
+
+// listParamsUnsupported are asset-list filters a collection does not
+// store yet, rejected like an unknown key. smart (semantic search) is
+// outside issue #699; its count route has no smart ranking step.
+var listParamsUnsupported = map[string]bool{"smart": true}
+
+// listFilterField is one ListAssetsInput query param, with the rules
+// Huma enforces from its struct tags.
+type listFilterField struct {
+	index     int
+	kind      reflect.Kind
+	maxLength int
+	enum      []string
+	min, max  *float64
+}
+
+// listFilterFields maps every ListAssetsInput query param to its rules.
+// It is read off the struct, so a new filter on the asset list is
+// accepted (and validated) here without a second list to keep in sync.
+var listFilterFields = func() map[string]listFilterField {
+	t := reflect.TypeOf(ListAssetsInput{})
+	out := map[string]listFilterField{}
+	for i := range t.NumField() {
+		sf := t.Field(i)
+		name := sf.Tag.Get("query")
+		if name == "" {
+			continue
+		}
+		f := listFilterField{index: i, kind: sf.Type.Kind()}
+		switch f.kind {
+		case reflect.String, reflect.Int64, reflect.Bool:
+		default:
+			panic(fmt.Sprintf("httpapi: ListAssetsInput.%s has unsupported kind %s for collections", sf.Name, f.kind))
+		}
+		if v := sf.Tag.Get("maxLength"); v != "" {
+			f.maxLength, _ = strconv.Atoi(v)
+		}
+		if v := sf.Tag.Get("enum"); v != "" {
+			f.enum = strings.Split(v, ",")
+		}
+		if v := sf.Tag.Get("minimum"); v != "" {
+			n, _ := strconv.ParseFloat(v, 64)
+			f.min = &n
+		}
+		if v := sf.Tag.Get("maximum"); v != "" {
+			n, _ := strconv.ParseFloat(v, 64)
+			f.max = &n
+		}
+		out[name] = f
+	}
+	return out
+}()
+
+// checkListField applies one field's tag rules to v.
+func checkListField(name string, f listFilterField, v reflect.Value) error {
+	switch f.kind {
+	case reflect.String:
+		s := v.String()
+		if f.maxLength > 0 && utf8.RuneCountInString(s) > f.maxLength {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be at most %d characters", name, f.maxLength))
+		}
+		if len(f.enum) > 0 && s != "" && !slices.Contains(f.enum, s) {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be one of %s", name, strings.Join(f.enum, ", ")))
+		}
+	case reflect.Int64:
+		n := float64(v.Int())
+		if f.min != nil && n < *f.min {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be >= %v", name, *f.min))
+		}
+		if f.max != nil && n > *f.max {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be <= %v", name, *f.max))
+		}
+	}
+	return nil
+}
+
+// checkListFilters applies the struct-tag rules Huma enforces on
+// GET /api/v1/assets to the filter fields of in, plus the tag
+// normalisation the handler runs. A direct handleListAssets call (a
+// collection, an MCP tool) skips Huma's validation, so callers that take
+// filters from elsewhere run this first. Paging and sort are not checked.
+func checkListFilters(in *ListAssetsInput) error {
+	rv := reflect.ValueOf(in).Elem()
+	for name, f := range listFilterFields {
+		if listParamsUnstored[name] {
+			continue
+		}
+		if err := checkListField(name, f, rv.Field(f.index)); err != nil {
+			return err
+		}
+	}
+	if _, err := tagQueryParam(in.Tag); err != nil {
+		return huma.Error422UnprocessableEntity("tag: " + err.Error())
+	}
+	// The capture range must parse and be ordered; metadataFilterParams
+	// answers 422 itself, like the list route.
+	if _, err := metadataFilterParams(in); err != nil {
+		return err
+	}
+	return nil
+}
+
+// knownAssetSort reports whether sort is "" or one of ListAssetsInput's
+// sort enum values.
+func knownAssetSort(sort string) bool {
+	return sort == "" || slices.Contains(listFilterFields["sort"].enum, sort)
+}
+
+// validateListParams turns a stored or submitted collection query into a
+// ListAssetsInput. Only the asset list's filter keys are accepted; limit,
+// offset and sort are stripped. An unknown key, a value of the wrong JSON
+// type or a value outside the param's rules is a 422. Paging is left at
+// zero for the caller to set.
+func validateListParams(params map[string]any) (ListAssetsInput, error) {
+	var in ListAssetsInput
+	rv := reflect.ValueOf(&in).Elem()
+	for name, raw := range params {
+		if listParamsUnstored[name] {
+			continue
+		}
+		f, ok := listFilterFields[name]
+		if !ok || listParamsUnsupported[name] {
+			return ListAssetsInput{}, huma.Error422UnprocessableEntity(fmt.Sprintf("unknown filter %q", name))
+		}
+		field := rv.Field(f.index)
+		switch f.kind {
+		case reflect.String:
+			s, ok := raw.(string)
+			if !ok {
+				return ListAssetsInput{}, huma.Error422UnprocessableEntity(name + " must be a string")
+			}
+			field.SetString(s)
+		case reflect.Bool:
+			b, ok := raw.(bool)
+			if !ok {
+				return ListAssetsInput{}, huma.Error422UnprocessableEntity(name + " must be a boolean")
+			}
+			field.SetBool(b)
+		case reflect.Int64:
+			n, ok := jsonInt(raw)
+			if !ok {
+				return ListAssetsInput{}, huma.Error422UnprocessableEntity(name + " must be an integer")
+			}
+			if n < 0 {
+				return ListAssetsInput{}, huma.Error422UnprocessableEntity(name + " must be >= 0")
+			}
+			field.SetInt(n)
+		}
+	}
+	if err := checkListFilters(&in); err != nil {
+		return ListAssetsInput{}, err
+	}
+	return in, nil
+}
+
+// jsonInt accepts a JSON number (float64 from encoding/json, or
+// json.Number) that is a whole number in int64 range.
+func jsonInt(raw any) (int64, bool) {
+	switch v := raw.(type) {
+	case float64:
+		if v != math.Trunc(v) || v < math.MinInt64 || v >= math.MaxInt64 {
+			return 0, false
+		}
+		return int64(v), true
+	case json.Number:
+		n, err := v.Int64()
+		return n, err == nil
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	default:
+		return 0, false
+	}
+}
+
+// listParamsMap is the stored form of in's filters: every non-zero
+// filter field under its query name. Zero values mean "no filter" in the
+// list handler, so dropping them keeps the stored query minimal.
+func listParamsMap(in ListAssetsInput) map[string]any {
+	out := map[string]any{}
+	rv := reflect.ValueOf(in)
+	for name, f := range listFilterFields {
+		if listParamsUnstored[name] {
+			continue
+		}
+		v := rv.Field(f.index)
+		if v.IsZero() {
+			continue
+		}
+		out[name] = v.Interface()
+	}
+	return out
+}
+
+// isCollectionsAPI reports the /api/v1/collections routes.
+func isCollectionsAPI(path string) bool {
+	return path == "/api/v1/collections" || strings.HasPrefix(path, "/api/v1/collections/")
+}
+
+// isCollectionsReadAPI reports the collection reads an MCP read token may
+// make (PAT group tags-read). Writes fall through to the admin group, and
+// the handlers refuse assistants.
+func isCollectionsReadAPI(method, path string) bool {
+	return (method == http.MethodGet || method == http.MethodHead) && isCollectionsAPI(path)
+}
+
+type collectionDTO struct {
+	ID          int64          `json:"id"`
+	Name        string         `json:"name"`
+	Query       map[string]any `json:"query"`
+	Shared      bool           `json:"shared"`
+	OwnerUserID int64          `json:"ownerUserId"`
+	OwnerName   string         `json:"ownerName"`
+	CreatedAt   int64          `json:"createdAt"`
+	UpdatedAt   int64          `json:"updatedAt"`
+	// QueryValid is false when the stored query no longer decodes or
+	// validates (a filter since removed or tightened); /count and /assets
+	// answer 422 for such a collection, and the SPA says so on its card
+	// instead of summarising the (empty) query as "All assets".
+	QueryValid bool `json:"queryValid"`
+}
+
+func toCollectionDTO(id, userID int64, name, queryJSON string, shared, createdAt, updatedAt int64, ownerName string) collectionDTO {
+	query := map[string]any{}
+	// query_json is written only by this file, from listParamsMap; a row
+	// that fails to decode or validate is flagged rather than failing the
+	// whole list.
+	valid := json.Unmarshal([]byte(queryJSON), &query) == nil
+	if valid {
+		_, err := validateListParams(query)
+		valid = err == nil
+	} else {
+		query = map[string]any{}
+	}
+	return collectionDTO{
+		ID: id, Name: name, Query: query, Shared: shared == 1, QueryValid: valid,
+		OwnerUserID: userID, OwnerName: ownerName, CreatedAt: createdAt, UpdatedAt: updatedAt,
+	}
+}
+
+// collectionReader is the caller of a collection read: any signed-in
+// user, person or assistant. Devices are refused. It resolves the caller
+// the same way the writes do (enrichmentActor), so a forward-auth user's
+// reads and writes always agree on the owner id. Its lazy users-row
+// provisioning is the same one GET /api/v1/me runs on every SPA load.
+func (s *Server) collectionReader(ctx context.Context) (int64, error) {
+	actor, err := s.enrichmentActor(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return actor.UserID, nil
+}
+
+// collectionEditor is the caller of a collection write: a person.
+// Assistants (OAuth MCP sessions, mcp:* tokens) may read collections but
+// never create, change or delete them.
+func (s *Server) collectionEditor(ctx context.Context) (int64, error) {
+	actor, err := s.enrichmentActor(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if actor.Source != "user" {
+		return 0, huma.Error403Forbidden("collections are changed by a person")
+	}
+	return actor.UserID, nil
+}
+
+// visibleCollection loads collection id if userID owns it or it is
+// shared. Anything else is a 404.
+func (s *Server) visibleCollection(ctx context.Context, id, userID int64) (sqlcgen.GetVisibleSavedSearchRow, error) {
+	row, err := s.db.Reader.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: id, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, huma.Error404NotFound("collection not found")
+	}
+	if err != nil {
+		return row, huma.Error500InternalServerError("get collection", err)
+	}
+	return row, nil
+}
+
+// collectionListInput decodes a stored collection's query. A stored query
+// that no longer validates (a filter since removed) is a 422 naming the
+// problem, for this collection only.
+func collectionListInput(row sqlcgen.GetVisibleSavedSearchRow) (ListAssetsInput, error) {
+	params := map[string]any{}
+	if err := json.Unmarshal([]byte(row.QueryJson), &params); err != nil {
+		return ListAssetsInput{}, huma.Error500InternalServerError("decode collection query", err)
+	}
+	return validateListParams(params)
+}
+
+// --- GET /api/v1/collections ---
+
+type ListCollectionsOutput struct {
+	Body struct {
+		Collections []collectionDTO `json:"collections"`
+	}
+}
+
+// handleListCollections lists the caller's collections and every shared
+// one. It carries no counts: each card asks /{id}/count on its own, so a
+// slow or failing query never holds up the list.
+func (s *Server) handleListCollections(ctx context.Context, _ *struct{}) (*ListCollectionsOutput, error) {
+	userID, err := s.collectionReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Reader.ListVisibleSavedSearches(ctx, userID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list collections", err)
+	}
+	out := &ListCollectionsOutput{}
+	out.Body.Collections = make([]collectionDTO, len(rows))
+	for i, r := range rows {
+		out.Body.Collections[i] = toCollectionDTO(r.ID, r.UserID, r.Name, r.QueryJson, r.Shared, r.CreatedAt, r.UpdatedAt, r.OwnerName)
+	}
+	return out, nil
+}
+
+// --- GET /api/v1/collections/{id}/count ---
+
+type CollectionPathInput struct {
+	ID int64 `path:"id"`
+}
+
+type CollectionCountOutput struct {
+	Body struct {
+		Total int64 `json:"total"`
+	}
+}
+
+func (s *Server) handleCollectionCount(ctx context.Context, in *CollectionPathInput) (*CollectionCountOutput, error) {
+	userID, err := s.collectionReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.visibleCollection(ctx, in.ID, userID)
+	if err != nil {
+		return nil, err
+	}
+	listIn, err := collectionListInput(row)
+	if err != nil {
+		return nil, err
+	}
+	f, err := buildAssetFilters(&listIn)
+	if err != nil {
+		return nil, err
+	}
+	total, err := s.countAssets(ctx, f)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("count collection", err)
+	}
+	out := &CollectionCountOutput{}
+	out.Body.Total = total
+	return out, nil
+}
+
+// --- GET /api/v1/collections/{id}/assets ---
+
+// CollectionAssetsInput pages and orders a collection's assets with the
+// same rules as GET /api/v1/assets.
+type CollectionAssetsInput struct {
+	ID     int64  `path:"id"`
+	Limit  int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
+	Offset int64  `query:"offset" default:"0" minimum:"0"`
+	Sort   string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc"`
+}
+
+func (s *Server) handleCollectionAssets(ctx context.Context, in *CollectionAssetsInput) (*ListAssetsOutput, error) {
+	userID, err := s.collectionReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.visibleCollection(ctx, in.ID, userID)
+	if err != nil {
+		return nil, err
+	}
+	listIn, err := collectionListInput(row)
+	if err != nil {
+		return nil, err
+	}
+	listIn.Limit, listIn.Offset, listIn.Sort = in.Limit, in.Offset, in.Sort
+	return s.handleListAssets(ctx, &listIn)
+}
+
+// --- POST /api/v1/collections, PUT/DELETE /api/v1/collections/{id} ---
+
+type collectionBody struct {
+	Name   string         `json:"name" minLength:"1" maxLength:"80"`
+	Query  map[string]any `json:"query"`
+	Shared bool           `json:"shared,omitempty"`
+}
+
+// normalize trims the name and validates and canonicalises the query.
+func (b collectionBody) normalize() (name, queryJSON string, shared int64, err error) {
+	name = strings.TrimSpace(b.Name)
+	if name == "" || utf8.RuneCountInString(name) > collectionNameMaxRunes {
+		return "", "", 0, huma.Error422UnprocessableEntity("name must be 1 to 80 characters")
+	}
+	in, err := validateListParams(b.Query)
+	if err != nil {
+		return "", "", 0, err
+	}
+	raw, err := json.Marshal(listParamsMap(in))
+	if err != nil {
+		return "", "", 0, huma.Error500InternalServerError("encode collection query", err)
+	}
+	if b.Shared {
+		shared = 1
+	}
+	return name, string(raw), shared, nil
+}
+
+type CreateCollectionInput struct {
+	Body collectionBody
+}
+
+type CollectionOutput struct {
+	Body collectionDTO
+}
+
+func (s *Server) handleCreateCollection(ctx context.Context, in *CreateCollectionInput) (*CollectionOutput, error) {
+	name, queryJSON, shared, err := in.Body.normalize()
+	if err != nil {
+		return nil, err
+	}
+	userID, err := s.collectionEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row sqlcgen.SavedSearch
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		row, err = q.CreateSavedSearch(ctx, sqlcgen.CreateSavedSearchParams{
+			UserID: userID, Name: name, QueryJson: queryJSON, Shared: shared,
+		})
+		return err
+	})
+	if isUniqueViolation(err) {
+		return nil, huma.Error409Conflict("you already have a collection with that name")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("create collection", err)
+	}
+	return s.collectionWritten(ctx, audit.EventCollectionCreated, row)
+}
+
+type UpdateCollectionInput struct {
+	ID   int64 `path:"id"`
+	Body collectionBody
+}
+
+// handleUpdateCollection replaces a collection's name, query and shared
+// flag. Only the owner may; a shared collection of another user is a 403,
+// a private one a 404.
+func (s *Server) handleUpdateCollection(ctx context.Context, in *UpdateCollectionInput) (*CollectionOutput, error) {
+	name, queryJSON, shared, err := in.Body.normalize()
+	if err != nil {
+		return nil, err
+	}
+	userID, err := s.collectionEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.visibleCollection(ctx, in.ID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if existing.UserID != userID {
+		return nil, huma.Error403Forbidden("only the owner may change a collection")
+	}
+	var row sqlcgen.SavedSearch
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		row, err = q.UpdateSavedSearch(ctx, sqlcgen.UpdateSavedSearchParams{
+			ID: in.ID, UserID: userID, Name: name, QueryJson: queryJSON, Shared: shared,
+		})
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error404NotFound("collection not found")
+	}
+	if isUniqueViolation(err) {
+		return nil, huma.Error409Conflict("you already have a collection with that name")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("update collection", err)
+	}
+	return s.collectionWritten(ctx, audit.EventCollectionUpdated, row)
+}
+
+// handleDeleteCollection deletes a collection: the owner's own, or, for an
+// admin, a shared one. A private collection of another user is a 404,
+// even for an admin.
+func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathInput) (*OKOutput, error) {
+	userID, err := s.collectionEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.visibleCollection(ctx, in.ID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if existing.UserID != userID && !s.callerIsAdmin(ctx) {
+		return nil, huma.Error403Forbidden("only the owner or an admin may delete a shared collection")
+	}
+	var deleted int64
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		deleted, err = q.DeleteSavedSearch(ctx, sqlcgen.DeleteSavedSearchParams{ID: in.ID, UserID: userID})
+		return err
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("delete collection", err)
+	}
+	if deleted == 0 {
+		return nil, huma.Error404NotFound("collection not found")
+	}
+	row := sqlcgen.SavedSearch{
+		ID: existing.ID, UserID: existing.UserID, Name: existing.Name, QueryJson: existing.QueryJson,
+		Shared: existing.Shared, CreatedAt: existing.CreatedAt, UpdatedAt: existing.UpdatedAt,
+	}
+	if err := s.writeCollectionAudit(ctx, audit.EventCollectionDeleted, row); err != nil {
+		return nil, err
+	}
+	return okOutput(), nil
+}
+
+// callerIsAdmin reports whether the request's principal is an admin, by
+// the same rule as the settings routes.
+func (s *Server) callerIsAdmin(ctx context.Context) bool {
+	p, ok := auth.From(ctx)
+	if !ok {
+		return false
+	}
+	var allowedGroups []string
+	if cfg := s.cfg(); cfg != nil {
+		allowedGroups = cfg.Authz.Groups
+	}
+	localView, _ := auth.FromUser(ctx)
+	return auth.IsAdmin(p, allowedGroups, localView)
+}
+
+// collectionWritten audits a create or update and returns the row with
+// its owner's name.
+func (s *Server) collectionWritten(ctx context.Context, event string, row sqlcgen.SavedSearch) (*CollectionOutput, error) {
+	if err := s.writeCollectionAudit(ctx, event, row); err != nil {
+		return nil, err
+	}
+	full, err := s.visibleCollection(ctx, row.ID, row.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return &CollectionOutput{Body: toCollectionDTO(full.ID, full.UserID, full.Name, full.QueryJson, full.Shared, full.CreatedAt, full.UpdatedAt, full.OwnerName)}, nil
+}
+
+func (s *Server) writeCollectionAudit(ctx context.Context, event string, row sqlcgen.SavedSearch) error {
+	if s.audit != nil {
+		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "collection", strconv.FormatInt(row.ID, 10), map[string]any{
+			"name": row.Name, "query": json.RawMessage(row.QueryJson), "shared": row.Shared == 1, "ownerUserId": row.UserID,
+		}); err != nil {
+			return huma.Error500InternalServerError("write audit", err)
+		}
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+	return nil
+}

@@ -410,6 +410,16 @@ type ResolveTimelineScope struct {
 	TimelineNodeID int64
 }
 
+type SavedSearch struct {
+	ID        int64
+	UserID    int64
+	Name      string
+	QueryJson string
+	Shared    int64
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type ScanJob struct {
 	ID                int64
 	StorageLocationID sql.NullInt64

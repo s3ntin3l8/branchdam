@@ -828,6 +828,51 @@ export function useLocationFacets() {
   });
 }
 
+// COLLECTION_QUERY_KEYS are the smart-collection queries a collection
+// write makes stale. The SSE nudge (useEventStream) only refreshes the
+// list: the hub has no topics, so refetching every card's count on each
+// ingest broadcast would cost one count query per card per batch. Counts
+// refresh on mount, window focus and this session's own writes.
+const COLLECTION_QUERY_KEYS = ["collections", "collection-count"] as const;
+
+function invalidateCollectionQueries(queryClient: QueryClient) {
+  for (const key of COLLECTION_QUERY_KEYS) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
+export function useCollections({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: ["collections"], queryFn: api.listCollections, enabled });
+}
+
+export function useCollectionCount(id: number) {
+  return useQuery({ queryKey: ["collection-count", id], queryFn: () => api.getCollectionCount(id), retry: false });
+}
+
+export function useCreateCollection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").CollectionInput) => api.createCollection(body),
+    onSuccess: () => invalidateCollectionQueries(queryClient),
+  });
+}
+
+export function useUpdateCollection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: import("../api/types").CollectionInput }) => api.updateCollection(id, body),
+    onSuccess: () => invalidateCollectionQueries(queryClient),
+  });
+}
+
+export function useDeleteCollection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.deleteCollection(id),
+    onSuccess: () => invalidateCollectionQueries(queryClient),
+  });
+}
+
 export function usePlaces() {
   return useQuery({
     queryKey: ["places"],

@@ -284,6 +284,19 @@ export async function startDemo({ keep = false } = {}) {
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
     const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
+    // Two smart collections (saved searches), one shared with every user.
+    // Seeded after the faces so "Anna" already matches.
+    for (const body of [
+      { name: "Anna", query: { person: "Anna" }, shared: true },
+      { name: "Dolomites trip", query: { location: "Dolomites Basecamp" } },
+    ]) {
+      try {
+        await api("/api/v1/collections", { method: "POST", body: JSON.stringify(body) });
+      } catch (err) {
+        // Ignore 404/405 when running against a server build that predates /api/v1/collections.
+        if (err.status !== 404 && err.status !== 405) throw err;
+      }
+    }
     if (demoNow)
       console.log(`[demo] server clock frozen at ${cfg.clock.fixed} (DEMO_NOW ${demoNow.toISOString()})`);
     return { demoDir, url, api, stop };

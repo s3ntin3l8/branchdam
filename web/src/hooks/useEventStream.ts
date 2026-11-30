@@ -124,6 +124,11 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         for (const key of TAG_RULE_QUERY_KEYS) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
+        // Smart collections: another user sharing, renaming or deleting
+        // one. Per-card counts are deliberately left out (see
+        // COLLECTION_QUERY_KEYS): one count query per card per ingest batch
+        // is what would make the collections page slow.
+        void queryClient.invalidateQueries({ queryKey: ["collections"] });
       }, 200);
     };
 

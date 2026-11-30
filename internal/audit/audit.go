@@ -98,6 +98,12 @@ const (
 	EventPlaceCreated    = "place.created"
 	EventPlaceUpdated    = "place.updated"
 	EventPlaceDeleted    = "place.deleted"
+	// Smart collections (saved asset-list searches, /api/v1/collections):
+	// created, updated (renamed, query replaced, shared toggled) and
+	// deleted, by the owner or, for a shared one, an admin.
+	EventCollectionCreated = "collection.created"
+	EventCollectionUpdated = "collection.updated"
+	EventCollectionDeleted = "collection.deleted"
 	// A person accepting or turning down a proposed location (POST
 	// /api/v1/location-suggestions/{id}/confirm and /reject). The
 	// details carry the suggestion id, the point and the clip it came

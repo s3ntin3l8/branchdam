@@ -55,6 +55,7 @@ func TestMCPReadTools(t *testing.T) {
 			"confirm_edge", "reject_edge", "reset_edge_review", "create_edge",
 			"trash_asset", "restore_asset", "retry_sync",
 			"list_tags", "tag_assets", "untag_assets", "set_description", "list_locations", "list_people",
+			"list_collections", "get_collection_assets",
 		}, got)
 
 		search := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
@@ -121,7 +122,7 @@ func TestMCPReadTools(t *testing.T) {
 		session := dialMCP(t, handler, reviewToken)
 		listed, err := session.ListTools(context.Background(), nil)
 		require.NoError(t, err)
-		assert.Len(t, listed.Tools, 23)
+		assert.Len(t, listed.Tools, 25)
 		res := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "mcp:read")

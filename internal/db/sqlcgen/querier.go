@@ -253,6 +253,11 @@ type Querier interface {
 	// of this.
 	CreateMediaEdge(ctx context.Context, arg CreateMediaEdgeParams) (MediaEdge, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error)
+	// saved_searches: smart collections (00060_saved_searches.sql). A row is
+	// visible to its owner, and to everyone when shared = 1. Every read by id
+	// takes the caller and applies the same visibility rule, so a private
+	// collection of another user is indistinguishable from a missing one.
+	CreateSavedSearch(ctx context.Context, arg CreateSavedSearchParams) (SavedSearch, error)
 	// started_by_user_id (param 3) is the per-scan attribution FK: the
 	// resolved user for POST /api/v1/scan, the system user for the
 	// background SweeperSupervisor's INCREMENTAL passes, NULL for the
@@ -365,6 +370,9 @@ type Querier interface {
 	DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
+	// Repeats the visibility rule (owner ?2, or shared) so a collection made
+	// private after the handler's check is never deleted by someone else.
+	DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error)
 	// node_people rows from faces that no assigned appearance of a named,
 	// visible cluster explains any more (renamed, hidden, forgotten, rejected).
 	DeleteStaleFacePeople(ctx context.Context) (int64, error)
@@ -588,6 +596,8 @@ type Querier interface {
 	// build a Principal and a LocalUserView without a second query.
 	// Attribution itself keys on user_id, never on the display fields.
 	GetUserPATByHash(ctx context.Context, hashedKey string) (GetUserPATByHashRow, error)
+	// One collection by id if the caller (?2) owns it or it is shared.
+	GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSavedSearchParams) (GetVisibleSavedSearchRow, error)
 	// Backs the fast-only pre-screen of GET /api/v1/agent/check-content:
 	// does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash
 	// (served by the partial index ix_media_nodes_fast_hash)? size_bytes = 0
@@ -1243,6 +1253,8 @@ type Querier interface {
 	// Used by internal/prune.Execute to re-verify the ancestor file on disk (via
 	// os.Lstat) immediately before deleting the candidate (#246, #352).
 	ListVerifiedTier3Ancestors(ctx context.Context, id int64) ([]ListVerifiedTier3AncestorsRow, error)
+	// The caller's own collections plus every shared one, by name then id.
+	ListVisibleSavedSearches(ctx context.Context, userID int64) ([]ListVisibleSavedSearchesRow, error)
 	// Backs POST /api/v1/assets/{id}/sync/retry (handleSyncRetry, #156): an
 	// explicit operator "try again" action on a PUSH_FAILED row, bypassing
 	// ResetRemoteSyncStateFailed's retry_count bound by design (see that
@@ -1714,6 +1726,8 @@ type Querier interface {
 	UpdateMediaNodePromotedColumns(ctx context.Context, arg UpdateMediaNodePromotedColumnsParams) error
 	UpdatePlace(ctx context.Context, arg UpdatePlaceParams) (Place, error)
 	UpdateResolveTimelineDisplayName(ctx context.Context, arg UpdateResolveTimelineDisplayNameParams) error
+	// Owner-only: no row when ?2 does not own collection ?1.
+	UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchParams) (SavedSearch, error)
 	UpdateScanJobProgress(ctx context.Context, arg UpdateScanJobProgressParams) error
 	UpdateTagRule(ctx context.Context, arg UpdateTagRuleParams) (TagRule, error)
 	// Rotates the password hash. Used by /api/v1/password-reset/confirm

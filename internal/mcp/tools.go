@@ -301,6 +301,28 @@ func registerTools(s *sdkmcp.Server, b Backend) {
 			}
 			return textResult(countSummary(body, "people", "person", "people", "list_people")), body, nil
 		})
+	sdkmcp.AddTool(s, tool("list_collections", "List smart collections: saved asset searches the token owner made, plus every shared one. Each has id, name, the stored filter query (search_assets inputs), shared, ownerUserId and ownerName. No counts; get_collection_assets returns a total."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.ListCollections(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(countSummary(body, "collections", "collection", "collections", "list_collections")), body, nil
+		})
+	sdkmcp.AddTool(s, tool("get_collection_assets", "Run a smart collection's saved search now and return its assets and total, like search_assets. Inputs: id (see list_collections), sort, limit, offset. Offset pagination, no cursor."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in CollectionAssetsInput) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.GetCollectionAssets(ctx, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(countSummary(body, "assets", "asset", "assets", "get_collection_assets")), body, nil
+		})
 	sdkmcp.AddTool(s, tool("list_locations", "List where assets were shot: countries, the most common cities and named places, each with a count of live assets. Pass a name or country code to search_assets as location."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {

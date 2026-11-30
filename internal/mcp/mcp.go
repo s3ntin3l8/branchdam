@@ -90,6 +90,15 @@ type SetDescriptionInput struct {
 	Model string `json:"model,omitempty" jsonschema:"client model name, optional"`
 }
 
+// CollectionAssetsInput is get_collection_assets. Zero Limit and Offset
+// mean 50 and 0; blank Sort is the list default.
+type CollectionAssetsInput struct {
+	ID     int64  `json:"id" jsonschema:"collection id; see list_collections"`
+	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance (a collection has no smart ranking, so it orders like newest), name_asc, name_desc, created_asc, created_desc, captured_asc or captured_desc"`
+	Limit  int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
+	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
+}
+
 // Backend is implemented by the HTTP layer so this package does not
 // import it. Each method returns the same body the named Huma handler
 // returns. ViewAsset reports ready=false when no JPEG is cached yet;
@@ -118,6 +127,8 @@ type Backend interface {
 	TagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	UntagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	SetDescription(ctx context.Context, in SetDescriptionInput) (any, error)
+	ListCollections(ctx context.Context) (any, error)
+	GetCollectionAssets(ctx context.Context, in CollectionAssetsInput) (any, error)
 }
 
 // Deps configures the MCP handler.

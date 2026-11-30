@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { collectionHref, collectionQueryFromParams } from "./collectionParams";
+
+describe("collectionQueryFromParams", () => {
+  it("keeps filters, drops view state and types the values", () => {
+    const params = new URLSearchParams(
+      "q=%20tram%20&person=Anna&storageLocationId=3&unlinkedOnly=true&page=4&sort=name_asc&collection=9&lifecycleState=",
+    );
+    expect(collectionQueryFromParams(params, 0)).toEqual({
+      q: "tram",
+      person: "Anna",
+      storageLocationId: 3,
+      unlinkedOnly: true,
+    });
+  });
+
+  it("stores My uploads as the caller's literal user id", () => {
+    expect(collectionQueryFromParams(new URLSearchParams("myUploads=true"), 7)).toEqual({ uploadedByUserId: 7 });
+    expect(collectionQueryFromParams(new URLSearchParams("myUploads=true"), 0)).toEqual({});
+    expect(collectionQueryFromParams(new URLSearchParams("uploadedByUserId=5"), 7)).toEqual({ uploadedByUserId: 5 });
+    expect(collectionQueryFromParams(new URLSearchParams("uploadedByUserId=abc&storageLocationId=1.5"), 7)).toEqual({});
+  });
+});
+
+describe("collectionHref", () => {
+  it("round-trips through the list page URL", () => {
+    const query = { location: "Lisbon", uploadedByUserId: 2, unlinkedOnly: true };
+    const href = collectionHref(12, query);
+    expect(href.startsWith("/assets?")).toBe(true);
+    const params = new URLSearchParams(href.slice("/assets?".length));
+    expect(params.get("collection")).toBe("12");
+    expect(collectionQueryFromParams(params, 99)).toEqual(query);
+  });
+
+  it("round-trips capture days, rating and label", () => {
+    const params = new URLSearchParams("capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red");
+    const query = collectionQueryFromParams(params, 0);
+    expect(query).toEqual({
+      capturedFrom: new Date(2025, 5, 1).toISOString(),
+      capturedTo: new Date(2025, 6, 1).toISOString(),
+      minRating: 4,
+      label: "Red",
+    });
+    const back = new URLSearchParams(collectionHref(3, query).slice("/assets?".length));
+    expect(back.get("capturedFrom")).toBe("2025-06-01");
+    expect(back.get("capturedTo")).toBe("2025-06-30");
+    expect(back.get("minRating")).toBe("4");
+    expect(back.get("label")).toBe("Red");
+  });
+
+  it("drops malformed capture days and out-of-range ratings", () => {
+    expect(collectionQueryFromParams(new URLSearchParams("capturedFrom=2025-13-01&minRating=9"), 0)).toEqual({});
+  });
+});

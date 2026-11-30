@@ -109,6 +109,12 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/places", s.handleCreatePlace)
 	huma.Put(api, "/api/v1/places/{id}", s.handleUpdatePlace)
 	huma.Delete(api, "/api/v1/places/{id}", s.handleDeletePlace)
+	huma.Get(api, "/api/v1/collections", s.handleListCollections)
+	huma.Post(api, "/api/v1/collections", s.handleCreateCollection)
+	huma.Get(api, "/api/v1/collections/{id}/count", s.handleCollectionCount)
+	huma.Get(api, "/api/v1/collections/{id}/assets", s.handleCollectionAssets)
+	huma.Put(api, "/api/v1/collections/{id}", s.handleUpdateCollection)
+	huma.Delete(api, "/api/v1/collections/{id}", s.handleDeleteCollection)
 	huma.Get(api, "/api/v1/location-suggestions", s.handleListLocationSuggestions)
 	huma.Post(api, "/api/v1/location-suggestions/{id}/confirm", s.handleConfirmLocationSuggestion)
 	huma.Post(api, "/api/v1/location-suggestions/{id}/reject", s.handleRejectLocationSuggestion)
@@ -609,59 +615,11 @@ type ListAssetsOutput struct {
 }
 
 func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*ListAssetsOutput, error) {
-	var lifecycleState sql.NullString
-	if in.LifecycleState != "" {
-		lifecycleState = sql.NullString{String: in.LifecycleState, Valid: true}
-	}
-
-	var graphStatus sql.NullString
-	if in.UnlinkedOnly {
-		graphStatus = sql.NullString{String: "UNLINKED", Valid: true}
-	} else if in.GraphStatus != "" {
-		graphStatus = sql.NullString{String: in.GraphStatus, Valid: true}
-	}
-
-	var cameraModel sql.NullString
-	if in.CameraModel != "" {
-		cameraModel = sql.NullString{String: in.CameraModel, Valid: true}
-	}
-
-	var storageLocationID sql.NullInt64
-	if in.StorageLocationID > 0 {
-		storageLocationID = sql.NullInt64{Int64: in.StorageLocationID, Valid: true}
-	}
-
-	var uploadedByUserID sql.NullInt64
-	if in.UploadedByUserID > 0 {
-		uploadedByUserID = sql.NullInt64{Int64: in.UploadedByUserID, Valid: true}
-	}
-
-	hasFilters := lifecycleState.Valid || graphStatus.Valid || cameraModel.Valid || storageLocationID.Valid || uploadedByUserID.Valid
-
-	// q and sort apply on both paths, so a search alone keeps the
-	// unfiltered path's ARCHIVED/TRASHED exclusion rather than switching
-	// to the filtered path's "every lifecycle state" semantics.
-	nameQuery := nameQueryParam(in.Q)
-	ftsQuery := assetFTSQuery(in.Q)
-	locationQuery := nameQueryParam(in.Location)
-	personQuery := nameQueryParam(in.Person)
-	tagQuery, err := tagQueryParam(in.Tag)
+	f, err := buildAssetFilters(in)
 	if err != nil {
 		return nil, err
 	}
-	meta, err := metadataFilterParams(in)
-	if err != nil {
-		return nil, err
-	}
-	sortKey := in.Sort
-	if sortKey == "" && strings.TrimSpace(in.Smart) != "" {
-		sortKey = "relevance"
-	}
-	if sortKey == "" && !nameQuery.Valid {
-		sortKey = "newest"
-	}
 
-	var smartParam sql.NullString
 	var smartBy map[int64]smartsearch.Match
 	if text := strings.TrimSpace(in.Smart); text != "" {
 		// Score only the assets the list's other filters let through, so
@@ -670,17 +628,17 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		// every live asset: the maxResults cap then counts only assets the
 		// list can show (never a trashed or superseded one).
 		var ids []int64
-		if !hasFilters {
+		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
-				NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
-				CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
+				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-				NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
-				LifecycleState: lifecycleState, CameraModel: cameraModel, GraphStatus: graphStatus,
-				StorageLocationID: storageLocationID, UploadedByUserID: uploadedByUserID,
-				CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
+				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
+				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
 			})
 		}
 		if err != nil {
@@ -708,72 +666,48 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		if err != nil {
 			return nil, huma.Error500InternalServerError("encode smart matches", err)
 		}
-		smartParam = sql.NullString{String: string(raw), Valid: true}
+		f.smart = sql.NullString{String: string(raw), Valid: true}
 	}
 
 	var rows []sqlcgen.MediaNode
 	var total int64
 
-	if !hasFilters {
+	if !f.hasFilters() {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Smart: smartParam, Sort: sortKey,
-			CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
+			Limit: in.Limit, Offset: in.Offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
 		}
-		total, err = s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
-			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Smart: smartParam,
-			CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
-		})
-		if err != nil {
-			total = int64(len(rows))
-		}
 	} else {
-		params := sqlcgen.ListMediaNodesFilteredParams{
+		rows, err = s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
 			Limit:             in.Limit,
 			Offset:            in.Offset,
-			NameQuery:         nameQuery,
-			FtsQuery:          ftsQuery,
-			Tag:               tagQuery,
-			Location:          locationQuery,
-			Person:            personQuery,
-			Smart:             smartParam,
-			Sort:              sortKey,
-			CapturedFrom:      meta.capturedFrom,
-			CapturedTo:        meta.capturedTo,
-			MinRating:         meta.minRating,
-			Label:             meta.label,
-			LifecycleState:    lifecycleState,
-			CameraModel:       cameraModel,
-			GraphStatus:       graphStatus,
-			StorageLocationID: storageLocationID,
-			UploadedByUserID:  uploadedByUserID,
-		}
-		rows, err = s.db.Reader.ListMediaNodesFiltered(ctx, params)
+			NameQuery:         f.nameQuery,
+			FtsQuery:          f.ftsQuery,
+			Tag:               f.tag,
+			Location:          f.location,
+			Person:            f.person,
+			Smart:             f.smart,
+			Sort:              f.sortKey,
+			CapturedFrom:      f.meta.capturedFrom,
+			CapturedTo:        f.meta.capturedTo,
+			MinRating:         f.meta.minRating,
+			Label:             f.meta.label,
+			LifecycleState:    f.lifecycleState,
+			CameraModel:       f.cameraModel,
+			GraphStatus:       f.graphStatus,
+			StorageLocationID: f.storageLocationID,
+			UploadedByUserID:  f.uploadedByUserID,
+		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list filtered assets", err)
 		}
-		total, err = s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
-			NameQuery:         nameQuery,
-			FtsQuery:          ftsQuery,
-			Tag:               tagQuery,
-			Location:          locationQuery,
-			Person:            personQuery,
-			CapturedFrom:      meta.capturedFrom,
-			CapturedTo:        meta.capturedTo,
-			MinRating:         meta.minRating,
-			Label:             meta.label,
-			Smart:             smartParam,
-			LifecycleState:    lifecycleState,
-			CameraModel:       cameraModel,
-			GraphStatus:       graphStatus,
-			StorageLocationID: storageLocationID,
-			UploadedByUserID:  uploadedByUserID,
-		})
-		if err != nil {
-			total = int64(len(rows))
-		}
+	}
+	total, err = s.countAssets(ctx, f)
+	if err != nil {
+		total = int64(len(rows))
 	}
 
 	out := &ListAssetsOutput{}
@@ -786,6 +720,99 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	}
 	out.Body.Total = total
 	return out, nil
+}
+
+// assetFilters is ListAssetsInput's filter params in the nullable shape
+// the list and count queries take.
+type assetFilters struct {
+	lifecycleState, graphStatus, cameraModel sql.NullString
+	storageLocationID, uploadedByUserID      sql.NullInt64
+	nameQuery, ftsQuery, tag, location       sql.NullString
+	person                                   sql.NullString
+	// smart is the encoded [[nodeID, score], ...] matches of a smart
+	// search, set by handleListAssets after ranking; NULL otherwise.
+	smart   sql.NullString
+	sortKey string
+	// meta is the capture-range, rating and label filters; they apply on
+	// both paths, like q.
+	meta metadataFilters
+}
+
+// hasFilters picks the query: without a structured filter the unfiltered
+// path keeps its ARCHIVED/TRASHED exclusion; q and sort apply on both
+// paths, so a search alone doesn't switch to the filtered path's "every
+// lifecycle state" semantics.
+func (f assetFilters) hasFilters() bool {
+	return f.lifecycleState.Valid || f.graphStatus.Valid || f.cameraModel.Valid || f.storageLocationID.Valid || f.uploadedByUserID.Valid
+}
+
+func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
+	var f assetFilters
+	if in.LifecycleState != "" {
+		f.lifecycleState = sql.NullString{String: in.LifecycleState, Valid: true}
+	}
+	if in.UnlinkedOnly {
+		f.graphStatus = sql.NullString{String: "UNLINKED", Valid: true}
+	} else if in.GraphStatus != "" {
+		f.graphStatus = sql.NullString{String: in.GraphStatus, Valid: true}
+	}
+	if in.CameraModel != "" {
+		f.cameraModel = sql.NullString{String: in.CameraModel, Valid: true}
+	}
+	if in.StorageLocationID > 0 {
+		f.storageLocationID = sql.NullInt64{Int64: in.StorageLocationID, Valid: true}
+	}
+	if in.UploadedByUserID > 0 {
+		f.uploadedByUserID = sql.NullInt64{Int64: in.UploadedByUserID, Valid: true}
+	}
+	f.nameQuery = nameQueryParam(in.Q)
+	f.ftsQuery = assetFTSQuery(in.Q)
+	f.location = nameQueryParam(in.Location)
+	f.person = nameQueryParam(in.Person)
+	tag, err := tagQueryParam(in.Tag)
+	if err != nil {
+		return assetFilters{}, err
+	}
+	f.tag = tag
+	if f.meta, err = metadataFilterParams(in); err != nil {
+		return assetFilters{}, err
+	}
+	f.sortKey = in.Sort
+	if f.sortKey == "" && strings.TrimSpace(in.Smart) != "" {
+		f.sortKey = "relevance"
+	}
+	if f.sortKey == "" && !f.nameQuery.Valid {
+		f.sortKey = "newest"
+	}
+	return f, nil
+}
+
+// countAssets is the asset list's total for f. Unlike the list handler,
+// which falls back to the page length, it returns the query's error.
+func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error) {
+	if !f.hasFilters() {
+		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
+		})
+	}
+	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
+		NameQuery:         f.nameQuery,
+		FtsQuery:          f.ftsQuery,
+		Tag:               f.tag,
+		Location:          f.location,
+		Person:            f.person,
+		Smart:             f.smart,
+		CapturedFrom:      f.meta.capturedFrom,
+		CapturedTo:        f.meta.capturedTo,
+		MinRating:         f.meta.minRating,
+		Label:             f.meta.label,
+		LifecycleState:    f.lifecycleState,
+		CameraModel:       f.cameraModel,
+		GraphStatus:       f.graphStatus,
+		StorageLocationID: f.storageLocationID,
+		UploadedByUserID:  f.uploadedByUserID,
+	})
 }
 
 // --- /api/v1/assets/facets ---

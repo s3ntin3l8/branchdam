@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useAssetFacets, useAssets, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
+import Dialog from "../components/Dialog";
+import { collectionQueryFromParams } from "../lib/collectionParams";
 import Thumbnail from "../components/Thumbnail";
 import type { Asset, AssetSort } from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
@@ -56,6 +58,12 @@ export default function AssetListPage() {
   const lifecycleState = (searchParams.get("lifecycleState") as Asset["lifecycleState"]) || "";
   const unlinkedOnly = searchParams.get("unlinkedOnly") === "true";
   const myUploads = searchParams.get("myUploads") === "true";
+  // ?uploadedByUserId= is a literal uploader id, set when a smart
+  // collection is opened (a shared "Anna's uploads" means Anna for all).
+  const rawUploadedBy = Number(searchParams.get("uploadedByUserId"));
+  const urlUploadedBy = Number.isInteger(rawUploadedBy) && rawUploadedBy > 0 ? rawUploadedBy : undefined;
+  const rawCollectionId = Number(searchParams.get("collection"));
+  const collectionId = Number.isInteger(rawCollectionId) && rawCollectionId > 0 ? rawCollectionId : undefined;
   const q = searchParams.get("q") || "";
   const tag = searchParams.get("tag") || "";
   const person = searchParams.get("person") || "";
@@ -94,7 +102,7 @@ export default function AssetListPage() {
     storageLocationId,
     lifecycleState: lifecycleState || undefined,
     unlinkedOnly: unlinkedOnly || undefined,
-    uploadedByUserId: effectiveMyUploads ? myUserID : undefined,
+    uploadedByUserId: effectiveMyUploads ? myUserID : urlUploadedBy,
     q: q || undefined,
     tag: tag || undefined,
     location: location || undefined,
@@ -122,10 +130,10 @@ export default function AssetListPage() {
   // tolerates that as "no names" and falls back to #id.
   const uploaderIds = useMemo(
     () =>
-      Array.from(new Set(assets.map((a) => a.uploadedByUserId).filter((id): id is number => !!id))).sort(
-        (a, b) => a - b
-      ),
-    [assets]
+      Array.from(
+        new Set([...assets.map((a) => a.uploadedByUserId), urlUploadedBy].filter((id): id is number => !!id))
+      ).sort((a, b) => a - b),
+    [assets, urlUploadedBy]
   );
   const { data: usersData } = useUsers(
     { ids: uploaderIds, limit: Math.min(200, Math.max(1, uploaderIds.length)) },
@@ -166,6 +174,7 @@ export default function AssetListPage() {
       if ((prev.get("q") || "") === next) return prev;
       const nextParams = new URLSearchParams(prev);
       nextParams.set("page", "1");
+      nextParams.delete("collection"); // the list no longer is the saved search
       if (next) nextParams.set("q", next);
       else nextParams.delete("q");
       return nextParams;
@@ -339,6 +348,9 @@ export default function AssetListPage() {
   const updateFilters = (updates: Record<string, string | null>) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", "1"); // Reset to first page on filter change
+    // A changed filter means the list no longer is the open collection's
+    // saved search; sort is a view preference and keeps it.
+    if (Object.keys(updates).some((key) => key !== "sort")) nextParams.delete("collection");
     Object.entries(updates).forEach(([key, value]) => {
       if (value === null || value === "") {
         nextParams.delete(key);
@@ -365,8 +377,24 @@ export default function AssetListPage() {
   };
 
   const hasActiveFilters = Boolean(
-    q || tag || location || person || capturedFrom || capturedTo || minRating || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || lifecycleState
+    q || tag || location || person || capturedFrom || capturedTo || minRating || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
   );
+
+  // The open smart collection (?collection=<id>), named in a chip. The
+  // filters themselves are ordinary URL params; removing the chip keeps
+  // them and only forgets which collection they came from.
+  // The collections list is only fetched to name that chip.
+  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
+  const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
+  const [saving, setSaving] = useState(false);
+  // "My uploads" is saved as the caller's literal user id; until /me has
+  // resolved it the saved query would be narrower than the list shown.
+  const myUploadsPending = myUploads && myUserID <= 0;
+  const removeCollectionChip = () => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("collection");
+    setSearchParams(nextParams);
+  };
 
   return (
     <div className="p-6 space-y-6">
@@ -378,15 +406,57 @@ export default function AssetListPage() {
           </p>
         </div>
 
-        {hasActiveFilters && (
-          <button
-            onClick={clearFilters}
-            className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1 bg-amber-950/40"
-          >
-            Clear Filters
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => setSaving(true)}
+              disabled={myUploadsPending}
+              className="disabled:opacity-50 text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
+            >
+              Save as collection
+            </button>
+          )}
+          {hasActiveFilters && (
+            <button
+              onClick={clearFilters}
+              className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1 bg-amber-950/40"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
       </div>
+
+      {collectionId && (
+        <div className="flex flex-wrap gap-2" aria-label="Open collection">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-800/60 bg-indigo-950/40 px-2.5 py-0.5 text-xs text-indigo-300">
+            Collection: {openCollection?.name ?? `#${collectionId}`}
+            <button
+              type="button"
+              onClick={removeCollectionChip}
+              aria-label="Remove collection"
+              className="text-indigo-400 hover:text-indigo-300"
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+
+      {saving && (
+        <SaveCollectionDialog
+          searchParams={searchParams}
+          myUserId={myUserID}
+          onClose={() => setSaving(false)}
+          onSaved={(id) => {
+            setSaving(false);
+            const nextParams = new URLSearchParams(searchParams);
+            nextParams.set("collection", String(id));
+            setSearchParams(nextParams);
+          }}
+        />
+      )}
 
       {/* FILTERS PANEL */}
       <div className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 space-y-4 text-xs">
@@ -705,6 +775,25 @@ export default function AssetListPage() {
             </label>
           </div>
 
+          {/* A literal ?uploadedByUserId= (from an opened collection) has
+              no other control; show it so it can be seen and removed.
+              User names are admin-only; others see it labelled by id. */}
+          {urlUploadedBy !== undefined && !effectiveMyUploads && (
+            <div className="flex items-center pb-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+                {urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by ${usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`}`}
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ uploadedByUserId: null })}
+                  aria-label="Remove uploader filter"
+                  className="text-neutral-400 hover:text-neutral-200"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          )}
+
         </div>
       </div>
 
@@ -925,5 +1014,90 @@ export default function AssetListPage() {
         />
       )}
     </div>
+  );
+}
+
+// SaveCollectionDialog saves the list's current filters (not page or
+// sort) as a smart collection: a saved search that fills itself.
+function SaveCollectionDialog({
+  searchParams,
+  myUserId,
+  onClose,
+  onSaved,
+}: {
+  searchParams: URLSearchParams;
+  myUserId: number;
+  onClose: () => void;
+  onSaved: (id: number) => void;
+}) {
+  const create = useCreateCollection();
+  const [name, setName] = useState("");
+  const [shared, setShared] = useState(false);
+  const trimmed = name.trim();
+  const myUploadsPending = searchParams.get("myUploads") === "true" && myUserId <= 0;
+  const submit = () => {
+    if (!trimmed || myUploadsPending) return;
+    create.mutate(
+      { name: trimmed, shared, query: collectionQueryFromParams(searchParams, myUserId) },
+      { onSuccess: (c) => onSaved(c.id) },
+    );
+  };
+  return (
+    <Dialog title="Save as collection" onClose={onClose} dismissible={!create.isPending}>
+      <form
+        className="space-y-4 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <p className="text-neutral-400">
+          The collection keeps these filters, so footage that matches them later shows up in it on its own.
+        </p>
+        <div>
+          <label htmlFor="collection-name" className="block text-neutral-400 mb-1">
+            Name
+          </label>
+          <input
+            id="collection-name"
+            value={name}
+            maxLength={80}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+          />
+        </div>
+        <label className="flex items-center gap-2 text-neutral-300">
+          <input
+            type="checkbox"
+            checked={shared}
+            onChange={(e) => setShared(e.target.checked)}
+            className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+          />
+          Share with every user
+        </label>
+        {create.isError && (
+          <p role="alert" className="text-red-400">
+            Could not save: {String(create.error)}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={create.isPending}
+            className="rounded border border-neutral-700 px-3 py-1.5 text-neutral-300 hover:bg-neutral-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!trimmed || myUploadsPending || create.isPending}
+            className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {create.isPending ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
