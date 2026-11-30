@@ -66,6 +66,18 @@ describe("AssetListPage smart collections", () => {
     expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument();
   });
 
+  it("shows a literal uploader id as a removable filter after the collection chip is gone", async () => {
+    renderAt("/assets?location=Lisbon&uploadedByUserId=2&collection=4");
+    await userEvent.click(await screen.findByRole("button", { name: "Remove collection" }));
+    expect(screen.getByText("Uploaded by user #2")).toBeInTheDocument();
+    vi.mocked(api.listAssets).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Remove uploader filter" }));
+    expect(screen.queryByText("Uploaded by user #2")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ location: "Lisbon", uploadedByUserId: undefined })),
+    );
+  });
+
   it("saves the current filters, without page or sort, as a collection", async () => {
     vi.mocked(api.createCollection).mockResolvedValue({ ...LISBON, id: 9, name: "Trams", shared: false, ownerUserId: 7 });
     renderAt("/assets?q=tram&myUploads=true&page=3&sort=name_asc");

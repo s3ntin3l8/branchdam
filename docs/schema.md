@@ -736,7 +736,7 @@ only the ids they return.
 
 ### Collections
 
-A smart collection (00057, issue #699) is a saved search over the asset list. `saved_searches`
+A smart collection (00058, issue #699) is a saved search over the asset list. `saved_searches`
 stores the filter params of `GET /api/v1/assets` as a JSON object in `query_json`, never the
 matching assets, so opening one runs the live list query and new matching footage appears
 without anyone adding it.

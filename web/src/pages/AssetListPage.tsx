@@ -775,6 +775,25 @@ export default function AssetListPage() {
             </label>
           </div>
 
+          {/* A literal ?uploadedByUserId= (from an opened collection) has
+              no other control; show it so it can be seen and removed.
+              User names are admin-only, so it is labelled by id. */}
+          {urlUploadedBy !== undefined && !effectiveMyUploads && (
+            <div className="flex items-center pb-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+                {urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by user #${urlUploadedBy}`}
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ uploadedByUserId: null })}
+                  aria-label="Remove uploader filter"
+                  className="text-neutral-400 hover:text-neutral-200"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          )}
+
         </div>
       </div>
 
