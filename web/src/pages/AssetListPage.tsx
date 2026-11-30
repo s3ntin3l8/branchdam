@@ -475,7 +475,9 @@ export default function AssetListPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {hasActiveFilters && (
+          {/* A collection stores no describe-it query (CollectionQuery has no
+              smart), so saving one would silently drop it. */}
+          {hasActiveFilters && !smart && (
             <button
               type="button"
               onClick={() => setSaving(true)}
