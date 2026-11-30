@@ -1,4 +1,4 @@
--- saved_searches: smart collections (00057_saved_searches.sql). A row is
+-- saved_searches: smart collections (00058_saved_searches.sql). A row is
 -- visible to its owner, and to everyone when shared = 1. Every read by id
 -- takes the caller and applies the same visibility rule, so a private
 -- collection of another user is indistinguishable from a missing one.
