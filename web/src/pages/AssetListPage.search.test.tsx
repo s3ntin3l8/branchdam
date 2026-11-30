@@ -13,6 +13,7 @@ vi.mock("../api/client", () => ({
     listUsers: vi.fn(),
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
+    getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
     getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn(),
     listLocations: vi.fn(),

@@ -71,6 +71,10 @@ describe("refuses an unsafe config", () => {
     "a privileged port": (c) => (c.listenAddr = "127.0.0.1:22"),
     "a non-numeric port": (c) => (c.listenAddr = "127.0.0.1:x"),
     "local auth": (c) => (c.auth.mode = "local"),
+    "a remote ML service": (c) => (c.faces = { mlUrl: "http://immich-machine-learning:3003" }),
+    "an ML service on all interfaces": (c) => (c.faces = { mlUrl: "http://0.0.0.0:3976" }),
+    "an ML service on the server's port": (c) => (c.faces = { mlUrl: "http://127.0.0.1:3975" }),
+    "an ML service on the default port": (c) => (c.faces = { mlUrl: "http://127.0.0.1:8080" }),
   };
   for (const [name, poison] of Object.entries(cases))
     it(name, () => {
@@ -132,6 +136,13 @@ describe("retryOnConflict", () => {
   });
 });
 
+describe("accepts the demo ML stub", () => {
+  it("on loopback", () => {
+    const cfg = { ...safeConfig(), faces: { mlUrl: "http://127.0.0.1:3976" } };
+    assert.deepEqual(demoConfigProblems(cfg, demoDir), []);
+  });
+});
+
 describe("renderConfig", () => {
   it("quotes every path, so YAML specials in it can't change the value", () => {
     const tricky = inDemo("my: root #1");
@@ -140,6 +151,12 @@ describe("renderConfig", () => {
     assert.ok(out.includes(`rootPath: ${JSON.stringify(tricky)}`));
     assert.ok(out.includes(`path: ${JSON.stringify(cfg.database.path)}`));
     assert.ok(!out.includes(`: ${tricky}`), "no unquoted path");
+  });
+
+  it("points faces.mlUrl at the stub and leaves smart search off until it is seeded", () => {
+    const out = renderConfig({ ...safeConfig(), storageLocations: [], faces: { mlUrl: "http://127.0.0.1:3976" } });
+    assert.ok(out.includes('faces:\n  enabled: false\n  mlUrl: "http://127.0.0.1:3976"\n'));
+    assert.ok(out.includes("smartSearch:\n  enabled: false\n"));
   });
 });
 

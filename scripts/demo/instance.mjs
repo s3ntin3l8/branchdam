@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseDemoNow, serverInstant } from "./clock.mjs";
 import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
-import { seedFaces } from "./faces.mjs";
+import { SEEDED_AT, seedFaces } from "./faces.mjs";
+import { DEMO_CLIP_MODEL, seedSmartSearch, startMlStub } from "./smartsearch.mjs";
 import { generateMedia } from "./media.mjs";
 import { DEMO_TAG_RULE } from "./tagrules.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
@@ -31,6 +32,8 @@ import { webDistStaleReason } from "./webdist.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEMO_PORT = process.env.DEMO_PORT ?? "3975";
+// The demo-only stand-in for the Immich ML service (smartsearch.mjs).
+export const DEMO_ML_PORT = process.env.DEMO_ML_PORT ?? "3976";
 
 /**
  * Renders the server config. Every path is emitted as a double-quoted scalar
@@ -68,6 +71,13 @@ immich:
   exportPath: ${q(cfg.immich.exportPath)}
 metadata:
   autoInherit: ${cfg.metadata.autoInherit === true}
+# Face recognition stays off (its data is seeded); faces.mlUrl is also smart search's engine, the demo's own
+# stub. Smart search is switched on through the settings API once its vectors are seeded (smartsearch.mjs).
+faces:
+  enabled: false
+  mlUrl: ${q(cfg.faces?.mlUrl ?? "")}
+smartSearch:
+  enabled: false
 trash:
   retentionDays: 0
 # One hash worker, so the scan indexes files in walk order and every run numbers its nodes and edges the same
@@ -151,7 +161,7 @@ function buildServer(binary) {
 export async function startDemo({ keep = false } = {}) {
   // DEMO_NOW is validated before anything starts; it becomes the server's frozen clock (see clock.mjs).
   const demoNow = process.env.DEMO_NOW?.trim() ? parseDemoNow(process.env.DEMO_NOW) : null;
-  await assertPortsFree([DEMO_PORT]);
+  await assertPortsFree([DEMO_PORT, DEMO_ML_PORT]);
   // A fixed path, so asset paths in captures read cleanly and identically on
   // every run. Created exclusively: mkdir(2) is atomic, so of two demos started
   // at once exactly one gets EEXIST, and a leftover is refused too.
@@ -178,6 +188,7 @@ export async function startDemo({ keep = false } = {}) {
     auth: { mode: "forward" },
     immich: { apiUrl: "", exportPath: path.join(dirs.exports, "immich") },
     metadata: { autoInherit: false },
+    faces: { mlUrl: `http://127.0.0.1:${DEMO_ML_PORT}` },
     clock: { fixed: demoNow ? serverInstant(demoNow) : "" },
     storageLocations: [
       { name: "archive", rootPath: dirs.archive, tier: "TIER3_MASTER_ARCHIVE", readOnly: true },
@@ -193,8 +204,10 @@ export async function startDemo({ keep = false } = {}) {
 
   let server;
   let serverFailure;
+  let mlStub;
   const stop = async () => {
     await stopChild(server);
+    await mlStub?.close();
     if (keep) return console.log(`[demo] kept ${demoDir}`);
     rmSync(demoDir, { recursive: true, force: true });
   };
@@ -218,6 +231,8 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] scratch dir ${demoDir}`);
     writeFileSync(configPath, renderConfig(cfg));
     buildServer(binary);
+
+    mlStub = await startMlStub(DEMO_ML_PORT);
 
     console.log("[demo] rendering synthetic media...");
     const counts = generateMedia(dirs);
@@ -297,6 +312,20 @@ export async function startDemo({ keep = false } = {}) {
         if (err.status !== 404 && err.status !== 405) throw err;
       }
     }
+    // Smart search has no ML engine either: a few assets get seeded vectors, then it is switched on and the
+    // worker loads them and indexes the rest through the stub. Wait for it, so the status counts are final.
+    const clip = await seedSmartSearch({ dbPath: cfg.database.path, seededAt: SEEDED_AT });
+    await api("/api/v1/settings", { method: "PUT", body: JSON.stringify({ set: { "smartSearch.enabled": true } }) });
+    await waitFor(
+      async () => {
+        const s = await api("/api/v1/smart-search/status");
+        return s.enabled && s.reachable && s.model === DEMO_CLIP_MODEL && !s.reindexing && s.backlog === 0;
+      },
+      "the smart search index",
+      undefined,
+      serverAlive,
+    );
+    console.log(`[demo] smart search: ${JSON.stringify(clip)}`);
     if (demoNow)
       console.log(`[demo] server clock frozen at ${cfg.clock.fixed} (DEMO_NOW ${demoNow.toISOString()})`);
     return { demoDir, url, api, stop };

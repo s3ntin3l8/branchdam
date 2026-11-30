@@ -119,6 +119,7 @@ describe("useEventStream", () => {
       ["tag-rules"],
       ["tag-rule-count"],
       ["collections"],
+      ["smart-search-status"],
     ]);
   });
 
@@ -151,10 +152,10 @@ describe("useEventStream", () => {
       vi.advanceTimersByTime(200);
     });
 
-    // One invalidation batch despite several progress nudges: 19 literal
+    // One invalidation batch despite several progress nudges: 20 literal
     // query keys plus collections, the 8 ASSET_DETAIL_QUERY_KEYS entries,
     // the 5 FACE_QUERY_KEYS entries and the 2 TAG_RULE_QUERY_KEYS entries.
-    expect(spy).toHaveBeenCalledTimes(35);
+    expect(spy).toHaveBeenCalledTimes(36);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

@@ -98,6 +98,20 @@
       }
     },
     {
+      "name": "smart-search",
+      "path": "/assets?smart=mountains",
+      "tags": ["check", "audit"],
+      "settle": "[data-testid^=\"smart-match-\"]"
+    },
+    {
+      "name": "settings-smart-search",
+      "path": "/settings#integrations",
+      "tags": ["check", "audit"],
+      "settle": "#smart-search-status-heading",
+      "target": "section[aria-labelledby=\"smart-search-status-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "audit-queue",
       "path": "/audit",
       "tags": ["presentation", "check", "audit"],

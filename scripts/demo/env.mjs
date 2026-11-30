@@ -64,6 +64,14 @@ export function demoConfigProblems(cfg, demoDir) {
   mustBeInside("thumbnails.cacheDir", cfg.thumbnails?.cacheDir);
   mustBeInside("immich.exportPath", cfg.immich?.exportPath);
   if (cfg.immich?.apiUrl) problems.push("immich.apiUrl must be empty (no Immich in the demo)");
+  // The only ML service a demo may reach is its own stub (smartsearch.mjs) on loopback.
+  const mlUrl = cfg.faces?.mlUrl ?? "";
+  if (mlUrl) {
+    const m = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(mlUrl);
+    if (!m) problems.push("faces.mlUrl must be empty or the demo ML stub on http://127.0.0.1:<port>");
+    else if (RESERVED_PORTS.has(m[1]) || Number(m[1]) < 1024 || Number(m[1]) > 65535 || m[1] === port)
+      problems.push(`faces.mlUrl port ${m[1]} must be a free unprivileged port other than the server's`);
+  }
   if (cfg.auth?.mode !== "forward") problems.push("auth.mode must be forward (headers from the demo browser)");
   if (cfg.metadata?.autoInherit !== false)
     problems.push("metadata.autoInherit must be false (no writes into media files)");

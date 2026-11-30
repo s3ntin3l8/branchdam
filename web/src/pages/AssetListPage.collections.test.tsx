@@ -17,6 +17,7 @@ vi.mock("../api/client", () => ({
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
     me: vi.fn().mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 7 }),
     listCollections: vi.fn(),
+    getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true, reachable: true }),
     createCollection: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     deleteAsset: vi.fn(),
@@ -105,6 +106,13 @@ describe("AssetListPage smart collections", () => {
     expect(screen.queryByRole("button", { name: "Save as collection" })).not.toBeInTheDocument();
     // No chip to name, so the collections list is not fetched.
     expect(api.listCollections).not.toHaveBeenCalled();
+  });
+
+  it("offers no save button on a describe-it search, which a collection cannot store", async () => {
+    renderAt("/assets?smart=sunset&location=Lisbon");
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ smart: "sunset" })));
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save as collection" })).not.toBeInTheDocument();
   });
 
   it("holds the save while my user id is unknown on a my-uploads list", async () => {
