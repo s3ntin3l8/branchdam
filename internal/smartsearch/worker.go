@@ -80,13 +80,13 @@ type Worker struct {
 	notify    func()
 
 	// Tag rules (rules.go): ruleGen counts sweep requests; sweptGen and
-	// sweptModel record the last successful sweep (sweptPartial: it left a
-	// rule unscored), prunedGen the last removal-only prune (touched only
+	// sweptModel record the last successful sweep (sweptFailing: the rules
+	// whose prompt it could not encode), prunedGen the last removal-only prune (touched only
 	// by Run).
 	ruleGen      atomic.Int64
 	sweptGen     int64
 	sweptModel   string
-	sweptPartial bool
+	sweptFailing map[int64]bool
 	prunedGen    int64
 	ruleMu       sync.Mutex
 	ruleVecs     map[cacheKey][]float32

@@ -339,7 +339,7 @@ func TestTagRuleUnencodablePromptKeepsTags(t *testing.T) {
 	if _, ok := e.tagRows(strong)["beach"]; !ok {
 		t.Fatal("rule's tag was deleted while its prompt could not be encoded")
 	}
-	if !w.sweptPartial {
+	if len(w.sweptFailing) != 1 {
 		t.Fatal("partial sweep not recorded")
 	}
 	// Per-node assignment keeps it too.
@@ -363,7 +363,34 @@ func TestTagRuleUnencodablePromptKeepsTags(t *testing.T) {
 	if _, ok := e.tagRows(strong)["beach"]; ok {
 		t.Fatal("retry sweep did not re-score the rule")
 	}
-	if len(e.tagRows(other)) != 0 || w.sweptPartial {
+	if len(e.tagRows(other)) != 0 || len(w.sweptFailing) != 0 {
 		t.Fatal("unexpected state after the retry sweep")
+	}
+}
+
+// One prompt that keeps failing does not hold back the retry sweep of
+// another that encodes again.
+func TestTagRuleRetrySweepWhileAnotherPromptFails(t *testing.T) {
+	e := newEnv(t)
+	strong := e.indexed("strong.mp4", []float32{1, 0, 0, 0})
+	e.addRule("beach", "a photo of a beach", 0.5)
+	dog := e.addRule("dog", "a dog", 0.5)
+
+	broken := textEncoder{vecs: map[string][]float32{}}
+	w := e.ruleWorker(broken)
+	e.sweepNow(w, broken)
+	if len(w.sweptFailing) != 2 {
+		t.Fatalf("failing after first sweep: %v", w.sweptFailing)
+	}
+
+	// "a photo of a beach" encodes now, "a dog" still does not.
+	if err := w.maybeSweep(context.Background(), beachEncoder, testModel); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.tagRows(strong)["beach"]; !ok {
+		t.Fatal("recovered rule not swept while another prompt still fails")
+	}
+	if len(w.sweptFailing) != 1 || !w.sweptFailing[dog] {
+		t.Fatalf("failing after retry sweep: %v", w.sweptFailing)
 	}
 }

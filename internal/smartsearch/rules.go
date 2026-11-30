@@ -191,28 +191,46 @@ func (w *Worker) applyNode(ctx context.Context, model string, rules []rule, node
 }
 
 // maybeSweep runs a sweep when one was requested (or the model changed)
-// since the last successful one, or when the last one had to leave a rule
-// unscored (its prompt could not be encoded) and every prompt encodes now.
+// since the last successful one, or when a rule the last one had to leave
+// unscored (its prompt could not be encoded) encodes now, even while other
+// prompts still fail.
 func (w *Worker) maybeSweep(ctx context.Context, enc Encoder, model string) error {
 	gen := w.ruleGen.Load()
 	current := gen == w.sweptGen && model == w.sweptModel
-	if w.idx == nil || (current && !w.sweptPartial) {
+	if w.idx == nil || (current && len(w.sweptFailing) == 0) {
 		return nil
 	}
-	rules, partial, err := w.loadRules(ctx, enc, model)
+	rules, _, err := w.loadRules(ctx, enc, model)
 	if err != nil {
 		return err
 	}
-	if current && partial {
-		// Still unencodable and nothing else changed: a sweep would keep
-		// exactly what is there.
+	failing := map[int64]bool{}
+	for _, r := range rules {
+		if r.vec == nil {
+			failing[r.id] = true
+		}
+	}
+	if current && !recovered(w.sweptFailing, failing) {
+		// No prompt that failed last time encodes now and nothing else
+		// changed: a sweep would keep exactly what is there.
 		return nil
 	}
 	if err := w.sweep(ctx, model, rules); err != nil {
 		return err
 	}
-	w.sweptGen, w.sweptModel, w.sweptPartial = gen, model, partial
+	w.sweptGen, w.sweptModel, w.sweptFailing = gen, model, failing
 	return nil
+}
+
+// recovered reports whether a rule in before is missing from now: its
+// prompt encodes again.
+func recovered(before, now map[int64]bool) bool {
+	for id := range before {
+		if !now[id] {
+			return true
+		}
+	}
+	return false
 }
 
 // maybePrune runs prune when a rule changed since the last prune. It

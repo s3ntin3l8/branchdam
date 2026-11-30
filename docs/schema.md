@@ -356,7 +356,9 @@ Since 00057 a tag has one of five sources. There is one row per
   00058; [smart-search.md](smart-search.md) "Tag rules") through
   `tags.SetAutoTx`. A node holds the tag while an enabled rule with that
   tag scores it at or above the rule's threshold; otherwise the row is
-  deleted. `UpsertAutoTag` replaces only an `auto` or `lineage` row and
+  deleted, unless that rule's prompt cannot be encoded or its vector does
+  not fit the index, in which case the existing `auto` rows are kept.
+  `UpsertAutoTag` replaces only an `auto` or `lineage` row and
   skips a hidden tag; `DeleteAutoTag` deletes only `auto` rows.
 - `lineage`: copied down the graph, parent (edge source) to child (edge
   target), over active, accepted (`AUTO_ACCEPTED`, `CONFIRMED`)
