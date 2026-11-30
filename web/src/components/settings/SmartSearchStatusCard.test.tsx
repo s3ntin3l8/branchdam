@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SmartSearchStatusCard from "./SmartSearchStatusCard";
 import { api } from "../../api/client";
@@ -63,6 +63,19 @@ describe("SmartSearchStatusCard", () => {
   it("says when the index is still loading", async () => {
     renderCard({ ...STATUS, reindexing: true });
     expect(await screen.findByRole("status")).toHaveTextContent("Loading the index for this model");
+  });
+
+  it("polls the status, since the worker sends no SSE while indexing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderCard();
+      await screen.findByText("Reachable");
+      expect(api.getSmartSearchStatus).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() => expect(api.getSmartSearchStatus).toHaveBeenCalledTimes(2));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports a failed status request", async () => {

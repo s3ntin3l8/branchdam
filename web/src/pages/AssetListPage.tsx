@@ -488,7 +488,7 @@ export default function AssetListPage() {
           {hasActiveFilters && (
             <button
               onClick={clearFilters}
-              className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1 bg-amber-950/40"
+              className="text-xs text-amber-300 hover:bg-amber-900/60 border border-amber-800/60 rounded px-2.5 py-1 bg-amber-950/40"
             >
               Clear Filters
             </button>
