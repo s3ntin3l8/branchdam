@@ -231,6 +231,9 @@ export default function AssetListPage() {
     searchTimer.current = setTimeout(() => commitSearch(value, key), SEARCH_DEBOUNCE_MS);
   };
   // Switching the mode carries the box's text over to the other parameter.
+  // With an empty box the mode is deliberately UI-only: only ?q=/?smart=
+  // are URL state, so a reload of an empty "Describe it" box comes back
+  // in "Words" (nothing was searched, so nothing is lost).
   const switchMode = (next: SearchMode) => {
     if (next === mode) return;
     if (searchTimer.current) clearTimeout(searchTimer.current);
@@ -985,7 +988,7 @@ export default function AssetListPage() {
                       {a.filePath}
                     </Link>
                     {a.smartMatch && isVideo(a) && (
-                      <div className="mt-0.5 text-[11px] text-neutral-400" data-testid={`smart-match-${a.id}`}>
+                      <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
                         match at {formatFrameTime(a.smartMatch.frameMs)}
                       </div>
                     )}

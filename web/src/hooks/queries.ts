@@ -1016,11 +1016,15 @@ export function useFaceStatus(options: { enabled?: boolean } = {}) {
 // The smart search status (docs/smart-search.md): whether it is on, whether
 // the engine answers, and how far the index is. The asset list hides its
 // "Describe it" mode unless it is enabled and configured.
-export function useSmartSearchStatus(options: { enabled?: boolean } = {}) {
+// The smart search worker does not broadcast on SSE as it indexes, so a
+// caller showing index progress (the settings status card) passes a
+// refetchInterval; the asset list only needs it once per mount.
+export function useSmartSearchStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
   return useQuery({
     queryKey: ["smart-search-status"],
     queryFn: api.getSmartSearchStatus,
     enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval,
   });
 }
 

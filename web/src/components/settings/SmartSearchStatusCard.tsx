@@ -4,7 +4,9 @@ import { useSmartSearchStatus } from "../../hooks/queries";
 // settings group (docs/smart-search.md): whether it is on, whether the
 // engine answers, which CLIP model, and how far the index is.
 export default function SmartSearchStatusCard() {
-  const { data: status, isLoading, isError } = useSmartSearchStatus();
+  // Poll: the worker sends no SSE as it indexes, so the indexed / to do /
+  // failed counts would otherwise stand still for a whole (re)index.
+  const { data: status, isLoading, isError } = useSmartSearchStatus({ refetchInterval: 5_000 });
 
   let engine = "Off";
   let engineClass = "text-neutral-400";
