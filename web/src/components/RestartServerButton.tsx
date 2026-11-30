@@ -32,7 +32,7 @@ function useRestartConfirm() {
 }
 
 const confirmButtonClass =
-  "rounded bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50";
+  "rounded bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-50";
 const cancelButtonClass =
   "rounded border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50";
 

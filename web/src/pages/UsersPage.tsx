@@ -607,7 +607,7 @@ export default function UsersPage() {
               type="button"
               disabled={resetPasswordMutation.isPending}
               onClick={handleConfirmReset}
-              className="rounded bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+              className="rounded bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-50"
             >
               {resetPasswordMutation.isPending ? "Resetting…" : "Confirm Reset"}
             </button>

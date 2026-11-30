@@ -165,10 +165,10 @@ const BANNED_TOKEN_PATTERNS: string[] = (() => {
 //       `bg-orange-600 text-white`)
 //
 // Note: the scanner proves *theme invariance* of the bg, **not** contrast.
-// Live sites like `RestartServerButton.tsx:36` (`bg-amber-600 text-white`
-// ≈ 3.2:1) and `UsersPage.tsx:610` (`hover:bg-amber-500 text-white` ≈ 2.8:1)
-// are below WCAG AA 4.5 but pass the scanner because the bg stays dark in
-// both themes. A hard contrast guarantee would need a separate luminance
+// `bg-amber-600 text-white` (≈ 3.2:1) and `hover:bg-amber-500 text-white`
+// (≈ 2.8:1) are below WCAG AA 4.5 but would pass the scanner because the bg
+// stays dark in both themes; the solid amber buttons use 700/800 instead
+// (≈ 5.0:1 / 7.1:1). A hard contrast guarantee would need a separate luminance
 // check; that is intentionally out of scope for this scanner. The same
 // applies to the newly allowlisted undeclared 500 stops (e.g.
 // `bg-lime-500 text-white` ≈ 2.0:1).
