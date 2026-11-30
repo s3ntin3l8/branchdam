@@ -18,9 +18,7 @@ const css = readFileSync(
 function themeBlock(selector: string): Record<string, string> {
   // The selector also appears in comments: anchor on the rule itself, at the
   // start of a line and followed by its opening brace.
-  const start = css.search(
-    new RegExp(`^${selector.replace(/[[\]"]/g, "\\$&")}\\s*\\{`, "m"),
-  );
+  const start = css.indexOf(`\n${selector} {`);
   if (start < 0) throw new Error(`theme.css has no ${selector} block`);
   const body = css.slice(
     css.indexOf("{", start) + 1,
