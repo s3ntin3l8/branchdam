@@ -23,6 +23,7 @@ import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
 import type { Asset, InheritMetadataResponse } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
+import { summarizeFileMetadata } from "../lib/fileMetadata";
 
 // identityTags are the two tags Plan (internal/metadata) always emits
 // regardless of whether there was anything to inherit -- excluded from the
@@ -400,6 +401,8 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
   const { data, isLoading, isError } = useAssetMetadata(assetId);
   const [filter, setFilter] = useState("");
   const metadata = data?.metadata ?? [];
+  const summary = summarizeFileMetadata(metadata);
+  const hasSummary = summary.rating !== null || summary.label !== "" || summary.keywords.length > 0;
 
   const filtered = filter.trim()
     ? metadata.filter((m) =>
@@ -427,7 +430,46 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
         )}
       </div>
 
-      <div className="rounded border border-neutral-800 p-3 max-h-96 overflow-y-auto">
+      {hasSummary && (
+        // The file's own rating, colour label and keywords, each linking to
+        // the asset list filtered by it.
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs" aria-label="Embedded rating, label and keywords">
+          {summary.rating !== null && (
+            <Link
+              to={summary.rating > 0 ? `/assets?minRating=${summary.rating}` : "/assets"}
+              className="rounded border border-neutral-700 px-2 py-0.5 text-amber-300 hover:border-neutral-500"
+              title={summary.rating < 0 ? "Rejected" : `${summary.rating} of 5 stars`}
+            >
+              {summary.rating < 0 ? "Rejected" : summary.rating === 0 ? "No stars" : "★".repeat(summary.rating)}
+            </Link>
+          )}
+          {summary.label && (
+            <Link
+              to={`/assets?label=${encodeURIComponent(summary.label)}`}
+              className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-200 hover:border-neutral-500"
+            >
+              Label: {summary.label}
+            </Link>
+          )}
+          {summary.keywords.map((kw) => (
+            <Link
+              key={kw}
+              to={`/assets?q=${encodeURIComponent(kw)}`}
+              className="rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-neutral-300 hover:border-neutral-500"
+            >
+              {kw}
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {/* Scrolls on narrow screens, so it takes focus for keyboard users. */}
+      <div
+        role="region"
+        aria-label="Extracted metadata"
+        tabIndex={0}
+        className="rounded border border-neutral-800 p-3 max-h-96 overflow-y-auto focus:outline-none focus-visible:ring-1 focus-visible:ring-neutral-500"
+      >
         {isLoading ? (
           <p className="text-xs text-neutral-500">Loading extracted metadata…</p>
         ) : isError ? (
@@ -561,7 +603,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           />
           <div className="min-w-0">
             <h1 className="break-all text-xl font-semibold text-neutral-100">{asset.fileName}</h1>
-            <p className="break-all text-sm text-neutral-500">{asset.filePath}</p>
+            <p className="break-all text-sm text-neutral-400">{asset.filePath}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

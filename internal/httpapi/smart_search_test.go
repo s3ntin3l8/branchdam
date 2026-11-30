@@ -78,6 +78,9 @@ func TestListAssetsSmart(t *testing.T) {
 		if err := q.InsertNodePerson(ctx, sqlcgen.InsertNodePersonParams{NodeID: ids["anna"], PersonName: "Anna", Source: "immich"}); err != nil {
 			return err
 		}
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: ids["anna"], Source: "exiftool", Key: "XMP:Rating", Value: "5"}); err != nil {
+			return err
+		}
 		if _, err := q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: ids["sea"], Tag: "sea", Source: "user", CreatedByUserID: userID}); err != nil {
 			return err
 		}
@@ -140,6 +143,13 @@ func TestListAssetsSmart(t *testing.T) {
 		require.Equal(t, []string{"anna.mp4"}, names(out), q)
 		require.EqualValues(t, 1, out.Total, q)
 		require.EqualValues(t, 5000, out.Assets[0].SmartMatch.FrameMs, q)
+	}
+	// The metadata filters narrow the scored set too: a rating filter
+	// finds Anna's 5-star clip outside the global top 3, on both paths.
+	for _, q := range []string{"smart=beach&minRating=5", "smart=beach&minRating=5&graphStatus=UNLINKED"} {
+		out = get(q)
+		require.Equal(t, []string{"anna.mp4"}, names(out), q)
+		require.EqualValues(t, 1, out.Total, q)
 	}
 	out = get("smart=beach&tag=sea")
 	require.Equal(t, []string{"sea.mp4"}, names(out))

@@ -73,7 +73,7 @@ export default function AssetTagsPanel({ assetId }: { assetId: number }) {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-neutral-500">No description.</p>
+          <p className="text-sm text-neutral-400">No description.</p>
         )}
       </div>
       <div>
@@ -99,7 +99,7 @@ export default function AssetTagsPanel({ assetId }: { assetId: number }) {
                 </button>
               </li>
             ))}
-            {(tags?.tags ?? []).length === 0 && <li className="text-sm text-neutral-500">No tags.</li>}
+            {(tags?.tags ?? []).length === 0 && <li className="text-sm text-neutral-400">No tags.</li>}
           </ul>
         )}
         <form onSubmit={submit} className="flex gap-2">

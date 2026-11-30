@@ -175,7 +175,7 @@ export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewP
               <span className="inline-block h-2 w-2 rounded-full bg-amber-500/80" />
               Preview (Generated Thumbnail)
             </span>
-            <span className="font-mono uppercase text-neutral-500">.{ext} format</span>
+            <span className="font-mono uppercase text-neutral-400">.{ext} format</span>
           </div>
         </div>
       )}

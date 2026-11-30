@@ -208,6 +208,7 @@ Every migration after `00001_init.sql`, in order:
 | `00056_smart_search.sql` | `node_clip_frames` (`WITHOUT ROWID`, PK `(node_id, frame_ms)`), `clip_scan_state` | Smart (CLIP) search ([smart-search.md](smart-search.md)). Auxiliary tables: a rescan deletes a node's frames. All FKs are RESTRICT. Down drops them |
 | `00057_asset_tag_sources.sql` | `asset_tags` rebuilt (00055 recipe, `NO TRANSACTION`) to allow `source` `embedded`, `lineage` and `auto`, with nullable `confidence`, `model` and `source_node_id` (FK RESTRICT); new `asset_tags_hidden (node_id, tag)` `WITHOUT ROWID`; search view and every FTS trigger recreated verbatim from 00055; FTS rebuilt | File keywords, lineage copies and machine tags become tags (see "Tags and annotations"). Projected rows use the system user, so `created_by_user_id` stays NOT NULL. Down deletes rows with the new sources first and drops `asset_tags_hidden` |
 | `00058_tag_rules.sql` | `tag_rules` (`tag` with the `asset_tags` tag CHECK, `prompt` 1–256 characters, `threshold REAL` 0–1, `enabled` 0/1, `created_by_user_id` FK RESTRICT, `created_at`, `updated_at`) | Auto tags from text prompts (see "Smart search"). Auxiliary table: `DELETE /api/v1/tag-rules/{id}` deletes the row. Down deletes every `auto` tag row (nothing maintains them without rules) and drops the table |
+| `00059_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00057 view and triggers |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -316,6 +317,31 @@ lower is better), with exact UUID matches
 after FTS hits. Equal scores use `id DESC` for stable pagination. An explicit
 `sort=newest` or any other allowed sort overrides relevance; without `q`, the
 default remains `id DESC`.
+
+### Embedded keywords, rating and label
+
+The probe stores the file's own keyword lists (`XMP:Subject`,
+`XMP:HierarchicalSubject`, `IPTC:Keywords`, see `probe.KeywordKeys`) in
+`node_metadata` as a JSON array of strings, so a keyword with a space stays
+one keyword. Rows written before 00057 hold the old `fmt.Sprint` form
+(`[a b c]`) and are still searchable word by word. Background sweeps skip
+unchanged files, so existing files are re-probed into the JSON form, and gain
+`XMP:HierarchicalSubject`/`IPTC:Keywords` rows, only on a manual (full) scan
+of their storage location (`POST /api/v1/scan`); run one per location after
+upgrading. `probe.ParseKeywords` reads both forms and
+returns nothing for the old one, whose boundaries are lost. Since 00059 the
+keywords feed the FTS `meta` column, so `q` matches them.
+
+`GET /api/v1/assets` also filters on the file's own `XMP:Rating`
+(`minRating`, 1 to 5) and `XMP:Label` (`label`, case-insensitive) rows,
+and on `media_nodes.captured_at_unix` (`capturedFrom`/`capturedTo`, RFC 3339
+instants, half-open; a node without a capture time never matches a range).
+A capture time whose file carries no UTC offset is stored as if it were UTC
+(`probe.capturedAt`), so near midnight it can fall on the neighbouring day of
+a range picked in another time zone.
+These are `EXISTS` checks on `node_metadata`'s primary key, the same shape as
+the tag, person and location filters, so rating and label are not copied onto
+`media_nodes`.
 
 ### Tags and annotations
 
