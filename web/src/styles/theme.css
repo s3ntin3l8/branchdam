@@ -13,7 +13,7 @@
  * and `text-neutral-100` reads as primary text in both modes).
  *
  * `:root` defaults to the dark theme -- this matches what the app shipped with
- * before this commit and is what the inline script in index.html falls back
+ * before this commit and is what the theme bootstrap (web/public/theme-init.js) falls back
  * to if localStorage / matchMedia are unavailable.
  */
 

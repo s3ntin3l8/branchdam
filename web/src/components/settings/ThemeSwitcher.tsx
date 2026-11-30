@@ -16,7 +16,7 @@ interface ThemeSwitcherProps {
  * matchMedia/storage side effects stay centralized in the provider.
  *
  * Local preference only: writes to localStorage, never to the server. The
- * matching inline script in index.html reads the same storage key before
+ * matching theme bootstrap (web/public/theme-init.js) reads the same storage key before
  * React mounts so first paint already reflects the choice.
  */
 export function ThemeSwitcher({ className }: ThemeSwitcherProps) {
