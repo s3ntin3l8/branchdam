@@ -59,7 +59,10 @@
   --color-neutral-200: #e5e5e5;
   --color-neutral-300: #d4d4d4;
   --color-neutral-400: #a3a3a3;
-  --color-neutral-500: #737373;
+  /* Raised from Tailwind's #737373 (3.8:1 on neutral-900): the muted-text stop
+     must reach WCAG AA 4.5:1 on every surface it sits on, up to neutral-800
+     (#8f8f8f: 6.1 on 950, 5.5 on 900, 4.7 on 800). themeContrast.test.ts. */
+  --color-neutral-500: #8f8f8f;
   --color-neutral-600: #525252;
   --color-neutral-700: #404040;
   --color-neutral-750: #333333;
@@ -187,7 +190,9 @@
   --color-neutral-200: #262626;
   --color-neutral-300: #404040;
   --color-neutral-400: #525252;
-  --color-neutral-500: #737373;
+  /* Darkened from #737373 (4.4:1 on neutral-900 here) for the same AA floor:
+     #666666 is 5.5 on 950, 5.3 on 900, 4.6 on 800. themeContrast.test.ts. */
+  --color-neutral-500: #666666;
   --color-neutral-600: #a3a3a3;
   --color-neutral-700: #d4d4d4;
   --color-neutral-750: #dcdcdc;
@@ -210,11 +215,14 @@
      (`bg-amber-950 text-amber-300/400`); in light mode the chip bg is pale
      so the text needs to be the dark variant for contrast. The 500-800
      stops are saturated button-bg colors and stay constant across themes
-     so `bg-amber-600 text-white` keeps working in both modes. */
+     so `bg-amber-700 text-white` keeps working in both modes (600 and
+     below are under 4.5:1 against white text). */
   --color-amber-100: #fef3c7;
   --color-amber-200: #fde68a;
   --color-amber-300: #b45309;
-  --color-amber-400: #d97706;
+  /* Was #d97706 (3.1:1 on the page): both text stops are #b45309 here, 4.6+
+     on the page, the cards and the amber-950 chip. themeContrast.test.ts. */
+  --color-amber-400: #b45309;
   --color-amber-500: #f59e0b;
   --color-amber-600: #d97706;
   --color-amber-700: #b45309;

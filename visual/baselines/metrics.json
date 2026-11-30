@@ -8,11 +8,6 @@
     "offscreenSample": [],
     "axe": [
       {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 12
-      },
-      {
         "id": "empty-table-header",
         "impact": "minor",
         "nodes": 1
@@ -28,11 +23,6 @@
     "offscreen": 0,
     "offscreenSample": [],
     "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 3
-      },
       {
         "id": "empty-table-header",
         "impact": "minor",
@@ -80,13 +70,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 1
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "asset-graph.desktop.light.png": {
@@ -96,7 +80,13 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [],
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "nodes": 1
+      }
+    ],
     "console": []
   },
   "asset-graph.phone.dark.png": {
@@ -106,13 +96,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 1
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "asset-graph.phone.light.png": {
@@ -132,13 +116,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 108
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "audit-queue.desktop.light.png": {
@@ -148,13 +126,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 20
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "audit-queue.phone.dark.png": {
@@ -164,13 +136,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 92
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "audit-queue.phone.light.png": {
@@ -180,13 +146,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 4
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.desktop.dark.png": {
@@ -196,13 +156,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 3
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.desktop.light.png": {
@@ -212,13 +166,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.phone.dark.png": {
@@ -228,13 +176,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 3
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "settings-places.phone.light.png": {
@@ -244,13 +186,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 2
-      }
-    ],
+    "axe": [],
     "console": []
   }
 }

@@ -11,7 +11,7 @@ import { localDayStart } from "../lib/fileMetadata";
 const statusColor: Record<string, string> = {
   LINKED: "text-emerald-400 font-medium",
   UNLINKED: "text-neutral-500",
-  NEEDS_REVIEW: "text-amber-400 font-medium",
+  NEEDS_REVIEW: "text-amber-300 font-medium",
   ROOT: "text-sky-400 font-medium",
 };
 
