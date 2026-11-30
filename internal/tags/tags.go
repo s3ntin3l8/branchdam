@@ -2,6 +2,9 @@
 // the file carries) and lineage (tags copied down the graph). Every function
 // here runs inside the caller's writer transaction and does no I/O.
 //
+// It also writes the auto rows (SetAutoTx) the smart-search tag rules
+// compute.
+//
 // One row per (node_id, tag) and precedence user > assistant > embedded >
 // auto > lineage: a projection never overwrites a higher source, and a tag in
 // asset_tags_hidden (a person removed it) is never projected back.

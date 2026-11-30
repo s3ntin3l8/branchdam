@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "image/png" // frames from ffmpeg are JPEG; stills may be PNG
@@ -76,6 +77,19 @@ type Worker struct {
 	batchSize int
 	pool      *workers.Pool[int64]
 	pooled    bool
+	notify    func()
+
+	// Tag rules (rules.go): ruleGen counts sweep requests; sweptGen and
+	// sweptModel record the last successful sweep (sweptFailing: the rules
+	// whose prompt it could not encode), prunedGen the last removal-only prune (touched only
+	// by Run).
+	ruleGen      atomic.Int64
+	sweptGen     int64
+	sweptModel   string
+	sweptFailing map[int64]bool
+	prunedGen    int64
+	ruleMu       sync.Mutex
+	ruleVecs     map[cacheKey][]float32
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -90,6 +104,10 @@ func WithEncoder(fn func(Config) Encoder) Option { return func(w *Worker) { w.en
 
 // WithFrameSource overrides frame extraction (tests).
 func WithFrameSource(fs faces.FrameSource) Option { return func(w *Worker) { w.frames = fs } }
+
+// WithNotify sets the callback run after tag rules changed asset tags
+// (normally sse.Hub.Broadcast).
+func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
 
 // WithBatchSize overrides DefaultBatchSize.
 func WithBatchSize(n int) Option {
@@ -122,6 +140,8 @@ func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober, cach
 		batchSize: DefaultBatchSize,
 		pool:      workers.New[int64](concurrency, 2*concurrency),
 		kick:      make(chan struct{}, 1),
+		notify:    func() {},
+		ruleVecs:  map[cacheKey][]float32{},
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -238,6 +258,10 @@ type Stats struct {
 // records nothing for the affected node) when the service is down.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	var stats Stats
+	// A deleted or disabled rule's tags go first, with no service needed.
+	if err := w.maybePrune(ctx); err != nil {
+		return stats, err
+	}
 	cfg := w.cfg()
 	if !cfg.Usable() || w.db == nil {
 		return stats, nil
@@ -249,6 +273,10 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	}
 	enc := w.encoder(cfg)
 	if err := enc.Ping(ctx); err != nil {
+		return stats, err
+	}
+	// Tag rules first: a rule change waits for no embedding backlog.
+	if err := w.maybeSweep(ctx, enc, cfg.Model); err != nil {
 		return stats, err
 	}
 	changed := func(now Config) bool {
@@ -264,6 +292,10 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		}
 		if len(rows) == 0 {
 			return stats, nil
+		}
+		rules, _, err := w.loadRules(ctx, enc, cfg.Model)
+		if err != nil {
+			return stats, err
 		}
 		var (
 			mu       sync.Mutex
@@ -294,7 +326,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 				break
 			}
 			if !w.pooled {
-				record(w.process(ctx, enc, now, cfg.Model, row))
+				record(w.process(ctx, enc, now, cfg.Model, rules, row))
 				continue
 			}
 			wg.Add(1)
@@ -302,7 +334,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 				Key: row.ID,
 				Run: func(jctx context.Context) error {
 					defer wg.Done()
-					outcome, err := w.process(jctx, enc, now, cfg.Model, row)
+					outcome, err := w.process(jctx, enc, now, cfg.Model, rules, row)
 					record(outcome, err)
 					return err
 				},
@@ -322,6 +354,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if err := ctx.Err(); err != nil {
 			return stats, err
 		}
+		if err := w.maybeSweep(ctx, enc, cfg.Model); err != nil {
+			return stats, err
+		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
 			return stats, nil
@@ -337,9 +372,10 @@ type scanResult struct {
 
 // process embeds one node: sampling and encoding with no transaction open
 // (ffmpeg and HTTP can block for a long time), then one short writer
-// transaction for its frames and state, then the index. An unavailable
+// transaction for its frames and state, then the index, then (another
+// short transaction) the node's auto tags from rules. An unavailable
 // service returns ErrUnavailable and records nothing.
-func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model string, row sqlcgen.ListClipScanCandidatesRow) (string, error) {
+func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model string, rules []rule, row sqlcgen.ListClipScanCandidatesRow) (string, error) {
 	res, err := w.scan(ctx, enc, cfg, row)
 	if err != nil {
 		return "", err
@@ -374,6 +410,8 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 	if res.state == "DONE" && w.idx != nil {
 		if err := w.idx.Set(model, row.ID, res.frames); err != nil {
 			w.log.Warn("smartsearch: index node", "node", row.ID, "err", err)
+		} else {
+			w.applyNode(ctx, model, rules, row.ID)
 		}
 	}
 	return res.state, nil

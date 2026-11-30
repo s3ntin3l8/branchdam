@@ -117,6 +117,12 @@ const (
 	EventFaceMoved     = "face.moved"
 	EventFaceRescan    = "face.rescan"
 	EventFaceWiped     = "face.wiped"
+	// Tag rule lifecycle (docs/smart-search.md "Tag rules"): a person
+	// creating, changing or deleting a rule that auto-tags footage
+	// (/api/v1/tag-rules).
+	EventTagRuleCreated = "tag_rule.created"
+	EventTagRuleUpdated = "tag_rule.updated"
+	EventTagRuleDeleted = "tag_rule.deleted"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

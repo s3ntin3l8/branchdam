@@ -169,6 +169,15 @@ type Deps struct {
 	// SmartSearch, if set, answers GET /api/v1/assets?smart= and
 	// /api/v1/smart-search/status (docs/smart-search.md).
 	SmartSearch *smartsearch.Searcher
+	// TagRules, if set, is asked to re-sweep the auto tags after a tag
+	// rule is created, updated or deleted (the smart-search worker).
+	TagRules TagRuleSweeper
+}
+
+// TagRuleSweeper re-applies the tag rules to every indexed asset in the
+// background (smartsearch.Worker).
+type TagRuleSweeper interface {
+	RequestRuleSweep()
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -250,6 +259,7 @@ type Server struct {
 	faces          *faces.Worker
 	faceCrops      *faces.Crops
 	smartSearch    *smartsearch.Searcher
+	tagRules       TagRuleSweeper
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -364,6 +374,7 @@ func New(d Deps) *Server {
 		immichPeople:   d.ImmichPeople,
 		faces:          d.Faces,
 		smartSearch:    d.SmartSearch,
+		tagRules:       d.TagRules,
 		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,

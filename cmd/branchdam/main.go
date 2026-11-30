@@ -395,7 +395,7 @@ func main() {
 	smartIndex := smartsearch.NewIndex()
 	smartCfg := func() smartsearch.Config { return smartSearchConfig(settingsStore.Effective()) }
 	smartWorker := smartsearch.NewWorker(database, guard, prober, faceDecoder, smartIndex,
-		smartCfg, cfg.SmartSearch.Concurrency, log)
+		smartCfg, cfg.SmartSearch.Concurrency, log, smartsearch.WithNotify(hub.Broadcast))
 	settingsStore.Subscribe(func(_ *config.Config) { smartWorker.Kick() })
 	smartWorker.Start(ctx, 0)
 	smartSearcher := smartsearch.NewSearcher(smartIndex, smartCfg, nil)
@@ -613,6 +613,7 @@ func main() {
 		Geotag:         geotagWorker,
 		Faces:          faceWorker,
 		SmartSearch:    smartSearcher,
+		TagRules:       smartWorker,
 		FaceCrops:      faceCrops,
 		ImmichPeople:   immichSupervisor,
 	})

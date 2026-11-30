@@ -207,6 +207,7 @@ Every migration after `00001_init.sql`, in order:
 | `00055_node_people_face_sources.sql` | `node_people` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `source` `faces` and `faces_proxy`; search view and every FTS trigger recreated verbatim from 00050; FTS rebuilt | Face-derived names sit beside Immich names. They are kept off `lineage`, because `DeleteStalePeopleLineage` deletes lineage rows its own rule does not explain. Down deletes face rows first |
 | `00056_smart_search.sql` | `node_clip_frames` (`WITHOUT ROWID`, PK `(node_id, frame_ms)`), `clip_scan_state` | Smart (CLIP) search ([smart-search.md](smart-search.md)). Auxiliary tables: a rescan deletes a node's frames. All FKs are RESTRICT. Down drops them |
 | `00057_asset_tag_sources.sql` | `asset_tags` rebuilt (00055 recipe, `NO TRANSACTION`) to allow `source` `embedded`, `lineage` and `auto`, with nullable `confidence`, `model` and `source_node_id` (FK RESTRICT); new `asset_tags_hidden (node_id, tag)` `WITHOUT ROWID`; search view and every FTS trigger recreated verbatim from 00055; FTS rebuilt | File keywords, lineage copies and machine tags become tags (see "Tags and annotations"). Projected rows use the system user, so `created_by_user_id` stays NOT NULL. Down deletes rows with the new sources first and drops `asset_tags_hidden` |
+| `00058_tag_rules.sql` | `tag_rules` (`tag` with the `asset_tags` tag CHECK, `prompt` 1–256 characters, `threshold REAL` 0–1, `enabled` 0/1, `created_by_user_id` FK RESTRICT, `created_at`, `updated_at`) | Auto tags from text prompts (see "Smart search"). Auxiliary table: `DELETE /api/v1/tag-rules/{id}` deletes the row. Down deletes every `auto` tag row (nothing maintains them without rules) and drops the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -350,8 +351,15 @@ Since 00057 a tag has one of five sources. There is one row per
   ran (`Result.ExifProbed`) deletes, even if it reported nothing
   allowlisted; a pass without exiftool output (absent or failing) deletes
   nothing.
-- `auto`: a machine tag with `confidence` and `model`. Nothing writes it
-  yet.
+- `auto`: a machine tag with `confidence` (the CLIP score) and `model`
+  (the CLIP model), written by the smart-search tag rules (`tag_rules`,
+  00058; [smart-search.md](smart-search.md) "Tag rules") through
+  `tags.SetAutoTx`. A node holds the tag while an enabled rule with that
+  tag scores it at or above the rule's threshold; otherwise the row is
+  deleted, unless that rule's prompt cannot be encoded or its vector does
+  not fit the index, in which case the existing `auto` rows are kept.
+  `UpsertAutoTag` replaces only an `auto` or `lineage` row and
+  skips a hidden tag; `DeleteAutoTag` deletes only `auto` rows.
 - `lineage`: copied down the graph, parent (edge source) to child (edge
   target), over active, accepted (`AUTO_ACCEPTED`, `CONFIRMED`)
   `PROXY_OF`, `DERIVED_FROM` and `FINAL_EXPORT` edges between live nodes,
@@ -678,6 +686,12 @@ Smart (semantic) search is described in [smart-search.md](smart-search.md). Its 
   `model`, `stamp` (`mtime_unix:size_bytes`), `frames`. `ListClipScanCandidates` rescans a
   node when its stamp or model differs and retries `FAILED` until 3 attempts. Candidates are
   live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.
+
+- **`tag_rules`** (00058): a CLIP text prompt (`prompt`) that assigns `tag` (source `auto`)
+  to every indexed node whose best frame scores at or above `threshold`, while `enabled`.
+  Several rules may share a tag; a node then holds it at the best matching score. The
+  smart-search worker keeps the `auto` rows in step (per node after a scan, and a batched
+  sweep after a rule change); see [smart-search.md](smart-search.md) "Tag rules".
 
 The asset list queries take the search result as a JSON parameter (`smart`, an array of
 `[id, score]` pairs). A `LIMIT -1` CTE over `json_each` materialises it once; the list

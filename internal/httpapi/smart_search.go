@@ -14,19 +14,9 @@ import (
 // transaction open) and scores it against the index. ids restricts scoring
 // to those assets; nil scores everything. A proxy scores as its master.
 func (s *Server) smartSearchMatches(ctx context.Context, text string, ids []int64) ([]smartsearch.Match, error) {
-	if s.smartSearch == nil {
-		return nil, huma.Error503ServiceUnavailable("smart search is not available on this server")
-	}
-	cfg := s.smartSearch.Config()
-	if !cfg.Usable() {
-		return nil, huma.Error503ServiceUnavailable("smart search is off: enable smartSearch.enabled and set faces.mlUrl (the Immich ML service)")
-	}
-	vec, err := s.smartSearch.EncodeText(ctx, cfg, text)
-	if errors.Is(err, smartsearch.ErrUnavailable) {
-		return nil, huma.Error503ServiceUnavailable("smart search: the Immich ML service at faces.mlUrl is unreachable")
-	}
+	cfg, vec, err := s.smartSearchVector(ctx, text)
 	if err != nil {
-		return nil, huma.Error502BadGateway("smart search: the Immich ML service refused the query", err)
+		return nil, err
 	}
 	pairs, err := s.db.Reader.ListProxyMasters(ctx)
 	if err != nil {
@@ -47,6 +37,26 @@ func (s *Server) smartSearchMatches(ctx context.Context, text string, ids []int6
 		return nil, huma.Error500InternalServerError("smart search", err)
 	}
 	return matches, nil
+}
+
+// smartSearchVector encodes text (through the Immich ML service, with no
+// transaction open, cached) under the current configuration.
+func (s *Server) smartSearchVector(ctx context.Context, text string) (smartsearch.Config, []float32, error) {
+	if s.smartSearch == nil {
+		return smartsearch.Config{}, nil, huma.Error503ServiceUnavailable("smart search is not available on this server")
+	}
+	cfg := s.smartSearch.Config()
+	if !cfg.Usable() {
+		return cfg, nil, huma.Error503ServiceUnavailable("smart search is off: enable smartSearch.enabled and set faces.mlUrl (the Immich ML service)")
+	}
+	vec, err := s.smartSearch.EncodeText(ctx, cfg, text)
+	if errors.Is(err, smartsearch.ErrUnavailable) {
+		return cfg, nil, huma.Error503ServiceUnavailable("smart search: the Immich ML service at faces.mlUrl is unreachable")
+	}
+	if err != nil {
+		return cfg, nil, huma.Error502BadGateway("smart search: the Immich ML service refused the query", err)
+	}
+	return cfg, vec, nil
 }
 
 // SmartSearchStatusOutput is GET /api/v1/smart-search/status.
