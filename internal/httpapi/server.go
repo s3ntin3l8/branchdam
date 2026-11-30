@@ -1023,8 +1023,14 @@ func (s *Server) spaHandler() http.Handler {
 		// http server writes headers on the first Write/WriteHeader, so
 		// anything we set here is visible to the client unless fileServer
 		// explicitly overwrites it (it doesn't, for Cache-Control).
+		// Everything else at the root (favicon, manifest, theme-init.js) has
+		// a stable, unhashed name, so it is revalidated like the shell:
+		// heuristic caching from Last-Modified could serve an old
+		// theme-init.js against a new build.
 		if strings.HasPrefix(p, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		fileServer.ServeHTTP(w, r)
 	})
