@@ -812,6 +812,44 @@ export interface PlaceInput {
   radiusM: number;
 }
 
+/** A CLIP text prompt that auto-tags footage (docs/smart-search.md "Tag rules"). */
+export interface TagRule {
+  id: number;
+  tag: string;
+  prompt: string;
+  /** Best-frame CLIP score (0..1) at or above which an asset gets the tag. */
+  threshold: number;
+  enabled: boolean;
+  createdByUserId: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TagRuleInput {
+  tag: string;
+  prompt: string;
+  threshold: number;
+  /** Defaults to true. */
+  enabled?: boolean;
+}
+
+export interface TagRuleMatch {
+  assetId: number;
+  nodeUuid: string;
+  fileName: string;
+  lifecycleState: string;
+  score: number;
+  frameMs: number;
+}
+
+/** POST /api/v1/tag-rules/preview and /api/v1/tag-rules/{id}/preview. Writes nothing. */
+export interface TagRulePreview {
+  count: number;
+  model: string;
+  /** The best 20 matches, best first. */
+  matches: TagRuleMatch[];
+}
+
 export interface LocationFacets {
   countries: { countryCode: string; country: string; count: number }[];
   cities: { city: string; admin1: string; countryCode: string; country: string; count: number }[];

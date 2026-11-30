@@ -454,6 +454,17 @@ type StorageLocation struct {
 	IsVirtual     int64
 }
 
+type TagRule struct {
+	ID              int64
+	Tag             string
+	Prompt          string
+	Threshold       float64
+	Enabled         int64
+	CreatedByUserID int64
+	CreatedAt       int64
+	UpdatedAt       int64
+}
+
 type TrashCascade struct {
 	ID           int64
 	ParentNodeID int64

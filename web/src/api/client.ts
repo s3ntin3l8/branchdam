@@ -89,6 +89,9 @@ import type {
   StorageHealth,
   StorageLocation,
   TagCount,
+  TagRule,
+  TagRuleInput,
+  TagRulePreview,
   UpdateUserInput,
   UpdateUserResponse,
   UploadOptions,
@@ -385,6 +388,16 @@ export const api = {
   updatePlace: (id: number, body: PlaceInput) =>
     request<Place>(`/api/v1/places/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deletePlace: (id: number) => request<{ ok: boolean }>(`/api/v1/places/${id}`, { method: "DELETE" }),
+  listTagRules: () => request<{ rules: TagRule[] }>("/api/v1/tag-rules"),
+  createTagRule: (body: TagRuleInput) =>
+    request<TagRule>("/api/v1/tag-rules", { method: "POST", body: JSON.stringify(body) }),
+  updateTagRule: (id: number, body: TagRuleInput) =>
+    request<TagRule>(`/api/v1/tag-rules/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteTagRule: (id: number) => request<{ ok: boolean }>(`/api/v1/tag-rules/${id}`, { method: "DELETE" }),
+  previewTagRule: (body: { prompt: string; threshold: number }) =>
+    request<TagRulePreview>("/api/v1/tag-rules/preview", { method: "POST", body: JSON.stringify(body) }),
+  previewSavedTagRule: (id: number) =>
+    request<TagRulePreview>(`/api/v1/tag-rules/${id}/preview`, { method: "POST" }),
   getAssetFacets: () => request<{ cameraModels: string[] }>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<Asset>(`/api/v1/assets/${id}`),
   getSimilarAssets: (id: number) => request<SimilarAssetsResponse>(`/api/v1/assets/${id}/similar`),

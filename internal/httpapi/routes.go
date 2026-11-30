@@ -113,6 +113,12 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/location-suggestions/{id}/confirm", s.handleConfirmLocationSuggestion)
 	huma.Post(api, "/api/v1/location-suggestions/{id}/reject", s.handleRejectLocationSuggestion)
 	huma.Post(api, "/api/v1/location-suggestions/bulk", s.handleBulkLocationSuggestions)
+	huma.Get(api, "/api/v1/tag-rules", s.handleListTagRules)
+	huma.Post(api, "/api/v1/tag-rules", s.handleCreateTagRule)
+	huma.Post(api, "/api/v1/tag-rules/preview", s.handlePreviewTagRule)
+	huma.Put(api, "/api/v1/tag-rules/{id}", s.handleUpdateTagRule)
+	huma.Delete(api, "/api/v1/tag-rules/{id}", s.handleDeleteTagRule)
+	huma.Post(api, "/api/v1/tag-rules/{id}/preview", s.handlePreviewSavedTagRule)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Register(api, huma.Operation{

@@ -313,6 +313,7 @@ type Querier interface {
 	// Only assistant rows. Returns the node of every deleted row so the caller
 	// can re-derive what a lower source (embedded, lineage) would project there.
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
+	DeleteAutoTag(ctx context.Context, arg DeleteAutoTagParams) error
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
@@ -373,6 +374,7 @@ type Querier interface {
 	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
 	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
+	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
 	// PromoteUserToAdmin, used by user-management flows (an admin-UI
@@ -542,6 +544,7 @@ type Querier interface {
 	// reads self-documentingly and a future "system user has been renamed"
 	// rename has one obvious place to land.
 	GetSystemUserID(ctx context.Context) (int64, error)
+	GetTagRule(ctx context.Context, id int64) (TagRule, error)
 	// Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
 	// in its file name. Only a node that is TRASHED right now and has a
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
@@ -660,6 +663,7 @@ type Querier interface {
 	InsertPeopleLineage(ctx context.Context) (int64, error)
 	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
+	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
@@ -762,6 +766,11 @@ type Querier interface {
 	// filtering is server-side, not from whichever page happens to be loaded.
 	// Active edges only, like the queue's own view (v_media_edges_resolved).
 	ListAuditQueueResolvers(ctx context.Context) ([]string, error)
+	// Every node holding an auto row: the rule sweep reconciles them too, so a
+	// deleted or disabled rule's rows go even where the node is not indexed.
+	ListAutoTagNodeIDs(ctx context.Context) ([]int64, error)
+	// The auto rows of the given nodes (a JSON array of ids).
+	ListAutoTagsIn(ctx context.Context, nodeIds string) ([]ListAutoTagsInRow, error)
 	ListCameraClockOffsets(ctx context.Context) ([]CameraClockOffset, error)
 	// COALESCE is not a null-guard here -- the WHERE clause already excludes
 	// NULL/empty camera_model -- it exists so sqlc infers []string instead of
@@ -827,6 +836,7 @@ type Querier interface {
 	// metadata or an embedded row. Used by the one-time global backfill
 	// (internal/sync), which refreshes them in batches.
 	ListEmbeddedTagCandidates(ctx context.Context) ([]int64, error)
+	ListEnabledTagRules(ctx context.Context) ([]TagRule, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
@@ -1180,6 +1190,10 @@ type Querier interface {
 	// edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
 	// write on the given nodes can change.
 	ListTagLineageScope(ctx context.Context, nodeIds string) ([]int64, error)
+	// Tag rules: a CLIP text prompt that assigns a tag (source auto) to every
+	// indexed node scoring at or above threshold. See internal/smartsearch
+	// (rules.go) and docs/smart-search.md.
+	ListTagRules(ctx context.Context) ([]TagRule, error)
 	// Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 	// camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
 	// excluding a given node ID.
@@ -1701,6 +1715,7 @@ type Querier interface {
 	UpdatePlace(ctx context.Context, arg UpdatePlaceParams) (Place, error)
 	UpdateResolveTimelineDisplayName(ctx context.Context, arg UpdateResolveTimelineDisplayNameParams) error
 	UpdateScanJobProgress(ctx context.Context, arg UpdateScanJobProgressParams) error
+	UpdateTagRule(ctx context.Context, arg UpdateTagRuleParams) (TagRule, error)
 	// Rotates the password hash. Used by /api/v1/password-reset/confirm
 	// (self-service) and /api/v1/admin/users/{id}/reset-password (admin).
 	UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPasswordHashParams) (UpdateUserPasswordHashRow, error)
@@ -1713,6 +1728,9 @@ type Querier interface {
 	// UPDATE/upsert in this package (docs/schema.md fix #5).
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) (AppSetting, error)
 	UpsertAssetDescription(ctx context.Context, arg UpsertAssetDescriptionParams) (AssetAnnotation, error)
+	// A machine tag. Outranks lineage only: never replaces a user, assistant or
+	// embedded row, and never re-adds a tag a person removed.
+	UpsertAutoTag(ctx context.Context, arg UpsertAutoTagParams) (int64, error)
 	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
 	UpsertClipScanState(ctx context.Context, arg UpsertClipScanStateParams) error
 	// Worker write. Never replaces a person's location: the conflict update is

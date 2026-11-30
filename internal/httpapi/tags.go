@@ -513,6 +513,11 @@ func (s *Server) removeAssetTags(ctx context.Context, pairs []tagPair, assistant
 	if err != nil {
 		return nil, huma.Error500InternalServerError("delete tag", err)
 	}
+	// An assistant's delete hides nothing: a tag an enabled tag rule
+	// assigns there comes back as auto with the next rule sweep.
+	if actor.Source != "user" && s.tagRules != nil && slices.Contains(reasons, "") {
+		s.tagRules.RequestRuleSweep()
+	}
 	for i, pair := range pairs {
 		if reasons[i] != "" {
 			continue
@@ -677,6 +682,12 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("revert assistant tags", err)
+	}
+	// A reverted tag an enabled tag rule assigns comes back as auto with
+	// the next rule sweep (the refresh above only re-derives embedded and
+	// lineage rows).
+	if tagsRemoved > 0 && s.tagRules != nil {
+		s.tagRules.RequestRuleSweep()
 	}
 	if err := s.writeEnrichmentAudit(ctx, audit.EventTagsReverted, 0, map[string]any{
 		"patId": in.Body.PatID, "since": in.Body.Since,

@@ -69,6 +69,18 @@ func (x *Index) Len() int {
 	return len(x.nodes)
 }
 
+// NodeIDs lists the nodes with vectors, ascending.
+func (x *Index) NodeIDs() []int64 {
+	x.mu.RLock()
+	ids := make([]int64, 0, len(x.nodes))
+	for id := range x.nodes {
+		ids = append(ids, id)
+	}
+	x.mu.RUnlock()
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
 // Reset drops every vector and switches the index to model.
 func (x *Index) Reset(model string) {
 	x.mu.Lock()

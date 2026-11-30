@@ -5,8 +5,9 @@ beach" and get the clips whose frames look like that, even if no file name, tag 
 says so. It is opt-in (`smartSearch.enabled`, default off).
 
 It uses a CLIP model: images and text are embedded into the same vector space, so a text
-query can be scored against frames. Code: `internal/smartsearch` (worker, index),
+query can be scored against frames. Code: `internal/smartsearch` (worker, index, tag rules),
 `internal/immichml` (the service client), `GET /api/v1/assets?smart=` (`internal/httpapi`).
+The same vectors drive [tag rules](#tag-rules), which tag footage from text prompts.
 
 ## Pipeline
 
@@ -55,6 +56,64 @@ query can be scored against frames. Code: `internal/smartsearch` (worker, index)
   assets. Paging past that returns nothing more; narrow the search with a filter instead.
 - **Errors.** `503` while smart search is off, while the service is unreachable, or while the
   index is loading after a model change. Lists without `smart` are unaffected.
+
+## Tag rules
+
+A tag rule turns a text prompt into a dynamic tag: "tag `beach` when frames match *a photo
+of a beach* with a score of at least 0.24". Footage that matches gets the tag as soon as it
+is indexed, and loses it when it stops matching. Code: `internal/smartsearch/rules.go`,
+`internal/tags` (`SetAutoTx`), `/api/v1/tag-rules` (`internal/httpapi/tag_rules.go`).
+
+- **Rule.** `tag` (normalised like any asset tag), `prompt` (1 to 256 characters),
+  `threshold` (0 to 1, compared with the asset's best-frame score) and `enabled`. Several rules
+  may assign the same tag (say *a beach* and *the seaside*); an asset holds it when any of
+  them matches, with the best score. Stored in `tag_rules` ([schema.md](schema.md)).
+- **Assignment.** A matching asset gets an `asset_tags` row with source `auto`, `confidence`
+  = the score and `model` = the CLIP model. Scores come from the same in-memory index the
+  search uses, so a score exactly at the threshold matches. Prompts are encoded outside any
+  transaction and cached by prompt and model.
+  - **New footage.** Right after the worker commits an asset's frames, it scores the asset
+    against every enabled rule and updates its `auto` rows in one short transaction.
+  - **Sweep.** Creating, changing or deleting a rule (and every start, and a model change)
+    re-applies all enabled rules to every indexed asset in the background, in transactions of
+    200 assets. A disabled or deleted rule, or a raised threshold, removes the tag from
+    assets that no longer match. An asset with no vectors for the current model (not embedded
+    yet) keeps the `auto` tags an enabled rule still assigns and loses the rest. The sweep
+    runs before the worker embeds new footage and between its batches, so a rule change does
+    not wait for the backlog. Scoring needs the ML service: while smart search is off or the
+    service is down, only removals happen (a deleted or disabled rule's tag goes from every
+    asset no other enabled rule with that tag covers); new matches and a raised threshold
+    wait for the service.
+  - **Assistant removals.** An assistant removing or reverting a tag hides nothing, so a tag
+    an enabled rule assigns comes back as `auto` with the sweep that removal starts.
+  - **Proxies.** Proxies are never embedded, so they are not scored. An `auto` tag on a master
+    reaches its proxies (and renders and exports) as a `lineage` copy, like any other tag
+    ([schema.md](schema.md) "Tags and annotations").
+- **Precedence and removed tags.** `auto` ranks below `user`, `assistant` and `embedded` and
+  above `lineage`. A rule never touches a tag a person, an assistant or the file's keywords
+  already set on the asset, and removing the rule leaves those rows alone. When a person
+  removes an auto tag from an asset, the tag is hidden there (`asset_tags_hidden`): no rule
+  adds it back, and lineage does not copy it to that asset or below it. Adding the tag by
+  hand again lifts that.
+- **Choosing a threshold.** Text-to-image scores are low in absolute terms (see Tuning):
+  0.20 to 0.30 is typical for a good match with `ViT-B-32__openai`. Preview a rule before
+  saving it, and start high: a rule that is too loose tags many assets at once.
+
+### Tag rules API
+
+Signed-in users may list rules. Creating, changing, deleting and previewing them is for a
+person in an admin group: assistants (MCP sessions, `mcp:*` tokens) and devices are refused.
+
+- `GET /api/v1/tag-rules`: every rule.
+- `POST /api/v1/tag-rules` `{tag, prompt, threshold, enabled?}` (`enabled` defaults to true),
+  `PUT /api/v1/tag-rules/{id}` (same body), `DELETE /api/v1/tag-rules/{id}`. Each one is
+  audited (`tag_rule.created`, `tag_rule.updated`, `tag_rule.deleted`) and starts a sweep.
+- `POST /api/v1/tag-rules/preview` `{prompt, threshold}` (an unsaved rule) and
+  `POST /api/v1/tag-rules/{id}/preview` (a saved one, enabled or not) return `count` (how
+  many assets would be tagged now), `model` and `matches` (the best 20:
+  `assetId, nodeUuid, fileName, lifecycleState, score, frameMs`). A preview writes nothing
+  and is not audited. It returns `503` while smart search is off, the service is unreachable
+  or the index is loading, like a search.
 
 ## Model and licence
 
