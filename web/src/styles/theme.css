@@ -220,7 +220,9 @@
   --color-amber-100: #fef3c7;
   --color-amber-200: #fde68a;
   --color-amber-300: #b45309;
-  --color-amber-400: #d97706;
+  /* Was #d97706 (3.1:1 on the page): both text stops are #b45309 here, 4.6+
+     on the page, the cards and the amber-950 chip. themeContrast.test.ts. */
+  --color-amber-400: #b45309;
   --color-amber-500: #f59e0b;
   --color-amber-600: #d97706;
   --color-amber-700: #b45309;
