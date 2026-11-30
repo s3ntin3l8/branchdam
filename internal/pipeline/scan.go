@@ -19,6 +19,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -1111,7 +1112,7 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 		}
 	}
 
-	if deps.Prober != nil && isImageExt(ext) && !deps.DisablePerceptualHash {
+	if deps.Prober != nil && mediatype.IsImage(ext) && !deps.DisablePerceptualHash {
 		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 		ph, err := deps.Prober.ExtractPHash(phCtx, rec.Path)
 		cancel()
@@ -1122,7 +1123,7 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 		}
 	}
 
-	if deps.Prober != nil && deps.Prober.HasFFProbe() && isVideoExt(ext) {
+	if deps.Prober != nil && deps.Prober.HasFFProbe() && mediatype.IsVideo(ext) {
 		// spec directive 9.4: ffprobe failure is logged and the file still
 		// indexes -- same graceful-degradation rule as the Exif call.
 		ffCtx, cancel := context.WithTimeout(ctx, probeTimeout)

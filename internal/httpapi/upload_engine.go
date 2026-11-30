@@ -22,6 +22,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -445,8 +446,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		cameraModelDB = sql.NullString{String: cameraModel, Valid: true}
 	}
 
-	cleanExt := strings.TrimPrefix(strings.ToLower(ext), ".")
-	if s.prober != nil && isImageExtension(cleanExt) {
+	if s.prober != nil && mediatype.IsImage(ext) {
 		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		if ph, err := s.prober.ExtractPHash(phCtx, targetPath); err == nil && ph != nil {
 			pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
@@ -454,7 +454,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		cancel()
 	}
 
-	if s.prober != nil && s.prober.HasFFProbe() && isVideoExtension(cleanExt) {
+	if s.prober != nil && s.prober.HasFFProbe() && mediatype.IsVideo(ext) {
 		ffCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		if ff, err := s.prober.FFProbe(ffCtx, targetPath); err == nil && ff != nil {
 			ffprobeResult = ff
@@ -720,22 +720,4 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 		return fmt.Errorf("link error: %w, copy error: %v", linkErr, err)
 	}
 	return nil
-}
-
-func isImageExtension(ext string) bool {
-	switch strings.ToLower(ext) {
-	case "jpg", "jpeg", "png", "webp", "heic", "tif", "tiff", "cr2", "cr3", "nef", "arw", "dng":
-		return true
-	default:
-		return false
-	}
-}
-
-func isVideoExtension(ext string) bool {
-	switch strings.ToLower(ext) {
-	case "mp4", "mov", "mkv", "avi", "m4v", "webm", "mts", "m2ts":
-		return true
-	default:
-		return false
-	}
 }

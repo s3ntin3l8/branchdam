@@ -201,7 +201,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 
 		if len(committed) > 0 {
 			// Update graph_status on each edge's actual target (child) node.
-			// Swapped candidate pairs (proxyExts, rawExts, SuffixRole) can emit
+			// Swapped candidate pairs (proxy extensions, still RAW, SuffixRole) can emit
 			// edges where TargetNodeID != child.ID, so keying on TargetNodeID
 			// ensures the true child gets updated and a parent node with only
 			// outbound edges isn't incorrectly marked NEEDS_REVIEW.

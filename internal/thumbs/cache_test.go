@@ -274,7 +274,7 @@ func TestCacheGenerateVideoPoster(t *testing.T) {
 // TestCacheGenerateVideoExtensionGate proves decodeFallback never invokes
 // ffmpeg for a non-video extension, even when the file's actual CONTENT is a
 // perfectly decodable video -- ffmpeg detects container format from
-// content, not the filename, so if the pipeline.IsVideoExt gate were ever
+// content, not the filename, so if the mediatype.IsVideo gate were ever
 // dropped, this exact input would succeed via the ffmpeg fallback the same
 // way TestCacheGenerateVideoPoster's does, silently reintroducing the two
 // wasted ffmpeg spawns (plus three wasted exiftool spawns) this gate exists

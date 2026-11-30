@@ -1,0 +1,60 @@
+// Package mediatype classifies filename extensions without inspecting file contents.
+package mediatype
+
+import "strings"
+
+// "ts" is an MPEG transport stream and "lrf" is DJI's low-resolution video proxy.
+var videoExts = map[string]bool{
+	"mp4": true, "mov": true, "m4v": true, "mkv": true, "avi": true,
+	"webm": true, "wmv": true, "mts": true, "m2ts": true, "ts": true,
+	"3gp": true, "flv": true, "mpg": true, "mpeg": true, "lrf": true,
+}
+
+var cameraRawVideoExts = map[string]bool{
+	"braw": true, "r3d": true, "crm": true, "ari": true, "mxf": true,
+}
+
+var imageExts = map[string]bool{
+	"jpg": true, "jpeg": true, "png": true, "gif": true, "webp": true,
+	"tif": true, "tiff": true, "bmp": true, "heic": true, "heif": true,
+}
+
+var rawExts = map[string]bool{
+	"arw": true, "cr2": true, "cr3": true, "nef": true, "dng": true,
+	"raf": true, "rw2": true, "orf": true, "pef": true, "srw": true,
+}
+
+var sidecarExts = map[string]bool{
+	"xmp": true, "srt": true,
+}
+
+func normalize(ext string) string {
+	return strings.ToLower(strings.TrimPrefix(ext, "."))
+}
+
+// IsVideo reports whether ext is a recognized video extension, including camera originals.
+func IsVideo(ext string) bool {
+	ext = normalize(ext)
+	return videoExts[ext] || cameraRawVideoExts[ext]
+}
+
+// IsImage reports whether ext is a recognized still image extension, including camera RAW.
+func IsImage(ext string) bool {
+	ext = normalize(ext)
+	return imageExts[ext] || rawExts[ext]
+}
+
+// IsRaw reports whether ext is a still camera RAW extension.
+func IsRaw(ext string) bool {
+	return rawExts[normalize(ext)]
+}
+
+// IsCameraRawVideo reports whether ext is a camera-original video extension.
+func IsCameraRawVideo(ext string) bool {
+	return cameraRawVideoExts[normalize(ext)]
+}
+
+// IsSidecar reports whether ext identifies an XMP or SubRip sidecar format.
+func IsSidecar(ext string) bool {
+	return sidecarExts[normalize(ext)]
+}
