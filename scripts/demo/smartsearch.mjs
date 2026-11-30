@@ -199,7 +199,9 @@ export function startMlStub(port) {
       }
       send(404, { detail: "not found" });
     } catch (err) {
-      send(400, { detail: String(err?.message ?? err) });
+      // Log the cause here; the client only learns the request was bad, never the error text.
+      console.error("demo ML stub: bad request:", err);
+      send(400, { detail: "bad request" });
     }
   });
   return new Promise((resolve, reject) => {
