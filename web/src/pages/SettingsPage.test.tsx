@@ -25,6 +25,7 @@ vi.mock("../api/client", async (importOriginal) => {
       createPlace: vi.fn(),
       updatePlace: vi.fn(),
       deletePlace: vi.fn(),
+      listTagRules: vi.fn().mockResolvedValue({ rules: [] }),
     },
   };
 });

@@ -15,6 +15,7 @@ import { SettingsLayout } from "../components/settings/SettingsLayout";
 import type { SettingsCategory } from "../components/settings/SettingsLayout";
 import { AppearanceSettings } from "../components/settings/AppearanceSettings";
 import { PlacesSettings } from "../components/settings/PlacesSettings";
+import { TagRulesSettings } from "../components/settings/TagRulesSettings";
 import FaceStatusCard from "../components/settings/FaceStatusCard";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
@@ -38,6 +39,7 @@ export const CATEGORIES: SettingsCategory[] = [
   { id: "integrations", label: "Integrations" },
   { id: "security", label: "Security & Access" },
   { id: "places", label: "Places" },
+  { id: "tag-rules", label: "Tag rules" },
   { id: "maintenance", label: "Maintenance" },
   { id: "appearance", label: "Appearance" },
 ];
@@ -988,6 +990,12 @@ export default function SettingsPage() {
         <section id="places" data-settings-section="places" className="mb-8 scroll-mt-6">
           <h2 className="mb-4 text-lg font-semibold text-neutral-200">Places</h2>
           <PlacesSettings />
+        </section>
+
+        {/* Tag rules */}
+        <section id="tag-rules" data-settings-section="tag-rules" className="mb-8 scroll-mt-6">
+          <h2 className="mb-4 text-lg font-semibold text-neutral-200">Tag rules</h2>
+          <TagRulesSettings />
         </section>
 
         {/* Maintenance */}

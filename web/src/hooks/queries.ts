@@ -874,6 +874,70 @@ export function useDeletePlace() {
   });
 }
 
+// --- Tag rules (docs/smart-search.md "Tag rules") -------------------------
+// "tag-rules" is the rule list; "tag-rule-count" is each saved rule's
+// would-match count (its saved preview). Both are refreshed by a rule write
+// and by the SSE nudge (a sweep or another session's edit). The editor's
+// live preview of unsaved values is "tag-rule-preview".
+export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count"] as const;
+
+export function useTagRules() {
+  return useQuery({ queryKey: ["tag-rules"], queryFn: api.listTagRules });
+}
+
+// useTagRuleCount scores a saved rule (POST /api/v1/tag-rules/{id}/preview).
+// updatedAt is in the key so an edit re-scores at once.
+export function useTagRuleCount(id: number, updatedAt: number) {
+  return useQuery({
+    queryKey: ["tag-rule-count", id, updatedAt],
+    queryFn: () => api.previewSavedTagRule(id),
+    retry: false,
+  });
+}
+
+// useTagRulePreview scores unsaved editor values. Callers pass debounced
+// values, so a burst of keystrokes or slider steps is one request.
+export function useTagRulePreview(prompt: string, threshold: number) {
+  const trimmed = prompt.trim();
+  return useQuery({
+    queryKey: ["tag-rule-preview", trimmed, threshold],
+    queryFn: () => api.previewTagRule({ prompt: trimmed, threshold }),
+    enabled: trimmed !== "",
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+function invalidateTagRuleQueries(queryClient: QueryClient) {
+  for (const key of [...TAG_RULE_QUERY_KEYS, "tags", "asset-tags"]) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
+export function useCreateTagRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").TagRuleInput) => api.createTagRule(body),
+    onSuccess: () => invalidateTagRuleQueries(queryClient),
+  });
+}
+
+export function useUpdateTagRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: import("../api/types").TagRuleInput }) => api.updateTagRule(id, body),
+    onSuccess: () => invalidateTagRuleQueries(queryClient),
+  });
+}
+
+export function useDeleteTagRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.deleteTagRule(id),
+    onSuccess: () => invalidateTagRuleQueries(queryClient),
+  });
+}
+
 export function usePeople() {
  return useQuery({ queryKey: ["people"], queryFn: api.listPeople });
 }

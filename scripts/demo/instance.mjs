@@ -9,6 +9,7 @@ import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
 import { seedFaces } from "./faces.mjs";
 import { generateMedia } from "./media.mjs";
+import { DEMO_TAG_RULE } from "./tagrules.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
 
 /**
@@ -271,6 +272,13 @@ export async function startDemo({ keep = false } = {}) {
       });
     } catch (err) {
       // Ignore 404/405 when running against a server build that predates /api/v1/places.
+      if (err.status !== 404 && err.status !== 405) throw err;
+    }
+    // A tag rule: the row is real, its preview is canned by the visual check (tagrules.mjs).
+    try {
+      await api("/api/v1/tag-rules", { method: "POST", body: JSON.stringify(DEMO_TAG_RULE) });
+    } catch (err) {
+      // Ignore 404/405 when running against a server build that predates /api/v1/tag-rules.
       if (err.status !== 404 && err.status !== 405) throw err;
     }
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
