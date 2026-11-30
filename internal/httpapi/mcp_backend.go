@@ -307,22 +307,41 @@ func (b mcpBackend) TagAssets(ctx context.Context, in mcp.TagAssetsInput) (any, 
 	if err != nil {
 		return nil, err
 	}
-	tagged := make([]tagDTO, 0, len(ids)*len(tags))
-	for _, id := range ids {
-		for _, tag := range tags {
-			var input AddAssetTagInput
-			input.ID = id
-			input.Body.Tag = tag
-			out, err := b.s.handleAddAssetTag(ctx, &input)
-			if err != nil {
-				return nil, err
-			}
-			tagged = append(tagged, out.Body)
+	results, err := b.s.addAssetTags(ctx, tagPairs(ids, tags))
+	if err != nil {
+		return nil, err
+	}
+	tagged := make([]tagDTO, 0, len(results))
+	skippedRows := make([]skippedTag, 0)
+	for i, pair := range tagPairs(ids, tags) {
+		if results[i].Action == "hidden" {
+			skippedRows = append(skippedRows, skippedTag{ID: pair.NodeID, Tag: pair.Tag, Reason: "hidden"})
+			continue
 		}
+		tagged = append(tagged, toTagDTO(results[i].Row))
 	}
 	return struct {
-		Tags []tagDTO `json:"tags"`
-	}{Tags: tagged}, nil
+		Tags    []tagDTO     `json:"tags"`
+		Skipped []skippedTag `json:"skipped"`
+	}{Tags: tagged, Skipped: skippedRows}, nil
+}
+
+// skippedTag is one id-tag pair a batch tag tool left alone, and why.
+type skippedTag struct {
+	ID     int64  `json:"id"`
+	Tag    string `json:"tag"`
+	Reason string `json:"reason"`
+}
+
+// tagPairs is every id-tag pair of a batch, ids outer, in input order.
+func tagPairs(ids []int64, tags []string) []tagPair {
+	pairs := make([]tagPair, 0, len(ids)*len(tags))
+	for _, id := range ids {
+		for _, tag := range tags {
+			pairs = append(pairs, tagPair{NodeID: id, Tag: tag})
+		}
+	}
+	return pairs
 }
 
 func (b mcpBackend) UntagAssets(ctx context.Context, in mcp.TagAssetsInput) (any, error) {
@@ -330,29 +349,23 @@ func (b mcpBackend) UntagAssets(ctx context.Context, in mcp.TagAssetsInput) (any
 	if err != nil {
 		return nil, err
 	}
-	type skipped struct {
-		ID     int64  `json:"id"`
-		Tag    string `json:"tag"`
-		Reason string `json:"reason"`
+	pairs := tagPairs(ids, tags)
+	reasons, err := b.s.removeAssetTags(ctx, pairs, true)
+	if err != nil {
+		return nil, err
 	}
 	removed := make([]tagDTO, 0)
-	skippedRows := make([]skipped, 0)
-	for _, id := range ids {
-		for _, tag := range tags {
-			ok, norm, reason, err := b.s.removeAssetTag(ctx, id, tag, true)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				skippedRows = append(skippedRows, skipped{ID: id, Tag: norm, Reason: reason})
-				continue
-			}
-			removed = append(removed, tagDTO{NodeID: id, Tag: norm})
+	skippedRows := make([]skippedTag, 0)
+	for i, pair := range pairs {
+		if reasons[i] != "" {
+			skippedRows = append(skippedRows, skippedTag{ID: pair.NodeID, Tag: pair.Tag, Reason: reasons[i]})
+			continue
 		}
+		removed = append(removed, tagDTO{NodeID: pair.NodeID, Tag: pair.Tag})
 	}
 	return struct {
-		Removed []tagDTO  `json:"removed"`
-		Skipped []skipped `json:"skipped"`
+		Removed []tagDTO     `json:"removed"`
+		Skipped []skippedTag `json:"skipped"`
 	}{Removed: removed, Skipped: skippedRows}, nil
 }
 

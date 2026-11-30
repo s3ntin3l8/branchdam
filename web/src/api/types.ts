@@ -732,7 +732,12 @@ export type AssetSort =
   | "captured_asc"
   | "captured_desc";
 
-export type TagSource = "user" | "assistant";
+// Who wrote a tag. Precedence on the one row per (asset, tag):
+// user > assistant > embedded (a keyword in the file) > auto (a machine
+// tag) > lineage (copied down from sourceNodeId).
+export type TagSource = "user" | "assistant" | "embedded" | "lineage" | "auto";
+
+export type AnnotationSource = "user" | "assistant";
 
 export interface AssetTag {
   id: number;
@@ -742,6 +747,9 @@ export interface AssetTag {
   createdByUserId: number;
   patId?: number;
   createdAt: number;
+  confidence?: number;
+  model?: string;
+  sourceNodeId?: number;
 }
 
 export interface AssetAnnotation {
@@ -749,7 +757,7 @@ export interface AssetAnnotation {
   nodeId: number;
   kind: "description" | "note";
   text: string;
-  source: TagSource;
+  source: AnnotationSource;
   model?: string;
   createdByUserId: number;
   patId?: number;

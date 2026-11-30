@@ -12,21 +12,33 @@ import (
 
 const claimAssetTag = `-- name: ClaimAssetTag :one
 UPDATE asset_tags
-SET source = 'user', created_by_user_id = ?3, pat_id = NULL
-WHERE node_id = ?1 AND tag = ?2 AND source = 'assistant'
-RETURNING id, node_id, tag, source, created_by_user_id, pat_id, created_at
+SET source = ?1, created_by_user_id = ?2, pat_id = ?3,
+    confidence = NULL, model = NULL, source_node_id = NULL
+WHERE node_id = ?4 AND tag = ?5
+  AND source NOT IN ('user', ?1)
+RETURNING id, node_id, tag, source, created_by_user_id, pat_id, created_at, confidence, model, source_node_id
 `
 
 type ClaimAssetTagParams struct {
+	Source          string
+	CreatedByUserID int64
+	PatID           sql.NullInt64
 	NodeID          int64
 	Tag             string
-	CreatedByUserID int64
 }
 
-// A person re-adding an assistant tag takes the row. source becomes
-// user and pat_id is cleared so a later revert cannot delete it.
+// A writer re-adding a tag held by a lower source takes the row. A person
+// (source user) takes any non-user row; an assistant takes a projected one
+// (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
+// only what an assistant wrote, and the projection columns are cleared.
 func (q *Queries) ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error) {
-	row := q.db.QueryRowContext(ctx, claimAssetTag, arg.NodeID, arg.Tag, arg.CreatedByUserID)
+	row := q.db.QueryRowContext(ctx, claimAssetTag,
+		arg.Source,
+		arg.CreatedByUserID,
+		arg.PatID,
+		arg.NodeID,
+		arg.Tag,
+	)
 	var i AssetTag
 	err := row.Scan(
 		&i.ID,
@@ -36,6 +48,9 @@ func (q *Queries) ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (A
 		&i.CreatedByUserID,
 		&i.PatID,
 		&i.CreatedAt,
+		&i.Confidence,
+		&i.Model,
+		&i.SourceNodeID,
 	)
 	return i, err
 }
@@ -77,11 +92,12 @@ func (q *Queries) DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssi
 	return result.RowsAffected()
 }
 
-const deleteAssistantTags = `-- name: DeleteAssistantTags :execrows
+const deleteAssistantTags = `-- name: DeleteAssistantTags :many
 DELETE FROM asset_tags
 WHERE source = 'assistant'
   AND (pat_id = ?1 OR ?1 IS NULL)
   AND (created_at >= ?2 OR ?2 IS NULL)
+RETURNING node_id
 `
 
 type DeleteAssistantTagsParams struct {
@@ -89,16 +105,61 @@ type DeleteAssistantTagsParams struct {
 	SinceUnix sql.NullInt64
 }
 
-func (q *Queries) DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteAssistantTags, arg.PatID, arg.SinceUnix)
+// Only assistant rows. Returns the node of every deleted row so the caller
+// can re-derive what a lower source (embedded, lineage) would project there.
+func (q *Queries) DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, deleteAssistantTags, arg.PatID, arg.SinceUnix)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteEmbeddedTag = `-- name: DeleteEmbeddedTag :exec
+DELETE FROM asset_tags WHERE node_id = ?1 AND tag = ?2 AND source = 'embedded'
+`
+
+type DeleteEmbeddedTagParams struct {
+	NodeID int64
+	Tag    string
+}
+
+func (q *Queries) DeleteEmbeddedTag(ctx context.Context, arg DeleteEmbeddedTagParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEmbeddedTag, arg.NodeID, arg.Tag)
+	return err
+}
+
+const deleteLineageTag = `-- name: DeleteLineageTag :exec
+DELETE FROM asset_tags WHERE node_id = ?1 AND tag = ?2 AND source = 'lineage'
+`
+
+type DeleteLineageTagParams struct {
+	NodeID int64
+	Tag    string
+}
+
+func (q *Queries) DeleteLineageTag(ctx context.Context, arg DeleteLineageTagParams) error {
+	_, err := q.db.ExecContext(ctx, deleteLineageTag, arg.NodeID, arg.Tag)
+	return err
 }
 
 const getAssetTag = `-- name: GetAssetTag :one
-SELECT id, node_id, tag, source, created_by_user_id, pat_id, created_at
+SELECT id, node_id, tag, source, created_by_user_id, pat_id, created_at, confidence, model, source_node_id
 FROM asset_tags
 WHERE node_id = ?1 AND tag = ?2
 `
@@ -119,14 +180,33 @@ func (q *Queries) GetAssetTag(ctx context.Context, arg GetAssetTagParams) (Asset
 		&i.CreatedByUserID,
 		&i.PatID,
 		&i.CreatedAt,
+		&i.Confidence,
+		&i.Model,
+		&i.SourceNodeID,
 	)
 	return i, err
+}
+
+const hideAssetTag = `-- name: HideAssetTag :exec
+INSERT INTO asset_tags_hidden (node_id, tag) VALUES (?1, ?2)
+ON CONFLICT (node_id, tag) DO NOTHING
+`
+
+type HideAssetTagParams struct {
+	NodeID int64
+	Tag    string
+}
+
+// A person removed the tag: no projection adds it back (asset_tags_hidden).
+func (q *Queries) HideAssetTag(ctx context.Context, arg HideAssetTagParams) error {
+	_, err := q.db.ExecContext(ctx, hideAssetTag, arg.NodeID, arg.Tag)
+	return err
 }
 
 const insertAssetTag = `-- name: InsertAssetTag :one
 INSERT INTO asset_tags (node_id, tag, source, created_by_user_id, pat_id)
 VALUES (?1, ?2, ?3, ?4, ?5)
-RETURNING id, node_id, tag, source, created_by_user_id, pat_id, created_at
+RETURNING id, node_id, tag, source, created_by_user_id, pat_id, created_at, confidence, model, source_node_id
 `
 
 type InsertAssetTagParams struct {
@@ -154,8 +234,56 @@ func (q *Queries) InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) 
 		&i.CreatedByUserID,
 		&i.PatID,
 		&i.CreatedAt,
+		&i.Confidence,
+		&i.Model,
+		&i.SourceNodeID,
 	)
 	return i, err
+}
+
+const insertLineageTag = `-- name: InsertLineageTag :execrows
+INSERT INTO asset_tags (node_id, tag, source, created_by_user_id, source_node_id)
+VALUES (?1, ?2, 'lineage', ?3, ?4)
+ON CONFLICT (node_id, tag) DO NOTHING
+`
+
+type InsertLineageTagParams struct {
+	NodeID          int64
+	Tag             string
+	CreatedByUserID int64
+	SourceNodeID    sql.NullInt64
+}
+
+// Lineage is the lowest source: it never replaces a row, and a node already
+// holding the tag keeps its own row.
+func (q *Queries) InsertLineageTag(ctx context.Context, arg InsertLineageTagParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertLineageTag,
+		arg.NodeID,
+		arg.Tag,
+		arg.CreatedByUserID,
+		arg.SourceNodeID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const isAssetTagHidden = `-- name: IsAssetTagHidden :one
+SELECT EXISTS (SELECT 1 FROM asset_tags_hidden WHERE node_id = ?1 AND tag = ?2) AS hidden
+`
+
+type IsAssetTagHiddenParams struct {
+	NodeID int64
+	Tag    string
+}
+
+// Whether a person removed the tag from the node (asset_tags_hidden).
+func (q *Queries) IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isAssetTagHidden, arg.NodeID, arg.Tag)
+	var hidden bool
+	err := row.Scan(&hidden)
+	return hidden, err
 }
 
 const listAssetAnnotations = `-- name: ListAssetAnnotations :many
@@ -200,7 +328,7 @@ func (q *Queries) ListAssetAnnotations(ctx context.Context, nodeID int64) ([]Ass
 }
 
 const listAssetTags = `-- name: ListAssetTags :many
-SELECT id, node_id, tag, source, created_by_user_id, pat_id, created_at
+SELECT id, node_id, tag, source, created_by_user_id, pat_id, created_at, confidence, model, source_node_id
 FROM asset_tags
 WHERE node_id = ?1
 ORDER BY tag ASC
@@ -223,7 +351,326 @@ func (q *Queries) ListAssetTags(ctx context.Context, nodeID int64) ([]AssetTag, 
 			&i.CreatedByUserID,
 			&i.PatID,
 			&i.CreatedAt,
+			&i.Confidence,
+			&i.Model,
+			&i.SourceNodeID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDerivedTagLineage = `-- name: ListDerivedTagLineage :many
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), walk(node_id, tag, origin_id) AS (
+    SELECT t.node_id AS node_id, t.tag AS tag, t.node_id AS origin_id
+    FROM asset_tags t JOIN media_nodes n ON n.id = t.node_id
+    WHERE t.source <> 'lineage'
+      AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
+    UNION
+    SELECT le.child_id AS node_id, w.tag AS tag, w.origin_id AS origin_id
+    FROM walk w JOIN live_edge le ON le.parent_id = w.node_id
+    WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = le.child_id AND h.tag = w.tag)
+)
+SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
+FROM walk
+WHERE walk.node_id <> walk.origin_id
+  AND NOT EXISTS (SELECT 1 FROM asset_tags x WHERE x.node_id = walk.node_id AND x.tag = walk.tag AND x.source <> 'lineage')
+GROUP BY walk.node_id, walk.tag
+ORDER BY walk.node_id, walk.tag
+`
+
+type ListDerivedTagLineageRow struct {
+	NodeID   int64
+	Tag      string
+	OriginID int64
+}
+
+// The lineage rows the graph calls for. Tags follow lineage down only:
+// parent (edge source) to child (edge target) over active, accepted
+// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining
+// (master -> render -> export -> proxy). The walk starts from every
+// non-lineage row on a live node. A node reachable from several parents
+// gets the union; origin_id is the originating node (lowest id on a tie).
+// A hidden tag stops the copy at that node and below it. UNION (not UNION
+// ALL) ends a cycle: nothing enforces a DAG.
+func (q *Queries) ListDerivedTagLineage(ctx context.Context) ([]ListDerivedTagLineageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDerivedTagLineage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDerivedTagLineageRow{}
+	for rows.Next() {
+		var i ListDerivedTagLineageRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.OriginID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDerivedTagLineageIn = `-- name: ListDerivedTagLineageIn :many
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), scope(node_id) AS (
+    SELECT CAST(j.value AS INTEGER) AS node_id FROM json_each(CAST(?1 AS TEXT)) j
+), up(node_id) AS (
+    SELECT s.node_id AS node_id FROM scope s
+    UNION
+    SELECT le.parent_id AS node_id FROM up u JOIN live_edge le ON le.child_id = u.node_id
+), walk(node_id, tag, origin_id) AS (
+    SELECT t.node_id AS node_id, t.tag AS tag, t.node_id AS origin_id
+    FROM asset_tags t JOIN media_nodes n ON n.id = t.node_id
+    WHERE t.source <> 'lineage'
+      AND t.node_id IN (SELECT up.node_id FROM up)
+      AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
+    UNION
+    SELECT le.child_id AS node_id, w.tag AS tag, w.origin_id AS origin_id
+    FROM walk w JOIN live_edge le ON le.parent_id = w.node_id
+    WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = le.child_id AND h.tag = w.tag)
+      AND le.child_id IN (SELECT up.node_id FROM up)
+)
+SELECT walk.node_id AS node_id, walk.tag AS tag, CAST(min(walk.origin_id) AS INTEGER) AS origin_id
+FROM walk
+WHERE walk.node_id <> walk.origin_id
+  AND walk.node_id IN (SELECT scope.node_id FROM scope)
+  AND NOT EXISTS (SELECT 1 FROM asset_tags x WHERE x.node_id = walk.node_id AND x.tag = walk.tag AND x.source <> 'lineage')
+GROUP BY walk.node_id, walk.tag
+ORDER BY walk.node_id, walk.tag
+`
+
+type ListDerivedTagLineageInRow struct {
+	NodeID   int64
+	Tag      string
+	OriginID int64
+}
+
+// ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
+// from ListTagLineageScope). The walk only starts from tag rows on those
+// nodes' ancestors (and the nodes themselves), the only rows that can reach
+// them, and only descends into nodes in up (every node on a path from an
+// ancestor to a scope node is itself an ancestor of it), so a tag write
+// costs its scope plus their ancestors, not the ancestors' whole subtrees.
+func (q *Queries) ListDerivedTagLineageIn(ctx context.Context, nodeIds string) ([]ListDerivedTagLineageInRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDerivedTagLineageIn, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDerivedTagLineageInRow{}
+	for rows.Next() {
+		var i ListDerivedTagLineageInRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.OriginID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEmbeddedTagCandidates = `-- name: ListEmbeddedTagCandidates :many
+SELECT DISTINCT node_id FROM node_metadata
+WHERE key IN ('XMP:Subject', 'XMP:HierarchicalSubject', 'IPTC:Keywords')
+UNION
+SELECT DISTINCT node_id FROM asset_tags WHERE source = 'embedded'
+ORDER BY node_id
+`
+
+// Every node the embedded projection could touch: it carries keyword
+// metadata or an embedded row. Used by the one-time global backfill
+// (internal/sync), which refreshes them in batches.
+func (q *Queries) ListEmbeddedTagCandidates(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listEmbeddedTagCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKeywordMetadata = `-- name: ListKeywordMetadata :many
+SELECT node_id, key, value FROM node_metadata
+WHERE key IN ('XMP:Subject', 'XMP:HierarchicalSubject', 'IPTC:Keywords')
+  AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY node_id, key
+`
+
+type ListKeywordMetadataRow struct {
+	NodeID int64
+	Key    string
+	Value  string
+}
+
+// The embedded keyword lists of the given nodes (a JSON array of ids).
+// Values are a JSON array of strings (probe.ParseKeywords).
+func (q *Queries) ListKeywordMetadata(ctx context.Context, nodeIds string) ([]ListKeywordMetadataRow, error) {
+	rows, err := q.db.QueryContext(ctx, listKeywordMetadata, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKeywordMetadataRow{}
+	for rows.Next() {
+		var i ListKeywordMetadataRow
+		if err := rows.Scan(&i.NodeID, &i.Key, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLineageTags = `-- name: ListLineageTags :many
+SELECT node_id, tag, source_node_id FROM asset_tags WHERE source = 'lineage'
+ORDER BY node_id, tag
+`
+
+type ListLineageTagsRow struct {
+	NodeID       int64
+	Tag          string
+	SourceNodeID sql.NullInt64
+}
+
+func (q *Queries) ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLineageTags)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLineageTagsRow{}
+	for rows.Next() {
+		var i ListLineageTagsRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.SourceNodeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLineageTagsIn = `-- name: ListLineageTagsIn :many
+SELECT node_id, tag, source_node_id FROM asset_tags
+WHERE source = 'lineage'
+  AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY node_id, tag
+`
+
+type ListLineageTagsInRow struct {
+	NodeID       int64
+	Tag          string
+	SourceNodeID sql.NullInt64
+}
+
+// The lineage rows of the given nodes (a JSON array of ids).
+func (q *Queries) ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLineageTagsIn, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLineageTagsInRow{}
+	for rows.Next() {
+		var i ListLineageTagsInRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.SourceNodeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeTagSources = `-- name: ListNodeTagSources :many
+SELECT node_id, tag, source FROM asset_tags
+WHERE node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY node_id, tag
+`
+
+type ListNodeTagSourcesRow struct {
+	NodeID int64
+	Tag    string
+	Source string
+}
+
+// Every tag row of the given nodes (a JSON array of ids) with its source.
+func (q *Queries) ListNodeTagSources(ctx context.Context, nodeIds string) ([]ListNodeTagSourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeTagSources, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeTagSourcesRow{}
+	for rows.Next() {
+		var i ListNodeTagSourcesRow
+		if err := rows.Scan(&i.NodeID, &i.Tag, &i.Source); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -277,6 +724,67 @@ func (q *Queries) ListTagCounts(ctx context.Context) ([]ListTagCountsRow, error)
 	return items, nil
 }
 
+const listTagLineageScope = `-- name: ListTagLineageScope :many
+WITH RECURSIVE live_edge AS (
+    SELECT e.source_node_id AS parent_id, e.target_node_id AS child_id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
+      AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
+), down(node_id) AS (
+    SELECT CAST(j.value AS INTEGER) AS node_id FROM json_each(CAST(?1 AS TEXT)) j
+    UNION
+    SELECT le.child_id AS node_id FROM down d JOIN live_edge le ON le.parent_id = d.node_id
+)
+SELECT CAST(down.node_id AS INTEGER) AS node_id FROM down ORDER BY down.node_id
+`
+
+// The given nodes (a JSON array of ids) and every node below them over the
+// edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
+// write on the given nodes can change.
+func (q *Queries) ListTagLineageScope(ctx context.Context, nodeIds string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listTagLineageScope, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unhideAssetTag = `-- name: UnhideAssetTag :execrows
+DELETE FROM asset_tags_hidden WHERE node_id = ?1 AND tag = ?2
+`
+
+type UnhideAssetTagParams struct {
+	NodeID int64
+	Tag    string
+}
+
+func (q *Queries) UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unhideAssetTag, arg.NodeID, arg.Tag)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const upsertAssetDescription = `-- name: UpsertAssetDescription :one
 INSERT INTO asset_annotations (node_id, kind, text, source, model, created_by_user_id, pat_id)
 VALUES (?1, 'description', ?2, ?3, ?4, ?5, ?6)
@@ -321,4 +829,30 @@ func (q *Queries) UpsertAssetDescription(ctx context.Context, arg UpsertAssetDes
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertEmbeddedTag = `-- name: UpsertEmbeddedTag :execrows
+INSERT INTO asset_tags (node_id, tag, source, created_by_user_id)
+SELECT ?1, ?2, 'embedded', ?3
+WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = ?1 AND h.tag = ?2)
+ON CONFLICT (node_id, tag) DO UPDATE SET
+    source = 'embedded', created_by_user_id = excluded.created_by_user_id, pat_id = NULL,
+    confidence = NULL, model = NULL, source_node_id = NULL
+WHERE asset_tags.source IN ('auto', 'lineage')
+`
+
+type UpsertEmbeddedTagParams struct {
+	NodeID          int64
+	Tag             string
+	CreatedByUserID int64
+}
+
+// A file keyword. Outranks auto and lineage, never user or assistant, and
+// never re-adds a tag a person removed.
+func (q *Queries) UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertEmbeddedTag, arg.NodeID, arg.Tag, arg.CreatedByUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

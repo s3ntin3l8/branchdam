@@ -110,6 +110,7 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/settings` | `app_settings` UI overrides on top of `config.yaml`; field registry and live/restart apply modes |
 | `internal/smartsearch` | Opt-in semantic search: background CLIP worker over masters and exports, int8 in-memory index (max over frames, model/dimension guard), text-query cache; vectors never leave the server (`docs/smart-search.md`) |
 | `internal/sse` | Server-Sent Events hub ("something changed, re-fetch") |
+| `internal/tags` | Projected tag sources: embedded file keywords and lineage copied down the graph; refreshed inside the caller's writer transaction (`docs/schema.md` "Tags and annotations") |
 | `internal/thumbs` | JPEG thumbnail cache and background generation worker (outside `storage.Guard`, on the `/data` volume) |
 | `internal/users` | Multi-user attribution: lazy `users` provisioning keyed on `(auth_provider, external_uid)` and the system user; PAT principals resolve to the token owner by id and never provision a row |
 | `web/` | React 19 + Vite SPA (`@xyflow/react` graph, TanStack Query, Tailwind) |

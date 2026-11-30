@@ -5,6 +5,11 @@ INSERT INTO node_metadata (node_id, source, key, value)
 VALUES (?1, ?2, ?3, ?4)
 ON CONFLICT (node_id, source, key) DO UPDATE SET value = excluded.value;
 
+-- name: DeleteNodeMetadataKey :exec
+-- A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
+-- reports: the keywords were removed from the file, so its tags must go.
+DELETE FROM node_metadata WHERE node_id = ?1 AND source = ?2 AND key = ?3;
+
 -- name: ListNodeMetadata :many
 -- Backs tests and any future metadata inspector UI.
 SELECT node_id, source, key, value

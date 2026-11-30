@@ -1,0 +1,49 @@
+package probe
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestFlattenKeywordsAsJSONArray(t *testing.T) {
+	var row map[string]any
+	// What exiftool -j -n -G reports: an array for several keywords, a
+	// bare scalar (string or number) for one.
+	assert.NoError(t, json.Unmarshal([]byte(`{
+		"XMP:Subject": ["seagull", "old town", 2025, "B&W", "a<b"],
+		"IPTC:Keywords": "lighthouse",
+		"XMP:HierarchicalSubject": 1999,
+		"XMP:Rating": 5,
+		"EXIF:Make": "Fujifilm"
+	}`), &row))
+	got := flattenToStrings(row)
+	// No HTML escaping, so FTS indexes "B&W" as b and w.
+	assert.Equal(t, `["seagull","old town","2025","B&W","a<b"]`, got["XMP:Subject"])
+	assert.Equal(t, []string{"seagull", "old town", "2025", "B&W", "a<b"}, ParseKeywords(got["XMP:Subject"]))
+	assert.Equal(t, `["lighthouse"]`, got["IPTC:Keywords"])
+	assert.Equal(t, `["1999"]`, got["XMP:HierarchicalSubject"])
+	// Other keys keep their fmt.Sprint form.
+	assert.Equal(t, "5", got["XMP:Rating"])
+	assert.Equal(t, "Fujifilm", got["EXIF:Make"])
+}
+
+func TestParseKeywords(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{`["seagull","old town"]`, []string{"seagull", "old town"}},
+		{`[]`, []string{}},
+		{"lighthouse", []string{"lighthouse"}},
+		// Legacy fmt.Sprint form: boundaries are lost, so nothing.
+		{"[seagull old town]", nil},
+		{"", nil},
+		{"  ", nil},
+		// A single keyword that merely starts with a bracket.
+		{"[draft", []string{"[draft"}},
+	} {
+		assert.Equal(t, tc.want, ParseKeywords(tc.in), tc.in)
+	}
+}

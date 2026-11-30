@@ -77,6 +77,9 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // were never refreshed here and stayed stale until a full reload.
         void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
         void queryClient.invalidateQueries({ queryKey: ["asset-facets"] });
+        // Tags also change without a user action here: file keywords on a
+        // scan commit and lineage copies on the server's coalesced refresh.
+        void queryClient.invalidateQueries({ queryKey: ["tags"] });
         // A settings write from a second browser session broadcasts the same
         // coarse nudge as a scan progress tick (the hub has no per-topic
         // channel) -- this session's SettingsPage, if mounted, must still

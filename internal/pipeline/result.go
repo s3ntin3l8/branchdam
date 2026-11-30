@@ -55,6 +55,12 @@ type Result struct {
 	// Raw map is deliberately never dumped -- see exifRawAllowlist.
 	ExifRaw map[string]string
 
+	// ExifProbed is true when exiftool ran on the file and reported
+	// successfully, even if nothing it reported is allowlisted. It is what
+	// lets a pass tell "the file no longer carries a keyword" from "no
+	// exiftool output this pass" (refreshEmbeddedTags).
+	ExifProbed bool
+
 	// FFProbe holds the parsed video-stream probe for this file; nil when the
 	// file isn't a video, ffprobe is absent, or probing failed. Persisted as
 	// node_metadata rows with source='ffprobe'. RawJSON is deliberately not
@@ -96,6 +102,11 @@ var exifRawAllowlist = map[string]bool{
 	"XMP:Rating":                   true,
 	"XMP:Label":                    true,
 	"XMP:Subject":                  true,
+	// The other keyword lists (probe.KeywordKeys): IPTC-IIM keywords and
+	// Lightroom's hierarchical keywords ("Places|Portugal|Lisbon"). All
+	// three feed the search index and are stored as a JSON array.
+	"XMP:HierarchicalSubject": true,
+	"IPTC:Keywords":           true,
 	// The IPTC/XMP location the file itself carries (#673). Persisted so
 	// the inheritance plan can tell a file that already names its place
 	// from one that has room for the resolved place names. The IPTC-IIM
