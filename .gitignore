@@ -82,4 +82,4 @@ visual/.out/
 # Audit evidence stays local (make screenshots-audit); the report is the committed artifact.
 docs/audit/assets/
 # Local camera sample clips for checking metadata extraction by hand; never committed.
-.samples/
+/.samples/

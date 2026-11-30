@@ -16,5 +16,8 @@ config.yaml
 *.db-wal
 *.db-shm
 
+# Local camera sample clips (large, private); never part of a build context.
+.samples
+
 coverage.txt
 junit.xml
