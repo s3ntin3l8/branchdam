@@ -703,7 +703,7 @@ all FKs are `RESTRICT`.
 ### Smart search
 
 Smart (semantic) search is described in [smart-search.md](smart-search.md). Its tables
-(00057) are auxiliary; all FKs are `RESTRICT`.
+(00056) are auxiliary; all FKs are `RESTRICT`.
 
 - **`node_clip_frames`**: one CLIP image embedding per sampled frame (`frame_ms`; a still has
   one frame at 0), float32 little-endian and L2-normalised, with the `model` that produced it.

@@ -116,6 +116,12 @@ describe("CollectionsPage", () => {
     expect(mine).toHaveTextContent("Saved query is no longer valid");
     expect(mine).not.toHaveTextContent("All assets");
     expect(api.getCollectionCount).not.toHaveBeenCalled();
+    // It can only be deleted: opening it would list the whole library and
+    // saving it back would PUT the invalid query.
+    await waitFor(() => expect(within(mine).getByRole("button", { name: "Delete" })).toBeInTheDocument());
+    expect(within(mine).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(mine).queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(within(mine).queryByRole("button", { name: "Share with everyone" })).not.toBeInTheDocument();
   });
 
   it("lets an admin delete another user's shared collection", async () => {

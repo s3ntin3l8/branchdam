@@ -80,6 +80,7 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
   const [name, setName] = useState(collection.name);
   const [deleting, setDeleting] = useState(false);
   const canDelete = isOwner || (isAdmin && collection.shared);
+  const canEdit = isOwner && collection.queryValid;
 
   const save = (changes: { name?: string; shared?: boolean }) => {
     update.mutate(
@@ -130,10 +131,15 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
               Cancel
             </button>
           </form>
-        ) : (
+        ) : collection.queryValid ? (
           <Link to={collectionHref(collection.id, collection.query)} className="truncate font-medium text-neutral-100 hover:underline">
             {collection.name}
           </Link>
+        ) : (
+          // An invalid query cannot be opened (its assets answer 422) nor
+          // saved back (the PUT re-validates it), so the name is plain text
+          // and only Delete is offered.
+          <span className="truncate font-medium text-neutral-100">{collection.name}</span>
         )}
         {collection.shared && (
           <span className="shrink-0 rounded bg-sky-950 px-1.5 py-0.5 text-xs text-sky-300 border border-sky-800/60">Shared</span>
@@ -155,14 +161,14 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
           Could not save: {String(update.error)}
         </p>
       )}
-      {(isOwner || canDelete) && (
+      {(canEdit || canDelete) && (
         <div className="mt-auto flex flex-wrap gap-3 pt-1 text-xs">
-          {isOwner && !renaming && (
+          {canEdit && !renaming && (
             <button type="button" onClick={() => setRenaming(true)} className="text-neutral-300 hover:underline">
               Rename
             </button>
           )}
-          {isOwner && (
+          {canEdit && (
             <button
               type="button"
               onClick={() => save({ shared: !collection.shared })}

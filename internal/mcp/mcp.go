@@ -94,7 +94,7 @@ type SetDescriptionInput struct {
 // mean 50 and 0; blank Sort is the list default.
 type CollectionAssetsInput struct {
 	ID     int64  `json:"id" jsonschema:"collection id; see list_collections"`
-	Sort   string `json:"sort,omitempty" jsonschema:"newest, name_asc, name_desc, created_asc, created_desc, captured_asc or captured_desc"`
+	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance (a collection has no smart ranking, so it orders like newest), name_asc, name_desc, created_asc, created_desc, captured_asc or captured_desc"`
 	Limit  int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }
