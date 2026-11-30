@@ -5,6 +5,7 @@
 // would. The theme needs no hook either: the app follows `prefers-color-scheme` until a stored choice says
 // otherwise, and visual-kit emulates the scheme of each shot.
 import { DEMO_HEADERS } from "../scripts/demo/headers.mjs";
+import { DEMO_TAG_RULE, cannedTagRulePreview } from "../scripts/demo/tagrules.mjs";
 
 const BLANK_TILE_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -21,6 +22,18 @@ export async function beforeScene({ context, scene }) {
       ] },
     }));
   }
+  // Scoring a tag rule needs the CLIP model, which the demo does not run: answer both preview endpoints (unsaved
+  // values, and a saved rule's match count on the Settings page) with canned scores over the demo's own assets
+  // (scripts/demo/tagrules.mjs). Every scene, not only `tag-rules`: any shot of /settings lists the seeded rule.
+  await context.route(/\/api\/v1\/tag-rules\/(\d+\/)?preview$/, async (route) => {
+    const request = route.request();
+    const origin = new URL(request.url()).origin;
+    const res = await context.request.get(`${origin}/api/v1/assets?limit=500`, { headers: DEMO_HEADERS });
+    const body = await res.json();
+    const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
+    const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
+    await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
+  });
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
   await context.route(
     (url) =>
