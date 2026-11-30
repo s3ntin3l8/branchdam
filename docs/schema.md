@@ -209,7 +209,7 @@ Every migration after `00001_init.sql`, in order:
 | `00057_asset_tag_sources.sql` | `asset_tags` rebuilt (00055 recipe, `NO TRANSACTION`) to allow `source` `embedded`, `lineage` and `auto`, with nullable `confidence`, `model` and `source_node_id` (FK RESTRICT); new `asset_tags_hidden (node_id, tag)` `WITHOUT ROWID`; search view and every FTS trigger recreated verbatim from 00055; FTS rebuilt | File keywords, lineage copies and machine tags become tags (see "Tags and annotations"). Projected rows use the system user, so `created_by_user_id` stays NOT NULL. Down deletes rows with the new sources first and drops `asset_tags_hidden` |
 | `00058_tag_rules.sql` | `tag_rules` (`tag` with the `asset_tags` tag CHECK, `prompt` 1–256 characters, `threshold REAL` 0–1, `enabled` 0/1, `created_by_user_id` FK RESTRICT, `created_at`, `updated_at`) | Auto tags from text prompts (see "Smart search"). Auxiliary table: `DELETE /api/v1/tag-rules/{id}` deletes the row. Down deletes every `auto` tag row (nothing maintains them without rules) and drops the table |
 | `00059_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00057 view and triggers |
-| `00058_saved_searches.sql` | `saved_searches` (`user_id` RESTRICT, `name` unique per owner case-insensitively, `query_json` CHECK `json_valid`, `shared` 0/1, `created_at`/`updated_at`), plus partial index `saved_searches_shared` | Smart collections: a saved asset-list search, see "Collections" below. Auxiliary table: deleting a collection deletes its row. Down drops the index and table |
+| `00060_saved_searches.sql` | `saved_searches` (`user_id` RESTRICT, `name` unique per owner case-insensitively, `query_json` CHECK `json_valid`, `shared` 0/1, `created_at`/`updated_at`), plus partial index `saved_searches_shared` | Smart collections: a saved asset-list search, see "Collections" below. Auxiliary table: deleting a collection deletes its row. Down drops the index and table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -736,7 +736,7 @@ only the ids they return.
 
 ### Collections
 
-A smart collection (00058, issue #699) is a saved search over the asset list. `saved_searches`
+A smart collection (00060, issue #699) is a saved search over the asset list. `saved_searches`
 stores the filter params of `GET /api/v1/assets` as a JSON object in `query_json`, never the
 matching assets, so opening one runs the live list query and new matching footage appears
 without anyone adding it.

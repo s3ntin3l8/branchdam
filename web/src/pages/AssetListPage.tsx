@@ -130,10 +130,10 @@ export default function AssetListPage() {
   // tolerates that as "no names" and falls back to #id.
   const uploaderIds = useMemo(
     () =>
-      Array.from(new Set(assets.map((a) => a.uploadedByUserId).filter((id): id is number => !!id))).sort(
-        (a, b) => a - b
-      ),
-    [assets]
+      Array.from(
+        new Set([...assets.map((a) => a.uploadedByUserId), urlUploadedBy].filter((id): id is number => !!id))
+      ).sort((a, b) => a - b),
+    [assets, urlUploadedBy]
   );
   const { data: usersData } = useUsers(
     { ids: uploaderIds, limit: Math.min(200, Math.max(1, uploaderIds.length)) },
@@ -777,11 +777,11 @@ export default function AssetListPage() {
 
           {/* A literal ?uploadedByUserId= (from an opened collection) has
               no other control; show it so it can be seen and removed.
-              User names are admin-only, so it is labelled by id. */}
+              User names are admin-only; others see it labelled by id. */}
           {urlUploadedBy !== undefined && !effectiveMyUploads && (
             <div className="flex items-center pb-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
-                {urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by user #${urlUploadedBy}`}
+                {urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by ${usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`}`}
                 <button
                   type="button"
                   onClick={() => updateFilters({ uploadedByUserId: null })}

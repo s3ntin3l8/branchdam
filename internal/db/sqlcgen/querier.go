@@ -253,7 +253,7 @@ type Querier interface {
 	// of this.
 	CreateMediaEdge(ctx context.Context, arg CreateMediaEdgeParams) (MediaEdge, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error)
-	// saved_searches: smart collections (00058_saved_searches.sql). A row is
+	// saved_searches: smart collections (00060_saved_searches.sql). A row is
 	// visible to its owner, and to everyone when shared = 1. Every read by id
 	// takes the caller and applies the same visibility rule, so a private
 	// collection of another user is indistinguishable from a missing one.
