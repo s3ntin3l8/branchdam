@@ -605,6 +605,60 @@ func (s *Server) handlePutAssetDescription(ctx context.Context, in *PutDescripti
 	return &PutDescriptionOutput{Body: toAnnotationDTO(row)}, nil
 }
 
+// setAssetNote backs the MCP set_note tool; there is no REST route. An
+// assistant caller replaces its own earlier note on the node (one per
+// node, like a description). A user note is never touched: the update
+// only matches source = 'assistant' rows, so a caller whose source is
+// user (a PAT that is not MCP-only) adds a note instead.
+func (s *Server) setAssetNote(ctx context.Context, nodeID int64, rawText, rawModel string) (annotationDTO, error) {
+	text := strings.TrimSpace(rawText)
+	if text == "" || utf8.RuneCountInString(text) > descriptionMaxRunes {
+		return annotationDTO{}, huma.Error400BadRequest("note must be 1 to 4000 characters")
+	}
+	model := strings.TrimSpace(rawModel)
+	if utf8.RuneCountInString(model) > modelMaxRunes {
+		return annotationDTO{}, huma.Error400BadRequest("model must be at most 128 characters")
+	}
+	if err := s.enrichmentNode(ctx, nodeID); err != nil {
+		return annotationDTO{}, err
+	}
+	actor, err := s.enrichmentActor(ctx)
+	if err != nil {
+		return annotationDTO{}, err
+	}
+	var modelArg sql.NullString
+	if model != "" {
+		modelArg = sql.NullString{String: model, Valid: true}
+	}
+	var row sqlcgen.AssetAnnotation
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		if actor.Source == "assistant" {
+			row, err = q.UpdateAssistantNote(ctx, sqlcgen.UpdateAssistantNoteParams{
+				NodeID: nodeID, Text: text, Model: modelArg,
+				CreatedByUserID: actor.UserID, PatID: actor.PatID,
+			})
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		row, err = q.InsertAssetNote(ctx, sqlcgen.InsertAssetNoteParams{
+			NodeID: nodeID, Text: text, Source: actor.Source, Model: modelArg,
+			CreatedByUserID: actor.UserID, PatID: actor.PatID,
+		})
+		return err
+	})
+	if err != nil {
+		return annotationDTO{}, huma.Error500InternalServerError("set note", err)
+	}
+	if err := s.writeEnrichmentAudit(ctx, audit.EventNoteSet, nodeID, map[string]any{
+		"source": row.Source,
+	}); err != nil {
+		return annotationDTO{}, err
+	}
+	return toAnnotationDTO(row), nil
+}
+
 type ListTagsOutput struct {
 	Body struct {
 		Tags []struct {

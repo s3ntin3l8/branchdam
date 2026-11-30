@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -157,4 +158,83 @@ func TestMCPTagTools(t *testing.T) {
 	untagRows := structuredSlice(t, untagCased, "removed")
 	require.Len(t, untagRows, 1)
 	assert.Equal(t, "night", untagRows[0]["tag"])
+}
+
+// TestMCPSetNote covers set_note through the MCP server: it writes an
+// assistant note, replaces its own earlier note, leaves a user note alone,
+// is audited with the PAT id, and needs mcp:enrich.
+func TestMCPSetNote(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	_, bobID := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+	enrichToken, enrichPAT, err := patSvc.Mint(ctx, bobID, "enrich", []string{"mcp:enrich"}, 0)
+	require.NoError(t, err)
+	readToken, _, err := patSvc.Mint(ctx, bobID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	var nodeID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "mcp-notes", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198eeee-0000-7000-8000-000000000011", StorageLocationID: loc.ID,
+			FilePath: "/archive/noted.jpg", FileName: "noted.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		nodeID = node.ID
+		_, err = q.InsertAssetNote(ctx, sqlcgen.InsertAssetNoteParams{
+			NodeID: nodeID, Text: "keep for the print run", Source: "user", CreatedByUserID: bobID,
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	enrich := dialMCP(t, handler, enrichToken)
+	read := dialMCP(t, handler, readToken)
+
+	denied := callMCP(t, read, "set_note", map[string]any{"id": nodeID, "text": "soft focus"})
+	assert.True(t, denied.IsError)
+	assert.Contains(t, mcpText(denied), "mcp:enrich")
+
+	first := callMCP(t, enrich, "set_note", map[string]any{"id": nodeID, "text": "soft focus", "model": "test"})
+	require.False(t, first.IsError, mcpText(first))
+	firstBody := structuredMap(t, first)
+	assert.Equal(t, "assistant", firstBody["source"])
+	assert.Equal(t, "note", firstBody["kind"])
+	assert.Equal(t, "soft focus", firstBody["text"])
+
+	second := callMCP(t, enrich, "set_note", map[string]any{"id": nodeID, "text": "slightly underexposed"})
+	require.False(t, second.IsError, mcpText(second))
+	assert.Equal(t, firstBody["id"], structuredMap(t, second)["id"], "an assistant note is replaced, not appended")
+
+	empty := callMCP(t, enrich, "set_note", map[string]any{"id": nodeID, "text": "   "})
+	assert.True(t, empty.IsError, mcpText(empty))
+
+	rows, err := database.Reader.ListAssetAnnotations(ctx, nodeID)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, row := range rows {
+		assert.Equal(t, "note", row.Kind)
+		got[row.Source] = row.Text
+	}
+	assert.Equal(t, map[string]string{
+		"user":      "keep for the print run",
+		"assistant": "slightly underexposed",
+	}, got)
+
+	audited, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 10, Event: audit.EventNoteSet})
+	require.NoError(t, err)
+	require.Len(t, audited, 2)
+	for _, row := range audited {
+		assert.Equal(t, enrichPAT.ID, row.PatID.Int64)
+		assert.Equal(t, fmt.Sprint(nodeID), row.ResourceID.String)
+	}
 }

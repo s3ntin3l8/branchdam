@@ -106,7 +106,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?10, '[]')) AS j
+    FROM json_each(coalesce(?11, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -120,14 +120,15 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS TEXT) AS label_query,
-                   CAST(?10 AS TEXT) AS smart_query) AS p
+                   CAST(?10 AS INTEGER) AS undescribed,
+                   CAST(?11 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?11 OR ?11 IS NULL)
-  AND (camera_model = ?12 OR ?12 IS NULL)
-  AND (graph_status = ?13 OR ?13 IS NULL)
-  AND (storage_location_id = ?14 OR ?14 IS NULL)
-  AND (uploaded_by_user_id = ?15 OR ?15 IS NULL)
+WHERE (lifecycle_state = ?12 OR ?12 IS NULL)
+  AND (camera_model = ?13 OR ?13 IS NULL)
+  AND (graph_status = ?14 OR ?14 IS NULL)
+  AND (storage_location_id = ?15 OR ?15 IS NULL)
+  AND (uploaded_by_user_id = ?16 OR ?16 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -163,6 +164,10 @@ WHERE (lifecycle_state = ?11 OR ?11 IS NULL)
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 `
 
 type CountMediaNodesFilteredParams struct {
@@ -175,6 +180,7 @@ type CountMediaNodesFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	Label             sql.NullString
+	Undescribed       sql.NullInt64
 	Smart             sql.NullString
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
@@ -202,6 +208,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Undescribed,
 		arg.Smart,
 		arg.LifecycleState,
 		arg.CameraModel,
@@ -224,7 +231,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?10, '[]')) AS j
+    FROM json_each(coalesce(?11, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -238,7 +245,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS TEXT) AS label_query,
-                   CAST(?10 AS TEXT) AS smart_query) AS p
+                   CAST(?10 AS INTEGER) AS undescribed,
+                   CAST(?11 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -277,6 +285,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 `
 
 type CountMediaNodesSearchParams struct {
@@ -289,6 +301,7 @@ type CountMediaNodesSearchParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	Label        sql.NullString
+	Undescribed  sql.NullInt64
 	Smart        sql.NullString
 }
 
@@ -311,6 +324,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Undescribed,
 		arg.Smart,
 	)
 	var count int64
@@ -1293,7 +1307,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?12, '[]')) AS j
+    FROM json_each(coalesce(?13, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1314,8 +1328,9 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS TEXT) AS label_query,
-                   CAST(?12 AS TEXT) AS smart_query,
-                   CAST(?13 AS TEXT) AS sort_key) AS p
+                   CAST(?12 AS INTEGER) AS undescribed,
+                   CAST(?13 AS TEXT) AS smart_query,
+                   CAST(?14 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -1354,6 +1369,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -1384,6 +1403,7 @@ type ListMediaNodesParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	Label        sql.NullString
+	Undescribed  sql.NullInt64
 	Smart        sql.NullString
 	Sort         string
 }
@@ -1414,6 +1434,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Undescribed,
 		arg.Smart,
 		arg.Sort,
 	)
@@ -1480,7 +1501,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?12, '[]')) AS j
+    FROM json_each(coalesce(?13, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1501,15 +1522,16 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS TEXT) AS label_query,
-                   CAST(?12 AS TEXT) AS smart_query,
-                   CAST(?13 AS TEXT) AS sort_key) AS p
+                   CAST(?12 AS INTEGER) AS undescribed,
+                   CAST(?13 AS TEXT) AS smart_query,
+                   CAST(?14 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?14 OR ?14 IS NULL)
-  AND (camera_model = ?15 OR ?15 IS NULL)
-  AND (graph_status = ?16 OR ?16 IS NULL)
-  AND (storage_location_id = ?17 OR ?17 IS NULL)
-  AND (uploaded_by_user_id = ?18 OR ?18 IS NULL)
+WHERE (lifecycle_state = ?15 OR ?15 IS NULL)
+  AND (camera_model = ?16 OR ?16 IS NULL)
+  AND (graph_status = ?17 OR ?17 IS NULL)
+  AND (storage_location_id = ?18 OR ?18 IS NULL)
+  AND (uploaded_by_user_id = ?19 OR ?19 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -1545,6 +1567,10 @@ WHERE (lifecycle_state = ?14 OR ?14 IS NULL)
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -1575,6 +1601,7 @@ type ListMediaNodesFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	Label             sql.NullString
+	Undescribed       sql.NullInt64
 	Smart             sql.NullString
 	Sort              string
 	LifecycleState    sql.NullString
@@ -1611,6 +1638,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Undescribed,
 		arg.Smart,
 		arg.Sort,
 		arg.LifecycleState,

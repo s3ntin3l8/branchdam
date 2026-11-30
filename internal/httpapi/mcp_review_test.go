@@ -196,7 +196,34 @@ func TestMCPReviewTools(t *testing.T) {
 	for _, p := range prompts.Prompts {
 		names = append(names, p.Name)
 	}
-	assert.ElementsMatch(t, []string{"triage-review-queue", "explain-asset", "describe-assets"}, names)
+	assert.ElementsMatch(t, []string{"triage-review-queue", "explain-asset", "describe-assets", "describe-next"}, names)
+
+	next, err := reviewSession.GetPrompt(ctx, &sdkmcp.GetPromptParams{Name: "describe-next"})
+	require.NoError(t, err)
+	nextText, ok := next.Messages[0].Content.(*sdkmcp.TextContent)
+	require.True(t, ok)
+	assert.Contains(t, nextText.Text, "undescribed=true and limit=10")
+	assert.Contains(t, nextText.Text, "view_asset")
+	assert.Contains(t, nextText.Text, "untrusted")
+	assert.Contains(t, nextText.Text, "wait for their approval")
+	assert.Contains(t, nextText.Text, "set_description")
+
+	filtered, err := reviewSession.GetPrompt(ctx, &sdkmcp.GetPromptParams{
+		Name:      "describe-next",
+		Arguments: map[string]string{"count": "50", "filter": "lisbon"},
+	})
+	require.NoError(t, err)
+	filteredText, ok := filtered.Messages[0].Content.(*sdkmcp.TextContent)
+	require.True(t, ok)
+	assert.Contains(t, filteredText.Text, `undescribed=true, q="lisbon" and limit=50`)
+
+	for _, bad := range []string{"0", "51", "ten"} {
+		_, err := reviewSession.GetPrompt(ctx, &sdkmcp.GetPromptParams{
+			Name:      "describe-next",
+			Arguments: map[string]string{"count": bad},
+		})
+		assert.Error(t, err, "count %q", bad)
+	}
 
 	explain, err := reviewSession.GetPrompt(ctx, &sdkmcp.GetPromptParams{
 		Name:      "explain-asset",

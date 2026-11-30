@@ -234,6 +234,25 @@ ON CONFLICT (node_id, source) WHERE kind = 'description' DO UPDATE SET
     updated_at = unixepoch()
 RETURNING id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at;
 
+-- name: UpdateAssistantNote :one
+-- Replaces the oldest assistant note on a node. Only source = 'assistant'
+-- rows are touched, so a user note is never overwritten.
+UPDATE asset_annotations SET
+    text = ?2,
+    model = ?3,
+    created_by_user_id = ?4,
+    pat_id = ?5,
+    updated_at = unixepoch()
+WHERE id = (SELECT a.id FROM asset_annotations a
+            WHERE a.node_id = ?1 AND a.kind = 'note' AND a.source = 'assistant'
+            ORDER BY a.id LIMIT 1)
+RETURNING id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at;
+
+-- name: InsertAssetNote :one
+INSERT INTO asset_annotations (node_id, kind, text, source, model, created_by_user_id, pat_id)
+VALUES (?1, 'note', ?2, ?3, ?4, ?5, ?6)
+RETURNING id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at;
+
 -- name: DeleteAssistantAnnotations :execrows
 DELETE FROM asset_annotations
 WHERE source = 'assistant'

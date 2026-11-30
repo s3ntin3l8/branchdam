@@ -515,6 +515,9 @@ type ListAssetsInput struct {
 	// Label matches the file's XMP:Label (Lightroom/Bridge colour label,
 	// e.g. "Red"), case-insensitively. Blank disables it.
 	Label string `query:"label" maxLength:"64"`
+	// Undescribed keeps assets with no description from any source
+	// (user or assistant). false disables it.
+	Undescribed bool `query:"undescribed"`
 	// Smart is a semantic search (docs/smart-search.md): assets whose
 	// frames look like the text, e.g. "red car on a bridge". It combines
 	// with every other filter (only the filtered assets are ranked) and is
@@ -566,6 +569,7 @@ type metadataFilters struct {
 	capturedFrom, capturedTo sql.NullInt64
 	minRating                sql.NullInt64
 	label                    sql.NullString
+	undescribed              sql.NullInt64
 }
 
 // metadataFilterParams validates and converts the capture-range, rating
@@ -604,6 +608,9 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 		return f, huma.Error422UnprocessableEntity("label is too long")
 	}
 	f.label = nameQueryParam(in.Label)
+	if in.Undescribed {
+		f.undescribed = sql.NullInt64{Int64: 1, Valid: true}
+	}
 	return f, nil
 }
 
@@ -631,14 +638,14 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
 			})
 		}
 		if err != nil {
@@ -675,7 +682,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if !f.hasFilters() {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: in.Limit, Offset: in.Offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
@@ -695,6 +702,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			CapturedTo:        f.meta.capturedTo,
 			MinRating:         f.meta.minRating,
 			Label:             f.meta.label,
+			Undescribed:       f.meta.undescribed,
 			LifecycleState:    f.lifecycleState,
 			CameraModel:       f.cameraModel,
 			GraphStatus:       f.graphStatus,
@@ -793,7 +801,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
 		})
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
@@ -807,6 +815,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		CapturedTo:        f.meta.capturedTo,
 		MinRating:         f.meta.minRating,
 		Label:             f.meta.label,
+		Undescribed:       f.meta.undescribed,
 		LifecycleState:    f.lifecycleState,
 		CameraModel:       f.cameraModel,
 		GraphStatus:       f.graphStatus,

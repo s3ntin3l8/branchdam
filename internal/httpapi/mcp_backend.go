@@ -47,6 +47,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		CapturedTo:        in.CapturedTo,
 		MinRating:         in.MinRating,
 		Label:             in.Label,
+		Undescribed:       in.Undescribed,
 		Smart:             in.Smart,
 		Sort:              in.Sort,
 	}
@@ -387,6 +388,10 @@ func (b mcpBackend) SetDescription(ctx context.Context, in mcp.SetDescriptionInp
 		return nil, err
 	}
 	return out.Body, nil
+}
+
+func (b mcpBackend) SetNote(ctx context.Context, in mcp.SetNoteInput) (any, error) {
+	return b.s.setAssetNote(ctx, in.ID, in.Text, in.Model)
 }
 
 // prepareTagBatch dedupes, then rejects an axis over TagBatchLimit or a

@@ -64,7 +64,7 @@ func writeTool(name, description string) *sdkmcp.Tool {
 }
 
 func registerTools(s *sdkmcp.Server, b Backend) {
-	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, smart, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, capturedFrom, capturedTo, minRating, label, limit, offset. q also matches keywords embedded in the files. smart is a semantic search by what the footage shows (English, e.g. \"sunset at the beach\"); its results carry smartMatch {score, frameMs} and sort by relevance. Offset pagination, no cursor."),
+	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, smart, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, capturedFrom, capturedTo, minRating, label, undescribed, limit, offset. undescribed keeps assets with no description from any source. q also matches keywords embedded in the files. smart is a semantic search by what the footage shows (English, e.g. \"sunset at the beach\"); its results carry smartMatch {score, frameMs} and sort by relevance. Offset pagination, no cursor."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SearchAssetsInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
@@ -377,5 +377,17 @@ func registerTools(s *sdkmcp.Server, b Backend) {
 				return nil, nil, err
 			}
 			return textResult("description set"), body, nil
+		})
+
+	sdkmcp.AddTool(s, writeTool("set_note", "Set the assistant note on one asset, e.g. a remark on quality or content that is not a description. Replaces the previous assistant note. A user note is left unchanged."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SetNoteInput) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireEnrich(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.SetNote(ctx, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult("note set"), body, nil
 		})
 }
