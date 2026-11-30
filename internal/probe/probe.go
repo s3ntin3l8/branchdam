@@ -62,6 +62,7 @@ var ErrToolUnavailable = errors.New("probe: required external tool is not instal
 // them.
 type Prober struct {
 	exiftoolPath string
+	exiftoolPool *exiftoolPool
 	ffprobePath  string
 	ffmpegPath   string
 }
@@ -69,7 +70,7 @@ type Prober struct {
 // New resolves exiftool, ffprobe, and ffmpeg via exec.LookPath. A missing
 // tool is not an error here -- it only becomes one if a caller actually
 // tries to use it, so a machine with only some of the three tools installed
-// can still use the others.
+// can still use the others. Reads use one-shot processes.
 func New() *Prober {
 	p := &Prober{}
 	if path, err := exec.LookPath("exiftool"); err == nil {
@@ -82,6 +83,23 @@ func New() *Prober {
 		p.ffmpegPath = path
 	}
 	return p
+}
+
+// NewWithExiftoolPool reuses up to size ExifTool processes for reads.
+// The caller must Close the prober after draining its users.
+func NewWithExiftoolPool(size int) *Prober {
+	p := New()
+	if size > 0 && p.HasExiftool() {
+		p.exiftoolPool = newExiftoolPool(p.exiftoolPath, size)
+	}
+	return p
+}
+
+// Close shuts down and reaps this prober's persistent ExifTool processes.
+func (p *Prober) Close() {
+	if p.exiftoolPool != nil {
+		p.exiftoolPool.close()
+	}
 }
 
 // HasExiftool reports whether exiftool was found at construction time.
@@ -319,25 +337,53 @@ type ExifResult struct {
 	Raw map[string]string
 }
 
+// readExiftool runs a read command built by the pure argv constructors.
+func (p *Prober) readExiftool(ctx context.Context, args []string) (exiftoolResponse, error) {
+	path := args[len(args)-1]
+	// ExifTool treats -executeN as a filename after "--", so that
+	// separator only works in one-shot argv. Absolute Unix paths start
+	// with '/' and cannot be parsed as options, comments, or stdin.
+	// Use argv for anything the argument-file parser could reinterpret.
+	if p.exiftoolPool != nil && strings.HasPrefix(path, "/") && !strings.ContainsAny(path, "\r\n\x00") {
+		return p.exiftoolPool.run(ctx, args[:len(args)-2], path)
+	}
+
+	cmd := exec.CommandContext(ctx, p.exiftoolPath, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return exiftoolResponse{}, ctxErr
+	}
+	response := exiftoolResponse{stdout: stdout.Bytes(), stderr: stderr.String()}
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() < 0 {
+			return response, err
+		}
+		response.status = exitErr.ExitCode()
+	}
+	return response, nil
+}
+
 // Exif runs exiftool against path and parses its JSON output. ctx controls
-// both the subprocess's lifetime (via exec.CommandContext) and any timeout
-// -- callers should set a deadline (spec directive 9.4 implies a bounded
-// per-file budget); this package does not impose one of its own.
+// the request deadline, including any wait for a process in the read pool.
 func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 	if !p.HasExiftool() {
 		return nil, fmt.Errorf("%w: exiftool", ErrToolUnavailable)
 	}
 
-	cmd := exec.CommandContext(ctx, p.exiftoolPath, exiftoolArgs(path)...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("probe: exiftool %s: %w (stderr: %s)", path, err, stderr.String())
+	response, err := p.readExiftool(ctx, exiftoolArgs(path))
+	if err != nil {
+		return nil, fmt.Errorf("probe: exiftool %s: %w (stderr: %s)", path, err, response.stderr)
+	}
+	if response.status != 0 {
+		return nil, fmt.Errorf("probe: exiftool %s: exit status %d (stderr: %s)", path, response.status, response.stderr)
 	}
 
 	var rows []map[string]any
-	if err := json.Unmarshal(stdout.Bytes(), &rows); err != nil {
+	if err := json.Unmarshal(response.stdout, &rows); err != nil {
 		return nil, fmt.Errorf("probe: parse exiftool output for %s: %w", path, err)
 	}
 	if len(rows) == 0 {
@@ -345,9 +391,11 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 	}
 	row := rows[0]
 
-	if sidecar, ok := p.readSidecarRow(ctx, path); ok {
-		mergeSidecarRow(row, sidecar)
+	sidecar, err := p.readSidecarRow(ctx, path)
+	if err != nil {
+		return nil, err
 	}
+	mergeSidecarRow(row, sidecar)
 
 	result := &ExifResult{
 		OriginalDocumentID: valString(row, "XMP:OriginalDocumentID"),
@@ -373,9 +421,8 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 // this second invocation too. The stat check is what keeps exiftool's
 // behavior/exit code unchanged for the common case of no sidecar: exiftool
 // is never invoked a second time unless a sidecar file actually exists.
-// Returns ok=false whenever there's no sidecar to merge, or the sidecar
-// itself can't be read or parsed -- a missing or broken sidecar must never
-// fail probing of the RAW it sits next to.
+// An absent, unreadable or malformed sidecar contributes no tags.
+// Transport errors still fail the probe for this file.
 //
 // Guards against two failure modes:
 //   - path itself already IS a ".xmp" (even with .xmp registered in
@@ -395,29 +442,30 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 //     rather than a bare !IsDir() additionally rejects a FIFO planted at
 //     the sidecar path, which would otherwise block exiftool's read until
 //     probeTimeout fires on every scan of the RAW next to it.
-func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]any, bool) {
+func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]any, error) {
 	if strings.EqualFold(filepath.Ext(path), sidecarExt) {
-		return nil, false
+		return nil, nil
 	}
 
 	sidecar := sidecarPath(path)
 	info, err := os.Lstat(sidecar)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, false
+		return nil, nil
 	}
 
-	cmd := exec.CommandContext(ctx, p.exiftoolPath, exiftoolArgs(sidecar)...)
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
-		return nil, false
+	response, err := p.readExiftool(ctx, exiftoolArgs(sidecar))
+	if err != nil {
+		return nil, fmt.Errorf("probe: exiftool sidecar %s: %w", sidecar, err)
+	}
+	if response.status != 0 {
+		return nil, nil
 	}
 
 	var rows []map[string]any
-	if err := json.Unmarshal(stdout.Bytes(), &rows); err != nil || len(rows) == 0 {
-		return nil, false
+	if err := json.Unmarshal(response.stdout, &rows); err != nil || len(rows) == 0 {
+		return nil, nil
 	}
-	return rows[0], true
+	return rows[0], nil
 }
 
 // exifTimeLayout matches exiftool's "YYYY:MM:DD HH:MM:SS[+-]HH:MM" format.
@@ -663,16 +711,17 @@ func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, e
 		return nil, nil
 	}
 	for _, argsFn := range []func(string) []string{previewImageArgs, jpgFromRawArgs, thumbnailImageArgs} {
-		cmd := exec.CommandContext(ctx, p.exiftoolPath, argsFn(path)...)
-		var stdout bytes.Buffer
-		cmd.Stdout = &stdout
-		if err := cmd.Run(); err != nil || stdout.Len() == 0 {
+		response, err := p.readExiftool(ctx, argsFn(path))
+		if err != nil {
+			return nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
+		}
+		if response.status != 0 || len(response.stdout) == 0 {
 			continue
 		}
-		if _, _, err := image.Decode(bytes.NewReader(stdout.Bytes())); err != nil {
+		if _, _, err := image.Decode(bytes.NewReader(response.stdout)); err != nil {
 			continue
 		}
-		return stdout.Bytes(), nil
+		return response.stdout, nil
 	}
 	return nil, nil
 }

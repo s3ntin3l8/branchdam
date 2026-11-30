@@ -231,7 +231,11 @@ func main() {
 		}
 	}
 
-	prober := probe.New()
+	hashWorkers := cfg.Workers.HashWorkers
+	if hashWorkers <= 0 {
+		hashWorkers = min(4, runtime.NumCPU())
+	}
+	prober := probe.NewWithExiftoolPool(hashWorkers)
 	if !prober.HasExiftool() {
 		log.Warn("exiftool not found on PATH -- EXIF/XMP extraction disabled, falling back to fast_hash indexing per spec directive 9.4")
 	}
@@ -239,10 +243,6 @@ func main() {
 		log.Warn("ffprobe not found on PATH -- video stream inspection disabled")
 	}
 
-	hashWorkers := cfg.Workers.HashWorkers
-	if hashWorkers <= 0 {
-		hashWorkers = min(4, runtime.NumCPU())
-	}
 	pool := workers.New[string](hashWorkers, 1024)
 	pool.Run(ctx)
 
@@ -288,6 +288,14 @@ func main() {
 	}
 	auditSvc := audit.NewService(database, attributionSvc)
 
+	// Once watchers start, a later boot error may leave live ExifTool
+	// processes. Close them explicitly since os.Exit skips defers.
+	exitStartup := func() {
+		stop()
+		prober.Close()
+		os.Exit(1)
+	}
+
 	var supervisor *pipeline.WatcherSupervisor
 	if len(watched) > 0 {
 		watchedLocs, err := resolveWatchedLocations(ctx, database, watched)
@@ -308,7 +316,7 @@ func main() {
 		sweptLocs, err := resolveSweptLocations(ctx, database, swept)
 		if err != nil {
 			log.Error("resolve swept locations", "err", err)
-			os.Exit(1)
+			exitStartup()
 		}
 		sweeper = pipeline.NewSweeperSupervisor(pipeline.ScanDeps{
 			DB: database, Guard: guard, Prober: prober, Pool: pool, Engine: engine,
@@ -403,7 +411,7 @@ func main() {
 	spa, err := web.Dist()
 	if err != nil {
 		log.Error("embed spa", "err", err)
-		os.Exit(1)
+		exitStartup()
 	}
 
 	// Companion pairing: per-device API keys for /api/v1/agent/*.
@@ -448,7 +456,7 @@ func main() {
 					"path", filepath.Join(dataDir, auth.BootstrapPATFileName))
 			} else {
 				log.Error("admin bootstrap failed", "err", err.Error())
-				os.Exit(1)
+				exitStartup()
 			}
 		}
 	}
@@ -469,7 +477,7 @@ func main() {
 		// backstop so a config path that skips Load can't silently
 		// fall back to forward-only either.
 		log.Error("auth: unknown auth.mode -- refusing to boot. Use forward, local or both.", "mode", cfg.Auth.Mode)
-		os.Exit(1)
+		exitStartup()
 	}
 	switch authMode {
 	case "":
@@ -482,7 +490,7 @@ func main() {
 		// don't silently boot with a guessable cookie HMAC.
 		if _, err := base64.StdEncoding.DecodeString(rawKey); err != nil || len(rawKey) == 0 {
 			log.Error("auth: auth.mode is local or both, but BRANCHDAM_SECRET_KEY is missing or invalid -- refusing to boot. Set a 32-byte base64 key in BRANCHDAM_SECRET_KEY before enabling local auth.")
-			os.Exit(1)
+			exitStartup()
 		}
 		usersService := users.NewService(database, rawKey, users.ServiceOptions{
 			Log:   log,
@@ -491,17 +499,17 @@ func main() {
 		rlCfg, err := rateLimitConfig(cfg.Auth.Local.RateLimit)
 		if err != nil {
 			log.Error("auth: invalid rate-limit config", "err", err.Error())
-			os.Exit(1)
+			exitStartup()
 		}
 		idleTimeout, err := parseOptionalDuration("idleTimeout", cfg.Auth.Local.IdleTimeout)
 		if err != nil {
 			log.Error("auth: invalid config", "err", err.Error())
-			os.Exit(1)
+			exitStartup()
 		}
 		absoluteTimeout, err := parseOptionalDuration("absoluteTimeout", cfg.Auth.Local.AbsoluteTimeout)
 		if err != nil {
 			log.Error("auth: invalid config", "err", err.Error())
-			os.Exit(1)
+			exitStartup()
 		}
 		loginLimiter := ratelimit.NewFromConfig(rlCfg)
 		// resetLimiter is a separate sliding-window failure budget for
@@ -557,7 +565,7 @@ func main() {
 			resetTTL = 24 * time.Hour
 		} else if d, err := time.ParseDuration(raw); err != nil {
 			log.Error("auth: invalid auth.local.passwordReset.tokenTTL -- refusing to boot", "value", raw, "err", err.Error())
-			os.Exit(1)
+			exitStartup()
 		} else {
 			resetTTL = d
 		}
@@ -625,7 +633,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, faceWorker, smartWorker, pool, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, faceWorker, smartWorker, pool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -672,7 +680,7 @@ func main() {
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, pool *workers.Pool[string], dbUnsafeToClose *bool,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, pool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
 	// not run() is still around to receive it by the time it does.
@@ -797,6 +805,8 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	if !waitBounded(joinCtx, log, "pool.Drain()", pool.Drain) {
 		*dbUnsafeToClose = true
 	}
+	// Close the shared read pool after both scan and thumbnail work joins.
+	prober.Close()
 	log.Info("server stopped")
 
 	// By this point httpServer.Shutdown has returned, which per net/http's
