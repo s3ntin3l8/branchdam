@@ -80,13 +80,7 @@
     "unnamedSample": [],
     "offscreen": 0,
     "offscreenSample": [],
-    "axe": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": 1
-      }
-    ],
+    "axe": [],
     "console": []
   },
   "asset-graph.phone.dark.png": {
