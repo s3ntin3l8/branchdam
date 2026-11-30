@@ -17,6 +17,7 @@ import { AppearanceSettings } from "../components/settings/AppearanceSettings";
 import { PlacesSettings } from "../components/settings/PlacesSettings";
 import { TagRulesSettings } from "../components/settings/TagRulesSettings";
 import FaceStatusCard from "../components/settings/FaceStatusCard";
+import SmartSearchStatusCard from "../components/settings/SmartSearchStatusCard";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
 import AssistantTagRevert from "../components/AssistantTagRevert";
@@ -950,8 +951,9 @@ export default function SettingsPage() {
                 ))}
               </div>
             </div>
-            {/* The registry renders the Faces settings; the status card sits next to them. */}
+            {/* The registry renders the Faces and Smart search settings; their status cards sit next to them. */}
             {group === "Faces" && <FaceStatusCard />}
+            {group === "Smart search" && <SmartSearchStatusCard />}
             </Fragment>
           ))}
           <PathRewritesEditor

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
-import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
+import { api, ApiError } from "../api/client";
+import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import { collectionQueryFromParams } from "../lib/collectionParams";
@@ -46,6 +46,28 @@ function canTrash(a: Asset): boolean {
   return a.lifecycleState !== "ARCHIVED" && a.lifecycleState !== "TRASHED" && a.lifecycleState !== "MISSING";
 }
 
+// The video extensions the smart search worker samples frames from
+// (internal/db/queries/smart_search.sql). A still matches as a whole, so
+// only a video's match carries a meaningful frame time.
+const VIDEO_EXTENSIONS = new Set([
+  "mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "mts", "m2ts", "ts", "3gp", "flv", "mpg", "mpeg", "mxf",
+]);
+
+function isVideo(a: Asset): boolean {
+  return VIDEO_EXTENSIONS.has(a.fileExt.toLowerCase().replace(/^\./, ""));
+}
+
+// formatFrameTime renders a frame offset as m:ss (h:mm:ss from an hour).
+function formatFrameTime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+type SearchMode = "words" | "smart";
+
 export default function AssetListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -78,8 +100,12 @@ export default function AssetListPage() {
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const label = searchParams.get("label") || "";
-  const rawSort = searchParams.get("sort") || "newest";
-  const sort: AssetSort = SORT_OPTIONS.some((o) => o.value === rawSort) ? (rawSort as AssetSort) : "newest";
+  // ?smart= is a "Describe it" search (docs/smart-search.md): the server
+  // scores footage by what it shows and orders it by relevance by default.
+  const smart = searchParams.get("smart") || "";
+  const defaultSort: AssetSort = smart ? "relevance" : "newest";
+  const rawSort = searchParams.get("sort") || defaultSort;
+  const sort: AssetSort = SORT_OPTIONS.some((o) => o.value === rawSort) ? (rawSort as AssetSort) : defaultSort;
   const parsedPage = Number(searchParams.get("page") || "1");
   const page = Number.isFinite(parsedPage) ? Math.max(1, Math.floor(parsedPage)) : 1;
 
@@ -111,8 +137,20 @@ export default function AssetListPage() {
     capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
     minRating: minRating || undefined,
     label: label || undefined,
-    sort: sort === "newest" ? undefined : sort,
+    smart: smart || undefined,
+    // With smart an explicit "newest" must reach the server (its default
+    // there is relevance); client.listAssets sends it in that case.
+    sort: !smart && sort === "newest" ? undefined : sort,
   });
+  // A 503 is smart search being off, its engine unreachable or its index
+  // still loading: an inline notice, not a broken page.
+  const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
+
+  // "Describe it" is offered only while smart search is on and has an ML
+  // service URL. A ?smart= link still shows the toggle, so the search can be
+  // switched back to words.
+  const { data: smartStatus } = useSmartSearchStatus();
+  const smartAvailable = Boolean(smartStatus?.enabled && smartStatus?.configured);
 
   const { data: tagData } = useTagCounts();
   const { data: locationFacets } = useLocationFacets();
@@ -148,15 +186,21 @@ export default function AssetListPage() {
     return usersByID.get(id) ?? `#${id}`;
   };
 
-  // The search box edits local state and commits to ?q= after a short
-  // pause (or on Enter), so typing doesn't refetch per keystroke. A ?q=
-  // change from elsewhere (Clear Filters, back/forward) resets the box.
-  const [searchInput, setSearchInput] = useState(q);
-  const [prevQ, setPrevQ] = useState(q);
-  if (q !== prevQ) {
-    setPrevQ(q);
-    setSearchInput(q);
+  // The search box edits local state and commits to ?q= ("Words") or
+  // ?smart= ("Describe it") after a short pause (or on Enter), so typing
+  // doesn't refetch per keystroke. A ?q=/?smart= change from elsewhere
+  // (Clear Filters, back/forward) resets the box and follows its mode.
+  const [mode, setMode] = useState<SearchMode>(smart ? "smart" : "words");
+  const [searchInput, setSearchInput] = useState(smart || q);
+  const [prevSearch, setPrevSearch] = useState({ q, smart });
+  if (q !== prevSearch.q || smart !== prevSearch.smart) {
+    const nextMode: SearchMode = smart ? "smart" : q ? "words" : mode;
+    setPrevSearch({ q, smart });
+    setMode(nextMode);
+    setSearchInput(nextMode === "smart" ? smart : q);
   }
+  const searchKey = mode === "smart" ? "smart" : "q";
+  const showModeToggle = smartAvailable || Boolean(smart);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -164,26 +208,46 @@ export default function AssetListPage() {
     },
     []
   );
-  const commitSearch = (value: string) => {
+  const commitSearch = (value: string, key: "q" | "smart" = searchKey) => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = null;
     const next = value.trim();
     // Functional update: the debounce fires after the render that
     // scheduled it, so read the CURRENT params, not this closure's.
     setSearchParams((prev) => {
-      if ((prev.get("q") || "") === next) return prev;
+      if ((prev.get(key) || "") === next) return prev;
       const nextParams = new URLSearchParams(prev);
       nextParams.set("page", "1");
       nextParams.delete("collection"); // the list no longer is the saved search
-      if (next) nextParams.set("q", next);
-      else nextParams.delete("q");
+      if (next) nextParams.set(key, next);
+      else nextParams.delete(key);
       return nextParams;
     });
   };
   const onSearchChange = (value: string) => {
     setSearchInput(value);
     if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => commitSearch(value), SEARCH_DEBOUNCE_MS);
+    const key = searchKey;
+    searchTimer.current = setTimeout(() => commitSearch(value, key), SEARCH_DEBOUNCE_MS);
+  };
+  // Switching the mode carries the box's text over to the other parameter.
+  const switchMode = (next: SearchMode) => {
+    if (next === mode) return;
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    setMode(next);
+    const text = searchInput.trim();
+    setSearchParams((prev) => {
+      const nextParams = new URLSearchParams(prev);
+      nextParams.delete("q");
+      nextParams.delete("smart");
+      // Relevance only means something with smart; leaving it, fall back
+      // to the default order rather than keep a no-op sort.
+      if (next === "words" && nextParams.get("sort") === "relevance") nextParams.delete("sort");
+      if (text) nextParams.set(next === "smart" ? "smart" : "q", text);
+      nextParams.set("page", "1");
+      return nextParams;
+    });
   };
 
   const queryClient = useQueryClient();
@@ -367,17 +431,18 @@ export default function AssetListPage() {
     setSearchParams(nextParams);
   };
 
-  // Sort is a view preference, not a filter: Clear Filters keeps it.
+  // Sort is a view preference, not a filter: Clear Filters keeps it
+  // (except relevance, which only means something with ?smart=).
   const clearFilters = () => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = null;
     const nextParams = new URLSearchParams();
-    if (sort !== "newest") nextParams.set("sort", sort);
+    if (sort !== "newest" && sort !== "relevance") nextParams.set("sort", sort);
     setSearchParams(nextParams);
   };
 
   const hasActiveFilters = Boolean(
-    q || tag || location || person || capturedFrom || capturedTo || minRating || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
   );
 
   // The open smart collection (?collection=<id>), named in a chip. The
@@ -472,21 +537,47 @@ export default function AssetListPage() {
             }}
           >
             <label htmlFor="asset-search" className="block text-neutral-400 mb-1">Search</label>
-            <input
-              id="asset-search"
-              type="search"
-              value={searchInput}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search by filename, keyword, tag, place…"
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
-            />
+            <div className="flex gap-2">
+              {showModeToggle && (
+                <div role="group" aria-label="Search mode" className="inline-flex shrink-0 overflow-hidden rounded border border-neutral-700">
+                  {(
+                    [
+                      ["words", "Words"],
+                      ["smart", "Describe it"],
+                    ] as const
+                  ).map(([value, text]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={mode === value}
+                      onClick={() => switchMode(value)}
+                      className={
+                        mode === value
+                          ? "bg-indigo-950/60 px-2.5 py-1.5 font-medium text-indigo-300"
+                          : "bg-neutral-800 px-2.5 py-1.5 text-neutral-400 hover:text-neutral-300"
+                      }
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input
+                id="asset-search"
+                type="search"
+                value={searchInput}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder={mode === "smart" ? "Describe what it shows, e.g. sunset over the sea…" : "Search by filename, keyword, tag, place…"}
+                className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+              />
+            </div>
           </form>
           <div>
             <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
             <select
               id="asset-sort"
               value={sort}
-              onChange={(e) => updateFilters({ sort: e.target.value === "newest" ? null : e.target.value })}
+              onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
               className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
             >
               {SORT_OPTIONS.map((o) => (
@@ -828,11 +919,22 @@ export default function AssetListPage() {
 
       {isLoading ? (
         <div className="p-6 text-neutral-400">Loading assets…</div>
+      ) : smartUnavailable ? (
+        <div role="alert" className="rounded-lg border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300">
+          <p className="font-medium">Smart search engine unreachable</p>
+          <p className="mt-1 text-xs text-neutral-400">{error instanceof Error ? error.message : String(error)}</p>
+        </div>
       ) : isError ? (
         <div className="p-6 text-red-400">Failed to load assets: {String(error)}</div>
       ) : assets.length === 0 ? (
         <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
-          {q ? <>No assets match &ldquo;{q}&rdquo; with the selected filters.</> : "No assets match the selected filters."}
+          {smart ? (
+            <>No footage matches &ldquo;{smart}&rdquo; with the selected filters.</>
+          ) : q ? (
+            <>No assets match &ldquo;{q}&rdquo; with the selected filters.</>
+          ) : (
+            "No assets match the selected filters."
+          )}
         </div>
       ) : (
         <>
@@ -882,6 +984,11 @@ export default function AssetListPage() {
                     <Link to={`/assets/${a.id}`} className="text-sky-400 hover:underline font-mono text-xs">
                       {a.filePath}
                     </Link>
+                    {a.smartMatch && isVideo(a) && (
+                      <div className="mt-0.5 text-[11px] text-neutral-400" data-testid={`smart-match-${a.id}`}>
+                        match at {formatFrameTime(a.smartMatch.frameMs)}
+                      </div>
+                    )}
                   </td>
                   <td className="py-2 pr-4 text-xs">
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${

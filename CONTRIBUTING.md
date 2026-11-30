@@ -41,7 +41,10 @@ make check-web   # frontend: cd web && lint + typecheck + test + build
 It needs Go, `ffmpeg` and `exiftool`. With `DEMO_NOW=2026-10-15T10:00:00Z` set, the server's clock
 (`internal/clock`) is frozen an hour before it (config key `clock.fixed`, accepted only with `BRANCHDAM_DEMO=1`, which
 the demo sets), so every timestamp and node UUID reads the same on any day. A frozen clock does not advance: the
-scan jobs on the jobs page all show one instant and a 0 s duration. Server code reads time through `internal/clock`
+scan jobs on the jobs page all show one instant and a 0 s duration. The demo has no machine-learning engine: face data
+is seeded (`scripts/demo/faces.mjs`), and smart search gets seeded frame vectors plus a demo-only stand-in for the
+Immich ML service on `127.0.0.1:3976` (`DEMO_ML_PORT`) that answers a few canned phrases ("mountains", "sunset",
+"ocean", "desert"; `scripts/demo/smartsearch.mjs`). Server code reads time through `internal/clock`
 (`clock.Now` for a stored or shown time, `clock.Real` for deadlines and measurements); lint rejects `time.Now`.
 
 The screenshots and the per-change visual check run in a pinned

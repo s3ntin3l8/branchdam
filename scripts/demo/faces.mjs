@@ -22,7 +22,7 @@ import path from "node:path";
 export const DEMO_FACE_MODEL = "buffalo_l";
 
 // 2026-09-20T00:00:00Z: after every demo shoot, before DEMO_NOW.
-const SEEDED_AT = 1789862400;
+export const SEEDED_AT = 1789862400;
 const EMBEDDING_DIM = 512;
 
 // clusters: name (null = unnamed), hidden, colour of its crops.

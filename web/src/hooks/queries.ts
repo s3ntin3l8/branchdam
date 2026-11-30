@@ -1013,6 +1013,17 @@ export function useFaceStatus(options: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: ["face-status"], queryFn: api.getFaceStatus, enabled: options.enabled ?? true });
 }
 
+// The smart search status (docs/smart-search.md): whether it is on, whether
+// the engine answers, and how far the index is. The asset list hides its
+// "Describe it" mode unless it is enabled and configured.
+export function useSmartSearchStatus(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ["smart-search-status"],
+    queryFn: api.getSmartSearchStatus,
+    enabled: options.enabled ?? true,
+  });
+}
+
 export function useFaceClusters(params: import("../api/types").FaceClusterQuery = {}, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["face-clusters", params],

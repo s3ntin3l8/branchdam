@@ -129,6 +129,9 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // COLLECTION_QUERY_KEYS): one count query per card per ingest batch
         // is what would make the collections page slow.
         void queryClient.invalidateQueries({ queryKey: ["collections"] });
+        // Smart search status (Settings card, the asset list's search mode):
+        // a settings write or an index change elsewhere.
+        void queryClient.invalidateQueries({ queryKey: ["smart-search-status"] });
       }, 200);
     };
 
