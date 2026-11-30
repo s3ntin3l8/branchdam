@@ -41,6 +41,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
@@ -165,6 +166,18 @@ type Deps struct {
 	// face crop images and is cleaned when people are forgotten.
 	Faces     *faces.Worker
 	FaceCrops *faces.Crops
+	// SmartSearch, if set, answers GET /api/v1/assets?smart= and
+	// /api/v1/smart-search/status (docs/smart-search.md).
+	SmartSearch *smartsearch.Searcher
+	// TagRules, if set, is asked to re-sweep the auto tags after a tag
+	// rule is created, updated or deleted (the smart-search worker).
+	TagRules TagRuleSweeper
+}
+
+// TagRuleSweeper re-applies the tag rules to every indexed asset in the
+// background (smartsearch.Worker).
+type TagRuleSweeper interface {
+	RequestRuleSweep()
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -245,6 +258,8 @@ type Server struct {
 	immichPeople   peopleSyncer
 	faces          *faces.Worker
 	faceCrops      *faces.Crops
+	smartSearch    *smartsearch.Searcher
+	tagRules       TagRuleSweeper
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -358,6 +373,8 @@ func New(d Deps) *Server {
 		geotag:         d.Geotag,
 		immichPeople:   d.ImmichPeople,
 		faces:          d.Faces,
+		smartSearch:    d.SmartSearch,
+		tagRules:       d.TagRules,
 		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,
@@ -1006,8 +1023,14 @@ func (s *Server) spaHandler() http.Handler {
 		// http server writes headers on the first Write/WriteHeader, so
 		// anything we set here is visible to the client unless fileServer
 		// explicitly overwrites it (it doesn't, for Cache-Control).
+		// Everything else at the root (favicon, manifest, theme-init.js) has
+		// a stable, unhashed name, so it is revalidated like the shell:
+		// heuristic caching from Last-Modified could serve an old
+		// theme-init.js against a new build.
 		if strings.HasPrefix(p, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		fileServer.ServeHTTP(w, r)
 	})

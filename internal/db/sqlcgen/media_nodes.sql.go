@@ -102,6 +102,12 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(?10, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -113,14 +119,17 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query) AS p
+                   CAST(?9 AS TEXT) AS label_query,
+                   CAST(?10 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?10 OR ?10 IS NULL)
-  AND (camera_model = ?11 OR ?11 IS NULL)
-  AND (graph_status = ?12 OR ?12 IS NULL)
-  AND (storage_location_id = ?13 OR ?13 IS NULL)
-  AND (uploaded_by_user_id = ?14 OR ?14 IS NULL)
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+WHERE (lifecycle_state = ?11 OR ?11 IS NULL)
+  AND (camera_model = ?12 OR ?12 IS NULL)
+  AND (graph_status = ?13 OR ?13 IS NULL)
+  AND (storage_location_id = ?14 OR ?14 IS NULL)
+  AND (uploaded_by_user_id = ?15 OR ?15 IS NULL)
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -166,6 +175,7 @@ type CountMediaNodesFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	Label             sql.NullString
+	Smart             sql.NullString
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
 	GraphStatus       sql.NullString
@@ -175,6 +185,8 @@ type CountMediaNodesFilteredParams struct {
 
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// smart is the smart (CLIP) search result, a JSON array of [id, score]
+// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 // Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -190,6 +202,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Smart,
 		arg.LifecycleState,
 		arg.CameraModel,
 		arg.GraphStatus,
@@ -207,6 +220,12 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(?10, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -218,10 +237,13 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query) AS p
+                   CAST(?9 AS TEXT) AS label_query,
+                   CAST(?10 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -267,6 +289,7 @@ type CountMediaNodesSearchParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	Label        sql.NullString
+	Smart        sql.NullString
 }
 
 // Backs GET /api/v1/assets' search-aware total (q, no structural filter;
@@ -275,6 +298,8 @@ type CountMediaNodesSearchParams struct {
 // name_query (NULL = no search).
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// smart is the smart (CLIP) search result, a JSON array of [id, score]
+// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaNodesSearch,
 		arg.NameQuery,
@@ -286,6 +311,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Smart,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -1263,6 +1289,12 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?4, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(?12, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -1282,10 +1314,13 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS TEXT) AS label_query,
-                   CAST(?12 AS TEXT) AS sort_key) AS p
+                   CAST(?12 AS TEXT) AS smart_query,
+                   CAST(?13 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -1320,6 +1355,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
+  CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
@@ -1348,6 +1384,7 @@ type ListMediaNodesParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	Label        sql.NullString
+	Smart        sql.NullString
 	Sort         string
 }
 
@@ -1356,6 +1393,8 @@ type ListMediaNodesParams struct {
 // the main asset list.
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// smart is the smart (CLIP) search result, a JSON array of [id, score]
+// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 // p carries the search/sort params as a one-row derived table: sqlc's
 // SQLite engine neither rewrites a param inside ORDER BY nor survives a
 // LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1375,6 +1414,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Smart,
 		arg.Sort,
 	)
 	if err != nil {
@@ -1436,6 +1476,12 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?4, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(?12, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -1455,14 +1501,17 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS TEXT) AS label_query,
-                   CAST(?12 AS TEXT) AS sort_key) AS p
+                   CAST(?12 AS TEXT) AS smart_query,
+                   CAST(?13 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?13 OR ?13 IS NULL)
-  AND (camera_model = ?14 OR ?14 IS NULL)
-  AND (graph_status = ?15 OR ?15 IS NULL)
-  AND (storage_location_id = ?16 OR ?16 IS NULL)
-  AND (uploaded_by_user_id = ?17 OR ?17 IS NULL)
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+WHERE (lifecycle_state = ?14 OR ?14 IS NULL)
+  AND (camera_model = ?15 OR ?15 IS NULL)
+  AND (graph_status = ?16 OR ?16 IS NULL)
+  AND (storage_location_id = ?17 OR ?17 IS NULL)
+  AND (uploaded_by_user_id = ?18 OR ?18 IS NULL)
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -1497,6 +1546,7 @@ WHERE (lifecycle_state = ?13 OR ?13 IS NULL)
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
+  CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
@@ -1525,6 +1575,7 @@ type ListMediaNodesFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	Label             sql.NullString
+	Smart             sql.NullString
 	Sort              string
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
@@ -1535,6 +1586,8 @@ type ListMediaNodesFilteredParams struct {
 
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// smart is the smart (CLIP) search result, a JSON array of [id, score]
+// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 // p carries the search/sort params as a one-row derived table: sqlc's
 // SQLite engine neither rewrites a param inside ORDER BY nor survives a
 // LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1558,6 +1611,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Smart,
 		arg.Sort,
 		arg.LifecycleState,
 		arg.CameraModel,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS } from "./queries";
+import { ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS, TAG_RULE_QUERY_KEYS } from "./queries";
 
 const EVENTS_URL = "/api/v1/events";
 
@@ -77,6 +77,9 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // were never refreshed here and stayed stale until a full reload.
         void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
         void queryClient.invalidateQueries({ queryKey: ["asset-facets"] });
+        // Tags also change without a user action here: file keywords on a
+        // scan commit and lineage copies on the server's coalesced refresh.
+        void queryClient.invalidateQueries({ queryKey: ["tags"] });
         // A settings write from a second browser session broadcasts the same
         // coarse nudge as a scan progress tick (the hub has no per-topic
         // channel) -- this session's SettingsPage, if mounted, must still
@@ -114,6 +117,11 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // people page, a person's faces, the Faces review tab, an asset's
         // face strip and the Settings status card.
         for (const key of FACE_QUERY_KEYS) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
+        // A tag rule write in another session, or the smart-search sweep
+        // it starts, changes the rule list and each rule's match count.
+        for (const key of TAG_RULE_QUERY_KEYS) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
       }, 200);

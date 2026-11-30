@@ -205,7 +205,10 @@ Every migration after `00001_init.sql`, in order:
 | `00053_camera_clock_offsets.sql` | `camera_clock_offsets` (`camera` PK, `offset_seconds`) | Per-camera clock offsets synced from `cameraClockOffsets` (`config.yaml` + `app_settings` override) before each suggestion pass so SQL window matching stays keyset-paged and bounded. Auxiliary table (rows are replaced on sync); Down drops the table |
 | `00054_faces.sql` | `face_clusters`, `face_appearances` (both `AUTOINCREMENT`), `face_rejections`, `face_scan_state` | Face recognition on originals ([people.md](people.md)). Auxiliary tables: rows are deleted to forget a person, rescan or wipe. All FKs are RESTRICT. Down drops them |
 | `00055_node_people_face_sources.sql` | `node_people` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `source` `faces` and `faces_proxy`; search view and every FTS trigger recreated verbatim from 00050; FTS rebuilt | Face-derived names sit beside Immich names. They are kept off `lineage`, because `DeleteStalePeopleLineage` deletes lineage rows its own rule does not explain. Down deletes face rows first |
-| `00056_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00055 view and triggers |
+| `00056_smart_search.sql` | `node_clip_frames` (`WITHOUT ROWID`, PK `(node_id, frame_ms)`), `clip_scan_state` | Smart (CLIP) search ([smart-search.md](smart-search.md)). Auxiliary tables: a rescan deletes a node's frames. All FKs are RESTRICT. Down drops them |
+| `00057_asset_tag_sources.sql` | `asset_tags` rebuilt (00055 recipe, `NO TRANSACTION`) to allow `source` `embedded`, `lineage` and `auto`, with nullable `confidence`, `model` and `source_node_id` (FK RESTRICT); new `asset_tags_hidden (node_id, tag)` `WITHOUT ROWID`; search view and every FTS trigger recreated verbatim from 00055; FTS rebuilt | File keywords, lineage copies and machine tags become tags (see "Tags and annotations"). Projected rows use the system user, so `created_by_user_id` stays NOT NULL. Down deletes rows with the new sources first and drops `asset_tags_hidden` |
+| `00058_tag_rules.sql` | `tag_rules` (`tag` with the `asset_tags` tag CHECK, `prompt` 1–256 characters, `threshold REAL` 0–1, `enabled` 0/1, `created_by_user_id` FK RESTRICT, `created_at`, `updated_at`) | Auto tags from text prompts (see "Smart search"). Auxiliary table: `DELETE /api/v1/tag-rules/{id}` deletes the row. Down deletes every `auto` tag row (nothing maintains them without rules) and drops the table |
+| `00059_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00057 view and triggers |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -320,13 +323,13 @@ default remains `id DESC`.
 The probe stores the file's own keyword lists (`XMP:Subject`,
 `XMP:HierarchicalSubject`, `IPTC:Keywords`, see `probe.KeywordKeys`) in
 `node_metadata` as a JSON array of strings, so a keyword with a space stays
-one keyword. Rows written before 00056 hold the old `fmt.Sprint` form
+one keyword. Rows written before 00057 hold the old `fmt.Sprint` form
 (`[a b c]`) and are still searchable word by word. Background sweeps skip
 unchanged files, so existing files are re-probed into the JSON form, and gain
 `XMP:HierarchicalSubject`/`IPTC:Keywords` rows, only on a manual (full) scan
 of their storage location (`POST /api/v1/scan`); run one per location after
 upgrading. `probe.ParseKeywords` reads both forms and
-returns nothing for the old one, whose boundaries are lost. Since 00056 the
+returns nothing for the old one, whose boundaries are lost. Since 00059 the
 keywords feed the FTS `meta` column, so `q` matches them.
 
 `GET /api/v1/assets` also filters on the file's own `XMP:Rating`
@@ -346,13 +349,83 @@ the tag, person and location filters, so rating and label are not copied onto
 person or an assistant wrote. They are not `node_metadata`. A tag is
 trimmed and lowercased, 1 to 64 characters, and unique per node.
 `source` is `user` or `assistant`. A node has at most one `description`
-per source. A person re-adding an assistant tag takes that row
-(`source` becomes `user`). Both feed the `meta` column of
+per source. Both feed the `meta` column of
 `media_nodes_fts`, so `q` matches them. `GET /api/v1/assets?tag=` is
-an exact tag filter on top of the other list filters.
-`GET /api/v1/tags` counts tags on live nodes only (not archived,
-trashed, or superseded). `POST /api/v1/tags/revert` deletes assistant
-rows (optional `patId` and `since`) and is admin-only.
+an exact tag filter on top of the other list filters, over every source.
+`GET /api/v1/tags` counts tags of every source on live nodes only (not
+archived, trashed, or superseded). `POST /api/v1/tags/revert` deletes
+assistant rows (optional `patId` and `since`) and is admin-only.
+
+Since 00057 a tag has one of five sources. There is one row per
+`(node_id, tag)`, and a higher source wins:
+`user` > `assistant` > `embedded` > `auto` > `lineage`.
+
+- `user`, `assistant`: written through the tag routes and MCP
+  `tag_assets` (`source` follows the caller, see `enrichmentActor`).
+- `embedded`: a keyword in the file (`XMP:Subject`,
+  `XMP:HierarchicalSubject`, `IPTC:Keywords`, stored as a JSON array and read by
+  `probe.ParseKeywords`). A hierarchical keyword contributes its leaf
+  (`Places|Portugal|Lisbon` becomes `lisbon`); a keyword the tag rules
+  reject is dropped. The legacy `"[a b c]"` form, whose keyword
+  boundaries are lost, produces none until a manual (full) scan re-probes
+  the file. The pipeline refreshes a node's embedded rows in its commit
+  transaction when a keyword key is new or changed; the people/tag loop
+  (`internal/sync`) backfills every node on its first pass after start.
+  A keyword key a fresh exiftool probe no longer reports is deleted from
+  `node_metadata` (the only key the pipeline deletes), so removing a
+  file's keywords removes their tags. Only a pass where exiftool actually
+  ran (`Result.ExifProbed`) deletes, even if it reported nothing
+  allowlisted; a pass without exiftool output (absent or failing) deletes
+  nothing.
+- `auto`: a machine tag with `confidence` (the CLIP score) and `model`
+  (the CLIP model), written by the smart-search tag rules (`tag_rules`,
+  00058; [smart-search.md](smart-search.md) "Tag rules") through
+  `tags.SetAutoTx`. A node holds the tag while an enabled rule with that
+  tag scores it at or above the rule's threshold; otherwise the row is
+  deleted, unless that rule's prompt cannot be encoded or its vector does
+  not fit the index, in which case the existing `auto` rows are kept.
+  `UpsertAutoTag` replaces only an `auto` or `lineage` row and
+  skips a hidden tag; `DeleteAutoTag` deletes only `auto` rows.
+- `lineage`: copied down the graph, parent (edge source) to child (edge
+  target), over active, accepted (`AUTO_ACCEPTED`, `CONFIRMED`)
+  `PROXY_OF`, `DERIVED_FROM` and `FINAL_EXPORT` edges between live nodes,
+  chaining (master to render to export to proxy). Every non-lineage row on
+  a live node is copied. A node reachable from several parents gets the
+  union; `source_node_id` is the originating node (lowest id on a tie).
+  Tags never copy up.
+
+Projected rows (`embedded`, `lineage`, `auto`) are attributed to the
+system user. A projection never overwrites a higher source; when the
+winning row goes away (an assistant revert or MCP `untag_assets`, a
+keyword removed from the file), the refresh re-derives the next one, so
+reverting an assistant tag that is also a file keyword leaves an
+`embedded` row. A writer re-adding a tag takes a row held by a lower
+source (`ClaimAssetTag`: a person takes any non-user row, an assistant a
+projected one), clearing `confidence`, `model` and `source_node_id`.
+
+`asset_tags_hidden` keeps removed tags removed. When a person deletes a
+tag (any source), the tag is hidden on that node: no projection re-adds
+it there, and lineage does not copy it to that node or below it. A person
+re-adding the tag deletes the hidden row. An assistant never re-adds a
+hidden tag: a person's removal outranks an assistant write as it does a
+projection, so `POST /api/v1/assets/{id}/tags` answers 409 and MCP
+`tag_assets` reports the pair as `skipped` (reason `hidden`). Revert and
+MCP `untag_assets` (assistant rows only) hide nothing. An assistant caller of
+`DELETE /api/v1/assets/{id}/tags/{tag}` may likewise only remove assistant
+rows (409 otherwise), since anything else would be re-derived or is a
+person's.
+
+Every tag write (add, delete, claim, revert, MCP tag/untag) that changed
+a row re-derives the touched nodes' embedded rows and then the lineage
+rows of those nodes and every node below them, in its own transaction
+(`tags.RefreshTx`), so descendants change with the write. The walk for
+that scope starts from every ancestor of it (a descendant's rows also
+depend on its other parents), not from the whole graph. An MCP
+`tag_assets`/`untag_assets` batch is one transaction with one refresh. A
+write that changed nothing (re-adding a tag already held) skips the
+refresh. The people/tag loop re-derives every lineage row on the
+coalesced scan and edge events, which also covers edge review and
+lifecycle changes no tag write saw.
 
 ### Locations
 
@@ -625,6 +698,33 @@ all FKs are `RESTRICT`.
   `model`, and `stamp` (`mtime_unix:size_bytes`).
   - `ListFaceScanCandidates` rescans a node when its stamp or model differs.
   - It retries `FAILED` until 3 attempts.
+
+### Smart search
+
+Smart (semantic) search is described in [smart-search.md](smart-search.md). Its tables
+(00056) are auxiliary; all FKs are `RESTRICT`.
+
+- **`node_clip_frames`**: one CLIP image embedding per sampled frame (`frame_ms`; a still has
+  one frame at 0), float32 little-endian and L2-normalised, with the `model` that produced it.
+  A completed rescan deletes the node's frames (of any model) and inserts the new ones in the
+  same transaction; a `FAILED` or `SKIPPED` scan leaves them alone.
+- **`clip_scan_state`**: like `face_scan_state`: `DONE`/`SKIPPED`/`FAILED`, `attempts`,
+  `model`, `stamp` (`mtime_unix:size_bytes`), `frames`. `ListClipScanCandidates` rescans a
+  node when its stamp or model differs and retries `FAILED` until 3 attempts. Candidates are
+  live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.
+
+- **`tag_rules`** (00058): a CLIP text prompt (`prompt`) that assigns `tag` (source `auto`)
+  to every indexed node whose best frame scores at or above `threshold`, while `enabled`.
+  Several rules may share a tag; a node then holds it at the best matching score. The
+  smart-search worker keeps the `auto` rows in step (per node after a scan, and a batched
+  sweep after a rule change); see [smart-search.md](smart-search.md) "Tag rules".
+
+The asset list queries take the search result as a JSON parameter (`smart`, an array of
+`[id, score]` pairs). A `LIMIT -1` CTE over `json_each` materialises it once; the list
+`LEFT JOIN`s it (SQLite builds an automatic index on the id), keeps only matched rows, and
+sorts by its score for `sort=relevance`. `ListMediaNodeIDsSearch` and
+`ListMediaNodeIDsFiltered` are the id-only variants of the two list paths: smart search scores
+only the ids they return.
 
 `RefreshPeopleTx` keeps `node_people` in step after every change:
 

@@ -55,6 +55,12 @@ type Result struct {
 	// Raw map is deliberately never dumped -- see exifRawAllowlist.
 	ExifRaw map[string]string
 
+	// ExifProbed is true when exiftool ran on the file and reported
+	// successfully, even if nothing it reported is allowlisted. It is what
+	// lets a pass tell "the file no longer carries a keyword" from "no
+	// exiftool output this pass" (refreshEmbeddedTags).
+	ExifProbed bool
+
 	// FFProbe holds the parsed video-stream probe for this file; nil when the
 	// file isn't a video, ffprobe is absent, or probing failed. Persisted as
 	// node_metadata rows with source='ffprobe'. RawJSON is deliberately not

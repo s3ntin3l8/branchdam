@@ -163,7 +163,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 | Tool | Returns | Backed by |
 |---|---|---|
-| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `limit`, `offset` (offset pagination; the list has no cursor). `q` also matches keywords embedded in the files | list query behind `GET /api/v1/assets` |
+| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `smart` (semantic search by what the footage shows, see [smart-search.md](smart-search.md); results carry `smartMatch` and default to `sort=relevance`), `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `limit`, `offset` (offset pagination; the list has no cursor). `q` also matches keywords embedded in the files | list query behind `GET /api/v1/assets` |
 | `list_facets` | Filter values with counts | `/assets/facets` |
 | `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`), and `location` (null when unknown) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations`, `/location` |
 | `list_people` | Recognised names and live-asset counts, from Immich and from branchDAM's own face recognition. Pass an exact name to `search_assets` as `person` | `GET /api/v1/people` |
@@ -191,7 +191,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 ### Enrichment tools (`mcp:enrich`)
 
-`mcp:read` does not satisfy these. `list_tags` is a read tool (`mcp:read`); `mcp:enrich` alone cannot call it, even though `GET /api/v1/tags` accepts either. `tag_assets` and `untag_assets` take at most 100 ids, 100 tags and 1000 id-tag pairs. Duplicate ids and tags are collapsed first. Every id is checked before any write, so a missing or archived asset fails the call with nothing committed. They call the same functions as the REST routes. `source` is still derived on the server, so these writes are `assistant`. `untag_assets` removes only `source=assistant` tags; a user tag is reported as skipped. The removed and skipped tags are the normalised form.
+`mcp:read` does not satisfy these. `list_tags` is a read tool (`mcp:read`); `mcp:enrich` alone cannot call it, even though `GET /api/v1/tags` accepts either. `tag_assets` and `untag_assets` take at most 100 ids, 100 tags and 1000 id-tag pairs. Duplicate ids and tags are collapsed first. Every id is checked before any write, so a missing or archived asset fails the call with nothing committed. They call the same functions as the REST routes. `source` is still derived on the server, so these writes are `assistant`. `untag_assets` removes only `source=assistant` tags; a user tag is reported as skipped. `tag_assets` does not re-add a tag a person removed from that asset; the pair is reported in `skipped` with reason `hidden`. Each call is one transaction. The removed and skipped tags are the normalised form.
 
 | Tool | Arguments | Effect |
 |---|---|---|

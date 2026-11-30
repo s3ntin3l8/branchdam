@@ -22,6 +22,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 // ?sort= outside it falls back to "newest" here instead of a 422.
 const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "newest", label: "Newest first" },
+  { value: "relevance", label: "Relevance" },
   { value: "name_asc", label: "Name (A-Z)" },
   { value: "name_desc", label: "Name (Z-A)" },
   { value: "created_desc", label: "Indexed (newest)" },

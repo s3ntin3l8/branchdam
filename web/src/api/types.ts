@@ -173,6 +173,29 @@ export interface Asset {
   // resolves it via /api/v1/users when present.
   uploadedByUserId?: number;
   supersededBy?: number;
+  // smartMatch is set on a smart (semantic) search result: cosine
+  // similarity of the query to the best frame, and that frame's offset.
+  smartMatch?: SmartMatch;
+}
+
+export interface SmartMatch {
+  score: number;
+  frameMs: number;
+}
+
+// GET /api/v1/smart-search/status (docs/smart-search.md).
+export interface SmartSearchStatus {
+  enabled: boolean;
+  // faces.mlUrl (the Immich ML service, shared with faces) is set.
+  configured: boolean;
+  reachable: boolean;
+  model: string;
+  // The in-memory index does not hold the configured model's vectors yet.
+  reindexing: boolean;
+  indexed: number;
+  backlog: number;
+  failed: number;
+  skipped: number;
 }
 
 export interface SimilarAsset {
@@ -700,13 +723,17 @@ export interface AssetQueryParams {
   minRating?: number;
   // label is the file's XMP colour label, case-insensitive.
   label?: string;
+  // smart is a semantic search by what the footage shows (CLIP); it
+  // combines with the other filters. 503 while smart search is off.
+  smart?: string;
   // sort is one of the server's whitelisted orders; omitted = "newest"
-  // (id DESC, the historical order).
+  // (id DESC, the historical order), or relevance with smart.
   sort?: AssetSort;
 }
 
 export type AssetSort =
   | "newest"
+  | "relevance"
   | "name_asc"
   | "name_desc"
   | "created_asc"
@@ -714,7 +741,12 @@ export type AssetSort =
   | "captured_asc"
   | "captured_desc";
 
-export type TagSource = "user" | "assistant";
+// Who wrote a tag. Precedence on the one row per (asset, tag):
+// user > assistant > embedded (a keyword in the file) > auto (a machine
+// tag) > lineage (copied down from sourceNodeId).
+export type TagSource = "user" | "assistant" | "embedded" | "lineage" | "auto";
+
+export type AnnotationSource = "user" | "assistant";
 
 export interface AssetTag {
   id: number;
@@ -724,6 +756,9 @@ export interface AssetTag {
   createdByUserId: number;
   patId?: number;
   createdAt: number;
+  confidence?: number;
+  model?: string;
+  sourceNodeId?: number;
 }
 
 export interface AssetAnnotation {
@@ -731,7 +766,7 @@ export interface AssetAnnotation {
   nodeId: number;
   kind: "description" | "note";
   text: string;
-  source: TagSource;
+  source: AnnotationSource;
   model?: string;
   createdByUserId: number;
   patId?: number;
@@ -784,6 +819,44 @@ export interface PlaceInput {
   lat: number;
   lon: number;
   radiusM: number;
+}
+
+/** A CLIP text prompt that auto-tags footage (docs/smart-search.md "Tag rules"). */
+export interface TagRule {
+  id: number;
+  tag: string;
+  prompt: string;
+  /** Best-frame CLIP score (0..1) at or above which an asset gets the tag. */
+  threshold: number;
+  enabled: boolean;
+  createdByUserId: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TagRuleInput {
+  tag: string;
+  prompt: string;
+  threshold: number;
+  /** Defaults to true on create; omitted on update keeps the current state. */
+  enabled?: boolean;
+}
+
+export interface TagRuleMatch {
+  assetId: number;
+  nodeUuid: string;
+  fileName: string;
+  lifecycleState: string;
+  score: number;
+  frameMs: number;
+}
+
+/** POST /api/v1/tag-rules/preview and /api/v1/tag-rules/{id}/preview. Writes nothing. */
+export interface TagRulePreview {
+  count: number;
+  model: string;
+  /** The best 20 matches, best first. */
+  matches: TagRuleMatch[];
 }
 
 export interface LocationFacets {

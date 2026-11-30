@@ -283,14 +283,15 @@ func TestServeIndexHTMLOnDeepLinkFallback(t *testing.T) {
 // TestSPAAssetCacheHeaders pins the immutable-cache policy for hashed
 // assets under /assets/. Vite content-hashes every emitted JS/CSS chunk,
 // so a year-long max-age is safe: the filename itself changes per build.
-// Non-asset paths (favicon, manifest) keep the FileServer default so a
-// stale favicon doesn't last a year.
+// Non-asset paths (favicon, manifest, the theme bootstrap) are unhashed, so
+// they are revalidated (no-cache) rather than cached on a heuristic.
 func TestSPAAssetCacheHeaders(t *testing.T) {
 	spa := fstest.MapFS{
 		"index.html":              {Data: []byte(indexHTMLFixture)},
 		"assets/index-AbCdEf.js":  {Data: []byte("// hashed asset")},
 		"assets/index-AbCdEf.css": {Data: []byte("/* hashed asset */")},
 		"favicon.ico":             {Data: []byte{0x00, 0x01, 0x02}},
+		"theme-init.js":           {Data: []byte("(function () {})();")},
 	}
 	srv := testServerWithSPA(t, spa)
 
@@ -300,11 +301,10 @@ func TestSPAAssetCacheHeaders(t *testing.T) {
 	}{
 		{"/assets/index-AbCdEf.js", "public, max-age=31536000, immutable"},
 		{"/assets/index-AbCdEf.css", "public, max-age=31536000, immutable"},
-		// Non-asset embedded files: FileServer default (no Cache-Control
-		// from us). Asset names always live under assets/ in a Vite
-		// build, so this won't pin a year-long cache to anything
-		// content-addressable.
-		{"/favicon.ico", ""},
+		// Non-asset embedded files have stable names: revalidate them, so a
+		// new build's theme-init.js is never shadowed by a cached old one.
+		{"/favicon.ico", "no-cache"},
+		{"/theme-init.js", "no-cache"},
 	}
 	for _, tc := range tests {
 		t.Run(strings.TrimPrefix(tc.path, "/"), func(t *testing.T) {

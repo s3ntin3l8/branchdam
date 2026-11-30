@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -16,10 +16,10 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
 const (
-	tagMaxRunes         = 64
 	descriptionMaxRunes = 4000
 	modelMaxRunes       = 128
 )
@@ -62,14 +62,20 @@ func isEnrichmentAPI(path string) bool {
 	}
 }
 
+// tagDTO is one asset_tags row. Source is user, assistant, embedded (a
+// keyword in the file), lineage (copied from sourceNodeId) or auto (a
+// machine tag with confidence and model).
 type tagDTO struct {
-	ID              int64  `json:"id"`
-	NodeID          int64  `json:"nodeId"`
-	Tag             string `json:"tag"`
-	Source          string `json:"source"`
-	CreatedByUserID int64  `json:"createdByUserId"`
-	PatID           *int64 `json:"patId,omitempty"`
-	CreatedAt       int64  `json:"createdAt"`
+	ID              int64    `json:"id"`
+	NodeID          int64    `json:"nodeId"`
+	Tag             string   `json:"tag"`
+	Source          string   `json:"source"`
+	CreatedByUserID int64    `json:"createdByUserId"`
+	PatID           *int64   `json:"patId,omitempty"`
+	CreatedAt       int64    `json:"createdAt"`
+	Confidence      *float64 `json:"confidence,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	SourceNodeID    *int64   `json:"sourceNodeId,omitempty"`
 }
 
 type annotationDTO struct {
@@ -93,6 +99,17 @@ func toTagDTO(row sqlcgen.AssetTag) tagDTO {
 	if row.PatID.Valid {
 		v := row.PatID.Int64
 		dto.PatID = &v
+	}
+	if row.Confidence.Valid {
+		v := row.Confidence.Float64
+		dto.Confidence = &v
+	}
+	if row.Model.Valid {
+		dto.Model = row.Model.String
+	}
+	if row.SourceNodeID.Valid {
+		v := row.SourceNodeID.Int64
+		dto.SourceNodeID = &v
 	}
 	return dto
 }
@@ -173,17 +190,9 @@ func (s *Server) enrichmentNode(ctx context.Context, id int64) error {
 }
 
 func normalizeTag(raw string) (string, error) {
-	tag := strings.ToLower(strings.TrimSpace(raw))
-	if tag == "" || utf8.RuneCountInString(tag) > tagMaxRunes {
-		return "", huma.Error400BadRequest("tag must be 1 to 64 characters")
-	}
-	if strings.Contains(tag, "/") {
-		return "", huma.Error400BadRequest("tag must not contain /")
-	}
-	for _, r := range tag {
-		if unicode.IsControl(r) {
-			return "", huma.Error400BadRequest("tag must not contain control characters")
-		}
+	tag, err := tags.Normalize(raw)
+	if err != nil {
+		return "", huma.Error400BadRequest(err.Error())
 	}
 	return tag, nil
 }
@@ -250,58 +259,157 @@ func (s *Server) handleAddAssetTag(ctx context.Context, in *AddAssetTagInput) (*
 	if err := s.enrichmentNode(ctx, in.ID); err != nil {
 		return nil, err
 	}
+	results, err := s.addAssetTags(ctx, []tagPair{{NodeID: in.ID, Tag: tag}})
+	if err != nil {
+		return nil, err
+	}
+	if results[0].Action == "hidden" {
+		return nil, huma.Error409Conflict("a person removed this tag from this asset; only a person can add it back")
+	}
+	return &AddAssetTagOutput{Body: toTagDTO(results[0].Row)}, nil
+}
+
+// tagPair is one (asset, normalised tag) a write names.
+type tagPair struct {
+	NodeID int64
+	Tag    string
+}
+
+// tagAddResult is what addAssetTags did with one pair: Action is "insert",
+// "claim", "" (an existing row was kept) or "hidden" (an assistant adding a
+// tag a person removed: nothing written, Row is empty).
+type tagAddResult struct {
+	Row    sqlcgen.AssetTag
+	Action string
+}
+
+// addAssetTags writes every pair for the caller in one writer transaction
+// (an MCP tag_assets batch is one transaction, not one per pair), then
+// refreshes the projected rows of the written nodes and their descendants
+// once, in that transaction. A batch that wrote nothing skips the refresh.
+// Pairs must be normalised and their nodes checked by the caller. Audits
+// and the SSE nudge follow the commit, one per written pair.
+func (s *Server) addAssetTags(ctx context.Context, pairs []tagPair) ([]tagAddResult, error) {
 	actor, err := s.enrichmentActor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var row sqlcgen.AssetTag
-	action := ""
+	results := make([]tagAddResult, len(pairs))
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		existing, err := q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: in.ID, Tag: tag})
-		if err == nil {
-			if existing.Source == "assistant" && actor.Source == "user" {
-				row, err = q.ClaimAssetTag(ctx, sqlcgen.ClaimAssetTagParams{
-					NodeID: in.ID, Tag: tag, CreatedByUserID: actor.UserID,
-				})
-				if err != nil {
-					return err
-				}
-				action = "claim"
-				return nil
-			}
-			row = existing
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		row, err = q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{
-			NodeID: in.ID, Tag: tag, Source: actor.Source,
-			CreatedByUserID: actor.UserID, PatID: actor.PatID,
-		})
-		if err != nil {
-			if isUniqueViolation(err) {
-				row, err = q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: in.ID, Tag: tag})
+		var written []int64
+		for i, pair := range pairs {
+			wrote, err := s.addAssetTagTx(ctx, q, pair.NodeID, pair.Tag, actor, &results[i].Row, &results[i].Action)
+			if err != nil {
 				return err
 			}
+			if wrote {
+				written = append(written, pair.NodeID)
+			}
+		}
+		if len(written) == 0 {
+			return nil
+		}
+		// A new row can reach descendants as lineage.
+		slices.Sort(written)
+		if _, err := tags.RefreshTx(ctx, q, slices.Compact(written)); err != nil {
 			return err
 		}
-		action = "insert"
+		// Re-read: a refresh never changes a user or assistant row, but
+		// the returned row must be the stored one.
+		for i, pair := range pairs {
+			if results[i].Action == "hidden" {
+				continue
+			}
+			row, err := q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: pair.NodeID, Tag: pair.Tag})
+			if err != nil {
+				return err
+			}
+			results[i].Row = row
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("add tag", err)
 	}
-	if action != "" {
-		details := map[string]any{"tag": tag, "source": row.Source}
+	for i, pair := range pairs {
+		action := results[i].Action
+		if action != "insert" && action != "claim" {
+			continue
+		}
+		details := map[string]any{"tag": pair.Tag, "source": results[i].Row.Source}
 		if action == "claim" {
 			details["promoted"] = true
 		}
-		if err := s.writeEnrichmentAudit(ctx, audit.EventTagAdded, in.ID, details); err != nil {
+		if err := s.writeEnrichmentAudit(ctx, audit.EventTagAdded, pair.NodeID, details); err != nil {
 			return nil, err
 		}
 	}
-	return &AddAssetTagOutput{Body: toTagDTO(row)}, nil
+	return results, nil
+}
+
+// addAssetTagTx writes tag for actor and reports whether it changed
+// anything a refresh depends on. A person re-adding a tag they removed
+// clears the hidden row; an assistant never re-adds it (action "hidden"):
+// a person's removal outranks an assistant like it outranks a projection.
+// A writer takes over a row held by a lower source (ClaimAssetTag: a person
+// takes any non-user row, an assistant a projected one); otherwise an
+// existing row is left as is.
+func (s *Server) addAssetTagTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tag string, actor enrichmentActor, row *sqlcgen.AssetTag, action *string) (bool, error) {
+	unhid := false
+	if actor.Source == "user" {
+		n, err := q.UnhideAssetTag(ctx, sqlcgen.UnhideAssetTagParams{NodeID: nodeID, Tag: tag})
+		if err != nil {
+			return false, err
+		}
+		unhid = n > 0
+	} else {
+		hidden, err := q.IsAssetTagHidden(ctx, sqlcgen.IsAssetTagHiddenParams{NodeID: nodeID, Tag: tag})
+		if err != nil {
+			return false, err
+		}
+		if hidden {
+			*action = "hidden"
+			return false, nil
+		}
+	}
+	existing, err := q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: nodeID, Tag: tag})
+	if err == nil {
+		if existing.Source == "user" || existing.Source == actor.Source {
+			*row = existing
+			return unhid, nil
+		}
+		claimed, err := q.ClaimAssetTag(ctx, sqlcgen.ClaimAssetTagParams{
+			Source: actor.Source, CreatedByUserID: actor.UserID, PatID: actor.PatID,
+			NodeID: nodeID, Tag: tag,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			*row = existing
+			return unhid, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		*row = claimed
+		*action = "claim"
+		return true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	inserted, err := q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{
+		NodeID: nodeID, Tag: tag, Source: actor.Source,
+		CreatedByUserID: actor.UserID, PatID: actor.PatID,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			*row, err = q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: nodeID, Tag: tag})
+			return unhid, err
+		}
+		return false, err
+	}
+	*row = inserted
+	*action = "insert"
+	return true, nil
 }
 
 type DeleteAssetTagInput struct {
@@ -316,9 +424,12 @@ type DeleteAssetTagOutput struct {
 }
 
 func (s *Server) handleDeleteAssetTag(ctx context.Context, in *DeleteAssetTagInput) (*DeleteAssetTagOutput, error) {
-	removed, _, _, err := s.removeAssetTag(ctx, in.ID, in.Tag, false)
+	removed, _, reason, err := s.removeAssetTag(ctx, in.ID, in.Tag, false)
 	if err != nil {
 		return nil, err
+	}
+	if reason == "not_assistant" {
+		return nil, huma.Error409Conflict("an assistant can only remove assistant tags")
 	}
 	if !removed {
 		return nil, huma.Error404NotFound("tag not found")
@@ -328,9 +439,8 @@ func (s *Server) handleDeleteAssetTag(ctx context.Context, in *DeleteAssetTagInp
 	}{OK: true}}, nil
 }
 
-// removeAssetTag deletes one tag. The returned tag is the normalised
-// form. assistantOnly leaves a user tag in place and reports reason
-// "not_assistant". A missing tag reports "missing" and removed=false.
+// removeAssetTag deletes one tag (removeAssetTags). The returned tag is the
+// normalised form.
 func (s *Server) removeAssetTag(ctx context.Context, id int64, raw string, assistantOnly bool) (bool, string, string, error) {
 	tag, err := normalizeTag(raw)
 	if err != nil {
@@ -339,43 +449,84 @@ func (s *Server) removeAssetTag(ctx context.Context, id int64, raw string, assis
 	if err := s.enrichmentNode(ctx, id); err != nil {
 		return false, "", "", err
 	}
-	if _, err := s.enrichmentActor(ctx); err != nil {
+	reasons, err := s.removeAssetTags(ctx, []tagPair{{NodeID: id, Tag: tag}}, assistantOnly)
+	if err != nil {
 		return false, "", "", err
 	}
-	var removed bool
-	reason := "missing"
+	return reasons[0] == "", tag, reasons[0], nil
+}
+
+// removeAssetTags deletes every pair in one writer transaction and returns
+// one reason per pair: "" (removed), "missing", or "not_assistant".
+// assistantOnly (always on for an assistant caller: anything else it
+// deleted would be re-derived, or is a person's) leaves any non-assistant
+// tag in place. A person's delete also hides the tag (asset_tags_hidden),
+// so neither the file's keywords nor lineage bring it back; an assistant's
+// does not, and the single refresh at the end re-derives a lower source (a
+// file keyword, a parent's tag) in the same transaction. A batch that
+// removed nothing skips the refresh. Pairs must be normalised and their
+// nodes checked by the caller.
+func (s *Server) removeAssetTags(ctx context.Context, pairs []tagPair, assistantOnly bool) ([]string, error) {
+	actor, err := s.enrichmentActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reasons := make([]string, len(pairs))
+	sources := make([]string, len(pairs))
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		existing, err := q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: id, Tag: tag})
-		if errors.Is(err, sql.ErrNoRows) {
+		var removed []int64
+		for i, pair := range pairs {
+			reasons[i] = "missing"
+			existing, err := q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: pair.NodeID, Tag: pair.Tag})
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if (assistantOnly || actor.Source != "user") && existing.Source != "assistant" {
+				reasons[i] = "not_assistant"
+				continue
+			}
+			n, err := q.DeleteAssetTag(ctx, sqlcgen.DeleteAssetTagParams{NodeID: pair.NodeID, Tag: pair.Tag})
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				continue
+			}
+			reasons[i], sources[i] = "", existing.Source
+			removed = append(removed, pair.NodeID)
+			if actor.Source == "user" {
+				if err := q.HideAssetTag(ctx, sqlcgen.HideAssetTagParams{NodeID: pair.NodeID, Tag: pair.Tag}); err != nil {
+					return err
+				}
+			}
+		}
+		if len(removed) == 0 {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		if assistantOnly && existing.Source != "assistant" {
-			reason = "not_assistant"
-			return nil
-		}
-		n, err := q.DeleteAssetTag(ctx, sqlcgen.DeleteAssetTagParams{NodeID: id, Tag: tag})
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			removed = true
-			reason = ""
-		}
-		return nil
+		slices.Sort(removed)
+		_, err := tags.RefreshTx(ctx, q, slices.Compact(removed))
+		return err
 	})
 	if err != nil {
-		return false, "", "", huma.Error500InternalServerError("delete tag", err)
+		return nil, huma.Error500InternalServerError("delete tag", err)
 	}
-	if !removed {
-		return false, tag, reason, nil
+	// An assistant's delete hides nothing: a tag an enabled tag rule
+	// assigns there comes back as auto with the next rule sweep.
+	if actor.Source != "user" && s.tagRules != nil && slices.Contains(reasons, "") {
+		s.tagRules.RequestRuleSweep()
 	}
-	if err := s.writeEnrichmentAudit(ctx, audit.EventTagRemoved, id, map[string]any{"tag": tag}); err != nil {
-		return false, "", "", err
+	for i, pair := range pairs {
+		if reasons[i] != "" {
+			continue
+		}
+		if err := s.writeEnrichmentAudit(ctx, audit.EventTagRemoved, pair.NodeID, map[string]any{"tag": pair.Tag, "source": sources[i]}); err != nil {
+			return nil, err
+		}
 	}
-	return true, tag, "", nil
+	return reasons, nil
 }
 
 type ListAnnotationsOutput struct {
@@ -513,9 +664,15 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	params := sqlcgen.DeleteAssistantTagsParams{PatID: patID, SinceUnix: since}
 	var tagsRemoved, notesRemoved int64
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		var err error
-		tagsRemoved, err = q.DeleteAssistantTags(ctx, params)
+		nodeIDs, err := q.DeleteAssistantTags(ctx, params)
 		if err != nil {
+			return err
+		}
+		tagsRemoved = int64(len(nodeIDs))
+		// A reverted tag that is also a file keyword or a parent's tag
+		// comes back as that lower source.
+		slices.Sort(nodeIDs)
+		if _, err := tags.RefreshTx(ctx, q, slices.Compact(nodeIDs)); err != nil {
 			return err
 		}
 		notesRemoved, err = q.DeleteAssistantAnnotations(ctx, sqlcgen.DeleteAssistantAnnotationsParams{
@@ -525,6 +682,12 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("revert assistant tags", err)
+	}
+	// A reverted tag an enabled tag rule assigns comes back as auto with
+	// the next rule sweep (the refresh above only re-derives embedded and
+	// lineage rows).
+	if tagsRemoved > 0 && s.tagRules != nil {
+		s.tagRules.RequestRuleSweep()
 	}
 	if err := s.writeEnrichmentAudit(ctx, audit.EventTagsReverted, 0, map[string]any{
 		"patId": in.Body.PatID, "since": in.Body.Since,

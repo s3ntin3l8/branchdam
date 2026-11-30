@@ -165,6 +165,15 @@
       "settle": "ul[aria-label=\"Named places\"], p:has-text(\"Failed to load places.\"), p:has-text(\"No named places yet.\")"
     },
     {
+      "name": "tag-rules",
+      "path": "/settings#tag-rules",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "[aria-label^=\"Edit rule mountains \"]" }],
+      "settle": "ul[aria-label=\"Preview matches\"]",
+      "target": "section#tag-rules",
+      "padding": 24
+    },
+    {
       "name": "map",
       "path": "/map",
       "tags": ["presentation", "check", "audit"],

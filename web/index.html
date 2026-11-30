@@ -32,7 +32,11 @@
   </head>
   <body>
     <div id="root"></div>
-    <!-- Applies the stored theme before first paint; see public/theme-init.js. -->
+    <!--
+      Theme bootstrap, before the app module: a same-origin file, not an
+      inline script, because the CSP (internal/httpapi/server.go) allows no
+      inline script. See web/public/theme-init.js.
+    -->
     <script src="/theme-init.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -70,11 +70,30 @@ type AssetTag struct {
 	CreatedByUserID int64
 	PatID           sql.NullInt64
 	CreatedAt       int64
+	Confidence      sql.NullFloat64
+	Model           sql.NullString
+	SourceNodeID    sql.NullInt64
+}
+
+type AssetTagsHidden struct {
+	NodeID int64
+	Tag    string
 }
 
 type CameraClockOffset struct {
 	Camera        string
 	OffsetSeconds int64
+}
+
+type ClipScanState struct {
+	NodeID    int64
+	State     string
+	Reason    string
+	Attempts  int64
+	Model     string
+	Stamp     string
+	Frames    int64
+	ScannedAt int64
 }
 
 type CompanionPairingAudit struct {
@@ -272,6 +291,13 @@ type MfaRecoveryCode struct {
 	UsedAt   sql.NullInt64
 }
 
+type NodeClipFrame struct {
+	NodeID    int64
+	FrameMs   int64
+	Embedding []byte
+	Model     string
+}
+
 type NodeCreator struct {
 	NodeUuid  string
 	AgentID   string
@@ -426,6 +452,17 @@ type StorageLocation struct {
 	UpdatedAt     int64
 	CacheTtlHours int64
 	IsVirtual     int64
+}
+
+type TagRule struct {
+	ID              int64
+	Tag             string
+	Prompt          string
+	Threshold       float64
+	Enabled         int64
+	CreatedByUserID int64
+	CreatedAt       int64
+	UpdatedAt       int64
 }
 
 type TrashCascade struct {

@@ -12,6 +12,7 @@ import type {
   FaceClusterQuery,
   FaceReviewItem,
   FaceStatus,
+  SmartSearchStatus,
   PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
@@ -88,6 +89,9 @@ import type {
   StorageHealth,
   StorageLocation,
   TagCount,
+  TagRule,
+  TagRuleInput,
+  TagRulePreview,
   UpdateUserInput,
   UpdateUserResponse,
   UploadOptions,
@@ -302,7 +306,10 @@ export const api = {
     if (params.capturedTo) qs.set("capturedTo", params.capturedTo);
     if (params.minRating) qs.set("minRating", String(params.minRating));
     if (params.label?.trim()) qs.set("label", params.label.trim());
-    if (params.sort && params.sort !== "newest") qs.set("sort", params.sort);
+    if (params.smart?.trim()) qs.set("smart", params.smart.trim());
+    // With smart the server defaults to relevance, so an explicit "newest"
+    // must be sent; without it "newest" is the default and stays implicit.
+    if (params.sort && (params.sort !== "newest" || params.smart?.trim())) qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
   listAssetTags: (id: number) => request<{ tags: AssetTag[] }>(`/api/v1/assets/${id}/tags`),
@@ -339,6 +346,7 @@ export const api = {
   listPeople: () => request<{ people: PersonCount[] }>("/api/v1/people"),
   getAssetFaces: (id: number) => request<{ faces: AssetFace[] }>(`/api/v1/assets/${id}/faces`),
   getFaceStatus: () => request<FaceStatus>("/api/v1/faces/status"),
+  getSmartSearchStatus: () => request<SmartSearchStatus>("/api/v1/smart-search/status"),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);
@@ -384,6 +392,16 @@ export const api = {
   updatePlace: (id: number, body: PlaceInput) =>
     request<Place>(`/api/v1/places/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deletePlace: (id: number) => request<{ ok: boolean }>(`/api/v1/places/${id}`, { method: "DELETE" }),
+  listTagRules: () => request<{ rules: TagRule[] }>("/api/v1/tag-rules"),
+  createTagRule: (body: TagRuleInput) =>
+    request<TagRule>("/api/v1/tag-rules", { method: "POST", body: JSON.stringify(body) }),
+  updateTagRule: (id: number, body: TagRuleInput) =>
+    request<TagRule>(`/api/v1/tag-rules/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteTagRule: (id: number) => request<{ ok: boolean }>(`/api/v1/tag-rules/${id}`, { method: "DELETE" }),
+  previewTagRule: (body: { prompt: string; threshold: number }) =>
+    request<TagRulePreview>("/api/v1/tag-rules/preview", { method: "POST", body: JSON.stringify(body) }),
+  previewSavedTagRule: (id: number) =>
+    request<TagRulePreview>(`/api/v1/tag-rules/${id}/preview`, { method: "POST" }),
   getAssetFacets: () => request<{ cameraModels: string[] }>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<Asset>(`/api/v1/assets/${id}`),
   getSimilarAssets: (id: number) => request<SimilarAssetsResponse>(`/api/v1/assets/${id}/similar`),

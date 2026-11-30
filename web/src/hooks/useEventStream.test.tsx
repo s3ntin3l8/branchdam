@@ -91,6 +91,7 @@ describe("useEventStream", () => {
       ["storage-health"],
       ["unlinked-count"],
       ["asset-facets"],
+      ["tags"],
       ["settings"],
       ["asset"],
       ["asset-lineage"],
@@ -115,6 +116,8 @@ describe("useEventStream", () => {
       ["face-cluster"],
       ["face-review"],
       ["asset-faces"],
+      ["tag-rules"],
+      ["tag-rule-count"],
     ]);
   });
 
@@ -147,10 +150,10 @@ describe("useEventStream", () => {
       vi.advanceTimersByTime(200);
     });
 
-    // One invalidation batch despite several progress nudges: 18 literal
-    // query keys, the 8 ASSET_DETAIL_QUERY_KEYS entries and the 5
-    // FACE_QUERY_KEYS entries.
-    expect(spy).toHaveBeenCalledTimes(31);
+    // One invalidation batch despite several progress nudges: 19 literal
+    // query keys, the 8 ASSET_DETAIL_QUERY_KEYS entries, the 5
+    // FACE_QUERY_KEYS entries and the 2 TAG_RULE_QUERY_KEYS entries.
+    expect(spy).toHaveBeenCalledTimes(34);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

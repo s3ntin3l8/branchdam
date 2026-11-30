@@ -108,7 +108,34 @@ type Config struct {
 	Metadata   Metadata   `yaml:"metadata"`
 	Map        Map        `yaml:"map"`
 	Faces      Faces      `yaml:"faces"`
-	MCP        MCP        `yaml:"mcp"`
+	// SmartSearch configures semantic search over footage (docs/smart-search.md).
+	SmartSearch SmartSearch `yaml:"smartSearch"`
+	MCP         MCP         `yaml:"mcp"`
+}
+
+// SmartSearch configures semantic ("smart") search (internal/smartsearch,
+// docs/smart-search.md). Off by default. Frames and text queries are
+// encoded by the same immich-machine-learning service as faces, at
+// Faces.MLURL; the vectors stay on this server.
+type SmartSearch struct {
+	// Enabled turns the CLIP worker and the asset list's smart parameter
+	// on (default false).
+	Enabled bool `yaml:"enabled"`
+	// Model is the CLIP model the service runs (default ViT-B-32__openai,
+	// English only). Changing it re-indexes everything.
+	Model string `yaml:"model"`
+	// MinScorePercent is the minimum text-to-frame cosine similarity, in
+	// percent (1-99, default 18), for an asset to match.
+	MinScorePercent int `yaml:"minScorePercent"`
+	// MaxResults caps the matches of one smart search (default 2000).
+	MaxResults int `yaml:"maxResults"`
+	// FrameIntervalSec is the spacing of sampled video frames (default 10).
+	FrameIntervalSec int `yaml:"frameIntervalSec"`
+	// MaxFramesPerClip caps the frames sampled from one video (default 8).
+	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
+	// Concurrency is how many assets are sampled and encoded at once
+	// (default 1).
+	Concurrency int `yaml:"concurrency"`
 }
 
 // Faces configures face recognition (internal/faces, docs/people.md).
@@ -609,6 +636,14 @@ func defaultConfig() Config {
 			MaxFramesPerClip:  20,
 			FrameMaxPx:        1600,
 			Concurrency:       1,
+		},
+		SmartSearch: SmartSearch{
+			Model:            "ViT-B-32__openai",
+			MinScorePercent:  18,
+			MaxResults:       2000,
+			FrameIntervalSec: 10,
+			MaxFramesPerClip: 8,
+			Concurrency:      1,
 		},
 		Map: Map{
 			Enabled:     true,

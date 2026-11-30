@@ -1106,6 +1106,7 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 			result.GPSLatitude = exif.GPSLatitude
 			result.GPSLongitude = exif.GPSLongitude
 			result.ExifRaw = selectExifRaw(exif.Raw)
+			result.ExifProbed = true
 		}
 	}
 

@@ -484,6 +484,12 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 	return res, nil
 }
 
+// NewMediaFrames is the production FrameSource: ffmpeg for video frames,
+// the thumbnail cache's decoder for stills. Smart search samples with it too.
+func NewMediaFrames(prober *probe.Prober, cache *thumbs.Cache) FrameSource {
+	return mediaFrames{prober: prober, cache: cache}
+}
+
 // mediaFrames is the production FrameSource.
 type mediaFrames struct {
 	prober *probe.Prober

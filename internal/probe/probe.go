@@ -546,7 +546,7 @@ func keywordsJSON(v any) string {
 }
 
 // ParseKeywords reads a stored keyword value back into its keywords. A
-// JSON array (the stored form since migration 00056) splits exactly. Any other
+// JSON array (the stored form since migration 00057) splits exactly. Any other
 // value is a single keyword, except the legacy fmt.Sprint form of an
 // array ("[a b multi word]"), whose boundaries are lost: it yields nil,
 // and the next full scan's re-probe rewrites it in the JSON form.

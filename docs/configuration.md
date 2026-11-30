@@ -212,7 +212,7 @@ Face recognition on originals; see [people.md](people.md). Off by default, becau
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `enabled` | bool | `false` | Scan originals (not proxies or exports) for faces and tag recognised people. |
-| `mlUrl` | string | empty | Base URL of the machine-learning service, e.g. `http://immich-machine-learning:3003`. Empty idles the worker. |
+| `mlUrl` | string | empty | Immich ML URL, used by faces and smart search: base URL of the machine-learning service, e.g. `http://immich-machine-learning:3003`. Empty idles both workers. |
 | `model` | string | `buffalo_l` | Facial-recognition model the service runs (Immich's default). Fingerprints of two models are not comparable: while face data from another model exists, nothing is scanned. To switch, wipe face data (`DELETE /api/v1/faces`) first. |
 | `minScorePercent` | int | `70` | Minimum face-detection confidence, 1–99. |
 | `autoAssignPercent` | int | `60` | Similarity, 1–99, at or above which a face is tagged with a named person without review. From 45 up to this value it is proposed for review. |
@@ -220,6 +220,20 @@ Face recognition on originals; see [people.md](people.md). Off by default, becau
 | `maxFramesPerClip` | int | `20` | Most frames sampled from one video; longer clips are sampled evenly. |
 | `frameMaxPx` | int | `1600` | Longest edge frames are scaled to before detection. |
 | `concurrency` | int | `1` | Assets sampled and detected at once. Applies on restart. |
+
+## `smartSearch`
+
+Semantic search over footage; see [smart-search.md](smart-search.md). Off by default. Frames and text queries are encoded by the same `immich-machine-learning` service as faces, at `faces.mlUrl`; the vectors stay on this server. All fields are live-editable via the settings API except `concurrency`, which applies on restart.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `enabled` | bool | `false` | Embed sampled frames of masters and exports (proxies are searched through their master) and accept `smart=` on `GET /api/v1/assets`. |
+| `model` | string | `ViT-B-32__openai` | CLIP model the service runs (512 dims, MIT licence, English only). Changing it drops the old vectors from search and re-indexes every asset. |
+| `minScorePercent` | int | `18` | Minimum text-to-frame cosine similarity, 1–99 percent, for an asset to match. A good match scores about 20–35. |
+| `maxResults` | int | `2000` | Most assets one smart search returns, best first. With another filter set, only the filtered assets are ranked, so the cap applies to them. |
+| `frameIntervalSec` | int | `10` | Seconds between sampled video frames. |
+| `maxFramesPerClip` | int | `8` | Most frames sampled from one video; longer clips are sampled evenly. |
+| `concurrency` | int | `1` | Assets sampled and encoded at once. Applies on restart. |
 
 ## `admin`
 

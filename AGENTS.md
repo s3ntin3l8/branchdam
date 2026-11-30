@@ -98,6 +98,7 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/djisrt` | Parses a DJI `.srt` flight-telemetry sidecar down to one representative GPS point |
 | `internal/email` | Outbound email `Notifier` (`smtp` or `log` provider) for password-reset links |
 | `internal/faces` | Opt-in face recognition on originals: frame sampling, Immich ML client, within-clip tracks, cluster matching, background worker; embeddings never leave the server (`docs/people.md`) |
+| `internal/immichml` | HTTP client for Immich's machine-learning service (`/predict`, `/ping`, no redirects, `ErrUnavailable`), shared by faces and smart search; CLIP `EncodeImage`/`EncodeText` |
 | `internal/immich` | Minimal Immich HTTP client for the external-library scan trigger; no DB access |
 | `internal/metadata` | Pure planning of which EXIF/XMP identity tags a child inherits from its parent |
 | `internal/naming` | Filename-stem normalization and the ingest naming template, shared by pipeline and graph |
@@ -107,7 +108,9 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/rehash` | Background worker that re-reads agent-asserted Tier-3 `full_hash` values through `Guard.OpenRead` and marks matches server-computed (`full_hash_provenance`) |
 | `internal/secrets` | `BRANCHDAM_SECRET_KEY`-based encryption of secret settings values (`secrets.Box`) |
 | `internal/settings` | `app_settings` UI overrides on top of `config.yaml`; field registry and live/restart apply modes |
+| `internal/smartsearch` | Opt-in semantic search: background CLIP worker over masters and exports, int8 in-memory index (max over frames, model/dimension guard), text-query cache; vectors never leave the server (`docs/smart-search.md`) |
 | `internal/sse` | Server-Sent Events hub ("something changed, re-fetch") |
+| `internal/tags` | Projected tag sources: embedded file keywords and lineage copied down the graph; refreshed inside the caller's writer transaction (`docs/schema.md` "Tags and annotations") |
 | `internal/thumbs` | JPEG thumbnail cache and background generation worker (outside `storage.Guard`, on the `/data` volume) |
 | `internal/users` | Multi-user attribution: lazy `users` provisioning keyed on `(auth_provider, external_uid)` and the system user; PAT principals resolve to the token owner by id and never provision a row |
 | `web/` | React 19 + Vite SPA (`@xyflow/react` graph, TanStack Query, Tailwind) |

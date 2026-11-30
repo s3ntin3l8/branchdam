@@ -37,8 +37,10 @@ type Querier interface {
 	// Phase 1 (#32): a WATCH job torn down by a clean shutdown ends CANCELLED,
 	// not FAILED -- only a watcher that died on its own is a failure.
 	CancelScanJob(ctx context.Context, id int64) error
-	// A person re-adding an assistant tag takes the row. source becomes
-	// user and pat_id is cleared so a later revert cannot delete it.
+	// A writer re-adding a tag held by a lower source takes the row. A person
+	// (source user) takes any non-user row; an assistant takes a projected one
+	// (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
+	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
 	ClearCameraClockOffsets(ctx context.Context) error
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
@@ -101,6 +103,10 @@ type Querier interface {
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
 	CountActorAudit(ctx context.Context, arg CountActorAuditParams) (int64, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
+	// How many nodes ListClipScanCandidates would still return (status).
+	CountClipScanBacklog(ctx context.Context, model string) (int64, error)
+	// Scan outcomes for one model (status: indexed and failed counts).
+	CountClipScanStates(ctx context.Context, model string) ([]CountClipScanStatesRow, error)
 	CountDevicePairings(ctx context.Context) (int64, error)
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 	// once this reaches 0 even if deferred rows remain PENDING.
@@ -119,6 +125,8 @@ type Querier interface {
 	CountMediaNodes(ctx context.Context) (int64, error)
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -130,6 +138,8 @@ type Querier interface {
 	// name_query (NULL = no search).
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
 	// Last-admin guard for DisableUser / SetAdmin(false): the number of
 	// enabled source='local' admins other than ?1. Only source='local' rows
@@ -300,9 +310,14 @@ type Querier interface {
 	DeleteAppSetting(ctx context.Context, key string) error
 	DeleteAssetTag(ctx context.Context, arg DeleteAssetTagParams) (int64, error)
 	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) (int64, error)
-	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) (int64, error)
+	// Only assistant rows. Returns the node of every deleted row so the caller
+	// can re-derive what a lower source (embedded, lineage) would project there.
+	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
+	DeleteAutoTag(ctx context.Context, arg DeleteAutoTagParams) error
+	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
+	DeleteEmbeddedTag(ctx context.Context, arg DeleteEmbeddedTagParams) error
 	DeleteEmptyFaceClusters(ctx context.Context) (int64, error)
 	DeleteFaceAppearance(ctx context.Context, id int64) error
 	DeleteFaceAppearancesForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
@@ -329,7 +344,11 @@ type Querier interface {
 	// removed.
 	DeleteFullHashProvenance(ctx context.Context, arg DeleteFullHashProvenanceParams) error
 	DeleteImmichNodePeople(ctx context.Context, nodeID int64) error
+	DeleteLineageTag(ctx context.Context, arg DeleteLineageTagParams) error
 	DeleteMFACredentials(ctx context.Context, userID int64) error
+	// A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
+	// reports: the keywords were removed from the file, so its tags must go.
+	DeleteNodeMetadataKey(ctx context.Context, arg DeleteNodeMetadataKeyParams) error
 	DeleteNodePerson(ctx context.Context, arg DeleteNodePersonParams) error
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
 	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
@@ -355,6 +374,7 @@ type Querier interface {
 	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
 	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
+	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
 	// PromoteUserToAdmin, used by user-management flows (an admin-UI
@@ -524,6 +544,7 @@ type Querier interface {
 	// reads self-documentingly and a future "system user has been renamed"
 	// rename has one obvious place to land.
 	GetSystemUserID(ctx context.Context) (int64, error)
+	GetTagRule(ctx context.Context, id int64) (TagRule, error)
 	// Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
 	// in its file name. Only a node that is TRASHED right now and has a
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
@@ -576,6 +597,8 @@ type Querier interface {
 	// or path -- because a fast hash is not proof of content; the caller must
 	// confirm with the full hash.
 	HasLiveNodeByFastHash(ctx context.Context, arg HasLiveNodeByFastHashParams) (bool, error)
+	// A person removed the tag: no projection adds it back (asset_tags_hidden).
+	HideAssetTag(ctx context.Context, arg HideAssetTagParams) error
 	HideNodePerson(ctx context.Context, arg HideNodePersonParams) error
 	InactivateResolveEdge(ctx context.Context, id int64) error
 	// actor_audit: append-only event log for admin actions that aren't
@@ -597,9 +620,13 @@ type Querier interface {
 	// "SQL Syntax Traps" note.
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
+	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
+	// Lineage is the lowest source: it never replaces a row, and a node already
+	// holding the tag keeps its own row.
+	InsertLineageTag(ctx context.Context, arg InsertLineageTagParams) (int64, error)
 	// One proposal per asset while it awaits review: the partial unique index
 	// on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
 	// the conflict makes this statement return no row.
@@ -636,6 +663,7 @@ type Querier interface {
 	InsertPeopleLineage(ctx context.Context) (int64, error)
 	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
+	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
@@ -649,6 +677,8 @@ type Querier interface {
 	// while its node_uuid is preserved (the inherit-metadata endpoint's
 	// post-write DB sync, #188).
 	InvalidateThumbnail(ctx context.Context, id int64) error
+	// Whether a person removed the tag from the node (asset_tags_hidden).
+	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)
@@ -736,6 +766,11 @@ type Querier interface {
 	// filtering is server-side, not from whichever page happens to be loaded.
 	// Active edges only, like the queue's own view (v_media_edges_resolved).
 	ListAuditQueueResolvers(ctx context.Context) ([]string, error)
+	// Every node holding an auto row: the rule sweep reconciles them too, so a
+	// deleted or disabled rule's rows go even where the node is not indexed.
+	ListAutoTagNodeIDs(ctx context.Context) ([]int64, error)
+	// The auto rows of the given nodes (a JSON array of ids).
+	ListAutoTagsIn(ctx context.Context, nodeIds string) ([]ListAutoTagsInRow, error)
 	ListCameraClockOffsets(ctx context.Context) ([]CameraClockOffset, error)
 	// COALESCE is not a null-guard here -- the WHERE clause already excludes
 	// NULL/empty camera_model -- it exists so sqlc infers []string instead of
@@ -744,8 +779,36 @@ type Querier interface {
 	// the result always non-NULL.
 	ListCameraModelFacets(ctx context.Context) ([]string, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
+	// Every stored frame vector of one model, for loading the in-memory index.
+	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
+	// Nodes the smart-search worker still has to embed, in node-id order after
+	// after_id (keyset): live images and videos on any tier (masters and
+	// exports alike) that are not the target of an active, accepted PROXY_OF
+	// edge (a proxy is searched through its master's vectors). Rescanned when
+	// the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
+	// FAILED scan is retried until it has failed 3 times for the same stamp and
+	// model. .lrf is a DJI low-res proxy and is left out.
+	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
+	// Every scan state row (tests and diagnostics).
+	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
+	// The lineage rows the graph calls for. Tags follow lineage down only:
+	// parent (edge source) to child (edge target) over active, accepted
+	// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining
+	// (master -> render -> export -> proxy). The walk starts from every
+	// non-lineage row on a live node. A node reachable from several parents
+	// gets the union; origin_id is the originating node (lowest id on a tie).
+	// A hidden tag stops the copy at that node and below it. UNION (not UNION
+	// ALL) ends a cycle: nothing enforces a DAG.
+	ListDerivedTagLineage(ctx context.Context) ([]ListDerivedTagLineageRow, error)
+	// ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
+	// from ListTagLineageScope). The walk only starts from tag rows on those
+	// nodes' ancestors (and the nodes themselves), the only rows that can reach
+	// them, and only descends into nodes in up (every node on a path from an
+	// ancestor to a scope node is itself an ancestor of it), so a tag write
+	// costs its scope plus their ancestors, not the ancestors' whole subtrees.
+	ListDerivedTagLineageIn(ctx context.Context, nodeIds string) ([]ListDerivedTagLineageInRow, error)
 	// Recursively list descendant node IDs.
 	// Anchor SELECT explicitly names/aliases all columns to satisfy sqlc's SQLite parser.
 	// The CAST is not a runtime coercion -- root_id is always an int64 id -- it
@@ -769,6 +832,11 @@ type Querier interface {
 	ListEdgesBySource(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]MediaEdge, error)
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
+	// Every node the embedded projection could touch: it carries keyword
+	// metadata or an embedded row. Used by the one-time global backfill
+	// (internal/sync), which refreshes them in batches.
+	ListEmbeddedTagCandidates(ctx context.Context) ([]int64, error)
+	ListEnabledTagRules(ctx context.Context) ([]TagRule, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
@@ -818,6 +886,12 @@ type Querier interface {
 	ListGeotagCandidates(ctx context.Context, arg ListGeotagCandidatesParams) ([]ListGeotagCandidatesRow, error)
 	ListImmichPeopleNodes(ctx context.Context) ([]int64, error)
 	ListKeysByPairing(ctx context.Context, pairingID int64) ([]DevicePairingKey, error)
+	// The embedded keyword lists of the given nodes (a JSON array of ids).
+	// Values are a JSON array of strings (probe.ParseKeywords).
+	ListKeywordMetadata(ctx context.Context, nodeIds string) ([]ListKeywordMetadataRow, error)
+	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
+	// The lineage rows of the given nodes (a JSON array of ids).
+	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
 	// Live nodes whose file_path lies in the half-open range [?1, ?2). The watcher
 	// passes "<dir>/" and the exclusive upper bound of that prefix range -- the
 	// prefix with its final byte incremented, which sorts immediately after
@@ -918,6 +992,23 @@ type Querier interface {
 	// outcome (shown as the event), source (shown as the resource id) and a
 	// created_at window.
 	ListLoginAudit(ctx context.Context, arg ListLoginAuditParams) ([]ListLoginAuditRow, error)
+	// Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+	// sqlc's SQLite type inference only picks up the column's own (nullable)
+	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+	// makes it fall back to interface{} for every param.
+	ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error)
+	// Smart (CLIP) search: the id-only variants of the asset list filters
+	// (GET /api/v1/assets with smart= and another filter scores only these
+	// ids), the scan worker's candidates and bookkeeping, and the frame vectors.
+	// See internal/smartsearch and docs/smart-search.md.
+	// Ids ListMediaNodes would list (same WHERE, no smart filter): smart
+	// search scores only these when q, tag, person or location is set.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error)
 	// Backs POST /api/v1/agent/node-status: bulk status check for a batch of UUIDs.
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
 	// whether full_hash is server-computed (full_hash_provenance vouches for the
@@ -929,6 +1020,8 @@ type Querier interface {
 	// the main asset list.
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -938,6 +1031,8 @@ type Querier interface {
 	ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]MediaNode, error)
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -961,6 +1056,8 @@ type Querier interface {
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
+	// Every tag row of the given nodes (a JSON array of ids) with its source.
+	ListNodeTagSources(ctx context.Context, nodeIds string) ([]ListNodeTagSourcesRow, error)
 	// Backs POST /api/v1/agent/node-status: batch alias lookup for the UUIDs
 	// that matched no media_nodes row directly.
 	ListNodeUUIDAliases(ctx context.Context, aliasUuids string) ([]ListNodeUUIDAliasesRow, error)
@@ -1013,6 +1110,9 @@ type Querier interface {
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	ListPlaces(ctx context.Context) ([]Place, error)
+	// (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy
+	// is scored with its master's vectors.
+	ListProxyMasters(ctx context.Context) ([]ListProxyMastersRow, error)
 	// #61's TTL cache pruning eligibility: a Tier-1 node past its TTL
 	// (mtime_unix < cutoff_unix) is only a candidate if a LIVE ancestor on a
 	// TIER3_MASTER_ARCHIVE location has a verified (non-NULL, 64-hex) full_hash.
@@ -1086,6 +1186,14 @@ type Querier interface {
 	// Same live-node predicate as ListMediaNodes: not archived, not
 	// trashed, not superseded.
 	ListTagCounts(ctx context.Context) ([]ListTagCountsRow, error)
+	// The given nodes (a JSON array of ids) and every node below them over the
+	// edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
+	// write on the given nodes can change.
+	ListTagLineageScope(ctx context.Context, nodeIds string) ([]int64, error)
+	// Tag rules: a CLIP text prompt that assigns a tag (source auto) to every
+	// indexed node scoring at or above threshold. See internal/smartsearch
+	// (rules.go) and docs/smart-search.md.
+	ListTagRules(ctx context.Context) ([]TagRule, error)
 	// Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 	// camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
 	// excluding a given node ID.
@@ -1546,6 +1654,7 @@ type Querier interface {
 	TouchUserPAT(ctx context.Context, arg TouchUserPATParams) error
 	// Restores an archived media node back to ACTIVE state.
 	UnarchiveMediaNode(ctx context.Context, id int64) error
+	UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) (int64, error)
 	// pipeline.RestoreTrashedAsset calls this on the master node and on each
 	// export that master's own trash cascaded (trash_cascades), in the same
 	// transaction. The pipeline function
@@ -1606,6 +1715,7 @@ type Querier interface {
 	UpdatePlace(ctx context.Context, arg UpdatePlaceParams) (Place, error)
 	UpdateResolveTimelineDisplayName(ctx context.Context, arg UpdateResolveTimelineDisplayNameParams) error
 	UpdateScanJobProgress(ctx context.Context, arg UpdateScanJobProgressParams) error
+	UpdateTagRule(ctx context.Context, arg UpdateTagRuleParams) (TagRule, error)
 	// Rotates the password hash. Used by /api/v1/password-reset/confirm
 	// (self-service) and /api/v1/admin/users/{id}/reset-password (admin).
 	UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPasswordHashParams) (UpdateUserPasswordHashRow, error)
@@ -1618,10 +1728,17 @@ type Querier interface {
 	// UPDATE/upsert in this package (docs/schema.md fix #5).
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) (AppSetting, error)
 	UpsertAssetDescription(ctx context.Context, arg UpsertAssetDescriptionParams) (AssetAnnotation, error)
+	// A machine tag. Outranks lineage only: never replaces a user, assistant or
+	// embedded row, and never re-adds a tag a person removed.
+	UpsertAutoTag(ctx context.Context, arg UpsertAutoTagParams) (int64, error)
 	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
+	UpsertClipScanState(ctx context.Context, arg UpsertClipScanStateParams) error
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
+	// A file keyword. Outranks auto and lineage, never user or assistant, and
+	// never re-adds a tag a person removed.
+	UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error)
 	UpsertFaceScanState(ctx context.Context, arg UpsertFaceScanStateParams) error
 	UpsertMFACredentials(ctx context.Context, arg UpsertMFACredentialsParams) error
 	// A human decision outranks any resolver, permanently: the UPDATE branch is

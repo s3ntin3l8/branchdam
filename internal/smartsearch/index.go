@@ -1,0 +1,258 @@
+// Package smartsearch is semantic ("smart") search over footage
+// (docs/smart-search.md): a background Worker embeds sampled frames of
+// masters and exports with a CLIP model in Immich's machine-learning
+// service (internal/immichml), stores the vectors in node_clip_frames, and
+// keeps them in an in-memory Index that the asset list scores a text query
+// against. Vectors never leave the server.
+package smartsearch
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"sync"
+)
+
+// Frame is one sampled frame's embedding.
+type Frame struct {
+	Ms  int64
+	Vec []float32 // L2-normalised
+}
+
+// Match is a node's score for a query: the best of its frames.
+type Match struct {
+	NodeID  int64
+	Score   float64
+	FrameMs int64
+}
+
+// qframe is an int8-quantised frame vector: v[i] ~= scale * q[i].
+type qframe struct {
+	ms    int64
+	scale float32
+	q     []int8
+}
+
+// ErrDimension is returned for a vector whose length differs from the
+// index's (a model change the index was not told about).
+var ErrDimension = errors.New("smartsearch: vector dimension does not match the index")
+
+// ErrModel is returned when a caller's model differs from the index's.
+var ErrModel = errors.New("smartsearch: index holds another model's vectors")
+
+// Index holds the frame vectors of one CLIP model in memory, int8
+// quantised, for brute-force scoring. Only the Worker mutates it; queries
+// take the read lock.
+type Index struct {
+	mu    sync.RWMutex
+	model string
+	dim   int
+	nodes map[int64][]qframe
+}
+
+// NewIndex returns an empty index for no model.
+func NewIndex() *Index { return &Index{nodes: map[int64][]qframe{}} }
+
+// Model is the model whose vectors the index holds ("" before the first load).
+func (x *Index) Model() string {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return x.model
+}
+
+// Len is the number of nodes with vectors.
+func (x *Index) Len() int {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return len(x.nodes)
+}
+
+// NodeIDs lists the nodes with vectors, ascending.
+func (x *Index) NodeIDs() []int64 {
+	x.mu.RLock()
+	ids := make([]int64, 0, len(x.nodes))
+	for id := range x.nodes {
+		ids = append(ids, id)
+	}
+	x.mu.RUnlock()
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
+// Reset drops every vector and switches the index to model.
+func (x *Index) Reset(model string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.model, x.dim, x.nodes = model, 0, map[int64][]qframe{}
+}
+
+// Set replaces a node's frames (none removes the node). The first vector
+// fixes the index's dimension; a vector of another length is refused.
+func (x *Index) Set(model string, nodeID int64, frames []Frame) error {
+	qs := make([]qframe, 0, len(frames))
+	dim := 0
+	for _, f := range frames {
+		if dim == 0 {
+			dim = len(f.Vec)
+		}
+		if len(f.Vec) == 0 || len(f.Vec) != dim {
+			return ErrDimension
+		}
+		qs = append(qs, quantize(f.Ms, f.Vec))
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if model != x.model {
+		return ErrModel
+	}
+	if len(qs) == 0 {
+		delete(x.nodes, nodeID)
+		return nil
+	}
+	if x.dim == 0 {
+		x.dim = dim
+	} else if x.dim != dim {
+		return ErrDimension
+	}
+	x.nodes[nodeID] = qs
+	return nil
+}
+
+func quantize(ms int64, v []float32) qframe {
+	var maxAbs float32
+	for _, f := range v {
+		if a := float32(math.Abs(float64(f))); a > maxAbs {
+			maxAbs = a
+		}
+	}
+	qf := qframe{ms: ms, q: make([]int8, len(v))}
+	if maxAbs == 0 {
+		return qf
+	}
+	qf.scale = maxAbs / 127
+	for i, f := range v {
+		qf.q[i] = int8(math.Round(float64(f / qf.scale)))
+	}
+	return qf
+}
+
+func (f qframe) dot(q []float32) float64 {
+	var sum float32
+	for i, v := range f.q {
+		sum += float32(v) * q[i]
+	}
+	return float64(sum * f.scale)
+}
+
+// best is a node's max-over-frames score; ok is false for an unknown node.
+func (x *Index) best(id int64, q []float32) (Match, bool) {
+	frames, ok := x.nodes[id]
+	if !ok || len(frames) == 0 {
+		return Match{}, false
+	}
+	m := Match{NodeID: id, Score: math.Inf(-1)}
+	for _, f := range frames {
+		if s := f.dot(q); s > m.Score {
+			m.Score, m.FrameMs = s, f.ms
+		}
+	}
+	return m, true
+}
+
+// Query scores a text vector against the index.
+type Query struct {
+	Model string
+	Vec   []float32
+	// IDs restricts scoring to these nodes; nil scores every indexed node
+	// and every proxy of one.
+	IDs []int64
+	// Masters maps a proxy to its masters: a proxy has no vectors of its
+	// own and scores as its best master (FrameMs is the master's).
+	Masters map[int64][]int64
+	// MinScore drops weaker matches; Max caps the result (0 = no cap).
+	MinScore float64
+	Max      int
+}
+
+// Search returns the matches of q at or above MinScore, best first (ties
+// by id descending), at most Max of them.
+func (x *Index) Search(q Query) ([]Match, error) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	if q.Model != x.model {
+		return nil, fmt.Errorf("%w: index %q, query %q", ErrModel, x.model, q.Model)
+	}
+	if len(x.nodes) == 0 {
+		return nil, nil
+	}
+	if len(q.Vec) != x.dim {
+		return nil, fmt.Errorf("%w: index %d, query %d", ErrDimension, x.dim, len(q.Vec))
+	}
+	score := func(id int64) (Match, bool) {
+		if m, ok := x.best(id, q.Vec); ok {
+			return m, true
+		}
+		var out Match
+		found := false
+		for _, master := range q.Masters[id] {
+			if m, ok := x.best(master, q.Vec); ok && (!found || m.Score > out.Score) {
+				out, found = m, true
+			}
+		}
+		out.NodeID = id
+		return out, found
+	}
+	var out []Match
+	keep := func(id int64) {
+		if m, ok := score(id); ok && m.Score >= q.MinScore {
+			out = append(out, m)
+		}
+	}
+	if q.IDs != nil {
+		for _, id := range q.IDs {
+			keep(id)
+		}
+	} else {
+		for id := range x.nodes {
+			keep(id)
+		}
+		for id := range q.Masters {
+			if _, indexed := x.nodes[id]; !indexed {
+				keep(id)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].NodeID > out[j].NodeID
+	})
+	if q.Max > 0 && len(out) > q.Max {
+		out = out[:q.Max]
+	}
+	return out, nil
+}
+
+// EncodeVec packs v as little-endian float32, the node_clip_frames BLOB.
+func EncodeVec(v []float32) []byte {
+	b := make([]byte, 4*len(v))
+	for i, x := range v {
+		binary.LittleEndian.PutUint32(b[4*i:], math.Float32bits(x))
+	}
+	return b
+}
+
+// DecodeVec unpacks an EncodeVec-d vector.
+func DecodeVec(b []byte) ([]float32, error) {
+	if len(b) == 0 || len(b)%4 != 0 {
+		return nil, fmt.Errorf("smartsearch: malformed embedding blob of %d bytes", len(b))
+	}
+	v := make([]float32, len(b)/4)
+	for i := range v {
+		v[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+	return v, nil
+}

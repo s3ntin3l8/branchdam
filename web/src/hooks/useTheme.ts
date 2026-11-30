@@ -66,8 +66,8 @@ interface UseThemeState {
  * without a manual refresh. The event doesn't fire in the originating tab,
  * so the local write path stays as-is.
  *
- * Storage key is THEME_STORAGE_KEY ("branchdam.theme"). The matching inline
- * script in index.html reads the same key before React mounts to avoid the
+ * Storage key is THEME_STORAGE_KEY ("branchdam.theme"). The matching theme
+ * bootstrap (web/public/theme-init.js) reads the same key before React mounts to avoid the
  * first-paint flash of the wrong theme.
  */
 export function useThemeState(): UseThemeState {

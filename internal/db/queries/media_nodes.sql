@@ -9,6 +9,14 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+-- smart is the smart (CLIP) search result, a JSON array of [id, score]
+-- pairs scored in Go (internal/smartsearch); NULL when smart is off.
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -34,10 +42,13 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -72,6 +83,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
+  CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
@@ -107,6 +119,14 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+-- smart is the smart (CLIP) search result, a JSON array of [id, score]
+-- pairs scored in Go (internal/smartsearch); NULL when smart is off.
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -118,10 +138,13 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
-                   CAST(sqlc.narg('label') AS TEXT) AS label_query) AS p
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -164,6 +187,14 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+-- smart is the smart (CLIP) search result, a JSON array of [id, score]
+-- pairs scored in Go (internal/smartsearch); NULL when smart is off.
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -189,8 +220,10 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
 -- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -201,6 +234,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -235,6 +269,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
 ORDER BY
+  CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
@@ -258,6 +293,14 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+-- smart is the smart (CLIP) search result, a JSON array of [id, score]
+-- pairs scored in Go (internal/smartsearch); NULL when smart is off.
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -269,8 +312,10 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
-                   CAST(sqlc.narg('label') AS TEXT) AS label_query) AS p
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
 -- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -281,6 +326,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (

@@ -1,0 +1,155 @@
+# Smart search
+
+Smart search finds footage by what it shows. Type "red car on a bridge" or "sunset at the
+beach" and get the clips whose frames look like that, even if no file name, tag or metadata
+says so. It is opt-in (`smartSearch.enabled`, default off).
+
+It uses a CLIP model: images and text are embedded into the same vector space, so a text
+query can be scored against frames. Code: `internal/smartsearch` (worker, index, tag rules),
+`internal/immichml` (the service client), `GET /api/v1/assets?smart=` (`internal/httpapi`).
+The same vectors drive [tag rules](#tag-rules), which tag footage from text prompts.
+
+## Pipeline
+
+1. **Engine.** The `immich-machine-learning` container that face recognition uses also serves
+   CLIP, at the same URL (`faces.mlUrl`, compose profile `faces`, see [deploy.md](deploy.md)).
+   branchDAM sends `POST /predict` with `entries={"clip":{"visual":{"modelName":M}}}` and a
+   JPEG frame, or `{"clip":{"textual":{"modelName":M}}}` and a `text` field, and gets back a
+   512-value vector. The request and response shapes are pinned against responses recorded
+   from the image tag in `compose.yaml` (`internal/immichml/testdata`).
+2. **Candidates.** Live images and videos on every tier: masters **and** exports. Proxies
+   (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
+   its master's vectors at query time. A node is rescanned when its file changes (`mtime:size`
+   stamp) or the model changes. A `FAILED` scan is retried up to 3 times.
+3. **Frames.** One frame every `frameIntervalSec` (10 s), at most `maxFramesPerClip` (8) per
+   clip spread evenly over it, scaled to 448 px on the long edge. A still is one frame. ffmpeg
+   and the thumbnail decoder read media through `storage.Guard`, as for faces.
+4. **Storage.** All ffmpeg and HTTP work happens outside any transaction; one short writer
+   transaction per node then replaces its rows in `node_clip_frames` (float32, normalised) and
+   records `clip_scan_state` ([schema.md](schema.md)). If the service is down, nothing is
+   written and the worker waits for its next pass (5 minutes, or a settings change).
+5. **Index.** At start (first pass) the worker loads every stored vector of the configured
+   model into memory, int8-quantised (one byte per value plus a scale per frame), and updates
+   it after each commit. Only the worker writes it. The index only ever holds one model's
+   vectors: on a model change it drops them, reloads the new model's (none at first) and the
+   worker re-embeds everything. `GET /api/v1/smart-search/status` reports progress.
+6. **Query.** `GET /api/v1/assets?smart=<text>` encodes the text (outside any transaction;
+   recent queries are cached by text and model), then scores it by brute-force dot product
+   against the frames. An asset's score is its best frame's, and the response says which
+   frame (`smartMatch.frameMs`). Matches below `minScorePercent` are dropped and at most
+   `maxResults` are kept, best first. The list query then shows them, ordered by relevance
+   by default.
+
+## Search API
+
+`GET /api/v1/assets?smart=...` (also MCP `search_assets` `smart`):
+
+- **Other filters still apply.** The ids the other filters let through (`q`, `tag`, `person`,
+  `location`, `cameraModel`, `lifecycleState`, ...) are listed first and only those are
+  scored, so `smart=beach&person=Anna` ranks all of Anna's clips rather than intersecting a
+  global top-N with hers. With no other filter, every live asset is scored.
+- **Sort.** `relevance` (score descending, ties newest first) is the default with `smart`;
+  any other sort orders the matched set. Without `smart`, `relevance` is `newest`.
+- **Result.** Each asset carries `smartMatch: {score, frameMs}`. `total` counts the matches
+  the list shows.
+- **The `maxResults` cap.** A smart search returns at most `smartSearch.maxResults` (2000)
+  assets. Paging past that returns nothing more; narrow the search with a filter instead.
+- **Errors.** `503` while smart search is off, while the service is unreachable, or while the
+  index is loading after a model change. Lists without `smart` are unaffected.
+
+## Tag rules
+
+A tag rule turns a text prompt into a dynamic tag: "tag `beach` when frames match *a photo
+of a beach* with a score of at least 0.24". Footage that matches gets the tag as soon as it
+is indexed, and loses it when it stops matching. Code: `internal/smartsearch/rules.go`,
+`internal/tags` (`SetAutoTx`), `/api/v1/tag-rules` (`internal/httpapi/tag_rules.go`).
+
+- **Rule.** `tag` (normalised like any asset tag), `prompt` (1 to 256 characters),
+  `threshold` (0 to 1, compared with the asset's best-frame score) and `enabled`. Several rules
+  may assign the same tag (say *a beach* and *the seaside*); an asset holds it when any of
+  them matches, with the best score. Stored in `tag_rules` ([schema.md](schema.md)).
+- **Assignment.** A matching asset gets an `asset_tags` row with source `auto`, `confidence`
+  = the score and `model` = the CLIP model. Scores come from the same in-memory index the
+  search uses, so a score exactly at the threshold matches. Prompts are encoded outside any
+  transaction and cached by prompt and model.
+  - **New footage.** Right after the worker commits an asset's frames, it scores the asset
+    against every enabled rule and updates its `auto` rows in one short transaction.
+  - **Sweep.** Creating, changing or deleting a rule (and every start, and a model change)
+    re-applies all enabled rules to every indexed asset in the background, in transactions of
+    200 assets. A disabled or deleted rule, or a raised threshold, removes the tag from
+    assets that no longer match. An asset with no vectors for the current model (not embedded
+    yet) keeps the `auto` tags an enabled rule still assigns and loses the rest. The sweep
+    runs before the worker embeds new footage and between its batches, so a rule change does
+    not wait for the backlog. Scoring needs the ML service: while smart search is off or the
+    service is down, only removals happen (a deleted or disabled rule's tag goes from every
+    asset no other enabled rule with that tag covers); new matches and a raised threshold
+    wait for the service.
+  - **Unencodable prompts.** When the service refuses one rule's prompt (or returns a vector
+    that does not fit the index), that rule scores nothing but is not treated as deleted:
+    every `auto` row carrying its tag stays as it is, on new footage and in the sweep, while
+    the other rules apply normally. The worker retries a refused prompt on each pass and
+    sweeps again, with no rule change, once it encodes; a vector that does not fit waits for
+    the next rule change, start or model change.
+  - **Archived and trashed assets.** Rules score every asset in the index, which still
+    holds the frames of archived and trashed assets, so those get and keep `auto` tags too
+    (and have them on restore). Tag lists and `?tag=` hide them like any other tag, but a
+    preview's `count` and `matches` include them (`lifecycleState` says which).
+  - **Assistant removals.** An assistant removing or reverting a tag hides nothing, so a tag
+    an enabled rule assigns comes back as `auto` with the sweep that removal starts.
+  - **Proxies.** Proxies are never embedded, so they are not scored. An `auto` tag on a master
+    reaches its proxies (and renders and exports) as a `lineage` copy, like any other tag
+    ([schema.md](schema.md) "Tags and annotations").
+- **Precedence and removed tags.** `auto` ranks below `user`, `assistant` and `embedded` and
+  above `lineage`. A rule never touches a tag a person, an assistant or the file's keywords
+  already set on the asset, and removing the rule leaves those rows alone. When a person
+  removes an auto tag from an asset, the tag is hidden there (`asset_tags_hidden`): no rule
+  adds it back, and lineage does not copy it to that asset or below it. Adding the tag by
+  hand again lifts that.
+- **Choosing a threshold.** Text-to-image scores are low in absolute terms (see Tuning):
+  0.20 to 0.30 is typical for a good match with `ViT-B-32__openai`. Preview a rule before
+  saving it, and start high: a rule that is too loose tags many assets at once.
+
+### Tag rules API
+
+Signed-in users may list rules. Creating, changing, deleting and previewing them is for a
+person in an admin group: assistants (MCP sessions, `mcp:*` tokens) and devices are refused.
+
+- `GET /api/v1/tag-rules`: every rule.
+- `POST /api/v1/tag-rules` `{tag, prompt, threshold, enabled?}` (`enabled` defaults to true),
+  `PUT /api/v1/tag-rules/{id}` (same body; a missing `enabled` keeps the rule's current
+  state, so a disabled rule stays disabled), `DELETE /api/v1/tag-rules/{id}`. Each one is
+  audited (`tag_rule.created`, `tag_rule.updated`, `tag_rule.deleted`) and starts a sweep.
+- `POST /api/v1/tag-rules/preview` `{prompt, threshold}` (an unsaved rule) and
+  `POST /api/v1/tag-rules/{id}/preview` (a saved one, enabled or not) return `count` (how
+  many assets would be tagged now), `model` and `matches` (the best 20:
+  `assetId, nodeUuid, fileName, lifecycleState, score, frameMs`). A preview writes nothing
+  and is not audited. It returns `503` while smart search is off, the service is unreachable
+  or the index is loading, like a search.
+
+## Model and licence
+
+The default model is `ViT-B-32__openai` (OpenAI CLIP ViT-B/32, MIT licence, as packaged by
+Immich): 512 dimensions, **English only**. The vectors come back L2-normalised, so a dot
+product is the cosine similarity; branchDAM normalises again anyway.
+
+## Privacy
+
+Everything runs locally. Frames and queries go only to the machine-learning service at
+`faces.mlUrl`, which has no authentication: keep it on the deployment's private network (the
+compose profile publishes no port). Vectors are stored in the branchDAM database and held in
+its memory; no API response carries one.
+
+## Tuning
+
+- **`minScorePercent`** (18). Text-to-image similarity is low in absolute terms: a good match
+  is roughly 0.20–0.35. Raise it for fewer, surer results; lower it to see more.
+- **`maxResults`** (2000). The cap on one search's results.
+- **`frameIntervalSec`, `maxFramesPerClip`** (10, 8). More frames find short moments in long
+  clips at the cost of scan time and memory. Changing them affects new and changed assets
+  only.
+- **`concurrency`** (1, restart). Assets encoded at once; CPU-only services rarely gain from
+  more.
+- **Memory.** The index costs about 520 bytes per frame (512 int8 values plus overhead):
+  100,000 clips at 8 frames is roughly 400 MB.
+- **Model.** Changing `smartSearch.model` re-embeds the whole library; until a node is
+  re-embedded it does not match. Stored vectors of the old model are replaced node by node.

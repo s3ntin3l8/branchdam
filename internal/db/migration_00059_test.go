@@ -7,14 +7,14 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestMigration00056KeywordSearch(t *testing.T) {
+func TestMigration00059KeywordSearch(t *testing.T) {
 	database := openRawWriter(t, filepath.Join(t.TempDir(), "keywords.db"))
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.UpTo(database, migrationsDir, 55); err != nil {
+	if err := goose.UpTo(database, migrationsDir, 58); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(statement string, args ...any) {
@@ -37,14 +37,14 @@ func TestMigration00056KeywordSearch(t *testing.T) {
 	// A legacy row (fmt.Sprint of an array) written before the migration.
 	exec(`INSERT INTO node_metadata (node_id, source, key, value) VALUES (1, 'exiftool', 'XMP:Subject', '[seagull harbour]')`)
 	if fts("seagull") != 0 {
-		t.Fatal("keywords searchable before 00056")
+		t.Fatal("keywords searchable before 00059")
 	}
 
-	if err := goose.UpTo(database, migrationsDir, 56); err != nil {
+	if err := goose.UpTo(database, migrationsDir, 59); err != nil {
 		t.Fatal(err)
 	}
 	if fts("fujifilm") != 1 || fts("x") != 1 {
-		t.Fatal("00056 lost existing FTS content")
+		t.Fatal("00059 lost existing FTS content")
 	}
 	if fts("seagull") != 1 || fts("harbour") != 1 {
 		t.Fatal("legacy keyword row not indexed by the rebuild")
@@ -63,11 +63,11 @@ func TestMigration00056KeywordSearch(t *testing.T) {
 		t.Fatal("keyword delete not reindexed")
 	}
 
-	if err := goose.DownTo(database, migrationsDir, 55); err != nil {
+	if err := goose.DownTo(database, migrationsDir, 58); err != nil {
 		t.Fatal(err)
 	}
 	if fts("sunset") != 0 || fts("fujifilm") != 1 {
-		t.Fatal("down did not restore the 00055 index")
+		t.Fatal("down did not restore the 00058 index")
 	}
 	exec(`UPDATE node_metadata SET value = 'Canon' WHERE node_id = 1 AND key = 'EXIF:Make'`)
 	if fts("canon") != 1 {

@@ -37,6 +37,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 	"github.com/s3ntin3l8/branchdam/internal/prune"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	syncpkg "github.com/s3ntin3l8/branchdam/internal/sync"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
@@ -88,6 +89,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/people", s.handleListPeople)
 	huma.Get(api, "/api/v1/assets/{id}/faces", s.handleAssetFaces)
 	huma.Get(api, "/api/v1/faces/status", s.handleFaceStatus)
+	huma.Get(api, "/api/v1/smart-search/status", s.handleSmartSearchStatus)
 	huma.Get(api, "/api/v1/faces/clusters", s.handleListFaceClusters)
 	huma.Get(api, "/api/v1/faces/clusters/{id}", s.handleFaceClusterAppearances)
 	huma.Put(api, "/api/v1/faces/clusters/{id}", s.handleNameFaceCluster)
@@ -111,6 +113,12 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/location-suggestions/{id}/confirm", s.handleConfirmLocationSuggestion)
 	huma.Post(api, "/api/v1/location-suggestions/{id}/reject", s.handleRejectLocationSuggestion)
 	huma.Post(api, "/api/v1/location-suggestions/bulk", s.handleBulkLocationSuggestions)
+	huma.Get(api, "/api/v1/tag-rules", s.handleListTagRules)
+	huma.Post(api, "/api/v1/tag-rules", s.handleCreateTagRule)
+	huma.Post(api, "/api/v1/tag-rules/preview", s.handlePreviewTagRule)
+	huma.Put(api, "/api/v1/tag-rules/{id}", s.handleUpdateTagRule)
+	huma.Delete(api, "/api/v1/tag-rules/{id}", s.handleDeleteTagRule)
+	huma.Post(api, "/api/v1/tag-rules/{id}/preview", s.handlePreviewSavedTagRule)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Register(api, huma.Operation{
@@ -421,6 +429,15 @@ type assetDTO struct {
 	// resolved id.
 	UploadedByUserID *int64 `json:"uploadedByUserId,omitempty"`
 	SupersededBy     *int64 `json:"supersededBy,omitempty"`
+	// SmartMatch is set on a smart (semantic) search result: the cosine
+	// similarity of the query to the asset's best frame, and that frame's
+	// offset in milliseconds (0 for a still).
+	SmartMatch *smartMatchDTO `json:"smartMatch,omitempty"`
+}
+
+type smartMatchDTO struct {
+	Score   float64 `json:"score"`
+	FrameMs int64   `json:"frameMs"`
 }
 
 func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
@@ -492,11 +509,18 @@ type ListAssetsInput struct {
 	// Label matches the file's XMP:Label (Lightroom/Bridge colour label,
 	// e.g. "Red"), case-insensitively. Blank disables it.
 	Label string `query:"label" maxLength:"64"`
+	// Smart is a semantic search (docs/smart-search.md): assets whose
+	// frames look like the text, e.g. "red car on a bridge". It combines
+	// with every other filter (only the filtered assets are ranked) and is
+	// capped at smartSearch.maxResults matches. 503 while smart search is
+	// off or the Immich ML service is unreachable. Blank disables it.
+	Smart string `query:"smart" maxLength:"256"`
 	// Sort picks the list order from a fixed whitelist; anything else is
 	// a 422 from Huma's enum validation before the handler runs. The
-	// default uses bm25 for q, otherwise id DESC; explicit newest uses id DESC.
+	// default is relevance for smart, bm25 for q, otherwise id DESC;
+	// explicit newest uses id DESC. relevance without smart is id DESC.
 	// Every sort tiebreaks on id so paging stays stable.
-	Sort string `query:"sort" enum:"newest,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc"`
+	Sort string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc"`
 }
 
 // nameQueryParam normalises literal asset/user search input into
@@ -630,8 +654,61 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		return nil, err
 	}
 	sortKey := in.Sort
+	if sortKey == "" && strings.TrimSpace(in.Smart) != "" {
+		sortKey = "relevance"
+	}
 	if sortKey == "" && !nameQuery.Valid {
 		sortKey = "newest"
+	}
+
+	var smartParam sql.NullString
+	var smartBy map[int64]smartsearch.Match
+	if text := strings.TrimSpace(in.Smart); text != "" {
+		// Score only the assets the list's other filters let through, so
+		// smart=beach&person=Anna ranks all of Anna's clips rather than
+		// intersecting with a global top-N. With no other filter this is
+		// every live asset: the maxResults cap then counts only assets the
+		// list can show (never a trashed or superseded one).
+		var ids []int64
+		if !hasFilters {
+			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
+				NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
+				CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
+			})
+		} else {
+			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+				NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
+				LifecycleState: lifecycleState, CameraModel: cameraModel, GraphStatus: graphStatus,
+				StorageLocationID: storageLocationID, UploadedByUserID: uploadedByUserID,
+				CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
+			})
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list asset ids", err)
+		}
+		if ids == nil {
+			ids = []int64{}
+		}
+		matches, err := s.smartSearchMatches(ctx, text, ids)
+		if err != nil {
+			return nil, err
+		}
+		out := &ListAssetsOutput{}
+		out.Body.Assets = []assetDTO{}
+		if len(matches) == 0 {
+			return out, nil
+		}
+		smartBy = make(map[int64]smartsearch.Match, len(matches))
+		pairs := make([][2]float64, len(matches))
+		for i, m := range matches {
+			smartBy[m.NodeID] = m
+			pairs[i] = [2]float64{float64(m.NodeID), m.Score}
+		}
+		raw, err := json.Marshal(pairs)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("encode smart matches", err)
+		}
+		smartParam = sql.NullString{String: string(raw), Valid: true}
 	}
 
 	var rows []sqlcgen.MediaNode
@@ -639,14 +716,14 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 
 	if !hasFilters {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Sort: sortKey,
+			Limit: in.Limit, Offset: in.Offset, NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Smart: smartParam, Sort: sortKey,
 			CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
 		}
 		total, err = s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
-			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery,
+			NameQuery: nameQuery, FtsQuery: ftsQuery, Tag: tagQuery, Location: locationQuery, Person: personQuery, Smart: smartParam,
 			CapturedFrom: meta.capturedFrom, CapturedTo: meta.capturedTo, MinRating: meta.minRating, Label: meta.label,
 		})
 		if err != nil {
@@ -661,6 +738,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			Tag:               tagQuery,
 			Location:          locationQuery,
 			Person:            personQuery,
+			Smart:             smartParam,
 			Sort:              sortKey,
 			CapturedFrom:      meta.capturedFrom,
 			CapturedTo:        meta.capturedTo,
@@ -686,6 +764,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			CapturedTo:        meta.capturedTo,
 			MinRating:         meta.minRating,
 			Label:             meta.label,
+			Smart:             smartParam,
 			LifecycleState:    lifecycleState,
 			CameraModel:       cameraModel,
 			GraphStatus:       graphStatus,
@@ -701,6 +780,9 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	out.Body.Assets = make([]assetDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Assets[i] = toAssetDTO(r)
+		if m, ok := smartBy[r.ID]; ok {
+			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
+		}
 	}
 	out.Body.Total = total
 	return out, nil
