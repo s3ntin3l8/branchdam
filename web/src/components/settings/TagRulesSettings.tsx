@@ -29,6 +29,12 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// Several rules may share a tag (docs/smart-search.md), so a row's control
+// names carry the threshold too, keeping "Edit rule beach" unambiguous.
+function ruleLabel(rule: TagRule): string {
+  return `${rule.tag} (threshold ${rule.threshold.toFixed(2)})`;
+}
+
 function validateTagRuleInput(
   tagRaw: string,
   promptRaw: string,
@@ -72,8 +78,11 @@ function TagRulePreviewGrid({ prompt, threshold }: { prompt: string; threshold: 
       <ul aria-label="Preview matches" className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
         {preview.data.matches.map((m) => (
           <li key={m.nodeUuid}>
+            {/* A new tab, so following a match keeps the unsaved prompt and threshold being tuned. */}
             <Link
               to={`/assets/${m.assetId}`}
+              target="_blank"
+              rel="noreferrer"
               className="block rounded border border-neutral-800 bg-neutral-900 p-1 hover:border-neutral-600"
             >
               <Thumbnail
@@ -85,7 +94,15 @@ function TagRulePreviewGrid({ prompt, threshold }: { prompt: string; threshold: 
               <span className="mt-1 block truncate text-xs text-neutral-300" title={m.fileName}>
                 {m.fileName}
               </span>
-              <span className="block font-mono text-xs text-neutral-400">{m.score.toFixed(3)}</span>
+              <span className="flex items-center justify-between gap-1">
+                <span className="font-mono text-xs text-neutral-400">{m.score.toFixed(3)}</span>
+                {/* The index keeps archived and trashed footage, so the preview counts it too; say which. */}
+                {m.lifecycleState !== "ACTIVE" && (
+                  <span className="rounded border border-amber-800 px-1 text-[10px] uppercase text-amber-400">
+                    {m.lifecycleState.toLowerCase()}
+                  </span>
+                )}
+              </span>
             </Link>
           </li>
         ))}
@@ -277,6 +294,7 @@ export function TagRulesSettings() {
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-neutral-400">
           Text prompts that tag matching footage automatically, scored by smart search.
+          {me && !canEdit && " Only admins can edit rules and see their match counts."}
         </p>
         {canEdit && !createOpen && (
           <button
@@ -355,7 +373,7 @@ export function TagRulesSettings() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        aria-label={`Edit rule ${rule.tag}`}
+                        aria-label={`Edit rule ${ruleLabel(rule)}`}
                         onClick={() => {
                           updateRule.reset();
                           setCreateOpen(false);
@@ -367,7 +385,7 @@ export function TagRulesSettings() {
                       </button>
                       <button
                         type="button"
-                        aria-label={`Delete rule ${rule.tag}`}
+                        aria-label={`Delete rule ${ruleLabel(rule)}`}
                         onClick={() => {
                           deleteRule.reset();
                           setDeleteTarget(rule);

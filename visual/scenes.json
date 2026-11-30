@@ -159,7 +159,7 @@
       "name": "tag-rules",
       "path": "/settings#tag-rules",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "[aria-label=\"Edit rule mountains\"]" }],
+      "steps": [{ "click": "[aria-label^=\"Edit rule mountains \"]" }],
       "settle": "ul[aria-label=\"Preview matches\"]",
       "target": "section#tag-rules",
       "padding": 24

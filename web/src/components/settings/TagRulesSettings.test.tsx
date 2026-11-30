@@ -100,8 +100,9 @@ describe("TagRulesSettings", () => {
     expect(await screen.findByText("“a photo of a beach”")).toBeInTheDocument();
     await waitFor(() => expect(api.me).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Add rule" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit rule beach" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete rule beach" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Only admins can edit rules/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit rule beach (threshold 0.24)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete rule beach (threshold 0.24)" })).not.toBeInTheDocument();
     expect(api.previewSavedTagRule).not.toHaveBeenCalled();
   });
 
@@ -158,7 +159,7 @@ describe("TagRulesSettings", () => {
     vi.mocked(api.updateTagRule).mockResolvedValue({ ...beachRule, enabled: false });
     renderRules();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Edit rule beach" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit rule beach (threshold 0.24)" }));
     expect(screen.getByLabelText("Tag")).toHaveValue("beach");
     expect(screen.getByLabelText("Prompt")).toHaveValue("a photo of a beach");
     expect(screen.getByLabelText(/Threshold/)).toHaveValue("0.24");
@@ -184,7 +185,7 @@ describe("TagRulesSettings", () => {
     vi.mocked(api.deleteTagRule).mockResolvedValue({ ok: true });
     renderRules();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Delete rule beach" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete rule beach (threshold 0.24)" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Delete the rule for beach?");
 
@@ -192,7 +193,7 @@ describe("TagRulesSettings", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.deleteTagRule).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Delete rule beach" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete rule beach (threshold 0.24)" }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(api.deleteTagRule).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -202,7 +203,9 @@ describe("TagRulesSettings", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     vi.mocked(api.listTagRules).mockResolvedValue({ rules: [] });
-    vi.mocked(api.previewTagRule).mockResolvedValue(preview(23, ["DSC01101.ARW", "DSC01102.ARW"]));
+    const scored = preview(23, ["DSC01101.ARW", "DSC01102.ARW"]);
+    scored.matches[1].lifecycleState = "TRASHED";
+    vi.mocked(api.previewTagRule).mockResolvedValue(scored);
     renderRules();
 
     await user.click(await screen.findByRole("button", { name: "Add rule" }));
@@ -224,7 +227,12 @@ describe("TagRulesSettings", () => {
     const grid = await screen.findByRole("list", { name: "Preview matches" });
     expect(within(grid).getByText("DSC01101.ARW")).toBeInTheDocument();
     expect(within(grid).getByText("0.300")).toBeInTheDocument();
-    expect(within(grid).getAllByRole("link")[0]).toHaveAttribute("href", "/assets/10");
+    const links = within(grid).getAllByRole("link");
+    expect(links[0]).toHaveAttribute("href", "/assets/10");
+    // A new tab, so the unsaved prompt and threshold survive following a match.
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(within(links[0]).queryByText("trashed")).not.toBeInTheDocument();
+    expect(within(links[1]).getByText("trashed")).toBeInTheDocument();
     expect(screen.getByText(/23 assets would be tagged/)).toHaveTextContent("(best 2 shown)");
 
     // Moving the slider again re-scores once it settles.
@@ -242,7 +250,7 @@ describe("TagRulesSettings", () => {
     vi.mocked(api.previewTagRule).mockRejectedValue(new ApiError(503, "smart search is off"));
     renderRules();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Edit rule beach" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit rule beach (threshold 0.24)" }));
     expect(await screen.findByText("Preview failed: smart search is off", {}, { timeout: 2000 })).toBeInTheDocument();
   });
 });
