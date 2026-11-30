@@ -162,13 +162,20 @@ func TestTagRulesCRUDAndPreview(t *testing.T) {
 	require.False(t, updated.Enabled)
 	require.Equal(t, 0.5, updated.Threshold)
 	require.Equal(t, 2, sweeps.n)
+	// An update without enabled keeps the rule disabled.
+	rr = send(http.MethodPut, fmt.Sprintf("/api/v1/tag-rules/%d", created.ID), adminCookie, map[string]any{"tag": "beach", "prompt": "a beach", "threshold": 0.6})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &updated))
+	require.False(t, updated.Enabled)
+	require.Equal(t, 0.6, updated.Threshold)
+	require.Equal(t, 3, sweeps.n)
 	rr = send(http.MethodPut, "/api/v1/tag-rules/9999", adminCookie, map[string]any{"tag": "beach", "prompt": "a beach", "threshold": 0.5})
 	require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
 
 	// Delete.
 	rr = send(http.MethodDelete, fmt.Sprintf("/api/v1/tag-rules/%d", created.ID), adminCookie, nil)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	require.Equal(t, 3, sweeps.n)
+	require.Equal(t, 4, sweeps.n)
 	rr = send(http.MethodDelete, fmt.Sprintf("/api/v1/tag-rules/%d", created.ID), adminCookie, nil)
 	require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
 	rr = send(http.MethodPost, fmt.Sprintf("/api/v1/tag-rules/%d/preview", created.ID), adminCookie, nil)

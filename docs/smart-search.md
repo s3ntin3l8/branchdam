@@ -84,6 +84,16 @@ is indexed, and loses it when it stops matching. Code: `internal/smartsearch/rul
     service is down, only removals happen (a deleted or disabled rule's tag goes from every
     asset no other enabled rule with that tag covers); new matches and a raised threshold
     wait for the service.
+  - **Unencodable prompts.** When the service refuses one rule's prompt (or returns a vector
+    that does not fit the index), that rule scores nothing but is not treated as deleted:
+    every `auto` row carrying its tag stays as it is, on new footage and in the sweep, while
+    the other rules apply normally. The worker retries a refused prompt on each pass and
+    sweeps again, with no rule change, once it encodes; a vector that does not fit waits for
+    the next rule change, start or model change.
+  - **Archived and trashed assets.** Rules score every asset in the index, which still
+    holds the frames of archived and trashed assets, so those get and keep `auto` tags too
+    (and have them on restore). Tag lists and `?tag=` hide them like any other tag, but a
+    preview's `count` and `matches` include them (`lifecycleState` says which).
   - **Assistant removals.** An assistant removing or reverting a tag hides nothing, so a tag
     an enabled rule assigns comes back as `auto` with the sweep that removal starts.
   - **Proxies.** Proxies are never embedded, so they are not scored. An `auto` tag on a master
@@ -106,7 +116,8 @@ person in an admin group: assistants (MCP sessions, `mcp:*` tokens) and devices 
 
 - `GET /api/v1/tag-rules`: every rule.
 - `POST /api/v1/tag-rules` `{tag, prompt, threshold, enabled?}` (`enabled` defaults to true),
-  `PUT /api/v1/tag-rules/{id}` (same body), `DELETE /api/v1/tag-rules/{id}`. Each one is
+  `PUT /api/v1/tag-rules/{id}` (same body; a missing `enabled` keeps the rule's current
+  state, so a disabled rule stays disabled), `DELETE /api/v1/tag-rules/{id}`. Each one is
   audited (`tag_rule.created`, `tag_rule.updated`, `tag_rule.deleted`) and starts a sweep.
 - `POST /api/v1/tag-rules/preview` `{prompt, threshold}` (an unsaved rule) and
   `POST /api/v1/tag-rules/{id}/preview` (a saved one, enabled or not) return `count` (how

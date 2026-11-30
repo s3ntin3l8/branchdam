@@ -318,3 +318,52 @@ func TestTagRuleRemovalWhileSmartSearchIsOff(t *testing.T) {
 		t.Fatal("remaining rule's tag removed")
 	}
 }
+
+// A rule whose prompt cannot be encoded keeps its tags (the sweep must not
+// read it as deleted), and the next sweep after the prompt encodes again
+// re-scores it without a rule change.
+func TestTagRuleUnencodablePromptKeepsTags(t *testing.T) {
+	e := newEnv(t)
+	strong := e.indexed("strong.mp4", []float32{1, 0, 0, 0})
+	other := e.indexed("other.mp4", []float32{0, 1, 0, 0})
+	e.addRule("beach", "a photo of a beach", 0.5)
+	e.sweepNow(e.ruleWorker(beachEncoder), beachEncoder)
+	if _, ok := e.tagRows(strong)["beach"]; !ok {
+		t.Fatal("rule did not tag")
+	}
+
+	// A fresh worker (empty prompt cache) whose service refuses the prompt.
+	broken := textEncoder{vecs: map[string][]float32{}}
+	w := e.ruleWorker(broken)
+	e.sweepNow(w, broken)
+	if _, ok := e.tagRows(strong)["beach"]; !ok {
+		t.Fatal("rule's tag was deleted while its prompt could not be encoded")
+	}
+	if !w.sweptPartial {
+		t.Fatal("partial sweep not recorded")
+	}
+	// Per-node assignment keeps it too.
+	rules, partial, err := w.loadRules(context.Background(), broken, testModel)
+	if err != nil || !partial {
+		t.Fatalf("loadRules: partial=%v err=%v", partial, err)
+	}
+	w.applyNode(context.Background(), testModel, rules, strong)
+	if _, ok := e.tagRows(strong)["beach"]; !ok {
+		t.Fatal("per-node pass deleted an unscored rule's tag")
+	}
+
+	// The prompt encodes again, and the node now scores below the
+	// threshold: the retry sweep runs with no rule change and removes it.
+	if err := e.idx.Set(testModel, strong, []Frame{{Vec: []float32{0, 0, 1, 0}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.maybeSweep(context.Background(), beachEncoder, testModel); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.tagRows(strong)["beach"]; ok {
+		t.Fatal("retry sweep did not re-score the rule")
+	}
+	if len(e.tagRows(other)) != 0 || w.sweptPartial {
+		t.Fatal("unexpected state after the retry sweep")
+	}
+}

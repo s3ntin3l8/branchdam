@@ -48,14 +48,15 @@ func toTagRuleDTO(r sqlcgen.TagRule) tagRuleDTO {
 	}
 }
 
-// tagRuleBody is the create/update body. Enabled defaults to true.
+// tagRuleBody is the create/update body. A missing enabled means true on
+// create and the stored value on update.
 type tagRuleBody struct {
 	Tag    string `json:"tag" doc:"The tag to assign; normalised like an asset tag"`
 	Prompt string `json:"prompt" doc:"The CLIP text prompt, 1 to 256 characters"`
 	// Threshold is the CLIP cosine score (best frame) at or above which an
 	// asset gets the tag.
 	Threshold float64 `json:"threshold" minimum:"0" maximum:"1"`
-	Enabled   *bool   `json:"enabled,omitempty"`
+	Enabled   *bool   `json:"enabled,omitempty" doc:"Defaults to true on create; omitted on update keeps the rule's current state"`
 }
 
 type tagRuleFields struct {
@@ -187,6 +188,13 @@ func (s *Server) handleUpdateTagRule(ctx context.Context, in *UpdateTagRuleInput
 	}
 	var rule sqlcgen.TagRule
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		if in.Body.Enabled == nil {
+			cur, err := q.GetTagRule(ctx, in.ID)
+			if err != nil {
+				return err
+			}
+			f.enabled = cur.Enabled
+		}
 		rule, err = q.UpdateTagRule(ctx, sqlcgen.UpdateTagRuleParams{
 			ID: in.ID, Tag: f.tag, Prompt: f.prompt, Threshold: f.threshold, Enabled: f.enabled,
 		})

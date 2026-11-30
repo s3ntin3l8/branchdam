@@ -28,7 +28,9 @@ import (
 // SweepBatchSize is how many nodes one sweep transaction reconciles.
 const SweepBatchSize = 200
 
-// rule is an enabled tag rule with its prompt's text vector.
+// rule is an enabled tag rule with its prompt's text vector. vec is nil
+// when the prompt could not be encoded: such a rule scores nothing, and the
+// auto rows carrying its tag are kept as they are rather than removed.
 type rule struct {
 	id        int64
 	tag       string
@@ -48,12 +50,13 @@ func (w *Worker) RequestRuleSweep() {
 
 // loadRules reads the enabled rules and encodes their prompts (cached).
 // ErrUnavailable and a cancelled ctx abort; a prompt the service refuses
-// otherwise drops that rule (logged), so one bad prompt cannot stall the
-// embedding of new footage.
-func (w *Worker) loadRules(ctx context.Context, enc Encoder, model string) ([]rule, error) {
+// otherwise leaves that rule with a nil vec (logged), so one bad prompt
+// neither stalls the embedding of new footage nor costs the rule its
+// existing tags. partial reports whether any rule was left unencoded.
+func (w *Worker) loadRules(ctx context.Context, enc Encoder, model string) (rules []rule, partial bool, err error) {
 	rows, err := w.db.Reader.ListEnabledTagRules(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list tag rules: %w", err)
+		return nil, false, fmt.Errorf("list tag rules: %w", err)
 	}
 	out := make([]rule, 0, len(rows))
 	keep := make(map[cacheKey]bool, len(rows))
@@ -67,14 +70,15 @@ func (w *Worker) loadRules(ctx context.Context, enc Encoder, model string) ([]ru
 			vec, err = enc.EncodeText(ctx, key.text)
 			if err != nil {
 				if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
-					return nil, err
+					return nil, false, err
 				}
-				w.log.Warn("smartsearch: tag rule prompt not encoded; rule skipped", "rule", r.ID, "err", err)
-				continue
+				w.log.Warn("smartsearch: tag rule prompt not encoded; its tags are kept as they are", "rule", r.ID, "err", err)
+				vec, partial = nil, true
+			} else {
+				w.ruleMu.Lock()
+				w.ruleVecs[key] = vec
+				w.ruleMu.Unlock()
 			}
-			w.ruleMu.Lock()
-			w.ruleVecs[key] = vec
-			w.ruleMu.Unlock()
 		}
 		out = append(out, rule{id: r.ID, tag: r.Tag, threshold: r.Threshold, vec: vec})
 	}
@@ -86,23 +90,30 @@ func (w *Worker) loadRules(ctx context.Context, enc Encoder, model string) ([]ru
 		}
 	}
 	w.ruleMu.Unlock()
-	return out, nil
+	return out, partial, nil
 }
 
 // score returns, per node, the tags the rules assign it: the best score of
 // any rule with that tag, when at or above that rule's threshold. ids nil
-// scores every indexed node. A rule whose vector the index refuses (a
-// dimension mismatch) matches nothing.
-func (w *Worker) score(model string, rules []rule, ids []int64) (map[int64]map[string]tags.AutoTag, error) {
+// scores every indexed node. It also returns the tags of the rules it could
+// not score (no vector, or one the index refuses for its dimension): the
+// caller keeps those tags' existing auto rows instead of removing them.
+func (w *Worker) score(model string, rules []rule, ids []int64) (map[int64]map[string]tags.AutoTag, map[string]bool, error) {
 	want := map[int64]map[string]tags.AutoTag{}
+	unscored := map[string]bool{}
 	for _, r := range rules {
+		if r.vec == nil {
+			unscored[r.tag] = true
+			continue
+		}
 		matches, err := w.idx.Search(Query{Model: model, Vec: r.vec, IDs: ids, MinScore: r.threshold})
 		if errors.Is(err, ErrDimension) {
-			w.log.Warn("smartsearch: tag rule vector does not fit the index; rule skipped", "rule", r.id, "err", err)
+			w.log.Warn("smartsearch: tag rule vector does not fit the index; its tags are kept as they are", "rule", r.id, "err", err)
+			unscored[r.tag] = true
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, m := range matches {
 			if want[m.NodeID] == nil {
@@ -113,7 +124,38 @@ func (w *Worker) score(model string, rules []rule, ids []int64) (map[int64]map[s
 			}
 		}
 	}
-	return want, nil
+	return want, unscored, nil
+}
+
+// retainAuto adds to want, for the nodes in ids, every existing auto row
+// whose tag keep(node) holds: rows that cannot be re-scored right now stay
+// as they are (the higher confidence wins where a scored rule also assigns
+// the tag). It reads inside the caller's transaction, so the rows it keeps
+// are the ones SetAutoTx then reconciles.
+func retainAuto(ctx context.Context, q *sqlcgen.Queries, ids []int64, want map[int64]map[string]tags.AutoTag, keep func(nodeID int64, tag string) bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := q.ListAutoTagsIn(ctx, string(raw))
+	if err != nil {
+		return fmt.Errorf("list auto tags: %w", err)
+	}
+	for _, row := range rows {
+		if !keep(row.NodeID, row.Tag) {
+			continue
+		}
+		if want[row.NodeID] == nil {
+			want[row.NodeID] = map[string]tags.AutoTag{}
+		}
+		if cur, ok := want[row.NodeID][row.Tag]; !ok || row.Confidence.Float64 > cur.Confidence {
+			want[row.NodeID][row.Tag] = tags.AutoTag{Confidence: row.Confidence.Float64, Model: row.Model.String}
+		}
+	}
+	return nil
 }
 
 // applyNode reconciles one freshly indexed node's auto rows with rules in
@@ -122,11 +164,17 @@ func (w *Worker) applyNode(ctx context.Context, model string, rules []rule, node
 	if w.idx == nil {
 		return
 	}
-	want, err := w.score(model, rules, []int64{nodeID})
+	want, unscored, err := w.score(model, rules, []int64{nodeID})
 	if err == nil {
 		var changed bool
+		ids := []int64{nodeID}
 		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
-			changed, err = tags.SetAutoTx(ctx, q, []int64{nodeID}, want)
+			if len(unscored) > 0 {
+				if err := retainAuto(ctx, q, ids, want, func(_ int64, tag string) bool { return unscored[tag] }); err != nil {
+					return err
+				}
+			}
+			changed, err = tags.SetAutoTx(ctx, q, ids, want)
 			return err
 		})
 		if err == nil {
@@ -143,20 +191,27 @@ func (w *Worker) applyNode(ctx context.Context, model string, rules []rule, node
 }
 
 // maybeSweep runs a sweep when one was requested (or the model changed)
-// since the last successful one.
+// since the last successful one, or when the last one had to leave a rule
+// unscored (its prompt could not be encoded) and every prompt encodes now.
 func (w *Worker) maybeSweep(ctx context.Context, enc Encoder, model string) error {
 	gen := w.ruleGen.Load()
-	if w.idx == nil || (gen == w.sweptGen && model == w.sweptModel) {
+	current := gen == w.sweptGen && model == w.sweptModel
+	if w.idx == nil || (current && !w.sweptPartial) {
 		return nil
 	}
-	rules, err := w.loadRules(ctx, enc, model)
+	rules, partial, err := w.loadRules(ctx, enc, model)
 	if err != nil {
 		return err
+	}
+	if current && partial {
+		// Still unencodable and nothing else changed: a sweep would keep
+		// exactly what is there.
+		return nil
 	}
 	if err := w.sweep(ctx, model, rules); err != nil {
 		return err
 	}
-	w.sweptGen, w.sweptModel = gen, model
+	w.sweptGen, w.sweptModel, w.sweptPartial = gen, model, partial
 	return nil
 }
 
@@ -234,9 +289,10 @@ func (w *Worker) prune(ctx context.Context) error {
 // sweep reconciles the auto rows of every indexed node, and of every node
 // holding one, with rules. A node without vectors for model (not embedded
 // yet, or not embeddable) cannot be scored: it keeps the auto rows whose
-// tag an enabled rule still assigns, and loses the rest.
+// tag an enabled rule still assigns, and loses the rest. A rule that could
+// not be scored keeps its tag's existing auto rows on every node.
 func (w *Worker) sweep(ctx context.Context, model string, rules []rule) error {
-	want, err := w.score(model, rules, nil)
+	want, unscored, err := w.score(model, rules, nil)
 	if err != nil {
 		return err
 	}
@@ -255,30 +311,15 @@ func (w *Worker) sweep(ctx context.Context, model string, rules []rule) error {
 			stale = append(stale, id)
 		}
 	}
-	if len(stale) > 0 {
-		ruleTags := make(map[string]bool, len(rules))
-		for _, r := range rules {
-			ruleTags[r.tag] = true
+	ruleTags := make(map[string]bool, len(rules))
+	for _, r := range rules {
+		ruleTags[r.tag] = true
+	}
+	keep := func(nodeID int64, tag string) bool {
+		if inIndex[nodeID] {
+			return unscored[tag]
 		}
-		for start := 0; start < len(stale); start += SweepBatchSize {
-			ids, err := json.Marshal(stale[start:min(start+SweepBatchSize, len(stale))])
-			if err != nil {
-				return err
-			}
-			rows, err := w.db.Reader.ListAutoTagsIn(ctx, string(ids))
-			if err != nil {
-				return fmt.Errorf("list auto tags: %w", err)
-			}
-			for _, row := range rows {
-				if !ruleTags[row.Tag] {
-					continue
-				}
-				if want[row.NodeID] == nil {
-					want[row.NodeID] = map[string]tags.AutoTag{}
-				}
-				want[row.NodeID][row.Tag] = tags.AutoTag{Confidence: row.Confidence.Float64, Model: row.Model.String}
-			}
-		}
+		return ruleTags[tag]
 	}
 	scope := mergeSorted(indexed, stale)
 	changed := false
@@ -288,6 +329,11 @@ func (w *Worker) sweep(ctx context.Context, model string, rules []rule) error {
 		}
 		batch := scope[start:min(start+SweepBatchSize, len(scope))]
 		err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			if len(stale) > 0 || len(unscored) > 0 {
+				if err := retainAuto(ctx, q, batch, want, keep); err != nil {
+					return err
+				}
+			}
 			c, err := tags.SetAutoTx(ctx, q, batch, want)
 			changed = changed || c
 			return err

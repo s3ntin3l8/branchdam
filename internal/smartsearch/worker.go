@@ -80,14 +80,16 @@ type Worker struct {
 	notify    func()
 
 	// Tag rules (rules.go): ruleGen counts sweep requests; sweptGen and
-	// sweptModel record the last successful sweep, prunedGen the last
-	// removal-only prune (touched only by Run).
-	ruleGen    atomic.Int64
-	sweptGen   int64
-	sweptModel string
-	prunedGen  int64
-	ruleMu     sync.Mutex
-	ruleVecs   map[cacheKey][]float32
+	// sweptModel record the last successful sweep (sweptPartial: it left a
+	// rule unscored), prunedGen the last removal-only prune (touched only
+	// by Run).
+	ruleGen      atomic.Int64
+	sweptGen     int64
+	sweptModel   string
+	sweptPartial bool
+	prunedGen    int64
+	ruleMu       sync.Mutex
+	ruleVecs     map[cacheKey][]float32
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -291,7 +293,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if len(rows) == 0 {
 			return stats, nil
 		}
-		rules, err := w.loadRules(ctx, enc, cfg.Model)
+		rules, _, err := w.loadRules(ctx, enc, cfg.Model)
 		if err != nil {
 			return stats, err
 		}

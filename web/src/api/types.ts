@@ -829,7 +829,7 @@ export interface TagRuleInput {
   tag: string;
   prompt: string;
   threshold: number;
-  /** Defaults to true. */
+  /** Defaults to true on create; omitted on update keeps the current state. */
   enabled?: boolean;
 }
 
