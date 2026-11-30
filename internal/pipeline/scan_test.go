@@ -2460,3 +2460,96 @@ func TestProcessFileRefusesFileChangedSinceRecord(t *testing.T) {
 		t.Fatalf("grown file: err = %v, want ErrFileChangedDuringHash", err)
 	}
 }
+
+// TestScanVideoCaptureTimeAndOverwriteOnDiffer covers both pipeline acceptance
+// criteria for video capture time:
+//  1. Scanning a video through RunScan -> Commit with a fake exiftool row sets
+//     media_nodes.captured_at_unix and persists internal:capture_time_source
+//     under source='internal' in node_metadata.
+//  2. A node scanned earlier with NULL captured_at_unix gets it filled (along
+//     with internal:capture_time_source) on the next scan pass via
+//     overwrite-on-differ.
+func TestScanVideoCaptureTimeAndOverwriteOnDiffer(t *testing.T) {
+	binDir := t.TempDir()
+	jsonPath := filepath.Join(binDir, "exiftool.json")
+	exiftoolScript := filepath.Join(binDir, "exiftool")
+	scriptBody := "#!/bin/sh\ncat \"" + jsonPath + "\"\n"
+	if err := os.WriteFile(exiftoolScript, []byte(scriptBody), 0o755); err != nil {
+		t.Fatalf("write fake exiftool: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	videoPath := filepath.Join(resolvedRoot, "DJI_20260812162000_0038_D.MP4")
+	writeFile(t, videoPath, "fake mp4 payload")
+
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := scanTestDeps(t, database, resolvedRoot, locationID)
+	deps.Prober = probe.New()
+	if !deps.Prober.HasExiftool() {
+		t.Fatal("expected fake exiftool on PATH")
+	}
+	location := storage.Location{ID: locationID, Name: "video-scan", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	// Pass 1: zero QuickTime:CreateDate -> captured_at_unix must remain NULL.
+	if err := os.WriteFile(jsonPath, []byte(`[{"QuickTime:CreateDate":"0000:00:00 00:00:00"}]`), 0o644); err != nil {
+		t.Fatalf("write pass-1 exiftool json: %v", err)
+	}
+	job1, err := RunScan(ctx, deps, location)
+	if err != nil {
+		t.Fatalf("RunScan pass 1: %v", err)
+	}
+	if res := waitJobDone(t, database, job1); res.State != "COMPLETED" {
+		t.Fatalf("pass 1 state = %q, want COMPLETED (err=%v)", res.State, res.LastError)
+	}
+
+	node, err := database.Reader.GetLiveNodeByPath(ctx, videoPath)
+	if err != nil {
+		t.Fatalf("GetLiveNodeByPath pass 1: %v", err)
+	}
+	if node.CapturedAtUnix.Valid {
+		t.Fatalf("pass 1 captured_at_unix = %+v, want NULL", node.CapturedAtUnix)
+	}
+
+	// Pass 2: valid QuickTime:CreateDate -> overwrite-on-differ fills both
+	// captured_at_unix and node_metadata(internal:capture_time_source).
+	if err := os.WriteFile(jsonPath, []byte(`[{"QuickTime:CreateDate":"2026:08:12 08:20:00","QuickTime:Encoder":"DJI NEO2"}]`), 0o644); err != nil {
+		t.Fatalf("write pass-2 exiftool json: %v", err)
+	}
+	job2, err := RunScan(ctx, deps, location)
+	if err != nil {
+		t.Fatalf("RunScan pass 2: %v", err)
+	}
+	if res := waitJobDone(t, database, job2); res.State != "COMPLETED" {
+		t.Fatalf("pass 2 state = %q, want COMPLETED (err=%v)", res.State, res.LastError)
+	}
+
+	node, err = database.Reader.GetLiveNodeByPath(ctx, videoPath)
+	if err != nil {
+		t.Fatalf("GetLiveNodeByPath pass 2: %v", err)
+	}
+	wantUnix := time.Date(2026, 8, 12, 8, 20, 0, 0, time.UTC).Unix()
+	if !node.CapturedAtUnix.Valid || node.CapturedAtUnix.Int64 != wantUnix {
+		t.Fatalf("pass 2 captured_at_unix = %+v, want %d", node.CapturedAtUnix, wantUnix)
+	}
+
+	meta, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("ListNodeMetadata: %v", err)
+	}
+	foundSource := ""
+	for _, m := range meta {
+		if m.Source == "internal" && m.Key == "internal:capture_time_source" {
+			foundSource = m.Value
+		}
+	}
+	if foundSource != probe.CaptureSourceQuickTimeUTC {
+		t.Errorf("internal:capture_time_source = %q, want %q", foundSource, probe.CaptureSourceQuickTimeUTC)
+	}
+}

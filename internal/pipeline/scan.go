@@ -1099,6 +1099,7 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 			result.DocumentID = exif.DocumentID
 			result.DerivedFromID = exif.DerivedFromID
 			result.CapturedAt = exif.CapturedAt
+			result.CapturedAtSource = exif.CapturedAtSource
 			result.CameraModel = exif.Model
 			result.Make = exif.Make
 			result.LensModel = exif.LensModel

@@ -38,6 +38,7 @@ type Result struct {
 	DocumentID         string
 	DerivedFromID      string
 	CapturedAt         *time.Time
+	CapturedAtSource   string
 	CameraModel        string
 
 	// New in #33. Typed fields mirror probe.ExifResult; persisted as

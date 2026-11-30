@@ -344,6 +344,31 @@ These are `EXISTS` checks on `node_metadata`'s primary key, the same shape as
 the tag, person and location filters, so rating and label are not copied onto
 `media_nodes`.
 
+### Capture time extraction and sources
+
+`probe.capturedAt` resolves `media_nodes.captured_at_unix` using a fixed
+precedence list (first hit wins) and records which tag class produced it in
+`node_metadata` (`source = 'internal'`, `key = 'internal:capture_time_source'`):
+
+1. `Composite:SubSecDateTimeOriginal` with an explicit offset (`exif_offset`).
+2. `EXIF:DateTimeOriginal` + `EXIF:OffsetTimeOriginal` (`exif_offset`).
+3. `XML:CreationDateValue` with an offset (Sony XAVC NRT XML, `sony_xml`), then
+   `QuickTime:CreationDate` / `Keys:CreationDate` with an offset (Apple, `keys`).
+4. `XMP:DateTimeOriginal` / `XMP-exif:DateTimeOriginal` (`xmp` when an offset
+   is present; `exif_local` when zone-less, parsed as UTC).
+5. `EXIF:DateTimeOriginal` without an offset, parsed as UTC (`exif_local`).
+6. `QuickTime:CreateDate`, falling back to `QuickTime:MediaCreateDate`, parsed
+   as UTC, skipping `0000:00:00 00:00:00` and pre-1990 dates (`quicktime_utc`).
+   When `QuickTime:AndroidVersion` or `QuickTime:AndroidModel` is present and
+   `QuickTime:Duration` is positive, the duration rounded to whole seconds is
+   subtracted to correct end-of-recording container timestamps
+   (`quicktime_utc_end`).
+
+`pipeline/commit.go` (`reconcilePromotedColumns`) overwrites `captured_at_unix`
+whenever a freshly probed value differs ("overwrite-on-differ"), so existing
+rows with a `NULL` or stale `captured_at_unix` are repaired on the next full
+scan without a backfill migration.
+
 ### Tags and annotations
 
 `asset_tags` and `asset_annotations` (migration 00048) hold text a
