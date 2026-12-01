@@ -47,6 +47,7 @@ const (
 	EventScanCancelled      = "scan.cancelled"
 	EventRestart            = "restart.executed"
 	EventSettingsUpdated    = "settings.updated"
+	EventThumbnailsRetried  = "thumbnails.retried"
 	EventStorageLocationPut = "storage_location.upserted"
 	EventStorageLocationDel = "storage_location.deleted"
 	EventPruneExecuted      = "prune.executed"
@@ -213,32 +214,34 @@ type Filter struct {
 // want to log a background event without a Principal should pass
 // SystemActor instead of a Principal.
 func (s *Service) WriteActorAudit(ctx context.Context, p auth.Principal, event, resourceType, resourceID string, details any) error {
+	params, err := s.PrepareActorAudit(ctx, p, event, resourceType, resourceID, details)
+	if err != nil {
+		return err
+	}
+	return s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertActorAudit(ctx, params)
+	})
+}
+
+// PrepareActorAudit resolves attribution before the caller's writer
+// transaction. Resolving a user may itself write to the database.
+func (s *Service) PrepareActorAudit(ctx context.Context, p auth.Principal, event, resourceType, resourceID string, details any) (sqlcgen.InsertActorAuditParams, error) {
 	userID, kind, name := resolveActor(ctx, p, s.users)
 	detailsJSON, err := marshalDetails(details)
 	if err != nil {
-		return fmt.Errorf("audit: marshal details: %w", err)
+		return sqlcgen.InsertActorAuditParams{}, fmt.Errorf("audit: marshal details: %w", err)
 	}
-	return s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		var userIDArg sql.NullInt64
-		if userID != 0 {
-			userIDArg = sql.NullInt64{Int64: userID, Valid: true}
-		}
-		var ridArg sql.NullString
-		if resourceID != "" {
-			ridArg = sql.NullString{String: resourceID, Valid: true}
-		}
-		return q.InsertActorAudit(ctx, sqlcgen.InsertActorAuditParams{
-			ActorUserID:  userIDArg,
-			ActorKind:    kind,
-			ActorName:    name,
-			Event:        event,
-			ResourceType: resourceType,
-			ResourceID:   ridArg,
-			DetailsJson:  detailsJSON,
-			AuthProvider: auditAuthProvider(p, kind),
-			PatID:        auditPatID(p),
-		})
-	})
+	return sqlcgen.InsertActorAuditParams{
+		ActorUserID:  sql.NullInt64{Int64: userID, Valid: userID != 0},
+		ActorKind:    kind,
+		ActorName:    name,
+		Event:        event,
+		ResourceType: resourceType,
+		ResourceID:   sql.NullString{String: resourceID, Valid: resourceID != ""},
+		DetailsJson:  detailsJSON,
+		AuthProvider: auditAuthProvider(p, kind),
+		PatID:        auditPatID(p),
+	}, nil
 }
 
 // SystemActor is the Principal shape background workers should pass

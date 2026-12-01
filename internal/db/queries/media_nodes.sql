@@ -25,7 +25,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -234,7 +234,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -445,7 +445,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE id = ?1;
 
@@ -460,7 +460,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -477,7 +477,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -494,7 +494,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -514,7 +514,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -535,7 +535,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -551,7 +551,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE camera_serial = ?1
   AND captured_at_unix >= ?2
@@ -575,7 +575,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -609,7 +609,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           captured_at_unix, camera_model, filename_stem,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-          uploaded_by_user_id;
+          uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability;
 
 -- name: ArchiveMediaNode :exec
 -- Step 1 of a version collision (docs/schema.md fix #3): archive the OLD
@@ -829,7 +829,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE node_uuid = ?1;
 
@@ -841,7 +841,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -941,17 +941,9 @@ WHERE n.storage_location_id = ?1
 ORDER BY n.id;
 
 -- name: ListPendingThumbnails :many
--- internal/thumbs.Worker's claim query: up to ?2 PENDING nodes oldest-first
--- (by id, this codebase's usual FIFO tiebreak), backed by 00007's partial
--- index idx_media_nodes_thumb_pending (WHERE thumb_state = 'PENDING'), so
--- the index stays cheap as the backlog drains rather than scanning every
--- row regardless of state. thumb_attempts < ?1 excludes a node that has
--- already exhausted the worker's retry bound -- a permanently-broken
--- source (corrupt file, unsupported format that errors rather than
--- returning thumbs.ErrUnsupported) stops being retried every pass forever,
--- mirroring remote_sync_state's retry_count bound
--- (ResetRemoteSyncStateFailed). lifecycle_state excludes MISSING/ARCHIVED:
--- there is no live file left to read a thumbnail from.
+-- Claim eligible PENDING thumbnails oldest-first by id, using 00007's
+-- partial pending index. Skip rows in backoff, rows at the retry limit,
+-- and lifecycle states without live media to read.
 --
 -- Joined against storage_locations to exclude TIER0_LOCAL_STAGING (#231):
 -- workstation-local staging a future offline-ingest agent may record a node
@@ -967,19 +959,53 @@ FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'PENDING'
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-  AND n.thumb_attempts < ?1
+  AND n.thumb_attempts < sqlc.arg(thumb_attempts)
+  AND n.thumb_next_attempt_unix <= sqlc.arg(now_unix)
   AND s.tier <> 'TIER0_LOCAL_STAGING'
 ORDER BY n.id
-LIMIT ?2;
+LIMIT sqlc.arg(batch_size);
 
 -- name: SetThumbState :exec
--- The caller passes the effective thumb_attempts value itself (0 on a
--- successful READY -- a later invalidation starts the attempt count fresh
--- again; current+1 on a FAILED retry) rather than this query
--- incrementing/resetting on its own, so one statement serves every
--- transition -- same "caller passes effective values" contract as
--- UpdateMediaNodePromotedColumns above.
-UPDATE media_nodes SET thumb_state = ?2, thumb_attempts = ?3, updated_at = unixepoch() WHERE id = ?1;
+-- The caller passes the retry deadline for PENDING attempts, or the
+-- capability fingerprint for terminal failures. Both are cleared on READY.
+UPDATE media_nodes
+SET thumb_state = ?2, thumb_attempts = ?3, thumb_next_attempt_unix = ?4,
+    thumb_capability = ?5, updated_at = unixepoch()
+WHERE id = ?1;
+
+-- name: RequeueStaleTerminalThumbnails :many
+-- Bound each startup writer transaction and resume after the last id
+-- updated. The empty fingerprint on pre-migration rows is also stale.
+-- Reset dormant nodes too so the retry is ready when they become claimable.
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE id IN (
+    SELECT n.id FROM media_nodes n
+    WHERE n.thumb_state IN ('FAILED', 'UNSUPPORTED')
+      AND n.id > sqlc.arg(after_id)
+      AND n.thumb_capability <> sqlc.arg(capability)
+    ORDER BY n.id
+    LIMIT sqlc.arg(batch_size)
+)
+RETURNING media_nodes.id;
+
+-- name: CountClaimableTerminalThumbnails :one
+-- Count only nodes that ListPendingThumbnails can claim once reset.
+-- Run in the same writer transaction as RequeueTerminalThumbnails.
+SELECT count(*)
+FROM media_nodes n
+JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE n.thumb_state IN ('FAILED', 'UNSUPPORTED')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND s.tier <> 'TIER0_LOCAL_STAGING';
+
+-- name: RequeueTerminalThumbnails :exec
+-- Reset terminal rows with any fingerprint, including dormant nodes.
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE thumb_state IN ('FAILED', 'UNSUPPORTED');
 
 -- name: InvalidateThumbnail :exec
 -- Resets a node's thumbnail generation state to PENDING with attempts
@@ -994,7 +1020,10 @@ UPDATE media_nodes SET thumb_state = ?2, thumb_attempts = ?3, updated_at = unixe
 -- refreshNodeAfterInPlaceWrite is the one place a node's fast_hash changes
 -- while its node_uuid is preserved (the inherit-metadata endpoint's
 -- post-write DB sync, #188).
-UPDATE media_nodes SET thumb_state = 'PENDING', thumb_attempts = 0, updated_at = unixepoch() WHERE id = ?1;
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE id = ?1;
 
 -- name: GetMediaNodeByFullHash :one
 -- Strict dedup: find an active or hidden node with the given BLAKE3 full_hash.
@@ -1078,7 +1107,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC

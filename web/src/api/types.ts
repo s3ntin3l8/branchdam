@@ -1035,6 +1035,10 @@ export interface PutSettingsRequest {
   unset?: string[];
 }
 
+export interface RetryFailedThumbnailsResponse {
+  requeued: number;
+}
+
 export interface PostRestartResponse {
   ok: boolean;
 }

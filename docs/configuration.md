@@ -366,10 +366,18 @@ through `storage.Guard` — see `internal/thumbs`' package doc.
 | `workers` | int | `0` (auto: `min(4, NumCPU)`) | Goroutine count the worker fans a batch out across for `Generate`/encode, which is CPU/exiftool-subprocess-bound. Mirrors `workers.hashWorkers`' "0 = auto" convention. Each node's DB write still serializes through the single-connection writer pool regardless of this value. |
 | `intervalSecs` | int | `0` (auto: `thumbs.DefaultInterval`, 5s) | Polling interval between batches when the pending-thumbnail queue is empty, mirroring `storageLocations[].sweepIntervalSecs`. |
 
-`thumb_state` on a node is one of `PENDING` (queued or just invalidated), `READY` (cached JPEG
-exists at `Cache.Path(uuid)`), `UNSUPPORTED` (neither natively decodable, nor carrying an embedded
-preview, nor — for video — yielding a decodable poster frame via `ffmpeg` — terminal, not
-retried), or `FAILED` (retried up to `internal/thumbs.DefaultMaxAttempts` times, then left alone).
+`thumb_state` is `PENDING` while a thumbnail is queued or waiting for its retry deadline,
+`READY` when the cached JPEG exists, `UNSUPPORTED` when generation finds no usable decoder,
+embedded preview or video poster, and `FAILED` when generation uses up its attempt budget.
+The default five attempts include the initial attempt and four retries, delayed by
+30 seconds, 1 minute, 2 minutes and 4 minutes.
+
+On startup the worker requeues `FAILED` and `UNSUPPORTED` thumbnails if their recorded
+decoder capability version or availability of `ffmpeg` or `exiftool` differs from the current
+installation. Admins can also reset both states through **Settings → Maintenance → Retry failed
+thumbnails**. The action reports thumbnails eligible for the worker. Other reset rows wait until
+they become active or hidden in a server-readable storage tier.
+
 `GET /api/v1/assets/{id}/thumbnail` 404s unless `thumb_state = READY`.
 
 Video files get a thumbnail the same way RAW stills do: `Cache.Generate` falls back to

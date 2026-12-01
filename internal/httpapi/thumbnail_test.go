@@ -2,12 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -268,5 +270,113 @@ func TestHandleThumbnailNotFoundWhenUnknownID(t *testing.T) {
 
 	if rr.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", rr.Code)
+	}
+}
+
+func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
+	srv := newAuditWiredServer(t, true, true, nil)
+	ctx := context.Background()
+	failed := thumbnailTestNode(t, srv.db, "FAILED")
+	nodes := []struct {
+		state, lifecycle string
+		staging          bool
+	}{
+		{state: "FAILED", lifecycle: "ACTIVE"},
+		{state: "UNSUPPORTED", lifecycle: "HIDDEN"},
+		{state: "READY", lifecycle: "ACTIVE"},
+		{state: "PENDING", lifecycle: "ACTIVE"},
+		{state: "FAILED", lifecycle: "MISSING"},
+		{state: "UNSUPPORTED", lifecycle: "ACTIVE", staging: true},
+	}
+	ids := []int64{failed.ID}
+	stagingDir := t.TempDir()
+	if err := srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		staging, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "thumb-test-staging", RootPath: stagingDir, Tier: "TIER0_LOCAL_STAGING",
+		})
+		if err != nil {
+			return err
+		}
+		for i, fixture := range nodes {
+			if i > 0 {
+				locID, dir := failed.StorageLocationID, filepath.Dir(failed.FilePath)
+				if fixture.staging {
+					locID, dir = staging.ID, stagingDir
+				}
+				name := fmt.Sprintf("thumbnail-%d.jpg", i)
+				node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+					NodeUuid:          fmt.Sprintf("0198abcd-0000-7000-8000-%012d", i+1),
+					StorageLocationID: locID,
+					FilePath:          filepath.Join(dir, name),
+					FileName:          name, FileExt: "jpg", IndexingStatus: "INDEXED_SHALLOW",
+					GraphStatus: "UNLINKED", LifecycleState: fixture.lifecycle,
+				})
+				if err != nil {
+					return err
+				}
+				ids = append(ids, node.ID)
+			}
+			params := sqlcgen.SetThumbStateParams{ID: ids[i], ThumbState: fixture.state}
+			switch fixture.state {
+			case "FAILED", "UNSUPPORTED":
+				params.ThumbAttempts = 3
+				params.ThumbCapability = "current"
+			case "PENDING":
+				params.ThumbAttempts = 1
+				params.ThumbNextAttemptUnix = 1_900_000_000
+			}
+			if err := q.SetThumbState(ctx, params); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	const path = "/api/v1/settings/retry-failed-thumbnails"
+	for _, username := range []string{"", "reader"} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		if username != "" {
+			req.Header.Set("X-Authentik-Username", username)
+			req.Header.Set("X-Authentik-Groups", "dam-users")
+		}
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("user %q: status = %d, want 403, body=%s", username, rr.Code, rr.Body)
+		}
+	}
+	if _, _, found := findActorAuditRow(t, srv, audit.EventThumbnailsRetried); found {
+		t.Fatal("forbidden request created a retry audit row")
+	}
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, adminReq(http.MethodPost, path, nil))
+	var body struct{ Requeued int64 }
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rr.Code, rr.Body)
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body.Requeued != 2 {
+		t.Fatalf("retry response = %s, want 2 requeued, err=%v", rr.Body, err)
+	}
+
+	want := []sqlcgen.SetThumbStateParams{
+		{ThumbState: "PENDING"},
+		{ThumbState: "PENDING"},
+		{ThumbState: "READY"},
+		{ThumbState: "PENDING", ThumbAttempts: 1, ThumbNextAttemptUnix: 1_900_000_000},
+		{ThumbState: "PENDING"}, // MISSING, reset for when the file returns.
+		{ThumbState: "PENDING"}, // Tier 0, reset for when the server can read it.
+	}
+	for i, id := range ids {
+		got, err := srv.db.Reader.GetMediaNodeByID(ctx, id)
+		if err != nil || got.ThumbState != want[i].ThumbState || got.ThumbAttempts != want[i].ThumbAttempts ||
+			got.ThumbNextAttemptUnix != want[i].ThumbNextAttemptUnix || got.ThumbCapability != "" {
+			t.Fatalf("node %d: got %+v, want thumbnail fields %+v, err=%v", id, got, want[i], err)
+		}
+	}
+	if kind, name, found := findActorAuditRow(t, srv, audit.EventThumbnailsRetried); !found || kind != "user" || name != "admin" {
+		t.Fatalf("retry audit actor = %q/%q (found=%t), want user/admin", kind, name, found)
 	}
 }

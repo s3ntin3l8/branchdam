@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -95,4 +98,44 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", `"`+node.NodeUuid+"-"+strconv.FormatInt(node.UpdatedAt, 10)+`"`)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, "", time.Unix(node.UpdatedAt, 0), f)
+}
+
+type RetryFailedThumbnailsOutput struct {
+	Body struct {
+		Requeued int64 `json:"requeued"`
+	}
+}
+
+func (s *Server) handleRetryFailedThumbnails(ctx context.Context, _ *struct{}) (*RetryFailedThumbnailsOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	if s.audit == nil {
+		return nil, huma.Error503ServiceUnavailable("thumbnail retry requires an audit service")
+	}
+	entry, err := s.audit.PrepareActorAudit(ctx, principalFromCtx(ctx), audit.EventThumbnailsRetried, "thumbnail", "", nil)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("could not prepare thumbnail retry audit", err)
+	}
+
+	out := &RetryFailedThumbnailsOutput{}
+	// Keep the eligibility count, reset and audit entry atomic. Dormant
+	// thumbnails are reset for later but only claimable work is reported.
+	if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		requeued, err := q.CountClaimableTerminalThumbnails(ctx)
+		if err != nil {
+			return err
+		}
+		if err := q.RequeueTerminalThumbnails(ctx); err != nil {
+			return err
+		}
+		out.Body.Requeued = requeued
+		entry.DetailsJson = `{"requeued":` + strconv.FormatInt(requeued, 10) + `}`
+		return q.InsertActorAudit(ctx, entry)
+	}); err != nil {
+		s.log.Error("retry failed thumbnails", "err", err)
+		return nil, huma.Error500InternalServerError("could not requeue failed thumbnails")
+	}
+	s.hub.Broadcast()
+	return out, nil
 }

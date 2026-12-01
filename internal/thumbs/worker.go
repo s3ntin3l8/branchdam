@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
@@ -19,10 +20,20 @@ import (
 // partial index), the same shape as agent.Drainer's DefaultDrainInterval.
 const DefaultInterval = 5 * time.Second
 
-// DefaultMaxAttempts bounds how many times the worker retries generating a
-// thumbnail for one node before leaving it FAILED for good -- mirrors
-// remote_sync_state's retry_count bound (internal/sync).
+// DefaultMaxAttempts includes the initial generation attempt. The four
+// scheduled retries wait 30 seconds, 1 minute, 2 minutes and 4 minutes.
+// A fifth failure marks the thumbnail FAILED until it is requeued.
 const DefaultMaxAttempts = 5
+
+// CapabilityVersion must change whenever thumbnail decoders or generation
+// rules change, so the worker can retry earlier terminal failures.
+const CapabilityVersion = "1"
+
+const (
+	initialRetryDelay = 30 * time.Second
+	maxRetryDelay     = 6 * time.Hour
+	requeueBatchSize  = 100
+)
 
 // generateTimeout bounds a single node's thumbnail generation.
 const generateTimeout = 2 * time.Minute
@@ -41,6 +52,7 @@ type Worker struct {
 	maxAttempts int
 	batchSize   int
 	concurrency int
+	capability  string
 	nudge       func()
 
 	// pass and newTicker are seams for tests driving Start/run: pass is
@@ -110,6 +122,7 @@ func NewWorker(database *db.DB, cache *Cache, log *slog.Logger, opts ...WorkerOp
 		maxAttempts: DefaultMaxAttempts,
 		batchSize:   DefaultBatchSize,
 		concurrency: min(4, runtime.NumCPU()),
+		capability:  cache.capabilityFingerprint(CapabilityVersion),
 	}
 	w.pass = w.ProcessPending
 	w.newTicker = func(d time.Duration) (<-chan time.Time, func()) {
@@ -152,33 +165,62 @@ func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 func (w *Worker) Wait() { w.wg.Wait() }
 
 func (w *Worker) run(ctx context.Context, interval time.Duration) {
-	// An immediate drain before the ticker's first tick, so a node that
-	// became PENDING right before/during startup isn't left waiting up to
-	// a full interval before it's first considered.
-	w.drain(ctx)
-
 	tick, stop := w.newTicker(interval)
 	defer stop()
-	for {
+	reconciled := false
+	for ctx.Err() == nil {
+		if !reconciled {
+			err := w.requeueStaleTerminal(ctx)
+			reconciled = err == nil
+			if err != nil && ctx.Err() == nil {
+				w.log.Warn("thumbs: requeue stale terminal thumbnails", "err", err)
+			}
+		}
+
+		// Drain immediately on startup, then again at each tick.
+		w.drain(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick:
-			w.drain(ctx)
 		}
 	}
 }
 
-// drain runs passes back to back while each one claims a full batch, so a
-// large backlog is worked through without idling a whole interval after
-// every batch. It returns to the ticker as soon as a pass comes back short
-// or empty (the backlog is gone), errors, has any failure below the retry
-// bound, or moves no node out of PENDING: a persistent DB error must wait
-// for the next tick rather than become a hot loop, and a failure below the
-// retry bound must not burn its next attempt straight away. It checks ctx
-// between passes so shutdown stays prompt.
-func (w *Worker) drain(ctx context.Context) {
+// requeueStaleTerminal releases the writer between batches. The partial
+// terminal index and id cursor skip rows this startup has already checked.
+func (w *Worker) requeueStaleTerminal(ctx context.Context) error {
+	var afterID int64
 	for {
+		var ids []int64
+		err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			ids, err = q.RequeueStaleTerminalThumbnails(ctx, sqlcgen.RequeueStaleTerminalThumbnailsParams{
+				AfterID: afterID, Capability: w.capability, BatchSize: requeueBatchSize,
+			})
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if len(ids) > 0 && w.nudge != nil {
+			w.nudge()
+		}
+		if len(ids) < requeueBatchSize {
+			return nil
+		}
+		// UPDATE RETURNING does not guarantee id order.
+		for _, id := range ids {
+			afterID = max(afterID, id)
+		}
+	}
+}
+
+// drain runs passes back to back while they claim full batches and make
+// progress. Delayed retries are ineligible for the next pass, so a failed
+// file doesn't hold up other pending work.
+func (w *Worker) drain(ctx context.Context) {
+	for ctx.Err() == nil {
 		stats, err := w.pass(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -186,23 +228,10 @@ func (w *Worker) drain(ctx context.Context) {
 			}
 			return
 		}
-		// A failure below the retry bound put its node back to PENDING,
-		// and the oldest-first claim would hand it to the very next pass:
-		// back to back, a transient I/O error would spend every attempt
-		// within one drain and land the node in terminal FAILED. So any
-		// Retrying node ends the drain, even when the rest of the batch
-		// succeeded; the backlog then advances one batch per tick until
-		// that node succeeds or reaches the bound. A batch that moved no
-		// node out of PENDING (every setState write failed, logged in
-		// processOne) would be claimed again unchanged, so it waits too.
-		left := stats.Generated + stats.Unsupported + stats.Failed - stats.Retrying
-		if stats.Claimed < w.batchSize || stats.Retrying > 0 || left == 0 {
+		// If every state write failed, wait for the next tick to avoid
+		// claiming the same unchanged batch in a tight loop.
+		if stats.Claimed < w.batchSize || stats.Generated+stats.Unsupported+stats.Failed == 0 {
 			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		default:
 		}
 	}
 }
@@ -230,7 +259,8 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 		var err error
 		nodes, err = q.ListPendingThumbnails(ctx, sqlcgen.ListPendingThumbnailsParams{
 			ThumbAttempts: int64(w.maxAttempts),
-			Limit:         int64(w.batchSize),
+			NowUnix:       clock.Unix(),
+			BatchSize:     int64(w.batchSize),
 		})
 		return err
 	})
@@ -323,7 +353,7 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 
 	switch {
 	case genErr == nil:
-		if err := w.setState(ctx, node.ID, "READY", 0); err != nil {
+		if err := w.setState(ctx, node.ID, "READY", 0, 0); err != nil {
 			w.log.Error("thumbs: mark READY in db", "nodeID", node.ID, "err", err)
 			return ""
 		}
@@ -334,7 +364,7 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 		// ListPendingThumbnails by thumb_state alone), not a candidate for
 		// the retry-bound FAILED path below, so the count carries no
 		// further meaning once here.
-		if err := w.setState(ctx, node.ID, "UNSUPPORTED", 0); err != nil {
+		if err := w.setState(ctx, node.ID, "UNSUPPORTED", 0, 0); err != nil {
 			w.log.Error("thumbs: mark UNSUPPORTED in db", "nodeID", node.ID, "err", err)
 			return ""
 		}
@@ -349,11 +379,13 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 		// again; parking it in FAILED made one transient I/O error terminal
 		// and the attempt bound unreachable. Only the failure that reaches the
 		// bound is terminal FAILED.
-		state := "PENDING"
-		if attempts >= int64(w.maxAttempts) {
-			state = "FAILED"
+		state := "FAILED"
+		var nextAttempt int64
+		if attempts < int64(w.maxAttempts) {
+			state = "PENDING"
+			nextAttempt = clock.Now().Add(retryDelay(attempts)).Unix()
 		}
-		if err := w.setState(ctx, node.ID, state, attempts); err != nil {
+		if err := w.setState(ctx, node.ID, state, attempts, nextAttempt); err != nil {
 			w.log.Error("thumbs: record failed attempt in db", "nodeID", node.ID, "err", err)
 			return ""
 		}
@@ -364,10 +396,23 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 	}
 }
 
-func (w *Worker) setState(ctx context.Context, nodeID int64, state string, attempts int64) error {
+func retryDelay(attempts int64) time.Duration {
+	delay := initialRetryDelay
+	for attempt := int64(1); attempt < attempts && delay < maxRetryDelay; attempt++ {
+		delay = min(2*delay, maxRetryDelay)
+	}
+	return delay
+}
+
+func (w *Worker) setState(ctx context.Context, nodeID int64, state string, attempts, nextAttempt int64) error {
+	var capability string
+	if state == "FAILED" || state == "UNSUPPORTED" {
+		capability = w.capability
+	}
 	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{
 			ID: nodeID, ThumbState: state, ThumbAttempts: attempts,
+			ThumbNextAttemptUnix: nextAttempt, ThumbCapability: capability,
 		})
 	})
 }
