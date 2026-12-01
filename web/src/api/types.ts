@@ -1396,9 +1396,16 @@ export interface PurgeTrashRequest {
   // all deletes every trashed asset the caller may delete (their own
   // uploads; an admin: every one).
   all?: boolean;
+  // afterId resumes a batched purge (the previous response's nextAfterId).
+  afterId?: number;
 }
 
+// The server works in bounded batches (so a request answers inside its
+// write timeout): while hasMore, send the request again with
+// afterId = nextAfterId.
 export interface PurgeTrashResponse {
   purged: number[];
   skipped: { assetId: number; reason: string }[];
+  hasMore: boolean;
+  nextAfterId: number;
 }

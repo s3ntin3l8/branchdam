@@ -1225,9 +1225,11 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
-	// Every TRASHED, not yet purged node, oldest trash first: the candidates
-	// of "empty trash". The handler filters them by who may purge each one.
-	ListPurgeableTrashedNodes(ctx context.Context) ([]ListPurgeableTrashedNodesRow, error)
+	// One page of TRASHED, not yet purged nodes after after_id, by id: the
+	// candidates of "empty trash", which runs in bounded batches (a request
+	// must finish inside the server's write timeout). The handler filters them
+	// by who may purge each one.
+	ListPurgeableTrashedNodes(ctx context.Context, arg ListPurgeableTrashedNodesParams) ([]ListPurgeableTrashedNodesRow, error)
 	// A node's face appearances (detection score and box in 0..1 of the
 	// frame) for its quality:face_score (internal/quality FaceScore).
 	ListQualityFaceBoxes(ctx context.Context, nodeID int64) ([]ListQualityFaceBoxesRow, error)

@@ -197,7 +197,11 @@ func TestReconcilePurgedTrash_ReportsMarkedNodes(t *testing.T) {
 	require.NoError(t, os.Remove(trashPathFor(filepath.Dir(filepath.Dir(path)), "2026/clip.mov", node.NodeUuid)))
 
 	var got []string
-	reconcile := ReconcilePurgedTrash(database, guard, func(uuids []string) { got = append(got, uuids...) })
+	reconcile := ReconcilePurgedTrash(database, guard, func(_ context.Context, nodes []ReconciledPurge) {
+		for _, n := range nodes {
+			got = append(got, n.NodeUUID)
+		}
+	})
 	n, err := reconcile(ctx, time.Now().Add(48*time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
@@ -209,4 +213,41 @@ func TestReconcilePurgedTrash_ReportsMarkedNodes(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, n)
 	require.Nil(t, got)
+}
+
+// A legacy 8-char .trash/ name can belong to another node trashed in the
+// same window: purge never unlinks it (retention ages it by mtime).
+func TestPurgeTrashedAsset_LeavesLegacyNamedCopy(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
+	root := filepath.Dir(filepath.Dir(path))
+
+	_, err := TrashAsset(ctx, database, guard, testLogger(), node.ID, false)
+	require.NoError(t, err)
+	current := trashPathFor(root, "2026/clip.mov", node.NodeUuid)
+	legacy := legacyTrashPathFor(root, "2026/clip.mov", node.NodeUuid)
+	require.NoError(t, os.Rename(current, legacy))
+
+	res, err := PurgeTrashedAsset(ctx, database, guard, testLogger(), node.ID, sql.NullInt64{})
+	require.NoError(t, err)
+	require.Empty(t, res.Removed)
+	require.FileExists(t, legacy)
+	require.True(t, isPurged(t, database, node.ID))
+}
+
+// Removed lists only files actually unlinked: a Tier-3 original already
+// gone is recorded purged with nothing removed.
+func TestPurgeTrashedAsset_Tier3AlreadyGoneRemovesNothing(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	node, path, guard := purgeFixture(t, database, "TIER3_MASTER_ARCHIVE")
+	_, err := TrashAsset(ctx, database, guard, testLogger(), node.ID, false)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(path))
+
+	res, err := PurgeTrashedAsset(ctx, database, guard, testLogger(), node.ID, sql.NullInt64{})
+	require.NoError(t, err)
+	require.Empty(t, res.Removed)
+	require.True(t, isPurged(t, database, node.ID))
 }

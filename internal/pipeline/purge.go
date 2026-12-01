@@ -48,7 +48,8 @@ type PurgeResult struct {
 // (invariant 1). Only this node is purged; exports its trash cascaded over
 // stay trashed and restorable on their own.
 //
-// The bytes are the node's .trash/ copy (current or legacy name). A Tier-3
+// The bytes are the node's .trash/ copy (a legacy-named copy is left to
+// the retention purge, see planPurge). A Tier-3
 // master's trash is logical-only (trashAssetTx never moves it), so its
 // bytes are still at the original path: that file is unlinked only when no
 // live node owns the path and its size and mtime still match the node, so
@@ -110,10 +111,13 @@ func PurgeTrashedAsset(
 			return fmt.Errorf("%w (id=%d)", ErrAssetPurged, nodeID)
 		}
 		if plan.original {
-			if err := unlinkTier3Original(ctx, q, guard, cur); err != nil {
+			removed, err := unlinkTier3Original(ctx, q, guard, cur)
+			if err != nil {
 				return err
 			}
-			res.Removed = append(res.Removed, cur.FilePath)
+			if removed {
+				res.Removed = append(res.Removed, cur.FilePath)
+			}
 		}
 		return q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: nodeID, PurgedByUserID: purgedBy})
 	})
@@ -173,19 +177,25 @@ func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) 
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return plan, fmt.Errorf("stat %s: %w", current, err)
 	}
-	// A legacy 8-char name can be shared by two nodes trashed in the same
-	// ~65s window; only take it when its size matches ours.
-	if legacy := legacyTrashPathFor(loc.RootPath, rel, node.NodeUuid); legacy != current {
-		if info, err := os.Lstat(legacy); err == nil && info.Mode().IsRegular() && info.Size() == node.SizeBytes {
-			plan.trashCopies = append(plan.trashCopies, legacy)
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	// A copy under the legacy 8-char name (trashed before the full-uuid
+	// naming) is never unlinked here: two nodes trashed in the same ~65s
+	// window share that name, and nothing on disk tells whose it is (the
+	// trash stamped its mtime). Restore may guess, because a wrong guess
+	// only moves a file back; a purge would destroy another node's only
+	// copy. The retention purge still ages such a copy by its mtime.
+	legacy := legacyTrashPathFor(loc.RootPath, rel, node.NodeUuid)
+	legacyExists := false
+	if legacy != current {
+		if _, err := os.Lstat(legacy); err == nil {
+			legacyExists = true
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return plan, fmt.Errorf("stat %s: %w", legacy, err)
 		}
 	}
 	// Only a Tier-3 trash leaves the bytes at the original path. On any
 	// other tier the trash moved them, so a file there now is someone
 	// else's (put back by hand, not yet scanned) and is never touched.
-	if len(plan.trashCopies) == 0 && loc.Tier == "TIER3_MASTER_ARCHIVE" {
+	if len(plan.trashCopies) == 0 && !legacyExists && loc.Tier == "TIER3_MASTER_ARCHIVE" {
 		if _, err := os.Lstat(node.FilePath); err == nil {
 			plan.original = true
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -198,27 +208,27 @@ func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) 
 // unlinkTier3Original removes a Tier-3 logical-only trash's original file,
 // on the writer (see PurgeTrashedAsset), after checking it is still the
 // node's: a regular file with the node's size and mtime that no live node
-// owns. Already gone is fine.
-func unlinkTier3Original(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, node sqlcgen.MediaNode) error {
+// owns. Already gone is fine (removed=false).
+func unlinkTier3Original(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, node sqlcgen.MediaNode) (removed bool, err error) {
 	if _, err := q.GetLiveNodeByPath(ctx, node.FilePath); err == nil {
-		return fmt.Errorf("%w: a live asset owns %s", ErrPurgeFileChanged, node.FilePath)
+		return false, fmt.Errorf("%w: a live asset owns %s", ErrPurgeFileChanged, node.FilePath)
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("check live owner of %s: %w", node.FilePath, err)
+		return false, fmt.Errorf("check live owner of %s: %w", node.FilePath, err)
 	}
 	info, err := os.Lstat(node.FilePath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("stat %s: %w", node.FilePath, err)
+		return false, fmt.Errorf("stat %s: %w", node.FilePath, err)
 	}
 	if !info.Mode().IsRegular() || info.Size() != node.SizeBytes || info.ModTime().Unix() != node.MtimeUnix {
-		return fmt.Errorf("%w: %s", ErrPurgeFileChanged, node.FilePath)
+		return false, fmt.Errorf("%w: %s", ErrPurgeFileChanged, node.FilePath)
 	}
 	if err := guard.Remove(node.FilePath); err != nil {
-		return fmt.Errorf("remove %s: %w", node.FilePath, err)
+		return false, fmt.Errorf("remove %s: %w", node.FilePath, err)
 	}
-	return nil
+	return true, nil
 }
 
 // TrashCopyGone reports whether a TRASHED node's bytes are verifiably gone:
@@ -257,15 +267,22 @@ func trashCopyGone(guard *storage.Guard, filePath, nodeUUID string, present func
 	return true
 }
 
+// ReconciledPurge is one node ReconcilePurgedTrash marked purged.
+type ReconciledPurge struct {
+	ID       int64
+	NodeUUID string
+	FilePath string
+}
+
 // ReconcilePurgedTrash marks purged every TRASHED, not yet purged node
 // trashed before cutoff whose bytes are verifiably gone (TrashCopyGone):
 // the retention purge unlinked its .trash/ copy, or the file was removed
 // by hand. Each node is re-checked on the writer (still TRASHED at the same
 // path, not purged, trash time still before cutoff) before it is recorded,
-// by the system (no user). onPurged, if set, gets the node_uuids marked in
-// a pass (once, when any were) -- main uses it to drop their thumbnails and
-// broadcast the change. Returns how many it marked.
-func ReconcilePurgedTrash(database *db.DB, guard *storage.Guard, onPurged func(nodeUUIDs []string)) func(ctx context.Context, cutoff time.Time) (int, error) {
+// by the system (no user). onPurged, if set, gets the nodes marked in a
+// pass (once, when any were) -- main uses it to audit them, drop their
+// thumbnails and broadcast the change. Returns how many it marked.
+func ReconcilePurgedTrash(database *db.DB, guard *storage.Guard, onPurged func(ctx context.Context, nodes []ReconciledPurge)) func(ctx context.Context, cutoff time.Time) (int, error) {
 	return func(ctx context.Context, cutoff time.Time) (int, error) {
 		cutoffUnix := sql.NullInt64{Int64: cutoff.Unix(), Valid: true}
 		rows, err := database.Reader.ListExpiredUnpurgedTrashedNodes(ctx, cutoffUnix)
@@ -281,10 +298,10 @@ func ReconcilePurgedTrash(database *db.DB, guard *storage.Guard, onPurged func(n
 			}
 			return ok
 		}
-		var marked []string
+		var marked []ReconciledPurge
 		defer func() {
 			if len(marked) > 0 && onPurged != nil {
-				onPurged(marked)
+				onPurged(ctx, marked)
 			}
 		}()
 		for _, r := range rows {
@@ -320,7 +337,7 @@ func ReconcilePurgedTrash(database *db.DB, guard *storage.Guard, onPurged func(n
 				return len(marked), fmt.Errorf("record purge of node %d: %w", r.ID, err)
 			}
 			if recorded {
-				marked = append(marked, r.NodeUuid)
+				marked = append(marked, ReconciledPurge{ID: r.ID, NodeUUID: r.NodeUuid, FilePath: r.FilePath})
 			}
 		}
 		return len(marked), nil

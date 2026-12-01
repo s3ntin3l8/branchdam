@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -407,12 +408,17 @@ func main() {
 	thumbWorker, thumbCache := startThumbWorker(ctx, &cfg, database, guard, prober, log, hub)
 
 	// The reconcile pass marks expired trash whose bytes are gone as purged:
+	// audit each (as the system, like the manual purge's asset.purged),
 	// drop their thumbnails and tell open trash views to re-fetch.
-	onTrashPurged := func(nodeUUIDs []string) {
-		if thumbCache != nil {
-			for _, u := range nodeUUIDs {
-				if err := thumbCache.Delete(u); err != nil {
-					log.Warn("trash: delete thumbnail of purged asset", "nodeUuid", u, "err", err)
+	onTrashPurged := func(ctx context.Context, nodes []pipeline.ReconciledPurge) {
+		for _, n := range nodes {
+			if err := auditSvc.WriteActorAudit(ctx, audit.SystemActor, audit.EventAssetPurged, "asset", strconv.FormatInt(n.ID, 10),
+				map[string]any{"assetId": n.ID, "filePath": n.FilePath, "reason": "retention: bytes already gone"}); err != nil {
+				log.Warn("trash: audit reconciled purge", "assetID", n.ID, "err", err)
+			}
+			if thumbCache != nil {
+				if err := thumbCache.Delete(n.NodeUUID); err != nil {
+					log.Warn("trash: delete thumbnail of purged asset", "nodeUuid", n.NodeUUID, "err", err)
 				}
 			}
 		}

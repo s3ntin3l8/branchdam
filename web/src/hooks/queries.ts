@@ -415,14 +415,30 @@ export function useTrashAsset() {
 }
 
 // usePurgeTrash permanently deletes trashed assets (by id, or all the
-// caller may delete). The response lists what was purged and what was
-// skipped and why; a skip is not an error.
+// caller may delete). The server answers in bounded batches; this follows
+// hasMore/nextAfterId until done and returns the merged result: what was
+// purged and what was skipped and why (a skip is not an error).
 export function usePurgeTrash() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: import("../api/types").PurgeTrashRequest) => api.purgeTrash(body),
-    onSuccess: (data) => {
-      for (const id of data.purged) invalidateAssetLifecycleQueries(queryClient, id);
+    mutationFn: async (body: import("../api/types").PurgeTrashRequest) => {
+      const merged: import("../api/types").PurgeTrashResponse = { purged: [], skipped: [], hasMore: false, nextAfterId: 0 };
+      let afterId = body.afterId ?? 0;
+      for (;;) {
+        const res = await api.purgeTrash({ ...body, afterId });
+        merged.purged.push(...res.purged);
+        merged.skipped.push(...res.skipped);
+        merged.nextAfterId = res.nextAfterId;
+        // Stop on no progress too, so a misbehaving server can't loop us.
+        if (!res.hasMore || res.nextAfterId <= afterId) return merged;
+        afterId = res.nextAfterId;
+      }
+    },
+    onSettled: (data) => {
+      // Also after a failure part-way: earlier batches did delete.
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+      void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
+      for (const id of data?.purged ?? []) invalidateAssetLifecycleQueries(queryClient, id);
     },
   });
 }

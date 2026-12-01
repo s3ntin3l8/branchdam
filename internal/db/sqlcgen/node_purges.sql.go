@@ -68,19 +68,28 @@ const listPurgeableTrashedNodes = `-- name: ListPurgeableTrashedNodes :many
 SELECT n.id, n.uploaded_by_user_id
 FROM media_nodes AS n
 WHERE n.lifecycle_state = 'TRASHED'
+  AND n.id > ?1
   AND NOT EXISTS (SELECT 1 FROM node_purges AS p WHERE p.node_id = n.id)
 ORDER BY n.id
+LIMIT ?2
 `
+
+type ListPurgeableTrashedNodesParams struct {
+	AfterID  int64
+	PageSize int64
+}
 
 type ListPurgeableTrashedNodesRow struct {
 	ID               int64
 	UploadedByUserID sql.NullInt64
 }
 
-// Every TRASHED, not yet purged node, oldest trash first: the candidates
-// of "empty trash". The handler filters them by who may purge each one.
-func (q *Queries) ListPurgeableTrashedNodes(ctx context.Context) ([]ListPurgeableTrashedNodesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPurgeableTrashedNodes)
+// One page of TRASHED, not yet purged nodes after after_id, by id: the
+// candidates of "empty trash", which runs in bounded batches (a request
+// must finish inside the server's write timeout). The handler filters them
+// by who may purge each one.
+func (q *Queries) ListPurgeableTrashedNodes(ctx context.Context, arg ListPurgeableTrashedNodesParams) ([]ListPurgeableTrashedNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPurgeableTrashedNodes, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}

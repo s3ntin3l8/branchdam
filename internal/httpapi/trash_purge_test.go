@@ -171,6 +171,17 @@ func TestPurgeTrash(t *testing.T) {
 		t.Errorf("scanned trash copy still exists: %v", err)
 	}
 
+	// A resumed "all" takes only ids after afterId, and reports the cursor.
+	rr, res = post("admin", "dam-admins", map[string]any{"all": true, "afterId": scannedNode})
+	var resumed struct {
+		HasMore     bool  `json:"hasMore"`
+		NextAfterID int64 `json:"nextAfterId"`
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &resumed)
+	if rr.Code != http.StatusOK || len(res.Purged) != 0 || resumed.HasMore || resumed.NextAfterID != scannedNode {
+		t.Errorf("resumed all = %d %+v %+v, want nothing purged, no more, cursor kept", rr.Code, res, resumed)
+	}
+
 	// Neither ids nor all: 422.
 	if rr, _ := post("admin", "dam-admins", map[string]any{}); rr.Code != http.StatusUnprocessableEntity {
 		t.Errorf("empty body: status %d, want 422", rr.Code)
