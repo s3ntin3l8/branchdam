@@ -46,6 +46,13 @@ const (
 	exportCSVCompletePrefix = "# branchdam export complete"
 )
 
+// errExportShuttingDown ends a stream because the server is shutting down, not
+// because the export failed. Callers still leave the output visibly truncated
+// (no CSV completion marker, an unterminated ZIP) -- the client must not get a
+// short export that looks complete -- but it is an ordinary restart, not an
+// error worth a stack of error logs.
+var errExportShuttingDown = errors.New("metadata export: server shutting down")
+
 // exportCSVHeader is the CSV column order. Documented in
 // docs/operations.md, which the export's tests also assert.
 var exportCSVHeader = []string{
@@ -146,7 +153,7 @@ func (s *Server) handleExportMetadataCSV(ctx context.Context, in *ExportMetadata
 			// completion marker below is what tells the caller the export
 			// ended early: without it, a body cut off at a row boundary
 			// looks exactly like a complete one.
-			s.log.Error("metadata export: stream csv", "err", err)
+			s.logExportStreamError("csv", err)
 			return
 		}
 		// A plain comment line, so it is not read as an asset row:
@@ -193,7 +200,7 @@ func (s *Server) handleExportMetadataXMP(ctx context.Context, in *ExportMetadata
 			// library -- a short export indistinguishable from a complete
 			// one. Leaving it unterminated makes the truncation surface as
 			// a corrupt zip instead.
-			s.log.Error("metadata export: stream xmp zip", "err", err)
+			s.logExportStreamError("zip", err)
 			return
 		}
 		if cerr := zw.Close(); cerr != nil {
@@ -214,9 +221,10 @@ func exportFilename(ext string) string {
 // does not extend it, so a full-library export -- which spends more than that
 // in SQLite work alone -- would be torn down mid-body with only a short file
 // to show for it. Same hazard, same fix as the SSE handler (events.go): clear
-// the deadline and let ctx.Done() (the client going away) bound the stream
-// instead. BodyWriter is humago's raw http.ResponseWriter, so it is the
-// connection the deadline is set on.
+// the deadline and let ctx.Done() (the client going away) and s.shutdown (the
+// server restarting, see forEachExportPage) bound the stream instead.
+// BodyWriter is humago's raw http.ResponseWriter, so it is the connection the
+// deadline is set on.
 func clearExportWriteDeadline(hctx huma.Context) {
 	rw, ok := hctx.BodyWriter().(http.ResponseWriter)
 	if !ok {
@@ -225,6 +233,28 @@ func clearExportWriteDeadline(hctx huma.Context) {
 		return
 	}
 	_ = http.NewResponseController(rw).SetWriteDeadline(time.Time{})
+}
+
+// exportInterrupted reports whether the server has begun a graceful shutdown.
+// A nil s.shutdown (tests that never wire one) never interrupts.
+func (s *Server) exportInterrupted() bool {
+	select {
+	case <-s.shutdown:
+		return true
+	default:
+		return false
+	}
+}
+
+// logExportStreamError records why a stream stopped after its headers were
+// sent. A shutdown is an ordinary event, logged at info; anything else is a
+// real failure.
+func (s *Server) logExportStreamError(format string, err error) {
+	if errors.Is(err, errExportShuttingDown) {
+		s.log.Info("metadata export: stopped for shutdown", "format", format)
+		return
+	}
+	s.log.Error("metadata export: stream", "format", format, "err", err)
 }
 
 // prepareMetadataExport authorises the request, resolves its selection or
@@ -328,9 +358,19 @@ func parseExportSelection(raw string) ([]int64, error) {
 // enriched rows in the list's order (newest first unless sort says otherwise).
 // Paging rather than buffering the whole result is what keeps the export's
 // memory flat for a large library.
+//
+// Between pages it also watches s.shutdown. Clearing the write deadline above
+// is what lets an export run for minutes, and http.Server.Shutdown does not
+// cancel in-flight request contexts -- it only waits for connections to go
+// idle -- so without this case a full-library export would burn the whole
+// shutdown timeout and then have the reader pool closed underneath it
+// mid-body. Same hazard, same fix as the SSE handler (events.go).
 func (s *Server) forEachExportPage(ctx context.Context, plan exportPlan, fn func([]exportRow) error) error {
 	if plan.bySelection {
 		for start := 0; start < len(plan.selectionNodes); start += exportPageSize {
+			if s.exportInterrupted() {
+				return errExportShuttingDown
+			}
 			end := min(start+exportPageSize, len(plan.selectionNodes))
 			rows, err := s.enrichExportRows(ctx, plan.selectionNodes[start:end], plan.locations)
 			if err != nil {
@@ -344,6 +384,9 @@ func (s *Server) forEachExportPage(ctx context.Context, plan exportPlan, fn func
 	}
 
 	for offset := int64(0); ; offset += exportPageSize {
+		if s.exportInterrupted() {
+			return errExportShuttingDown
+		}
 		nodes, err := s.listAssetPage(ctx, plan.f, exportPageSize, offset)
 		if err != nil {
 			return err

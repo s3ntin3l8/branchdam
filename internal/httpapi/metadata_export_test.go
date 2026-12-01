@@ -350,6 +350,40 @@ func TestExportMetadataXMPRoundTripsThroughExiftool(t *testing.T) {
 	assert.Equal(t, "Portugal", got["Country"])
 }
 
+// TestExportMetadataStopsOnShutdown backs the same hazard handleEvents covers
+// for SSE: http.Server.Shutdown does not cancel in-flight request contexts, so
+// a streamed export paging a large library would keep going until the shutdown
+// timeout expired and then read from a closing DB. The stream must end between
+// pages instead -- still visibly truncated, so a short export never passes for
+// a complete one.
+func TestExportMetadataStopsOnShutdown(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	handler := srv.Handler()
+	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	seedExportFixture(t, database, adminID)
+
+	shutdown := make(chan struct{})
+	close(shutdown)
+	srv.shutdown = shutdown
+
+	t.Run("csv", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/export/metadata.csv?sort=name_asc", adminCookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.True(t, strings.HasPrefix(rr.Body.String(), strings.Join(exportCSVHeader, ",")+"\n"), rr.Body.String())
+		assert.NotContains(t, rr.Body.String(), exportCSVCompletePrefix,
+			"a shutdown-truncated export must not claim to be complete")
+	})
+
+	t.Run("zip", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/export/metadata.zip?sort=name_asc", adminCookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		_, err := zip.NewReader(bytes.NewReader(rr.Body.Bytes()), int64(rr.Body.Len()))
+		assert.Error(t, err, "an archive cut off by shutdown must not parse as a complete zip")
+	})
+}
+
 // deadlineRecordingWriter is an http.ResponseWriter that records the write
 // deadlines a handler sets on it. It lets a test prove a streamed handler
 // opted out of the server's absolute http.Server.WriteTimeout without waiting
