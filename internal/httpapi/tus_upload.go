@@ -109,6 +109,10 @@ func (s *Server) newTUSHandler(basePath string) (http.Handler, error) {
 		PreUploadCreateCallback:          s.tusPreCreate,
 		PreFinishResponseCallback:        s.tusPreFinish,
 		GracefulRequestCompletionTimeout: tusGracefulTimeout,
+		// NotifyTerminatedUploads and PreUploadTerminateCallback stay off:
+		// either makes tusd call GetInfo before a DELETE terminates an
+		// upload, and GetInfo re-runs a pending ingest -- so enabling one
+		// would turn "abandon this upload" into "commit it first".
 	})
 	if err != nil {
 		return nil, err
@@ -287,7 +291,7 @@ func (s *Server) completeTUSUpload(ctx context.Context, params tusupload.Params,
 		CreatorAgentID:      params.CreatorAgentID,
 	})
 	if err != nil {
-		return nil, err
+		return nil, s.tusIngestError(err)
 	}
 	status := "UPLOADED"
 	if res.IsDedup {
@@ -322,6 +326,49 @@ func tusTargetError(err error) error {
 		return tusError(http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED", err.Error())
 	default:
 		return tusError(http.StatusInternalServerError, "ERR_INTERNAL_SERVER_ERROR", "failed to resolve the upload target")
+	}
+}
+
+// tusIngestError maps an ingest failure onto the tus error contract: the
+// status and stable ERR_* code a client keys its retry behaviour on. Without
+// it tusd wraps a plain error into 500 ERR_INTERNAL_SERVER_ERROR with its text
+// in the body, which both leaks server paths (a failed mkdir names the target
+// directory) and turns a permanent failure -- a checksum mismatch, an invalid
+// path, a read-only target -- into a retryable-looking 5xx.
+func (s *Server) tusIngestError(err error) error {
+	var readOnly *StorageLocationReadOnlyError
+	var readOnlyTier *storage.ErrReadOnlyTier
+	switch {
+	case errors.Is(err, ErrChecksumMismatch):
+		return tusError(http.StatusBadRequest, "ERR_CHECKSUM_MISMATCH", "checksum mismatch")
+	case errors.Is(err, ErrInvalidFilename):
+		return tusError(http.StatusBadRequest, "ERR_INVALID_FILENAME", "invalid filename")
+	case errors.Is(err, ErrInvalidCameraModel):
+		return tusError(http.StatusBadRequest, "ERR_INVALID_CAMERA_MODEL", "invalid camera model")
+	case errors.Is(err, ErrInvalidPath), errors.Is(err, ErrPathEscapes):
+		return tusError(http.StatusBadRequest, "ERR_INVALID_PATH", "invalid path")
+	case errors.Is(err, ErrStorageLocationNotFound),
+		errors.Is(err, ErrInvalidStorageLocation),
+		errors.Is(err, ErrStorageLocationInactive):
+		return tusError(http.StatusBadRequest, "ERR_INVALID_STORAGE_LOCATION", "invalid storage location")
+	case errors.Is(err, ErrFileTooLarge):
+		return tusError(http.StatusRequestEntityTooLarge, "ERR_UPLOAD_SIZE_EXCEEDED", "upload exceeds the maximum allowed file size")
+	case errors.As(err, &readOnly), errors.As(err, &readOnlyTier),
+		errors.Is(err, ErrStorageLocationReadOnly):
+		return tusError(http.StatusForbidden, "ERR_READ_ONLY_TARGET", "storage location is read-only")
+	case errors.Is(err, ErrNoWritableLocation), errors.Is(err, ErrDatabaseUnavailable):
+		return tusError(http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured")
+	default:
+		// An error tusd raised itself (a cancelled body read, a shutdown)
+		// already carries its own status and code; keep it.
+		var tusErr handler.Error
+		if errors.As(err, &tusErr) {
+			return err
+		}
+		if s.log != nil {
+			s.log.Error("tus: upload ingest failed", "err", sanitizeForLog(err.Error()))
+		}
+		return tusError(http.StatusInternalServerError, "ERR_INTERNAL_SERVER_ERROR", "upload processing failed")
 	}
 }
 

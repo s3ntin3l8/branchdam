@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -21,10 +22,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tus/tusd/v2/pkg/handler"
 	"github.com/zeebo/blake3"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tusupload"
 )
 
@@ -92,6 +95,7 @@ func tusPatch(t *testing.T, location, user string, offset int64, chunk []byte) *
 	return resp
 }
 
+// tusHeadOffset returns the Upload-Offset a HEAD reports and its status.
 func tusHeadOffset(t *testing.T, location, user string) (int64, int) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodHead, location, nil)
@@ -105,6 +109,20 @@ func tusHeadOffset(t *testing.T, location, user string) (int64, int) {
 	defer func() { _ = resp.Body.Close() }()
 	offset, _ := strconv.ParseInt(resp.Header.Get("Upload-Offset"), 10, 64)
 	return offset, resp.StatusCode
+}
+
+// tusDelete abandons an upload (the tus termination extension).
+func tusDelete(t *testing.T, location, user string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, location, nil)
+	require.NoError(t, err)
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	if user != "" {
+		req.Header.Set("X-Authentik-Username", user)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	return resp
 }
 
 func tusBlake3Hex(data []byte) string {
@@ -382,6 +400,150 @@ func TestTUSUpload_UploadIDNotUsableByAnotherUser(t *testing.T) {
 	offset, status := tusHeadOffset(t, location, "alice")
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, int64(16), offset)
+}
+
+// A failed ingest must not leave the upload looking finished: tusd answers a
+// PATCH at offset == size with 204 and never calls FinishUpload again, so the
+// store re-runs the ingest from HEAD instead of losing the file.
+func TestTUSUpload_FailedIngestIsRetriedOnResume(t *testing.T) {
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	realComplete := srv.completeTUSUpload
+	calls := 0
+	srv.tus.SetComplete(func(ctx context.Context, params tusupload.Params, stagingPath string) (*tusupload.Result, error) {
+		calls++
+		if calls == 1 {
+			return nil, tusError(http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured")
+		}
+		return realComplete(ctx, params, stagingPath)
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	payload := bytes.Repeat([]byte("failed-ingest-retry-"), 2048)
+	target := filepath.Join(archiveDir, "retry.jpg")
+	location := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(payload)),
+		tusMeta("filename", "retry.jpg", "storageLocationId", strconv.FormatInt(loc.ID, 10),
+			"applyNamingTemplate", "false"))
+
+	// The whole file arrives in one PATCH, but its ingest fails. The client
+	// gets the mapped status and must not be told the upload is complete.
+	resp := tusPatch(t, location, "alice", 0, payload)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode, "%s", body)
+	assert.Contains(t, string(body), "ERR_STORAGE_NOT_CONFIGURED")
+	assert.NotContains(t, string(body), srv.tus.Root(), "the response must not leak server paths")
+
+	_, err := srv.db.Reader.GetLiveNodeByPath(context.Background(), target)
+	require.Error(t, err, "a failed ingest must commit nothing")
+
+	// HEAD recovers the upload: it does not answer "offset == length" for an
+	// un-ingested upload, it runs the ingest and then reports the real state.
+	offset, status := tusHeadOffset(t, location, "alice")
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, int64(len(payload)), offset)
+	assert.Equal(t, 2, calls)
+
+	node, err := srv.db.Reader.GetLiveNodeByPath(context.Background(), target)
+	require.NoError(t, err)
+	require.NotNil(t, node.FullHash)
+	assert.Equal(t, tusBlake3Hex(payload), *node.FullHash)
+}
+
+// A permanent ingest failure is a 4xx with a stable code, not a retryable 500
+// carrying the raw error text.
+func TestTUSUpload_ChecksumMismatchIs400(t *testing.T) {
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	payload := bytes.Repeat([]byte("checksum-mismatch-"), 512)
+	location := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(payload)),
+		tusMeta("filename", "bad-hash.jpg", "storageLocationId", strconv.FormatInt(loc.ID, 10),
+			"applyNamingTemplate", "false", "blake3", strings.Repeat("0", 64)))
+
+	resp := tusPatch(t, location, "alice", 0, payload)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode, "%s", body)
+	assert.Contains(t, string(body), "ERR_CHECKSUM_MISMATCH")
+	assert.NotContains(t, string(body), "ERR_INTERNAL_SERVER_ERROR")
+
+	archiveFiles, err := os.ReadDir(archiveDir)
+	require.NoError(t, err)
+	assert.Empty(t, archiveFiles, "a rejected upload leaves nothing in the storage location")
+}
+
+// TestTUSIngestErrorMapping pins the status and code every documented ingest
+// failure maps to, and that no message carries a server path.
+func TestTUSIngestErrorMapping(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"checksum", &ChecksumMismatchError{Expected: "a", Got: "b"}, http.StatusBadRequest, "ERR_CHECKSUM_MISMATCH"},
+		{"invalid path", fmt.Errorf("%w: escapes root", ErrInvalidPath), http.StatusBadRequest, "ERR_INVALID_PATH"},
+		{"invalid filename", ErrInvalidFilename, http.StatusBadRequest, "ERR_INVALID_FILENAME"},
+		{"invalid camera model", ErrInvalidCameraModel, http.StatusBadRequest, "ERR_INVALID_CAMERA_MODEL"},
+		{"too large", ErrFileTooLarge, http.StatusRequestEntityTooLarge, "ERR_UPLOAD_SIZE_EXCEEDED"},
+		{"read-only location", &StorageLocationReadOnlyError{Location: "archive", Tier: "TIER3_MASTER_ARCHIVE"}, http.StatusForbidden, "ERR_READ_ONLY_TARGET"},
+		{"read-only tier", &storage.ErrReadOnlyTier{Path: "/data/master/x.jpg", Location: "archive"}, http.StatusForbidden, "ERR_READ_ONLY_TARGET"},
+		{"no writable location", ErrNoWritableLocation, http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED"},
+		{"database down", fmt.Errorf("commit: %w", ErrDatabaseUnavailable), http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED"},
+		{"internal", errors.New("failed to create directory: mkdir /data/master/2026: permission denied"), http.StatusInternalServerError, "ERR_INTERNAL_SERVER_ERROR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tusErr handler.Error
+			require.True(t, errors.As(srv.tusIngestError(tc.err), &tusErr))
+			assert.Equal(t, tc.status, tusErr.HTTPResponse.StatusCode)
+			assert.Equal(t, tc.code, tusErr.ErrorCode)
+			assert.NotContains(t, tusErr.Message, "/data/", "the message must not leak a server path")
+		})
+	}
+}
+
+func TestTUSUpload_DeleteAbandonsTheUpload(t *testing.T) {
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	location := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", 32,
+		tusMeta("filename", "abandoned.jpg", "storageLocationId", strconv.FormatInt(loc.ID, 10),
+			"applyNamingTemplate", "false"))
+	resp := tusPatch(t, location, "alice", 0, bytes.Repeat([]byte("a"), 16))
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	id := filepath.Base(location)
+	stagingDir := filepath.Join(srv.tus.Root(), id)
+	stagedData := filepath.Join(stagingDir, "data")
+	require.DirExists(t, stagingDir)
+	require.FileExists(t, stagedData)
+
+	// Another device that knows the ID cannot abandon it, and the bytes stay.
+	other := tusDelete(t, location, "bob")
+	_ = other.Body.Close()
+	require.Equal(t, http.StatusNotFound, other.StatusCode)
+	require.FileExists(t, stagedData, "a foreign DELETE must not free another owner's bytes")
+
+	// The owner's DELETE frees the partial data...
+	own := tusDelete(t, location, "alice")
+	_ = own.Body.Close()
+	require.Equal(t, http.StatusNoContent, own.StatusCode)
+	assert.NoDirExists(t, stagingDir)
+
+	// ...and the upload resource is gone, so a second DELETE is 404.
+	again := tusDelete(t, location, "alice")
+	_ = again.Body.Close()
+	assert.Equal(t, http.StatusNotFound, again.StatusCode)
+
+	// Abandoning never commits a node.
+	_, err := srv.db.Reader.GetLiveNodeByPath(context.Background(), filepath.Join(archiveDir, "abandoned.jpg"))
+	require.Error(t, err)
 }
 
 func TestTUSUpload_StagingRootInsideStorageLocationIsRefused(t *testing.T) {

@@ -445,7 +445,16 @@ type upload struct {
 func (u *upload) dataPath() string { return filepath.Join(u.dir, dataFile) }
 
 // GetInfo implements handler.Upload. The offset is the staging file's size.
-func (u *upload) GetInfo(_ context.Context) (handler.FileInfo, error) {
+//
+// A staging file that already holds every byte but whose ingest did not run
+// (the final PATCH's ingest failed, or the process died between the last byte
+// and the commit) is ingested here before the offset is reported. tusd answers
+// a PATCH whose offset equals the upload length with 204 and never calls
+// FinishUpload for it, so a client would otherwise be told the upload is
+// finished while no node exists -- and the expiry sweep would delete the
+// bytes. HEAD and PATCH both reach GetInfo, so a resume recovers the upload;
+// DELETE does not, so abandoning it never commits.
+func (u *upload) GetInfo(ctx context.Context) (handler.FileInfo, error) {
 	offset := u.state.Size
 	if !u.state.Completed {
 		st, err := os.Stat(u.dataPath())
@@ -456,6 +465,12 @@ func (u *upload) GetInfo(_ context.Context) (handler.FileInfo, error) {
 			return handler.FileInfo{}, err
 		}
 		offset = st.Size()
+		if !u.state.SizeIsDeferred && offset == u.state.Size {
+			if err := u.finish(ctx); err != nil {
+				return handler.FileInfo{}, err
+			}
+			offset = u.state.Size
+		}
 	}
 	return handler.FileInfo{
 		ID:             u.id,
@@ -511,10 +526,19 @@ func (u *upload) GetReader(_ context.Context) (io.ReadCloser, error) {
 }
 
 // FinishUpload implements handler.Upload: it hands the completed bytes to the
-// shared ingest and then drops the staging copy. A failure leaves the partial
-// data in place, so the expiry sweep reclaims it rather than losing it
-// silently.
+// shared ingest and then drops the staging copy. A failure leaves the bytes in
+// place and the upload marked incomplete, so GetInfo re-runs the ingest on the
+// next HEAD or PATCH instead of advertising an upload that was never committed
+// (and, failing that, the expiry sweep reclaims it rather than losing it
+// silently).
 func (u *upload) FinishUpload(ctx context.Context) error {
+	return u.finish(ctx)
+}
+
+// finish runs the ingest once and records its result. It is idempotent: a
+// second call on a completed upload does nothing, and the successful call
+// removes the staging copy.
+func (u *upload) finish(ctx context.Context) error {
 	if u.state.Completed {
 		return nil
 	}
@@ -528,6 +552,11 @@ func (u *upload) FinishUpload(ctx context.Context) error {
 
 	result, err := complete(ctx, u.state.Params, u.dataPath())
 	if err != nil {
+		// All the bytes are staged, but nothing was committed. Keep them and
+		// stay incomplete: GetInfo retries the ingest before it reports the
+		// upload as finished, so a client neither sees a false 204 nor loses
+		// a multi-gigabyte file.
+		u.store.log.Warn("tusupload: ingest failed, upload left incomplete", "id", u.id, "err", err)
 		return err
 	}
 	u.state.Completed = true
@@ -539,7 +568,7 @@ func (u *upload) FinishUpload(ctx context.Context) error {
 	// The bytes now live in their storage location (or were deduplicated);
 	// the staging copy is dead weight.
 	if err := os.Remove(u.dataPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		u.store.log.Warn("tusupload: remove staging data after ingest failed", "id", u.id, "err", err)
+		u.store.log.Warn("tusupload: remove staging data after ingest", "id", u.id, "err", err)
 	}
 	return nil
 }

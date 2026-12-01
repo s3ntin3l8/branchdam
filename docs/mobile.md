@@ -80,6 +80,9 @@ zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
   identically on both paths.
 - The final `PATCH` ingests the file before it returns `204`; `X-Node-Uuid`, `X-Upload-Status` and
   `X-Blake3-Hash` on that response carry the same answers the single-request upload's JSON body gives.
+  If the ingest fails, that `PATCH` (and a later `HEAD`) returns the mapped `4xx`/`503` with a stable
+  `ERR_*` code, no node is committed, and the staged bytes are kept so the upload can be resumed
+  rather than restarted.
 - Partial data stays on the server's `/data` volume -- never inside a storage location -- and is
   reclaimed after 24 hours of inactivity. Abandoning an upload explicitly (`DELETE`) frees it at once.
 - The single-request path is unchanged and remains the right choice for small files.

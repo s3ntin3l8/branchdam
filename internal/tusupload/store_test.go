@@ -2,8 +2,11 @@ package tusupload
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,4 +129,102 @@ func TestCleanupExpiredReclaimsOrphanedDirectories(t *testing.T) {
 	_, err = store.CleanupExpired(clock.Now().Add(24 * time.Hour))
 	require.NoError(t, err)
 	assert.DirExists(t, filepath.Join(root, "not-an-upload"))
+}
+
+// newStagedUpload creates an upload of size bytes under alice's scope and
+// returns it with the context to use for the store calls.
+func newStagedUpload(t *testing.T, store *Store, size int64) (context.Context, handler.Upload, string) {
+	t.Helper()
+	ctx := WithOwner(context.Background(), "user:forward:alice")
+	u, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    size,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"a.jpg"}`},
+	})
+	require.NoError(t, err)
+	info, err := u.GetInfo(ctx)
+	require.NoError(t, err)
+	return ctx, u, info.ID
+}
+
+// A fully staged upload whose ingest failed must not be advertised as
+// complete: tusd answers a PATCH at offset == size with 204 and never calls
+// FinishUpload again, so GetInfo is the last place that can run the ingest.
+func TestGetInfoIngestsAFullButUnfinishedUpload(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+	ctx, u, id := newStagedUpload(t, store, 4)
+
+	var calls int
+	store.SetComplete(func(_ context.Context, _ Params, stagingPath string) (*Result, error) {
+		calls++
+		if calls == 1 {
+			return nil, handler.NewError("ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured", http.StatusServiceUnavailable)
+		}
+		require.FileExists(t, stagingPath, "the ingest must see the staged bytes")
+		return &Result{NodeUUID: "node-uuid", Status: "UPLOADED"}, nil
+	})
+
+	// Every byte arrives, but the ingest fails.
+	_, err = u.WriteChunk(ctx, 0, strings.NewReader("abcd"))
+	require.NoError(t, err)
+	require.Error(t, u.FinishUpload(ctx))
+	assert.Nil(t, store.Completion(id), "a failed ingest must not record a completion")
+
+	// A fresh read with a full staging file (a HEAD after the failed PATCH,
+	// or after a restart) ingests rather than answering offset == size.
+	reloaded, err := store.GetUpload(ctx, id)
+	require.NoError(t, err)
+	info, err := reloaded.GetInfo(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), info.Offset)
+	assert.Equal(t, 2, calls)
+	require.NotNil(t, store.Completion(id))
+	assert.Equal(t, "node-uuid", store.Completion(id).NodeUUID)
+	assert.NoFileExists(t, filepath.Join(store.Root(), id, dataFile), "the staging copy is gone once ingested")
+
+	// Once complete, further reads are a no-op.
+	info, err = reloaded.GetInfo(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), info.Offset)
+	assert.Equal(t, 2, calls)
+}
+
+// When the retried ingest keeps failing, GetInfo must return the error, not a
+// complete-looking offset.
+func TestGetInfoReportsAFailingIngestInsteadOfACompleteOffset(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+	ctx, u, _ := newStagedUpload(t, store, 4)
+
+	want := handler.NewError("ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured", http.StatusServiceUnavailable)
+	store.SetComplete(func(context.Context, Params, string) (*Result, error) { return nil, want })
+
+	_, err = u.WriteChunk(ctx, 0, strings.NewReader("abcd"))
+	require.NoError(t, err)
+	require.Error(t, u.FinishUpload(ctx))
+
+	_, err = u.GetInfo(ctx)
+	require.Error(t, err)
+	var tusErr handler.Error
+	require.True(t, errors.As(err, &tusErr))
+	assert.Equal(t, http.StatusServiceUnavailable, tusErr.HTTPResponse.StatusCode)
+}
+
+// FinishUpload is idempotent: a second call must not ingest twice.
+func TestFinishUploadIsIdempotent(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+	ctx, u, _ := newStagedUpload(t, store, 2)
+
+	var calls int
+	store.SetComplete(func(context.Context, Params, string) (*Result, error) {
+		calls++
+		return &Result{NodeUUID: "node-uuid", Status: "UPLOADED"}, nil
+	})
+
+	_, err = u.WriteChunk(ctx, 0, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.NoError(t, u.FinishUpload(ctx))
+	require.NoError(t, u.FinishUpload(ctx))
+	assert.Equal(t, 1, calls)
 }

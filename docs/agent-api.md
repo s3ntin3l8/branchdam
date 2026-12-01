@@ -613,6 +613,13 @@ device -- an upload ID is 128-bit random and only its creator may read, extend o
 offset mismatch or already-complete upload, `413` the declared or sent length exceeds the limit,
 `503` no writable location configured or resumable uploads disabled.
 
+The ingest runs before the final `PATCH` responds, so a `204` always means the asset is committed.
+When it fails, that response carries the status above (`400`, `403` or `503`) and a stable `ERR_*`
+code, and nothing is committed: the bytes stay staged. A later `HEAD` on such an upload re-runs the
+ingest before it answers (so it never reports a finished upload that was not ingested), and a
+`PATCH` retried at the reported offset completes it. Treat the `400`/`403` codes as permanent and
+`503` as retryable, exactly as for the single-request upload.
+
 **Partial data** lives on the server's `/data` volume, never inside a storage location, and is
 reclaimed after 24 hours of inactivity (`DELETE` reclaims it immediately). A partial upload is not an
 asset: it is never listed, indexed or pruned until its final `PATCH` ingests it.
