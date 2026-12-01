@@ -107,6 +107,7 @@ import type {
   UploadProgressEvent,
   WebUploadResponse,
 } from "./types";
+import { assetFilterQuery } from "../lib/assetQuery";
 
 export class ApiError extends Error {
   status: number;
@@ -298,29 +299,9 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/users/me/pats/${id}/revoke`, { method: "POST" }),
 
   listAssets: (params: AssetQueryParams = {}) => {
-    const qs = new URLSearchParams();
+    const qs = assetFilterQuery(params);
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
-    if (params.cameraModel) qs.set("cameraModel", params.cameraModel);
-    if (params.graphStatus) qs.set("graphStatus", params.graphStatus);
-    if (params.storageLocationId) qs.set("storageLocationId", String(params.storageLocationId));
-    if (params.lifecycleState) qs.set("lifecycleState", params.lifecycleState);
-    if (params.unlinkedOnly) qs.set("unlinkedOnly", "true");
-    if (params.uploadedByUserId) qs.set("uploadedByUserId", String(params.uploadedByUserId));
-    if (params.q?.trim()) qs.set("q", params.q.trim());
-    if (params.tag?.trim()) qs.set("tag", params.tag.trim());
-    if (params.person?.trim()) qs.set("person", params.person.trim());
-    if (params.location?.trim()) qs.set("location", params.location.trim());
-    if (params.capturedFrom) qs.set("capturedFrom", params.capturedFrom);
-    if (params.capturedTo) qs.set("capturedTo", params.capturedTo);
-    if (params.minRating) qs.set("minRating", String(params.minRating));
-    if (params.label?.trim()) qs.set("label", params.label.trim());
-    if (params.undescribed) qs.set("undescribed", "true");
-    if (params.minQuality) qs.set("minQuality", String(params.minQuality));
-    if (params.smart?.trim()) qs.set("smart", params.smart.trim());
-    // With smart the server defaults to relevance, so an explicit "newest"
-    // must be sent; without it "newest" is the default and stays implicit.
-    if (params.sort && (params.sort !== "newest" || params.smart?.trim())) qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
   listAssetTags: (id: number) => request<{ tags: AssetTag[] }>(`/api/v1/assets/${id}/tags`),
