@@ -336,6 +336,10 @@ func main() {
 		}
 		supervisor = pipeline.NewWatcherSupervisor(pipeline.ScanDeps{
 			DB: database, Guard: guard, Prober: prober, Pool: hashPool, Engine: engine,
+			// Read only by runScan, i.e. by the self-heal sweep: it is the
+			// sweeper's own pass, so it gets the sweeper's probe stage,
+			// per-path dedup and per-location read limits.
+			ProbePool: probePool, Dedup: ingestDedup, ReadLimiter: readLimiter,
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 			// The watcher's self-heal sweeps are background scans like the

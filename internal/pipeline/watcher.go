@@ -498,7 +498,8 @@ func requestHeal(healCh chan struct{}) {
 // It also owns the location's self-heal queue: a watcher that stays alive
 // but loses events (a kernel inotify overflow, or the supervisor's own
 // bounded queue dropping events) hands the location to healLoop, which
-// reconciles it with a differential sweep.
+// reconciles it with a differential sweep. Every restart queues the same
+// sweep, for the window in which the location had no watcher at all.
 func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Location, debounce time.Duration) {
 	st := &watchState{location: loc.RootPath}
 	w.registerState(loc.ID, st)
@@ -521,6 +522,10 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 
 	attempt := 0
 	for {
+		// Measured on the real clock, not clock.Now: the run length only
+		// decides the backoff, and a frozen server clock (skill §4) must
+		// not make every run look zero-length.
+		start := clock.Real()
 		watchErr := w.runWatchAttempt(ctx, loc, debounce, st, healCh)
 		if ctx.Err() != nil {
 			// Shutdown has begun: no restart (skill §10).
@@ -532,6 +537,13 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 			return
 		}
 		w.noteWatchFailure(loc.ID, watchErr)
+		// The backoff exists to stop a tight restart loop. A watch that
+		// outlived the delay that preceded it was healthy, not looping, so
+		// its death starts a fresh streak at the base delay instead of
+		// inheriting the delay of failures long past.
+		if attempt > 0 && clock.Real().Sub(start) >= watchRestartDelay(attempt) {
+			attempt = 0
+		}
 		attempt++
 		delay := watchRestartDelay(attempt)
 		w.log.Error("pipeline: watcher died; restarting after backoff",
@@ -542,6 +554,13 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 			return
 		case <-w.clock.After(delay):
 		}
+		// The location had no watcher from the moment the watch died until
+		// now, and a fresh watch reports only what changes after it is
+		// installed -- a file written in that gap would never produce an
+		// event. Queue a heal so the differential sweep reconciles the gap;
+		// the restarted watch covers everything after it. A location whose
+		// watch keeps failing is thereby reconciled once per backoff.
+		requestHeal(healCh)
 		w.noteRestart(loc.ID)
 	}
 }

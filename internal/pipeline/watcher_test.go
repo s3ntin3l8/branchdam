@@ -1297,3 +1297,135 @@ func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
 		t.Errorf("watch calls after the shutdown = %d, want 2 (no restart once the shutdown began)", got)
 	}
 }
+
+// TestWatcherRestartReconcilesTheDeadWindow covers the gap a restart
+// leaves: a fresh watch only reports what changes after it is installed,
+// so a file written while the location had no watcher at all produces no
+// event. The restart must queue a differential sweep that reconciles it.
+func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := watchTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "dead-window-test", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	fakeClock := clock.NewFakeTimer(clock.Real())
+	calls := atomic.Int64{}
+	super := NewWatcherSupervisor(deps, nil)
+	super.clock = fakeClock
+	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		if calls.Add(1) == 1 {
+			return errors.New("watcher died")
+		}
+		// The restarted watch is healthy but, like a real fresh watch,
+		// never reports a file that was written before it was installed.
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	sctx, scancel := context.WithCancel(context.Background())
+	super.Start(sctx, []storage.Location{loc}, 20*time.Millisecond)
+	defer super.Wait()
+	defer scancel()
+
+	// The first attempt dies; the supervisor parks on the backoff.
+	waitFor(t, 5*time.Second, func() bool {
+		return calls.Load() >= 1 && fakeClock.Pending() > 0
+	})
+
+	// Written while the location has no watcher.
+	orphan := filepath.Join(resolvedRoot, "written-while-dead.txt")
+	if err := writeFileToDisk(orphan, "landed during the backoff"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if got := len(locationJobs(t, database, locationID, "INCREMENTAL")); got != 0 {
+		t.Fatalf("INCREMENTAL jobs before the restart = %d, want 0", got)
+	}
+
+	fakeClock.Advance(watchRestartBaseDelay)
+
+	waitFor(t, 10*time.Second, func() bool {
+		n, err := database.Reader.GetLiveNodeByPath(ctx, orphan)
+		return err == nil && n.LifecycleState == "ACTIVE"
+	})
+	waitFor(t, 10*time.Second, func() bool {
+		jobs := locationJobs(t, database, locationID, "INCREMENTAL")
+		return len(jobs) > 0 && jobs[0].State != "RUNNING"
+	})
+	if got := len(locationJobs(t, database, locationID, "INCREMENTAL")); got != 1 {
+		t.Errorf("INCREMENTAL jobs for the location = %d, want exactly 1 (one heal per restart)", got)
+	}
+}
+
+// TestWatcherRetriesWhenTheWatchJobCannotBeCreated covers a failed WATCH
+// scan_jobs insert: it must count as a failed attempt -- recorded as the
+// last error and retried on the backoff -- not as a watch that ended
+// cleanly and leaves the location unwatched until the server restarts.
+func TestWatcherRetriesWhenTheWatchJobCannotBeCreated(t *testing.T) {
+	database := openTestDB(t)
+
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := watchTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "job-insert-test", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+	// Every write now fails, starting with the WATCH row insert. (Close is
+	// idempotent, so openTestDB's cleanup still succeeds.)
+	if err := database.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	fakeClock := clock.NewFakeTimer(clock.Real())
+	calls := atomic.Int64{}
+	super := NewWatcherSupervisor(deps, nil)
+	super.clock = fakeClock
+	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		calls.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	health := func() WatcherLocationHealth {
+		for _, h := range super.Health() {
+			if h.LocationID == locationID {
+				return h
+			}
+		}
+		return WatcherLocationHealth{}
+	}
+
+	sctx, scancel := context.WithCancel(context.Background())
+	super.Start(sctx, []storage.Location{loc}, 20*time.Millisecond)
+	defer super.Wait()
+	defer scancel()
+
+	// The insert fails; the supervisor records it and parks on the backoff.
+	waitFor(t, 5*time.Second, func() bool { return fakeClock.Pending() > 0 })
+	h := health()
+	if h.Running {
+		t.Error("health reports the watcher running, want not running (its job row was never created)")
+	}
+	if h.LastError == "" {
+		t.Error("last error is empty, want the failed job insert")
+	}
+
+	fakeClock.Advance(watchRestartBaseDelay)
+	waitFor(t, 5*time.Second, func() bool { return health().RestartCount == 1 })
+	// The retry fails the same way and parks on the next backoff.
+	waitFor(t, 5*time.Second, func() bool { return fakeClock.Pending() > 0 })
+
+	if got := calls.Load(); got != 0 {
+		t.Errorf("watch calls = %d, want 0 (no watch without its job row)", got)
+	}
+}
