@@ -537,8 +537,8 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 			var finishOnce sync.Once
 			finish := func() {
 				finishOnce.Do(func() {
-					wg.Done()
 					dedup.Release(rec.Path)
+					wg.Done()
 				})
 			}
 			var slotOnce sync.Once
@@ -583,8 +583,8 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 					hashed, err := deps.hashStage(jobCtx, location, rec, skipFullHash)
 					releaseSlotOnce()
 					if err != nil {
-						finish()
 						recordFailure(jobCtx, err)
+						finish()
 						return err
 					}
 					if deps.ProbePool == nil {
@@ -608,23 +608,23 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 							return nil
 						},
 						OnAbandon: func() {
-							finish()
 							uncertain.add(rec.Path)
 							filesFailed.Add(1)
 							abandonedCount.Add(1)
 							interrupted.Store(true)
+							finish()
 						},
 					})
 					if !handedOff {
 						// Probe pool shutting down (or ctx cancelled): no
 						// probe job owns the token or the claim.
-						finish()
 						uncertain.add(rec.Path)
 						filesFailed.Add(1)
 						if jobCtx.Err() != nil || isClosed(deps.Shutdown) {
 							interrupted.Store(true)
 						}
 						log.Warn("pipeline: probe handoff refused (pool shutting down)", "path", rec.Path)
+						finish()
 					}
 					return nil
 				},
@@ -638,16 +638,15 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				// line per queued file; a single summary line is logged once
 				// after wg.Wait() below instead.
 				OnAbandon: func() {
-					finish()
 					releaseSlotOnce()
 					uncertain.add(rec.Path)
 					filesFailed.Add(1)
 					abandonedCount.Add(1)
 					interrupted.Store(true)
+					finish()
 				},
 			})
 			if !submitted {
-				finish()
 				releaseSlotOnce()
 				uncertain.add(rec.Path)
 				filesFailed.Add(1)
@@ -660,6 +659,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				// already closed it is recorded as interrupted by shutdown;
 				// otherwise the scan can still complete.
 				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
+				finish()
 			}
 			return nil
 		})
