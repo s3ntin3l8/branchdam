@@ -72,7 +72,8 @@ const placeRefreshChunk = 500
 // finds nothing is one read query; Kick starts one sooner.
 const DefaultInterval = 2 * time.Minute
 
-// DefaultBatchSize bounds the nodes written per writer transaction.
+// DefaultBatchSize bounds the candidates processed per batch (one writer
+// transaction per batch in pass, or one per result in readTelemetry).
 const DefaultBatchSize = 200
 
 // DefaultInheritBudget bounds how many nodes one Run stamps via exiftool so
@@ -411,7 +412,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 
 // readTelemetry reads each unread DJI .srt candidate through the Guard,
 // with no transaction open (an NFS read can block for minutes), then
-// records the results in one short writer transaction per batch.
+// records each result in its own short writer transaction.
 func (w *Worker) readTelemetry(ctx context.Context) error {
 	if w.guard == nil || w.db == nil {
 		return nil

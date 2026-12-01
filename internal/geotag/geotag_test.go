@@ -317,6 +317,77 @@ func TestDJITelemetryStoresTrackAndSummaryOnVideo(t *testing.T) {
 	if got[djiBBoxKey] == "" {
 		t.Errorf("DJISRT:BBox missing")
 	}
+	if got[djiISOKey] != "800" {
+		t.Errorf("DJISRT:ISO = %q, want 800", got[djiISOKey])
+	}
+	if got[djiShutterKey] != "1/250.0" {
+		t.Errorf("DJISRT:Shutter = %q, want 1/250.0", got[djiShutterKey])
+	}
+	if got[djiFNumKey] != "1.7" {
+		t.Errorf("DJISRT:FNum = %q, want 1.7", got[djiFNumKey])
+	}
+
+	// Re-reading an updated .srt without exposure fields must delete stale
+	// exposure keys via writeOptionalMetaTx.
+	e.writeFile("DJI_0010.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 12.000 abs_alt: -26.800]\n",
+	))
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+			NodeID: srt, Source: "internal", Key: djiStampKey, Value: "stale",
+		})
+	})
+	e.run()
+
+	meta, err = e.db.Reader.ListNodeMetadata(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = map[string]string{}
+	for _, m := range meta {
+		if m.Source == "internal" {
+			got[m.Key] = m.Value
+		}
+	}
+	if got[djiMaxAltRelKey] != "12.000" {
+		t.Errorf("DJISRT:MaxAltRel after re-read = %q, want 12.000", got[djiMaxAltRelKey])
+	}
+	for _, k := range []string{djiISOKey, djiShutterKey, djiFNumKey} {
+		if v, ok := got[k]; ok {
+			t.Errorf("%s survived re-read without exposure fields: %q", k, v)
+		}
+	}
+}
+
+func TestDJITelemetryDuplicateTimestampDoesNotAbortWorker(t *testing.T) {
+	e := newEnv(t)
+	video := e.nodeNamed("DJI_0011", ".mp4")
+	srt := e.nodeNamed("DJI_0011", ".srt")
+	e.writeFile("DJI_0011.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,600\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 5.000]\n\n"+
+			"2\n00:00:01,500 --> 00:00:01,600\n[latitude: 30.335200] [longitude: -81.655400] [rel_alt: 10.000]\n\n"+
+			"3\n00:00:01,500 --> 00:00:01,700\n[latitude: 30.335300] [longitude: -81.655300] [rel_alt: 12.000]\n",
+	))
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	e.run()
+
+	track, err := e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track) != 2 {
+		t.Fatalf("len(track) = %d, want 2", len(track))
+	}
+	if track[0].TMs != 500 || track[1].TMs != 1500 || track[0].TMs >= track[1].TMs {
+		t.Fatalf("track t_ms = [%d, %d], want strictly increasing [500, 1500]", track[0].TMs, track[1].TMs)
+	}
+	if _, ok := e.loc(video); !ok {
+		t.Fatal("video has no node_locations row after duplicate-t_ms .srt")
+	}
+	if s := e.run(); s.Written+s.Removed != 0 || s.Rounds != 1 {
+		t.Fatalf("second run = %+v, want idle", s)
+	}
 }
 
 // A device can attach a PROXY_OF edge with any evidence to a node it does
