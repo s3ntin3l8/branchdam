@@ -64,6 +64,16 @@ function baseLocation(overrides: Partial<import("../api/types").StorageLocationH
   };
 }
 
+// emptyQueues is the zeroed per-stage ingest shape, shared by the fixtures
+// that do not exercise the queue cards.
+function emptyQueues() {
+  return {
+    hash: { queued: 0, inFlight: 0, capacity: 0, workers: 0 },
+    probe: { queued: 0, inFlight: 0, capacity: 0, workers: 0 },
+    runningScanJobs: 0,
+  };
+}
+
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -128,16 +138,10 @@ describe("StorageHealthPage", () => {
         },
       ],
       queues: {
-        workerPoolInFlight: 3,
-        workerPoolQueued: 12,
-        workerPoolCapacity: 64,
-        workerCount: 4,
-        probePoolInFlight: 7,
-        probePoolQueued: 5,
-        probePoolCapacity: 32,
-        probeWorkerCount: 6,
+        hash: { queued: 12, inFlight: 3, capacity: 64, workers: 4 },
+        probe: { queued: 5, inFlight: 7, capacity: 32, workers: 6 },
         runningScanJobs: 1,
-        hashBackfillBacklog: 7,
+        hashBackfillBacklog: 8,
       },
     });
 
@@ -161,11 +165,12 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("4")).toBeInTheDocument();
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("Hash Backfill Backlog")).toBeInTheDocument();
-    expect(screen.getAllByText("7").length).toBeGreaterThan(0);
+    expect(screen.getByText("8")).toBeInTheDocument();
 
     // The probe stage has its own pool depth after the hash/probe split --
     // a probe-bound scan must be visible here, not hidden behind an idle
     // hash pool.
+    expect(screen.getByText("7")).toBeInTheDocument();
     expect(screen.getByText("5 / 32")).toBeInTheDocument();
     expect(screen.getByText("6")).toBeInTheDocument();
 
@@ -191,7 +196,7 @@ describe("StorageHealthPage", () => {
           freeBytes: 0, isDegraded: false,
         },
       ],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
@@ -217,7 +222,7 @@ describe("StorageHealthPage", () => {
           freeBytes: 50, isDegraded: false,
         },
       ],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     vi.mocked(api.pruneCache).mockResolvedValueOnce({
       executed: false,
@@ -260,7 +265,7 @@ describe("StorageHealthPage", () => {
   it("caps the purge preview list and says how many more there are", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ tier: "TIER1_LOCAL_SCRATCH", prunable: true })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     const candidates = Array.from({ length: 205 }, (_, i) => ({
       nodeId: i + 1,
@@ -288,7 +293,7 @@ describe("StorageHealthPage", () => {
   it("labels the confirm button with a singular count for a one-file plan", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ tier: "TIER1_LOCAL_SCRATCH", prunable: true })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     vi.mocked(api.pruneCache).mockResolvedValueOnce({
       executed: false,
@@ -303,7 +308,7 @@ describe("StorageHealthPage", () => {
   it("shows a DISABLED badge independently of INACTIVE", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ disabled: true, isActive: true })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
@@ -316,7 +321,7 @@ describe("StorageHealthPage", () => {
   it("opens an inline edit form and saves only the fields that changed", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     vi.mocked(api.putStorageLocation).mockResolvedValueOnce({ ok: true });
 
@@ -338,7 +343,7 @@ describe("StorageHealthPage", () => {
   it("only offers Reset to config when the location has a live override", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ overriddenFields: ["sweep"] })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     vi.mocked(api.putStorageLocation).mockResolvedValueOnce({ ok: true });
 
@@ -355,7 +360,7 @@ describe("StorageHealthPage", () => {
   it("does not show Reset to config on a location with no override", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
@@ -368,7 +373,7 @@ describe("StorageHealthPage", () => {
   it("disabling a location is a separate, immediate action from Save", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ disabled: false })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     vi.mocked(api.putStorageLocation).mockResolvedValueOnce({ ok: true });
 
@@ -391,7 +396,7 @@ describe("StorageHealthPage", () => {
     vi.mocked(api.putStorageLocation).mockClear();
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ disabled: false })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
@@ -418,7 +423,7 @@ describe("StorageHealthPage", () => {
     vi.mocked(api.getStorageHealth).mockClear();
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     const { queryClient } = renderWithClient(<StorageHealthPage />);
@@ -446,7 +451,7 @@ describe("StorageHealthPage", () => {
   it("shows a restart-to-apply button only when a location has a pending override", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ overriddenFields: [] })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
@@ -461,7 +466,7 @@ describe("StorageHealthPage", () => {
     vi.mocked(api.postRestart).mockResolvedValue({ ok: true });
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ overriddenFields: ["watch"], pendingRestart: true })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
@@ -478,7 +483,7 @@ describe("StorageHealthPage", () => {
   it("renders empty state when no workstation agents are reporting", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [],
     });
 
@@ -491,7 +496,7 @@ describe("StorageHealthPage", () => {
   it("renders connected workstation scratch storage card with capacity, breakdown, and prune statistics", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [baseAgent()],
     });
 
@@ -519,7 +524,7 @@ describe("StorageHealthPage", () => {
   it("renders low space and critical space warnings on workstation cards", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [
         baseAgent({ agentId: "agent-low", isLowSpace: true, isCriticalSpace: false }),
         baseAgent({ agentId: "agent-critical", isLowSpace: true, isCriticalSpace: true }),
@@ -537,7 +542,7 @@ describe("StorageHealthPage", () => {
   it("renders stale badge on offline workstation agents", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [baseAgent({ agentId: "agent-stale", isStale: true })],
     });
 
@@ -553,7 +558,7 @@ describe("StorageHealthPage", () => {
     vi.mocked(api.deleteAgentTelemetry).mockResolvedValue({ ok: true });
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [baseAgent({ agentId: "agent-to-dismiss" })],
     });
 
@@ -574,7 +579,7 @@ describe("StorageHealthPage", () => {
   it("renders mobile companion device with MOBILE_COMPANION badge", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [baseAgent({ agentId: "pixel-9-pro", clientVersion: "2.0.0" })],
     });
 
@@ -589,7 +594,7 @@ describe("StorageHealthPage", () => {
     const user = userEvent.setup();
     vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
       locations: [baseLocation({ id: 1, name: "Scratch Mount" })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [],
     });
 
@@ -624,7 +629,7 @@ describe("StorageHealthPage", () => {
           nodeCount: 42,
         }),
       ],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
       agents: [],
     });
 
@@ -644,7 +649,7 @@ describe("StorageHealthPage: pending restart", () => {
     // nothing is pending any more: no chip, no restart button.
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ overriddenFields: ["sweep"], pendingRestart: false })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     renderWithClient(<StorageHealthPage />);
     await waitFor(() => expect(screen.getByText("Scratch Mount")).toBeInTheDocument());
@@ -656,7 +661,7 @@ describe("StorageHealthPage: pending restart", () => {
   it("shows the chip and restart button while an edit awaits a restart", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ overriddenFields: ["sweep"], pendingRestart: true })],
-      queues: { workerPoolInFlight: 0, workerPoolQueued: 0, workerPoolCapacity: 0, workerCount: 0, runningScanJobs: 0 },
+      queues: emptyQueues(),
     });
     renderWithClient(<StorageHealthPage />);
 

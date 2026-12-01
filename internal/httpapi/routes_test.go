@@ -4299,7 +4299,9 @@ func TestStorageHealth(t *testing.T) {
 			DegradedMessage *string `json:"degradedMessage"`
 		} `json:"locations"`
 		Queues struct {
-			WorkerPoolCapacity  int   `json:"workerPoolCapacity"`
+			Hash struct {
+				Capacity int `json:"capacity"`
+			} `json:"hash"`
 			RunningScanJobs     int64 `json:"runningScanJobs"`
 			HashBackfillBacklog int64 `json:"hashBackfillBacklog"`
 		} `json:"queues"`
@@ -4346,8 +4348,8 @@ func TestStorageHealth(t *testing.T) {
 		t.Errorf("invalid location should be degraded: %+v", invalidLoc)
 	}
 
-	if got.Queues.WorkerPoolCapacity != 16 {
-		t.Errorf("got WorkerPoolCapacity = %d, want 16", got.Queues.WorkerPoolCapacity)
+	if got.Queues.Hash.Capacity != 16 {
+		t.Errorf("got queues.hash.capacity = %d, want 16", got.Queues.Hash.Capacity)
 	}
 
 	if got.Queues.RunningScanJobs != 0 {

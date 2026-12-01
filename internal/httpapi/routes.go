@@ -2553,7 +2553,10 @@ type queueStageDepthDTO struct {
 
 // ingestQueuesDTO reports both ingest stages side by side: the hash pool
 // (file I/O) and the probe pool (exiftool/ffprobe/perceptual hashes) a
-// hashed file is handed to over the bounded handoff queue.
+// hashed file is handed to over the bounded handoff queue. It is the one
+// per-stage wire shape: /api/v1/progress and /api/v1/jobs return it as
+// "queues", and storage-health embeds it, so a per-stage metric is added
+// once and cannot drift between the two endpoints.
 type ingestQueuesDTO struct {
 	Hash  queueStageDepthDTO `json:"hash"`
 	Probe queueStageDepthDTO `json:"probe"`
@@ -2571,6 +2574,10 @@ func queueDepthOf(p *workers.Pool[string]) queueStageDepthDTO {
 	}
 }
 
+func queueDepths(hash, probe *workers.Pool[string]) ingestQueuesDTO {
+	return ingestQueuesDTO{Hash: queueDepthOf(hash), Probe: queueDepthOf(probe)}
+}
+
 // ingestQueues snapshots both ingest pools. Nil only when this server has no
 // ingest pool at all (tests that never scan); the probe stage then reports
 // zeros, matching a scan that runs probes inline because ProbePool is nil.
@@ -2578,7 +2585,8 @@ func (s *Server) ingestQueues() *ingestQueuesDTO {
 	if s.pool == nil {
 		return nil
 	}
-	return &ingestQueuesDTO{Hash: queueDepthOf(s.pool), Probe: queueDepthOf(s.probePool)}
+	q := queueDepths(s.pool, s.probePool)
+	return &q
 }
 
 func (s *Server) handleProgress(ctx context.Context, in *ProgressInput) (*ProgressOutput, error) {
@@ -3903,20 +3911,13 @@ type storageLocationHealthDTO struct {
 }
 
 // storageQueueHealthDTO is the storage-health view of both ingest worker
-// pools. The workerPool* fields are the hash stage; the probePool* fields are
-// the probe stage, which is a separate pool after the hash/probe split. Both
-// are zero when that stage has no pool (a probePool-less server runs probes
-// inline on the hash worker), so the UI can still tell "hashing" from
-// "probing" when one stage is the bottleneck.
+// pools. It embeds ingestQueuesDTO, the same per-stage shape /api/v1/progress
+// and /api/v1/jobs return, so the two endpoints cannot drift apart. A stage
+// with no pool reports zeros (a probePool-less server runs probes inline on
+// the hash worker), which is what lets the UI tell "hashing" from "probing"
+// when one stage is the bottleneck.
 type storageQueueHealthDTO struct {
-	WorkerPoolInFlight  int   `json:"workerPoolInFlight"`
-	WorkerPoolQueued    int   `json:"workerPoolQueued"`
-	WorkerPoolCapacity  int   `json:"workerPoolCapacity"`
-	WorkerCount         int   `json:"workerCount"`
-	ProbePoolInFlight   int   `json:"probePoolInFlight"`
-	ProbePoolQueued     int   `json:"probePoolQueued"`
-	ProbePoolCapacity   int   `json:"probePoolCapacity"`
-	ProbeWorkerCount    int   `json:"probeWorkerCount"`
+	ingestQueuesDTO
 	RunningScanJobs     int64 `json:"runningScanJobs"`
 	WatcherBacklogTotal int   `json:"watcherBacklogTotal"`
 	// HashBackfillBacklog counts live nodes the full hash policy wants a
@@ -4195,21 +4196,10 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	// bottleneck is the probe stage shows its depth here instead of looking
 	// idle because the hash pool happens to be empty.
 	out.Body.Queues = storageQueueHealthDTO{
+		ingestQueuesDTO:     queueDepths(s.pool, s.probePool),
 		RunningScanJobs:     runningJobs,
 		WatcherBacklogTotal: watcherTotalBacklog,
 		HashBackfillBacklog: hashBackfillBacklog,
-	}
-	if s.pool != nil {
-		out.Body.Queues.WorkerPoolInFlight = s.pool.InFlight()
-		out.Body.Queues.WorkerPoolQueued = s.pool.QueueDepth()
-		out.Body.Queues.WorkerPoolCapacity = s.pool.QueueCapacity()
-		out.Body.Queues.WorkerCount = s.pool.WorkerCount()
-	}
-	if s.probePool != nil {
-		out.Body.Queues.ProbePoolInFlight = s.probePool.InFlight()
-		out.Body.Queues.ProbePoolQueued = s.probePool.QueueDepth()
-		out.Body.Queues.ProbePoolCapacity = s.probePool.QueueCapacity()
-		out.Body.Queues.ProbeWorkerCount = s.probePool.WorkerCount()
 	}
 
 	return out, nil

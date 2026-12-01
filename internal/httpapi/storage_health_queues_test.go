@@ -58,10 +58,14 @@ func TestStorageHealthReportsProbeStageAndReadLimits(t *testing.T) {
 			MaxConcurrentReads int   `json:"maxConcurrentReads"`
 		} `json:"locations"`
 		Queues struct {
-			WorkerPoolCapacity int `json:"workerPoolCapacity"`
-			WorkerCount        int `json:"workerCount"`
-			ProbePoolCapacity  int `json:"probePoolCapacity"`
-			ProbeWorkerCount   int `json:"probeWorkerCount"`
+			Hash struct {
+				Capacity int `json:"capacity"`
+				Workers  int `json:"workers"`
+			} `json:"hash"`
+			Probe struct {
+				Capacity int `json:"capacity"`
+				Workers  int `json:"workers"`
+			} `json:"probe"`
 		} `json:"queues"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
@@ -69,14 +73,15 @@ func TestStorageHealthReportsProbeStageAndReadLimits(t *testing.T) {
 	}
 
 	// The hash stage is still fullTestServer's pool (2 workers, capacity 16);
-	// the probe stage is the separate pool wired above.
-	if got.Queues.WorkerPoolCapacity != 16 || got.Queues.WorkerCount != 2 {
+	// the probe stage is the separate pool wired above. Both use the same
+	// per-stage shape as /api/v1/progress and /api/v1/jobs.
+	if got.Queues.Hash.Capacity != 16 || got.Queues.Hash.Workers != 2 {
 		t.Errorf("hash stage = %d capacity / %d workers, want 16 / 2",
-			got.Queues.WorkerPoolCapacity, got.Queues.WorkerCount)
+			got.Queues.Hash.Capacity, got.Queues.Hash.Workers)
 	}
-	if got.Queues.ProbePoolCapacity != 32 || got.Queues.ProbeWorkerCount != 3 {
+	if got.Queues.Probe.Capacity != 32 || got.Queues.Probe.Workers != 3 {
 		t.Errorf("probe stage = %d capacity / %d workers, want 32 / 3",
-			got.Queues.ProbePoolCapacity, got.Queues.ProbeWorkerCount)
+			got.Queues.Probe.Capacity, got.Queues.Probe.Workers)
 	}
 
 	limits := make(map[int64]int, len(got.Locations))

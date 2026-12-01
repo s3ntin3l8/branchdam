@@ -808,7 +808,7 @@ export default function StorageHealthPage() {
               Hash In-Flight
             </span>
             <span className="mt-2 text-2xl font-bold text-indigo-400 block">
-              {queues.workerPoolInFlight}
+              {queues.hash.inFlight}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Hash-stage jobs in flight</span>
           </div>
@@ -818,7 +818,7 @@ export default function StorageHealthPage() {
               Hash Queue
             </span>
             <span className="mt-2 text-2xl font-bold text-amber-400 block">
-              {queues.workerPoolQueued} / {queues.workerPoolCapacity || "—"}
+              {queues.hash.queued} / {queues.hash.capacity || "—"}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Pending hash queue depth</span>
           </div>
@@ -828,7 +828,7 @@ export default function StorageHealthPage() {
               Hash Workers
             </span>
             <span className="mt-2 text-2xl font-bold text-emerald-400 block">
-              {queues.workerCount || "—"}
+              {queues.hash.workers || "—"}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Configured hash pool size</span>
           </div>
@@ -838,7 +838,7 @@ export default function StorageHealthPage() {
               Probe In-Flight
             </span>
             <span className="mt-2 text-2xl font-bold text-sky-400 block">
-              {queues.probePoolInFlight ?? 0}
+              {queues.probe.inFlight}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Probe-stage jobs in flight</span>
           </div>
@@ -848,7 +848,7 @@ export default function StorageHealthPage() {
               Probe Queue
             </span>
             <span className="mt-2 text-2xl font-bold text-amber-400 block">
-              {queues.probePoolQueued ?? 0} / {queues.probePoolCapacity || "—"}
+              {queues.probe.queued} / {queues.probe.capacity || "—"}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Pending probe queue depth</span>
           </div>
@@ -858,7 +858,7 @@ export default function StorageHealthPage() {
               Probe Workers
             </span>
             <span className="mt-2 text-2xl font-bold text-emerald-400 block">
-              {queues.probeWorkerCount || "—"}
+              {queues.probe.workers || "—"}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Configured probe pool size</span>
           </div>
