@@ -498,7 +498,7 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-neutral-800 text-center text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-neutral-800 text-center text-xs">
             <div>
               <span className="block text-neutral-400">Indexed Nodes</span>
               <span className="font-semibold text-neutral-200">{loc.nodeCount.toLocaleString()}</span>
@@ -510,6 +510,15 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
             <div>
               <span className="block text-neutral-400">Free Space</span>
               <span className="font-semibold text-neutral-200">{formatBytes(loc.freeBytes)}</span>
+            </div>
+            {/* maxConcurrentReads is config-only (not one of the six safe
+                override fields), so it is display-only here: the cap the
+                scan producer is actually enforcing for this location. */}
+            <div>
+              <span className="block text-neutral-400">Max Concurrent Reads</span>
+              <span className="font-semibold text-neutral-200">
+                {loc.maxConcurrentReads ? loc.maxConcurrentReads : "Unlimited"}
+              </span>
             </div>
           </div>
         </>
@@ -786,36 +795,72 @@ export default function StorageHealthPage() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-neutral-200">Queue & Worker Pool Status</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-neutral-200">Queue & Worker Pool Status</h2>
+          <p className="text-xs text-neutral-400">
+            Ingest runs as two stages: hashing (file I/O) hands each file to probing (exiftool, ffprobe,
+            perceptual hashes) over a bounded queue, so a slow hash cannot stall a quick probe and vice versa.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
             <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
-              In-Flight Worker Jobs
+              Hash In-Flight
             </span>
             <span className="mt-2 text-2xl font-bold text-indigo-400 block">
-              {queues.workerPoolInFlight}
+              {queues.hash.inFlight}
             </span>
-            <span className="text-xs text-neutral-400 mt-1 block">Active background hashing</span>
+            <span className="text-xs text-neutral-400 mt-1 block">Hash-stage jobs in flight</span>
           </div>
 
           <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
             <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
-              Queued Worker Jobs
+              Hash Queue
             </span>
             <span className="mt-2 text-2xl font-bold text-amber-400 block">
-              {queues.workerPoolQueued} / {queues.workerPoolCapacity || "—"}
+              {queues.hash.queued} / {queues.hash.capacity || "—"}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Pending hash queue depth</span>
           </div>
 
           <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
             <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
-              Worker Threads
+              Hash Workers
             </span>
             <span className="mt-2 text-2xl font-bold text-emerald-400 block">
-              {queues.workerCount || "—"}
+              {queues.hash.workers || "—"}
             </span>
-            <span className="text-xs text-neutral-400 mt-1 block">Configured worker pool size</span>
+            <span className="text-xs text-neutral-400 mt-1 block">Configured hash pool size</span>
+          </div>
+
+          <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+            <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
+              Probe In-Flight
+            </span>
+            <span className="mt-2 text-2xl font-bold text-sky-400 block">
+              {queues.probe.inFlight}
+            </span>
+            <span className="text-xs text-neutral-400 mt-1 block">Probe-stage jobs in flight</span>
+          </div>
+
+          <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+            <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
+              Probe Queue
+            </span>
+            <span className="mt-2 text-2xl font-bold text-amber-400 block">
+              {queues.probe.queued} / {queues.probe.capacity || "—"}
+            </span>
+            <span className="text-xs text-neutral-400 mt-1 block">Pending probe queue depth</span>
+          </div>
+
+          <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+            <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
+              Probe Workers
+            </span>
+            <span className="mt-2 text-2xl font-bold text-emerald-400 block">
+              {queues.probe.workers || "—"}
+            </span>
+            <span className="text-xs text-neutral-400 mt-1 block">Configured probe pool size</span>
           </div>
 
           <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">

@@ -30,6 +30,23 @@ func validateStorageLocations(cfg Config) error {
 		if !filepath.IsAbs(loc.RootPath) {
 			return fmt.Errorf("storage location %q: rootPath %q must be an absolute path", loc.Name, loc.RootPath)
 		}
+		if loc.MaxConcurrentReads < 0 {
+			return fmt.Errorf("storage location %q: maxConcurrentReads %d must not be negative (0 means unlimited)", loc.Name, loc.MaxConcurrentReads)
+		}
+	}
+	return nil
+}
+
+// validateIngestWorkers rejects a negative ingest worker count instead of
+// letting IngestHashWorkers/IngestProbeWorkers quietly read it as "auto" --
+// an operator who typed a negative meant something, and silently ignoring it
+// is the same class of mistake validatePruneConfig exists to catch.
+func validateIngestWorkers(cfg Config) error {
+	if cfg.Ingest.HashWorkers < 0 {
+		return fmt.Errorf("ingest.hashWorkers %d must not be negative (0 means auto)", cfg.Ingest.HashWorkers)
+	}
+	if cfg.Ingest.ProbeWorkers < 0 {
+		return fmt.Errorf("ingest.probeWorkers %d must not be negative (0 means auto)", cfg.Ingest.ProbeWorkers)
 	}
 	return nil
 }
@@ -231,13 +248,55 @@ type Trash struct {
 	RetentionDays int `yaml:"retentionDays"`
 }
 
-// Ingest configures server-side ingest and folder naming templates.
+// Ingest configures server-side ingest, folder naming templates and the
+// two-stage ingest worker pools.
 type Ingest struct {
 	NamingTemplate string `yaml:"namingTemplate"`
 	// HashBackfillConcurrency is how many files the background full-hash
 	// backfill (internal/hashbackfill, #740) reads at once. Default 1; a
 	// value below 1 is treated as 1. Applied at restart.
 	HashBackfillConcurrency int `yaml:"hashBackfillConcurrency"`
+
+	// HashWorkers is the goroutine count for the hash stage's worker pool
+	// (open + fast_hash + optional full_hash). 0 (default) means auto,
+	// falling back to workers.hashWorkers when that legacy key is set, and
+	// to DefaultIngestWorkers otherwise.
+	HashWorkers int `yaml:"hashWorkers"`
+
+	// ProbeWorkers is the goroutine count for the probe stage's worker pool
+	// (exiftool, ffprobe, perceptual hashes), which a hashed file is handed
+	// to on a bounded queue. 0 (default) means DefaultIngestWorkers. Kept
+	// separate from HashWorkers so a long hash on a NAS never holds a slot a
+	// quick probe could have used.
+	ProbeWorkers int `yaml:"probeWorkers"`
+}
+
+// DefaultIngestWorkers is the default size of each ingest worker stage when
+// neither ingest.hashWorkers / ingest.probeWorkers nor the legacy
+// workers.hashWorkers is set.
+const DefaultIngestWorkers = 4
+
+// IngestHashWorkers resolves the effective hash-stage worker count:
+// ingest.hashWorkers if set, else the legacy workers.hashWorkers if set, else
+// DefaultIngestWorkers. Non-positive values mean "auto" throughout, so a
+// negative cannot silently disable hashing.
+func (c Config) IngestHashWorkers() int {
+	if c.Ingest.HashWorkers > 0 {
+		return c.Ingest.HashWorkers
+	}
+	if c.Workers.HashWorkers > 0 {
+		return c.Workers.HashWorkers
+	}
+	return DefaultIngestWorkers
+}
+
+// IngestProbeWorkers resolves the effective probe-stage worker count:
+// ingest.probeWorkers if set, else DefaultIngestWorkers.
+func (c Config) IngestProbeWorkers() int {
+	if c.Ingest.ProbeWorkers > 0 {
+		return c.Ingest.ProbeWorkers
+	}
+	return DefaultIngestWorkers
 }
 
 // Pruning configures the cache pruning engine (internal/prune).
@@ -448,8 +507,11 @@ type HTTP struct {
 
 // Workers configures the bounded hash worker pool (internal/workers, PR 4).
 type Workers struct {
-	// HashWorkers is the goroutine count for the hash pool. 0 (default)
-	// means auto: min(4, runtime.NumCPU()).
+	// HashWorkers is the legacy goroutine count for the hash pool. New
+	// deployments should set ingest.hashWorkers instead; this key is still
+	// honored as its fallback when ingest.hashWorkers is 0, so existing
+	// configs keep their pool size. 0 (default) means auto: the effective
+	// count then comes from config.DefaultIngestWorkers.
 	HashWorkers int `yaml:"hashWorkers"`
 	// FullHashPolicy is one of "always", "tier3_and_collision" (default),
 	// "never" — see docs/schema.md fix #8.
@@ -575,6 +637,15 @@ type StorageLocation struct {
 	// directory or volume mount required on host). When omitted/nil, defaults to true
 	// for TIER0_LOCAL_STAGING and false for other tiers.
 	Virtual *bool `yaml:"virtual,omitempty"`
+
+	// MaxConcurrentReads caps how many hash-stage reads (open + fast_hash +
+	// optional full_hash) this location may have in flight at once. 0 (the
+	// default) means unlimited. The limit is enforced by the scan producer
+	// (internal/pipeline.ReadLimiter), keyed on the storage_locations row,
+	// so a slow NAS location cannot occupy every hash worker while a fast
+	// local SSD waits behind it. Probes are bounded separately by
+	// ingest.probeWorkers.
+	MaxConcurrentReads int `yaml:"maxConcurrentReads"`
 }
 
 // IsVirtual returns whether the storage location is virtual. If Virtual is
@@ -713,6 +784,10 @@ func Load(path string) (Config, error) {
 	}
 
 	if err := validateStorageLocations(cfg); err != nil {
+		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
+	if err := validateIngestWorkers(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 

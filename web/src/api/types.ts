@@ -517,6 +517,11 @@ export interface StorageLocationHealth {
   freeBytes: number;
   isDegraded: boolean;
   degradedMessage?: string;
+  // maxConcurrentReads is the effective hash-stage read cap the scan
+  // producer enforces for this location (storageLocations[].maxConcurrentReads);
+  // 0 means unlimited. Always sent by the server; optional here so fixtures
+  // that predate it stay valid.
+  maxConcurrentReads?: number;
 }
 
 export interface PutStorageLocationRequest {
@@ -524,11 +529,27 @@ export interface PutStorageLocationRequest {
   unset?: StorageLocationSafeField[];
 }
 
-export interface StorageQueueHealth {
-  workerPoolInFlight: number;
-  workerPoolQueued: number;
-  workerPoolCapacity: number;
-  workerCount: number;
+// QueueStageDepth is one ingest stage's worker-pool depth: how many jobs are
+// buffered in its queue, how many are submitted and not yet finished (so
+// including jobs still queued), the queue's capacity, and its worker count.
+export interface QueueStageDepth {
+  queued: number;
+  inFlight: number;
+  capacity: number;
+  workers: number;
+}
+
+// IngestQueues is the per-stage shape /api/v1/progress and /api/v1/jobs
+// return as `queues`, and that storage-health embeds: the hash stage (file
+// I/O, ingest.hashWorkers) and the probe stage (exiftool/ffprobe/perceptual
+// hashes, ingest.probeWorkers). One shape, so a new per-stage metric is added
+// once.
+export interface IngestQueues {
+  hash: QueueStageDepth;
+  probe: QueueStageDepth;
+}
+
+export interface StorageQueueHealth extends IngestQueues {
   runningScanJobs: number;
   // Live nodes the full hash policy wants a full_hash on that have none
   // yet (Tier-3 masters by default); each blocks pruning of its proxies

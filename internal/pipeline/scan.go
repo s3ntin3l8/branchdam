@@ -35,16 +35,33 @@ const (
 	probeTimeout  = 30 * time.Second
 )
 
-// ScanDeps bundles what a scan needs. Pool is expected to already be
-// running (Pool.Run called once at server startup, shared across scans) --
-// RunScan only submits to it, never starts or stops it. Engine is optional:
-// nil skips edge resolution entirely, which existing tests use to isolate
-// node-commit behavior from internal/graph.
+// ScanDeps bundles what a scan needs. Pool (the hash stage) and, when set,
+// ProbePool (the probe stage) are expected to already be running (Run called
+// once at server startup, shared across scans) -- RunScan only submits to
+// them, never starts or stops them. A file's hash half runs on Pool and is
+// then handed to ProbePool, so a long BLAKE3 read on a NAS no longer holds a
+// worker that a quick exiftool pass could have used, and vice versa. When
+// ProbePool is nil the probe half runs inline on the hash worker: that is
+// the single-pool behavior existing tests and small deployments keep.
+// Engine is optional: nil skips edge resolution entirely, which existing
+// tests use to isolate node-commit behavior from internal/graph.
 type ScanDeps struct {
-	DB                    *db.DB
-	Guard                 *storage.Guard
-	Prober                *probe.Prober
-	Pool                  *workers.Pool[string]
+	DB     *db.DB
+	Guard  *storage.Guard
+	Prober *probe.Prober
+	// Pool is the hash stage's worker pool.
+	Pool *workers.Pool[string]
+	// ProbePool is the probe stage's worker pool. nil runs the probe half
+	// inline on the hash worker (the pre-split single-pool behavior).
+	ProbePool *workers.Pool[string]
+	// Dedup, when set, is shared by every scan and both stages so a path
+	// stays claimed from its hash submission until its probe result is
+	// delivered. nil gives each scan its own instance, which still covers
+	// both stages within that scan.
+	Dedup *workers.Deduper[string]
+	// ReadLimiter bounds per-location hash-stage concurrency
+	// (storageLocations[].maxConcurrentReads). nil means unlimited.
+	ReadLimiter           *ReadLimiter
 	Engine                *graph.Engine
 	FullHashPolicy        string // "always" | "tier3_and_collision" (default) | "never"
 	DisablePerceptualHash bool   // when true, disables pHash extraction for images
@@ -55,6 +72,13 @@ type ScanDeps struct {
 	// indexer.Walk. Overridable in tests to force a mid-walk error -- the
 	// data-loss failure mode the MISSING sweep must never fire on.
 	WalkFn func(ctx context.Context, root string, onFile func(indexer.Record) error) error
+
+	// hashFn overrides the hash stage (hashFile) for tests that need to
+	// observe per-location hash concurrency without real file I/O. It runs
+	// exactly where hashFile would, inside the hash pool's slot, so a test
+	// limiter test still exercises the real submission and read-limit
+	// path. nil uses hashFile.
+	hashFn func(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record) (*Result, error)
 
 	// Tracker, if set, is joined via Tracker.Wait() by cmd/branchdam before
 	// the deferred db.Close() -- so an in-flight scan's final writes
@@ -377,16 +401,40 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 	var filesSeen, filesFailed, cachedDuplicates atomic.Int32
 	var abandonedCount atomic.Int32
 	// interrupted is set when work is interrupted or refused due to shutdown:
-	// - OnAbandon (jobs queued when the pool's context was cancelled)
+	// - OnAbandon (jobs queued when a pool's context was cancelled)
 	// - jobCtx.Done() inside Run (pool context cancelled while sending result)
 	// - Submit refused while isClosed(deps.Shutdown) is true
-	// - processFile failing while jobCtx.Err() != nil.
+	// - the hash stage failing while jobCtx.Err() != nil.
 	// It is NOT set on ordinary submit backpressure (queue full / duplicate key
 	// when shutdown has not begun).
 	var interrupted atomic.Bool
 	uncertain := newUncertainPaths()
 	touchBatch := newTouchBatcher(deps.DB, uncertain, &filesFailed, log)
 	copySweep := loadDuplicateSweep(ctx, deps.DB, location.ID, log)
+
+	// The per-path claim spans both stages -- see ScanDeps.Dedup. Without a
+	// process-wide set, a per-scan one still covers the hash->probe window
+	// for this scan's own paths.
+	dedup := deps.Dedup
+	if dedup == nil {
+		dedup = workers.NewDeduper[string]()
+	}
+
+	// readCtx ends on this scan's own cancellation OR on server shutdown.
+	// The scan's ctx deliberately survives shutdown (WithoutCancel), but a
+	// walk blocked waiting for a location's read slot must not outlive the
+	// pool it is submitting to.
+	readCtx, stopReads := context.WithCancel(ctx)
+	defer stopReads()
+	if deps.Shutdown != nil {
+		go func() {
+			select {
+			case <-deps.Shutdown:
+				stopReads()
+			case <-readCtx.Done():
+			}
+		}()
+	}
 
 	walkFn := deps.WalkFn
 	if walkFn == nil {
@@ -452,54 +500,146 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				}
 			}
 
+			// The per-path claim spans BOTH stages: the hash pool releases
+			// its own key as soon as the hash half returns, which is
+			// exactly when the probe half starts, so a second scan
+			// submitting this path in that window must still be refused.
+			if !dedup.Claim(rec.Path) {
+				uncertain.add(rec.Path)
+				filesFailed.Add(1)
+				if isClosed(deps.Shutdown) {
+					interrupted.Store(true)
+				}
+				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
+				return nil
+			}
+
+			// The location's read slot is acquired here, on the producer,
+			// not inside the hash job: a worker that blocked on the
+			// semaphore would still occupy a worker slot while it waited,
+			// so a deep queue for one limited location could starve every
+			// other location exactly as the shared pool did before.
+			releaseSlot, slotOK := deps.ReadLimiter.Acquire(readCtx, location.ID)
+			if !slotOK {
+				dedup.Release(rec.Path)
+				uncertain.add(rec.Path)
+				filesFailed.Add(1)
+				interrupted.Store(true) // Acquire only refuses when ctx is done
+				return nil
+			}
+
 			wg.Add(1)
+
+			// finish releases the chain's bookkeeping exactly once: its wg
+			// token and its per-path claim. Exactly one of the hash job's
+			// Run, the probe job's Run, an OnAbandon on either pool, or a
+			// refused handoff calls it.
+			var finishOnce sync.Once
+			finish := func() {
+				finishOnce.Do(func() {
+					wg.Done()
+					dedup.Release(rec.Path)
+				})
+			}
+			var slotOnce sync.Once
+			releaseSlotOnce := func() { slotOnce.Do(releaseSlot) }
+
+			// deliver sends a finished Result to drainAndCommit. A send that
+			// loses to shutdown is the one path that must record the failure
+			// while still holding the job's context.
+			deliver := func(jobCtx context.Context, result *Result) {
+				select {
+				case results <- *result:
+				case <-jobCtx.Done():
+					// jobCtx is the pool's own Run context, so its Done()
+					// firing can only mean the pool is shutting down -- safe
+					// to record directly, no race with deps.Shutdown.
+					uncertain.add(rec.Path)
+					filesFailed.Add(1)
+					interrupted.Store(true)
+				}
+			}
+
+			recordFailure := func(jobCtx context.Context, err error) {
+				if errors.Is(err, ErrFileChangedDuringHash) {
+					// Still being written: skip (not a failure) and keep it
+					// out of the MISSING sweep; the next scan or the
+					// watcher's event for the finished write indexes it.
+					uncertain.add(rec.Path)
+					log.Info("pipeline: file changed while hashing, skipping until it settles", "path", rec.Path)
+					return
+				}
+				uncertain.add(rec.Path)
+				filesFailed.Add(1)
+				if jobCtx.Err() != nil {
+					interrupted.Store(true)
+				}
+				log.Warn("pipeline: index file failed", "path", rec.Path, "err", err)
+			}
+
 			submitted := deps.Pool.SubmitWait(ctx, workers.Job[string]{
 				Key: rec.Path,
 				Run: func(jobCtx context.Context) error {
-					defer wg.Done()
-					result, err := processFile(jobCtx, deps, location, rec, skipFullHash)
-					if errors.Is(err, ErrFileChangedDuringHash) {
-						// Still being written: skip (not a failure) and keep it
-						// out of the MISSING sweep; the next scan or the
-						// watcher's event for the finished write indexes it.
-						uncertain.add(rec.Path)
-						log.Info("pipeline: file changed while hashing, skipping until it settles", "path", rec.Path)
-						return nil
-					}
+					hashed, err := deps.hashStage(jobCtx, location, rec, skipFullHash)
+					releaseSlotOnce()
 					if err != nil {
-						uncertain.add(rec.Path)
-						filesFailed.Add(1)
-						if jobCtx.Err() != nil {
-							interrupted.Store(true)
-						}
-						log.Warn("pipeline: index file failed", "path", rec.Path, "err", err)
+						finish()
+						recordFailure(jobCtx, err)
 						return err
 					}
-					select {
-					case results <- *result:
-					case <-jobCtx.Done():
-						// Unlike the submit-refused branch below, this is
-						// unambiguous: jobCtx is the pool's own Run context,
-						// so its Done() firing can only mean the pool is
-						// shutting down -- safe to record directly, no race
-						// with deps.Shutdown to worry about.
+					if deps.ProbePool == nil {
+						probeFile(jobCtx, deps, rec, hashed)
+						deliver(jobCtx, hashed)
+						finish()
+						return nil
+					}
+					// Hand the hashed file to the probe stage. SubmitWait
+					// applies backpressure only while the probe queue is
+					// full; a closed pool, a cancelled ctx or a duplicate key
+					// refuse immediately. The claim stays held throughout,
+					// so the probe job owns it until its Run/OnAbandon calls
+					// finish.
+					handedOff := deps.ProbePool.SubmitWait(jobCtx, workers.Job[string]{
+						Key: rec.Path,
+						Run: func(probeCtx context.Context) error {
+							probeFile(probeCtx, deps, rec, hashed)
+							deliver(probeCtx, hashed)
+							finish()
+							return nil
+						},
+						OnAbandon: func() {
+							finish()
+							uncertain.add(rec.Path)
+							filesFailed.Add(1)
+							abandonedCount.Add(1)
+							interrupted.Store(true)
+						},
+					})
+					if !handedOff {
+						// Probe pool shutting down (or ctx cancelled): no
+						// probe job owns the token or the claim.
+						finish()
 						uncertain.add(rec.Path)
 						filesFailed.Add(1)
-						interrupted.Store(true)
+						if jobCtx.Err() != nil || isClosed(deps.Shutdown) {
+							interrupted.Store(true)
+						}
+						log.Warn("pipeline: probe handoff refused (pool shutting down)", "path", rec.Path)
 					}
 					return nil
 				},
 				// OnAbandon covers the case Run never even starts: the job
-				// was accepted into the pool's queue but the pool shut down
-				// before a worker dequeued it. Same bookkeeping as a refused
-				// submit, so the walk goroutine's wg.Wait() below still sees
-				// this token released. Abandons are counted, not logged
-				// individually here -- a shutdown with a full queue
+				// was accepted into the hash pool's queue but the pool shut
+				// down before a worker dequeued it. Same bookkeeping as a
+				// refused submit, so the walk goroutine's wg.Wait() below
+				// still sees this token released. Abandons are counted, not
+				// logged individually here -- a shutdown with a full queue
 				// (queueDepth defaults to 1024) would otherwise emit one Warn
 				// line per queued file; a single summary line is logged once
 				// after wg.Wait() below instead.
 				OnAbandon: func() {
-					wg.Done()
+					finish()
+					releaseSlotOnce()
 					uncertain.add(rec.Path)
 					filesFailed.Add(1)
 					abandonedCount.Add(1)
@@ -507,7 +647,8 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				},
 			})
 			if !submitted {
-				wg.Done()
+				finish()
+				releaseSlotOnce()
 				uncertain.add(rec.Path)
 				filesFailed.Add(1)
 				if isClosed(deps.Shutdown) {
@@ -796,12 +937,11 @@ func isClosed(ch <-chan struct{}) bool {
 // items or batchInterval, whichever comes first, updating scan_jobs
 // progress -- and nudging the SSE hub, if deps.Nudge is set -- after each
 // flush that changed anything. A ticker firing over an empty buf still
-// reports files_seen alone rather than doing nothing: with hashWorkers
-// capped and a single video's probes able to run for tens of seconds
-// (processFile's doc comment), a scan can go a long stretch between
-// committed batches even while the walk itself keeps advancing, and the old
-// "empty buf means nothing to do" early return left files_seen -- already
-// incrementing in memory -- unreported for that entire stretch.
+// reports files_seen alone rather than doing nothing: with the hash pool
+// capped and a single video's probe (on the separate probe pool) able to run
+// for tens of seconds, results can lag the walk by a long stretch, and the
+// old "empty buf means nothing to do" early return left files_seen --
+// already incrementing in memory -- unreported for that entire stretch.
 func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64, results <-chan Result, filesSeen, filesFailed, cachedDuplicates *atomic.Int32, uncertain *uncertainPaths, log *slog.Logger) (Stats, []string) {
 	var total Stats
 	var sidecarPaths []string
@@ -1035,12 +1175,16 @@ func needsFullHash(policy string, tier string, hasCollision bool) bool {
 	}
 }
 
-// processFile does all the slow, off-transaction work for one file: opens
-// it through storage.Guard, hashes it, optionally escalates to full_hash,
-// and optionally runs exiftool. It also runs FFProbe for video extensions
-// under the same probeTimeout budget; a video-heavy scan can pause progress
-// for long stretches between batch commits. Runs entirely on a workers.Pool
-// goroutine, never inside a database transaction.
+// processFile runs both halves of the off-transaction work for one file:
+// hashFile (open through storage.Guard, fast_hash, and the optional
+// full_hash escalation) followed by probeFile (exiftool, ffprobe and the
+// perceptual hash). The scan path runs the halves on two separate worker
+// pools -- ScanDeps.Pool for hashing, ScanDeps.ProbePool for probing -- so a
+// long hash and a slow probe never occupy the same slot; the watcher calls
+// this combined function because it already serializes per location, and a
+// deployment with no ProbePool wired keeps the old single-pool behavior.
+// Neither half runs inside a database transaction.
+//
 // ErrFileChangedDuringHash means the file's size or mtime no longer matched
 // the walk/watch record once hashing finished: it was still being written (or
 // replaced), so any hash computed from it is for bytes that are already
@@ -1048,6 +1192,30 @@ func needsFullHash(policy string, tier string, hasCollision bool) bool {
 var ErrFileChangedDuringHash = errors.New("pipeline: file changed while being hashed")
 
 func processFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, skipFullHash bool) (*Result, error) {
+	result, err := hashFile(ctx, deps, location, rec, skipFullHash)
+	if err != nil {
+		return nil, err
+	}
+	probeFile(ctx, deps, rec, result)
+	return result, nil
+}
+
+// hashStage runs the hash half, honoring ScanDeps.hashFn's test override.
+// runScan calls this -- never hashFile directly -- so a test observer runs in
+// exactly the slot the real hash runs in.
+func (d ScanDeps) hashStage(ctx context.Context, location storage.Location, rec indexer.Record, skipFullHash bool) (*Result, error) {
+	if d.hashFn != nil {
+		return d.hashFn(ctx, d, location, rec)
+	}
+	return hashFile(ctx, d, location, rec, skipFullHash)
+}
+
+// hashFile is the I/O-bound front half of processFile: open the file through
+// storage.Guard, compute fast_hash, optionally escalate to a BLAKE3 full_hash,
+// and reject a file that changed under the hash. It returns everything the
+// probe half needs; the file handle is closed before it returns, so a slow
+// probe never pins an open descriptor from the hash stage.
+func hashFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, skipFullHash bool) (*Result, error) {
 	f, err := deps.Guard.OpenRead(rec.Path)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
@@ -1120,6 +1288,18 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 			result.FullHash = fh
 		}
 	}
+
+	return result, nil
+}
+
+// probeFile is the CPU- and subprocess-bound second half of processFile:
+// exiftool metadata, the image or video perceptual hash, and ffprobe for
+// videos, each under its own probeTimeout budget. Its failures are logged and
+// degrade gracefully (spec directive 9.4) -- it returns nothing, so a single
+// unreadable tag or a missing ffmpeg never fails the file. It runs on the
+// probe pool's worker, outside any database transaction.
+func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *Result) {
+	ext := result.FileExt
 
 	var phashOrientation int
 	if deps.Prober != nil && deps.Prober.HasExiftool() {
@@ -1194,8 +1374,6 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 			result.PHashSource = probe.PHashSourceUnavailable
 		}
 	}
-
-	return result, nil
 }
 
 // phashStillValid reports whether the live node already indexed at rec's path

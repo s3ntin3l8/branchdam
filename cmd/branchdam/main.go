@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -232,14 +231,13 @@ func main() {
 		}
 	}
 
-	hashWorkers := cfg.Workers.HashWorkers
-	if hashWorkers <= 0 {
-		hashWorkers = min(4, runtime.NumCPU())
-	}
+	hashWorkers := cfg.IngestHashWorkers()
+	probeWorkers := cfg.IngestProbeWorkers()
 	// Each ExifTool process stays resident between requests. Bound memory
-	// use separately from the number of hash workers.
+	// use separately from the number of probe workers -- exiftool is a probe
+	// stage concern now, not a hash stage one.
 	const maxExiftoolProcesses = 8
-	prober := probe.NewWithExiftoolPool(min(hashWorkers, maxExiftoolProcesses))
+	prober := probe.NewWithExiftoolPool(min(probeWorkers, maxExiftoolProcesses))
 	if !prober.HasExiftool() {
 		log.Warn("exiftool not found on PATH -- EXIF/XMP extraction disabled, falling back to fast_hash indexing per spec directive 9.4")
 	}
@@ -247,8 +245,37 @@ func main() {
 		log.Warn("ffprobe not found on PATH -- video stream inspection disabled")
 	}
 
-	pool := workers.New[string](hashWorkers, 1024)
-	pool.Run(ctx)
+	// Two stages, two pools: the hash pool does the file I/O (fast_hash and
+	// the optional BLAKE3 full_hash), the probe pool does exiftool/ffprobe
+	// and the perceptual hashes. A hashed file is handed to the probe pool
+	// over that pool's bounded queue, so one 50 GB video's read and its
+	// probe never occupy the same worker, and a slow location cannot tie up
+	// every slot a fast one needs. The shared Deduper keeps a path claimed
+	// across the handoff (see internal/workers.Deduper).
+	hashPool := workers.New[string](hashWorkers, 1024)
+	hashPool.Run(ctx)
+	probePool := workers.New[string](probeWorkers, 1024)
+	probePool.Run(ctx)
+	ingestDedup := workers.NewDeduper[string]()
+
+	// Per-location hash-read limits (storageLocations[].maxConcurrentReads).
+	// Keyed by the storage_locations row id, since that is what every entry
+	// point (scan route, watcher, sweeper) carries; a limit whose row cannot
+	// be found is a configuration error, same as a watched location without
+	// one.
+	readLimits := make(map[int64]int, len(cfg.StorageLocations))
+	for _, loc := range cfg.StorageLocations {
+		if loc.MaxConcurrentReads <= 0 {
+			continue
+		}
+		row, err := database.Reader.GetStorageLocationByPath(ctx, loc.RootPath)
+		if err != nil {
+			log.Error("resolve storage location for maxConcurrentReads", "location", loc.Name, "rootPath", loc.RootPath, "err", err)
+			os.Exit(1)
+		}
+		readLimits[row.ID] = loc.MaxConcurrentReads
+	}
+	readLimiter := pipeline.NewReadLimiter(readLimits)
 
 	sidecarResolver := graph.NewProjectSidecarResolver(cfg.PathRewrites)
 	settingsStore.Subscribe(func(newCfg *config.Config) {
@@ -308,7 +335,7 @@ func main() {
 			exitStartup()
 		}
 		supervisor = pipeline.NewWatcherSupervisor(pipeline.ScanDeps{
-			DB: database, Guard: guard, Prober: prober, Pool: pool, Engine: engine,
+			DB: database, Guard: guard, Prober: prober, Pool: hashPool, Engine: engine,
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 		}, func() { hub.Broadcast() })
@@ -323,7 +350,8 @@ func main() {
 			exitStartup()
 		}
 		sweeper = pipeline.NewSweeperSupervisor(pipeline.ScanDeps{
-			DB: database, Guard: guard, Prober: prober, Pool: pool, Engine: engine,
+			DB: database, Guard: guard, Prober: prober, Pool: hashPool, ProbePool: probePool,
+			Dedup: ingestDedup, ReadLimiter: readLimiter, Engine: engine,
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn:   func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 			Nudge:           func() { hub.Broadcast() },
@@ -622,7 +650,8 @@ func main() {
 
 	srv := httpapi.New(httpapi.Deps{
 		Config: &cfg, Settings: settingsStore, Log: log, DB: database, Guard: guard, Prober: prober,
-		Pool: pool, Engine: engine, Hub: hub, SPA: spa, Version: version,
+		Pool: hashPool, ProbePool: probePool, Dedup: ingestDedup, ReadLimiter: readLimiter,
+		Engine: engine, Hub: hub, SPA: spa, Version: version,
 		Tracker: scanTracker, Shutdown: ctx.Done(), ThumbCache: thumbCache,
 		HashBackfillPolicy: cfg.Workers.FullHashPolicy,
 		RequestRestart:     requestRestart,
@@ -648,7 +677,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, pool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -696,7 +725,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, pool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
 	// not run() is still around to receive it by the time it does.
@@ -826,8 +855,14 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		}
 	}
 
-	// Drain waits for worker goroutines to finish their current job before the database closes.
-	if !waitBounded(joinCtx, log, "pool.Drain()", pool.Drain) {
+	// Drain waits for worker goroutines to finish their current job before the
+	// database closes. The hash pool goes first: a hash job may be blocked
+	// handing its result to the probe pool, and that SubmitWait returns false
+	// immediately once the (already cancelled) probe pool's context is done.
+	if !waitBounded(joinCtx, log, "hashPool.Drain()", hashPool.Drain) {
+		*dbUnsafeToClose = true
+	}
+	if !waitBounded(joinCtx, log, "probePool.Drain()", probePool.Drain) {
 		*dbUnsafeToClose = true
 	}
 	// Close the shared read pool after both scan and thumbnail work joins.

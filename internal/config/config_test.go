@@ -532,3 +532,104 @@ cameraClockOffsets:
 		}
 	})
 }
+
+func TestIngestWorkerCounts(t *testing.T) {
+	t.Run("defaults to four per stage", func(t *testing.T) {
+		cfg, err := Load(writeConfig(t, "listenAddr: \":9090\"\n"))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := cfg.IngestHashWorkers(); got != DefaultIngestWorkers {
+			t.Errorf("IngestHashWorkers() = %d, want %d", got, DefaultIngestWorkers)
+		}
+		if got := cfg.IngestProbeWorkers(); got != DefaultIngestWorkers {
+			t.Errorf("IngestProbeWorkers() = %d, want %d", got, DefaultIngestWorkers)
+		}
+	})
+
+	t.Run("ingest keys win over the legacy workers.hashWorkers", func(t *testing.T) {
+		cfg, err := Load(writeConfig(t, `
+workers:
+  hashWorkers: 3
+ingest:
+  hashWorkers: 7
+  probeWorkers: 2
+`))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := cfg.IngestHashWorkers(); got != 7 {
+			t.Errorf("IngestHashWorkers() = %d, want 7", got)
+		}
+		if got := cfg.IngestProbeWorkers(); got != 2 {
+			t.Errorf("IngestProbeWorkers() = %d, want 2", got)
+		}
+	})
+
+	t.Run("legacy workers.hashWorkers still sizes the hash stage", func(t *testing.T) {
+		cfg, err := Load(writeConfig(t, "workers:\n  hashWorkers: 3\n"))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := cfg.IngestHashWorkers(); got != 3 {
+			t.Errorf("IngestHashWorkers() = %d, want the legacy 3", got)
+		}
+	})
+
+	t.Run("rejects negative counts", func(t *testing.T) {
+		for _, body := range []string{
+			"ingest:\n  hashWorkers: -1\n",
+			"ingest:\n  probeWorkers: -1\n",
+		} {
+			if _, err := Load(writeConfig(t, body)); err == nil {
+				t.Errorf("Load(%q): expected error, got nil", body)
+			}
+		}
+	})
+}
+
+func TestStorageLocationMaxConcurrentReads(t *testing.T) {
+	cfg, err := Load(writeConfig(t, `
+storageLocations:
+  - name: nas
+    rootPath: /storage/nas
+    tier: TIER2_EXPORTS
+    maxConcurrentReads: 2
+  - name: exports
+    rootPath: /storage/exports
+    tier: TIER2_EXPORTS
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.StorageLocations[0].MaxConcurrentReads; got != 2 {
+		t.Errorf("maxConcurrentReads = %d, want 2", got)
+	}
+	if got := cfg.StorageLocations[1].MaxConcurrentReads; got != 0 {
+		t.Errorf("unset maxConcurrentReads = %d, want 0 (unlimited)", got)
+	}
+
+	if _, err := Load(writeConfig(t, `
+storageLocations:
+  - name: nas
+    rootPath: /storage/nas
+    tier: TIER2_EXPORTS
+    maxConcurrentReads: -1
+`)); err == nil {
+		t.Error("negative maxConcurrentReads: expected error, got nil")
+	}
+}
+
+func TestLoadExampleConfigIngestStages(t *testing.T) {
+	t.Setenv("IMMICH_API_KEY", "example-immich-key")
+	t.Setenv("IMMICH_API_URL", "http://immich.example.com")
+	cfg, err := Load(filepath.Join("..", "..", "config.example.yaml"))
+	if err != nil {
+		t.Fatalf("Load(config.example.yaml): %v", err)
+	}
+	for _, loc := range cfg.StorageLocations {
+		if loc.Name == "nas-share" && loc.MaxConcurrentReads != 2 {
+			t.Errorf("config.example.yaml nas-share maxConcurrentReads = %d, want 2", loc.MaxConcurrentReads)
+		}
+	}
+}

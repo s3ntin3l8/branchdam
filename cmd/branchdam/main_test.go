@@ -1019,9 +1019,11 @@ func TestRunReturnsErrorOnBindFailure(t *testing.T) {
 	drainer := agent.NewDrainer(database, nil, log)
 	pool := workers.New[string](1, 1)
 	pool.Run(ctx)
+	probePool := workers.New[string](1, 1)
+	probePool.Run(ctx)
 
 	var dbUnsafeToClose bool
-	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, nil, nil, pool, probe.New(), &dbUnsafeToClose)
+	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, nil, nil, pool, probePool, probe.New(), &dbUnsafeToClose)
 
 	if runErr == nil {
 		t.Fatal("run() = nil, want a non-nil error surfacing the bind failure")
