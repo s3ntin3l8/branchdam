@@ -585,3 +585,72 @@ func TestWorkerRunNoProgressWaitsForTick(t *testing.T) {
 		t.Errorf("passes = %d, want 1 (a pass that changed nothing ends the drain)", got)
 	}
 }
+
+// TestWorkerRunRetryableFailuresWaitForTick: a full batch whose nodes all
+// failed below the retry bound went back to PENDING and would be claimed
+// again unchanged, so the drain must wait for the next tick rather than
+// spend every attempt back to back and make a transient error terminal.
+func TestWorkerRunRetryableFailuresWaitForTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	const n = 20
+	nodes := make([]sqlcgen.MediaNode, 0, n)
+	for i := 0; i < n; i++ {
+		// Never written: every Generate fails with a not-exist error.
+		missing := filepath.Join(locDir, fmt.Sprintf("missing-%02d.png", i))
+		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), missing))
+	}
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(n))
+	w.newTicker = neverTicker
+	var mu sync.Mutex
+	var passes []Stats
+	w.pass = func(ctx context.Context) (Stats, error) {
+		stats, err := w.ProcessPending(ctx)
+		mu.Lock()
+		passes = append(passes, stats)
+		mu.Unlock()
+		return stats, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	t.Cleanup(func() { cancel(); w.Wait() })
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		mu.Lock()
+		got := len(passes)
+		mu.Unlock()
+		if got >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("startup pass did not run within 30s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Give a (wrong) back-to-back pass time to show up before stopping.
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	w.Wait()
+
+	if len(passes) != 1 {
+		t.Fatalf("passes = %d, want 1 (retryable failures wait for the tick)", len(passes))
+	}
+	if s := passes[0]; s.Claimed != n || s.Failed != n || s.Retrying != n {
+		t.Errorf("stats = %+v, want Claimed/Failed/Retrying = %d", s, n)
+	}
+	for _, node := range nodes {
+		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		if got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
+			t.Errorf("node %d = %s/%d attempts, want PENDING/1", node.ID, got.ThumbState, got.ThumbAttempts)
+		}
+	}
+}

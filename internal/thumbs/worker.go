@@ -172,10 +172,11 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 // drain runs passes back to back while each one claims a full batch, so a
 // large backlog is worked through without idling a whole interval after
 // every batch. It returns to the ticker as soon as a pass comes back short
-// or empty (the backlog is gone), errors, or changes no node -- a
-// persistent DB error must wait for the next tick rather than become a hot
-// loop -- and checks ctx
-// between passes so shutdown stays prompt.
+// or empty (the backlog is gone), errors, or moves no node out of PENDING:
+// a persistent DB error must wait for the next tick rather than become a
+// hot loop, and a failure below the retry bound must not burn its next
+// attempt straight away. It checks ctx between passes so shutdown stays
+// prompt.
 func (w *Worker) drain(ctx context.Context) {
 	for {
 		stats, err := w.pass(ctx)
@@ -185,10 +186,15 @@ func (w *Worker) drain(ctx context.Context) {
 			}
 			return
 		}
-		// A full batch whose nodes all stayed PENDING (each setState
-		// write failed, logged in processOne) would be claimed again
-		// unchanged, so that too waits for the tick.
-		if stats.Claimed < w.batchSize || stats.Generated+stats.Unsupported+stats.Failed == 0 {
+		// Only nodes that left PENDING count as progress. A node whose
+		// setState write failed (logged in processOne) or whose failure
+		// is still below the retry bound (back to PENDING, counted in
+		// Retrying) would be claimed again by the next pass, so a full
+		// batch of those waits for the tick: back to back, a transient
+		// I/O error would spend every attempt within one drain and land
+		// the node in terminal FAILED.
+		left := stats.Generated + stats.Unsupported + stats.Failed - stats.Retrying
+		if stats.Claimed < w.batchSize || left == 0 {
 			return
 		}
 		select {
@@ -206,7 +212,10 @@ type Stats struct {
 	Claimed     int
 	Generated   int
 	Unsupported int
-	Failed      int
+	// Failed counts every failed attempt; Retrying is the subset that
+	// stayed below the retry bound and went back to PENDING.
+	Failed   int
+	Retrying int
 }
 
 // ProcessPending claims up to the worker's batch size PENDING nodes
@@ -268,6 +277,10 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 			case "FAILED":
 				stats.Failed++
 				changed++
+			case "RETRY":
+				stats.Failed++
+				stats.Retrying++
+				changed++
 			}
 		}(node)
 	}
@@ -290,7 +303,8 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 }
 
 // processOne generates and persists a thumbnail for one node, returning the
-// thumb_state it landed in ("READY"/"UNSUPPORTED"/"FAILED"), or "" if the DB
+// thumb_state it landed in ("READY"/"UNSUPPORTED"/"FAILED"), "RETRY" for a
+// failed attempt below the retry bound (back to PENDING), or "" if the DB
 // write itself failed (logged; not counted in Stats, since the node's
 // thumb_state may not have actually changed).
 func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbnailsRow) string {
@@ -340,6 +354,9 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 		if err := w.setState(ctx, node.ID, state, attempts); err != nil {
 			w.log.Error("thumbs: record failed attempt in db", "nodeID", node.ID, "err", err)
 			return ""
+		}
+		if state == "PENDING" {
+			return "RETRY"
 		}
 		return "FAILED"
 	}
