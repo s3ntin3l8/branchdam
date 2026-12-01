@@ -990,7 +990,7 @@ func internalMetadata(r Result) map[string]string {
 		return nil
 	}
 	return map[string]string{
-		"internal:capture_time_source": r.CapturedAtSource,
+		probe.CaptureTimeSourceMetadataKey: r.CapturedAtSource,
 	}
 }
 
@@ -1031,17 +1031,21 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		return nil
 	}
 	r := Result{
-		Make:         exif.Make,
-		LensModel:    exif.LensModel,
-		SerialNumber: exif.SerialNumber,
-		GPSLatitude:  exif.GPSLatitude,
-		GPSLongitude: exif.GPSLongitude,
-		ExifRaw:      selectExifRaw(exif.Raw),
-		ExifProbed:   true,
+		Make:             exif.Make,
+		LensModel:        exif.LensModel,
+		SerialNumber:     exif.SerialNumber,
+		GPSLatitude:      exif.GPSLatitude,
+		GPSLongitude:     exif.GPSLongitude,
+		CapturedAtSource: exif.CapturedAtSource,
+		ExifRaw:          selectExifRaw(exif.Raw),
+		ExifProbed:       true,
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		kv := exifMetadata(r)
 		if err := persistMetadata(ctx, q, nodeID, "exiftool", kv, metadataCap, log); err != nil {
+			return err
+		}
+		if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 			return err
 		}
 		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)

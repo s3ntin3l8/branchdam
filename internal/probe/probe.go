@@ -291,8 +291,12 @@ func videoPosterArgs(path, seekSeconds string) []string {
 	}
 }
 
+// CaptureTimeSourceMetadataKey is the node_metadata key (under source
+// "internal") storing which tag produced media_nodes.captured_at_unix.
+const CaptureTimeSourceMetadataKey = "internal:capture_time_source"
+
 // Capture time source values stored on ExifResult.CapturedAtSource and
-// persisted as node_metadata (source='internal', key='internal:capture_time_source').
+// persisted as node_metadata (source='internal', key=CaptureTimeSourceMetadataKey).
 const (
 	CaptureSourceExifOffset      = "exif_offset"
 	CaptureSourceExifLocal       = "exif_local"
@@ -512,6 +516,12 @@ func valDurationSeconds(row map[string]any, key string) (float64, bool) {
 	return dur, true
 }
 
+// maxPlausibleVideoDurationSeconds bounds QuickTime:Duration before
+// subtracting it from an Android video's end-of-recording CreateDate.
+// Corrupt mvhd headers can report huge durations that would overflow
+// time.Duration or shift the timestamp by decades.
+const maxPlausibleVideoDurationSeconds = 7 * 24 * 60 * 60
+
 // capturedAt extracts the capture timestamp and its source tag class using a
 // fixed precedence list (first hit wins):
 //  1. Composite:SubSecDateTimeOriginal with an offset (exif_offset)
@@ -587,7 +597,7 @@ func capturedAt(row map[string]any) (*time.Time, string) {
 			continue
 		}
 		if isAndroidVideo(row) {
-			if dur, ok := valDurationSeconds(row, "QuickTime:Duration"); ok && dur > 0 {
+			if dur, ok := valDurationSeconds(row, "QuickTime:Duration"); ok && dur > 0 && dur <= maxPlausibleVideoDurationSeconds {
 				t = t.Add(-time.Duration(math.Round(dur)) * time.Second)
 				return &t, CaptureSourceQuickTimeUTCEnd
 			}

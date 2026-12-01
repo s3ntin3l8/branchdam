@@ -783,6 +783,16 @@ func TestCapturedAt(t *testing.T) {
 			wantTime:   ptrTime(mustUTC("2024-11-02T18:05:00Z")),
 			wantSource: CaptureSourceQuickTimeUTC,
 		},
+		{
+			name: "android implausibly huge duration falls back to quicktime_utc",
+			row: map[string]any{
+				"QuickTime:CreateDate":   "2026:08:05 14:42:17",
+				"QuickTime:AndroidModel": "Pixel 10 Pro Fold",
+				"QuickTime:Duration":     float64(1e18),
+			},
+			wantTime:   ptrTime(mustUTC("2026-08-05T14:42:17Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
 	}
 
 	for _, tc := range tests {
