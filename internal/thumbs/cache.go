@@ -27,7 +27,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
-	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
@@ -167,7 +167,7 @@ func ScaleToMaxEdge(img image.Image, maxEdgePx int) image.Image {
 // one extractor's edge case at the cost of a slower path is preferable to
 // failing a thumbnail outright.
 //
-// The pipeline.IsVideoExt gate before the ffmpeg attempt matters: thumb_state
+// The mediatype.IsVideo gate before the ffmpeg attempt matters: thumb_state
 // defaults to PENDING for every media_nodes row regardless of file type, and
 // there is no upstream filter excluding sidecars, .dam.json manifests, .xmp,
 // or any other non-media file from ever reaching Generate. Without this
@@ -175,9 +175,7 @@ func ScaleToMaxEdge(img image.Image, maxEdgePx int) image.Image {
 // attempts AND ffmpeg's two seek attempts just to conclude it has no
 // thumbnail -- five subprocess spawns per miss, which scales badly across a
 // real DAM tree where non-media files can be a large fraction of scanned
-// nodes. pipeline owns the video/non-video extension classification
-// (videoExts, #34/#228) -- IsVideoExt reuses it rather than keeping a second
-// copy here.
+// nodes.
 func (c *Cache) decodeFallback(ctx context.Context, filePath string) (image.Image, error) {
 	preview, pErr := c.prober.ExtractPreviewJPEG(ctx, filePath)
 	if pErr != nil {
@@ -189,7 +187,7 @@ func (c *Cache) decodeFallback(ctx context.Context, filePath string) (image.Imag
 		}
 	}
 
-	if !pipeline.IsVideoExt(filepath.Ext(filePath)) {
+	if !mediatype.IsVideo(filepath.Ext(filePath)) {
 		return nil, ErrUnsupported
 	}
 

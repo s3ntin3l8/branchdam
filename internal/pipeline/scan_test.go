@@ -937,6 +937,48 @@ func TestFFProbeVideoFixturePersistsThroughScan(t *testing.T) {
 	}
 }
 
+func TestScanProbesMXF(t *testing.T) {
+	binDir := t.TempDir()
+	callLog := filepath.Join(binDir, "ffprobe-call")
+	t.Setenv("PATH", binDir)
+	t.Setenv("FFPROBE_CALL_LOG", callLog)
+	if err := os.WriteFile(filepath.Join(binDir, "ffprobe"), []byte(`#!/bin/sh
+for arg do path="$arg"; done
+printf '%s' "$path" > "$FFPROBE_CALL_LOG"
+printf '%s\n' '{"format":{"format_name":"mxf"}}'
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "camera.MXF")
+	writeFile(t, path, "camera original video fixture")
+
+	database := openTestDB(t)
+	locationID := seedPipelineLocation(t, database, root)
+	deps := scanTestDeps(t, database, root, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-export", RootPath: root, Tier: "TIER2_EXPORTS"}
+
+	jobID, err := RunScan(context.Background(), deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan: %v", err)
+	}
+	if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+		t.Fatalf("scan job state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	call, err := os.ReadFile(callLog)
+	if err != nil {
+		t.Fatalf("read fake ffprobe call: %v", err)
+	}
+	if string(call) != path {
+		t.Errorf("ffprobe path = %q, want %q", call, path)
+	}
+}
+
 func TestPerceptualHashExtractionInScan(t *testing.T) {
 	database := openTestDB(t)
 	ctx := context.Background()

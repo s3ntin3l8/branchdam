@@ -584,38 +584,6 @@ func TestPersistExifMetadataWritesCaptureTimeSource(t *testing.T) {
 	}
 }
 
-func TestIsVideoExt(t *testing.T) {
-	video := []string{"mp4", "mov", "mkv", "m2ts", "lrf"}
-	for _, ext := range video {
-		if !isVideoExt(ext) {
-			t.Errorf("isVideoExt(%q) = false, want true", ext)
-		}
-	}
-	for _, ext := range []string{"MP4", ".mkv", ".MP4", "LRF", ".lrf", ".LRF"} {
-		if !isVideoExt(ext) {
-			t.Errorf("isVideoExt(%q) = false, want true (gate must normalize case/dot)", ext)
-		}
-	}
-	notVideo := []string{"jpg", "arw", "mp3", "", "."}
-	for _, ext := range notVideo {
-		if isVideoExt(ext) {
-			t.Errorf("isVideoExt(%q) = true, want false", ext)
-		}
-	}
-}
-
-// TestIsVideoExtExportedMatchesUnexported proves the exported IsVideoExt
-// (added for internal/thumbs, #248) delegates to the exact same closed
-// videoExts set as the package-internal isVideoExt, rather than drifting
-// into a second copy of the classification.
-func TestIsVideoExtExportedMatchesUnexported(t *testing.T) {
-	for _, ext := range []string{"mp4", "MOV", ".mkv", "lrf", "jpg", "arw", "", "."} {
-		if got, want := IsVideoExt(ext), isVideoExt(ext); got != want {
-			t.Errorf("IsVideoExt(%q) = %v, want %v (isVideoExt's own answer)", ext, got, want)
-		}
-	}
-}
-
 func floatPtr(f float64) *float64 { return &f }
 
 func TestCommitPersistsFFProbeMetadata(t *testing.T) {
@@ -678,7 +646,7 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 
 // TestCommitPersistsFFProbeMetadataForLRF backs issue #228: DJI's (and
 // similar drones') .lrf low-res proxy is a real MOV-ish container under
-// the hood, now in videoExts (isVideoExt), so resolveFileResult's ffprobe
+// the hood, classified as video by mediatype, so resolveFileResult's ffprobe
 // gate (scan.go) runs for it exactly like any other video and Commit
 // persists the resulting node_metadata rows exactly like
 // TestCommitPersistsFFProbeMetadata's .mp4 case -- an .lrf result is no

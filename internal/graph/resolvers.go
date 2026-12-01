@@ -13,29 +13,18 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
-
-// rawExts are camera-native formats a Tier-2 resolver treats as a possible
-// FINAL_EXPORT parent -- a JPEG/MP4 derived from one of these is the export,
-// not a sibling raw.
-var rawExts = map[string]bool{
-	"arw": true, "cr2": true, "cr3": true, "nef": true,
-	"raf": true, "dng": true, "orf": true, "rw2": true,
-}
 
 var exportExts = map[string]bool{
 	"jpg": true, "jpeg": true, "mp4": true, "mov": true,
 }
 
-// rawExts, exportExts, and proxyExts must stay pairwise disjoint.
-// inferRelationship checks the proxy branch (isProxyExt) before the
-// FINAL_EXPORT branch (rawExts/exportExts) with no ordering guard between
-// them -- an extension present in both proxyExts and exportExts (or
-// rawExts) would silently pick whichever branch happens to be checked
-// first, not a considered choice. Relevant for #229: adding an extension
-// to proxyExts should not also live in exportExts/rawExts.
+// The still RAW set (mediatype.IsRaw), exportExts, and proxyExts must stay
+// pairwise disjoint. inferRelationship checks proxy membership before the
+// FINAL_EXPORT branch, so an overlap would silently give the proxy role priority.
 
 // proxyExts is the closed, package-level set of "known proxy" filename
 // extensions -- a low-resolution companion file that shares its real
@@ -54,6 +43,10 @@ var proxyExts = map[string]bool{
 	"lrf": true,
 }
 
+func isExportExt(ext string) bool {
+	return exportExts[strings.ToLower(strings.TrimPrefix(ext, "."))]
+}
+
 func isProxyExt(ext string) bool {
 	return proxyExts[strings.ToLower(strings.TrimPrefix(ext, "."))]
 }
@@ -62,7 +55,8 @@ func isSrtExt(ext string) bool {
 	return strings.EqualFold(strings.TrimPrefix(ext, "."), "srt")
 }
 
-func isVideoExt(ext string) bool {
+// isDJITelemetryVideo limits DJI telemetry pairing to MP4 and MOV.
+func isDJITelemetryVideo(ext string) bool {
 	norm := strings.ToLower(strings.TrimPrefix(ext, "."))
 	return norm == "mp4" || norm == "mov"
 }
@@ -99,7 +93,7 @@ func inferRelationship(childFileName, childExt, parentExt string) string {
 	if isProxyExt(childExt) && !isProxyExt(parentExt) {
 		return "PROXY_OF"
 	}
-	if rawExts[strings.ToLower(parentExt)] && exportExts[strings.ToLower(childExt)] {
+	if mediatype.IsRaw(parentExt) && isExportExt(childExt) {
 		return "FINAL_EXPORT"
 	}
 	return "DERIVED_FROM"
@@ -253,7 +247,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			} else {
 				srtNode, videoNode = parent, child
 			}
-			if !isVideoExt(videoNode.FileExt) || filepath.Dir(srtNode.FilePath) != filepath.Dir(videoNode.FilePath) {
+			if !isDJITelemetryVideo(videoNode.FileExt) || filepath.Dir(srtNode.FilePath) != filepath.Dir(videoNode.FilePath) {
 				continue
 			}
 
@@ -348,20 +342,13 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			return isProxyExt(n.FileExt) || strings.Contains(strings.ToLower(n.FileName), "_proxy")
 		}
 
-		isRaw := func(ext string) bool {
-			return rawExts[strings.ToLower(strings.TrimPrefix(ext, "."))]
-		}
-		isExport := func(ext string) bool {
-			return exportExts[strings.ToLower(strings.TrimPrefix(ext, "."))]
-		}
-
 		rawSwapped := false
 		if isProxy(parent) && !isProxy(child) {
 			childNode, parentNode = parent, child
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
 			childNode, parentNode = parent, child
-		} else if !isProxy(parent) && !isProxy(child) && isRaw(child.FileExt) && isExport(parent.FileExt) {
+		} else if !isProxy(parent) && !isProxy(child) && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}
@@ -426,8 +413,8 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 // so a RAW+export pair from the same shutter release -- this resolver's
 // actual target case -- shares one timestamp, same as same-second burst
 // frames. Instead, a candidate is only emitted when the parent is a
-// camera-native raw format and the child is an export format (rawExts/
-// exportExts, the same maps inferRelationship already uses for
+// camera-native raw format and the child is an export format (mediatype.IsRaw and
+// exportExts, the same checks inferRelationship already uses for
 // FINAL_EXPORT): direction becomes a function of file role, not resolution
 // order, and a same-format burst (all raw, or all export) now produces
 // zero edges. Because a fast burst's ±2s window can still contain several
@@ -469,7 +456,7 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 		if parent.ID == child.ID || parent.CapturedAt == nil {
 			continue
 		}
-		if !rawExts[strings.ToLower(parent.FileExt)] || !exportExts[strings.ToLower(child.FileExt)] {
+		if !mediatype.IsRaw(parent.FileExt) || !isExportExt(child.FileExt) {
 			continue
 		}
 

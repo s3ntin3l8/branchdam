@@ -5,7 +5,6 @@
 package pipeline
 
 import (
-	"strings"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -140,38 +139,3 @@ func selectExifRaw(raw map[string]string) map[string]string {
 	}
 	return out
 }
-
-// videoExts is the closed set of extensions FFProbe runs for (#34). Kept
-// explicit so adding a format is a conscious one-line change. ".ts" here
-// means MPEG transport stream, not TypeScript source. "lrf" is DJI's (and
-// similar drones') low-res proxy companion file -- a real MOV-ish
-// container under the hood, not an opaque format, so it goes through the
-// same ffprobe path as any other video (#228). Previously absent from
-// every extension set here, so an .lrf got no ffprobe metadata, no pHash,
-// and no promoted columns at all.
-var videoExts = map[string]bool{
-	"mp4": true, "mov": true, "m4v": true, "mkv": true, "avi": true,
-	"webm": true, "wmv": true, "mts": true, "m2ts": true, "ts": true,
-	"3gp": true, "flv": true, "mpg": true, "mpeg": true, "lrf": true,
-}
-
-func isVideoExt(ext string) bool { return videoExts[strings.ToLower(strings.TrimPrefix(ext, "."))] }
-
-// IsVideoExt is the exported form of isVideoExt, for callers outside this
-// package that need the same closed extension set -- internal/thumbs gates
-// its ffmpeg poster-frame fallback on it (#248), so a non-video file (a
-// sidecar, a .dam.json manifest, a stray .txt) never pays for two ffmpeg
-// subprocess spawns just to conclude it has no thumbnail. pipeline remains
-// the single owner of what counts as "video" for extraction purposes; this
-// is a read-only accessor, not a second copy of videoExts.
-func IsVideoExt(ext string) bool { return isVideoExt(ext) }
-
-// imageExts is the set of image and camera RAW extensions for which pHash is attempted.
-var imageExts = map[string]bool{
-	"jpg": true, "jpeg": true, "png": true, "gif": true, "webp": true,
-	"tif": true, "tiff": true, "bmp": true, "heic": true, "heif": true,
-	"arw": true, "cr2": true, "cr3": true, "nef": true, "dng": true,
-	"raf": true, "rw2": true, "orf": true, "pef": true, "srw": true,
-}
-
-func isImageExt(ext string) bool { return imageExts[strings.ToLower(strings.TrimPrefix(ext, "."))] }

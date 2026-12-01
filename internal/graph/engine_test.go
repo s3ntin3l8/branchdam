@@ -14,8 +14,44 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 )
+
+func TestGraphRoleExtensionsAreDisjoint(t *testing.T) {
+	for ext := range exportExts {
+		if normalized := strings.ToLower(strings.TrimPrefix(ext, ".")); ext != normalized {
+			t.Errorf("export extension key %q must be normalized to %q", ext, normalized)
+		}
+		if mediatype.IsRaw(ext) {
+			t.Errorf("%q is both a still RAW and an export", ext)
+		}
+	}
+	for ext := range proxyExts {
+		if normalized := strings.ToLower(strings.TrimPrefix(ext, ".")); ext != normalized {
+			t.Errorf("proxy extension key %q must be normalized to %q", ext, normalized)
+		}
+		if mediatype.IsRaw(ext) {
+			t.Errorf("%q is both a still RAW and a proxy", ext)
+		}
+		if exportExts[ext] {
+			t.Errorf("%q is both an export and a proxy", ext)
+		}
+	}
+}
+
+func TestDJITelemetryVideoExtensions(t *testing.T) {
+	for _, ext := range []string{"mp4", ".MP4", "mov", ".MOV"} {
+		if !isDJITelemetryVideo(ext) {
+			t.Errorf("%q should be eligible for DJI telemetry pairing", ext)
+		}
+	}
+	for _, ext := range []string{"lrf", "mkv", ".MXF", "jpg"} {
+		if isDJITelemetryVideo(ext) {
+			t.Errorf("%q should be ineligible for DJI telemetry pairing", ext)
+		}
+	}
+}
 
 func openTestDB(t *testing.T) *db.DB {
 	t.Helper()
@@ -222,6 +258,35 @@ func TestFilenameStemAllBoostsReachesAutoAccept(t *testing.T) {
 	}
 	if edges[0].ReviewState != "AUTO_ACCEPTED" {
 		t.Errorf("review_state = %q, want AUTO_ACCEPTED", edges[0].ReviewState)
+	}
+}
+
+func TestFilenameStemTreatsPEFAndSRWAsRawParents(t *testing.T) {
+	for _, ext := range []string{"pef", "srw"} {
+		t.Run(ext, func(t *testing.T) {
+			database := openTestDB(t)
+			ctx := context.Background()
+			locationID := seedLocation(t, database)
+			raw := seedNode(t, database, locationID, nodeFixture{
+				Path: "/photos/IMG_1234." + ext, FileName: "IMG_1234." + ext, FileExt: "." + ext,
+			})
+			export := seedNode(t, database, locationID, nodeFixture{
+				Path: "/photos/IMG_1234.jpg", FileName: "IMG_1234.jpg", FileExt: ".jpg",
+			})
+
+			// Start at the RAW node to exercise the resolver's direction swap.
+			edges, _, err := newEngine(database).ResolveAndCommit(ctx, asGraphNode(raw))
+			if err != nil {
+				t.Fatalf("ResolveAndCommit: %v", err)
+			}
+			if len(edges) != 1 {
+				t.Fatalf("got %d edges, want 1: %+v", len(edges), edges)
+			}
+			edge := edges[0]
+			if edge.SourceNodeID != raw.ID || edge.TargetNodeID != export.ID || edge.RelationshipType != "FINAL_EXPORT" {
+				t.Errorf("edge = %+v, want FINAL_EXPORT from RAW %d to JPEG %d", edge, raw.ID, export.ID)
+			}
+		})
 	}
 }
 

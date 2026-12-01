@@ -271,10 +271,62 @@ func TestCacheGenerateVideoPoster(t *testing.T) {
 	}
 }
 
+func TestCacheGenerateCameraOriginalPoster(t *testing.T) {
+	dir := t.TempDir()
+	var poster bytes.Buffer
+	if err := jpeg.Encode(&poster, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	posterPath := filepath.Join(dir, "poster.jpg")
+	if err := os.WriteFile(posterPath, poster.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(`#!/bin/sh
+while [ "$#" -gt 1 ]; do
+	if [ "$1" = "-i" ]; then
+		printf '%s' "$2" > "$FFMPEG_INPUT_LOG"
+		break
+	fi
+	shift
+done
+exec /bin/cat "$POSTER_JPEG"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("POSTER_JPEG", posterPath)
+
+	c := New(t.TempDir(), tempDirGuard(t), probe.New(), 500)
+	for _, ext := range []string{".mxf", ".braw"} {
+		t.Run(ext, func(t *testing.T) {
+			path := filepath.Join(dir, "camera-original"+ext)
+			inputLog := filepath.Join(t.TempDir(), "ffmpeg-input")
+			t.Setenv("FFMPEG_INPUT_LOG", inputLog)
+			if err := os.WriteFile(path, []byte("video fixture"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			data, err := c.Generate(context.Background(), path)
+			if err != nil {
+				t.Fatalf("Generate via ffmpeg fallback: %v", err)
+			}
+			if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+				t.Fatalf("generated poster is not a decodable JPEG: %v", err)
+			}
+			input, err := os.ReadFile(inputLog)
+			if err != nil {
+				t.Fatalf("read fake ffmpeg input: %v", err)
+			}
+			if string(input) != path {
+				t.Errorf("ffmpeg input = %q, want %q", input, path)
+			}
+		})
+	}
+}
+
 // TestCacheGenerateVideoExtensionGate proves decodeFallback never invokes
 // ffmpeg for a non-video extension, even when the file's actual CONTENT is a
 // perfectly decodable video -- ffmpeg detects container format from
-// content, not the filename, so if the pipeline.IsVideoExt gate were ever
+// content, not the filename, so if the mediatype.IsVideo gate were ever
 // dropped, this exact input would succeed via the ffmpeg fallback the same
 // way TestCacheGenerateVideoPoster's does, silently reintroducing the two
 // wasted ffmpeg spawns (plus three wasted exiftool spawns) this gate exists

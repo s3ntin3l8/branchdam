@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
 func createMultipartUploadRequest(t *testing.T, filename string, content []byte, formFields map[string]string) (*http.Request, string) {
@@ -106,6 +109,66 @@ func TestWebUpload_MultipartSuccess(t *testing.T) {
 	assert.Equal(t, "INDEXED_FULL", resp.Asset.IndexingStatus)
 	assert.NotNil(t, node.FastHash)
 	assert.Equal(t, resp.Blake3Hash, *node.FullHash)
+}
+
+func TestWebUpload_ProcessesRW2And3GP(t *testing.T) {
+	srv, database, _, _, _, _ := serverWithGuard(t)
+	ctx := context.Background()
+	archiveDir := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name:     "Writable archive",
+			RootPath: archiveDir,
+			Tier:     "TIER3_MASTER_ARCHIVE",
+		})
+		return err
+	}))
+	syncGuardFromDB(t, srv, database)
+
+	binDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "ffprobe"), []byte(`#!/bin/sh
+printf '%s\n' '{"format":{"format_name":"3gp"}}'
+`), 0o755))
+	t.Setenv("PATH", binDir)
+	srv.prober = probe.New()
+	handler := srv.Handler()
+
+	upload := func(t *testing.T, name string, content []byte) sqlcgen.MediaNode {
+		t.Helper()
+		req, _ := createMultipartUploadRequest(t, name, content, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp WebUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.Equal(t, "UPLOADED", resp.Status)
+		node, err := database.Reader.GetMediaNodeByUUID(ctx, resp.NodeUUID)
+		require.NoError(t, err)
+		return node
+	}
+
+	t.Run("rw2", func(t *testing.T) {
+		// Decodable bytes under a RAW filename exercise the pHash gate without a RAW decoder.
+		var content bytes.Buffer
+		require.NoError(t, png.Encode(&content, image.NewRGBA(image.Rect(0, 0, 64, 64))))
+		node := upload(t, "photo.rw2", content.Bytes())
+		assert.Equal(t, ".rw2", node.FileExt)
+		assert.True(t, node.Phash.Valid, "the image upload should produce a pHash")
+	})
+
+	t.Run("3gp", func(t *testing.T) {
+		node := upload(t, "clip.3gp", []byte("video fixture for fake ffprobe"))
+		assert.Equal(t, ".3gp", node.FileExt)
+		rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+		require.NoError(t, err)
+		formats := make(map[string]string)
+		for _, row := range rows {
+			if row.Source == "ffprobe" {
+				formats[row.Key] = row.Value
+			}
+		}
+		assert.Equal(t, "3gp", formats["format_name"])
+	})
 }
 
 func TestWebUpload_PreserveRelativePath(t *testing.T) {

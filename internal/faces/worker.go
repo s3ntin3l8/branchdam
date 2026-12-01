@@ -18,7 +18,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
-	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
@@ -408,10 +408,6 @@ func (w *Worker) sweepCrops(ctx context.Context) {
 	}
 }
 
-func isVideo(ext string) bool {
-	return pipeline.IsVideoExt(ext) || strings.EqualFold(strings.TrimPrefix(ext, "."), "mxf")
-}
-
 func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen.ListFaceScanCandidatesRow) (scanResult, error) {
 	// The source must resolve inside a configured storage location; ffmpeg
 	// and the still decoder only ever read it.
@@ -424,7 +420,7 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 	}
 	var images []image.Image
 	var times []int64
-	if isVideo(row.FileExt) {
+	if mediatype.IsVideo(row.FileExt) {
 		dur := w.frames.Duration(ctx, row.FilePath)
 		for _, sec := range PlanTimestamps(dur, cfg.FrameIntervalSec, cfg.MaxFramesPerClip) {
 			data, err := w.frames.VideoFrame(ctx, row.FilePath, sec)
