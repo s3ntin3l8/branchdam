@@ -615,6 +615,7 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 	want := map[string]string{
 		"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration_seconds": "1",
 		"video_codec": "h264", "audio_codec": "aac", "width": "320", "height": "240",
+		"ffprobe:hdr": "none", // every video stream gets an HDR classification (#741)
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ffprobe rows = %d, want %d: %+v", len(got), len(want), got)
@@ -640,6 +641,109 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 	for _, r := range prows {
 		if r.Source == "ffprobe" {
 			t.Errorf("photo node has an ffprobe row: %s=%s", r.Key, r.Value)
+		}
+	}
+}
+
+// TestCommitPersistsVideoProductionFields backs #741: the ffprobe
+// production fields land under their stable "ffprobe:" keys alongside the
+// allowlisted exiftool production tags, and a node first indexed without
+// them (a scan before #741) gains them on its next touched pass.
+func TestCommitPersistsVideoProductionFields(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	old := Result{
+		Path: "/exports/A001_C002.mov", FileName: "A001_C002.mov", FileExt: "mov",
+		Size: 300, ModTime: time.Now(), FastHash: "1111111111111111",
+		FFProbe: &probe.FFProbeResult{FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "hevc", Width: 3840, Height: 2160},
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{old}, 0); err != nil {
+		t.Fatalf("Commit (pre-#741 shape): %v", err)
+	}
+	node := mustGetLiveNode(t, database, "/exports/A001_C002.mov")
+
+	rotation := 90
+	fresh := old
+	fresh.FFProbe = &probe.FFProbeResult{
+		FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "hevc", Width: 3840, Height: 2160,
+		FrameRate: "30000/1001", AvgFrameRate: "30000/1001", FPS: floatPtr(30000.0 / 1001.0),
+		StartTimecode: "01:02:03;04", Rotation: &rotation,
+		ColorTransfer: "arib-std-b67", ColorPrimaries: "bt2020", ColorSpace: "bt2020nc",
+		PixFmt: "yuv420p10le", BitDepth: 10, AudioCodec: "aac", AudioChannels: 2, AudioSampleRate: 48000,
+	}
+	fresh.ExifRaw = map[string]string{
+		"QuickTime:StartTimecode":             "01:02:03:04",
+		"XML:VideoFormatVideoFrameCaptureFps": "120p",
+		"XMP:TapeName":                        "A001",
+		"XMP:Scene":                           "12",
+		"XMP:TakeNumber":                      "3",
+		"XMP:ShotName":                        "12A",
+		"XMP:CameraLabel":                     "A",
+		"QuickTime:TimeCode":                  "3", // the tmcd track reference: never persisted
+	}
+	fresh.ExifProbed = true
+	stats, err := Commit(ctx, database, locationID, []Result{fresh}, 0)
+	if err != nil {
+		t.Fatalf("Commit (touched, with production fields): %v", err)
+	}
+	if stats.Touched != 1 {
+		t.Fatalf("stats = %+v, want Touched=1", stats)
+	}
+
+	rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("ListNodeMetadata: %v", err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Source+"|"+r.Key] = r.Value
+	}
+	want := map[string]string{
+		"ffprobe|ffprobe:fps":                          "29.97",
+		"ffprobe|ffprobe:frame_rate":                   "30000/1001",
+		"ffprobe|ffprobe:avg_frame_rate":               "30000/1001",
+		"ffprobe|ffprobe:start_timecode":               "01:02:03;04",
+		"ffprobe|ffprobe:rotation":                     "90",
+		"ffprobe|ffprobe:color_transfer":               "arib-std-b67",
+		"ffprobe|ffprobe:color_primaries":              "bt2020",
+		"ffprobe|ffprobe:color_space":                  "bt2020nc",
+		"ffprobe|ffprobe:pix_fmt":                      "yuv420p10le",
+		"ffprobe|ffprobe:bit_depth":                    "10",
+		"ffprobe|ffprobe:hdr":                          "hlg",
+		"ffprobe|ffprobe:audio_channels":               "2",
+		"ffprobe|ffprobe:audio_sample_rate":            "48000",
+		"ffprobe|audio_codec":                          "aac",
+		"exiftool|QuickTime:StartTimecode":             "01:02:03:04",
+		"exiftool|XML:VideoFormatVideoFrameCaptureFps": "120p",
+		"exiftool|XMP:TapeName":                        "A001",
+		"exiftool|XMP:Scene":                           "12",
+		"exiftool|XMP:TakeNumber":                      "3",
+		"exiftool|XMP:ShotName":                        "12A",
+		"exiftool|XMP:CameraLabel":                     "A",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("metadata[%s] = %q, want %q", k, got[k], v)
+		}
+	}
+	if _, ok := got["exiftool|QuickTime:TimeCode"]; ok {
+		t.Error("QuickTime:TimeCode persisted; it is not on the allowlist")
+	}
+
+	// A later probe that reports a different value overwrites the row.
+	fresh.FFProbe.ColorTransfer = "smpte2084"
+	if _, err := Commit(ctx, database, locationID, []Result{fresh}, 0); err != nil {
+		t.Fatalf("Commit (touched, changed transfer): %v", err)
+	}
+	rows, err = database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("ListNodeMetadata: %v", err)
+	}
+	for _, r := range rows {
+		if r.Source == "ffprobe" && r.Key == probe.FFProbeKeyHDR && r.Value != probe.HDRPQ {
+			t.Errorf("ffprobe:hdr after re-probe = %q, want pq", r.Value)
 		}
 	}
 }
@@ -681,6 +785,7 @@ func TestCommitPersistsFFProbeMetadataForLRF(t *testing.T) {
 	want := map[string]string{
 		"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration_seconds": "2",
 		"video_codec": "h264", "width": "640", "height": "360",
+		"ffprobe:hdr": "none",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ffprobe rows = %d, want %d: %+v", len(got), len(want), got)

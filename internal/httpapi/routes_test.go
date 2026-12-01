@@ -1620,6 +1620,66 @@ func TestGetAssetMetadata(t *testing.T) {
 	}
 }
 
+// TestGetAssetMetadataVideoProductionFields backs #741: the production
+// fields a scan commits are served by the asset detail's metadata route.
+func TestGetAssetMetadataVideoProductionFields(t *testing.T) {
+	srv, database := fullTestServer(t)
+	ctx := context.Background()
+	locID := seedTestStorageLocation(t, srv, "Footage", "/footage", "TIER2_EXPORTS", false)
+	fps := 30000.0 / 1001.0
+	rotation := 90
+	clipPath := "/footage/C0001.MP4"
+	if _, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{{
+		Path: clipPath, FileName: "C0001.MP4", FileExt: "mp4", Size: 100, ModTime: time.Unix(1000, 0),
+		FastHash: strings.Repeat("c", 16),
+		FFProbe: &probe.FFProbeResult{
+			VideoCodec: "hevc", FrameRate: "30000/1001", AvgFrameRate: "30000/1001", FPS: &fps,
+			StartTimecode: "01:02:03;04", Rotation: &rotation, ColorTransfer: "smpte2084",
+			BitDepth: 10, AudioChannels: 2,
+		},
+		ExifRaw:    map[string]string{"XMP:TapeName": "A001", "XMP:Scene": "12", "XMP:TakeNumber": "3"},
+		ExifProbed: true,
+	}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	node, err := database.Reader.GetLiveNodeByPath(ctx, clipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rr := doJSON(t, srv.Handler(), http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/metadata", node.ID), nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET metadata status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var body struct {
+		Metadata []nodeMetadatumDTO `json:"metadata"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	got := map[string]string{}
+	for _, m := range body.Metadata {
+		got[m.Source+"|"+m.Key] = m.Value
+	}
+	for k, v := range map[string]string{
+		"ffprobe|ffprobe:fps":            "29.97",
+		"ffprobe|ffprobe:frame_rate":     "30000/1001",
+		"ffprobe|ffprobe:start_timecode": "01:02:03;04",
+		"ffprobe|ffprobe:rotation":       "90",
+		"ffprobe|ffprobe:color_transfer": "smpte2084",
+		"ffprobe|ffprobe:hdr":            "pq",
+		"ffprobe|ffprobe:bit_depth":      "10",
+		"ffprobe|ffprobe:audio_channels": "2",
+		"exiftool|XMP:TapeName":          "A001",
+		"exiftool|XMP:Scene":             "12",
+		"exiftool|XMP:TakeNumber":        "3",
+	} {
+		if got[k] != v {
+			t.Errorf("metadata[%s] = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
 func TestAuditQueueEmpty(t *testing.T) {
 	srv, _ := fullTestServer(t)
 	rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/edges/audit", nil)

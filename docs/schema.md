@@ -425,6 +425,47 @@ is `<= 10`, but a distance `> 10` does not hard-drop the candidate — because a
 frame 10% into a clip normally differs from a paired still RAW, the candidate
 is kept in `NEEDS_REVIEW` (capped at `0.79`).
 
+### Video production fields
+
+For every video (`mediatype.IsVideo`) the scan stores the fields multicam
+sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,
+`pipeline.ffprobeMetadata`; #741). A key is written only when the probe
+reported a value.
+
+`source = 'ffprobe'`, from the first video stream that is not an attached picture (cover art) unless noted (the older
+`format_name`, `duration_seconds`, `video_codec`, `audio_codec`, `width` and
+`height` rows keep their unprefixed keys):
+
+| Key | Value |
+|---|---|
+| `ffprobe:fps` | Frame rate as a decimal rounded to 3 places (`29.97`): `avg_frame_rate`, else `r_frame_rate`; a rate above 1000 (a timebase such as `90000/1`) is not stored |
+| `ffprobe:frame_rate` | `r_frame_rate` rational (`30000/1001`) |
+| `ffprobe:avg_frame_rate` | `avg_frame_rate` rational; absent when ffprobe reports `0/0` |
+| `ffprobe:start_timecode` | `tags.timecode` of the video stream, else of any other stream (QuickTime `tmcd` track), else of the container |
+| `ffprobe:rotation` | Clockwise display rotation in degrees, `0`-`359`: the `rotate` tag, else the negated Display Matrix side-data rotation |
+| `ffprobe:color_transfer`, `ffprobe:color_primaries`, `ffprobe:color_space` | ffprobe's names (`arib-std-b67`, `bt2020`, `bt2020nc`); `unknown`/`unspecified` are not stored |
+| `ffprobe:pix_fmt` | Pixel format (`yuv420p10le`) |
+| `ffprobe:bit_depth` | `bits_per_raw_sample`, else derived from `pix_fmt` (`...p10le` is 10, planar 8-bit YUV is 8) |
+| `ffprobe:hdr` | `pq` (`smpte2084`), `hlg` (`arib-std-b67`) or `none`; derived from `color_transfer` |
+| `ffprobe:audio_channels`, `ffprobe:audio_sample_rate` | First audio stream's `channels` and `sample_rate` |
+
+`source = 'exiftool'`, through the ingest allowlist (`exifRawAllowlist` in
+`internal/pipeline/result.go`), under exiftool's `-G` group names:
+
+| Key | Value |
+|---|---|
+| `QuickTime:StartTimecode` | QuickTime user-data start timecode (`QuickTime:TimeCode` is only the `tmcd` track reference and is not stored) |
+| `QuickTime:AndroidCaptureFPS` | Android capture frame rate |
+| `XML:VideoFormatVideoFrameCaptureFps`, `XML:VideoFormatVideoFrameFormatFps` | Sony XAVC NRT XML capture and format frame rate (capture differs from playback for slow motion) |
+| `XML:LtcChangeTableTcFps`, `XML:LtcChangeTableLtcChangeValue`, `XML:LtcChangeTableLtcChangeFrameCount`, `XML:LtcChangeTableLtcChangeStatus` | Sony NRT XML LTC timecode table, when present (exiftool reports its first `LtcChange` entry: the clip's starting LTC) |
+| `XMP:StartTimecodeTimeValue`, `XMP:StartTimecodeTimeFormat` | `XMP-xmpDM:StartTimecode` |
+| `XMP:TapeName`, `XMP:AltTapeName`, `XMP:Scene`, `XMP:TakeNumber`, `XMP:ShotName`, `XMP:CameraLabel` | `XMP-xmpDM` production fields. xmpDM has no `Reel` property: the reel is `tapeName` (Premiere's Tape Name), `altTapeName` the alternate reel name. `XMP:Scene` also carries an IPTC Core scene code when that is what the file has |
+
+Rows follow the usual reconcile: a full scan re-probes every file and
+overwrites a row whose value differs, so a node indexed before these keys
+existed gains them on its next full scan (a differential scan only re-probes
+changed files).
+
 ### Tags and annotations
 
 `asset_tags` and `asset_annotations` (migration 00048) hold text a

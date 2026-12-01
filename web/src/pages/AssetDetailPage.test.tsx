@@ -107,6 +107,34 @@ describe("AssetDetailPage quality", () => {
   });
 });
 
+describe("AssetDetailPage video production fields", () => {
+  it("summarizes the frame rate, timecode, HDR and reel/take a clip was recorded with", async () => {
+    vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [asset], edges: [] });
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValueOnce({
+      enabled: false, configured: false, reachable: false, model: "", reindexing: false,
+      indexed: 0, backlog: 0, failed: 0, skipped: 0,
+    });
+    const row = (source: string, key: string, value: string) => ({ nodeId: 42, source, key, value });
+    vi.mocked(api.getAssetMetadata).mockResolvedValueOnce({
+      metadata: [
+        row("ffprobe", "ffprobe:fps", "29.97"),
+        row("ffprobe", "ffprobe:start_timecode", "01:02:03;04"),
+        row("ffprobe", "ffprobe:hdr", "pq"),
+        row("exiftool", "XMP:TapeName", "A001"),
+      ],
+    });
+    renderWithClient();
+
+    const production = within(await screen.findByLabelText("Video production"));
+    expect(production.getByText("29.97 fps")).toBeInTheDocument();
+    expect(production.getByText("01:02:03;04")).toBeInTheDocument();
+    expect(production.getByText("HDR (PQ)")).toBeInTheDocument();
+    expect(production.getByText("Reel")).toBeInTheDocument();
+    expect(production.getByText("A001")).toBeInTheDocument();
+  });
+});
+
 // renderAt42AfterVisiting43 renders the page at /assets/43 first, then
 // navigates to /assets/42: 43 is then in the query cache, so navigating back
 // to it renders straight away with no loading state in between -- the case

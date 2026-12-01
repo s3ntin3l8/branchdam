@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strconv"
 
@@ -991,7 +992,7 @@ func ffprobeMetadata(r Result) map[string]string {
 	if f == nil {
 		return nil
 	}
-	kv := make(map[string]string, 6)
+	kv := make(map[string]string, 20)
 	if f.FormatName != "" {
 		kv["format_name"] = f.FormatName
 	}
@@ -1009,6 +1010,39 @@ func ffprobeMetadata(r Result) map[string]string {
 	}
 	if f.Height > 0 {
 		kv["height"] = strconv.Itoa(f.Height)
+	}
+	// Video production fields (#741), under stable "ffprobe:" keys
+	// (docs/schema.md "Video production fields").
+	set := func(key, v string) {
+		if v != "" {
+			kv[key] = v
+		}
+	}
+	if f.FPS != nil {
+		// Three decimals: 30000/1001 reads "29.97", which is how an editor
+		// names it; the exact rationals are ffprobe:avg_frame_rate and
+		// ffprobe:frame_rate.
+		kv[probe.FFProbeKeyFPS] = strconv.FormatFloat(math.Round(*f.FPS*1000)/1000, 'f', -1, 64)
+	}
+	set(probe.FFProbeKeyFrameRate, f.FrameRate)
+	set(probe.FFProbeKeyAvgFrameRate, f.AvgFrameRate)
+	set(probe.FFProbeKeyStartTimecode, f.StartTimecode)
+	if f.Rotation != nil {
+		kv[probe.FFProbeKeyRotation] = strconv.Itoa(*f.Rotation)
+	}
+	set(probe.FFProbeKeyColorTransfer, f.ColorTransfer)
+	set(probe.FFProbeKeyColorPrimaries, f.ColorPrimaries)
+	set(probe.FFProbeKeyColorSpace, f.ColorSpace)
+	set(probe.FFProbeKeyPixFmt, f.PixFmt)
+	if f.BitDepth > 0 {
+		kv[probe.FFProbeKeyBitDepth] = strconv.Itoa(f.BitDepth)
+	}
+	set(probe.FFProbeKeyHDR, f.HDR())
+	if f.AudioChannels > 0 {
+		kv[probe.FFProbeKeyAudioChannels] = strconv.Itoa(f.AudioChannels)
+	}
+	if f.AudioSampleRate > 0 {
+		kv[probe.FFProbeKeyAudioSampleRate] = strconv.Itoa(f.AudioSampleRate)
 	}
 	return kv
 }

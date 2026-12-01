@@ -56,6 +56,15 @@
       "padding": 24
     },
     {
+      "name": "asset-video-production",
+      "path": "/assets?q=DSC01101_proxy",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=DSC01101_proxy.mp4" }],
+      "settle": "[aria-label=\"Video production\"]",
+      "target": "[aria-label=\"Video production\"]",
+      "padding": 24
+    },
+    {
       "name": "asset-graph",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],
