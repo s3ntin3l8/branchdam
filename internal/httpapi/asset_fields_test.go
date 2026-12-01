@@ -167,12 +167,19 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 	assert.Equal(t, "Green", field("label").Effective.Value)
 
 	// The file's XMP creator is removed: the next key (EXIF:Artist) takes
-	// over, and the removed rating leaves no embedded value behind.
-	require.Equal(t, nodeID, ingestRaw(map[string]string{"XMP:Description": "Harbour at dawn", "EXIF:Artist": "Camera Owner"}))
+	// over ahead of the last-resort XMP:Credit, and the removed rating
+	// leaves no embedded value behind.
+	require.Equal(t, nodeID, ingestRaw(map[string]string{"XMP:Description": "Harbour at dawn", "EXIF:Artist": "Camera Owner", "XMP:Credit": "Agency"}))
 	creator = field("creator")
 	require.NotNil(t, creator.Effective)
 	assert.Equal(t, "Camera Owner", creator.Effective.Value)
 	assert.Nil(t, field("rating").Effective)
+
+	// With neither creator key left, the credit line is the creator.
+	require.Equal(t, nodeID, ingestRaw(map[string]string{"XMP:Description": "Harbour at dawn", "XMP:Credit": "Agency"}))
+	creator = field("creator")
+	require.NotNil(t, creator.Effective)
+	assert.Equal(t, "Agency", creator.Effective.Value)
 
 	// The MCP get_asset body carries the fields.
 	body, err := mcpBackend{s: srv}.GetAsset(ctx, nodeID)

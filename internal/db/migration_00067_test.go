@@ -63,7 +63,8 @@ func TestMigration00067AssetFields(t *testing.T) {
 	exec(`INSERT INTO users (id, username, password_hash, created_at, created_by) VALUES (7, 'bob', 'x', 0, 'test')`)
 	exec(`INSERT INTO media_nodes (id, node_uuid, storage_location_id, file_path, file_name) VALUES
 		(1, 'n1', 1, '/a/one.jpg', 'one.jpg'), (2, 'n2', 1, '/a/two.jpg', 'two.jpg'),
-		(3, 'n3', 1, '/a/three.jpg', 'three.jpg')`)
+		(3, 'n3', 1, '/a/three.jpg', 'three.jpg'), (4, 'n4', 1, '/a/four.jpg', 'four.jpg'),
+		(5, 'n5', 1, '/a/five.jpg', 'five.jpg')`)
 	exec(`INSERT INTO node_metadata (node_id, source, key, value) VALUES
 		(1, 'exiftool', 'XMP:Rating', '-1'),
 		(1, 'exiftool', 'XMP:Label', 'Approved'),
@@ -80,7 +81,10 @@ func TestMigration00067AssetFields(t *testing.T) {
 		(3, 'exiftool', 'EXIF:Artist', 'Exif Artist'),
 		(3, 'exiftool', 'XMP:Creator', 'Xmp Creator'),
 		(3, 'exiftool', 'EXIF:Copyright', 'Exif Rights'),
-		(3, 'exiftool', 'XMP:Rights', 'Xmp Rights')`)
+		(3, 'exiftool', 'XMP:Rights', 'Xmp Rights'),
+		(4, 'exiftool', 'XMP:Credit', 'Agency Credit'),
+		(4, 'exiftool', 'EXIF:Artist', 'Exif Artist'),
+		(5, 'exiftool', 'XMP:Credit', 'Only Credit')`)
 
 	if err := goose.UpTo(database, migrationsDir, 67); err != nil {
 		t.Fatal(err)
@@ -89,8 +93,8 @@ func TestMigration00067AssetFields(t *testing.T) {
 	if err := database.QueryRow(`SELECT count(*) FROM asset_fields`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 10 {
-		t.Fatalf("asset_fields rows = %d, want 10 (five on node 1, rating and copyright on node 2, one per field on node 3)", n)
+	if n != 12 {
+		t.Fatalf("asset_fields rows = %d, want 12 (five on node 1, rating and copyright on node 2, one per field on node 3, a creator on nodes 4 and 5)", n)
 	}
 	for _, c := range []struct {
 		node        int64
@@ -104,6 +108,9 @@ func TestMigration00067AssetFields(t *testing.T) {
 		// regardless of insertion order.
 		{3, "caption", "Xmp Caption"}, {3, "creator", "Xmp Creator"},
 		{3, "copyright", "Xmp Rights"},
+		// XMP:Credit is the last resort: EXIF:Artist outranks it, and
+		// it fills in only when no other creator key is present.
+		{4, "creator", "Exif Artist"}, {5, "creator", "Only Credit"},
 	} {
 		if got := effective(c.node, c.field); got != c.want {
 			t.Errorf("node %d %s = %q, want %q", c.node, c.field, got, c.want)
