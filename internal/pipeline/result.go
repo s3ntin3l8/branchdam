@@ -134,6 +134,37 @@ var exifRawAllowlist = map[string]bool{
 	"IPTC:Province-State":              true,
 	"IPTC:Country-PrimaryLocationName": true,
 	"IPTC:Country-PrimaryLocationCode": true,
+	// Video production fields (#741). ffprobe's own rows (ffprobe:fps,
+	// ffprobe:start_timecode, ...) carry the stream facts; these are what
+	// the camera or an editor recorded beside them:
+	//   - QuickTime:StartTimecode is the user-data start timecode
+	//     (QuickTime:TimeCode is only the tmcd track's reference, not a
+	//     timecode, so it is deliberately absent).
+	//   - The XML:* tags come from a Sony XAVC NRT sidecar/embedded XML:
+	//     the capture fps (which differs from the playback fps in slow
+	//     motion), the format fps, and the LTC change table.
+	//   - QuickTime:AndroidCaptureFPS is a Pixel/Android clip's capture fps.
+	//   - The XMP:* names are Adobe's xmpDM dynamic-media fields (exiftool
+	//     -G reports XMP-xmpDM:TapeName as XMP:TapeName). xmpDM has no
+	//     "Reel" property: the reel is xmpDM:tapeName (Premiere's Tape Name),
+	//     and AltTapeName is the alternate reel/clip name. XMP:Scene may also
+	//     be an IPTC Core scene code; both are stored under the one key.
+	"QuickTime:StartTimecode":               true,
+	"QuickTime:AndroidCaptureFPS":           true,
+	"XML:VideoFormatVideoFrameCaptureFps":   true,
+	"XML:VideoFormatVideoFrameFormatFps":    true,
+	"XML:LtcChangeTableTcFps":               true,
+	"XML:LtcChangeTableLtcChangeValue":      true,
+	"XML:LtcChangeTableLtcChangeFrameCount": true,
+	"XML:LtcChangeTableLtcChangeStatus":     true,
+	"XMP:StartTimecodeTimeValue":            true,
+	"XMP:StartTimecodeTimeFormat":           true,
+	"XMP:TapeName":                          true,
+	"XMP:AltTapeName":                       true,
+	"XMP:Scene":                             true,
+	"XMP:TakeNumber":                        true,
+	"XMP:ShotName":                          true,
+	"XMP:CameraLabel":                       true,
 }
 
 func selectExifRaw(raw map[string]string) map[string]string {

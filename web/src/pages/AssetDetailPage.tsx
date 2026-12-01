@@ -26,6 +26,7 @@ import { AssetQualityBadge, AssetQualityBreakdown } from "../components/AssetQua
 import type { Asset, InheritMetadataResponse } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
 import { summarizeFileMetadata } from "../lib/fileMetadata";
+import { summarizeVideoProduction } from "../lib/videoMetadata";
 
 // identityTags are the two tags Plan (internal/metadata) always emits
 // regardless of whether there was anything to inherit -- excluded from the
@@ -405,6 +406,7 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
   const metadata = data?.metadata ?? [];
   const summary = summarizeFileMetadata(metadata);
   const hasSummary = summary.rating !== null || summary.label !== "" || summary.keywords.length > 0;
+  const production = summarizeVideoProduction(metadata);
 
   const filtered = filter.trim()
     ? metadata.filter((m) =>
@@ -464,6 +466,22 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
             </Link>
           ))}
         </div>
+      )}
+
+      {production.length > 0 && (
+        // Frame rate, timecode, HDR and the reel/scene/take naming a video
+        // was recorded with (#741), ahead of the raw rows they come from.
+        <dl
+          className="mb-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 rounded border border-neutral-800 bg-neutral-900/50 px-3 py-2 text-xs"
+          aria-label="Video production"
+        >
+          {production.map((f) => (
+            <div key={f.label} className="contents">
+              <dt className="text-neutral-500">{f.label}</dt>
+              <dd className="font-mono text-neutral-200">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
 
       {/* Scrolls on narrow screens, so it takes focus for keyboard users. */}

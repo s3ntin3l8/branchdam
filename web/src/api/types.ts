@@ -220,6 +220,12 @@ export interface SimilarAssetsResponse {
   reason?: string;
 }
 
+// One node_metadata row (GET /api/v1/assets/{id}/metadata). Keys are
+// free-form per source; the video production keys (#741: "ffprobe:fps",
+// "ffprobe:start_timecode", "ffprobe:rotation", "ffprobe:hdr",
+// "ffprobe:bit_depth", "ffprobe:audio_channels", "XMP:TapeName", ...) are listed
+// in docs/schema.md "Video production fields" and read by
+// lib/videoMetadata.ts.
 export interface NodeMetadatum {
   nodeId: number;
   source: string;
