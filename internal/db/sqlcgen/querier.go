@@ -629,6 +629,7 @@ type Querier interface {
 	// All positional params use bare ?1/?2 (not sqlc.arg) per AGENTS.md's
 	// "SQL Syntax Traps" note.
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
+	InsertAssetNote(ctx context.Context, arg InsertAssetNoteParams) (AssetAnnotation, error)
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
@@ -1674,6 +1675,9 @@ type Querier interface {
 	// path before this UPDATE; the lifecycle_state change is the durable
 	// record that the asset is queryable again.
 	UntrashNode(ctx context.Context, id int64) error
+	// Replaces the oldest assistant note on a node. Only source = 'assistant'
+	// rows are touched, so a user note is never overwritten.
+	UpdateAssistantNote(ctx context.Context, arg UpdateAssistantNoteParams) (AssetAnnotation, error)
 	// Refresh the cached QR SVG and sealed pairing URL after a key rotation
 	// (or during the boot backfill that seals legacy plaintext SVGs). Both
 	// values are computed/sealed outside the transaction (in pairing.Service)

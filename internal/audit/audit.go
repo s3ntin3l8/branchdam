@@ -89,6 +89,7 @@ const (
 	EventTagAdded            = "tag.added"
 	EventTagRemoved          = "tag.removed"
 	EventDescriptionSet      = "annotation.description_set"
+	EventNoteSet             = "annotation.note_set"
 	EventTagsReverted        = "tags.reverted"
 	// A person setting or clearing an asset's manual location, and the
 	// named-place lifecycle (PUT/DELETE /api/v1/assets/{id}/location,

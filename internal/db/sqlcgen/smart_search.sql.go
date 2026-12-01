@@ -273,13 +273,14 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query) AS p
+                   CAST(?9 AS TEXT) AS label_query,
+                   CAST(?10 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?10 OR ?10 IS NULL)
-  AND (camera_model = ?11 OR ?11 IS NULL)
-  AND (graph_status = ?12 OR ?12 IS NULL)
-  AND (storage_location_id = ?13 OR ?13 IS NULL)
-  AND (uploaded_by_user_id = ?14 OR ?14 IS NULL)
+WHERE (lifecycle_state = ?11 OR ?11 IS NULL)
+  AND (camera_model = ?12 OR ?12 IS NULL)
+  AND (graph_status = ?13 OR ?13 IS NULL)
+  AND (storage_location_id = ?14 OR ?14 IS NULL)
+  AND (uploaded_by_user_id = ?15 OR ?15 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
@@ -313,6 +314,10 @@ WHERE (lifecycle_state = ?10 OR ?10 IS NULL)
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY media_nodes.id
 `
 
@@ -326,6 +331,7 @@ type ListMediaNodeIDsFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	Label             sql.NullString
+	Undescribed       sql.NullInt64
 	LifecycleState    sql.NullString
 	CameraModel       sql.NullString
 	GraphStatus       sql.NullString
@@ -351,6 +357,7 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Undescribed,
 		arg.LifecycleState,
 		arg.CameraModel,
 		arg.GraphStatus,
@@ -396,7 +403,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query) AS p
+                   CAST(?9 AS TEXT) AS label_query,
+                   CAST(?10 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -432,6 +440,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY media_nodes.id
 `
 
@@ -445,6 +457,7 @@ type ListMediaNodeIDsSearchParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	Label        sql.NullString
+	Undescribed  sql.NullInt64
 }
 
 // Smart (CLIP) search: the id-only variants of the asset list filters
@@ -466,6 +479,7 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.Label,
+		arg.Undescribed,
 	)
 	if err != nil {
 		return nil, err

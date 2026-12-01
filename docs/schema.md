@@ -343,6 +343,9 @@ a range picked in another time zone.
 These are `EXISTS` checks on `node_metadata`'s primary key, the same shape as
 the tag, person and location filters, so rating and label are not copied onto
 `media_nodes`.
+`undescribed=true` keeps assets with no `asset_annotations` row of kind
+`description` from any source (a note does not count); it is a `NOT EXISTS`
+check on the same table, applied on every list path.
 
 ### Tags and annotations
 
@@ -743,7 +746,7 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`).
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
   capture-range check (`metadataFilterParams`); the capture range is stored as the instants the

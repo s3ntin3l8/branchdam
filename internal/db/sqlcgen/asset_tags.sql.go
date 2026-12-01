@@ -203,6 +203,46 @@ func (q *Queries) HideAssetTag(ctx context.Context, arg HideAssetTagParams) erro
 	return err
 }
 
+const insertAssetNote = `-- name: InsertAssetNote :one
+INSERT INTO asset_annotations (node_id, kind, text, source, model, created_by_user_id, pat_id)
+VALUES (?1, 'note', ?2, ?3, ?4, ?5, ?6)
+RETURNING id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at
+`
+
+type InsertAssetNoteParams struct {
+	NodeID          int64
+	Text            string
+	Source          string
+	Model           sql.NullString
+	CreatedByUserID int64
+	PatID           sql.NullInt64
+}
+
+func (q *Queries) InsertAssetNote(ctx context.Context, arg InsertAssetNoteParams) (AssetAnnotation, error) {
+	row := q.db.QueryRowContext(ctx, insertAssetNote,
+		arg.NodeID,
+		arg.Text,
+		arg.Source,
+		arg.Model,
+		arg.CreatedByUserID,
+		arg.PatID,
+	)
+	var i AssetAnnotation
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Kind,
+		&i.Text,
+		&i.Source,
+		&i.Model,
+		&i.CreatedByUserID,
+		&i.PatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertAssetTag = `-- name: InsertAssetTag :one
 INSERT INTO asset_tags (node_id, tag, source, created_by_user_id, pat_id)
 VALUES (?1, ?2, ?3, ?4, ?5)
@@ -783,6 +823,53 @@ func (q *Queries) UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateAssistantNote = `-- name: UpdateAssistantNote :one
+UPDATE asset_annotations SET
+    text = ?2,
+    model = ?3,
+    created_by_user_id = ?4,
+    pat_id = ?5,
+    updated_at = unixepoch()
+WHERE id = (SELECT a.id FROM asset_annotations a
+            WHERE a.node_id = ?1 AND a.kind = 'note' AND a.source = 'assistant'
+            ORDER BY a.id LIMIT 1)
+RETURNING id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at
+`
+
+type UpdateAssistantNoteParams struct {
+	NodeID          int64
+	Text            string
+	Model           sql.NullString
+	CreatedByUserID int64
+	PatID           sql.NullInt64
+}
+
+// Replaces the oldest assistant note on a node. Only source = 'assistant'
+// rows are touched, so a user note is never overwritten.
+func (q *Queries) UpdateAssistantNote(ctx context.Context, arg UpdateAssistantNoteParams) (AssetAnnotation, error) {
+	row := q.db.QueryRowContext(ctx, updateAssistantNote,
+		arg.NodeID,
+		arg.Text,
+		arg.Model,
+		arg.CreatedByUserID,
+		arg.PatID,
+	)
+	var i AssetAnnotation
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Kind,
+		&i.Text,
+		&i.Source,
+		&i.Model,
+		&i.CreatedByUserID,
+		&i.PatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const upsertAssetDescription = `-- name: UpsertAssetDescription :one

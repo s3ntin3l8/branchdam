@@ -723,6 +723,8 @@ export interface AssetQueryParams {
   minRating?: number;
   // label is the file's XMP colour label, case-insensitive.
   label?: string;
+  // undescribed keeps assets with no description from any source.
+  undescribed?: boolean;
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
   smart?: string;

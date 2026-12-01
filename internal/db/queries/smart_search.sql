@@ -24,7 +24,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
-                   CAST(sqlc.narg('label') AS TEXT) AS label_query) AS p
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -60,6 +61,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY media_nodes.id;
 
 -- name: ListMediaNodeIDsFiltered :many
@@ -82,7 +87,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
-                   CAST(sqlc.narg('label') AS TEXT) AS label_query) AS p
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
@@ -126,6 +132,10 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY media_nodes.id;
 
 -- name: ListClipScanCandidates :many

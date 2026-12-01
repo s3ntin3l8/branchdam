@@ -1,7 +1,10 @@
-# AI assistant support (MCP) — design
+# AI assistant support (MCP)
 
-Status: **design, not yet implemented.** This document is the
-reference for the MCP epic. Each phase below is its own issue and PR.
+Status: **implemented.** The MCP server runs in-process at `/mcp` with
+the read, review and enrichment tools and the prompts listed below,
+behind `mcp:*` PAT scopes or OAuth access tokens (phases 0 to 4). This
+document began as the epic's design and is kept as its reference; the
+phase sections record the decisions each phase shipped with.
 
 ## Goal
 
@@ -164,7 +167,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 | Tool | Returns | Backed by |
 |---|---|---|
-| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `smart` (semantic search by what the footage shows, see [smart-search.md](smart-search.md); results carry `smartMatch` and default to `sort=relevance`), `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `limit`, `offset` (offset pagination; the list has no cursor). `q` also matches keywords embedded in the files | list query behind `GET /api/v1/assets` |
+| `search_assets` | Paged asset list. Inputs mirror `ListAssetsInput` (`routes.go`) one-to-one: `q`, `smart` (semantic search by what the footage shows, see [smart-search.md](smart-search.md); results carry `smartMatch` and default to `sort=relevance`), `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`, `uploadedByUserId`, `sort`, `tag`, `location`, `person`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed` (assets with no description from any source; a note does not count), `limit`, `offset` (offset pagination; the list has no cursor). `q` also matches keywords embedded in the files | list query behind `GET /api/v1/assets` |
 | `list_facets` | Filter values with counts | `/assets/facets` |
 | `get_asset` | Detail, extracted metadata, sync status, tags and annotations (each with `source`), and `location` (null when unknown) | `/assets/{id}`, `/metadata`, `/sync-status`, `/tags`, `/annotations`, `/location` |
 | `list_people` | Recognised names and live-asset counts, from Immich and from branchDAM's own face recognition. Pass an exact name to `search_assets` as `person` | `GET /api/v1/people` |
@@ -202,6 +205,9 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `tag_assets` | `ids`, `tags` | add each tag to each asset |
 | `untag_assets` | `ids`, `tags` | remove assistant tags only |
 | `set_description` | `id`, `text`, `model?` | set the assistant description |
+| `set_note` | `id`, `text`, `model?` | set the assistant note: a remark that is not a description, e.g. on quality |
+
+`set_description` and `set_note` each keep one assistant row per asset and replace it on the next call. A user description or note is never changed; a caller whose `source` derives as `user` (a PAT that is not MCP-only) adds a note of its own. Both write `actor_audit` (`annotation.description_set`, `annotation.note_set`) with the token's `pat_id`. Text is 1 to 4000 characters. Notes are kept with descriptions in `asset_annotations` (`kind` `note`), so `q` matches them and `POST /api/v1/tags/revert` removes assistant notes too. There is no REST route for notes yet.
 
 `get_asset` also returns `tags` and `annotations`, each with `source`, and `faces`: the
 recognised people with the time range they appear in. Face fingerprints are never returned.
@@ -238,6 +244,17 @@ The server exposes MCP prompts for the common workflows:
 - `explain-asset`: lineage plus metadata narrative for one asset.
 - `describe-assets`: search, view each result, propose tags and a
   description, and write them only after the user agrees.
+- `describe-next`: work through assets with no description yet.
+  Arguments: `count` (1 to 50, default 10) and an optional `filter`,
+  search text passed as `q`. The model pages through
+  `search_assets(undescribed=true)`, calls `view_asset` on each asset,
+  drafts descriptions, shows them to the user and waits for approval
+  before any `set_description`. Described assets leave the result set,
+  so each round searches again from offset 0; `offset` only skips
+  assets the user declined.
+
+Captions and descriptions come from the user's own assistant through
+these prompts. branchDAM does not run a captioning model itself.
 
 ### Untrusted content
 
@@ -365,11 +382,13 @@ call a model itself.
     `since` (unix seconds) narrow the delete.
   - `GET /api/v1/assets?tag=` filters on an exact tag. `q` also matches
     tag and annotation text through `media_nodes_fts`.
-- **Audit:** add, remove, description and revert write `actor_audit`.
-- **MCP tools:** `tag_assets`, `untag_assets` and `set_description`
-  (`mcp:enrich`); `list_tags` (`mcp:read`). `get_asset` includes tags
+- **Audit:** add, remove, description, note and revert write `actor_audit`.
+- **MCP tools:** `tag_assets`, `untag_assets`, `set_description` and
+  `set_note` (`mcp:enrich`); `list_tags` (`mcp:read`). `get_asset` includes tags
   and annotations. `untag_assets` cannot remove a user tag. At most
-  100 ids, 100 tags and 1000 id-tag pairs per call. The prompt is `describe-assets`.
+  100 ids, 100 tags and 1000 id-tag pairs per call. The prompts are
+  `describe-assets` and `describe-next`; `search_assets` takes
+  `undescribed=true` (also `GET /api/v1/assets?undescribed=true`).
 - **Web:** asset detail shows tags and the description, with an AI
   badge when `source` is `assistant`. Users add and remove tags. Admins
   revert assistant tags from settings. The asset list has a tag chip.

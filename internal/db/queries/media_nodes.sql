@@ -42,6 +42,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -82,6 +83,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -139,6 +144,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -177,7 +183,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.label_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE));
+         AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'));
 
 -- name: ListMediaNodesFiltered :many
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -220,6 +230,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -268,6 +279,10 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
          AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -313,6 +328,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -359,7 +375,11 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (p.label_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE));
+         AND nm.value = p.label_query COLLATE NOCASE))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'));
 
 -- name: ListCameraModelFacets :many
 -- COALESCE is not a null-guard here -- the WHERE clause already excludes

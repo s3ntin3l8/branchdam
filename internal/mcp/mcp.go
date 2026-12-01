@@ -64,6 +64,7 @@ type SearchAssetsInput struct {
 	CapturedTo        string `json:"capturedTo,omitempty" jsonschema:"RFC 3339 date-time; only assets captured before it"`
 	MinRating         int64  `json:"minRating,omitempty" jsonschema:"1 to 5; only files whose own star rating is at least this"`
 	Label             string `json:"label,omitempty" jsonschema:"the file's colour label, e.g. Red, case-insensitive"`
+	Undescribed       bool   `json:"undescribed,omitempty" jsonschema:"when true, only assets with no description from any source"`
 	Limit             int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset            int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }
@@ -87,6 +88,13 @@ type TagAssetsInput struct {
 type SetDescriptionInput struct {
 	ID    int64  `json:"id" jsonschema:"asset id"`
 	Text  string `json:"text" jsonschema:"description text, 1 to 4000 characters"`
+	Model string `json:"model,omitempty" jsonschema:"client model name, optional"`
+}
+
+// SetNoteInput is set_note. model is optional.
+type SetNoteInput struct {
+	ID    int64  `json:"id" jsonschema:"asset id"`
+	Text  string `json:"text" jsonschema:"note text, 1 to 4000 characters"`
 	Model string `json:"model,omitempty" jsonschema:"client model name, optional"`
 }
 
@@ -127,6 +135,7 @@ type Backend interface {
 	TagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	UntagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	SetDescription(ctx context.Context, in SetDescriptionInput) (any, error)
+	SetNote(ctx context.Context, in SetNoteInput) (any, error)
 	ListCollections(ctx context.Context) (any, error)
 	GetCollectionAssets(ctx context.Context, in CollectionAssetsInput) (any, error)
 }
