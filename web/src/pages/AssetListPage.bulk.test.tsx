@@ -66,7 +66,7 @@ describe("AssetListPage bulk metadata edit", () => {
   });
 
   it("supports select-all-matching across pages and submits filter-based bulk edit", async () => {
-    let resolveBulk!: (val: { total: number; succeeded: number; failed: number; errors: [] }) => void;
+    let resolveBulk!: (val: { total: number; succeeded: number; failed: number; errors: []; hasMore: boolean; nextAfterId?: number }) => void;
     vi.mocked(api.bulkAssets).mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -84,6 +84,8 @@ describe("AssetListPage bulk metadata edit", () => {
     await userEvent.click(selectAllMatchingBtn);
     expect(screen.getByText("All 120 matching selected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Trash selected" })).toBeDisabled();
+    // Individual row checkboxes are disabled while select-all-matching is active.
+    expect(screen.getByRole("checkbox", { name: "Select photo1.jpg" })).toBeDisabled();
 
     // Open Rating dialog and confirm count is 120.
     await userEvent.click(screen.getByRole("button", { name: "Rating" }));
@@ -95,13 +97,17 @@ describe("AssetListPage bulk metadata edit", () => {
 
     // Progress state while request is in flight.
     expect(screen.getByRole("status")).toHaveTextContent("Applying changes to 120 assets…");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
-    expect(api.bulkAssets).toHaveBeenCalledWith({
-      filter: expect.objectContaining({ cameraModel: "Sony A7IV" }),
-      operations: { rating: "4" },
-    });
+    expect(api.bulkAssets).toHaveBeenCalledWith(
+      {
+        filter: expect.objectContaining({ cameraModel: "Sony A7IV" }),
+        operations: { rating: "4" },
+      },
+      expect.any(AbortSignal)
+    );
 
-    resolveBulk({ total: 120, succeeded: 120, failed: 0, errors: [] });
+    resolveBulk({ total: 120, succeeded: 120, failed: 0, errors: [], hasMore: false });
 
     await waitFor(() => {
       expect(screen.getByText(/Updated/)).toHaveTextContent("Updated 120 of 120 assets.");
@@ -111,12 +117,74 @@ describe("AssetListPage bulk metadata edit", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("loops across cursor-paginated batches and allows cancelling mid-flight", async () => {
+    vi.mocked(api.bulkAssets)
+      .mockResolvedValueOnce({
+        total: 100,
+        succeeded: 100,
+        failed: 0,
+        errors: [],
+        hasMore: true,
+        nextAfterId: 500,
+      })
+      .mockResolvedValueOnce({
+        total: 20,
+        succeeded: 19,
+        failed: 1,
+        errors: [{ nodeId: 520, error: "asset not found" }],
+        hasMore: false,
+      });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rating" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm (120)" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Updated/)).toHaveTextContent("Updated 119 of 120 assets.");
+    });
+    expect(api.bulkAssets).toHaveBeenNthCalledWith(
+      2,
+      {
+        filter: expect.objectContaining({ cameraModel: "Sony A7IV" }),
+        afterId: 500,
+        operations: { rating: "5" },
+      },
+      expect.any(AbortSignal)
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    // Now test cancelling an in-flight request via the Cancel button.
+    vi.mocked(api.bulkAssets).mockImplementationOnce(
+      (_body, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        })
+    );
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rating" }));
+    const cancelDialog = await screen.findByRole("dialog");
+    await userEvent.click(within(cancelDialog).getByRole("button", { name: "Confirm (1)" }));
+    await userEvent.click(await within(cancelDialog).findByRole("button", { name: "Cancel" }));
+
+    expect(await screen.findByText(/Bulk edit cancelled\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  });
+
   it("supports Tag, Label, Location, and Inherit metadata toolbar actions with results", async () => {
     vi.mocked(api.bulkAssets).mockResolvedValue({
       total: 1,
       succeeded: 1,
       failed: 0,
       errors: [],
+      hasMore: false,
     });
 
     renderPage("/assets");
@@ -131,10 +199,13 @@ describe("AssetListPage bulk metadata edit", () => {
     await userEvent.type(screen.getByLabelText("Remove tags (comma-separated)"), "draft");
     await userEvent.click(screen.getByRole("button", { name: "Confirm (1)" }));
     await waitFor(() =>
-      expect(api.bulkAssets).toHaveBeenCalledWith({
-        nodeIds: [1],
-        operations: { addTags: ["harbour", "sunset"], removeTags: ["draft"] },
-      })
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        {
+          nodeIds: [1],
+          operations: { addTags: ["harbour", "sunset"], removeTags: ["draft"] },
+        },
+        expect.any(AbortSignal)
+      )
     );
     await userEvent.click(await screen.findByRole("button", { name: "Done" }));
 
@@ -145,10 +216,13 @@ describe("AssetListPage bulk metadata edit", () => {
     await userEvent.selectOptions(within(labelDialog).getByLabelText("Label"), "Red");
     await userEvent.click(within(labelDialog).getByRole("button", { name: "Confirm (1)" }));
     await waitFor(() =>
-      expect(api.bulkAssets).toHaveBeenCalledWith({
-        nodeIds: [1],
-        operations: { label: "Red" },
-      })
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        {
+          nodeIds: [1],
+          operations: { label: "Red" },
+        },
+        expect.any(AbortSignal)
+      )
     );
     await userEvent.click(await screen.findByRole("button", { name: "Done" }));
 
@@ -159,10 +233,13 @@ describe("AssetListPage bulk metadata edit", () => {
     await userEvent.type(screen.getByLabelText("Longitude"), "10.1228");
     await userEvent.click(screen.getByRole("button", { name: "Confirm (1)" }));
     await waitFor(() =>
-      expect(api.bulkAssets).toHaveBeenCalledWith({
-        nodeIds: [1],
-        operations: { location: { lat: 54.3233, lon: 10.1228 } },
-      })
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        {
+          nodeIds: [1],
+          operations: { location: { lat: 54.3233, lon: 10.1228 } },
+        },
+        expect.any(AbortSignal)
+      )
     );
     await userEvent.click(await screen.findByRole("button", { name: "Done" }));
 
@@ -172,15 +249,19 @@ describe("AssetListPage bulk metadata edit", () => {
       succeeded: 0,
       failed: 1,
       errors: [{ nodeId: 1, error: "asset has no resolved parent edge to inherit from" }],
+      hasMore: false,
     });
     await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
     await userEvent.click(screen.getByRole("button", { name: "Inherit metadata" }));
     await userEvent.click(screen.getByRole("button", { name: "Confirm (1)" }));
     await waitFor(() =>
-      expect(api.bulkAssets).toHaveBeenCalledWith({
-        nodeIds: [1],
-        operations: { inheritMetadata: true },
-      })
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        {
+          nodeIds: [1],
+          operations: { inheritMetadata: true },
+        },
+        expect.any(AbortSignal)
+      )
     );
     expect(await screen.findByText(/Asset #1: asset has no resolved parent edge to inherit from/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));

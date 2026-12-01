@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -20,8 +21,11 @@ import (
 )
 
 const (
-	maxBulkNodeIDs  = 5000
-	bulkTxBatchSize = 200
+	maxBulkNodeIDs      = 5000
+	bulkTxBatchSize     = 200
+	maxBulkFilterBatch  = 500
+	maxBulkInheritBatch = 50
+	bulkAuditTimeout    = 5 * time.Second
 )
 
 // BulkAssetFilter mirrors ListAssetsInput's filter parameters (without
@@ -65,6 +69,7 @@ type BulkAssetsInput struct {
 	Body struct {
 		NodeIDs    []int64          `json:"nodeIds,omitempty"`
 		Filter     *BulkAssetFilter `json:"filter,omitempty"`
+		AfterID    int64            `json:"afterId,omitempty" minimum:"0"`
 		Operations BulkOperations   `json:"operations"`
 	}
 }
@@ -76,10 +81,12 @@ type BulkAssetError struct {
 
 type BulkAssetsOutput struct {
 	Body struct {
-		Total     int              `json:"total"`
-		Succeeded int              `json:"succeeded"`
-		Failed    int              `json:"failed"`
-		Errors    []BulkAssetError `json:"errors"`
+		Total       int              `json:"total"`
+		Succeeded   int              `json:"succeeded"`
+		Failed      int              `json:"failed"`
+		Errors      []BulkAssetError `json:"errors"`
+		HasMore     bool             `json:"hasMore"`
+		NextAfterID int64            `json:"nextAfterId,omitempty"`
 	}
 }
 
@@ -186,15 +193,30 @@ func (o normalizedBulkOps) auditSummary() map[string]any {
 	return summary
 }
 
-func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter *BulkAssetFilter) ([]int64, string, error) {
+func paginateSortedIDs(ids []int64, afterID int64, batchLimit int) ([]int64, bool, int64) {
+	if afterID > 0 {
+		idx := 0
+		for idx < len(ids) && ids[idx] <= afterID {
+			idx++
+		}
+		ids = ids[idx:]
+	}
+	if len(ids) > batchLimit {
+		batch := ids[:batchLimit]
+		return batch, true, batch[len(batch)-1]
+	}
+	return ids, false, 0
+}
+
+func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter *BulkAssetFilter, afterID int64, batchLimit int) ([]int64, string, bool, int64, error) {
 	if len(nodeIDs) > maxBulkNodeIDs {
-		return nil, "", huma.Error422UnprocessableEntity("at most 5000 nodeIds allowed")
+		return nil, "", false, 0, huma.Error422UnprocessableEntity("at most 5000 nodeIds allowed")
 	}
 	if len(nodeIDs) > 0 && filter != nil {
-		return nil, "", huma.Error422UnprocessableEntity("specify either nodeIds or filter, not both")
+		return nil, "", false, 0, huma.Error422UnprocessableEntity("specify either nodeIds or filter, not both")
 	}
 	if len(nodeIDs) == 0 && filter == nil {
-		return nil, "", huma.Error422UnprocessableEntity("specify either nodeIds or filter")
+		return nil, "", false, 0, huma.Error422UnprocessableEntity("specify either nodeIds or filter")
 	}
 
 	if len(nodeIDs) > 0 {
@@ -202,14 +224,19 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		ids := make([]int64, 0, len(nodeIDs))
 		for _, id := range nodeIDs {
 			if id <= 0 {
-				return nil, "", huma.Error422UnprocessableEntity("nodeIds must be positive integers")
+				return nil, "", false, 0, huma.Error422UnprocessableEntity("nodeIds must be positive integers")
 			}
 			if _, ok := seen[id]; !ok {
 				seen[id] = struct{}{}
 				ids = append(ids, id)
 			}
 		}
-		return ids, "ids", nil
+		if len(ids) <= batchLimit && afterID == 0 {
+			return ids, "ids", false, 0, nil
+		}
+		slices.Sort(ids)
+		batch, hasMore, nextAfterID := paginateSortedIDs(ids, afterID, batchLimit)
+		return batch, "ids", hasMore, nextAfterID, nil
 	}
 
 	listIn := ListAssetsInput{
@@ -233,7 +260,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	}
 	f, err := buildAssetFilters(&listIn)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, 0, err
 	}
 
 	var ids []int64
@@ -251,7 +278,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		})
 	}
 	if err != nil {
-		return nil, "", huma.Error500InternalServerError("list asset ids", err)
+		return nil, "", false, 0, huma.Error500InternalServerError("list asset ids", err)
 	}
 	if text := strings.TrimSpace(filter.Smart); text != "" {
 		if ids == nil {
@@ -259,15 +286,18 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		}
 		matches, err := s.smartSearchMatches(ctx, text, ids)
 		if err != nil {
-			return nil, "", err
+			return nil, "", false, 0, err
 		}
 		matched := make([]int64, len(matches))
 		for i, m := range matches {
 			matched[i] = m.NodeID
 		}
-		return matched, "filter", nil
+		slices.Sort(matched)
+		batch, hasMore, nextAfterID := paginateSortedIDs(matched, afterID, batchLimit)
+		return batch, "filter", hasMore, nextAfterID, nil
 	}
-	return ids, "filter", nil
+	batch, hasMore, nextAfterID := paginateSortedIDs(ids, afterID, batchLimit)
+	return batch, "filter", hasMore, nextAfterID, nil
 }
 
 func applyBulkFieldTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, field, value string, userID int64) error {
@@ -318,10 +348,18 @@ func inheritErrorMessage(err error) string {
 	return err.Error()
 }
 
-// handleBulkAssets applies metadata operations as the user source across up
-// to 5000 explicit nodeIds or a list filter, in writer transactions of at
-// most 200 nodes each, followed by one actor audit entry and one SSE
-// broadcast.
+func (s *Server) willAutoInherit() bool {
+	if cfg := s.cfg(); cfg != nil && !cfg.Metadata.AutoInherit {
+		return false
+	}
+	return s.prober != nil && s.prober.HasExiftool()
+}
+
+// handleBulkAssets applies metadata operations as the user source across a
+// bounded batch of explicit nodeIds (at most 5000 total) or a list filter,
+// in writer transactions of at most 200 nodes each, followed by one actor
+// audit entry and one SSE broadcast. When more targets remain beyond the
+// request batch, hasMore and nextAfterId allow the caller to continue.
 func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*BulkAssetsOutput, error) {
 	actor, err := s.enrichmentActor(ctx)
 	if err != nil {
@@ -336,26 +374,57 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 		return nil, err
 	}
 
-	targetIDs, mode, err := s.resolveBulkTargets(ctx, in.Body.NodeIDs, in.Body.Filter)
+	batchLimit := maxBulkFilterBatch
+	if ops.inheritMetadata || (ops.location != nil && s.willAutoInherit()) {
+		batchLimit = maxBulkInheritBatch
+	}
+
+	targetIDs, mode, hasMore, nextAfterID, err := s.resolveBulkTargets(ctx, in.Body.NodeIDs, in.Body.Filter, in.Body.AfterID, batchLimit)
 	if err != nil {
 		return nil, err
 	}
 
 	var errs []BulkAssetError
 	var inheritTargets []int64
+	committedNodes := 0
+
+	writeBulkAudit := func(partial bool, appliedTotal int) error {
+		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bulkAuditTimeout)
+		defer cancel()
+		details := map[string]any{
+			"mode":       mode,
+			"total":      appliedTotal,
+			"succeeded":  appliedTotal - len(errs),
+			"failed":     len(errs),
+			"operations": ops.auditSummary(),
+		}
+		if partial {
+			details["partial"] = true
+		}
+		return s.writeEnrichmentAudit(auditCtx, audit.EventAssetsBulkEdited, 0, details)
+	}
 
 	if ops.hasDBWrites() {
 		for start := 0; start < len(targetIDs); start += bulkTxBatchSize {
+			if ctx.Err() != nil {
+				if committedNodes > 0 {
+					_ = writeBulkAudit(true, committedNodes)
+				}
+				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
+			}
+
 			end := min(start+bulkTxBatchSize, len(targetIDs))
 			chunk := targetIDs[start:end]
 
+			var chunkErrs []BulkAssetError
+			var chunkInherit []int64
 			var locTouched []int64
 			err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				var tagTouched []int64
 				for _, id := range chunk {
 					node, err := q.GetMediaNodeByID(ctx, id)
 					if errors.Is(err, sql.ErrNoRows) || (err == nil && node.LifecycleState == "ARCHIVED") {
-						errs = append(errs, BulkAssetError{NodeID: id, Error: "asset not found"})
+						chunkErrs = append(chunkErrs, BulkAssetError{NodeID: id, Error: "asset not found"})
 						continue
 					}
 					if err != nil {
@@ -409,7 +478,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 						locTouched = append(locTouched, id)
 					}
 					if ops.inheritMetadata {
-						inheritTargets = append(inheritTargets, id)
+						chunkInherit = append(chunkInherit, id)
 					}
 				}
 				if len(tagTouched) > 0 {
@@ -421,9 +490,19 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				return nil
 			})
 			if err != nil {
+				if committedNodes > 0 {
+					_ = writeBulkAudit(true, committedNodes)
+				}
 				return nil, huma.Error500InternalServerError("bulk edit assets", err)
 			}
+			committedNodes += len(chunk)
+			errs = append(errs, chunkErrs...)
+			inheritTargets = append(inheritTargets, chunkInherit...)
+
 			for _, id := range locTouched {
+				if ctx.Err() != nil {
+					break
+				}
 				s.autoInherit(ctx, id)
 			}
 		}
@@ -432,10 +511,22 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 	}
 
 	if ops.inheritMetadata {
+		inheritAttempted := 0
 		for _, id := range inheritTargets {
+			if ctx.Err() != nil {
+				appliedTotal := committedNodes
+				if !ops.hasDBWrites() {
+					appliedTotal = inheritAttempted
+				}
+				if appliedTotal > 0 {
+					_ = writeBulkAudit(true, appliedTotal)
+				}
+				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
+			}
 			if _, err := pipeline.InheritMetadata(ctx, s.inheritDeps(), id); err != nil {
 				errs = append(errs, BulkAssetError{NodeID: id, Error: inheritErrorMessage(err)})
 			}
+			inheritAttempted++
 		}
 	}
 
@@ -446,13 +537,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 	failed := len(errs)
 	succeeded := total - failed
 
-	if err := s.writeEnrichmentAudit(ctx, audit.EventAssetsBulkEdited, 0, map[string]any{
-		"mode":       mode,
-		"total":      total,
-		"succeeded":  succeeded,
-		"failed":     failed,
-		"operations": ops.auditSummary(),
-	}); err != nil {
+	if err := writeBulkAudit(false, total); err != nil {
 		return nil, err
 	}
 
@@ -461,5 +546,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 	out.Body.Succeeded = succeeded
 	out.Body.Failed = failed
 	out.Body.Errors = errs
+	out.Body.HasMore = hasMore
+	out.Body.NextAfterID = nextAfterID
 	return out, nil
 }

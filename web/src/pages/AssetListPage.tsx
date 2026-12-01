@@ -364,8 +364,6 @@ export default function AssetListPage() {
 
   const toggleRow = (id: number) => {
     if (selectAllMatching) {
-      setSelectAllMatching(false);
-      setSelectedIds(new Set(selectableIds.filter((sid) => sid !== id)));
       return;
     }
     setSelectedIds((prev) => {
@@ -1154,7 +1152,8 @@ export default function AssetListPage() {
                       type="checkbox"
                       aria-label={`Select ${a.fileName}`}
                       checked={selectAllMatching ? canSelect(a) : selectedIds.has(a.id)}
-                      disabled={!canSelect(a)}
+                      disabled={!canSelect(a) || selectAllMatching}
+                      title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
                       onChange={() => toggleRow(a.id)}
                       className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
                     />

@@ -306,10 +306,11 @@ export const api = {
     if (params.offset) qs.set("offset", String(params.offset));
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
-  bulkAssets: (body: BulkAssetsRequest) =>
+  bulkAssets: (body: BulkAssetsRequest, signal?: AbortSignal) =>
     request<BulkAssetsResponse>("/api/v1/assets/bulk", {
       method: "POST",
       body: JSON.stringify(body),
+      signal,
     }),
   listAssetTags: (id: number) => request<{ tags: AssetTag[] }>(`/api/v1/assets/${id}/tags`),
   addAssetTag: (id: number, tag: string) =>

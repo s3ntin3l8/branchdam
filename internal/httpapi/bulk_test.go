@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 )
@@ -248,14 +249,18 @@ func TestBulkAssets_BatchesOver200Nodes(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
 	var res struct {
-		Total     int `json:"total"`
-		Succeeded int `json:"succeeded"`
-		Failed    int `json:"failed"`
+		Total       int   `json:"total"`
+		Succeeded   int   `json:"succeeded"`
+		Failed      int   `json:"failed"`
+		HasMore     bool  `json:"hasMore"`
+		NextAfterID int64 `json:"nextAfterId"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
 	assert.Equal(t, count, res.Total)
 	assert.Equal(t, count, res.Succeeded)
 	assert.Equal(t, 0, res.Failed)
+	assert.False(t, res.HasMore)
+	assert.Equal(t, int64(0), res.NextAfterID)
 
 	// Still exactly one audit entry.
 	auditRows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 100, Offset: 0})
@@ -267,4 +272,180 @@ func TestBulkAssets_BatchesOver200Nodes(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, bulkAuditCount)
+}
+
+func TestBulkAssets_UndescribedFilter(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, aliceID := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "undesc", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+
+	ingest := func(name, hash string) int64 {
+		t.Helper()
+		_, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: hash,
+		}}, 0)
+		require.NoError(t, err)
+		node, err := database.Reader.GetLiveNodeByPath(ctx, root+"/"+name)
+		require.NoError(t, err)
+		return node.ID
+	}
+
+	describedID := ingest("described.jpg", "aaaa111111111111")
+	undescribedID := ingest("undescribed.jpg", "bbbb222222222222")
+
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertAssetDescription(ctx, sqlcgen.UpsertAssetDescriptionParams{
+			NodeID: describedID, Text: "Already described", Source: "user", CreatedByUserID: aliceID,
+		})
+		return err
+	}))
+
+	body, _ := json.Marshal(map[string]any{
+		"filter":     map[string]any{"undescribed": true},
+		"operations": map[string]any{"rating": "2"},
+	})
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	var res struct {
+		Total     int `json:"total"`
+		Succeeded int `json:"succeeded"`
+		Failed    int `json:"failed"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
+	assert.Equal(t, 1, res.Total)
+	assert.Equal(t, 1, res.Succeeded)
+	assert.Equal(t, 0, res.Failed)
+
+	undescFields, err := database.Reader.ListAssetFields(ctx, undescribedID)
+	require.NoError(t, err)
+	require.Len(t, undescFields, 1)
+	assert.Equal(t, "rating", undescFields[0].Field)
+	assert.Equal(t, "2", undescFields[0].Value)
+
+	descFields, err := database.Reader.ListAssetFields(ctx, describedID)
+	require.NoError(t, err)
+	assert.Empty(t, descFields, "described asset must be left untouched by undescribed:true filter")
+}
+
+func TestBulkAssets_FilterCursorPaginationAndInheritCap(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "paged", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+
+	const count = 550
+	results := make([]pipeline.Result, count)
+	for i := range count {
+		name := fmt.Sprintf("img_%03d.jpg", i)
+		results[i] = pipeline.Result{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: fmt.Sprintf("%016x", i+1),
+		}
+	}
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	type bulkResp struct {
+		Total       int   `json:"total"`
+		Succeeded   int   `json:"succeeded"`
+		Failed      int   `json:"failed"`
+		HasMore     bool  `json:"hasMore"`
+		NextAfterID int64 `json:"nextAfterId"`
+	}
+
+	// Page 1: 500 nodes.
+	body1, _ := json.Marshal(map[string]any{
+		"filter":     map[string]any{"storageLocationId": locID},
+		"operations": map[string]any{"rating": "3"},
+	})
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body1))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res1 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res1))
+	assert.Equal(t, maxBulkFilterBatch, res1.Total)
+	assert.Equal(t, maxBulkFilterBatch, res1.Succeeded)
+	assert.True(t, res1.HasMore)
+	assert.Positive(t, res1.NextAfterID)
+
+	// Page 2: remaining 50 nodes.
+	body2, _ := json.Marshal(map[string]any{
+		"filter":     map[string]any{"storageLocationId": locID},
+		"afterId":    res1.NextAfterID,
+		"operations": map[string]any{"rating": "3"},
+	})
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body2))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res2 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res2))
+	assert.Equal(t, 50, res2.Total)
+	assert.Equal(t, 50, res2.Succeeded)
+	assert.False(t, res2.HasMore)
+	assert.Equal(t, int64(0), res2.NextAfterID)
+
+	// inheritMetadata caps each batch to maxBulkInheritBatch (50).
+	inheritBody, _ := json.Marshal(map[string]any{
+		"filter":     map[string]any{"storageLocationId": locID},
+		"operations": map[string]any{"inheritMetadata": true},
+	})
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, inheritBody))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var inheritRes bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &inheritRes))
+	assert.Equal(t, maxBulkInheritBatch, inheritRes.Total)
+	assert.True(t, inheritRes.HasMore)
+	assert.Positive(t, inheritRes.NextAfterID)
+}
+
+func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	_, aliceID := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	cancelledCtx, cancel := context.WithCancel(auth.WithPrincipal(ctx, auth.Principal{
+		Kind:          auth.KindUser,
+		Name:          "alice",
+		Authenticated: true,
+		UserID:        aliceID,
+	}))
+	cancel()
+
+	auditCtx, auditCancel := context.WithTimeout(context.WithoutCancel(cancelledCtx), bulkAuditTimeout)
+	defer auditCancel()
+	err := srv.writeEnrichmentAudit(auditCtx, audit.EventAssetsBulkEdited, 0, map[string]any{
+		"mode":      "filter",
+		"total":     200,
+		"succeeded": 200,
+		"failed":    0,
+		"partial":   true,
+	})
+	require.NoError(t, err)
+
+	auditRows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 10, Offset: 0})
+	require.NoError(t, err)
+	require.NotEmpty(t, auditRows)
+	assert.Equal(t, audit.EventAssetsBulkEdited, auditRows[0].Event)
+	assert.Contains(t, auditRows[0].DetailsJson, `"partial":true`)
 }

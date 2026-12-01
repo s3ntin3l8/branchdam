@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { BulkAssetFilter, BulkAssetsRequest, BulkAssetsResponse, BulkOperations } from "../api/types";
+import type { BulkAssetError, BulkAssetFilter, BulkAssetsRequest, BulkAssetsResponse, BulkOperations } from "../api/types";
+import { ASSET_DETAIL_QUERY_KEYS } from "../hooks/queries";
 import Dialog from "./Dialog";
 
 export type BulkActionKind = "tag" | "rating" | "label" | "location" | "inherit";
@@ -50,6 +51,8 @@ export default function BulkSelectionBar({
   const [phase, setPhase] = useState<"confirm" | "running" | "results">("confirm");
   const [result, setResult] = useState<BulkAssetsResponse | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const [progressDone, setProgressDone] = useState(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
   const canSelectAllMatching = !selectAllMatching && totalMatching > selectedCount;
@@ -127,32 +130,96 @@ export default function BulkSelectionBar({
     }
   };
 
+  const invalidateCaches = () => {
+    void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    void queryClient.invalidateQueries({ queryKey: ["tags"] });
+    void queryClient.invalidateQueries({ queryKey: ["locations"] });
+    if (selectAllMatching) {
+      for (const key of ASSET_DETAIL_QUERY_KEYS) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    } else {
+      for (const id of selectedIds) {
+        for (const key of ASSET_DETAIL_QUERY_KEYS) {
+          void queryClient.invalidateQueries({ queryKey: [key, id] });
+        }
+      }
+    }
+  };
+
   const handleConfirm = async (e: FormEvent) => {
     e.preventDefault();
     setValidationError(null);
     const operations = buildOperations();
     if (!operations) return;
 
-    const payload: BulkAssetsRequest = selectAllMatching
-      ? { filter: currentFilter, operations }
-      : { nodeIds: selectedIds, operations };
-
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setPhase("running");
     setRequestError(null);
+    setProgressDone(0);
+
+    let accTotal = 0;
+    let accSucceeded = 0;
+    let accFailed = 0;
+    const accErrors: BulkAssetError[] = [];
+    let afterId: number | undefined;
+
     try {
-      const res = await api.bulkAssets(payload);
-      setResult(res);
-      setPhase("results");
-      void queryClient.invalidateQueries({ queryKey: ["assets"] });
-      void queryClient.invalidateQueries({ queryKey: ["tags"] });
-      void queryClient.invalidateQueries({ queryKey: ["locations"] });
-      for (const id of selectedIds) {
-        void queryClient.invalidateQueries({ queryKey: ["asset", id] });
-        void queryClient.invalidateQueries({ queryKey: ["asset-metadata", id] });
+      while (true) {
+        const payload: BulkAssetsRequest = selectAllMatching
+          ? { filter: currentFilter, ...(afterId !== undefined ? { afterId } : {}), operations }
+          : { nodeIds: selectedIds, ...(afterId !== undefined ? { afterId } : {}), operations };
+
+        const res = await api.bulkAssets(payload, controller.signal);
+        accTotal += res.total;
+        accSucceeded += res.succeeded;
+        accFailed += res.failed;
+        accErrors.push(...res.errors);
+        setProgressDone(accTotal);
+
+        if (!res.hasMore) {
+          break;
+        }
+        if (!res.nextAfterId || (afterId !== undefined && res.nextAfterId <= afterId)) {
+          throw new Error("Bulk edit pagination made no progress.");
+        }
+        afterId = res.nextAfterId;
       }
-    } catch (err) {
-      setRequestError(err instanceof Error ? err.message : String(err));
+
+      setResult({
+        total: accTotal,
+        succeeded: accSucceeded,
+        failed: accFailed,
+        errors: accErrors,
+        hasMore: false,
+      });
       setPhase("results");
+      invalidateCaches();
+    } catch (err) {
+      if (accTotal > 0) {
+        setResult({
+          total: accTotal,
+          succeeded: accSucceeded,
+          failed: accFailed,
+          errors: accErrors,
+          hasMore: false,
+        });
+        invalidateCaches();
+      }
+      const aborted = controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError");
+      if (aborted) {
+        setRequestError(
+          accTotal > 0
+            ? `Cancelled after updating ${accSucceeded} of ${accTotal} processed asset(s).`
+            : "Bulk edit cancelled."
+        );
+      } else {
+        setRequestError(err instanceof Error ? err.message : String(err));
+      }
+      setPhase("results");
+    } finally {
+      abortControllerRef.current = null;
     }
   };
 
@@ -396,10 +463,27 @@ export default function BulkSelectionBar({
           {phase === "running" && (
             <div className="space-y-3 text-xs text-neutral-300" role="status" aria-live="polite">
               <p>
-                Applying changes to <strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}…
+                {progressDone > 0 ? (
+                  <>
+                    Processed <strong>{progressDone}</strong> of <strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}…
+                  </>
+                ) : (
+                  <>
+                    Applying changes to <strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}…
+                  </>
+                )}
               </p>
               <div className="h-1.5 w-full overflow-hidden rounded bg-neutral-800">
                 <div className="h-full w-1/2 animate-pulse rounded bg-indigo-500" />
+              </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => abortControllerRef.current?.abort()}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-neutral-300 hover:bg-neutral-700"
+                >
+                  Cancel
+                </button>
               </div>
             </div>
           )}

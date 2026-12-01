@@ -832,6 +832,7 @@ export interface BulkOperations {
 export interface BulkAssetsRequest {
   nodeIds?: number[];
   filter?: BulkAssetFilter;
+  afterId?: number;
   operations: BulkOperations;
 }
 
@@ -845,6 +846,8 @@ export interface BulkAssetsResponse {
   succeeded: number;
   failed: number;
   errors: BulkAssetError[];
+  hasMore: boolean;
+  nextAfterId?: number;
 }
 
 // Who wrote a tag. Precedence on the one row per (asset, tag):
