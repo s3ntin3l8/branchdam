@@ -2353,3 +2353,155 @@ func TestResolveAndCommitWithoutCandidatesSkipsWriter(t *testing.T) {
 		t.Fatalf("ResolveAndCommit = (%v, %d, %v), want empty result without waiting for the writer", edges, created, err)
 	}
 }
+
+func TestResolveDependentsPreservesHumanReviewedEdges(t *testing.T) {
+	database := openTestDB(t)
+	loc := seedLocation(t, database)
+	ctx := context.Background()
+
+	oldMaster := seedNode(t, database, loc, nodeFixture{
+		Path: "/x/IMG_5000.CR2", FileName: "IMG_5000.CR2", FileExt: ".cr2",
+	})
+	rejectedChild := seedNode(t, database, loc, nodeFixture{
+		Path: "/x/IMG_5000_edit.jpg", FileName: "IMG_5000_edit.jpg", FileExt: ".jpg",
+	})
+	confirmedChild := seedNode(t, database, loc, nodeFixture{
+		Path: "/x/IMG_5000_v2.jpg", FileName: "IMG_5000_v2.jpg", FileExt: ".jpg",
+	})
+
+	// Seed human REJECTED edge (node remains UNLINKED) and human CONFIRMED edge (node is LINKED).
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		rej, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID:     oldMaster.ID,
+			TargetNodeID:     rejectedChild.ID,
+			RelationshipType: "FINAL_EXPORT",
+			Confidence:       0.60,
+			Tier:             2,
+			Resolver:         "filename_stem",
+			EvidenceJson:     `{}`,
+			ReviewState:      "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := q.RejectMediaEdge(ctx, sqlcgen.RejectMediaEdgeParams{
+			ID:         rej.ID,
+			ReviewedBy: sql.NullString{String: "operator", Valid: true},
+		}); err != nil {
+			return err
+		}
+		conf, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID:     oldMaster.ID,
+			TargetNodeID:     confirmedChild.ID,
+			RelationshipType: "FINAL_EXPORT",
+			Confidence:       0.60,
+			Tier:             2,
+			Resolver:         "filename_stem",
+			EvidenceJson:     `{}`,
+			ReviewState:      "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
+			ID:         conf.ID,
+			ReviewedBy: sql.NullString{String: "operator", Valid: true},
+		}); err != nil {
+			return err
+		}
+		return q.UpdateMediaNodeGraphStatus(ctx, sqlcgen.UpdateMediaNodeGraphStatusParams{
+			ID: confirmedChild.ID, GraphStatus: "LINKED",
+		})
+	}); err != nil {
+		t.Fatalf("seed human edges: %v", err)
+	}
+
+	// Late-arriving master with same stem triggers ResolveDependents.
+	newMaster := seedNode(t, database, loc, nodeFixture{
+		Path: "/y/IMG_5000.DNG", FileName: "IMG_5000.DNG", FileExt: ".dng",
+	})
+	eng := NewEngine(database, nil, FilenameStemResolver{})
+	if _, err := eng.ResolveDependents(ctx, asGraphNode(newMaster), nil); err != nil {
+		t.Fatalf("ResolveDependents: %v", err)
+	}
+
+	// Both human-reviewed edges must remain untouched.
+	rejEdge, err := database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+		SourceNodeID: oldMaster.ID, TargetNodeID: rejectedChild.ID, RelationshipType: "FINAL_EXPORT",
+	})
+	if err != nil {
+		t.Fatalf("get rejected edge: %v", err)
+	}
+	if rejEdge.ReviewState != "REJECTED" {
+		t.Fatalf("rejected edge review_state = %q, want REJECTED", rejEdge.ReviewState)
+	}
+
+	confEdge, err := database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+		SourceNodeID: oldMaster.ID, TargetNodeID: confirmedChild.ID, RelationshipType: "FINAL_EXPORT",
+	})
+	if err != nil {
+		t.Fatalf("get confirmed edge: %v", err)
+	}
+	if confEdge.ReviewState != "CONFIRMED" {
+		t.Fatalf("confirmed edge review_state = %q, want CONFIRMED", confEdge.ReviewState)
+	}
+
+	// And the UNLINKED child did get a new edge to the late-arriving master.
+	newEdge, err := database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+		SourceNodeID: newMaster.ID, TargetNodeID: rejectedChild.ID, RelationshipType: "FINAL_EXPORT",
+	})
+	if err != nil {
+		t.Fatalf("expected new edge from late-arriving master to unlinked child: %v", err)
+	}
+	if newEdge.ReviewState != "NEEDS_REVIEW" {
+		t.Fatalf("new edge review_state = %q, want NEEDS_REVIEW", newEdge.ReviewState)
+	}
+}
+
+func TestResolveDependentsReferenceCap(t *testing.T) {
+	database := openTestDB(t)
+	loc := seedLocation(t, database)
+	ctx := context.Background()
+
+	const total = ReferenceCandidateCap + 25
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for i := range total {
+			p := fmt.Sprintf("/proj/p_%03d.dam.json", i)
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          uuid.NewString(),
+				StorageLocationID: loc,
+				FilePath:          p,
+				FileName:          filepath.Base(p),
+				FileExt:           ".dam.json",
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.InsertNodeReference(ctx, sqlcgen.InsertNodeReferenceParams{
+				NodeID:       n.ID,
+				RefBaseName:  "COMMON.MOV",
+				RawReference: "/raw/COMMON.MOV",
+				Role:         "media",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed references: %v", err)
+	}
+
+	rows, err := database.Reader.ListUnlinkedNodesByReferenceBaseName(ctx, sqlcgen.ListUnlinkedNodesByReferenceBaseNameParams{
+		RefBaseName: "COMMON.MOV",
+		Limit:       ReferenceCandidateCap,
+	})
+	if err != nil {
+		t.Fatalf("ListUnlinkedNodesByReferenceBaseName: %v", err)
+	}
+	if len(rows) != ReferenceCandidateCap {
+		t.Fatalf("len(rows) = %d, want capped at %d", len(rows), ReferenceCandidateCap)
+	}
+}

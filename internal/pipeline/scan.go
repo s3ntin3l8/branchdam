@@ -1100,37 +1100,14 @@ func resolveNodeEdges(ctx context.Context, deps ScanDeps, path string, log *slog
 
 	created := n
 
-	// Reverse lineage resolution: when a potential parent node (e.g. master camera RAW)
-	// is ingested, previously ingested children/exports that share its filename stem
-	// were unlinked because the parent did not yet exist. Re-evaluate unlinked siblings.
-	if node.FilenameStem.Valid && node.FilenameStem.String != "" {
-		siblings, err := deps.DB.Reader.ListLiveNodesByFilenameStem(ctx, sqlcgen.ListLiveNodesByFilenameStemParams{
-			FilenameStem: node.FilenameStem,
-			Limit:        graph.FilenameStemCandidateCap,
-		})
-		if err != nil {
-			deps.logOrDiscard().Warn("pipeline.scan: reverse lineage stem lookup failed", "node_id", node.ID, "stem", node.FilenameStem.String, "err", err)
-		} else {
-			for _, sib := range siblings {
-				if sib.ID == node.ID || sib.StorageLocationID != node.StorageLocationID {
-					continue
-				}
-				if sib.GraphStatus == "UNLINKED" {
-					if revisited != nil {
-						if _, done := revisited[sib.ID]; done {
-							continue
-						}
-						revisited[sib.ID] = struct{}{}
-					}
-					_, sibCreated, sibErr := deps.Engine.ResolveAndCommit(ctx, toGraphNode(sib))
-					if sibErr != nil {
-						deps.logOrDiscard().Warn("pipeline.scan: reverse lineage resolve failed", "sibling_id", sib.ID, "parent_id", node.ID, "err", sibErr)
-					} else {
-						created += sibCreated
-					}
-				}
-			}
-		}
+	// Reverse lineage resolution: when a potential parent node (e.g. master
+	// camera RAW) is ingested, previously ingested UNLINKED dependents
+	// (sidecars/manifests referencing its base name, same-stem siblings, or
+	// XMP OriginalDocumentID children) are re-evaluated.
+	if depCreated, depErr := deps.Engine.ResolveDependents(ctx, toGraphNode(node), revisited); depErr != nil {
+		deps.logOrDiscard().Warn("pipeline: reverse lineage resolve failed", "node_id", node.ID, "err", depErr)
+	} else {
+		created += depCreated
 	}
 
 	return created

@@ -371,6 +371,7 @@ type Querier interface {
 	DeleteNodePerson(ctx context.Context, arg DeleteNodePersonParams) error
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
 	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
+	DeleteNodeReferencesByNode(ctx context.Context, nodeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
@@ -688,6 +689,7 @@ type Querier interface {
 	InsertNodeMetadata(ctx context.Context, arg InsertNodeMetadataParams) error
 	InsertNodePerson(ctx context.Context, arg InsertNodePersonParams) error
 	InsertNodePlace(ctx context.Context, arg InsertNodePlaceParams) error
+	InsertNodeReference(ctx context.Context, arg InsertNodeReferenceParams) error
 	// Records that a device's node_uuid was content-deduplicated onto an
 	// existing node (see migration 00038). First writer wins: an alias never
 	// changes target once recorded.
@@ -1106,6 +1108,7 @@ type Querier interface {
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
+	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)
 	// Every tag row of the given nodes (a JSON array of ids) with its source.
 	ListNodeTagSources(ctx context.Context, nodeIds string) ([]ListNodeTagSourcesRow, error)
 	// Backs POST /api/v1/agent/node-status: batch alias lookup for the UUIDs
@@ -1257,6 +1260,13 @@ type Querier interface {
 	// camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
 	// excluding a given node ID.
 	ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error)
+	// Reverse lookup when a master with document_id arrives: find live UNLINKED
+	// children whose XMP:OriginalDocumentID matches it, capped at ?2 rows.
+	ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg ListUnlinkedNodesByOriginalDocumentIDParams) ([]MediaNode, error)
+	// Reverse lookup when a new node arrives: find live UNLINKED nodes whose
+	// stored references name its base name. Capped at ?2 rows so a common
+	// filename (e.g. "IMG_0001.JPG") cannot fan out unboundedly.
+	ListUnlinkedNodesByReferenceBaseName(ctx context.Context, arg ListUnlinkedNodesByReferenceBaseNameParams) ([]MediaNode, error)
 	// .srt nodes the geotag worker has not read yet that could locate a video:
 	// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
 	// the same directory with the same stem. The worker reads each file through

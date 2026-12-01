@@ -385,6 +385,13 @@ type NodePlace struct {
 	PlaceID int64
 }
 
+type NodeReference struct {
+	NodeID       int64
+	RefBaseName  string
+	RawReference string
+	Role         string
+}
+
 type NodeTrashTime struct {
 	NodeID    int64
 	TrashedAt sql.NullInt64

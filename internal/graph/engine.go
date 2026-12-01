@@ -11,6 +11,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
 
 // AutoAcceptThresholdForTier returns the confidence threshold for auto-accepting
@@ -100,8 +101,23 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 		}
 	}
 	var all []Candidate
+	var extractedRefs []projectfile.Reference
+	var refsParsed bool
 	for _, r := range e.resolvers {
-		candidates, err := r.Resolve(ctx, child, e.lookup)
+		var (
+			candidates []Candidate
+			err        error
+		)
+		if rar, ok := r.(ReferenceAwareResolver); ok {
+			var rRefs []projectfile.Reference
+			candidates, rRefs, err = rar.ResolveWithReferences(ctx, child, e.lookup)
+			if rRefs != nil {
+				refsParsed = true
+				extractedRefs = append(extractedRefs, rRefs...)
+			}
+		} else {
+			candidates, err = r.Resolve(ctx, child, e.lookup)
+		}
 		if err != nil {
 			return nil, 0, fmt.Errorf("resolver %s: %w", r.Name(), err)
 		}
@@ -121,13 +137,36 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 			break
 		}
 	}
-	if !eligible {
+
+	var desiredRefs []sqlcgen.InsertNodeReferenceParams
+	var refsChanged bool
+	if refsParsed && e.db != nil {
+		desiredRefs = normalizeNodeReferences(child.ID, extractedRefs)
+		existingRefs, err := e.db.Reader.ListNodeReferences(ctx, child.ID)
+		if err != nil {
+			refsChanged = len(desiredRefs) > 0
+		} else {
+			refsChanged = !equalNodeReferences(existingRefs, desiredRefs)
+		}
+	}
+
+	if !eligible && !refsChanged {
 		return nil, 0, nil
 	}
 
 	var committed []sqlcgen.MediaEdge
 	var created int
 	err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if refsChanged {
+			if err := q.DeleteNodeReferencesByNode(ctx, child.ID); err != nil {
+				return fmt.Errorf("clear node references: %w", err)
+			}
+			for _, ref := range desiredRefs {
+				if err := q.InsertNodeReference(ctx, ref); err != nil {
+					return fmt.Errorf("insert node reference: %w", err)
+				}
+			}
+		}
 		for _, c := range merged {
 			if c.Confidence < NeedsReviewFloor {
 				continue

@@ -2982,3 +2982,104 @@ func TestVideoPerceptualHashUnavailableSkipsRescan(t *testing.T) {
 		t.Fatalf("fake ffmpeg was invoked on unchanged unavailable video rescan (marker stat err=%v)", err)
 	}
 }
+
+func TestManifestScannedBeforeMasterLinkedAcrossPasses(t *testing.T) {
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("eval symlinks root: %v", err)
+	}
+
+	exportsDir := filepath.Join(resolvedRoot, "exports")
+	archiveDir := filepath.Join(resolvedRoot, "archive")
+	if err := os.MkdirAll(exportsDir, 0755); err != nil {
+		t.Fatalf("mkdir exports: %v", err)
+	}
+	if err := os.MkdirAll(archiveDir, 0755); err != nil {
+		t.Fatalf("mkdir archive: %v", err)
+	}
+
+	damJSONPath := filepath.Join(exportsDir, "edit.dam.json")
+	masterPath := filepath.Join(archiveDir, "A001_C001.mov")
+	writeFile(t, damJSONPath, `{"version":"1.0","project_name":"LateMaster","media_references":[{"raw_path":"D:\\scratch\\A001_C001.mov","role":"media"}]}`)
+	writeFile(t, masterPath, "master video bytes")
+
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	var exportsLocID, archiveLocID int64
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		exp, err := q.UpsertStorageLocation(ctx, sqlcgen.UpsertStorageLocationParams{
+			Name:     "exports",
+			Tier:     "TIER2_EXPORTS",
+			RootPath: exportsDir,
+			ReadOnly: 0,
+		})
+		if err != nil {
+			return err
+		}
+		exportsLocID = exp.ID
+		arc, err := q.UpsertStorageLocation(ctx, sqlcgen.UpsertStorageLocationParams{
+			Name:     "archive",
+			Tier:     "TIER3_MASTER_ARCHIVE",
+			RootPath: archiveDir,
+			ReadOnly: 1,
+		})
+		if err != nil {
+			return err
+		}
+		archiveLocID = arc.ID
+		return nil
+	}); err != nil {
+		t.Fatalf("seed locations: %v", err)
+	}
+
+	engine := graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil))
+
+	// Pass 1: scan exports containing the manifest before its master exists.
+	deps1 := scanTestDeps(t, database, exportsDir, exportsLocID)
+	deps1.Engine = engine
+	job1, err := RunScan(ctx, deps1, storage.Location{
+		ID: exportsLocID, Name: "exports", RootPath: exportsDir, Tier: "TIER2_EXPORTS",
+	})
+	if err != nil {
+		t.Fatalf("RunScan pass 1: %v", err)
+	}
+	if job := waitJobDone(t, database, job1); job.State != "COMPLETED" {
+		t.Fatalf("pass 1 state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	manifest1 := mustGetLiveNode(t, database, damJSONPath)
+	if manifest1.GraphStatus != "UNLINKED" {
+		t.Fatalf("after pass 1 manifest.GraphStatus = %q, want UNLINKED", manifest1.GraphStatus)
+	}
+
+	// Pass 2: scan archive containing the referenced master.
+	deps2 := scanTestDeps(t, database, archiveDir, archiveLocID)
+	deps2.Engine = engine
+	job2, err := RunScan(ctx, deps2, storage.Location{
+		ID: archiveLocID, Name: "archive", RootPath: archiveDir, Tier: "TIER3_MASTER_ARCHIVE", ReadOnly: true,
+	})
+	if err != nil {
+		t.Fatalf("RunScan pass 2: %v", err)
+	}
+	if job := waitJobDone(t, database, job2); job.State != "COMPLETED" {
+		t.Fatalf("pass 2 state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	manifest2 := mustGetLiveNode(t, database, damJSONPath)
+	if manifest2.GraphStatus != "LINKED" {
+		t.Fatalf("after pass 2 manifest.GraphStatus = %q, want LINKED", manifest2.GraphStatus)
+	}
+	master := mustGetLiveNode(t, database, masterPath)
+	edges, err := database.Reader.ListEdgesByTarget(ctx, manifest2.ID)
+	if err != nil {
+		t.Fatalf("ListEdgesByTarget: %v", err)
+	}
+	if len(edges) != 1 {
+		t.Fatalf("edges count = %d, want 1", len(edges))
+	}
+	if edges[0].SourceNodeID != master.ID || edges[0].RelationshipType != "PROJECT_SIDECAR" || edges[0].ReviewState != "AUTO_ACCEPTED" {
+		t.Fatalf("unexpected edge: %+v", edges[0])
+	}
+}

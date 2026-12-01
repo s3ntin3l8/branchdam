@@ -79,12 +79,7 @@ preserve the archive's relative path instead of flattening it. `config.example.y
 `pathRewrites` commented out; a first deploy has it off by default. Verify the active rules with
 `GET /api/v1/config/path-rewrites`.
 
-**Scan order matters, and nothing retries automatically.** The graph engine resolves each node
-when its batch commits. If the exports location is scanned before the archive location has
-inserted the master a manifest references, the reference misses and no candidate edge is
-emitted — and because edge confidence only ever increases, nothing re-runs that resolver on the
-manifest node later on its own. Scan the archive location before the exports location; if a
-manifest lands before its referenced master, rescan exports.
+**Late-arriving masters link automatically.** When a manifest, sidecar, or agent-created node lands before the master it references, its parsed references and `evidence_json` base names are indexed in `node_references`. When a new node is later inserted (via scan, watcher, upload, or agent), `graph.Engine.ResolveDependents` looks up live `UNLINKED` dependents — by referenced base name (capped per insert), filename stem, or `XMP:OriginalDocumentID` — and re-runs resolution for them without touching human-reviewed (`CONFIRMED`/`REJECTED`) edges. (If a manifest is already `LINKED` through an earlier edge and a second referenced master arrives later, rescan exports to pick up the additional edge.)
 
 **What the resulting graph looks like:** `.dam.json` makes the manifest node a child of every
 reference it lists — master and any render both connect through the sidecar node rather than to

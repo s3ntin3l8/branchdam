@@ -264,20 +264,22 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 			// inside the InTx above. Mirrors
 			// pipeline.resolveEdgesForBatch's same after-commit call.
 			// Failure here is logged, not fatal to the event: the create/
-			// rebase itself already succeeded and committed. Unlike a
-			// scanned node (which gets a fresh ResolveAndCommit attempt on
-			// every subsequent scan pass that touches it), there is
-			// currently no retry path for this one-shot call -- a failure
-			// here leaves the node UNLINKED with nothing to re-trigger
-			// resolution. Flagged by Hermes on #189; still a strict
-			// improvement over never resolving at all, which is the
-			// pre-#166 behavior this replaces.
+			// rebase itself already succeeded and committed. If the node
+			// remains UNLINKED (e.g. its master hasn't arrived yet),
+			// ResolveDependents re-evaluates it when a matching master
+			// later commits via scan, watcher, upload, or agent.
 			if resolveNodeID != 0 && d.engine != nil {
 				node, err := d.db.Reader.GetMediaNodeByID(ctx, resolveNodeID)
 				if err != nil {
 					d.log.Warn("agent: re-fetch agent-created node for resolution", "nodeID", resolveNodeID, "err", err)
-				} else if _, _, err := d.engine.ResolveAndCommit(ctx, graph.ToNode(node)); err != nil {
-					d.log.Warn("agent: resolve edges for agent-created node", "nodeID", resolveNodeID, "err", err)
+				} else {
+					gNode := graph.ToNode(node)
+					if _, _, err := d.engine.ResolveAndCommit(ctx, gNode); err != nil {
+						d.log.Warn("agent: resolve edges for agent-created node", "nodeID", resolveNodeID, "err", err)
+					}
+					if _, err := d.engine.ResolveDependents(ctx, gNode, nil); err != nil {
+						d.log.Warn("agent: resolve dependents for agent-created node", "nodeID", resolveNodeID, "err", err)
+					}
 				}
 			}
 			continue
@@ -1320,6 +1322,10 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 							d.log.Warn("agent: failed to upsert evidence on reuse",
 								"nodeID", existing.ID, "err", mdErr)
 						}
+						if refErr := insertEvidenceReferences(ctx, q, existing.ID, p.EvidenceJSON); refErr != nil {
+							d.log.Warn("agent: failed to index evidence references on reuse",
+								"nodeID", existing.ID, "err", refErr)
+						}
 					}
 					return existing.ID, nil
 				}
@@ -1351,6 +1357,10 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 			d.log.Warn("agent: failed to persist virtual node evidence, continuing",
 				"nodeUUID", p.NodeUUID, "err", err)
 		}
+		if refErr := insertEvidenceReferences(ctx, q, inserted.ID, p.EvidenceJSON); refErr != nil {
+			d.log.Warn("agent: failed to index virtual node evidence references, continuing",
+				"nodeUUID", p.NodeUUID, "err", refErr)
+		}
 	}
 
 	return inserted.ID, nil
@@ -1364,4 +1374,64 @@ func isDuplicateEdgeError(err error) bool {
 	// failed" match here would swallow any unique violation this function
 	// might ever see, not just an already-exists edge.
 	return strings.Contains(err.Error(), "UNIQUE constraint failed: media_edges")
+}
+
+// insertEvidenceReferences extracts any file paths or filenames from an
+// agent virtual-node evidence_json payload and indexes their base names in
+// node_references so late-arriving masters can re-resolve the node.
+func insertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID int64, raw json.RawMessage) error {
+	var parsed any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil
+	}
+	if err := q.DeleteNodeReferencesByNode(ctx, nodeID); err != nil {
+		return err
+	}
+	seen := make(map[string]struct{})
+	var collect func(v any, key string)
+	collect = func(v any, key string) {
+		switch val := v.(type) {
+		case map[string]any:
+			for k, sub := range val {
+				collect(sub, k)
+			}
+		case []any:
+			for _, sub := range val {
+				collect(sub, key)
+			}
+		case string:
+			if val == "" {
+				return
+			}
+			isRefKey := false
+			switch strings.ToLower(key) {
+			case "raw_reference", "rawreference", "raw_path", "rawpath",
+				"media_file_path", "mediafilepath", "mediafilepaths",
+				"file_path", "filepath", "filepaths",
+				"source_path", "sourcepath", "file_name", "filename",
+				"clip", "clips", "references", "sources", "paths":
+				isRefKey = true
+			}
+			if !isRefKey && !strings.ContainsAny(val, `/\`) {
+				return
+			}
+			base := filepath.Base(strings.ReplaceAll(val, "\\", "/"))
+			if base == "" || base == "." || base == "/" {
+				return
+			}
+			dedupKey := base + "\x00" + val
+			if _, ok := seen[dedupKey]; ok {
+				return
+			}
+			seen[dedupKey] = struct{}{}
+			_ = q.InsertNodeReference(ctx, sqlcgen.InsertNodeReferenceParams{
+				NodeID:       nodeID,
+				RefBaseName:  base,
+				RawReference: val,
+				Role:         "evidence",
+			})
+		}
+	}
+	collect(parsed, "")
+	return nil
 }
