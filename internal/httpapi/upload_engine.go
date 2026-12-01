@@ -18,11 +18,9 @@ import (
 
 	"github.com/zeebo/blake3"
 
-	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
-	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
-	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -318,44 +316,38 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	targetFileName := filepath.Base(targetPath)
 	ext := filepath.Ext(targetFileName)
 	stem := strings.TrimSuffix(targetFileName, ext)
+	baseDirRel := filepath.Dir(cleanRel)
 	collisionCount := 0
 
 	var outFile *os.File
+	var partPath string
 	for {
 		if s.guard == nil {
 			return nil, errNoGuard
 		}
-		f, createErr := s.guard.CreateExcl(targetPath, 0o644)
-		if createErr == nil {
-			outFile = f
-			break
+		exists, existsErr := s.guard.Exists(targetPath)
+		if existsErr != nil {
+			return nil, fmt.Errorf("failed to check target path: %w", existsErr)
 		}
-		if !errors.Is(createErr, os.ErrExist) {
-			return nil, fmt.Errorf("failed to create target file: %w", createErr)
+		if !exists {
+			candidatePart := targetPath + ".part"
+			f, createErr := s.guard.CreateExcl(candidatePart, 0o644)
+			if createErr == nil {
+				outFile = f
+				partPath = candidatePart
+				break
+			}
+			if !errors.Is(createErr, os.ErrExist) {
+				return nil, fmt.Errorf("failed to create staging file: %w", createErr)
+			}
 		}
 		collisionCount++
-		suffixedName := fmt.Sprintf("%s_%d%s", stem, collisionCount, ext)
-		nextCleanRel := filepath.Clean(filepath.Join(filepath.Dir(cleanRel), suffixedName))
-		if !filepath.IsLocal(nextCleanRel) {
-			return nil, ErrPathEscapes
+		var advErr error
+		cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+		if advErr != nil {
+			return nil, advErr
 		}
-		nextTargetPath := filepath.Join(safeArchiveDir, nextCleanRel)
-		nextRel, relErr := filepath.Rel(safeArchiveDir, nextTargetPath)
-		if relErr != nil || !filepath.IsLocal(nextRel) {
-			return nil, ErrPathEscapes
-		}
-		cleanRel = nextCleanRel
-		targetPath = filepath.Join(safeArchiveDir, nextRel)
-		targetFileName = suffixedName
 	}
-
-	nodeID, err := clock.NewV7()
-	if err != nil {
-		_ = outFile.Close()
-		_ = s.removeFile(targetPath)
-		return nil, fmt.Errorf("failed to mint node uuid: %w", err)
-	}
-	nodeUUIDStr := nodeID.String()
 
 	hasher := blake3.New()
 	multiWriter := io.MultiWriter(outFile, hasher)
@@ -369,12 +361,12 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	bytesWritten, err := io.Copy(multiWriter, limitReader)
 	if err != nil {
 		_ = outFile.Close()
-		_ = s.removeFile(targetPath)
+		_ = s.removeFile(partPath)
 		return nil, fmt.Errorf("failed to write stream: %w", err)
 	}
 	if bytesWritten > maxAllowed {
 		_ = outFile.Close()
-		_ = s.removeFile(targetPath)
+		_ = s.removeFile(partPath)
 		return nil, ErrFileTooLarge
 	}
 
@@ -382,286 +374,113 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	expectedBlake3 := strings.ToLower(strings.TrimSpace(params.ExpectedBlake3))
 	if expectedBlake3 != "" && computedBlake3 != expectedBlake3 {
 		_ = outFile.Close()
-		_ = s.removeFile(targetPath)
+		_ = s.removeFile(partPath)
 		return nil, &ChecksumMismatchError{Expected: expectedBlake3, Got: computedBlake3}
 	}
 
-	var nullFast *string
-	if computedFastHash, err := hashing.FastHash(outFile, bytesWritten); err == nil && computedFastHash != "" {
-		nullFast = &computedFastHash
-	}
-	_ = outFile.Close()
-
 	if s.db != nil {
 		if existing, err := s.db.Reader.GetMediaNodeByFullHash(ctx, &computedBlake3); err == nil {
-			_ = s.removeFile(targetPath)
+			_ = outFile.Close()
+			_ = s.removeFile(partPath)
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 			return dedupUploadResult(existing, computedBlake3, bytesWritten), nil
 		}
 	}
 
-	// Probe metadata if prober is present
-	var (
-		originalDocID sql.NullString
-		docID         sql.NullString
-		derivedFromID sql.NullString
-		cameraModelDB sql.NullString
-		cameraSerial  sql.NullString
-		lensModel     sql.NullString
-		pHashVal      sql.NullInt64
-		exifResult    *probe.ExifResult
-		ffprobeResult *probe.FFProbeResult
-	)
-
-	if s.prober != nil && s.prober.HasExiftool() {
-		probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if ex, err := s.prober.Exif(probeCtx, targetPath); err == nil && ex != nil {
-			exifResult = ex
-			if ex.OriginalDocumentID != "" {
-				originalDocID = sql.NullString{String: ex.OriginalDocumentID, Valid: true}
-			}
-			if ex.DocumentID != "" {
-				docID = sql.NullString{String: ex.DocumentID, Valid: true}
-			}
-			if ex.DerivedFromID != "" {
-				derivedFromID = sql.NullString{String: ex.DerivedFromID, Valid: true}
-			}
-			if ex.Model != "" {
-				cameraModelDB = sql.NullString{String: ex.Model, Valid: true}
-			}
-			if ex.SerialNumber != "" {
-				cameraSerial = sql.NullString{String: ex.SerialNumber, Valid: true}
-			}
-			if ex.LensModel != "" {
-				lensModel = sql.NullString{String: ex.LensModel, Valid: true}
-			}
-			if ex.CapturedAt != nil && !ex.CapturedAt.IsZero() {
-				capturedAtUnix = ex.CapturedAt.Unix()
-			}
-		}
-		cancel()
+	if err := outFile.Sync(); err != nil {
+		_ = outFile.Close()
+		_ = s.removeFile(partPath)
+		return nil, fmt.Errorf("failed to sync staging file: %w", err)
+	}
+	if err := outFile.Close(); err != nil {
+		_ = s.removeFile(partPath)
+		return nil, fmt.Errorf("failed to close staging file: %w", err)
 	}
 
-	if !cameraModelDB.Valid && cameraModel != "unknown_camera" {
-		cameraModelDB = sql.NullString{String: cameraModel, Valid: true}
-	}
-
-	perceptualHashEnabled := s.cfg() == nil || s.cfg().Workers.PerceptualHash
-
-	if s.prober != nil && perceptualHashEnabled && mediatype.IsImage(ext) {
-		phashOrientation := 0
-		if exifResult != nil {
-			phashOrientation = max(1, exifResult.Orientation)
+	for {
+		exists, existsErr := s.guard.Exists(targetPath)
+		if existsErr != nil {
+			_ = s.removeFile(partPath)
+			return nil, fmt.Errorf("failed to check target path before rename: %w", existsErr)
 		}
-		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if ph, err := s.prober.ExtractPHashWithOrientation(phCtx, targetPath, phashOrientation); err == nil && ph != nil {
-			pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
+		if !exists {
+			break
 		}
-		cancel()
-	}
-
-	if s.prober != nil && s.prober.HasFFProbe() && mediatype.IsVideo(ext) {
-		ffCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if ff, err := s.prober.FFProbe(ffCtx, targetPath); err == nil && ff != nil {
-			ffprobeResult = ff
-		}
-		cancel()
-	}
-
-	var pHashSource string
-	if s.prober != nil && perceptualHashEnabled && mediatype.IsVideo(ext) {
-		var durationSec *float64
-		if ffprobeResult != nil {
-			durationSec = ffprobeResult.DurationSeconds
-		}
-		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if ph, src, err := s.prober.ExtractVideoPHash(phCtx, targetPath, durationSec); err == nil {
-			if ph != nil {
-				pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
-				pHashSource = src
-			} else if s.prober.HasFFmpeg() {
-				pHashSource = probe.PHashSourceUnavailable
-			}
-		}
-		cancel()
-	}
-
-	// Hardlink non-RAW standalone photos into Tier 2 Immich exports
-	var (
-		exportCreated bool
-		exportDest    string
-		exportUUIDStr string
-	)
-	if exportLoc != nil && isStandaloneDisplayable(ext) {
-		safeExportDir, err := filepath.Abs(exportLoc.RootPath)
-		if err != nil {
-			if s.log != nil {
-				s.log.Warn("failed to resolve export root directory", "err", err)
-			}
-		} else {
-			exportRel := filepath.Clean(filepath.Join("immich", cleanRel))
-			if filepath.IsLocal(exportRel) {
-				dest := filepath.Join(safeExportDir, exportRel)
-				if rel, err := filepath.Rel(safeExportDir, dest); err == nil && filepath.IsLocal(rel) {
-					exportDest = filepath.Join(safeExportDir, rel)
-					exportDir := filepath.Dir(exportDest)
-					if err := s.mkdirAll(exportDir, 0o755); err != nil {
-						if s.log != nil {
-							s.log.Warn("failed to create Immich export directory", "err", sanitizeForLog(err.Error()))
-						}
-					} else if _, statErr := os.Lstat(exportDest); statErr == nil {
-						// Destination already exists; skip inserting duplicate export node
-					} else if err := s.linkOrCopyFile(targetPath, exportDest); err != nil {
-						if s.log != nil {
-							s.log.Warn("failed to create Immich export hardlink or copy", "err", sanitizeForLog(err.Error()))
-						}
-					} else {
-						exportCreated = true
-						if expID, err := clock.NewV7(); err == nil {
-							exportUUIDStr = expID.String()
-						}
-					}
-				}
-			}
+		collisionCount++
+		var advErr error
+		cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+		if advErr != nil {
+			_ = s.removeFile(partPath)
+			return nil, advErr
 		}
 	}
 
-	var insertedNode sqlcgen.MediaNode
-	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		nullFull := &computedBlake3
-		var nullSourcePathHash *string
-		if params.SourcePathHash != "" {
-			h := strings.ToLower(strings.TrimSpace(params.SourcePathHash))
-			if hashing.IsValidHex(h, 64) {
-				nullSourcePathHash = &h
-			}
-		}
+	if err := s.guard.Rename(partPath, targetPath); err != nil {
+		_ = s.removeFile(partPath)
+		return nil, fmt.Errorf("failed to rename staging file: %w", err)
+	}
 
-		archiveNode, insErr := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
-			NodeUuid:           nodeUUIDStr,
-			StorageLocationID:  targetLoc.ID,
-			FilePath:           targetPath,
-			FileName:           targetFileName,
-			FileExt:            ext,
-			SizeBytes:          bytesWritten,
-			MtimeUnix:          clock.Now().Unix(),
-			FastHash:           nullFast,
-			FullHash:           nullFull,
-			IndexingStatus:     pipeline.IndexingStatusFor(nullFull),
-			GraphStatus:        "UNLINKED",
-			LifecycleState:     "ACTIVE",
-			FilenameStem:       sql.NullString{String: stem, Valid: stem != ""},
-			CapturedAtUnix:     sql.NullInt64{Int64: capturedAtUnix, Valid: capturedAtUnix > 0},
-			CameraModel:        cameraModelDB,
-			CameraSerial:       cameraSerial,
-			LensModel:          lensModel,
-			OriginalDocumentID: originalDocID,
-			DocumentID:         docID,
-			DerivedFromID:      derivedFromID,
-			Phash:              pHashVal,
-			SourcePathHash:     nullSourcePathHash,
-			UploadedByUserID:   sql.NullInt64{Int64: params.UserID, Valid: params.UserID != 0},
-		})
-		if insErr != nil {
-			return insErr
-		}
-		insertedNode = archiveNode
-		// The server hashed these bytes itself while streaming them to
-		// disk, whoever sent them (#505).
-		if err := db.RecordFullHashSource(ctx, q, archiveNode.ID, nullFull, db.HashSourceServer); err != nil {
-			return fmt.Errorf("record full_hash provenance: %w", err)
-		}
-		if params.CreatorAgentID != "" {
-			if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: nodeUUIDStr, AgentID: params.CreatorAgentID}); err != nil {
-				return fmt.Errorf("record node creator: %w", err)
-			}
-		}
-
-		// Persist capture time source if exiftool produced a capture time
-		if exifResult != nil && exifResult.CapturedAt != nil && !exifResult.CapturedAt.IsZero() && exifResult.CapturedAtSource != "" {
-			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-				NodeID: archiveNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: exifResult.CapturedAtSource,
-			})
-		}
-
-		// Persist video pHash source (sampled timestamp or unavailable marker)
-		if pHashSource != "" {
-			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-				NodeID: archiveNode.ID, Source: "internal", Key: probe.PHashSourceMetadataKey, Value: pHashSource,
-			})
-		}
-
-		// Persist FFProbe metadata if present
-		if ffprobeResult != nil {
-			if ffprobeResult.FormatName != "" {
-				_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: archiveNode.ID, Source: "ffprobe", Key: "format_name", Value: ffprobeResult.FormatName,
-				})
-			}
-			if ffprobeResult.VideoCodec != "" {
-				_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: archiveNode.ID, Source: "ffprobe", Key: "video_codec", Value: ffprobeResult.VideoCodec,
-				})
-			}
-			if ffprobeResult.AudioCodec != "" {
-				_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: archiveNode.ID, Source: "ffprobe", Key: "audio_codec", Value: ffprobeResult.AudioCodec,
-				})
-			}
-		}
-
-		if exportCreated && exportLoc != nil && exportUUIDStr != "" {
-			// The export hardlink/copy stores no full_hash, so it does not
-			// conflict with the ux_media_nodes_live_full_hash unique index on
-			// the master archive node; its indexing status follows from that.
-			var exportFullHash *string
-			exportNode, expInsErr := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
-				NodeUuid:          exportUUIDStr,
-				StorageLocationID: exportLoc.ID,
-				FilePath:          exportDest,
-				FileName:          targetFileName,
-				FileExt:           ext,
-				SizeBytes:         bytesWritten,
-				MtimeUnix:         clock.Now().Unix(),
-				FastHash:          nullFast,
-				FullHash:          exportFullHash,
-				IndexingStatus:    pipeline.IndexingStatusFor(exportFullHash),
-				GraphStatus:       "LINKED",
-				LifecycleState:    "ACTIVE",
-				FilenameStem:      sql.NullString{String: stem, Valid: stem != ""},
-				CapturedAtUnix:    sql.NullInt64{Int64: capturedAtUnix, Valid: capturedAtUnix > 0},
-				CameraModel:       cameraModelDB,
-				UploadedByUserID:  sql.NullInt64{Int64: params.UserID, Valid: params.UserID != 0},
-			})
-			if expInsErr != nil {
-				return fmt.Errorf("insert export media node: %w", expInsErr)
-			}
-			if _, edgeErr := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
-				SourceNodeID:     archiveNode.ID,
-				TargetNodeID:     exportNode.ID,
-				RelationshipType: "FINAL_EXPORT",
-				Confidence:       1.0,
-				Tier:             1,
-				Resolver:         "immich_export",
-				EvidenceJson:     `{"reason":"immich_hardlink_export"}`,
-				ReviewState:      "AUTO_ACCEPTED",
-			}); edgeErr != nil {
-				return fmt.Errorf("create export edge: %w", edgeErr)
-			}
-			if exifResult != nil && exifResult.CapturedAt != nil && !exifResult.CapturedAt.IsZero() && exifResult.CapturedAtSource != "" {
-				_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: exportNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: exifResult.CapturedAtSource,
-				})
-			}
-		}
-		return nil
-	})
-
+	info, err := os.Lstat(targetPath)
 	if err != nil {
 		_ = s.removeFile(targetPath)
-		if exportCreated && exportDest != "" {
-			_ = s.removeFile(exportDest)
+		return nil, fmt.Errorf("failed to stat uploaded file: %w", err)
+	}
+
+	perceptualHashEnabled := true
+	autoInheritEnabled := true
+	fullHashPolicy := ""
+	if cfg := s.cfg(); cfg != nil {
+		perceptualHashEnabled = cfg.Workers.PerceptualHash
+		autoInheritEnabled = cfg.Metadata.AutoInherit
+		fullHashPolicy = cfg.Workers.FullHashPolicy
+	}
+	scanDeps := pipeline.ScanDeps{
+		DB:                    s.db,
+		Guard:                 s.guard,
+		Prober:                s.prober,
+		Engine:                s.engine,
+		FullHashPolicy:        fullHashPolicy,
+		DisablePerceptualHash: !perceptualHashEnabled,
+		Log:                   s.log,
+		AutoInheritMetadata:   autoInheritEnabled,
+		StartedByUserID:       params.UserID,
+	}
+	targetStorageLoc := storage.Location{
+		ID:       targetLoc.ID,
+		Name:     targetLoc.Name,
+		RootPath: targetLoc.RootPath,
+		Tier:     targetLoc.Tier,
+		ReadOnly: targetLoc.ReadOnly,
+	}
+	rec := indexer.Record{
+		Path:    targetPath,
+		Size:    info.Size(),
+		ModTime: info.ModTime(),
+	}
+
+	procResult, err := pipeline.ProcessFile(ctx, scanDeps, targetStorageLoc, rec, pipeline.WithPrecomputedFullHash(computedBlake3))
+	if err != nil {
+		_ = s.removeFile(targetPath)
+		return nil, fmt.Errorf("failed to process uploaded file: %w", err)
+	}
+	if procResult.CameraModel == "" && cameraModel != "unknown_camera" {
+		procResult.CameraModel = cameraModel
+	}
+	if procResult.CapturedAt == nil || procResult.CapturedAt.IsZero() {
+		t := capturedAt
+		procResult.CapturedAt = &t
+	}
+	if params.SourcePathHash != "" {
+		h := strings.ToLower(strings.TrimSpace(params.SourcePathHash))
+		if hashing.IsValidHex(h, 64) {
+			procResult.SourcePathHash = h
 		}
+	}
+	procResult.CreatorAgentID = params.CreatorAgentID
+
+	stats, err := pipeline.Commit(ctx, s.db, targetLoc.ID, []pipeline.Result{*procResult}, params.UserID, s.log)
+	if err != nil {
+		_ = s.removeFile(targetPath)
 		if s.db != nil && computedBlake3 != "" {
 			if existing, lookupErr := s.db.Reader.GetMediaNodeByFullHash(ctx, &computedBlake3); lookupErr == nil {
 				s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
@@ -670,31 +489,47 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		}
 		return nil, fmt.Errorf("failed to record media node: %w", err)
 	}
-
-	// Persist EXIF metadata outside the main transaction to avoid nested InTx on single writer connection
-	if exifResult != nil {
-		_ = pipeline.PersistExifMetadata(ctx, s.db, insertedNode.ID, exifResult, s.log)
+	if stats.Duplicates > 0 {
+		_ = s.removeFile(targetPath)
+		if existing, lookupErr := s.db.Reader.GetMediaNodeByFullHash(ctx, &computedBlake3); lookupErr == nil {
+			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
+			return dedupUploadResult(existing, computedBlake3, bytesWritten), nil
+		}
+		return nil, fmt.Errorf("uploaded file deduplicated but existing node not found")
 	}
 
-	if s.engine != nil {
-		node, err := s.db.Reader.GetMediaNodeByUUID(ctx, nodeUUIDStr)
-		if err == nil {
-			gNode := graph.ToNode(node)
-			_, _, _ = s.engine.ResolveAndCommit(ctx, gNode)
-			_, _ = s.engine.ResolveDependents(ctx, gNode, nil)
-		}
+	insertedNode, err := s.db.Reader.GetLiveNodeByPath(ctx, targetPath)
+	if err != nil {
+		_ = s.removeFile(targetPath)
+		return nil, fmt.Errorf("failed to load committed media node: %w", err)
+	}
+
+	// Hardlink non-RAW standalone photos into Tier 2 Immich exports
+	if exportLoc != nil && isStandaloneDisplayable(ext) {
+		s.createImmichExport(ctx, exportLoc, cleanRel, targetPath, targetFileName, procResult, insertedNode, params.UserID)
+	}
+
+	pipeline.ResolveNodeEdges(ctx, scanDeps, targetPath, nil)
+	if refreshed, rErr := s.db.Reader.GetLiveNodeByPath(ctx, targetPath); rErr == nil {
+		insertedNode = refreshed
 	}
 
 	if s.hub != nil {
 		s.hub.Broadcast()
 	}
 
+	var nullFast *string
+	if procResult.FastHash != "" {
+		fh := procResult.FastHash
+		nullFast = &fh
+	}
+
 	return &UploadResult{
 		NodeID:       insertedNode.ID,
-		NodeUUID:     nodeUUIDStr,
+		NodeUUID:     insertedNode.NodeUuid,
 		FilePath:     targetPath,
 		FileName:     targetFileName,
-		FileExt:      ext,
+		FileExt:      insertedNode.FileExt,
 		SizeBytes:    bytesWritten,
 		FastHash:     nullFast,
 		FullHash:     &computedBlake3,
@@ -702,6 +537,133 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		RelativePath: cleanRel,
 		Asset:        toAssetDTO(insertedNode),
 	}, nil
+}
+
+func advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext string, collisionCount int) (cleanRel, targetPath, targetFileName string, err error) {
+	suffixedName := fmt.Sprintf("%s_%d%s", stem, collisionCount, ext)
+	nextCleanRel := filepath.Clean(filepath.Join(baseDirRel, suffixedName))
+	if !filepath.IsLocal(nextCleanRel) {
+		return "", "", "", ErrPathEscapes
+	}
+	nextTargetPath := filepath.Join(safeArchiveDir, nextCleanRel)
+	nextRel, relErr := filepath.Rel(safeArchiveDir, nextTargetPath)
+	if relErr != nil || !filepath.IsLocal(nextRel) {
+		return "", "", "", ErrPathEscapes
+	}
+	return nextCleanRel, filepath.Join(safeArchiveDir, nextRel), suffixedName, nil
+}
+
+func (s *Server) createImmichExport(
+	ctx context.Context,
+	exportLoc *storage.StorageLocationRow,
+	cleanRel, targetPath, targetFileName string,
+	procResult *pipeline.Result,
+	archiveNode sqlcgen.MediaNode,
+	userID int64,
+) {
+	safeExportDir, err := filepath.Abs(exportLoc.RootPath)
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("failed to resolve export root directory", "err", err)
+		}
+		return
+	}
+	exportRel := filepath.Clean(filepath.Join("immich", cleanRel))
+	if !filepath.IsLocal(exportRel) {
+		return
+	}
+	dest := filepath.Join(safeExportDir, exportRel)
+	rel, err := filepath.Rel(safeExportDir, dest)
+	if err != nil || !filepath.IsLocal(rel) {
+		return
+	}
+	exportDest := filepath.Join(safeExportDir, rel)
+	if err := s.mkdirAll(filepath.Dir(exportDest), 0o755); err != nil {
+		if s.log != nil {
+			s.log.Warn("failed to create Immich export directory", "err", sanitizeForLog(err.Error()))
+		}
+		return
+	}
+	if _, statErr := os.Lstat(exportDest); statErr == nil {
+		return
+	}
+	if err := s.linkOrCopyFile(targetPath, exportDest); err != nil {
+		if s.log != nil {
+			s.log.Warn("failed to create Immich export hardlink or copy", "err", sanitizeForLog(err.Error()))
+		}
+		return
+	}
+	expID, err := clock.NewV7()
+	if err != nil {
+		_ = s.removeFile(exportDest)
+		return
+	}
+	exportMtime := procResult.ModTime.Unix()
+	if expInfo, statErr := os.Lstat(exportDest); statErr == nil {
+		exportMtime = expInfo.ModTime().Unix()
+	}
+	var nullFast *string
+	if procResult.FastHash != "" {
+		fh := procResult.FastHash
+		nullFast = &fh
+	}
+	var capturedAtUnix int64
+	if procResult.CapturedAt != nil && !procResult.CapturedAt.IsZero() {
+		capturedAtUnix = procResult.CapturedAt.Unix()
+	}
+	stem := naming.Stem(targetFileName)
+
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// The export hardlink/copy stores no full_hash, so it does not
+		// conflict with the ux_media_nodes_live_full_hash unique index on
+		// the master archive node; its indexing status follows from that.
+		var exportFullHash *string
+		exportNode, expInsErr := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          expID.String(),
+			StorageLocationID: exportLoc.ID,
+			FilePath:          exportDest,
+			FileName:          targetFileName,
+			FileExt:           procResult.FileExt,
+			SizeBytes:         procResult.Size,
+			MtimeUnix:         exportMtime,
+			FastHash:          nullFast,
+			FullHash:          exportFullHash,
+			IndexingStatus:    pipeline.IndexingStatusFor(exportFullHash),
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+			FilenameStem:      sql.NullString{String: stem, Valid: stem != ""},
+			CapturedAtUnix:    sql.NullInt64{Int64: capturedAtUnix, Valid: capturedAtUnix > 0},
+			CameraModel:       sql.NullString{String: procResult.CameraModel, Valid: procResult.CameraModel != ""},
+			UploadedByUserID:  sql.NullInt64{Int64: userID, Valid: userID != 0},
+		})
+		if expInsErr != nil {
+			return fmt.Errorf("insert export media node: %w", expInsErr)
+		}
+		if _, edgeErr := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID:     archiveNode.ID,
+			TargetNodeID:     exportNode.ID,
+			RelationshipType: "FINAL_EXPORT",
+			Confidence:       1.0,
+			Tier:             1,
+			Resolver:         "immich_export",
+			EvidenceJson:     `{"reason":"immich_hardlink_export"}`,
+			ReviewState:      "AUTO_ACCEPTED",
+		}); edgeErr != nil {
+			return fmt.Errorf("create export edge: %w", edgeErr)
+		}
+		if procResult.CapturedAt != nil && !procResult.CapturedAt.IsZero() && procResult.CapturedAtSource != "" {
+			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: exportNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: procResult.CapturedAtSource,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		_ = s.removeFile(exportDest)
+		if s.log != nil {
+			s.log.Warn("failed to record Immich export node", "err", sanitizeForLog(err.Error()))
+		}
+	}
 }
 
 func isStandaloneDisplayable(ext string) bool {

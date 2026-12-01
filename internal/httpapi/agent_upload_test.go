@@ -502,7 +502,13 @@ func TestAgentUploadContentDedup_AllowsReingestAfterMissing(t *testing.T) {
 	var resp2 AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
 	assert.Equal(t, "UPLOADED", resp2.Status)
-	assert.NotEqual(t, resp1.NodeUUID, resp2.NodeUUID)
+	// Routing through pipeline.Commit rebases the MISSING node onto the new
+	// upload path (preserving its UUID and flipping lifecycle_state to ACTIVE).
+	assert.Equal(t, resp1.NodeUUID, resp2.NodeUUID)
+	node2, err := database.Reader.GetMediaNodeByUUID(context.Background(), resp2.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "ACTIVE", node2.LifecycleState)
+	assert.Equal(t, "UPLOAD2.JPG", node2.FileName)
 }
 
 func TestAgentUpload_InvalidFilename(t *testing.T) {

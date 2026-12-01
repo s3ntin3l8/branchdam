@@ -230,6 +230,7 @@ func main() {
 			log.Error("mark unresolvable storage locations inactive", "err", err)
 		}
 	}
+	pipeline.CleanupStalePartFiles(ctx, guard, pipeline.DefaultStalePartMaxAge, log)
 
 	hashWorkers := cfg.IngestHashWorkers()
 	probeWorkers := cfg.IngestProbeWorkers()

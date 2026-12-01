@@ -67,6 +67,10 @@ type Result struct {
 	// node_metadata rows with source='ffprobe'. RawJSON is deliberately not
 	// persisted (#34).
 	FFProbe *probe.FFProbeResult
+
+	// Optional upload-originated fields persisted when inserting a new node.
+	SourcePathHash string
+	CreatorAgentID string
 }
 
 // Stats summarizes what a Commit call actually did, for scan_jobs progress

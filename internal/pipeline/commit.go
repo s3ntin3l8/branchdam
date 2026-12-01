@@ -576,6 +576,11 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 	}
 	indexingStatus := IndexingStatusFor(fullHash)
 
+	var sourcePathHash *string
+	if r.SourcePathHash != "" {
+		sourcePathHash = &r.SourcePathHash
+	}
+
 	params := sqlcgen.InsertMediaNodeParams{
 		NodeUuid:           id.String(),
 		StorageLocationID:  locationID,
@@ -596,6 +601,7 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 		CameraSerial:       nullString(r.SerialNumber),
 		LensModel:          nullString(r.LensModel),
 		FilenameStem:       nullString(naming.Stem(r.FileName)),
+		SourcePathHash:     sourcePathHash,
 		UploadedByUserID:   sql.NullInt64{Int64: uploadedByUserID, Valid: uploadedByUserID != 0},
 	}
 	if r.PHash != nil {
@@ -611,6 +617,14 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 	}
 	if err := db.RecordFullHashSource(ctx, q, node.ID, fullHash, db.HashSourceServer); err != nil {
 		return sqlcgen.MediaNode{}, fmt.Errorf("record full_hash provenance: %w", err)
+	}
+	if r.CreatorAgentID != "" {
+		if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{
+			NodeUuid: node.NodeUuid,
+			AgentID:  r.CreatorAgentID,
+		}); err != nil {
+			return sqlcgen.MediaNode{}, fmt.Errorf("record node creator: %w", err)
+		}
 	}
 	if err := persistAllMetadata(ctx, q, node.ID, r, log); err != nil {
 		return sqlcgen.MediaNode{}, err
