@@ -411,6 +411,9 @@ func main() {
 	// audit each (as the system, like the manual purge's asset.purged),
 	// drop their thumbnails and tell open trash views to re-fetch.
 	onTrashPurged := func(ctx context.Context, nodes []pipeline.ReconciledPurge) {
+		// The purges are committed: audit them even if the pass's context
+		// was cancelled by shutdown meanwhile.
+		ctx = context.WithoutCancel(ctx)
 		for _, n := range nodes {
 			if err := auditSvc.WriteActorAudit(ctx, audit.SystemActor, audit.EventAssetPurged, "asset", strconv.FormatInt(n.ID, 10),
 				map[string]any{"assetId": n.ID, "filePath": n.FilePath, "reason": "retention: bytes already gone"}); err != nil {

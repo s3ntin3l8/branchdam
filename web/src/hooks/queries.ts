@@ -429,7 +429,9 @@ export function usePurgeTrash() {
         merged.purged.push(...res.purged);
         merged.skipped.push(...res.skipped);
         merged.nextAfterId = res.nextAfterId;
-        // Stop on no progress too, so a misbehaving server can't loop us.
+        merged.hasMore = res.hasMore;
+        // Stop on no progress too, so a misbehaving server can't loop us
+        // (hasMore then stays true: the purge did not finish).
         if (!res.hasMore || res.nextAfterId <= afterId) return merged;
         afterId = res.nextAfterId;
       }

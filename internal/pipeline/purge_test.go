@@ -232,6 +232,7 @@ func TestPurgeTrashedAsset_LeavesLegacyNamedCopy(t *testing.T) {
 	res, err := PurgeTrashedAsset(ctx, database, guard, testLogger(), node.ID, sql.NullInt64{})
 	require.NoError(t, err)
 	require.Empty(t, res.Removed)
+	require.Equal(t, []string{legacy}, res.Leftover)
 	require.FileExists(t, legacy)
 	require.True(t, isPurged(t, database, node.ID))
 }

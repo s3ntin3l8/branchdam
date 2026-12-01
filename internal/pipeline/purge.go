@@ -36,9 +36,10 @@ type PurgeResult struct {
 	// Removed lists the paths unlinked from disk (empty when the bytes were
 	// already gone or the location is virtual).
 	Removed []string
-	// Leftover lists .trash/ copies that could not be unlinked after the
-	// node was recorded purged. The node stays purged (it can no longer be
-	// restored); the files are logged for an operator to remove.
+	// Leftover lists .trash/ copies still on disk after the node was
+	// recorded purged: ones whose unlink failed, and a legacy-named copy
+	// (never unlinked by a purge). The node stays purged (it can no longer
+	// be restored); the files are logged for an operator or retention.
 	Leftover []string
 }
 
@@ -134,6 +135,11 @@ func PurgeTrashedAsset(
 		}
 		res.Removed = append(res.Removed, p)
 	}
+	if plan.legacy != "" {
+		log.Warn("trash: node purged; its legacy-named .trash/ copy is left for the retention purge (the name may be another node's)",
+			"nodeID", nodeID, "path", plan.legacy)
+		res.Leftover = append(res.Leftover, plan.legacy)
+	}
 	for _, p := range res.Removed {
 		log.Info("trash: permanently deleted", "nodeID", nodeID, "path", p)
 	}
@@ -148,6 +154,9 @@ type purgePlan struct {
 	// original: a Tier-3 logical-only trash; node.FilePath is unlinked
 	// inside the claim.
 	original bool
+	// legacy is a legacy-named .trash/ copy that is never unlinked here
+	// (see planPurge); it is reported in PurgeResult.Leftover.
+	legacy string
 }
 
 // planPurge finds node's bytes on disk. No database access.
@@ -188,6 +197,7 @@ func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) 
 	if legacy != current {
 		if _, err := os.Lstat(legacy); err == nil {
 			legacyExists = true
+			plan.legacy = legacy
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return plan, fmt.Errorf("stat %s: %w", legacy, err)
 		}
