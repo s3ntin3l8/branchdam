@@ -31,6 +31,13 @@
       "settle": "text=Multi-hop Lineage Graph"
     },
     {
+      "name": "asset-duplicate-copies",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "settle": "text=Multi-hop Lineage Graph"
+    },
+    {
       "name": "asset-people",
       "path": "/assets",
       "tags": ["check", "audit"],

@@ -284,6 +284,7 @@ export default function IngestJobsPage() {
                   <th className="py-2.5 px-4 font-semibold">Finished</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Files Seen</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Files Hashed</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Duplicates</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Failed</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Edges Created</th>
                   <th className="py-2.5 px-4 font-semibold">Error / Details</th>
@@ -329,6 +330,7 @@ export default function IngestJobsPage() {
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-neutral-300">{j.filesSeen.toLocaleString()}</td>
                       <td className="py-2.5 px-4 text-right font-mono text-neutral-300">{j.filesHashed.toLocaleString()}</td>
+                      <td className="py-2.5 px-4 text-right font-mono text-neutral-300">{j.filesDuplicate.toLocaleString()}</td>
                       <td className="py-2.5 px-4 text-right font-mono text-red-400">{j.filesFailed > 0 ? j.filesFailed.toLocaleString() : "0"}</td>
                       <td className="py-2.5 px-4 text-right font-mono text-emerald-400">{j.edgesCreated.toLocaleString()}</td>
                       <td className="py-2.5 px-4 font-mono text-red-400 max-w-xs truncate">

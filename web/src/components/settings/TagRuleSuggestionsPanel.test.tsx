@@ -42,6 +42,7 @@ const completed: TagRuleSuggestions = {
     state: "COMPLETED",
     filesSeen: 348,
     filesHashed: 0,
+    filesDuplicate: 0,
     filesFailed: 0,
     edgesCreated: 0,
   },

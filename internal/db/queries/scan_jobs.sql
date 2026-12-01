@@ -5,13 +5,11 @@
 -- always-RUNNING WATCH rows (WatcherSupervisor never sets it; those are
 -- long-lived server-owned rows, not user actions).
 --
--- RETURNING includes started_by_user_id so the result struct matches
--- ScanJob after migration 00018.
 INSERT INTO scan_jobs (storage_location_id, kind, state, started_at, updated_at, started_by_user_id)
 VALUES (?1, ?2, 'RUNNING', unixepoch(), unixepoch(), ?3)
 RETURNING id, storage_location_id, kind, state, files_seen, files_hashed,
           files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id;
+       started_by_user_id, files_duplicate;
 
 -- name: CountRunningScansForLocationByKind :one
 -- #163/#226: called inside the same transaction as CreateScanJob (see
@@ -32,7 +30,7 @@ WHERE storage_location_id = ?1 AND kind = ?2 AND state = 'RUNNING';
 
 -- name: UpdateScanJobProgress :exec
 UPDATE scan_jobs
-SET files_seen = ?2, files_hashed = ?3, files_failed = ?4, edges_created = ?5, updated_at = unixepoch()
+SET files_seen = ?2, files_hashed = ?3, files_failed = ?4, edges_created = ?5, files_duplicate = ?6, updated_at = unixepoch()
 WHERE id = ?1;
 
 -- name: CompleteScanJob :exec
@@ -75,14 +73,14 @@ WHERE state = 'RUNNING';
 -- name: GetScanJob :one
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 WHERE id = ?1;
 
 -- name: ListRecentScanJobs :many
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 ORDER BY started_at DESC
 LIMIT ?1;
@@ -101,7 +99,7 @@ SELECT COUNT(*) FROM scan_jobs WHERE state = 'RUNNING' AND kind = ?1;
 -- name: GetLatestJobByKind :one
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 WHERE kind = ?1
 ORDER BY id DESC
@@ -110,7 +108,7 @@ LIMIT 1;
 -- name: ListScanJobsFiltered :many
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 WHERE (sqlc.narg('kind') IS NULL OR kind = sqlc.narg('kind'))
   AND (sqlc.narg('state') IS NULL OR state = sqlc.narg('state'))

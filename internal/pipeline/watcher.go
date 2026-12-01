@@ -450,7 +450,7 @@ func (w *WatcherSupervisor) handleWatchItem(ctx context.Context, loc storage.Loc
 		return w.handleRemoval(ctx, item.path, seen, failed)
 	}
 	seen.Add(1)
-	result, err := processFile(ctx, w.deps, loc, item.rec)
+	result, err := processFile(ctx, w.deps, loc, item.rec, false)
 	if errors.Is(err, ErrFileChangedDuringHash) {
 		// Still being written: the writer's next fsnotify event re-triggers
 		// the path once it settles, so this is not a failure.

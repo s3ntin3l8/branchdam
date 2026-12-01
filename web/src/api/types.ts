@@ -178,6 +178,14 @@ export interface Asset {
   smartMatch?: SmartMatch;
 }
 
+export interface AssetDetail extends Asset {
+  duplicateCopies: {
+    storageLocation: string;
+    path: string;
+    lastSeen: number; // Unix seconds
+  }[];
+}
+
 export interface SmartMatch {
   score: number;
   frameMs: number;
@@ -412,6 +420,7 @@ export interface ScanJob {
   state: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
   filesSeen: number;
   filesHashed: number;
+  filesDuplicate: number;
   filesFailed: number;
   edgesCreated: number;
   lastError?: string;

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -85,6 +87,162 @@ func TestRunScanEndToEnd(t *testing.T) {
 		if node.IndexingStatus != "INDEXED_SHALLOW" {
 			t.Errorf("node for %s indexing_status = %q, want INDEXED_SHALLOW (FullHashPolicy=never)", name, node.IndexingStatus)
 		}
+	}
+}
+
+func TestScanRecordsAndReusesDuplicateCopy(t *testing.T) {
+	clock.Freeze(time.Unix(1000, 0))
+	t.Cleanup(clock.Unfreeze)
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalPath := filepath.Join(root, "a-original.jpg")
+	copyPath := filepath.Join(root, "b-copy.jpg")
+	writeFile(t, originalPath, "identical media")
+	writeFile(t, copyPath, "identical media")
+
+	database := openTestDB(t)
+	locationID := seedPipelineLocation(t, database, root)
+	location := storage.Location{ID: locationID, RootPath: root, Tier: "TIER2_EXPORTS"}
+	deps := scanTestDepsN(t, database, root, locationID, 1, 16)
+	deps.FullHashPolicy = "always"
+	var copyHashes atomic.Int32
+	deps.fullHash = func(r io.Reader) (string, error) {
+		if r.(*os.File).Name() == copyPath {
+			copyHashes.Add(1)
+		}
+		return hashing.FullHash(r)
+	}
+
+	run := func(deps ScanDeps, start func(context.Context, ScanDeps, storage.Location) (int64, error)) sqlcgen.ScanJob {
+		t.Helper()
+		id, err := start(ctx, deps, location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return waitJobDone(t, database, id)
+	}
+	presentCopies := func() []sqlcgen.DuplicateCopy {
+		t.Helper()
+		copies, err := database.Reader.ListPresentDuplicateCopiesForLocation(ctx, locationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return copies
+	}
+	assertDuplicateJob := func(job sqlcgen.ScanJob) {
+		t.Helper()
+		if job.State != "COMPLETED" || job.FilesSeen != 2 || job.FilesDuplicate != 1 || job.FilesFailed != 0 {
+			t.Fatalf("scan job = %+v, want completed with two files seen, one duplicate and no failures", job)
+		}
+	}
+
+	first := run(deps, RunScan)
+	assertDuplicateJob(first)
+	if first.FilesHashed != 1 || copyHashes.Load() != 1 {
+		t.Fatalf("scan counters = %+v, copy full-hash calls = %d", first, copyHashes.Load())
+	}
+	node, err := database.Reader.GetLiveNodeByPath(ctx, originalPath)
+	if err != nil || node.FullHash == nil {
+		t.Fatalf("holder: %+v, %v", node, err)
+	}
+	if _, err := database.Reader.GetLiveNodeByPath(ctx, copyPath); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("duplicate unexpectedly has a node, err = %v", err)
+	}
+	copies := presentCopies()
+	if len(copies) != 1 || copies[0].FilePath != copyPath || copies[0].HolderNodeID != node.ID || copies[0].FullHash != *node.FullHash {
+		t.Fatalf("duplicate copies = %+v, want the copy at %s held by node %d", copies, copyPath, node.ID)
+	}
+	copyID := copies[0].ID
+	if _, err := database.ExecInTx(ctx, "UPDATE duplicate_copies SET last_seen_unix = 1 WHERE id = ?", copyID); err != nil {
+		t.Fatal(err)
+	}
+	staleSweep := duplicateSweep{copyPath: copies[0]}
+	assertDuplicateJob(run(deps, RunScan))
+	if marked, err := staleSweep.markMissing(ctx, database); err != nil || marked != 0 {
+		t.Fatalf("older walk must not mark a freshly seen copy missing: marked %d, err = %v", marked, err)
+	}
+	assertDuplicateJob(run(deps, RunSweep))
+	if copyHashes.Load() != 1 {
+		t.Fatalf("copy was hashed again, full-hash calls = %d", copyHashes.Load())
+	}
+	if copies := presentCopies(); len(copies) != 1 || copies[0].LastSeenUnix <= 1 {
+		t.Fatalf("last_seen_unix was not refreshed: %+v", copies)
+	}
+
+	if err := os.Remove(copyPath); err != nil {
+		t.Fatal(err)
+	}
+	failedDeps := deps
+	failedDeps.WalkFn = func(context.Context, string, func(indexer.Record) error) error {
+		return errors.New("walk failed")
+	}
+	if job := run(failedDeps, RunSweep); job.State != "FAILED" || len(presentCopies()) != 1 {
+		t.Fatalf("failed sweep should preserve copy: job = %+v, copies = %+v", job, presentCopies())
+	}
+	if job := run(deps, RunSweep); job.State != "COMPLETED" || job.FilesDuplicate != 0 || len(presentCopies()) != 0 {
+		t.Fatalf("clean sweep should mark removed copy missing: job = %+v, copies = %+v", job, presentCopies())
+	}
+
+	writeFile(t, copyPath, "identical media")
+	assertDuplicateJob(run(deps, RunSweep))
+	if copies := presentCopies(); len(copies) != 1 || copies[0].ID != copyID || copyHashes.Load() != 2 {
+		t.Fatalf("returning copy should be hashed and revive its old row: copies = %+v, hashes = %d", copies, copyHashes.Load())
+	}
+
+	writeFile(t, copyPath, "different contents")
+	if job := run(deps, RunSweep); job.State != "COMPLETED" || job.FilesDuplicate != 0 || len(presentCopies()) != 0 {
+		t.Fatalf("replaced copy should no longer count: job = %+v, copies = %+v", job, presentCopies())
+	}
+	if replacement, err := database.Reader.GetLiveNodeByPath(ctx, copyPath); err != nil || replacement.ID == node.ID {
+		t.Fatalf("replacement should be indexed at its own path: %+v, %v", replacement, err)
+	}
+}
+
+func TestScanReusesDuplicateCopyAtAnExistingShallowNode(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalPath, copyPath := filepath.Join(root, "a.jpg"), filepath.Join(root, "b.jpg")
+	writeFile(t, originalPath, "identical media")
+	writeFile(t, copyPath, "identical media")
+
+	database := openTestDB(t)
+	locationID := seedPipelineLocation(t, database, root)
+	location := storage.Location{ID: locationID, RootPath: root, Tier: "TIER2_EXPORTS"}
+	deps := scanTestDepsN(t, database, root, locationID, 1, 16)
+	var copyHashes atomic.Int32
+	deps.fullHash = func(r io.Reader) (string, error) {
+		if r.(*os.File).Name() == copyPath {
+			copyHashes.Add(1)
+		}
+		return hashing.FullHash(r)
+	}
+	run := func(wantDuplicates int64) {
+		t.Helper()
+		id, err := RunScan(ctx, deps, location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := waitJobDone(t, database, id)
+		if job.State != "COMPLETED" || job.FilesDuplicate != wantDuplicates || job.FilesFailed != 0 {
+			t.Fatalf("scan job = %+v, want %d duplicates and no failures", job, wantDuplicates)
+		}
+	}
+
+	run(0) // Both files begin as shallow nodes.
+	deps.FullHashPolicy = "tier3_and_collision"
+	run(1) // The collision verifies the copy and leaves its existing node shallow.
+	if node, err := database.Reader.GetLiveNodeByPath(ctx, copyPath); err != nil || node.FullHash != nil {
+		t.Fatalf("copy's existing node should remain shallow: %+v, %v", node, err)
+	}
+	run(1)
+	if copyHashes.Load() != 1 {
+		t.Fatalf("the shallow node's copy was hashed %d times, want one", copyHashes.Load())
 	}
 }
 
@@ -1703,7 +1861,7 @@ func TestDrainAndCommitReportsFilesSeenOnEmptyTick(t *testing.T) {
 
 	done := make(chan Stats, 1)
 	go func() {
-		s, _ := drainAndCommit(ctx, deps, locationID, jobID, results, &filesSeen, &filesFailed, uncertain, deps.logOrDiscard())
+		s, _ := drainAndCommit(ctx, deps, locationID, jobID, results, &filesSeen, &filesFailed, new(atomic.Int32), uncertain, deps.logOrDiscard())
 		done <- s
 	}()
 
@@ -1771,7 +1929,7 @@ func TestDrainAndCommitAggregatesMetadataWritten(t *testing.T) {
 
 	done := make(chan Stats, 1)
 	go func() {
-		s, _ := drainAndCommit(ctx, deps, locationID, jobID, results, &filesSeen, &filesFailed, uncertain, deps.logOrDiscard())
+		s, _ := drainAndCommit(ctx, deps, locationID, jobID, results, &filesSeen, &filesFailed, new(atomic.Int32), uncertain, deps.logOrDiscard())
 		done <- s
 	}()
 
@@ -2385,7 +2543,7 @@ func TestProcessFileSkipsFullHashForUnchangedNodeWithStoredHash(t *testing.T) {
 	rec := indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()}
 
 	// First pass: nothing indexed yet -> the full hash is computed.
-	first, err := processFile(ctx, deps, location, rec)
+	first, err := processFile(ctx, deps, location, rec, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2397,7 +2555,7 @@ func TestProcessFileSkipsFullHashForUnchangedNodeWithStoredHash(t *testing.T) {
 	}
 
 	// Second pass: node has a full hash and size+mtime are unchanged.
-	second, err := processFile(ctx, deps, location, rec)
+	second, err := processFile(ctx, deps, location, rec, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2410,7 +2568,7 @@ func TestProcessFileSkipsFullHashForUnchangedNodeWithStoredHash(t *testing.T) {
 	if err := os.Chtimes(path, rec.ModTime, rec.ModTime); err != nil {
 		t.Fatal(err)
 	}
-	third, err := processFile(ctx, deps, location, rec)
+	third, err := processFile(ctx, deps, location, rec, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2494,12 +2652,12 @@ func TestProcessFileRefusesFileChangedSinceRecord(t *testing.T) {
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
 	loc := storage.Location{ID: locationID, Name: "grow", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS"}
 
-	if _, err := processFile(context.Background(), deps, loc, rec); err != nil {
+	if _, err := processFile(context.Background(), deps, loc, rec, false); err != nil {
 		t.Fatalf("stable file: %v", err)
 	}
 	// The copy continues after the record was taken.
 	writeFile(t, path, "first chunk plus a lot more bytes")
-	if _, err := processFile(context.Background(), deps, loc, rec); !errors.Is(err, ErrFileChangedDuringHash) {
+	if _, err := processFile(context.Background(), deps, loc, rec, false); !errors.Is(err, ErrFileChangedDuringHash) {
 		t.Fatalf("grown file: err = %v, want ErrFileChangedDuringHash", err)
 	}
 }

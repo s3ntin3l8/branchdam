@@ -131,7 +131,7 @@ INSERT INTO scan_jobs (storage_location_id, kind, state, started_at, updated_at,
 VALUES (?1, ?2, 'RUNNING', unixepoch(), unixepoch(), ?3)
 RETURNING id, storage_location_id, kind, state, files_seen, files_hashed,
           files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 `
 
 type CreateScanJobParams struct {
@@ -145,9 +145,6 @@ type CreateScanJobParams struct {
 // background SweeperSupervisor's INCREMENTAL passes, NULL for the
 // always-RUNNING WATCH rows (WatcherSupervisor never sets it; those are
 // long-lived server-owned rows, not user actions).
-//
-// RETURNING includes started_by_user_id so the result struct matches
-// ScanJob after migration 00018.
 func (q *Queries) CreateScanJob(ctx context.Context, arg CreateScanJobParams) (ScanJob, error) {
 	row := q.db.QueryRowContext(ctx, createScanJob, arg.StorageLocationID, arg.Kind, arg.StartedByUserID)
 	var i ScanJob
@@ -165,6 +162,7 @@ func (q *Queries) CreateScanJob(ctx context.Context, arg CreateScanJobParams) (S
 		&i.LastError,
 		&i.UpdatedAt,
 		&i.StartedByUserID,
+		&i.FilesDuplicate,
 	)
 	return i, err
 }
@@ -186,7 +184,7 @@ func (q *Queries) FailScanJob(ctx context.Context, arg FailScanJobParams) error 
 const getLatestJobByKind = `-- name: GetLatestJobByKind :one
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 WHERE kind = ?1
 ORDER BY id DESC
@@ -210,6 +208,7 @@ func (q *Queries) GetLatestJobByKind(ctx context.Context, kind string) (ScanJob,
 		&i.LastError,
 		&i.UpdatedAt,
 		&i.StartedByUserID,
+		&i.FilesDuplicate,
 	)
 	return i, err
 }
@@ -217,7 +216,7 @@ func (q *Queries) GetLatestJobByKind(ctx context.Context, kind string) (ScanJob,
 const getScanJob = `-- name: GetScanJob :one
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 WHERE id = ?1
 `
@@ -239,6 +238,7 @@ func (q *Queries) GetScanJob(ctx context.Context, id int64) (ScanJob, error) {
 		&i.LastError,
 		&i.UpdatedAt,
 		&i.StartedByUserID,
+		&i.FilesDuplicate,
 	)
 	return i, err
 }
@@ -246,7 +246,7 @@ func (q *Queries) GetScanJob(ctx context.Context, id int64) (ScanJob, error) {
 const listRecentScanJobs = `-- name: ListRecentScanJobs :many
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 ORDER BY started_at DESC
 LIMIT ?1
@@ -275,6 +275,7 @@ func (q *Queries) ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJo
 			&i.LastError,
 			&i.UpdatedAt,
 			&i.StartedByUserID,
+			&i.FilesDuplicate,
 		); err != nil {
 			return nil, err
 		}
@@ -292,7 +293,7 @@ func (q *Queries) ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJo
 const listScanJobsFiltered = `-- name: ListScanJobsFiltered :many
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
        files_failed, edges_created, started_at, finished_at, last_error, updated_at,
-       started_by_user_id
+       started_by_user_id, files_duplicate
 FROM scan_jobs
 WHERE (?3 IS NULL OR kind = ?3)
   AND (?4 IS NULL OR state = ?4)
@@ -335,6 +336,7 @@ func (q *Queries) ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilt
 			&i.LastError,
 			&i.UpdatedAt,
 			&i.StartedByUserID,
+			&i.FilesDuplicate,
 		); err != nil {
 			return nil, err
 		}
@@ -397,16 +399,17 @@ func (q *Queries) ReconcileOrphanedScanJobs(ctx context.Context, lastError sql.N
 
 const updateScanJobProgress = `-- name: UpdateScanJobProgress :exec
 UPDATE scan_jobs
-SET files_seen = ?2, files_hashed = ?3, files_failed = ?4, edges_created = ?5, updated_at = unixepoch()
+SET files_seen = ?2, files_hashed = ?3, files_failed = ?4, edges_created = ?5, files_duplicate = ?6, updated_at = unixepoch()
 WHERE id = ?1
 `
 
 type UpdateScanJobProgressParams struct {
-	ID           int64
-	FilesSeen    int64
-	FilesHashed  int64
-	FilesFailed  int64
-	EdgesCreated int64
+	ID             int64
+	FilesSeen      int64
+	FilesHashed    int64
+	FilesFailed    int64
+	EdgesCreated   int64
+	FilesDuplicate int64
 }
 
 func (q *Queries) UpdateScanJobProgress(ctx context.Context, arg UpdateScanJobProgressParams) error {
@@ -416,6 +419,7 @@ func (q *Queries) UpdateScanJobProgress(ctx context.Context, arg UpdateScanJobPr
 		arg.FilesHashed,
 		arg.FilesFailed,
 		arg.EdgesCreated,
+		arg.FilesDuplicate,
 	)
 	return err
 }

@@ -270,8 +270,6 @@ type Querier interface {
 	// always-RUNNING WATCH rows (WatcherSupervisor never sets it; those are
 	// long-lived server-owned rows, not user actions).
 	//
-	// RETURNING includes started_by_user_id so the result struct matches
-	// ScanJob after migration 00018.
 	CreateScanJob(ctx context.Context, arg CreateScanJobParams) (ScanJob, error)
 	// Inserts a new session row. cookie_id is 32 random bytes hex-encoded
 	// (length 64, CHECK-enforced). The HMAC tag over cookie_id is computed
@@ -689,6 +687,7 @@ type Querier interface {
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
+	InvalidateChangedDuplicateCopy(ctx context.Context, arg InvalidateChangedDuplicateCopyParams) error
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
@@ -732,6 +731,7 @@ type Querier interface {
 	// overridden field, never one row per node), so no pagination.
 	ListAppSettings(ctx context.Context) ([]AppSetting, error)
 	ListAssetAnnotations(ctx context.Context, nodeID int64) ([]AssetAnnotation, error)
+	ListAssetDuplicateCopies(ctx context.Context, holderNodeID int64) ([]ListAssetDuplicateCopiesRow, error)
 	ListAssetTags(ctx context.Context, nodeID int64) ([]AssetTag, error)
 	// Backs GET /api/v1/users (admin-only). Used by the pairing UI's
 	// "Owned by" selector (when it lands -- today defaults to the creating
@@ -1139,6 +1139,7 @@ type Querier interface {
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	ListPlaces(ctx context.Context) ([]Place, error)
+	ListPresentDuplicateCopiesForLocation(ctx context.Context, storageLocationID int64) ([]DuplicateCopy, error)
 	// (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy
 	// is scored with its master's vectors.
 	ListProxyMasters(ctx context.Context) ([]ListProxyMastersRow, error)
@@ -1358,6 +1359,8 @@ type Querier interface {
 	// recorded id on any future call site that (unlike today's) sometimes pushes
 	// without a fresh remote_asset_id in hand.
 	MarkRemoteSyncStatePushed(ctx context.Context, arg MarkRemoteSyncStatePushedParams) error
+	// Guard against concurrent observations, including within the same second.
+	MarkUnseenDuplicateCopyMissing(ctx context.Context, arg MarkUnseenDuplicateCopyMissingParams) (int64, error)
 	// Phase 1 (#31): at the end of a clean full scan, every ACTIVE node under the
 	// scanned storage location whose last_seen_at predates the scan's start is
 	// gone. TouchMediaNode/InsertMediaNode/RebaseMissingNodePath all bump
@@ -1667,6 +1670,10 @@ type Querier interface {
 	// UpdateMediaNodePromotedColumns above.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
+	// Check the holder and any node at the copy path on the writer. A shallow
+	// node may reuse the copy check but still needs to reconcile metadata. A
+	// node with its own hash or a MISSING node needs the normal hash policy.
+	TouchDuplicateCopy(ctx context.Context, arg TouchDuplicateCopyParams) (int64, error)
 	// Same content at the same path, seen again on a later scan. Records that
 	// and, if the row was MISSING (a file re-created at its old path), reactivates
 	// it in place -- a MISSING row found alive again is not a version collision
@@ -1733,12 +1740,13 @@ type Querier interface {
 	// location (docs/schema.md fix #8's full_hash policy).
 	UpdateMediaNodeFullHash(ctx context.Context, arg UpdateMediaNodeFullHashParams) error
 	UpdateMediaNodeGraphStatus(ctx context.Context, arg UpdateMediaNodeGraphStatusParams) error
-	// Called from reconcileAllMetadata on the scan's touched/rebased branch under
-	// the overwrite-on-differ contract against media_nodes.phash. Kept separate
-	// from UpdateMediaNodePromotedColumns because phash is not always probed on
-	// every pass (it is gated by DisablePerceptualHash and phashStillValid), so
-	// promoted EXIF columns and phash reconcile independently; bumps updated_at
-	// when phash changes, matching UpdateMediaNodePromotedColumns.
+	// Called from reconcilePromotedColumns on the scan's touched/rebased branch
+	// under the overwrite-on-differ contract against media_nodes.phash. Kept
+	// separate from UpdateMediaNodePromotedColumns because phash is not always
+	// probed on every pass (it is gated by DisablePerceptualHash, and for videos by
+	// phashStillValid in scan.go), so promoted EXIF columns and phash reconcile
+	// independently; bumps updated_at when phash changes, matching
+	// UpdateMediaNodePromotedColumns.
 	UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error
 	// #197: the touched/rebased branches' backfill (reconcileAllMetadata ->
 	// reconcilePromotedColumns, internal/pipeline/commit.go) refreshes the
@@ -1795,6 +1803,7 @@ type Querier interface {
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
+	UpsertDuplicateCopy(ctx context.Context, arg UpsertDuplicateCopyParams) error
 	// A file keyword. Outranks auto and lineage, never user or assistant, and
 	// never re-adds a tag a person removed.
 	UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error)

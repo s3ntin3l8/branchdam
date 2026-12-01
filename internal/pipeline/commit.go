@@ -89,6 +89,12 @@ func Commit(ctx context.Context, database *db.DB, locationID int64, results []Re
 }
 
 func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, stats *Stats, uploadedByUserID int64, log *slog.Logger) error {
+	if err := q.InvalidateChangedDuplicateCopy(ctx, sqlcgen.InvalidateChangedDuplicateCopyParams{
+		StorageLocationID: locationID, FilePath: r.Path, SizeBytes: r.Size,
+		MtimeUnix: r.ModTime.Unix(), ComputedHash: r.FullHash,
+	}); err != nil {
+		return fmt.Errorf("invalidate changed duplicate copy: %w", err)
+	}
 	existing, err := q.GetLiveNodeByPath(ctx, r.Path)
 	switch {
 	case err == nil:
@@ -167,7 +173,7 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 					return fmt.Errorf("record full_hash provenance: %w", err)
 				}
 			default:
-				skip, err := skipDuplicateContent(ctx, q, r, existing.ID, stats, log)
+				skip, err := skipDuplicateContent(ctx, q, locationID, r, existing.ID, stats, log)
 				if err != nil {
 					return err
 				}
@@ -221,7 +227,7 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 		//
 		// Defensive: the skip case only matters when another writer raced a
 		// live node with this hash in; do not remove as "unreachable".
-		if skip, err := skipDuplicateContent(ctx, q, r, existing.ID, stats, log); skip || err != nil {
+		if skip, err := skipDuplicateContent(ctx, q, locationID, r, existing.ID, stats, log); skip || err != nil {
 			if err != nil {
 				return err
 			}
@@ -298,7 +304,7 @@ func serverVouchedFullHash(ctx context.Context, q *sqlcgen.Queries, node sqlcgen
 // successor is inserted, which is how a byte-identical copy at a second path
 // is already handled (skipDuplicateContent).
 func commitContentChange(ctx context.Context, q *sqlcgen.Queries, locationID int64, existing sqlcgen.MediaNode, r Result, stats *Stats, uploadedByUserID int64, log *slog.Logger) error {
-	if skip, err := skipDuplicateContent(ctx, q, r, existing.ID, stats, log); err != nil {
+	if skip, err := skipDuplicateContent(ctx, q, locationID, r, existing.ID, stats, log); err != nil {
 		return err
 	} else if skip {
 		if err := q.ArchiveMediaNode(ctx, existing.ID); err != nil {
@@ -343,7 +349,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 		// File content changed at this path: insert new successor and link superseded_by.
 		// Preserves archive delete intent on successor so file touch or tool metadata
 		// rewrites do not silently resurrect a user-deleted asset into active lineage.
-		if skip, err := skipDuplicateContent(ctx, q, r, 0, stats, log); skip || err != nil {
+		if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
 			return err
 		}
 		newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
@@ -387,7 +393,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			if !movePlausible(missing.StorageLocationID, missing.FullHash, locationID, r.FullHash) {
 				continue
 			}
-			if skip, err := skipDuplicateContent(ctx, q, r, missing.ID, stats, log); skip || err != nil {
+			if skip, err := skipDuplicateContent(ctx, q, locationID, r, missing.ID, stats, log); skip || err != nil {
 				return err
 			}
 			stats.Moved++
@@ -424,7 +430,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 		}
 	}
 
-	if skip, err := skipDuplicateContent(ctx, q, r, 0, stats, log); skip || err != nil {
+	if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
 		return err
 	}
 	stats.Inserted++
@@ -458,7 +464,7 @@ func movePlausible(nodeLocID int64, nodeFull *string, locID int64, newFull strin
 // node that would receive the hash (0 for a brand-new node), whose own
 // ownership of the hash is not a duplicate. Only meaningful when a full hash
 // was computed for this pass (Tier 3, or a fast-hash collision).
-func skipDuplicateContent(ctx context.Context, q *sqlcgen.Queries, r Result, selfID int64, stats *Stats, log *slog.Logger) (bool, error) {
+func skipDuplicateContent(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, selfID int64, stats *Stats, log *slog.Logger) (bool, error) {
 	if r.FullHash == "" {
 		return false, nil
 	}
@@ -471,6 +477,16 @@ func skipDuplicateContent(ctx context.Context, q *sqlcgen.Queries, r Result, sel
 	}
 	if existing.ID == selfID {
 		return false, nil
+	}
+	if err := q.UpsertDuplicateCopy(ctx, sqlcgen.UpsertDuplicateCopyParams{
+		StorageLocationID: locationID,
+		FilePath:          r.Path,
+		SizeBytes:         r.Size,
+		MtimeUnix:         r.ModTime.Unix(),
+		FullHash:          r.FullHash,
+		HolderNodeID:      existing.ID,
+	}); err != nil {
+		return false, fmt.Errorf("record duplicate copy: %w", err)
 	}
 	stats.Duplicates++
 	log.Debug("pipeline: identical content already indexed at another path; not indexing this copy",

@@ -201,7 +201,7 @@ func TestRebaseIfMovedCreateFirstRebases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat new: %v", err)
 	}
-	result, err := processFile(ctx, deps, loc, indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()})
+	result, err := processFile(ctx, deps, loc, indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()}, false)
 	if err != nil {
 		t.Fatalf("processFile: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestRebaseIfMovedLeavesDuplicateAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat new: %v", err)
 	}
-	result, err := processFile(ctx, deps, loc, indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()})
+	result, err := processFile(ctx, deps, loc, indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()}, false)
 	if err != nil {
 		t.Fatalf("processFile: %v", err)
 	}
@@ -507,7 +507,7 @@ func TestRebaseIfMovedFullHashMatchRebases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat new: %v", err)
 	}
-	result, err := processFile(ctx, deps, loc, indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()})
+	result, err := processFile(ctx, deps, loc, indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()}, false)
 	if err != nil {
 		t.Fatalf("processFile: %v", err)
 	}

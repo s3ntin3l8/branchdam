@@ -20,6 +20,20 @@ export async function beforeScene({ context, scene }) {
       await route.fulfill({ response, json: { ...await response.json(), enabled: false } });
     });
   }
+  if (scene.name === "asset-duplicate-copies") {
+    await context.route(/\/api\/v1\/assets\/\d+$/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: {
+          ...await response.json(),
+          duplicateCopies: [
+            { storageLocation: "Backup", path: "/media/backup/DSC01101.ARW", lastSeen: 1792058400 },
+          ],
+        },
+      });
+    });
+  }
   // People are fetched from Immich in production; keep this UI fixture offline and deterministic.
   if (scene.name === "asset-people") {
     await context.route("**/api/v1/assets/*/people", (route) => route.fulfill({
