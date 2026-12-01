@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { FieldRow } from "../form/FieldRow";
-import { SMART_SEARCH_MODELS, SmartSearchModelField } from "./SmartSearchModelField";
+import { SMART_SEARCH_MODELS, SmartSearchModelField, smartSearchModelError } from "./SmartSearchModelField";
 
 function Harness({ initial, onChange = vi.fn() }: { initial: string; onChange?: (v: string) => void }) {
   const [value, setValue] = useState(initial);
@@ -77,5 +77,33 @@ describe("SmartSearchModelField", () => {
     await userEvent.click(screen.getByRole("button", { name: "Revert" }));
     expect(screen.getByLabelText("CLIP Model")).toHaveValue("ViT-B-32__openai");
     expect(screen.queryByLabelText("Custom CLIP model name")).not.toBeInTheDocument();
+  });
+
+  it("closes custom once the typed name is a curated one", async () => {
+    render(<Harness initial="ViT-L-14__openai" />);
+    const input = screen.getByLabelText("Custom CLIP model name");
+    await userEvent.clear(input);
+    await userEvent.type(input, "XLM-Roberta-Large-Vit-B-16Plus");
+    expect(screen.getByLabelText("CLIP Model")).toHaveValue("XLM-Roberta-Large-Vit-B-16Plus");
+    expect(screen.queryByLabelText("Custom CLIP model name")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("CLIP Model")).toHaveAccessibleDescription(/German, English and many more languages/);
+  });
+
+  it("says why a custom name would be rejected, as the server does", async () => {
+    render(<Harness initial="ViT-L-14__openai" />);
+    const input = screen.getByLabelText("Custom CLIP model name");
+    expect(input).not.toHaveAttribute("aria-invalid");
+    await userEvent.type(input, "/x");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(/cannot contain whitespace or slashes/);
+
+    expect(smartSearchModelError("ViT-L-14__openai")).toBeNull();
+    expect(smartSearchModelError("")).toMatch(/Enter a model name/);
+    for (const bad of ["my model", "a/b", "a\\b", "a\tb", "a\nb"]) {
+      expect(smartSearchModelError(bad), bad).toMatch(/whitespace or slashes/);
+    }
+    expect(smartSearchModelError("x".repeat(64))).toBeNull();
+    expect(smartSearchModelError("x".repeat(65))).toMatch(/at most 64/);
+    expect(smartSearchModelError("ä".repeat(33))).toMatch(/at most 64/);
   });
 });

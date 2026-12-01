@@ -29,6 +29,18 @@ function isCurated(value: string): boolean {
   return SMART_SEARCH_MODELS.some((m) => m.name === value);
 }
 
+// smartSearchModelError mirrors the server's validateFacesModel
+// (internal/settings/registry.go): a non-empty name of at most 64 bytes
+// with no space, tab, newline, "/" or "\". It returns why a name would be
+// rejected, or null, so Save is withheld instead of bouncing off a 400.
+// eslint-disable-next-line react-refresh/only-export-components
+export function smartSearchModelError(value: string): string | null {
+  if (value === "") return "Enter a model name.";
+  if (new TextEncoder().encode(value).length > 64) return "Model names are at most 64 characters.";
+  if (/[/\\ \t\n]/.test(value)) return "Model names cannot contain whitespace or slashes.";
+  return null;
+}
+
 interface SmartSearchModelFieldProps {
   value: string;
   onChange: (value: string) => void;
@@ -42,15 +54,17 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
   const ids = useFieldIds();
   const detailId = useId();
   const customId = useId();
+  const errorId = useId();
   // choseCustom keeps the text input open after picking "Custom" while the
-  // typed name is still a curated one. A value change that did not come
-  // from this control (save, revert, another tab) closes it again.
+  // name is still the curated one it started from. A value change that did
+  // not come from this control (revert, another tab) closes it again, and so
+  // does typing a curated name: the select then shows that option.
   const [choseCustom, setChoseCustom] = useState(false);
   const [seen, setSeen] = useState(value);
   const [emitted, setEmitted] = useState<string | null>(null);
   if (value !== seen) {
     setSeen(value);
-    if (value !== emitted) setChoseCustom(false);
+    if (value !== emitted || isCurated(value)) setChoseCustom(false);
   }
   const emit = (next: string) => {
     setEmitted(next);
@@ -63,6 +77,7 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
     ? "Any CLIP model name the ML service knows. Check the model card for its languages and RAM."
     : selected?.detail;
   const describedBy = [ids?.docId, detailId].filter(Boolean).join(" ");
+  const error = custom ? smartSearchModelError(value) : null;
 
   return (
     <div className="space-y-2">
@@ -95,13 +110,19 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
           id={customId}
           type="text"
           aria-label="Custom CLIP model name"
-          aria-describedby={detailId}
+          aria-describedby={error ? `${detailId} ${errorId}` : detailId}
+          aria-invalid={error ? true : undefined}
           value={value}
           disabled={disabled}
           placeholder="e.g. ViT-L-14__openai"
           onChange={(e) => emit(e.target.value)}
           className={INPUT_CLASS}
         />
+      )}
+      {error && (
+        <p id={errorId} className="text-xs text-red-400">
+          {error}
+        </p>
       )}
       <p id={detailId} className="text-xs text-neutral-400">
         {detail} {REINDEX}

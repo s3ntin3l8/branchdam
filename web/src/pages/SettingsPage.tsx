@@ -18,7 +18,7 @@ import { PlacesSettings } from "../components/settings/PlacesSettings";
 import { TagRulesSettings } from "../components/settings/TagRulesSettings";
 import FaceStatusCard from "../components/settings/FaceStatusCard";
 import SmartSearchStatusCard from "../components/settings/SmartSearchStatusCard";
-import { SmartSearchModelField } from "../components/settings/SmartSearchModelField";
+import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
 import AssistantTagRevert from "../components/AssistantTagRevert";
@@ -188,9 +188,11 @@ function SettingsFieldEditor({
   const secretEmpty = field.secret && draft === "";
   const secretBlocked = field.secret && !secretsAvailable;
   const numberInvalid = field.type === "int" && typeof draft === "number" && Number.isNaN(draft);
-  // A blank custom model name would only bounce off the server's validator.
-  const modelEmpty = field.key === "smartSearch.model" && typeof draft === "string" && draft.trim() === "";
-  const canSave = field.editable && dirty && !secretEmpty && !secretBlocked && !numberInvalid && !modelEmpty;
+  // A custom model name the server's validator rejects would only bounce
+  // off it with a 400; the field shows why instead.
+  const modelInvalid =
+    field.key === "smartSearch.model" && typeof draft === "string" && smartSearchModelError(draft) !== null;
+  const canSave = field.editable && dirty && !secretEmpty && !secretBlocked && !numberInvalid && !modelInvalid;
 
   return (
     <FieldRow

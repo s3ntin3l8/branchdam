@@ -661,7 +661,7 @@ describe("SettingsPage", () => {
     }
   });
 
-  it("edits the smart search model with the curated select and never saves a blank custom name", async () => {
+  it("edits the smart search model with the curated select and never saves an invalid custom name", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
@@ -683,8 +683,15 @@ describe("SettingsPage", () => {
 
     const select = await screen.findByLabelText("CLIP Model");
     await user.selectOptions(select, "Custom model name…");
-    await user.clear(screen.getByLabelText("Custom CLIP model name"));
+    const custom = screen.getByLabelText("Custom CLIP model name");
+    await user.clear(custom);
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await user.type(custom, "my model");
+    expect(custom).toHaveAccessibleDescription(/cannot contain whitespace or slashes/);
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await user.clear(custom);
+    await user.type(custom, "ViT-L-14__openai");
+    expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument();
 
     await user.selectOptions(select, "XLM-Roberta-Large-Vit-B-16Plus");
     await user.click(await screen.findByRole("button", { name: "Save" }));
