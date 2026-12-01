@@ -50,11 +50,26 @@ func (q *Queries) CompleteScanJobWithWarning(ctx context.Context, arg CompleteSc
 	return err
 }
 
-const countRunningScanJobs = `-- name: CountRunningScanJobs :one
-SELECT COUNT(*)
-       FROM scan_jobs WHERE state = 'RUNNING' AND kind != 'WATCH'
+const countRunningJobsByKind = `-- name: CountRunningJobsByKind :one
+SELECT COUNT(*) FROM scan_jobs WHERE state = 'RUNNING' AND kind = ?1
 `
 
+// Called in the same transaction as CreateScanJob for a job kind that runs
+// one at a time (TAG_SUGGESTIONS).
+func (q *Queries) CountRunningJobsByKind(ctx context.Context, kind string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRunningJobsByKind, kind)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRunningScanJobs = `-- name: CountRunningScanJobs :one
+SELECT COUNT(*)
+       FROM scan_jobs WHERE state = 'RUNNING' AND kind IN ('FULL_SCAN', 'INCREMENTAL')
+`
+
+// Scans only: WATCH rows are RUNNING for their whole life and
+// TAG_SUGGESTIONS jobs read no storage.
 func (q *Queries) CountRunningScanJobs(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countRunningScanJobs)
 	var count int64
@@ -166,6 +181,37 @@ type FailScanJobParams struct {
 func (q *Queries) FailScanJob(ctx context.Context, arg FailScanJobParams) error {
 	_, err := q.db.ExecContext(ctx, failScanJob, arg.ID, arg.LastError)
 	return err
+}
+
+const getLatestJobByKind = `-- name: GetLatestJobByKind :one
+SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
+       files_failed, edges_created, started_at, finished_at, last_error, updated_at,
+       started_by_user_id
+FROM scan_jobs
+WHERE kind = ?1
+ORDER BY id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetLatestJobByKind(ctx context.Context, kind string) (ScanJob, error) {
+	row := q.db.QueryRowContext(ctx, getLatestJobByKind, kind)
+	var i ScanJob
+	err := row.Scan(
+		&i.ID,
+		&i.StorageLocationID,
+		&i.Kind,
+		&i.State,
+		&i.FilesSeen,
+		&i.FilesHashed,
+		&i.FilesFailed,
+		&i.EdgesCreated,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.LastError,
+		&i.UpdatedAt,
+		&i.StartedByUserID,
+	)
+	return i, err
 }
 
 const getScanJob = `-- name: GetScanJob :one

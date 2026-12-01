@@ -25,6 +25,7 @@ const kindBadge: Record<ScanJob["kind"], string> = {
   FULL_SCAN: "bg-indigo-950 text-indigo-300 border-indigo-800",
   INCREMENTAL: "bg-amber-950 text-amber-300 border-amber-800",
   WATCH: "bg-purple-950 text-purple-300 border-purple-800",
+  TAG_SUGGESTIONS: "bg-teal-950 text-teal-300 border-teal-800",
 };
 
 function getJobStateDisplay(job: Pick<ScanJob, "kind" | "state">): {
@@ -56,11 +57,12 @@ function getJobStateDisplay(job: Pick<ScanJob, "kind" | "state">): {
     CANCELLED: "bg-neutral-800 text-neutral-400 border-neutral-700",
   };
 
+  const what = job.kind === "TAG_SUGGESTIONS" ? "Tag suggestion job" : "Scan";
   const titleMap: Partial<Record<ScanJob["state"], string>> = {
-    RUNNING: "Scan in progress",
-    COMPLETED: "Scan completed successfully",
-    FAILED: "Scan encountered errors",
-    CANCELLED: "Scan was cancelled or interrupted",
+    RUNNING: `${what} in progress`,
+    COMPLETED: `${what} completed successfully`,
+    FAILED: `${what} encountered errors`,
+    CANCELLED: `${what} was cancelled or interrupted`,
   };
 
   return {
@@ -166,7 +168,7 @@ export default function IngestJobsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="font-semibold text-neutral-300 uppercase tracking-wider text-[11px]">Filter Jobs</div>
           {/* Quick presets */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
             <button
               type="button"
               onClick={() => updateFilters({ kind: null })}
@@ -211,6 +213,17 @@ export default function IngestJobsPage() {
             >
               Watchers
             </button>
+            <button
+              type="button"
+              onClick={() => updateFilters({ kind: "TAG_SUGGESTIONS" })}
+              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                kind === "TAG_SUGGESTIONS"
+                  ? "bg-teal-900 text-teal-200 border border-teal-700"
+                  : "bg-neutral-800 text-neutral-400 hover:bg-neutral-750 hover:text-neutral-200"
+              }`}
+            >
+              Suggestions
+            </button>
           </div>
         </div>
 
@@ -227,6 +240,7 @@ export default function IngestJobsPage() {
               <option value="FULL_SCAN">FULL_SCAN</option>
               <option value="INCREMENTAL">INCREMENTAL</option>
               <option value="WATCH">WATCH</option>
+              <option value="TAG_SUGGESTIONS">SUGGESTIONS</option>
             </select>
           </div>
 
@@ -321,7 +335,8 @@ export default function IngestJobsPage() {
                         {j.lastError || "—"}
                       </td>
                       <td className="py-2.5 px-4 text-right">
-                        {j.state === "RUNNING" ? (
+                        {/* A tag suggestion job is not a scan: it cannot be cancelled here. */}
+                        {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" ? (
                           <button
                             type="button"
                             disabled={cancelMutation.isPending}

@@ -125,6 +125,9 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Put(api, "/api/v1/tag-rules/{id}", s.handleUpdateTagRule)
 	huma.Delete(api, "/api/v1/tag-rules/{id}", s.handleDeleteTagRule)
 	huma.Post(api, "/api/v1/tag-rules/{id}/preview", s.handlePreviewSavedTagRule)
+	huma.Get(api, "/api/v1/tag-rules/suggestions", s.handleListTagRuleSuggestions)
+	huma.Post(api, "/api/v1/tag-rules/suggestions/run", s.handleRunTagRuleSuggestions)
+	huma.Post(api, "/api/v1/tag-rules/suggestions/{prompt}/accept", s.handleAcceptTagRuleSuggestion)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Register(api, huma.Operation{

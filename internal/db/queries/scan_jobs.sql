@@ -88,8 +88,24 @@ ORDER BY started_at DESC
 LIMIT ?1;
 
 -- name: CountRunningScanJobs :one
+-- Scans only: WATCH rows are RUNNING for their whole life and
+-- TAG_SUGGESTIONS jobs read no storage.
 SELECT COUNT(*)
-       FROM scan_jobs WHERE state = 'RUNNING' AND kind != 'WATCH';
+       FROM scan_jobs WHERE state = 'RUNNING' AND kind IN ('FULL_SCAN', 'INCREMENTAL');
+
+-- name: CountRunningJobsByKind :one
+-- Called in the same transaction as CreateScanJob for a job kind that runs
+-- one at a time (TAG_SUGGESTIONS).
+SELECT COUNT(*) FROM scan_jobs WHERE state = 'RUNNING' AND kind = ?1;
+
+-- name: GetLatestJobByKind :one
+SELECT id, storage_location_id, kind, state, files_seen, files_hashed,
+       files_failed, edges_created, started_at, finished_at, last_error, updated_at,
+       started_by_user_id
+FROM scan_jobs
+WHERE kind = ?1
+ORDER BY id DESC
+LIMIT 1;
 
 -- name: ListScanJobsFiltered :many
 SELECT id, storage_location_id, kind, state, files_seen, files_hashed,

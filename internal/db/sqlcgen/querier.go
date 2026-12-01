@@ -161,6 +161,11 @@ type Querier interface {
 	// its complement, `>=`), so a misconfigured remote's silent backlog is
 	// visible in logs instead of only discoverable via a direct SQLite query.
 	CountRemoteSyncStateExhausted(ctx context.Context, arg CountRemoteSyncStateExhaustedParams) (int64, error)
+	// Called in the same transaction as CreateScanJob for a job kind that runs
+	// one at a time (TAG_SUGGESTIONS).
+	CountRunningJobsByKind(ctx context.Context, kind string) (int64, error)
+	// Scans only: WATCH rows are RUNNING for their whole life and
+	// TAG_SUGGESTIONS jobs read no storage.
 	CountRunningScanJobs(ctx context.Context) (int64, error)
 	// #163/#226: called inside the same transaction as CreateScanJob (see
 	// pipeline.createScanJob) so the check-then-insert is one atomic unit, not
@@ -176,6 +181,7 @@ type Querier interface {
 	// long-lived by design, so they must not block (or be blocked by) either.
 	CountRunningScansForLocationByKind(ctx context.Context, arg CountRunningScansForLocationByKindParams) (int64, error)
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
+	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
 	CountUserPATs(ctx context.Context, userID int64) (int64, error)
 	// Local auth queries. The handlers in internal/httpapi/local_auth.go
 	// and the middleware in internal/auth/session.go both go through these --
@@ -310,6 +316,7 @@ type Querier interface {
 	DeleteAllFacePeople(ctx context.Context) (int64, error)
 	DeleteAllFaceRejections(ctx context.Context) error
 	DeleteAllFaceScanStates(ctx context.Context) (int64, error)
+	DeleteAllTagRuleSuggestions(ctx context.Context) error
 	// "Revert to config" deletes the row -- this is what makes provenance
 	// recoverable rather than merely resettable to some other stored value.
 	DeleteAppSetting(ctx context.Context, key string) error
@@ -383,6 +390,7 @@ type Querier interface {
 	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
+	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
 	// PromoteUserToAdmin, used by user-management flows (an admin-UI
@@ -477,6 +485,7 @@ type Querier interface {
 	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
 	GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
+	GetLatestJobByKind(ctx context.Context, kind string) (ScanJob, error)
 	// Retrieves the most recent media node at a given path, including archived rows.
 	GetLatestNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
 	GetLatestProcessedAgentEventByAgent(ctx context.Context, agentID string) (GetLatestProcessedAgentEventByAgentRow, error)
@@ -553,6 +562,7 @@ type Querier interface {
 	// rename has one obvious place to land.
 	GetSystemUserID(ctx context.Context) (int64, error)
 	GetTagRule(ctx context.Context, id int64) (TagRule, error)
+	GetTagRuleSuggestion(ctx context.Context, prompt string) (TagRuleSuggestion, error)
 	// Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
 	// in its file name. Only a node that is TRASHED right now and has a
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
@@ -675,6 +685,7 @@ type Querier interface {
 	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
+	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
@@ -1201,6 +1212,11 @@ type Querier interface {
 	// edges ListDerivedTagLineage follows: the nodes whose lineage rows a tag
 	// write on the given nodes can change.
 	ListTagLineageScope(ctx context.Context, nodeIds string) ([]int64, error)
+	// Tag-rule suggestions: the last suggestion job's proposals. See
+	// internal/smartsearch/suggest.go and docs/smart-search.md.
+	// Proposals whose prompt no rule (enabled or not) uses yet, most matches
+	// first. Compared case-insensitively: CLIP prompts are case-insensitive.
+	ListTagRuleSuggestions(ctx context.Context) ([]TagRuleSuggestion, error)
 	// Tag rules: a CLIP text prompt that assigns a tag (source auto) to every
 	// indexed node scoring at or above threshold. See internal/smartsearch
 	// (rules.go) and docs/smart-search.md.

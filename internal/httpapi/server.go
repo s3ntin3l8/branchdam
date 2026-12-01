@@ -172,12 +172,21 @@ type Deps struct {
 	// TagRules, if set, is asked to re-sweep the auto tags after a tag
 	// rule is created, updated or deleted (the smart-search worker).
 	TagRules TagRuleSweeper
+	// TagSuggestions, if set, runs the tag-rule suggestion job (the
+	// smart-search worker).
+	TagSuggestions TagRuleSuggester
 }
 
 // TagRuleSweeper re-applies the tag rules to every indexed asset in the
 // background (smartsearch.Worker).
 type TagRuleSweeper interface {
 	RequestRuleSweep()
+}
+
+// TagRuleSuggester starts a tag-rule suggestion job and returns its
+// scan_jobs id (smartsearch.Worker.StartSuggestions).
+type TagRuleSuggester interface {
+	StartSuggestions(ctx context.Context, userID int64) (int64, error)
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -260,6 +269,7 @@ type Server struct {
 	faceCrops      *faces.Crops
 	smartSearch    *smartsearch.Searcher
 	tagRules       TagRuleSweeper
+	tagSuggest     TagRuleSuggester
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	requestRestart func()
@@ -375,6 +385,7 @@ func New(d Deps) *Server {
 		faces:          d.Faces,
 		smartSearch:    d.SmartSearch,
 		tagRules:       d.TagRules,
+		tagSuggest:     d.TagSuggestions,
 		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,

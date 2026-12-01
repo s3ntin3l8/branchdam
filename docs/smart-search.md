@@ -126,6 +126,43 @@ person in an admin group: assistants (MCP sessions, `mcp:*` tokens) and devices 
   and is not audited. It returns `503` while smart search is off, the service is unreachable
   or the index is loading, like a search.
 
+### Tag rule suggestions
+
+Admins need not guess which concepts occur in the library: a suggestion job scores a
+built-in vocabulary and proposes rules worth adding. Code: `internal/smartsearch/suggest.go`,
+`internal/httpapi/tag_rule_suggestions.go`; the Suggestions panel under the tag rules.
+
+- **Vocabulary.** About 350 short concepts for photo and video libraries (scenes, subjects,
+  activities, shot types such as *aerial shot*, *underwater*, *night city*), embedded as
+  `internal/smartsearch/vocabulary.txt`: an English CLIP prompt and a German tag name per
+  line. Prompts are lowercase ASCII (they travel in a URL path).
+- **Job.** An admin starts it; it is a `scan_jobs` row of kind `TAG_SUGGESTIONS` in the jobs
+  list (`filesSeen` = prompts scored, `filesFailed` = prompts the service refused). It
+  encodes each prompt once per model (kept in memory for the next run, apart from the search
+  cache), with no transaction open, and counts the indexed assets whose best frame scores at
+  or above 0.24 (the editor's default threshold). Prompts that match between 0.5% and 30% of
+  the indexed assets are proposed, most matches first; prompts any rule (enabled or not)
+  already uses (ignoring case and surrounding spaces) are left out. The result replaces the
+  stored proposals in one transaction.
+  One job runs at a time; a refused prompt is skipped, while the service being down or the
+  index changing model fails the job. A job cut short by shutdown ends `CANCELLED`.
+- **Accept** creates the rule **disabled** (the proposal's prompt and German tag, threshold
+  0.24) and removes the proposal: preview, tune and enable it in the editor. Nothing is ever
+  enabled automatically. **Dismiss** hides a proposal in this browser only (local storage).
+
+Every route is for an admin person, `GET` included; devices and assistants are refused.
+
+- `GET /api/v1/tag-rules/suggestions`: `suggestions` (`prompt, tagName, matchCount,
+  sampleNodeIds`: up to five asset ids, best first; prompts that gained a rule since the
+  job ran are left out) and `job` (the latest suggestion job, absent before the first).
+- `POST /api/v1/tag-rules/suggestions/run`: starts a job, returns `{jobId}`; audited as
+  `tag_rule.suggestions_run`. `409` while one runs, `503` while smart search is off or the
+  index is loading.
+- `POST /api/v1/tag-rules/suggestions/{prompt}/accept` (`prompt` percent-encoded): returns
+  the new rule; audited as `tag_rule.created` with `"suggested": true`. `404` for a prompt
+  with no proposal, `409` when a rule already uses it (compared like the list:
+  ignoring ASCII case and surrounding spaces).
+
 ## Model and licence
 
 The default model is `ViT-B-32__openai` (OpenAI CLIP ViT-B/32, MIT licence, as packaged by
