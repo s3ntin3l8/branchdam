@@ -160,7 +160,8 @@ Every route is for an admin person, `GET` included; devices and assistants are r
   index is loading.
 - `POST /api/v1/tag-rules/suggestions/{prompt}/accept` (`prompt` percent-encoded): returns
   the new rule; audited as `tag_rule.created` with `"suggested": true`. `404` for a prompt
-  with no proposal, `409` when a rule already uses it.
+  with no proposal, `409` when a rule already uses it (compared like the list:
+  ignoring ASCII case and surrounding spaces).
 
 ## Model and licence
 

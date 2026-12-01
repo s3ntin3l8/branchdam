@@ -210,3 +210,16 @@ func TestSuggestionJob(t *testing.T) {
 		t.Fatalf("after Wait: %v", err)
 	}
 }
+
+func TestPromptKeyMatchesSQLiteFolding(t *testing.T) {
+	for in, want := range map[string]string{
+		"  Beach ":   "beach",
+		"NIGHT City": "night city",
+		"\tsnow":     "\tsnow", // SQLite trim() strips spaces only
+		"ÜBER":       "Über",   // SQLite lower() folds ASCII only
+	} {
+		if got := promptKey(in); got != want {
+			t.Errorf("promptKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
