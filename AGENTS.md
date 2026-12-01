@@ -101,6 +101,7 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/immichml` | HTTP client for Immich's machine-learning service (`/predict`, `/ping`, no redirects, `ErrUnavailable`), shared by faces and smart search; CLIP `EncodeImage`/`EncodeText` |
 | `internal/immich` | Minimal Immich HTTP client for the external-library scan trigger; no DB access |
 | `internal/metadata` | Pure planning of which EXIF/XMP identity tags a child inherits from its parent |
+| `internal/mediatype` | Shared filename extension registry for images, still RAW, video, camera-original video, and sidecars |
 | `internal/naming` | Filename-stem normalization and the ingest naming template, shared by pipeline and graph |
 | `internal/pairing` | Per-device API key mint/rotate/revoke for agent auth; QR credential sealing; rotated-key delivery through the handshake and adoption on first use |
 | `internal/projectfile` | Tier-1 project-file parsers (`.dam.json`, `.drp`, `.fcpxml`, `.edl`, `.prproj`) |

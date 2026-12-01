@@ -34,8 +34,7 @@ func normalize(ext string) string {
 
 // IsVideo reports whether ext is a recognized video extension, including camera originals.
 func IsVideo(ext string) bool {
-	ext = normalize(ext)
-	return videoExts[ext] || cameraRawVideoExts[ext]
+	return videoExts[normalize(ext)] || IsCameraRawVideo(ext)
 }
 
 // IsImage reports whether ext is a recognized still image extension, including camera RAW.

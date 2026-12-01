@@ -271,6 +271,40 @@ func TestCacheGenerateVideoPoster(t *testing.T) {
 	}
 }
 
+func TestCacheGenerateCameraOriginalPoster(t *testing.T) {
+	dir := t.TempDir()
+	var poster bytes.Buffer
+	if err := jpeg.Encode(&poster, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	posterPath := filepath.Join(dir, "poster.jpg")
+	if err := os.WriteFile(posterPath, poster.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexec /bin/cat \"$POSTER_JPEG\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("POSTER_JPEG", posterPath)
+
+	c := New(t.TempDir(), tempDirGuard(t), probe.New(), 500)
+	for _, ext := range []string{".mxf", ".braw"} {
+		t.Run(ext, func(t *testing.T) {
+			path := filepath.Join(dir, "camera-original"+ext)
+			if err := os.WriteFile(path, []byte("video fixture"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			data, err := c.Generate(context.Background(), path)
+			if err != nil {
+				t.Fatalf("Generate via ffmpeg fallback: %v", err)
+			}
+			if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+				t.Fatalf("generated poster is not a decodable JPEG: %v", err)
+			}
+		})
+	}
+}
+
 // TestCacheGenerateVideoExtensionGate proves decodeFallback never invokes
 // ffmpeg for a non-video extension, even when the file's actual CONTENT is a
 // perfectly decodable video -- ffmpeg detects container format from

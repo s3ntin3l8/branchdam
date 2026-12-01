@@ -20,11 +20,17 @@ import (
 
 func TestGraphRoleExtensionsAreDisjoint(t *testing.T) {
 	for ext := range exportExts {
+		if normalized := strings.ToLower(strings.TrimPrefix(ext, ".")); ext != normalized {
+			t.Errorf("export extension key %q must be normalized to %q", ext, normalized)
+		}
 		if mediatype.IsRaw(ext) {
 			t.Errorf("%q is both a still RAW and an export", ext)
 		}
 	}
 	for ext := range proxyExts {
+		if normalized := strings.ToLower(strings.TrimPrefix(ext, ".")); ext != normalized {
+			t.Errorf("proxy extension key %q must be normalized to %q", ext, normalized)
+		}
 		if mediatype.IsRaw(ext) {
 			t.Errorf("%q is both a still RAW and a proxy", ext)
 		}
