@@ -79,6 +79,9 @@ func (w *uploadResponseWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
+// Unwrap exposes the underlying writer to http.ResponseController, so a
+// handler that manages its own connection deadlines (the tus handler) still
+// reaches the real ResponseWriter through this wrapper.
 func (w *uploadResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *uploadResponseWriter) FlushError() error {

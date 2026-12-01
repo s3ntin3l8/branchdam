@@ -81,11 +81,15 @@ const defaultSignedMaxBodyBytes int64 = 16 * 1024 * 1024
 // (method\npath\nnonce\ntimestamp\nbody) was never defined for it.
 // Forcing signature validation on upload would either regress the
 // streaming optimization (PR #390) by demanding full in-memory buffering
-// of up to 50 GiB, or fail every legitimate upload. Operators may add
+// of up to 50 GiB, or fail every legitimate upload. The resumable (tus)
+// mount under /api/v1/agent/uploads/tus is exempt for the same reason: its
+// PATCH bodies are the media stream itself. Operators may add
 // additional paths via agent.skipSignaturePaths in config.yaml; matching
 // is by exact path or strings.HasPrefix when the entry ends in '/'.
 var defaultSkipSignaturePaths = []string{
 	"/api/v1/agent/upload",
+	"/api/v1/agent/uploads/tus",
+	"/api/v1/agent/uploads/tus/",
 }
 
 const (

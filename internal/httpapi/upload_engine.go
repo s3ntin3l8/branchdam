@@ -240,27 +240,14 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, err
 	}
 
-	rawFilename := strings.TrimSpace(params.Filename)
-	if strings.Contains(rawFilename, "/") || strings.Contains(rawFilename, "\\") || strings.Contains(rawFilename, "..") {
-		return nil, ErrInvalidFilename
-	}
-	cleanFilename := filepath.Base(filepath.Clean(rawFilename))
-	if cleanFilename == "" || cleanFilename == "." || cleanFilename == "/" || cleanFilename == "\\" {
-		cleanFilename = "upload_" + strconv.FormatInt(clock.Real().UnixNano(), 10) + ".bin"
-	}
-	if strings.Contains(cleanFilename, "/") || strings.Contains(cleanFilename, "\\") || strings.Contains(cleanFilename, "..") {
-		return nil, ErrInvalidFilename
-	}
-	if strings.HasSuffix(strings.ToLower(cleanFilename), ".part") {
-		return nil, ErrInvalidFilename
+	cleanFilename, err := cleanUploadFilename(params.Filename)
+	if err != nil {
+		return nil, err
 	}
 
-	cameraModel := strings.TrimSpace(params.CameraModel)
-	if cameraModel == "" {
-		cameraModel = "unknown_camera"
-	}
-	if strings.Contains(cameraModel, "/") || strings.Contains(cameraModel, "\\") || strings.Contains(cameraModel, "..") {
-		return nil, ErrInvalidCameraModel
+	cameraModel, err := normalizeCameraModel(params.CameraModel)
+	if err != nil {
+		return nil, err
 	}
 
 	capturedAtUnix := params.CapturedAtUnix
@@ -281,17 +268,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			OriginalName: cleanFilename,
 		})
 	} else if params.RelativePath != "" {
-		cleanedRel := filepath.Clean(params.RelativePath)
-		cleanedRel = strings.TrimPrefix(cleanedRel, string(filepath.Separator))
-		cleanedRel = strings.TrimPrefix(cleanedRel, "/")
-		cleanedRel = strings.TrimPrefix(cleanedRel, "\\")
-		if !filepath.IsLocal(cleanedRel) {
-			return nil, fmt.Errorf("%w: cannot escape root", ErrInvalidPath)
-		}
-		if filepath.Base(cleanedRel) == cleanFilename {
-			relPath = cleanedRel
-		} else {
-			relPath = filepath.Join(cleanedRel, cleanFilename)
+		relPath, err = resolveUploadRelativePath(params.RelativePath, cleanFilename)
+		if err != nil {
+			return nil, err
 		}
 	} else {
 		relPath = cleanFilename
@@ -568,6 +547,60 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		RelativePath: cleanRel,
 		Asset:        toAssetDTO(insertedNode),
 	}, nil
+}
+
+// cleanUploadFilename normalises an upload's original filename. It refuses
+// separators and parent-directory segments (which would escape the target
+// directory or smuggle a .part staging marker into the archive) and generates a
+// name when the client sent none. Shared by the single-request upload and the
+// resumable (tus) route, which validates it at creation, before any byte is
+// transferred.
+func cleanUploadFilename(raw string) (string, error) {
+	rawFilename := strings.TrimSpace(raw)
+	if strings.Contains(rawFilename, "/") || strings.Contains(rawFilename, "\\") || strings.Contains(rawFilename, "..") {
+		return "", ErrInvalidFilename
+	}
+	cleanFilename := filepath.Base(filepath.Clean(rawFilename))
+	if cleanFilename == "" || cleanFilename == "." || cleanFilename == "/" || cleanFilename == "\\" {
+		cleanFilename = "upload_" + strconv.FormatInt(clock.Real().UnixNano(), 10) + ".bin"
+	}
+	if strings.Contains(cleanFilename, "/") || strings.Contains(cleanFilename, "\\") || strings.Contains(cleanFilename, "..") {
+		return "", ErrInvalidFilename
+	}
+	if strings.HasSuffix(strings.ToLower(cleanFilename), ".part") {
+		return "", ErrInvalidFilename
+	}
+	return cleanFilename, nil
+}
+
+// normalizeCameraModel trims and validates the camera model used by the naming
+// template, defaulting to "unknown_camera".
+func normalizeCameraModel(raw string) (string, error) {
+	cameraModel := strings.TrimSpace(raw)
+	if cameraModel == "" {
+		return "unknown_camera", nil
+	}
+	if strings.Contains(cameraModel, "/") || strings.Contains(cameraModel, "\\") || strings.Contains(cameraModel, "..") {
+		return "", ErrInvalidCameraModel
+	}
+	return cameraModel, nil
+}
+
+// resolveUploadRelativePath validates a client-supplied relative subpath (used
+// instead of the naming template) and appends the filename when the subpath
+// does not already name the file.
+func resolveUploadRelativePath(rawRel, cleanFilename string) (string, error) {
+	cleanedRel := filepath.Clean(rawRel)
+	cleanedRel = strings.TrimPrefix(cleanedRel, string(filepath.Separator))
+	cleanedRel = strings.TrimPrefix(cleanedRel, "/")
+	cleanedRel = strings.TrimPrefix(cleanedRel, "\\")
+	if !filepath.IsLocal(cleanedRel) {
+		return "", fmt.Errorf("%w: cannot escape root", ErrInvalidPath)
+	}
+	if filepath.Base(cleanedRel) == cleanFilename {
+		return cleanedRel, nil
+	}
+	return filepath.Join(cleanedRel, cleanFilename), nil
 }
 
 func advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext string, collisionCount int) (cleanRel, targetPath, targetFileName string, err error) {

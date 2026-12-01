@@ -1,0 +1,129 @@
+package tusupload
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tus/tusd/v2/pkg/handler"
+
+	"github.com/s3ntin3l8/branchdam/internal/clock"
+)
+
+func TestParamsFromMetaData(t *testing.T) {
+	params, err := ParamsFromMetaData(handler.MetaData{"filename": "IMG_0001.jpg"})
+	require.NoError(t, err)
+	assert.Equal(t, "IMG_0001.jpg", params.Filename)
+	assert.True(t, params.ApplyNamingTemplate, "the naming template is the default, as for the header upload")
+	assert.Zero(t, params.StorageLocationID)
+
+	params, err = ParamsFromMetaData(handler.MetaData{
+		"filename":            "clip.mp4",
+		"storageLocationId":   "7",
+		"applyNamingTemplate": "false",
+		"relativePath":        "trips/2026",
+		"cameraModel":         "Pixel 9 Pro",
+		"capturedAt":          "1700000000",
+		"blake3":              "abc",
+		"sourcePathHash":      "def",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Params{
+		Filename:            "clip.mp4",
+		StorageLocationID:   7,
+		ApplyNamingTemplate: false,
+		RelativePath:        "trips/2026",
+		CameraModel:         "Pixel 9 Pro",
+		CapturedAtUnix:      1700000000,
+		ExpectedBlake3:      "abc",
+		SourcePathHash:      "def",
+	}, params)
+
+	for name, md := range map[string]handler.MetaData{
+		"missing filename":         {},
+		"negative location":        {"filename": "a.jpg", "storageLocationId": "-1"},
+		"non-numeric location":     {"filename": "a.jpg", "storageLocationId": "seven"},
+		"bad capturedAt":           {"filename": "a.jpg", "capturedAt": "yesterday"},
+		"bad applyNamingTemplate":  {"filename": "a.jpg", "applyNamingTemplate": "maybe"},
+		"oversized metadata value": {"filename": "a.jpg", "cameraModel": string(make([]byte, 2048))},
+	} {
+		_, err := ParamsFromMetaData(md)
+		assert.Error(t, err, name)
+	}
+}
+
+func TestNewUploadRequiresOwnerAndParams(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+
+	// No owner on the context: the store refuses to create anything.
+	_, err = store.NewUpload(context.Background(), handler.FileInfo{Size: 1})
+	require.Error(t, err)
+
+	// Owner present but the pre-create callback did not run: no parameters,
+	// so no upload either.
+	ctx := WithOwner(context.Background(), "user:forward:alice")
+	_, err = store.NewUpload(ctx, handler.FileInfo{Size: 1})
+	require.Error(t, err)
+
+	staged, err := os.ReadDir(store.Root())
+	require.NoError(t, err)
+	assert.Empty(t, staged, "a refused creation must not leave a staging directory")
+}
+
+func TestGetUploadIsOwnerScoped(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+	alice := WithOwner(context.Background(), "user:forward:alice")
+
+	u, err := store.NewUpload(alice, handler.FileInfo{
+		Size:    4,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"a.jpg"}`},
+	})
+	require.NoError(t, err)
+	info, err := u.GetInfo(alice)
+	require.NoError(t, err)
+
+	if _, err := store.GetUpload(WithOwner(context.Background(), "user:forward:bob"), info.ID); err == nil {
+		t.Fatal("another principal must not reach the upload")
+	}
+	if _, err := store.GetUpload(alice, "../../etc/passwd"); err == nil {
+		t.Fatal("a path-like id must not address anything")
+	}
+	if _, err := store.GetUpload(alice, info.ID); err != nil {
+		t.Fatalf("the owner must reach its own upload: %v", err)
+	}
+}
+
+func TestCleanupExpiredReclaimsOrphanedDirectories(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewStore(Config{Root: root, PartialTTL: time.Hour})
+	require.NoError(t, err)
+
+	// A directory whose state file never got written (crash between the
+	// directory and its metadata) is judged by its own mtime.
+	orphan := filepath.Join(root, "0123456789abcdef0123456789abcdef")
+	require.NoError(t, os.Mkdir(orphan, 0o700))
+	old := clock.Now().Add(-2 * time.Hour)
+	require.NoError(t, os.Chtimes(orphan, old, old))
+
+	// A fresh one survives.
+	fresh := filepath.Join(root, "fedcba9876543210fedcba9876543210")
+	require.NoError(t, os.Mkdir(fresh, 0o700))
+
+	removed, err := store.CleanupExpired(clock.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, removed)
+	assert.NoDirExists(t, orphan)
+	assert.DirExists(t, fresh)
+
+	// Anything that is not an upload directory is left alone.
+	assert.NoError(t, os.Mkdir(filepath.Join(root, "not-an-upload"), 0o700))
+	_, err = store.CleanupExpired(clock.Now().Add(24 * time.Hour))
+	require.NoError(t, err)
+	assert.DirExists(t, filepath.Join(root, "not-an-upload"))
+}
