@@ -8,8 +8,9 @@ import Dialog from "../components/Dialog";
 import { collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
 import Thumbnail from "../components/Thumbnail";
-import type { Asset, AssetSort, CollectionQuery } from "../api/types";
+import type { Asset, AssetQueryParams, AssetSort, CollectionQuery } from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
+import ExportMetadataMenu from "../components/ExportMetadataMenu";
 
 const statusColor: Record<string, string> = {
   LINKED: "text-emerald-400 font-medium",
@@ -129,9 +130,10 @@ export default function AssetListPage() {
   // would silently show an empty list, which is misleading -- treat
   // the toggle as off in that case.
   const effectiveMyUploads = myUploads && myUserID > 0;
-  const { data, isLoading, isError, error } = useAssets({
-    limit: PAGE_SIZE,
-    offset,
+  // The list's filters, in the shape the server's ListAssetsInput takes.
+  // The metadata export links to the same object without paging, so the
+  // export always covers exactly what the list shows.
+  const filterQuery: AssetQueryParams = {
     cameraModel: cameraModel || undefined,
     graphStatus: graphStatus || undefined,
     storageLocationId,
@@ -151,6 +153,11 @@ export default function AssetListPage() {
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
+  };
+  const { data, isLoading, isError, error } = useAssets({
+    limit: PAGE_SIZE,
+    offset,
+    ...filterQuery,
   });
   // A 503 is smart search being off, its engine unreachable or its index
   // still loading: an inline notice, not a broken page.
@@ -530,6 +537,7 @@ export default function AssetListPage() {
               Empty trash
             </button>
           )}
+          <ExportMetadataMenu filterQuery={filterQuery} selectedIds={Array.from(selectedIds)} />
           {/* A collection stores no describe-it query (CollectionQuery has no
               smart), so saving one would silently drop it. */}
           {hasActiveFilters && !smart && (

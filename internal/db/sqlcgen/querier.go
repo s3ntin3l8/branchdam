@@ -894,6 +894,33 @@ type Querier interface {
 	// recorded trash time is before the cutoff. The worker marks one purged
 	// only when its bytes are verifiably gone (see prune.ReconcilePurged).
 	ListExpiredUnpurgedTrashedNodes(ctx context.Context, cutoff sql.NullInt64) ([]ListExpiredUnpurgedTrashedNodesRow, error)
+	// The capture-time zone offset a file itself carries (EXIF:OffsetTimeOriginal,
+	// e.g. "+02:00"), the only zone marker a scan persists today. A node without
+	// one has no known local capture time.
+	ListExportCaptureOffsets(ctx context.Context, nodeIds string) ([]ListExportCaptureOffsetsRow, error)
+	// The effective (user > assistant > embedded) value of every asset field
+	// for a page of nodes, for GET /api/v1/export/metadata.*. node_ids is a JSON
+	// array; the view is migration 00067's single definition of "effective".
+	ListExportEffectiveFields(ctx context.Context, nodeIds string) ([]ListExportEffectiveFieldsRow, error)
+	// The effective resolved place and point of a page of nodes (node_locations
+	// holds one row per node: own GPS, DJI telemetry, lineage or a person's
+	// manual override).
+	ListExportLocations(ctx context.Context, nodeIds string) ([]ListExportLocationsRow, error)
+	// The nearest TIER3_MASTER_ARCHIVE ancestor of each node in a page, walking
+	// target->source over active, non-REJECTED edges through live nodes (the same
+	// walk ListAncestors does). depth 0 is the node itself, so a master on the
+	// archive location reports its own path. The caller takes the first row per
+	// node (lowest depth, then lowest id).
+	// The depth cap bounds a cyclic graph; resolution refuses to create cycles,
+	// but old agent data is untrusted.
+	// Anchor aliases every column for sqlc's SQLite parser.
+	ListExportMasterPaths(ctx context.Context, nodeIds string) ([]ListExportMasterPathsRow, error)
+	ListExportPeople(ctx context.Context, nodeIds string) ([]ListExportPeopleRow, error)
+	// Named places whose radius contains a page of nodes.
+	ListExportPlaces(ctx context.Context, nodeIds string) ([]ListExportPlacesRow, error)
+	// Every projected tag of a page of nodes; same -joined export order as the
+	// asset detail page (asset_tags.tag ASC).
+	ListExportTags(ctx context.Context, nodeIds string) ([]ListExportTagsRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)

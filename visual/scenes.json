@@ -20,6 +20,15 @@
       "baseline": true
     },
     {
+      "name": "assets-export-menu",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=Export metadata" }],
+      "settle": "[role=\"menu\"][aria-label=\"Export metadata\"]",
+      "target": "[role=\"menu\"][aria-label=\"Export metadata\"]",
+      "padding": 16
+    },
+    {
       "name": "asset-detail",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],

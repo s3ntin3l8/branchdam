@@ -83,6 +83,8 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Put(api, "/api/v1/assets/{id}/annotations/description", s.handlePutAssetDescription)
 	huma.Get(api, "/api/v1/assets/{id}/fields", s.handleGetAssetFields)
 	huma.Put(api, "/api/v1/assets/{id}/fields/{field}", s.handlePutAssetField)
+	huma.Get(api, "/api/v1/export/metadata.csv", s.handleExportMetadataCSV)
+	huma.Get(api, "/api/v1/export/metadata.zip", s.handleExportMetadataXMP)
 	huma.Get(api, "/api/v1/tags", s.handleListTags)
 	huma.Post(api, "/api/v1/tags/revert", s.handleRevertAssistantTags)
 	huma.Get(api, "/api/v1/assets/{id}/location", s.handleGetAssetLocation)
@@ -648,9 +650,42 @@ type ListAssetsOutput struct {
 }
 
 func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*ListAssetsOutput, error) {
-	f, err := buildAssetFilters(in)
+	f, smartBy, err := s.prepareAssetSearch(ctx, in)
 	if err != nil {
 		return nil, err
+	}
+
+	rows, err := s.listAssetPage(ctx, f, in.Limit, in.Offset)
+	if err != nil {
+		return nil, err
+	}
+	total, err := s.countAssets(ctx, f)
+	if err != nil {
+		total = int64(len(rows))
+	}
+
+	out := &ListAssetsOutput{}
+	out.Body.Assets = make([]assetDTO, len(rows))
+	for i, r := range rows {
+		out.Body.Assets[i] = toAssetDTO(r)
+		if m, ok := smartBy[r.ID]; ok {
+			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
+		}
+	}
+	out.Body.Total = total
+	return out, nil
+}
+
+// prepareAssetSearch builds the list filters and, when in.Smart is set,
+// ranks the assets the other filters let through and folds the ranking into
+// the filters as an encoded match list. It returns the match map for
+// annotating results (nil without a smart search). The asset list and the
+// metadata export share it, so both honour exactly the same filters and
+// order.
+func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (assetFilters, map[int64]smartsearch.Match, error) {
+	f, err := buildAssetFilters(in)
+	if err != nil {
+		return f, nil, err
 	}
 
 	var smartBy map[int64]smartsearch.Match
@@ -675,19 +710,14 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			})
 		}
 		if err != nil {
-			return nil, huma.Error500InternalServerError("list asset ids", err)
+			return f, nil, huma.Error500InternalServerError("list asset ids", err)
 		}
 		if ids == nil {
 			ids = []int64{}
 		}
 		matches, err := s.smartSearchMatches(ctx, text, ids)
 		if err != nil {
-			return nil, err
-		}
-		out := &ListAssetsOutput{}
-		out.Body.Assets = []assetDTO{}
-		if len(matches) == 0 {
-			return out, nil
+			return f, nil, err
 		}
 		smartBy = make(map[int64]smartsearch.Match, len(matches))
 		pairs := make([][2]float64, len(matches))
@@ -697,64 +727,55 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		}
 		raw, err := json.Marshal(pairs)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("encode smart matches", err)
+			return f, nil, huma.Error500InternalServerError("encode smart matches", err)
 		}
+		// An empty match list still has to select nothing, so it is
+		// encoded too: a NULL smart param would mean "no smart filter".
 		f.smart = sql.NullString{String: string(raw), Valid: true}
 	}
+	return f, smartBy, nil
+}
 
-	var rows []sqlcgen.MediaNode
-	var total int64
-
+// listAssetPage runs one page of the asset list query for f, in the list's
+// order. It is the list handler's only definition of "the filtered assets",
+// shared with the metadata export's paging loop.
+func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, error) {
 	if !f.hasFilters() {
-		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: in.Limit, Offset: in.Offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
+		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
+			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
 		}
-	} else {
-		rows, err = s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
-			Limit:             in.Limit,
-			Offset:            in.Offset,
-			NameQuery:         f.nameQuery,
-			FtsQuery:          f.ftsQuery,
-			Tag:               f.tag,
-			Location:          f.location,
-			Person:            f.person,
-			Smart:             f.smart,
-			Sort:              f.sortKey,
-			CapturedFrom:      f.meta.capturedFrom,
-			CapturedTo:        f.meta.capturedTo,
-			MinRating:         f.meta.minRating,
-			Label:             f.meta.label,
-			Undescribed:       f.meta.undescribed,
-			MinQuality:        f.meta.minQuality,
-			LifecycleState:    f.lifecycleState,
-			CameraModel:       f.cameraModel,
-			GraphStatus:       f.graphStatus,
-			StorageLocationID: f.storageLocationID,
-			UploadedByUserID:  f.uploadedByUserID,
-		})
-		if err != nil {
-			return nil, huma.Error500InternalServerError("list filtered assets", err)
-		}
+		return rows, nil
 	}
-	total, err = s.countAssets(ctx, f)
+	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
+		Limit:             limit,
+		Offset:            offset,
+		NameQuery:         f.nameQuery,
+		FtsQuery:          f.ftsQuery,
+		Tag:               f.tag,
+		Location:          f.location,
+		Person:            f.person,
+		Smart:             f.smart,
+		Sort:              f.sortKey,
+		CapturedFrom:      f.meta.capturedFrom,
+		CapturedTo:        f.meta.capturedTo,
+		MinRating:         f.meta.minRating,
+		Label:             f.meta.label,
+		Undescribed:       f.meta.undescribed,
+		MinQuality:        f.meta.minQuality,
+		LifecycleState:    f.lifecycleState,
+		CameraModel:       f.cameraModel,
+		GraphStatus:       f.graphStatus,
+		StorageLocationID: f.storageLocationID,
+		UploadedByUserID:  f.uploadedByUserID,
+	})
 	if err != nil {
-		total = int64(len(rows))
+		return nil, huma.Error500InternalServerError("list filtered assets", err)
 	}
-
-	out := &ListAssetsOutput{}
-	out.Body.Assets = make([]assetDTO, len(rows))
-	for i, r := range rows {
-		out.Body.Assets[i] = toAssetDTO(r)
-		if m, ok := smartBy[r.ID]; ok {
-			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
-		}
-	}
-	out.Body.Total = total
-	return out, nil
+	return rows, nil
 }
 
 // assetFilters is ListAssetsInput's filter params in the nullable shape
@@ -765,7 +786,7 @@ type assetFilters struct {
 	nameQuery, ftsQuery, tag, location       sql.NullString
 	person                                   sql.NullString
 	// smart is the encoded [[nodeID, score], ...] matches of a smart
-	// search, set by handleListAssets after ranking; NULL otherwise.
+	// search, set by prepareAssetSearch after ranking; NULL otherwise.
 	smart   sql.NullString
 	sortKey string
 	// meta is the capture-range, rating and label filters; they apply on
