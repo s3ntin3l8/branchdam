@@ -2,12 +2,15 @@ package thumbs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -409,5 +412,329 @@ func TestWorkerStartWait(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Wait() did not return within 5s of ctx cancellation")
+	}
+}
+
+// neverTicker is a newTicker seam whose channel never fires, so any work a
+// test observes through Start/run happened without waiting for a tick.
+func neverTicker(time.Duration) (<-chan time.Time, func()) {
+	return make(chan time.Time), func() {}
+}
+
+// TestWorkerRunDrainsBacklogWithoutTick is the regression test for #728:
+// a full batch must be followed straight away by the next pass, not by an
+// idle interval, so a backlog larger than one batch drains on its own.
+func TestWorkerRunDrainsBacklogWithoutTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	const n = 50
+	nodes := make([]sqlcgen.MediaNode, 0, n)
+	for i := 0; i < n; i++ {
+		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%02d.png", i))
+		writeWorkerTestPNG(t, imgPath)
+		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), imgPath))
+	}
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(20))
+	w.newTicker = neverTicker
+	var mu sync.Mutex
+	var claimed []int
+	w.pass = func(ctx context.Context) (Stats, error) {
+		stats, err := w.ProcessPending(ctx)
+		mu.Lock()
+		claimed = append(claimed, stats.Claimed)
+		mu.Unlock()
+		return stats, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	t.Cleanup(func() { cancel(); w.Wait() })
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		mu.Lock()
+		passes := len(claimed)
+		mu.Unlock()
+		if passes >= 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d passes ran within 30s with no tick; want 3 back to back", passes)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	w.Wait()
+
+	if want := []int{20, 20, 10}; fmt.Sprint(claimed) != fmt.Sprint(want) {
+		t.Errorf("claimed per pass = %v, want %v (a short batch ends the drain)", claimed, want)
+	}
+	for _, node := range nodes {
+		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		if got.ThumbState != "READY" {
+			t.Errorf("node %d thumb_state = %q, want READY", node.ID, got.ThumbState)
+		}
+	}
+}
+
+// TestWorkerRunErrorWaitsForTick: a pass that errors must not be retried
+// until the next tick, even when it reports a full batch, so a persistent
+// DB error never turns into a hot loop.
+func TestWorkerRunErrorWaitsForTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(20))
+
+	tick := make(chan time.Time)
+	w.newTicker = func(time.Duration) (<-chan time.Time, func()) { return tick, func() {} }
+	calls := make(chan struct{}, 10)
+	w.pass = func(context.Context) (Stats, error) {
+		calls <- struct{}{}
+		return Stats{Claimed: 20}, errors.New("database is locked")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	t.Cleanup(func() { cancel(); w.Wait() })
+
+	waitCall := func(what string) {
+		t.Helper()
+		select {
+		case <-calls:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: pass did not run", what)
+		}
+	}
+	expectNoCall := func(what string) {
+		t.Helper()
+		select {
+		case <-calls:
+			t.Fatalf("%s: pass ran again without a tick", what)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	waitCall("startup")
+	expectNoCall("after the failed startup pass")
+	tick <- time.Now()
+	waitCall("first tick")
+	expectNoCall("after the failed tick pass")
+}
+
+// TestWorkerRunCancelStopsBetweenPasses: cancelling ctx during a pass that
+// claimed a full batch stops the drain before the next back-to-back pass.
+func TestWorkerRunCancelStopsBetweenPasses(t *testing.T) {
+	database := openWorkerTestDB(t)
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(20))
+	w.newTicker = neverTicker
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls atomic.Int32
+	w.pass = func(context.Context) (Stats, error) {
+		calls.Add(1)
+		cancel()
+		return Stats{Claimed: 20, Generated: 20}, nil
+	}
+
+	w.Start(ctx, time.Hour)
+	done := make(chan struct{})
+	go func() {
+		w.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return within 5s of ctx cancellation")
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("passes = %d, want 1 (no pass after cancellation)", got)
+	}
+}
+
+// TestWorkerRunNoProgressWaitsForTick: a full batch in which no node
+// changed state (every DB write failed) would be claimed again unchanged,
+// so it must wait for the next tick rather than loop straight back.
+func TestWorkerRunNoProgressWaitsForTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(20))
+	w.newTicker = neverTicker
+
+	var calls atomic.Int32
+	w.pass = func(context.Context) (Stats, error) {
+		calls.Add(1)
+		return Stats{Claimed: 20}, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	w.Wait()
+	if got := calls.Load(); got != 1 {
+		t.Errorf("passes = %d, want 1 (a pass that changed nothing ends the drain)", got)
+	}
+}
+
+// TestWorkerRunRetryableFailuresWaitForTick: a full batch whose nodes all
+// failed below the retry bound went back to PENDING and would be claimed
+// again unchanged, so the drain must wait for the next tick rather than
+// spend every attempt back to back and make a transient error terminal.
+func TestWorkerRunRetryableFailuresWaitForTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	const n = 20
+	nodes := make([]sqlcgen.MediaNode, 0, n)
+	for i := 0; i < n; i++ {
+		// Never written: every Generate fails with a not-exist error.
+		missing := filepath.Join(locDir, fmt.Sprintf("missing-%02d.png", i))
+		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), missing))
+	}
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(n))
+	w.newTicker = neverTicker
+	var mu sync.Mutex
+	var passes []Stats
+	w.pass = func(ctx context.Context) (Stats, error) {
+		stats, err := w.ProcessPending(ctx)
+		mu.Lock()
+		passes = append(passes, stats)
+		mu.Unlock()
+		return stats, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	t.Cleanup(func() { cancel(); w.Wait() })
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		mu.Lock()
+		got := len(passes)
+		mu.Unlock()
+		if got >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("startup pass did not run within 30s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Give a (wrong) back-to-back pass time to show up before stopping.
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	w.Wait()
+
+	if len(passes) != 1 {
+		t.Fatalf("passes = %d, want 1 (retryable failures wait for the tick)", len(passes))
+	}
+	if s := passes[0]; s.Claimed != n || s.Failed != n || s.Retrying != n {
+		t.Errorf("stats = %+v, want Claimed/Failed/Retrying = %d", s, n)
+	}
+	for _, node := range nodes {
+		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		if got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
+			t.Errorf("node %d = %s/%d attempts, want PENDING/1", node.ID, got.ThumbState, got.ThumbAttempts)
+		}
+	}
+}
+
+// TestWorkerRunMixedRetryableFailureWaitsForTick: a full batch that is
+// mostly healthy but holds one failure below the retry bound must still end
+// the drain. That node went back to PENDING with the lowest id, so the next
+// back-to-back pass would claim it again straight away and burn every
+// attempt within one drain.
+func TestWorkerRunMixedRetryableFailureWaitsForTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	// Seeded first, so it has the lowest id and sorts into every batch.
+	missing := seedTestNode(t, database, locationID, "00", filepath.Join(locDir, "missing.png"))
+	const healthy = 24
+	nodes := make([]sqlcgen.MediaNode, 0, healthy)
+	for i := 1; i <= healthy; i++ {
+		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%02d.png", i))
+		writeWorkerTestPNG(t, imgPath)
+		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), imgPath))
+	}
+
+	const batch = 20
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(batch))
+	w.newTicker = neverTicker
+	var mu sync.Mutex
+	var passes []Stats
+	w.pass = func(ctx context.Context) (Stats, error) {
+		stats, err := w.ProcessPending(ctx)
+		mu.Lock()
+		passes = append(passes, stats)
+		mu.Unlock()
+		return stats, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	t.Cleanup(func() { cancel(); w.Wait() })
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		mu.Lock()
+		got := len(passes)
+		mu.Unlock()
+		if got >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("startup pass did not run within 30s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Give a (wrong) back-to-back pass time to show up before stopping.
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	w.Wait()
+
+	if len(passes) != 1 {
+		t.Fatalf("passes = %d, want 1 (a retryable failure ends the drain)", len(passes))
+	}
+	if s := passes[0]; s.Claimed != batch || s.Generated != batch-1 || s.Retrying != 1 {
+		t.Errorf("stats = %+v, want Claimed %d, Generated %d, Retrying 1", s, batch, batch-1)
+	}
+	got, err := database.Reader.GetMediaNodeByID(context.Background(), missing.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID: %v", err)
+	}
+	if got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
+		t.Errorf("failing node = %s/%d attempts, want PENDING/1", got.ThumbState, got.ThumbAttempts)
+	}
+	ready := 0
+	for _, node := range nodes {
+		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		if got.ThumbState == "READY" {
+			ready++
+		}
+	}
+	if ready != batch-1 {
+		t.Errorf("READY nodes = %d, want %d (only the first batch ran)", ready, batch-1)
 	}
 }

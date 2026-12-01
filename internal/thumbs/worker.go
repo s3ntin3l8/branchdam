@@ -43,6 +43,12 @@ type Worker struct {
 	concurrency int
 	nudge       func()
 
+	// pass and newTicker are seams for tests driving Start/run: pass is
+	// one ProcessPending pass, newTicker returns the channel run waits on
+	// between drains plus its stop func. NewWorker sets the real ones.
+	pass      func(context.Context) (Stats, error)
+	newTicker func(time.Duration) (<-chan time.Time, func())
+
 	wg        sync.WaitGroup
 	startOnce sync.Once
 }
@@ -105,6 +111,11 @@ func NewWorker(database *db.DB, cache *Cache, log *slog.Logger, opts ...WorkerOp
 		batchSize:   DefaultBatchSize,
 		concurrency: min(4, runtime.NumCPU()),
 	}
+	w.pass = w.ProcessPending
+	w.newTicker = func(d time.Duration) (<-chan time.Time, func()) {
+		t := time.NewTicker(d)
+		return t.C, t.Stop
+	}
 	for _, opt := range opts {
 		opt(w)
 	}
@@ -112,8 +123,9 @@ func NewWorker(database *db.DB, cache *Cache, log *slog.Logger, opts ...WorkerOp
 }
 
 // Start begins the background generation loop and returns immediately: a
-// ticker fires ProcessPending every interval (DefaultInterval if <= 0)
-// until ctx is cancelled. A second call is a no-op and logs a warning,
+// ticker fires a drain every interval (DefaultInterval if <= 0) until ctx
+// is cancelled; a drain runs ProcessPending back to back while it keeps
+// claiming full batches. A second call is a no-op and logs a warning,
 // mirroring agent.Drainer.Start/pipeline.WatcherSupervisor.Start.
 func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
@@ -140,32 +152,72 @@ func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 func (w *Worker) Wait() { w.wg.Wait() }
 
 func (w *Worker) run(ctx context.Context, interval time.Duration) {
-	// An immediate pass before the ticker's first tick, so a node that
+	// An immediate drain before the ticker's first tick, so a node that
 	// became PENDING right before/during startup isn't left waiting up to
 	// a full interval before it's first considered.
-	if _, err := w.ProcessPending(ctx); err != nil && ctx.Err() == nil {
-		w.log.Warn("thumbs: generation pass failed", "err", err)
-	}
+	w.drain(ctx)
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	tick, stop := w.newTicker(interval)
+	defer stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			if _, err := w.ProcessPending(ctx); err != nil && ctx.Err() == nil {
+		case <-tick:
+			w.drain(ctx)
+		}
+	}
+}
+
+// drain runs passes back to back while each one claims a full batch, so a
+// large backlog is worked through without idling a whole interval after
+// every batch. It returns to the ticker as soon as a pass comes back short
+// or empty (the backlog is gone), errors, has any failure below the retry
+// bound, or moves no node out of PENDING: a persistent DB error must wait
+// for the next tick rather than become a hot loop, and a failure below the
+// retry bound must not burn its next attempt straight away. It checks ctx
+// between passes so shutdown stays prompt.
+func (w *Worker) drain(ctx context.Context) {
+	for {
+		stats, err := w.pass(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
 				w.log.Warn("thumbs: generation pass failed", "err", err)
 			}
+			return
+		}
+		// A failure below the retry bound put its node back to PENDING,
+		// and the oldest-first claim would hand it to the very next pass:
+		// back to back, a transient I/O error would spend every attempt
+		// within one drain and land the node in terminal FAILED. So any
+		// Retrying node ends the drain, even when the rest of the batch
+		// succeeded; the backlog then advances one batch per tick until
+		// that node succeeds or reaches the bound. A batch that moved no
+		// node out of PENDING (every setState write failed, logged in
+		// processOne) would be claimed again unchanged, so it waits too.
+		left := stats.Generated + stats.Unsupported + stats.Failed - stats.Retrying
+		if stats.Claimed < w.batchSize || stats.Retrying > 0 || left == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		default:
 		}
 	}
 }
 
 // Stats summarizes one ProcessPending pass.
 type Stats struct {
+	// Claimed is how many PENDING nodes the pass listed; a full batch
+	// (Claimed == batch size) tells run more may be waiting.
+	Claimed     int
 	Generated   int
 	Unsupported int
-	Failed      int
+	// Failed counts every failed attempt; Retrying is the subset that
+	// stayed below the retry bound and went back to PENDING.
+	Failed   int
+	Retrying int
 }
 
 // ProcessPending claims up to the worker's batch size PENDING nodes
@@ -185,6 +237,7 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return stats, fmt.Errorf("list pending thumbnails: %w", err)
 	}
+	stats.Claimed = len(nodes)
 
 	// Generate/encode is CPU- and exiftool-subprocess-bound, so a batch fans
 	// out across w.concurrency goroutines; each node's own DB write still
@@ -226,6 +279,10 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 			case "FAILED":
 				stats.Failed++
 				changed++
+			case "RETRY":
+				stats.Failed++
+				stats.Retrying++
+				changed++
 			}
 		}(node)
 	}
@@ -248,7 +305,8 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 }
 
 // processOne generates and persists a thumbnail for one node, returning the
-// thumb_state it landed in ("READY"/"UNSUPPORTED"/"FAILED"), or "" if the DB
+// thumb_state it landed in ("READY"/"UNSUPPORTED"/"FAILED"), "RETRY" for a
+// failed attempt below the retry bound (back to PENDING), or "" if the DB
 // write itself failed (logged; not counted in Stats, since the node's
 // thumb_state may not have actually changed).
 func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbnailsRow) string {
@@ -298,6 +356,9 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 		if err := w.setState(ctx, node.ID, state, attempts); err != nil {
 			w.log.Error("thumbs: record failed attempt in db", "nodeID", node.ID, "err", err)
 			return ""
+		}
+		if state == "PENDING" {
+			return "RETRY"
 		}
 		return "FAILED"
 	}
