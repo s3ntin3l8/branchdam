@@ -770,9 +770,11 @@ export interface AssetQueryParams {
   // instants in the browser's time zone.
   capturedFrom?: string;
   capturedTo?: string;
-  // minRating (1-5) keeps files whose own XMP rating is at least this.
+  // minRating (1-5) keeps assets whose effective rating (user >
+  // assistant > file) is at least this.
   minRating?: number;
-  // label is the file's XMP colour label, case-insensitive.
+  // label is the effective colour label (user > assistant > file),
+  // case-insensitive.
   label?: string;
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
@@ -805,6 +807,30 @@ export type AssetSort =
 export type TagSource = "user" | "assistant" | "embedded" | "lineage" | "auto";
 
 export type AnnotationSource = "user" | "assistant";
+
+// The editable descriptive fields (GET/PUT /api/v1/assets/{id}/fields).
+export type AssetFieldName = "rating" | "label" | "title" | "caption" | "creator" | "copyright";
+
+// Precedence: user > assistant > embedded (the file's own value).
+export type AssetFieldSource = "user" | "assistant" | "embedded";
+
+// The colour labels a user may set.
+export const ASSET_FIELD_LABELS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
+
+export interface AssetFieldValue {
+  value: string;
+  source: AssetFieldSource;
+  userId?: number;
+  updatedAt: number;
+}
+
+export interface AssetField {
+  field: AssetFieldName;
+  // The highest-precedence source's value; null when no source has one.
+  effective: AssetFieldValue | null;
+  // Every source's value, highest precedence first.
+  sources: AssetFieldValue[];
+}
 
 export interface AssetTag {
   id: number;

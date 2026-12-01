@@ -339,13 +339,13 @@ WHERE (lifecycle_state = ?12
   AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
   AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
-         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
   AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -477,13 +477,13 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
   AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
-         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
   AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa

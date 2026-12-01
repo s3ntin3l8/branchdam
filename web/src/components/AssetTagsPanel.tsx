@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { useAddAssetTag, useAssetAnnotations, useAssetTags, useDeleteAssetTag } from "../hooks/queries";
+import { useAddAssetTag, useAssetAnnotations, useAssetTags, useDeleteAssetTag, useSetAssetDescription } from "../hooks/queries";
 import type { AssetAnnotation, AssetTag } from "../api/types";
 
 const badgeClass = "rounded border border-violet-800 bg-violet-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-violet-200";
@@ -44,9 +44,19 @@ export default function AssetTagsPanel({ assetId }: { assetId: number }) {
   const { data: notes, isLoading: notesLoading, isError: notesError } = useAssetAnnotations(assetId);
   const addTag = useAddAssetTag(assetId);
   const removeTag = useDeleteAssetTag(assetId);
+  const setDescription = useSetAssetDescription(assetId);
   const [draft, setDraft] = useState("");
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
 
   const descriptions = (notes?.annotations ?? []).filter((row) => row.kind === "description");
+  const ownDescription = descriptions.find((row) => row.source === "user");
+
+  const submitDescription = (event: FormEvent) => {
+    event.preventDefault();
+    const text = (descriptionDraft ?? "").trim();
+    if (!text) return;
+    setDescription.mutate(text, { onSuccess: () => setDescriptionDraft(null) });
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -75,6 +85,47 @@ export default function AssetTagsPanel({ assetId }: { assetId: number }) {
         ) : (
           <p className="text-sm text-neutral-400">No description.</p>
         )}
+        {!notesLoading && !notesError && descriptionDraft === null && (
+          <button
+            type="button"
+            onClick={() => setDescriptionDraft(ownDescription?.text ?? "")}
+            className="mt-2 text-xs text-indigo-400 hover:underline"
+          >
+            {ownDescription ? "Edit your description" : "Write a description"}
+          </button>
+        )}
+        {descriptionDraft !== null && (
+          <form onSubmit={submitDescription} className="mt-2 space-y-1">
+            <label htmlFor="asset-description" className="sr-only">
+              Your description
+            </label>
+            <textarea
+              id="asset-description"
+              value={descriptionDraft}
+              maxLength={4000}
+              rows={3}
+              onChange={(event) => setDescriptionDraft(event.target.value)}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-sm text-neutral-200"
+            />
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={setDescription.isPending || descriptionDraft.trim() === ""}
+                className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+              >
+                Save description
+              </button>
+              <button
+                type="button"
+                onClick={() => setDescriptionDraft(null)}
+                className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+        {setDescription.isError && <p className="mt-1 text-xs text-red-400">Could not save the description.</p>}
       </div>
       <div>
         <h2 className="mb-2 text-sm font-medium text-neutral-400">Tags</h2>

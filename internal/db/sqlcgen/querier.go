@@ -337,6 +337,7 @@ type Querier interface {
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
+	DeleteEmbeddedAssetField(ctx context.Context, arg DeleteEmbeddedAssetFieldParams) error
 	DeleteEmbeddedTag(ctx context.Context, arg DeleteEmbeddedTagParams) error
 	DeleteEmptyFaceClusters(ctx context.Context) (int64, error)
 	DeleteFaceAppearance(ctx context.Context, id int64) error
@@ -402,6 +403,8 @@ type Querier interface {
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
+	// Clears the user override; a lower source becomes effective again.
+	DeleteUserAssetField(ctx context.Context, arg DeleteUserAssetFieldParams) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	// Set users.is_admin = 0 for the supplied user id. The mirror of
 	// PromoteUserToAdmin, used by user-management flows (an admin-UI
@@ -748,6 +751,9 @@ type Querier interface {
 	ListAppSettings(ctx context.Context) ([]AppSetting, error)
 	ListAssetAnnotations(ctx context.Context, nodeID int64) ([]AssetAnnotation, error)
 	ListAssetDuplicateCopies(ctx context.Context, holderNodeID int64) ([]ListAssetDuplicateCopiesRow, error)
+	// Every source's value for one node; the caller picks the effective one
+	// with the same precedence as v_asset_fields_effective.
+	ListAssetFields(ctx context.Context, nodeID int64) ([]AssetField, error)
 	ListAssetTags(ctx context.Context, nodeID int64) ([]AssetTag, error)
 	// Backs GET /api/v1/users (admin-only). Used by the pairing UI's
 	// "Owned by" selector (when it lands -- today defaults to the creating
@@ -877,6 +883,7 @@ type Querier interface {
 	ListEdgesBySource(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]MediaEdge, error)
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
+	ListEmbeddedAssetFields(ctx context.Context, nodeIds string) ([]ListEmbeddedAssetFieldsRow, error)
 	// Every node the embedded projection could touch: it carries keyword
 	// metadata or an embedded row. Used by the one-time global backfill
 	// (internal/sync), which refreshes them in batches.
@@ -909,6 +916,9 @@ type Querier interface {
 	// until it has failed 3 times for the same stamp and model. .lrf is a DJI
 	// low-res proxy and is left out.
 	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
+	// The embedded field keys (internal/fields) of the given nodes; both
+	// arguments are JSON arrays.
+	ListFieldMetadata(ctx context.Context, arg ListFieldMetadataParams) ([]ListFieldMetadataRow, error)
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
@@ -1850,6 +1860,7 @@ type Querier interface {
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
 	UpsertDuplicateCopy(ctx context.Context, arg UpsertDuplicateCopyParams) error
+	UpsertEmbeddedAssetField(ctx context.Context, arg UpsertEmbeddedAssetFieldParams) error
 	// A file keyword. Outranks auto and lineage, never user or assistant, and
 	// never re-adds a tag a person removed.
 	UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error)
@@ -1929,6 +1940,7 @@ type Querier interface {
 	// new row (a different root_path) never matched the old config entry
 	// until the strings lined up again.
 	UpsertStorageLocation(ctx context.Context, arg UpsertStorageLocationParams) (StorageLocation, error)
+	UpsertUserAssetField(ctx context.Context, arg UpsertUserAssetFieldParams) (AssetField, error)
 	// Walk the proposed child's descendants; if the proposed PARENT is already a
 	// descendant of the proposed CHILD, the new edge would close a cycle. Used
 	// by internal/graph (PR 7) inside the same write transaction as the edge

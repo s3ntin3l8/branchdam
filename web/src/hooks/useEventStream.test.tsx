@@ -99,6 +99,7 @@ describe("useEventStream", () => {
       ["asset-similar"],
       ["asset-tags"],
       ["asset-annotations"],
+      ["asset-fields"],
       ["asset-location"],
       ["asset-people"],
       ["audit-entries"],
@@ -154,9 +155,9 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges: 20 literal
-    // query keys plus collections, the 8 ASSET_DETAIL_QUERY_KEYS entries,
+    // query keys plus collections, the 9 ASSET_DETAIL_QUERY_KEYS entries,
     // the 5 FACE_QUERY_KEYS entries and the 3 TAG_RULE_QUERY_KEYS entries.
-    expect(spy).toHaveBeenCalledTimes(37);
+    expect(spy).toHaveBeenCalledTimes(38);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

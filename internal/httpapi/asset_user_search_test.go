@@ -313,6 +313,9 @@ func TestHandleListAssets_FTSSearch(t *testing.T) {
 		`INSERT INTO node_metadata(node_id,source,key,value) SELECT id,'exiftool','EXIF:Model','Sony Sony Sony' FROM media_nodes WHERE file_name='clip.mov'`,
 		`INSERT INTO node_metadata(node_id,source,key,value) SELECT id,'exiftool','EXIF:Model','Sony' FROM media_nodes WHERE file_name='another.mov'`,
 		`INSERT INTO node_metadata(node_id,source,key,value) SELECT id,'exiftool','EXIF:Artist','Jane Roe' FROM media_nodes WHERE file_name='clip.mov'`,
+		// The artist is searched as the effective creator (asset_fields), which
+		// a scan's commit projects from node_metadata.
+		`INSERT INTO asset_fields(node_id,field,value,source) SELECT id,'creator','Jane Roe','embedded' FROM media_nodes WHERE file_name='clip.mov'`,
 		`UPDATE media_nodes SET file_path='/tmp/search-loc/vacation/clip.mov' WHERE file_name='clip.mov'`,
 	} {
 		if _, err := srv.db.ExecInTx(ctx, statement); err != nil {

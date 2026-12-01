@@ -293,6 +293,22 @@ export async function startDemo({ keep = false } = {}) {
       // Ignore 404/405 when running against a server build that predates /api/v1/places.
       if (err.status !== 404 && err.status !== 405) throw err;
     }
+    // A person's edits on the first original: a rating over the file's own and
+    // a caption, so the asset detail page shows an edited value beside a file one.
+    try {
+      const [first] = assetsOf(await api("/api/v1/assets?q=DSC01101&limit=5")).filter((a) => a.fileName === "DSC01101.ARW");
+      if (first) {
+        for (const [field, value] of [
+          ["rating", "5"],
+          ["caption", "First light over the ridge, from the basecamp"],
+        ]) {
+          await api(`/api/v1/assets/${first.id}/fields/${field}`, { method: "PUT", body: JSON.stringify({ value }) });
+        }
+      }
+    } catch (err) {
+      // Ignore 404/405 when running against a server build that predates asset fields.
+      if (err.status !== 404 && err.status !== 405) throw err;
+    }
     // A tag rule: the row is real, its preview is canned by the visual check (tagrules.mjs).
     try {
       await api("/api/v1/tag-rules", { method: "POST", body: JSON.stringify(DEMO_TAG_RULE) });

@@ -75,15 +75,16 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
-  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  -- rating and label are the effective values (asset_fields: a user
+  -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
-         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
   AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -189,15 +190,16 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
-  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  -- rating and label are the effective values (asset_fields: a user
+  -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
-         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
   AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -295,15 +297,16 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
-  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  -- rating and label are the effective values (asset_fields: a user
+  -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
-         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
   AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -408,15 +411,16 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
-  -- rating and label are the file's own XMP:Rating / XMP:Label rows.
+  -- rating and label are the effective values (asset_fields: a user
+  -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Rating'
-         AND CAST(nm.value AS INTEGER) >= p.min_rating))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
   AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.key = 'XMP:Label'
-         AND nm.value = p.label_query COLLATE NOCASE))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa

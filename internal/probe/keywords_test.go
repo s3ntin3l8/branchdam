@@ -29,6 +29,20 @@ func TestFlattenKeywordsAsJSONArray(t *testing.T) {
 	assert.Equal(t, "Fujifilm", got["EXIF:Make"])
 }
 
+func TestFlattenCreatorList(t *testing.T) {
+	var row map[string]any
+	assert.NoError(t, json.Unmarshal([]byte(`{
+		"XMP:Creator": ["Jane Doe", " ", "John Roe"],
+		"XMP:Title": "Harbour"
+	}`), &row))
+	got := flattenToStrings(row)
+	// A list of authors keeps its boundaries; a single one stays as is.
+	assert.Equal(t, "Jane Doe; John Roe", got["XMP:Creator"])
+	assert.Equal(t, "Harbour", got["XMP:Title"])
+	assert.NoError(t, json.Unmarshal([]byte(`{"XMP:Creator": "Solo"}`), &row))
+	assert.Equal(t, "Solo", flattenToStrings(row)["XMP:Creator"])
+}
+
 func TestParseKeywords(t *testing.T) {
 	for _, tc := range []struct {
 		in   string

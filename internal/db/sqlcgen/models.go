@@ -62,6 +62,16 @@ type AssetAnnotation struct {
 	UpdatedAt       int64
 }
 
+type AssetField struct {
+	ID        int64
+	NodeID    int64
+	Field     string
+	Value     string
+	Source    string
+	UserID    sql.NullInt64
+	UpdatedAt int64
+}
+
 type AssetTag struct {
 	ID              int64
 	NodeID          int64
@@ -558,6 +568,13 @@ type UserPat struct {
 	LastUsedAt sql.NullInt64
 	ExpiresAt  sql.NullInt64
 	RevokedAt  sql.NullInt64
+}
+
+type VAssetFieldsEffective struct {
+	NodeID int64
+	Field  string
+	Value  string
+	Source string
 }
 
 type VMediaEdgesResolved struct {

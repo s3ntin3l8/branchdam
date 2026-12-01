@@ -14,6 +14,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
@@ -725,6 +726,9 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
+	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil, r.ExifProbed); err != nil {
+		return err
+	}
 	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil, r.ExifProbed)
 }
 
@@ -757,6 +761,39 @@ func refreshEmbeddedTags(ctx context.Context, q *sqlcgen.Queries, nodeID int64, 
 	}
 	if _, err := tags.RefreshEmbeddedTx(ctx, q, []int64{nodeID}); err != nil {
 		return fmt.Errorf("refresh embedded tags: %w", err)
+	}
+	return nil
+}
+
+// refreshEmbeddedFields re-derives nodeID's embedded asset_fields rows
+// (internal/fields) in the caller's transaction when a field key
+// (fields.MetadataKeys) in exif is new or differs from prior (nil: every
+// key counts as new). A user value on the same field is never touched, so
+// it stays effective while the file's value updates underneath it.
+//
+// As for keywords, a field key in prior that this probe no longer reports
+// is deleted first (the file's caption or rating was removed), but only on
+// a pass where exiftool actually ran (probed).
+func refreshEmbeddedFields(ctx context.Context, q *sqlcgen.Queries, nodeID int64, exif map[string]string, prior map[metadataRowKey]string, probed bool) error {
+	changed := false
+	for key := range fields.MetadataKeys {
+		old, seen := prior[metadataRowKey{"exiftool", key}]
+		v, ok := exif[key]
+		switch {
+		case !ok && seen && probed:
+			if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: "exiftool", Key: key}); err != nil {
+				return fmt.Errorf("delete node_metadata %s: %w", key, err)
+			}
+			changed = true
+		case ok && (!seen || old != v):
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if _, err := fields.RefreshEmbeddedTx(ctx, q, []int64{nodeID}); err != nil {
+		return fmt.Errorf("refresh embedded fields: %w", err)
 	}
 	return nil
 }
@@ -855,6 +892,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		}
 		written += m
 		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
+			return err
+		}
+		if err := refreshEmbeddedFields(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
 
@@ -1154,6 +1194,9 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 			return err
 		}
 		if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
+			return err
+		}
+		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, nil, true); err != nil {
 			return err
 		}
 		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)

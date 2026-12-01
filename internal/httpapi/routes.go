@@ -80,6 +80,8 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Delete(api, "/api/v1/assets/{id}/tags/{tag}", s.handleDeleteAssetTag)
 	huma.Get(api, "/api/v1/assets/{id}/annotations", s.handleListAssetAnnotations)
 	huma.Put(api, "/api/v1/assets/{id}/annotations/description", s.handlePutAssetDescription)
+	huma.Get(api, "/api/v1/assets/{id}/fields", s.handleGetAssetFields)
+	huma.Put(api, "/api/v1/assets/{id}/fields/{field}", s.handlePutAssetField)
 	huma.Get(api, "/api/v1/tags", s.handleListTags)
 	huma.Post(api, "/api/v1/tags/revert", s.handleRevertAssistantTags)
 	huma.Get(api, "/api/v1/assets/{id}/location", s.handleGetAssetLocation)
@@ -515,11 +517,12 @@ type ListAssetsInput struct {
 	// without a capture time never matches a range. Blank disables a bound.
 	CapturedFrom string `query:"capturedFrom" maxLength:"64"`
 	CapturedTo   string `query:"capturedTo" maxLength:"64"`
-	// MinRating keeps files whose own XMP:Rating is at least this many
+	// MinRating keeps files whose effective rating (asset_fields: a user
+	// value outranks the file's own XMP:Rating) is at least this many
 	// stars. 0 disables it.
 	MinRating int64 `query:"minRating" default:"0" minimum:"0" maximum:"5"`
-	// Label matches the file's XMP:Label (Lightroom/Bridge colour label,
-	// e.g. "Red"), case-insensitively. Blank disables it.
+	// Label matches the effective colour label (a user value outranks the
+	// file's XMP:Label, e.g. "Red"), case-insensitively. Blank disables it.
 	Label string `query:"label" maxLength:"64"`
 	// Undescribed keeps assets with no description from any source
 	// (user or assistant). false disables it.

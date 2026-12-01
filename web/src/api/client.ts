@@ -1,4 +1,6 @@
 import type {
+  AssetField,
+  AssetFieldName,
   AdminResetPasswordInput,
   AdminResetPasswordResponse,
   Asset,
@@ -333,6 +335,13 @@ export const api = {
     request<AssetAnnotation>(`/api/v1/assets/${id}/annotations/description`, {
       method: "PUT",
       body: JSON.stringify(model ? { text, model } : { text }),
+    }),
+  getAssetFields: (id: number) => request<{ fields: AssetField[] }>(`/api/v1/assets/${id}/fields`),
+  // An empty value clears the user's override, so the file's value applies again.
+  putAssetField: (id: number, field: AssetFieldName, value: string) =>
+    request<AssetField>(`/api/v1/assets/${id}/fields/${field}`, {
+      method: "PUT",
+      body: JSON.stringify({ value }),
     }),
   listTags: () => request<{ tags: TagCount[] }>("/api/v1/tags"),
   revertAssistantTags: (body: { source: "assistant"; patId?: number; since?: number }) =>
