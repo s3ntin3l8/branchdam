@@ -39,6 +39,7 @@ vi.mock("../api/client", () => ({
 
 const asset: AssetDetail = {
   duplicateCopies: [],
+  metadataConflicts: [],
   id: 42,
   nodeUuid: "uuid-42",
   filePath: "/mnt/scratch/proxy.jpg",
@@ -77,6 +78,37 @@ function renderWithClient() {
 }
 
 const otherAsset: AssetDetail = { ...asset, id: 43, fileName: "a43.jpg", filePath: "/mnt/scratch/a43.jpg" };
+
+describe("AssetDetailPage metadata conflicts", () => {
+  it("shows a warning with both source values for each conflict", async () => {
+    vi.mocked(api.getAsset).mockResolvedValueOnce({
+      ...asset,
+      metadataConflicts: [
+        { key: "rating", embedded: "5", sidecar: "1" },
+        { key: "keywords", embedded: '["beach","seagull"]', sidecar: '["coast"]' },
+      ],
+    });
+    renderWithClient();
+
+    const chip = await screen.findByText("2 metadata conflicts");
+    await userEvent.click(chip);
+    const warning = within(chip.closest("details")!);
+    expect(warning.getByText("Rating")).toBeVisible();
+    expect(warning.getByText("5")).toBeVisible();
+    expect(warning.getByText("1")).toBeVisible();
+    expect(warning.getByText("Keywords")).toBeVisible();
+    expect(warning.getByText("beach, seagull")).toBeVisible();
+    expect(warning.getByText("coast")).toBeVisible();
+    expect(warning.getAllByText("Sidecar (used)")).toHaveLength(2);
+  });
+
+  it("hides the warning when there are no conflicts", async () => {
+    vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
+    renderWithClient();
+    await screen.findByText(/Extracted Tags & EXIF/);
+    expect(screen.queryByText(/metadata conflict/)).not.toBeInTheDocument();
+  });
+});
 
 describe("AssetDetailPage quality", () => {
   it("explains the stored measurements and shows a badge on a scored similar-asset card", async () => {

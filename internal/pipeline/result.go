@@ -56,6 +56,8 @@ type Result struct {
 	// Raw map is deliberately never dumped -- see exifRawAllowlist.
 	ExifRaw map[string]string
 
+	MetadataConflicts map[string]probe.MetadataConflict
+
 	// ExifProbed is true when exiftool ran on the file and reported
 	// successfully, even if nothing it reported is allowlisted. It is what
 	// lets a pass tell "the file no longer carries a keyword" from "no

@@ -6,8 +6,7 @@ VALUES (?1, ?2, ?3, ?4)
 ON CONFLICT (node_id, source, key) DO UPDATE SET value = excluded.value;
 
 -- name: DeleteNodeMetadataKey :exec
--- A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
--- reports: the keywords were removed from the file, so its tags must go.
+-- A keyword list or sidecar conflict a fresh probe no longer reports.
 DELETE FROM node_metadata WHERE node_id = ?1 AND source = ?2 AND key = ?3;
 
 -- name: ListNodeMetadata :many
@@ -16,6 +15,16 @@ SELECT node_id, source, key, value
 FROM node_metadata
 WHERE node_id = ?1
 ORDER BY source, key;
+
+-- name: ListNodeMetadataConflicts :many
+SELECT embedded.key, embedded.value AS embedded_value, sidecar.value AS sidecar_value
+FROM node_metadata AS embedded
+JOIN node_metadata AS sidecar ON sidecar.node_id = embedded.node_id
+    AND sidecar.source = 'internal'
+    AND sidecar.key = replace(embedded.key, 'internal:conflict:', 'internal:conflict-sidecar:')
+WHERE embedded.node_id = ?1 AND embedded.source = 'internal'
+    AND embedded.key GLOB 'internal:conflict:*'
+ORDER BY embedded.key;
 
 -- name: GetNodeMetadataValue :one
 -- Reads a single internal metadata value (e.g. internal:phash_source) for

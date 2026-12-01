@@ -1391,6 +1391,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.GPSLatitude = exif.GPSLatitude
 			result.GPSLongitude = exif.GPSLongitude
 			result.ExifRaw = selectExifRaw(exif.Raw)
+			result.MetadataConflicts = exif.MetadataConflicts
 			result.ExifProbed = true
 			phashOrientation = max(1, exif.Orientation)
 		}

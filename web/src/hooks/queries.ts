@@ -894,10 +894,10 @@ export function useLocationFacets() {
 }
 
 // COLLECTION_QUERY_KEYS are the smart-collection queries a collection
-// write makes stale. The SSE nudge (useEventStream) only refreshes the
-// list: the hub has no topics, so refetching every card's count on each
-// ingest broadcast would cost one count query per card per batch. Counts
-// refresh on mount, window focus and this session's own writes.
+// write makes stale. SSE (useEventStream) refreshes the list and counts
+// for metadata conflict collections. Other counts refresh on mount,
+// window focus and this session's own writes to avoid a count query for
+// every card on each ingest broadcast.
 const COLLECTION_QUERY_KEYS = ["collections", "collection-count"] as const;
 
 function invalidateCollectionQueries(queryClient: QueryClient) {

@@ -248,10 +248,17 @@ var sidecarBookkeepingPrefixes = []string{"File:", "ExifTool:"}
 // -tagsFromFile destination (the RAW's own read), sidecar plays the role of
 // the source; sidecar values win for every tag present in both, and
 // RAW-only tags (e.g. camera-embedded EXIF the sidecar never touches) are
-// left untouched. Per-file bookkeeping groups (File:*, ExifTool:*) and the
+// left untouched. Conflicts are recorded before the overlay. Flat keyword
+// aliases in the embedded file are cleared when the sidecar replaces that
+// list. Per-file bookkeeping groups (File:*, ExifTool:*) and the
 // "SourceFile" key are never merged -- those describe the sidecar file
 // itself, not metadata about the asset.
-func mergeSidecarRow(row, sidecar map[string]any) {
+func mergeSidecarRow(row, sidecar map[string]any) map[string]MetadataConflict {
+	if len(sidecar) == 0 {
+		return nil
+	}
+	conflicts := recordSidecarConflicts(row, sidecar)
+
 	for k, v := range sidecar {
 		if k == "SourceFile" {
 			continue
@@ -268,6 +275,7 @@ func mergeSidecarRow(row, sidecar map[string]any) {
 		}
 		row[k] = v
 	}
+	return conflicts
 }
 
 // exiftoolWriteAllowlist is the closed set of tags the write path may emit.
@@ -430,6 +438,8 @@ const (
 // tags, with everything else exiftool reported available in Raw for
 // node_metadata overflow (source='exiftool').
 type ExifResult struct {
+	MetadataConflicts map[string]MetadataConflict
+
 	OriginalDocumentID string // XMP:OriginalDocumentID
 	DocumentID         string // XMP:DocumentID
 	DerivedFromID      string // XMP:DerivedFrom
@@ -514,9 +524,16 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	mergeSidecarRow(row, sidecar)
-
-	return exifResultFromRow(row), nil
+	conflicts := mergeSidecarRow(row, sidecar)
+	result := exifResultFromRow(row)
+	result.MetadataConflicts = conflicts
+	if t, source := capturedAt(sidecar); t != nil {
+		result.CapturedAt, result.CapturedAtSource = t, source
+	}
+	if lat, lon := conflictGPS(sidecar); lat != nil && lon != nil {
+		result.GPSLatitude, result.GPSLongitude = lat, lon
+	}
+	return result, nil
 }
 
 // exifResultFromRow maps one exiftool JSON row (already merged with its XMP

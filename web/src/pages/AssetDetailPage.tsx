@@ -24,9 +24,9 @@ import AssetFieldsPanel from "../components/AssetFieldsPanel";
 import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
 import { AssetQualityBadge, AssetQualityBreakdown } from "../components/AssetQuality";
-import type { Asset, InheritMetadataResponse } from "../api/types";
+import type { Asset, InheritMetadataResponse, MetadataConflict } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
-import { summarizeFileMetadata } from "../lib/fileMetadata";
+import { parseKeywords, summarizeFileMetadata } from "../lib/fileMetadata";
 import { summarizeVideoProduction } from "../lib/videoMetadata";
 
 // identityTags are the two tags Plan (internal/metadata) always emits
@@ -408,7 +408,42 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
   );
 }
 
-function AssetMetadataInspector({ assetId }: { assetId: number }) {
+const conflictLabels: Record<string, string> = {
+  rating: "Rating",
+  label: "Colour label",
+  keywords: "Keywords",
+  title: "Title",
+  description: "Description",
+  captureTime: "Capture time",
+  gps: "GPS",
+};
+
+function MetadataConflictWarning({ conflicts }: { conflicts: MetadataConflict[] }) {
+  if (conflicts.length === 0) return null;
+
+  return (
+    <details className="mb-3 text-xs">
+      <summary className="w-fit cursor-pointer rounded-full border border-amber-800/60 bg-amber-950 px-2.5 py-1 font-medium text-amber-300">
+        {conflicts.length} {conflicts.length === 1 ? "metadata conflict" : "metadata conflicts"}
+      </summary>
+      <ul className="mt-2 w-fit space-y-3 rounded border border-neutral-800 bg-neutral-900 p-3">
+        {conflicts.map(({ key, embedded, sidecar }) => (
+          <li key={key} className="break-words">
+            <p className="mb-1 font-medium text-neutral-200">{conflictLabels[key] ?? key}</p>
+            <dl className="grid gap-x-3 gap-y-1 [grid-template-columns:auto_minmax(0,1fr)]">
+              <dt className="text-neutral-400">Embedded</dt>
+              <dd className="text-neutral-200">{key === "keywords" ? parseKeywords(embedded).join(", ") : embedded}</dd>
+              <dt className="text-neutral-400">Sidecar (used)</dt>
+              <dd className="text-neutral-200">{key === "keywords" ? parseKeywords(sidecar).join(", ") : sidecar}</dd>
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function AssetMetadataInspector({ assetId, conflicts }: { assetId: number; conflicts: MetadataConflict[] }) {
   const { data, isLoading, isError } = useAssetMetadata(assetId);
   const [filter, setFilter] = useState("");
   const metadata = data?.metadata ?? [];
@@ -491,6 +526,7 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
           ))}
         </dl>
       )}
+      <MetadataConflictWarning conflicts={conflicts} />
 
       {/* Scrolls on narrow screens, so it takes focus for keyboard users. */}
       <div
@@ -728,7 +764,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
         </dl>
       </section>
 
-      <AssetMetadataInspector assetId={asset.id} />
+      <AssetMetadataInspector assetId={asset.id} conflicts={asset.metadataConflicts ?? []} />
 
       <section>
         <h2 className="mb-2 text-sm font-medium text-neutral-400">Sync status</h2>
