@@ -98,7 +98,7 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
           aria-describedby={detailId}
           value={value}
           disabled={disabled}
-          placeholder="e.g. nllb-clip-base-siglip__v1"
+          placeholder="e.g. ViT-L-14__openai"
           onChange={(e) => emit(e.target.value)}
           className={INPUT_CLASS}
         />

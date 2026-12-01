@@ -236,11 +236,18 @@ Settings → Smart search → CLIP Model offers:
 
 Measured against the pinned `immich-machine-learning:v3.4.2` on CPU (resident memory of
 the service with the model loaded, size in its model cache). With the default model a
-German query still runs, but matches poorly. With `XLM-Roberta-Large-Vit-B-16Plus`,
+German query still runs, but ranks unreliably: on sampled library footage
+"Sonnenuntergang am Strand" ordered the clips differently from "sunset at the beach".
+With `XLM-Roberta-Large-Vit-B-16Plus`,
 "Sonnenuntergang am Strand" and "sunset at the beach" encode to nearly the same vector
 (cosine 0.999) and rank the same footage, and "Blick aus dem Flugzeugfenster" finds the
 same clip as "view from an airplane window", with about the same score (0.31). No query
 is translated: the model reads both languages itself.
+
+Immich's `nllb-clip-*-siglip` models are multilingual too, but their text encoder expects
+the query's language as a hint and assumes English without one. branchDAM sends only the
+model name, so a German query would be read as English; that is why the curated choice is
+`XLM-Roberta-Large-Vit-B-16Plus`, which needs no hint.
 
 Switching models:
 

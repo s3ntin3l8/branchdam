@@ -60,8 +60,8 @@ describe("SmartSearchModelField", () => {
     expect(screen.getByLabelText("CLIP Model")).toHaveValue("__custom__");
 
     await userEvent.clear(input);
-    await userEvent.type(input, "nllb-clip-base-siglip__v1");
-    expect(onChange).toHaveBeenLastCalledWith("nllb-clip-base-siglip__v1");
+    await userEvent.type(input, "ViT-L-14__openai");
+    expect(onChange).toHaveBeenLastCalledWith("ViT-L-14__openai");
     expect(screen.getByLabelText("CLIP Model")).toHaveAccessibleDescription(/Any CLIP model name.*re-indexes every asset/);
   });
 

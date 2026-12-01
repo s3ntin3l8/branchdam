@@ -25,7 +25,7 @@ func TestSmartSearchModelOptions(t *testing.T) {
 	if len(smartsearch.Models) < 2 {
 		t.Fatalf("curated models = %v, want the default and a multilingual one", smartsearch.Models)
 	}
-	for _, m := range append(smartsearch.Models, smartsearch.Model{Name: "nllb-clip-base-siglip__v1"}) {
+	for _, m := range append(smartsearch.Models, smartsearch.Model{Name: "ViT-L-14__openai"}) {
 		if err := field.Validate(m.Name); err != nil {
 			t.Errorf("model %q: %v", m.Name, err)
 		}
