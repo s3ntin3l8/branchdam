@@ -92,6 +92,10 @@ const (
 	EventDescriptionSet      = "annotation.description_set"
 	EventNoteSet             = "annotation.note_set"
 	EventTagsReverted        = "tags.reverted"
+	// A person setting or clearing (empty value) the user value of an
+	// asset field (PUT /api/v1/assets/{id}/fields/{field}).
+	EventFieldSet     = "field.set"
+	EventFieldCleared = "field.cleared"
 	// A person setting or clearing an asset's manual location, and the
 	// named-place lifecycle (PUT/DELETE /api/v1/assets/{id}/location,
 	// /api/v1/places).

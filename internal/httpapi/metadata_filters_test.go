@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 )
 
@@ -65,6 +66,11 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "exiftool", Key: k, Value: v}); err != nil {
 					return err
 				}
+			}
+			// The rating and label filters read the projected asset_fields
+			// rows, as a scan's commit writes them.
+			if _, err := fields.RefreshEmbeddedTx(ctx, q, []int64{node.ID}); err != nil {
+				return err
 			}
 		}
 		return nil

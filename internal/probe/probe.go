@@ -920,6 +920,10 @@ func flattenToStrings(row map[string]any) map[string]string {
 			out[k] = keywordsJSON(v)
 			continue
 		}
+		if arr, ok := v.([]any); ok && joinedListKeys[k] {
+			out[k] = joinList(arr)
+			continue
+		}
 		if FirstValueKeys[k] {
 			if arr, ok := v.([]any); ok {
 				if len(arr) == 0 {
@@ -942,6 +946,36 @@ var FirstValueKeys = map[string]bool{
 	"XML:LtcChangeTableLtcChangeValue":      true,
 	"XML:LtcChangeTableLtcChangeFrameCount": true,
 	"XML:LtcChangeTableLtcChangeStatus":     true,
+}
+
+// joinedListKeys are list-valued text tags (dc:creator is an ordered list
+// of authors) stored as one "A; B" string: fmt.Sprint would flatten them to
+// "[A B]", losing where one name ends.
+var joinedListKeys = map[string]bool{
+	"XMP:Creator": true,
+}
+
+// joinList joins a list value's non-empty items with "; ".
+func joinList(items []any) string {
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		if it == nil {
+			continue
+		}
+		var s string
+		switch t := it.(type) {
+		case string:
+			s = t
+		case float64:
+			s = strconv.FormatFloat(t, 'f', -1, 64)
+		default:
+			s = fmt.Sprint(t)
+		}
+		if s = strings.TrimSpace(s); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // KeywordKeys are the list-valued keyword tags. exiftool reports several

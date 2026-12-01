@@ -107,7 +107,15 @@ var exifRawAllowlist = map[string]bool{
 	"EXIF:OffsetTimeOriginal":      true,
 	"XMP:Rating":                   true,
 	"XMP:Label":                    true,
-	"XMP:Subject":                  true,
+	// Lightroom/Bridge captions and rights (XMP-dc, XMP-photoshop; exiftool
+	// -G reports them under the family-0 group "XMP"). Projected into
+	// asset_fields as the embedded title, caption, creator and copyright.
+	"XMP:Title":       true,
+	"XMP:Description": true,
+	"XMP:Creator":     true,
+	"XMP:Rights":      true,
+	"XMP:Credit":      true,
+	"XMP:Subject":     true,
 	// The other keyword lists (probe.KeywordKeys): IPTC-IIM keywords and
 	// Lightroom's hierarchical keywords ("Places|Portugal|Lisbon"). All
 	// three feed the search index and are stored as a JSON array.
