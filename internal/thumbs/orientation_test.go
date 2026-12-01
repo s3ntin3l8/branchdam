@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -158,5 +159,30 @@ func TestCacheGenerateWebPTIFFBMP(t *testing.T) {
 		if _, _, err := image.Decode(bytes.NewReader(thumbData)); err != nil {
 			t.Fatalf("decode generated thumb for %s: %v", fx.name, err)
 		}
+	}
+}
+
+func TestGenerateSkipsNativeDecodeForDNG(t *testing.T) {
+	dir := t.TempDir()
+
+	// Uncompressed TIFF-encoded .dng (16x16) that x/image/tiff would decode if
+	// decodeStill did not gate native decoding on !mediatype.IsRaw.
+	dngPath := filepath.Join(dir, "sample.dng")
+	var tiffBuf bytes.Buffer
+	if err := tiff.Encode(&tiffBuf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatalf("tiff.Encode: %v", err)
+	}
+	if err := os.WriteFile(dngPath, tiffBuf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write dng: %v", err)
+	}
+
+	// Empty PATH so exiftool is unavailable: if native TIFF decode were attempted
+	// it would succeed, whereas the RAW gate must fall through to ErrUnsupported.
+	t.Setenv("PATH", t.TempDir())
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	_, err := cache.Generate(context.Background(), dngPath)
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Generate(dng) = %v, want ErrUnsupported (must not natively decode RAW as TIFF)", err)
 	}
 }

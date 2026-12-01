@@ -148,7 +148,7 @@ func (c *Cache) decodeStill(ctx context.Context, filePath string) (image.Image, 
 	if seekErr != nil {
 		decodeErr = seekErr
 	} else {
-		img, _, decodeErr = probe.DecodeBounded(f)
+		img, _, decodeErr = probe.DecodeBoundedForPath(f, filePath)
 	}
 	_ = f.Close()
 	if decodeErr == nil {
@@ -165,8 +165,8 @@ func (c *Cache) decodeStill(ctx context.Context, filePath string) (image.Image, 
 	if len(preview) > 0 {
 		if img, _, err := image.Decode(bytes.NewReader(preview)); err == nil {
 			if orientation == 0 && c.prober.HasExiftool() {
-				if ex, err := c.prober.Exif(ctx, filePath); err == nil && ex != nil {
-					orientation = ex.Orientation
+				if ori, err := c.prober.ExifOrientation(ctx, filePath); err == nil && ori != 0 {
+					orientation = ori
 				}
 			}
 			return probe.ApplyOrientation(img, orientation), nil

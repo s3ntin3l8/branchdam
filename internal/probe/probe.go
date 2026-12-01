@@ -57,6 +57,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
@@ -539,6 +540,27 @@ func cameraSerial(row map[string]any) string {
 
 func isPlaceholderSerial(s string) bool {
 	return s == "" || s == "4294967295" || strings.Trim(s, "0") == ""
+}
+
+// ExifOrientation reads only EXIF:Orientation (1-8) from path via exiftool
+// without dumping full metadata or reading an XMP sidecar. Returns 0 when the
+// tag is missing or out of range.
+func (p *Prober) ExifOrientation(ctx context.Context, path string) (int, error) {
+	if !p.HasExiftool() {
+		return 0, fmt.Errorf("%w: exiftool", ErrToolUnavailable)
+	}
+	response, err := p.readExiftool(ctx, []string{"-n", "-s3", "-EXIF:Orientation", "--", path})
+	if err != nil {
+		return 0, fmt.Errorf("probe: exiftool orientation %s: %w (stderr: %s)", path, err, response.stderr)
+	}
+	if response.status != 0 {
+		return 0, fmt.Errorf("probe: exiftool orientation %s: exit status %d (stderr: %s)", path, response.status, response.stderr)
+	}
+	val, err := strconv.Atoi(strings.TrimSpace(string(response.stdout)))
+	if err != nil || val < 1 || val > 8 {
+		return 0, nil
+	}
+	return val, nil
 }
 
 // readSidecarRow looks for a standalone XMP sidecar next to path (see
@@ -1238,8 +1260,8 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 		return nil, nil
 	}
 	if orientation == 0 && p.HasExiftool() {
-		if ex, err := p.Exif(ctx, path); err == nil && ex != nil {
-			orientation = ex.Orientation
+		if ori, err := p.ExifOrientation(ctx, path); err == nil && ori != 0 {
+			orientation = ori
 		}
 	}
 	img = ApplyOrientation(img, orientation)
@@ -1264,7 +1286,7 @@ func (p *Prober) decodeFileAndHash(path string, orientation int) (*int64, error)
 		}
 	}
 
-	img, _, err := DecodeBounded(f)
+	img, _, err := DecodeBoundedForPath(f, path)
 	if err != nil {
 		return nil, err
 	}
@@ -1286,13 +1308,32 @@ const MaxDecodePixels = 150_000_000
 // exceed MaxDecodePixels.
 var ErrImageTooLarge = errors.New("probe: image dimensions exceed decode limit")
 
+// ErrRawTIFF is returned by DecodeBoundedForPath when a camera RAW filename
+// has a TIFF header, so callers fall back to ExtractPreviewJPEG instead of
+// decoding an uncompressed CFA mosaic.
+var ErrRawTIFF = errors.New("probe: skipping native TIFF decode for camera RAW file")
+
 // DecodeBounded is image.Decode that first reads only the header
 // (image.DecodeConfig) and refuses images over MaxDecodePixels, so a
 // decompression bomb never reaches the allocating decode.
 func DecodeBounded(r io.ReadSeeker) (image.Image, string, error) {
-	cfg, _, err := image.DecodeConfig(r)
+	return decodeBounded(r, true)
+}
+
+// DecodeBoundedForPath is DecodeBounded that also refuses native TIFF decoding
+// for camera RAW extensions (mediatype.IsRaw), preventing uncompressed DNG/RAW
+// IFD0 mosaics from bypassing embedded-preview extraction.
+func DecodeBoundedForPath(r io.ReadSeeker, path string) (image.Image, string, error) {
+	return decodeBounded(r, !mediatype.IsRaw(filepath.Ext(path)))
+}
+
+func decodeBounded(r io.ReadSeeker, allowRawTIFF bool) (image.Image, string, error) {
+	cfg, format, err := image.DecodeConfig(r)
 	if err != nil {
 		return nil, "", err
+	}
+	if !allowRawTIFF && format == "tiff" {
+		return nil, "", ErrRawTIFF
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
 		return nil, "", ErrImageTooLarge

@@ -357,3 +357,127 @@ func TestExtractPHashOrientationMatchesRotated(t *testing.T) {
 		t.Errorf("Hamming distance between orientation-6 JPEG and physically rotated copy = %d, want <= 2", dist)
 	}
 }
+
+func TestApplyOrientationTypedFastPaths(t *testing.T) {
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 2, 3))
+	rgba := image.NewRGBA(image.Rect(0, 0, 2, 3))
+	ycbcr := image.NewYCbCr(image.Rect(0, 0, 2, 3), image.YCbCrSubsampleRatio444)
+	for y := 0; y < 3; y++ {
+		for x := 0; x < 2; x++ {
+			c := color.NRGBA{R: uint8(40 + x*60), G: uint8(30 + y*50), B: 180, A: 255}
+			nrgba.SetNRGBA(x, y, c)
+			rgba.SetRGBA(x, y, color.RGBA{R: c.R, G: c.G, B: c.B, A: 255})
+			yy, cb, cr := color.RGBToYCbCr(c.R, c.G, c.B)
+			ycbcr.Y[ycbcr.YOffset(x, y)] = yy
+			ycbcr.Cb[ycbcr.COffset(x, y)] = cb
+			ycbcr.Cr[ycbcr.COffset(x, y)] = cr
+		}
+	}
+
+	for ori := 1; ori <= 8; ori++ {
+		want := ApplyOrientation(nrgba, ori)
+		for name, src := range map[string]image.Image{"RGBA": rgba, "YCbCr": ycbcr} {
+			got := ApplyOrientation(src, ori)
+			if !got.Bounds().Eq(want.Bounds()) {
+				t.Fatalf("ori=%d %s bounds=%v want %v", ori, name, got.Bounds(), want.Bounds())
+			}
+			for y := 0; y < want.Bounds().Dy(); y++ {
+				for x := 0; x < want.Bounds().Dx(); x++ {
+					wr, wg, wb, wa := want.At(x, y).RGBA()
+					gr, gg, gb, ga := got.At(x, y).RGBA()
+					// YCbCr->RGB->YCbCr round-trip can differ by <=1 in 8-bit space.
+					diff := func(a, b uint32) uint32 {
+						if a > b {
+							return (a - b) >> 8
+						}
+						return (b - a) >> 8
+					}
+					if diff(wr, gr) > 2 || diff(wg, gg) > 2 || diff(wb, gb) > 2 || wa != ga {
+						t.Errorf("ori=%d %s (%d,%d) got=(%d,%d,%d,%d) want=(%d,%d,%d,%d)",
+							ori, name, x, y, gr>>8, gg>>8, gb>>8, ga>>8, wr>>8, wg>>8, wb>>8, wa>>8)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestExtractPHashSkipsNativeDecodeForDNG(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+
+	// Build a distinct preview JPEG (40x20 gradient) and its oriented-6 pHash.
+	previewSrc := image.NewNRGBA(image.Rect(0, 0, 40, 20))
+	for y := 0; y < 20; y++ {
+		for x := 0; x < 40; x++ {
+			previewSrc.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 6), G: uint8(y * 12), B: 40, A: 255})
+		}
+	}
+	previewPath := filepath.Join(dir, "preview.jpg")
+	var previewBuf bytes.Buffer
+	if err := jpeg.Encode(&previewBuf, previewSrc, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatalf("jpeg.Encode: %v", err)
+	}
+	if err := os.WriteFile(previewPath, previewBuf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write preview: %v", err)
+	}
+
+	// Write an uncompressed TIFF-encoded .dng (24x16 solid gray) that x/image/tiff
+	// would decode if not gated by !mediatype.IsRaw.
+	rawTIFF := image.NewNRGBA(image.Rect(0, 0, 24, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 24; x++ {
+			rawTIFF.SetNRGBA(x, y, color.NRGBA{R: 128, G: 128, B: 128, A: 255})
+		}
+	}
+	var tiffBuf bytes.Buffer
+	if err := tiff.Encode(&tiffBuf, rawTIFF, nil); err != nil {
+		t.Fatalf("tiff.Encode: %v", err)
+	}
+	dngPath := filepath.Join(dir, "sample.dng")
+	if err := os.WriteFile(dngPath, tiffBuf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write dng: %v", err)
+	}
+
+	fakeExiftool := filepath.Join(binDir, "exiftool")
+	script := "#!/bin/sh\n" +
+		"for arg in \"$@\"; do\n" +
+		"  case \"$arg\" in\n" +
+		"    -PreviewImage) cat '" + previewPath + "'; exit 0 ;;\n" +
+		"    -EXIF:Orientation) echo 6; exit 0 ;;\n" +
+		"  esac\n" +
+		"done\n" +
+		"exit 1\n"
+	if err := os.WriteFile(fakeExiftool, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake exiftool: %v", err)
+	}
+	p := &Prober{exiftoolPath: fakeExiftool}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	ori, err := p.ExifOrientation(ctx, dngPath)
+	if err != nil || ori != 6 {
+		t.Fatalf("ExifOrientation = (%d, %v), want (6, nil)", ori, err)
+	}
+
+	gotHash, err := p.ExtractPHashWithOrientation(ctx, dngPath, 0)
+	if err != nil || gotHash == nil {
+		t.Fatalf("ExtractPHashWithOrientation(dng): hash=%v err=%v", gotHash, err)
+	}
+
+	// Compare against the preview JPEG's oriented hash.
+	orientedPreview := filepath.Join(dir, "oriented-preview.jpg")
+	if err := os.WriteFile(orientedPreview, makeJPEGWithOrientation(t, previewSrc, 6), 0o644); err != nil {
+		t.Fatalf("write oriented preview: %v", err)
+	}
+	wantHash, err := p.ExtractPHashWithOrientation(ctx, orientedPreview, 6)
+	if err != nil || wantHash == nil {
+		t.Fatalf("ExtractPHashWithOrientation(orientedPreview): hash=%v err=%v", wantHash, err)
+	}
+	if dist := bits.OnesCount64(uint64(*gotHash ^ *wantHash)); dist > 2 {
+		t.Errorf("DNG pHash distance from oriented preview = %d, want <= 2 (DNG decoded TIFF instead of preview?)", dist)
+	}
+}

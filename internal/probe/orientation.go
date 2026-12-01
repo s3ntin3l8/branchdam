@@ -4,18 +4,41 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"image/color"
 	"io"
 )
 
+func orientCoord(orientation, w, h, x, y int) (int, int) {
+	switch orientation {
+	case 2: // flip horizontal
+		return w - 1 - x, y
+	case 3: // rotate 180
+		return w - 1 - x, h - 1 - y
+	case 4: // flip vertical
+		return x, h - 1 - y
+	case 5: // transpose
+		return y, x
+	case 6: // rotate 90 CW
+		return y, h - 1 - x
+	case 7: // transverse
+		return w - 1 - y, h - 1 - x
+	case 8: // rotate 270 CW
+		return w - 1 - y, x
+	default:
+		return x, y
+	}
+}
+
 // ApplyOrientation transforms img according to EXIF orientation (1-8).
-// Values outside 2-8 (including 0 and 1) return img unchanged.
+// Values outside 2-8 (including 0 and 1) or images exceeding MaxDecodePixels
+// return img unchanged.
 func ApplyOrientation(img image.Image, orientation int) image.Image {
 	if img == nil || orientation < 2 || orientation > 8 {
 		return img
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if w <= 0 || h <= 0 {
+	if w <= 0 || h <= 0 || int64(w) > MaxDecodePixels/int64(h) {
 		return img
 	}
 
@@ -24,30 +47,56 @@ func ApplyOrientation(img image.Image, orientation int) image.Image {
 		dstW, dstH = h, w
 	}
 
-	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
-	for y := 0; y < dstH; y++ {
-		for x := 0; x < dstW; x++ {
-			var sx, sy int
-			switch orientation {
-			case 2: // flip horizontal
-				sx, sy = w-1-x, y
-			case 3: // rotate 180
-				sx, sy = w-1-x, h-1-y
-			case 4: // flip vertical
-				sx, sy = x, h-1-y
-			case 5: // transpose
-				sx, sy = y, x
-			case 6: // rotate 90 CW
-				sx, sy = y, h-1-x
-			case 7: // transverse
-				sx, sy = w-1-y, h-1-x
-			case 8: // rotate 270 CW
-				sx, sy = w-1-y, x
+	switch src := img.(type) {
+	case *image.NRGBA:
+		dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+		for y := 0; y < dstH; y++ {
+			for x := 0; x < dstW; x++ {
+				sx, sy := orientCoord(orientation, w, h, x, y)
+				sOff := src.PixOffset(b.Min.X+sx, b.Min.Y+sy)
+				dOff := y*dst.Stride + x*4
+				copy(dst.Pix[dOff:dOff+4], src.Pix[sOff:sOff+4])
 			}
-			dst.Set(x, y, img.At(b.Min.X+sx, b.Min.Y+sy))
 		}
+		return dst
+	case *image.RGBA:
+		dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+		for y := 0; y < dstH; y++ {
+			for x := 0; x < dstW; x++ {
+				sx, sy := orientCoord(orientation, w, h, x, y)
+				sOff := src.PixOffset(b.Min.X+sx, b.Min.Y+sy)
+				dOff := y*dst.Stride + x*4
+				copy(dst.Pix[dOff:dOff+4], src.Pix[sOff:sOff+4])
+			}
+		}
+		return dst
+	case *image.YCbCr:
+		dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+		for y := 0; y < dstH; y++ {
+			for x := 0; x < dstW; x++ {
+				sx, sy := orientCoord(orientation, w, h, x, y)
+				px, py := b.Min.X+sx, b.Min.Y+sy
+				yi := src.YOffset(px, py)
+				ci := src.COffset(px, py)
+				r, g, bl := color.YCbCrToRGB(src.Y[yi], src.Cb[ci], src.Cr[ci])
+				dOff := y*dst.Stride + x*4
+				dst.Pix[dOff] = r
+				dst.Pix[dOff+1] = g
+				dst.Pix[dOff+2] = bl
+				dst.Pix[dOff+3] = 255
+			}
+		}
+		return dst
+	default:
+		dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+		for y := 0; y < dstH; y++ {
+			for x := 0; x < dstW; x++ {
+				sx, sy := orientCoord(orientation, w, h, x, y)
+				dst.Set(x, y, img.At(b.Min.X+sx, b.Min.Y+sy))
+			}
+		}
+		return dst
 	}
-	return dst
 }
 
 // ReadExifOrientation reads the EXIF orientation tag (1-8) from a JPEG, TIFF,

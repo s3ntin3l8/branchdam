@@ -921,13 +921,24 @@ func reconcilePromotedColumns(ctx context.Context, q *sqlcgen.Queries, node sqlc
 		}
 	}
 
-	if !changed {
-		return false, nil
+	if changed {
+		if err := q.UpdateMediaNodePromotedColumns(ctx, params); err != nil {
+			return false, fmt.Errorf("refresh media_nodes promoted columns: %w", err)
+		}
 	}
-	if err := q.UpdateMediaNodePromotedColumns(ctx, params); err != nil {
-		return false, fmt.Errorf("refresh media_nodes promoted columns: %w", err)
+
+	phashChanged := false
+	if r.PHash != nil && (!node.Phash.Valid || node.Phash.Int64 != *r.PHash) {
+		if err := q.UpdateMediaNodePHash(ctx, sqlcgen.UpdateMediaNodePHashParams{
+			ID:    node.ID,
+			Phash: sql.NullInt64{Int64: *r.PHash, Valid: true},
+		}); err != nil {
+			return false, fmt.Errorf("refresh media_nodes phash: %w", err)
+		}
+		phashChanged = true
 	}
-	return true, nil
+
+	return changed || phashChanged, nil
 }
 
 // exifMetadata assembles the source='exiftool' rows for a fresh node: the
