@@ -818,7 +818,7 @@ var smartSearchFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.Model = v.(string); return nil },
 		Validate: validateFacesModel,
 		Editable: true,
-		Doc:      "CLIP model name the service runs (ViT-B-32__openai, English only). Changing it drops the stored vectors from search and re-indexes everything.",
+		Doc:      "CLIP model name the service runs. ViT-B-32__openai (default) understands English only; XLM-Roberta-Large-Vit-B-16Plus understands German, English and many more languages but needs about 2 GB of RAM in the service. Changing it drops the stored vectors from search and re-indexes everything.",
 	},
 	{
 		Key:      "smartSearch.minScorePercent",

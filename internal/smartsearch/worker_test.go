@@ -3,6 +3,7 @@ package smartsearch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -26,7 +27,9 @@ import (
 )
 
 // fakeEngine is an httptest immich-machine-learning that answers CLIP
-// requests with a fixed 4-dim vector per kind; down makes it answer 503.
+// requests with a fixed vector per kind: 4 dims, or 6 for the multilingual
+// XLM-Roberta model (its real vectors are 640, not 512); down makes it
+// answer 503.
 type fakeEngine struct {
 	srv    *httptest.Server
 	down   atomic.Bool
@@ -56,14 +59,20 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 			http.Error(w, "bad", http.StatusUnprocessableEntity)
 			return
 		}
-		vec := "[0.0,1.0,0.0,0.0]"
+		vec, pad := "[0.0,1.0,0.0,0.0", "]"
+		for _, part := range entries["clip"] {
+			if part["modelName"] == "XLM-Roberta-Large-Vit-B-16Plus" {
+				pad = ",0.0,0.0]"
+			}
+		}
 		if v, ok := entries["clip"]["visual"]; ok {
 			f.images.Add(1)
 			f.mu.Lock()
 			f.models = append(f.models, v["modelName"])
 			f.mu.Unlock()
-			vec = "[1.0,0.0,0.0,0.0]"
+			vec = "[1.0,0.0,0.0,0.0"
 		}
+		vec += pad
 		_, _ = fmt.Fprintf(w, `{"clip":%q}`, vec)
 	}))
 	t.Cleanup(f.srv.Close)
@@ -288,6 +297,53 @@ func TestWorkerScansMastersAndExportsSkipsProxies(t *testing.T) {
 	}
 	rows, err := e.db.Reader.ListClipFrames(ctx, "ViT-B-32__openai")
 	if err != nil || len(rows) != 0 {
+		t.Fatalf("old model frames left: %d %v", len(rows), err)
+	}
+}
+
+// TestWorkerModelSwitchChangesDimension switches from the default model to
+// the multilingual one, whose vectors are longer: the worker drops the old
+// model's vectors from the index, re-embeds everything at the new
+// dimension, and a query is answered only under the new model.
+func TestWorkerModelSwitchChangesDimension(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	still := filepath.Join(e.root, "exports", "still.png")
+	writePNG(t, still)
+	id := e.node(still, e.expID)
+	w := e.worker()
+	if s, err := w.Run(ctx); err != nil || s.Done != 1 {
+		t.Fatalf("first pass %+v %v", s, err)
+	}
+	if e.idx.Model() != DefaultModel || e.idx.Len() != 1 {
+		t.Fatalf("index %q len %d", e.idx.Model(), e.idx.Len())
+	}
+
+	const multi = "XLM-Roberta-Large-Vit-B-16Plus"
+	e.setModel(multi)
+	if s, err := w.Run(ctx); err != nil || s.Done != 1 {
+		t.Fatalf("rescan %+v %v", s, err)
+	}
+	if e.idx.Model() != multi || e.idx.Len() != 1 {
+		t.Fatalf("index after switch: %q len %d", e.idx.Model(), e.idx.Len())
+	}
+	// The index now holds 6-dim vectors: a 4-dim query is refused.
+	if _, err := e.idx.Search(Query{Model: multi, Vec: []float32{0, 1, 0, 0}}); !errors.Is(err, ErrDimension) {
+		t.Fatalf("old-dimension query = %v", err)
+	}
+	searcher := NewSearcher(e.idx, e.config, NewEncoder)
+	q, err := searcher.EncodeText(ctx, e.config(), "Sonnenuntergang am Strand")
+	if err != nil || len(q) != 6 {
+		t.Fatalf("query %v %v", q, err)
+	}
+	got, err := e.idx.Search(Query{Model: multi, Vec: q, MinScore: -1})
+	if err != nil || len(got) != 1 || got[0].NodeID != id {
+		t.Fatalf("search = %v %v", got, err)
+	}
+	if _, err := e.idx.Search(Query{Model: DefaultModel, Vec: []float32{0, 1, 0, 0}}); !errors.Is(err, ErrModel) {
+		t.Fatalf("old-model query = %v", err)
+	}
+	if rows, err := e.db.Reader.ListClipFrames(ctx, DefaultModel); err != nil || len(rows) != 0 {
 		t.Fatalf("old model frames left: %d %v", len(rows), err)
 	}
 }
