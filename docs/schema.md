@@ -317,6 +317,11 @@ SELECT rowid, file_name, relative_path, meta FROM v_media_nodes_search
 WHERE rowid IN (SELECT node_id FROM node_metadata WHERE key = 'EXIF:Example');
 ```
 
+To remove a key, delete it from `searchable_metadata_keys` and run the same
+re-index statement with that key in the same migration transaction. Changes to
+the key table do not refresh existing FTS rows, so run the statement after both
+removing and re-registering a key.
+
 Migration 00045 is a narrow exception to the no-triggers rule: triggers maintain
 only this derived search index, never lifecycle, lineage or audit timestamps.
 Node inserts, relevant column updates and deletes update the index; selected
