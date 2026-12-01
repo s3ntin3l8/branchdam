@@ -394,7 +394,9 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 // action-camera videos have no EXIF block, so their identity lives in
 // container tags instead: Sony XAVC's XML metadata, Android's
 // QuickTime keys, then Apple's QuickTime/Keys atoms. The pair is taken
-// from one source as a unit, never mixed across sources.
+// from one source as a unit, never mixed across these sources; only a
+// make-only pair whose make matches the DJI encoder's may take its model
+// from that encoder.
 var cameraMakeModelSources = [][2]string{
 	{"EXIF:Make", "EXIF:Model"},
 	{"XML:DeviceManufacturer", "XML:DeviceModelName"},
@@ -416,13 +418,26 @@ const djiEncoderPrefix = "DJI "
 // they are persisted (EXIF:Make in node_metadata, camera_model) and so are
 // what inherit-metadata copies into a derived child.
 func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
+	encMake, encModel := djiEncoderMakeModel(row)
 	for _, src := range cameraMakeModelSources {
 		mk := strings.TrimSpace(valString(row, src[0]))
 		md := strings.TrimSpace(valString(row, src[1]))
 		if mk != "" || md != "" {
+			// A make-only pair ("DJI" with no model) may still take its
+			// model from the DJI encoder, but only when the makes agree:
+			// the encoder never lends a model to another vendor's make.
+			if md == "" && encModel != "" && strings.EqualFold(mk, encMake) {
+				md = encModel
+			}
 			return mk, md
 		}
 	}
+	return encMake, encModel
+}
+
+// djiEncoderMakeModel reads a DJI QuickTime:Encoder ("DJI NEO2") as make
+// "DJI" and the remainder as the model, or returns empty strings.
+func djiEncoderMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 	enc := strings.TrimSpace(valString(row, "QuickTime:Encoder"))
 	if model, ok := strings.CutPrefix(enc, djiEncoderPrefix); ok {
 		if model = strings.TrimSpace(model); model != "" {

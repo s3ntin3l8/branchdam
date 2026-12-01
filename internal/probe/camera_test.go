@@ -91,6 +91,22 @@ func TestExifCameraIdentityFallbacks(t *testing.T) {
 			wantMake: "Sony", wantModel: "ILCE-7RM3", wantSerial: "1234567",
 		},
 		{
+			name: "make-only DJI pair takes its model from the encoder",
+			row: map[string]any{
+				"QuickTime:Make":    "DJI",
+				"QuickTime:Encoder": "DJI OsmoAction4",
+			},
+			wantMake: "DJI", wantModel: "OsmoAction4",
+		},
+		{
+			name: "make-only non-DJI pair never borrows the DJI encoder model",
+			row: map[string]any{
+				"EXIF:Make":         "Canon",
+				"QuickTime:Encoder": "DJI NEO2",
+			},
+			wantMake: "Canon",
+		},
+		{
 			name:     "non-DJI encoder is ignored",
 			row:      map[string]any{"QuickTime:Encoder": "Lavf60.16.100"},
 			wantMake: "", wantModel: "",
