@@ -360,3 +360,41 @@ func structuredSlice(t *testing.T, res *sdkmcp.CallToolResult, key string) []map
 	}
 	return out
 }
+
+// TestMCPSearchDescriptionNamesModelLanguages: search_assets' description
+// names the active smart search model and what a query may be written in,
+// and follows a live model change.
+func TestMCPSearchDescriptionNamesModelLanguages(t *testing.T) {
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
+	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	token, _, err := patSvc.Mint(context.Background(), bobID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	handler := srv.Handler()
+
+	describe := func() string {
+		t.Helper()
+		listed, err := dialMCP(t, handler, token).ListTools(context.Background(), nil)
+		require.NoError(t, err)
+		for _, tool := range listed.Tools {
+			if tool.Name == "search_assets" {
+				return tool.Description
+			}
+		}
+		t.Fatal("search_assets not listed")
+		return ""
+	}
+
+	// The test config sets no model: no claim about a language.
+	assert.Contains(t, describe(), "in a language the configured model supports")
+
+	srv.cfg().SmartSearch.Model = "ViT-B-32__openai"
+	assert.Contains(t, describe(), "active model ViT-B-32__openai: English only")
+
+	srv.cfg().SmartSearch.Model = "XLM-Roberta-Large-Vit-B-16Plus"
+	desc := describe()
+	assert.Contains(t, desc, "active model XLM-Roberta-Large-Vit-B-16Plus: multilingual: German, English")
+	assert.NotContains(t, desc, "English only")
+
+	srv.cfg().SmartSearch.Model = "my-own-clip"
+	assert.Contains(t, describe(), "active model my-own-clip, a custom one")
+}

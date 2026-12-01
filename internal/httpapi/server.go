@@ -526,7 +526,12 @@ func (s *Server) Handler() http.Handler {
 	// gate. Non-PAT requests never get here: openAPIMiddleware answers
 	// 401 first.
 	if cfg := s.cfg(); cfg != nil && cfg.MCP.Enabled {
-		mcpHandler := mcp.New(mcp.Deps{Backend: mcpBackend{s}, Version: s.version})
+		mcpHandler := mcp.New(mcp.Deps{Backend: mcpBackend{s}, Version: s.version, SmartSearchModel: func() string {
+			if cfg := s.cfg(); cfg != nil {
+				return cfg.SmartSearch.Model
+			}
+			return ""
+		}})
 		mux.Handle("GET /mcp", mcpHandler)
 		mux.Handle("GET /mcp/", mcpHandler)
 		mux.Handle("POST /mcp", mcpHandler)

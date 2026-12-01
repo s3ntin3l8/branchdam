@@ -223,6 +223,47 @@ The default model is `ViT-B-32__openai` (OpenAI CLIP ViT-B/32, MIT licence, as p
 Immich): 512 dimensions, **English only**. The vectors come back L2-normalised, so a dot
 product is the cosine similarity; branchDAM normalises again anyway.
 
+## Languages
+
+A smart query is understood only in the languages of the model's text encoder.
+Settings → Smart search → CLIP Model offers:
+
+| Model | Languages | Vectors | Service RAM | Download |
+|---|---|---|---|---|
+| `ViT-B-32__openai` (default) | English only | 512 | about 0.7 GB | about 1.5 GB |
+| `XLM-Roberta-Large-Vit-B-16Plus` (recommended for German) | German, English and many more | 640 | about 2 GB | about 5.7 GB |
+| Custom | any CLIP model name the service knows | | | |
+
+Measured against the pinned `immich-machine-learning:v3.4.2` on CPU (resident memory of
+the service with the model loaded, size in its model cache). With the default model a
+German query still runs, but ranks unreliably: on sampled library footage
+"Sonnenuntergang am Strand" ordered the clips differently from "sunset at the beach".
+With `XLM-Roberta-Large-Vit-B-16Plus`,
+"Sonnenuntergang am Strand" and "sunset at the beach" encode to nearly the same vector
+(cosine 0.999) and rank the same footage, and "Blick aus dem Flugzeugfenster" finds the
+same clip as "view from an airplane window", with about the same score (0.31). No query
+is translated: the model reads both languages itself.
+
+Immich's `nllb-clip-*-siglip` models are multilingual too, but their text encoder expects
+the query's language as a hint and assumes English without one. branchDAM sends only the
+model name, so a German query would be read as English; that is why the curated choice is
+`XLM-Roberta-Large-Vit-B-16Plus`, which needs no hint.
+
+Switching models:
+
+- **Re-indexes everything.** Vectors of different models never mix (the index's model and
+  dimension guard). Until a node is re-embedded with the new model it does not match.
+- **First use downloads the model** into the service's cache, which takes a while. A
+  request that times out meanwhile is treated as "service unavailable": nothing is recorded
+  and the worker tries again.
+- **The index grows** with the dimension: about 650 bytes per frame at 640 dimensions
+  instead of 520 at 512.
+- **Scores shift a little** between models; check `minScorePercent` after switching.
+
+The default stays `ViT-B-32__openai`, so an upgrade never re-indexes a library on its own.
+MCP's `search_assets` description names the active model and its languages, so an
+assistant knows which language to write `smart` in.
+
 ## Privacy
 
 Everything runs locally. Frames and queries go only to the machine-learning service at
@@ -241,6 +282,6 @@ its memory; no API response carries one.
 - **`concurrency`** (1, restart). Assets encoded at once; CPU-only services rarely gain from
   more.
 - **Memory.** The index costs about 520 bytes per frame (512 int8 values plus overhead):
-  100,000 clips at 8 frames is roughly 400 MB.
+  100,000 clips at 8 frames is roughly 400 MB (about 520 MB with a 640-dimension model).
 - **Model.** Changing `smartSearch.model` re-embeds the whole library; until a node is
   re-embedded it does not match. Stored vectors of the old model are replaced node by node.

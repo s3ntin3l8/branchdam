@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -49,7 +50,7 @@ const (
 // StorageLocationID mean "no filter".
 type SearchAssetsInput struct {
 	Q                 string `json:"q,omitempty" jsonschema:"filename and metadata search; blank lists recent assets"`
-	Smart             string `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, in English, e.g. red car on a bridge; ranks by relevance and combines with the other filters; needs smart search enabled"`
+	Smart             string `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, e.g. red car on a bridge, written in a language the active model supports (see the tool description); ranks by relevance and combines with the other filters; needs smart search enabled"`
 	CameraModel       string `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
 	GraphStatus       string `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
 	LifecycleState    string `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter"`
@@ -147,6 +148,10 @@ type Deps struct {
 	// Version is reported in the MCP implementation handshake.
 	// Empty becomes "dev".
 	Version string
+	// SmartSearchModel returns the active smartSearch.model, so the
+	// search_assets description can name the languages a smart query may
+	// use. The setting applies live; nil means unknown.
+	SmartSearchModel func() string
 }
 
 // New returns the Streamable HTTP handler mounted at /mcp.
@@ -171,14 +176,35 @@ func New(deps Deps) http.Handler {
 	if version == "" {
 		version = "dev"
 	}
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{
-		Name:    "branchdam",
-		Version: version,
-	}, nil)
-	registerTools(server, deps.Backend)
-	registerPrompts(server)
-	inner := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
+	// One server per smart search model: tool descriptions are fixed at
+	// registration, and the model is a live setting. A model switch builds
+	// the next server; the previous one is dropped.
+	var (
+		mu          sync.Mutex
+		server      *sdkmcp.Server
+		serverModel string
+	)
+	serverFor := func() *sdkmcp.Server {
+		model := ""
+		if deps.SmartSearchModel != nil {
+			model = deps.SmartSearchModel()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if server == nil || model != serverModel {
+			server = sdkmcp.NewServer(&sdkmcp.Implementation{
+				Name:    "branchdam",
+				Version: version,
+			}, nil)
+			registerTools(server, deps.Backend, model)
+			registerPrompts(server)
+			serverModel = model
+		}
 		return server
+	}
+	serverFor()
+	inner := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
+		return serverFor()
 	}, &sdkmcp.StreamableHTTPOptions{Stateless: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.From(r.Context())

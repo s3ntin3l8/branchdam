@@ -122,7 +122,8 @@ type SmartSearch struct {
 	// on (default false).
 	Enabled bool `yaml:"enabled"`
 	// Model is the CLIP model the service runs (default ViT-B-32__openai,
-	// English only). Changing it re-indexes everything.
+	// English only; XLM-Roberta-Large-Vit-B-16Plus is multilingual).
+	// Changing it re-indexes everything.
 	Model string `yaml:"model"`
 	// MinScorePercent is the minimum text-to-frame cosine similarity, in
 	// percent (1-99, default 18), for an asset to match.

@@ -18,6 +18,7 @@ import { PlacesSettings } from "../components/settings/PlacesSettings";
 import { TagRulesSettings } from "../components/settings/TagRulesSettings";
 import FaceStatusCard from "../components/settings/FaceStatusCard";
 import SmartSearchStatusCard from "../components/settings/SmartSearchStatusCard";
+import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
 import AssistantTagRevert from "../components/AssistantTagRevert";
@@ -104,6 +105,11 @@ function renderInput(field: SettingsField, draft: unknown, onChange: (value: unk
       />
     );
   }
+  if (field.key === "smartSearch.model") {
+    // Keyed by the saved value: a save remounts it, so the custom input
+    // closes when the stored model is a curated one.
+    return <SmartSearchModelField key={String(field.value ?? "")} value={draft as string} onChange={onChange} />;
+  }
   const options = SELECT_OPTIONS[field.key];
   if (options) {
     return <SelectField value={draft as string} options={options} onChange={onChange} />;
@@ -184,7 +190,11 @@ function SettingsFieldEditor({
   const secretEmpty = field.secret && draft === "";
   const secretBlocked = field.secret && !secretsAvailable;
   const numberInvalid = field.type === "int" && typeof draft === "number" && Number.isNaN(draft);
-  const canSave = field.editable && dirty && !secretEmpty && !secretBlocked && !numberInvalid;
+  // A custom model name the server's validator rejects would only bounce
+  // off it with a 400; the field shows why instead.
+  const modelInvalid =
+    field.key === "smartSearch.model" && typeof draft === "string" && smartSearchModelError(draft) !== null;
+  const canSave = field.editable && dirty && !secretEmpty && !secretBlocked && !numberInvalid && !modelInvalid;
 
   return (
     <FieldRow
