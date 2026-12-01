@@ -684,8 +684,11 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 		// still matches the disk are refreshed (sidecarOwnerFinder.owners):
 		// one that changed itself was already submitted by its own visit,
 		// and one that appeared after the walk passed its slot is left to
-		// the next pass rather than hashed unsettled. The sidecar's own
-		// node is handled above exactly as before.
+		// the next pass rather than hashed unsettled. skipFullHash: the
+		// owner's bytes are known unchanged (its node matches size and
+		// mtime), so this is a metadata-only refresh -- the existing
+		// full_hash is kept, never re-read for a rating edit. The
+		// sidecar's own node is handled above exactly as before.
 		if walkErr == nil && len(changedSidecars) > 0 {
 			finder := newSidecarOwnerFinder()
 			for _, sidecar := range changedSidecars {
@@ -693,7 +696,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 					break
 				}
 				for _, owner := range finder.owners(ctx, deps, sidecar) {
-					submit(owner, false)
+					submit(owner, true)
 				}
 			}
 		}

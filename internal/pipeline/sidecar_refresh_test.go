@@ -198,7 +198,8 @@ func TestSweepSidecarAndMediaBothChangedSubmitsMediaOnce(t *testing.T) {
 }
 
 // TestWatchSidecarEditRefreshesMediaRating is the watcher counterpart: one
-// event for the edited sidecar re-probes its media file in the same pass.
+// event for the edited sidecar queues its media file on the same watch
+// queue, and draining that queue re-probes it.
 func TestWatchSidecarEditRefreshesMediaRating(t *testing.T) {
 	database, deps, loc, media, sidecar := sidecarRefreshFixture(t, "fixture.jpg.xmp", "2")
 	before := mustGetLiveNode(t, database, media)
@@ -214,6 +215,22 @@ func TestWatchSidecarEditRefreshesMediaRating(t *testing.T) {
 	item := watchItem{rec: indexer.Record{Path: sidecar, Size: info.Size(), ModTime: info.ModTime()}}
 	if bumped, abandoned := w.consumeOne(context.Background(), loc, item, &seen, &hashed, &failed, &edgesCreated); !bumped || abandoned {
 		t.Fatalf("consumeOne = bumped %v abandoned %v, want true, false", bumped, abandoned)
+	}
+	work := newWatchWork(nil, loc.RootPath)
+	w.enqueueSidecarOwners(context.Background(), work, item)
+	if n := work.backlogLen(); n != 1 {
+		t.Fatalf("queued owners = %d, want 1 (the media file)", n)
+	}
+	work.close()
+	for {
+		owner, ok := work.dequeue()
+		if !ok {
+			break
+		}
+		if owner.rec.Path != media {
+			t.Errorf("queued owner = %q, want %q", owner.rec.Path, media)
+		}
+		w.consumeOne(context.Background(), loc, owner, &seen, &hashed, &failed, &edgesCreated)
 	}
 	if failed.Load() != 0 {
 		t.Errorf("failed = %d, want 0", failed.Load())
