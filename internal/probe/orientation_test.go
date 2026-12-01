@@ -1,0 +1,359 @@
+package probe
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"math"
+	"math/bits"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
+)
+
+// minimalWebP is a valid 4x4 lossless VP8L WebP image (36 bytes).
+var minimalWebP = []byte{
+	0x52, 0x49, 0x46, 0x46, 0x1c, 0x00, 0x00, 0x00,
+	0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c,
+	0x0f, 0x00, 0x00, 0x00, 0x2f, 0x03, 0xc0, 0x00,
+	0x00, 0x07, 0x10, 0xf5, 0x8f, 0xfe, 0x07, 0x22,
+	0xa2, 0xff, 0x01, 0x00,
+}
+
+func makeTIFFWithOrientation(order binary.ByteOrder, orientation uint16) []byte {
+	var buf bytes.Buffer
+	if order == binary.LittleEndian {
+		buf.WriteString("II")
+	} else {
+		buf.WriteString("MM")
+	}
+	var b2 [2]byte
+	var b4 [4]byte
+	order.PutUint16(b2[:], 0x002a)
+	buf.Write(b2[:])
+	order.PutUint32(b4[:], 8) // IFD0 immediately after 8-byte header
+	buf.Write(b4[:])
+
+	// 1 IFD entry
+	order.PutUint16(b2[:], 1)
+	buf.Write(b2[:])
+	order.PutUint16(b2[:], 0x0112) // Orientation tag
+	buf.Write(b2[:])
+	order.PutUint16(b2[:], 3) // SHORT
+	buf.Write(b2[:])
+	order.PutUint32(b4[:], 1) // count
+	buf.Write(b4[:])
+	order.PutUint16(b2[:], orientation)
+	buf.Write(b2[:])
+	buf.Write([]byte{0, 0}) // padding to 4-byte value field
+	return buf.Bytes()
+}
+
+func makeJPEGWithOrientation(t *testing.T, img image.Image, orientation uint16) []byte {
+	t.Helper()
+	var jpegBuf bytes.Buffer
+	if err := jpeg.Encode(&jpegBuf, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatalf("jpeg.Encode: %v", err)
+	}
+	raw := jpegBuf.Bytes()
+	if len(raw) < 2 || raw[0] != 0xff || raw[1] != 0xd8 {
+		t.Fatalf("unexpected jpeg header")
+	}
+
+	tiffPayload := makeTIFFWithOrientation(binary.LittleEndian, orientation)
+	segLen := 2 + 6 + len(tiffPayload)
+	var out bytes.Buffer
+	out.Write(raw[:2]) // SOI
+	out.Write([]byte{0xff, 0xe1})
+	var lenBuf [2]byte
+	binary.BigEndian.PutUint16(lenBuf[:], uint16(segLen))
+	out.Write(lenBuf[:])
+	out.WriteString("Exif\x00\x00")
+	out.Write(tiffPayload)
+	out.Write(raw[2:])
+	return out.Bytes()
+}
+
+func TestApplyOrientationAllValues(t *testing.T) {
+	t.Parallel()
+
+	// 2x3 image with 6 distinct colors:
+	//   A B   (y=0)
+	//   C D   (y=1)
+	//   E F   (y=2)
+	cA := color.NRGBA{R: 10, G: 0, B: 0, A: 255}
+	cB := color.NRGBA{R: 20, G: 0, B: 0, A: 255}
+	cC := color.NRGBA{R: 30, G: 0, B: 0, A: 255}
+	cD := color.NRGBA{R: 40, G: 0, B: 0, A: 255}
+	cE := color.NRGBA{R: 50, G: 0, B: 0, A: 255}
+	cF := color.NRGBA{R: 60, G: 0, B: 0, A: 255}
+
+	src := image.NewNRGBA(image.Rect(0, 0, 2, 3))
+	src.SetNRGBA(0, 0, cA)
+	src.SetNRGBA(1, 0, cB)
+	src.SetNRGBA(0, 1, cC)
+	src.SetNRGBA(1, 1, cD)
+	src.SetNRGBA(0, 2, cE)
+	src.SetNRGBA(1, 2, cF)
+
+	cases := []struct {
+		orientation int
+		wantW       int
+		wantH       int
+		wantGrid    [][]color.NRGBA
+	}{
+		{
+			orientation: 1,
+			wantW:       2,
+			wantH:       3,
+			wantGrid:    [][]color.NRGBA{{cA, cB}, {cC, cD}, {cE, cF}},
+		},
+		{
+			orientation: 2, // flip horizontal
+			wantW:       2,
+			wantH:       3,
+			wantGrid:    [][]color.NRGBA{{cB, cA}, {cD, cC}, {cF, cE}},
+		},
+		{
+			orientation: 3, // rotate 180
+			wantW:       2,
+			wantH:       3,
+			wantGrid:    [][]color.NRGBA{{cF, cE}, {cD, cC}, {cB, cA}},
+		},
+		{
+			orientation: 4, // flip vertical
+			wantW:       2,
+			wantH:       3,
+			wantGrid:    [][]color.NRGBA{{cE, cF}, {cC, cD}, {cA, cB}},
+		},
+		{
+			orientation: 5, // transpose
+			wantW:       3,
+			wantH:       2,
+			wantGrid:    [][]color.NRGBA{{cA, cC, cE}, {cB, cD, cF}},
+		},
+		{
+			orientation: 6, // rotate 90 CW
+			wantW:       3,
+			wantH:       2,
+			wantGrid:    [][]color.NRGBA{{cE, cC, cA}, {cF, cD, cB}},
+		},
+		{
+			orientation: 7, // transverse
+			wantW:       3,
+			wantH:       2,
+			wantGrid:    [][]color.NRGBA{{cF, cD, cB}, {cE, cC, cA}},
+		},
+		{
+			orientation: 8, // rotate 270 CW
+			wantW:       3,
+			wantH:       2,
+			wantGrid:    [][]color.NRGBA{{cB, cD, cF}, {cA, cC, cE}},
+		},
+	}
+
+	for _, tc := range cases {
+		got := ApplyOrientation(src, tc.orientation)
+		b := got.Bounds()
+		if b.Dx() != tc.wantW || b.Dy() != tc.wantH {
+			t.Fatalf("orientation %d: bounds = %dx%d, want %dx%d", tc.orientation, b.Dx(), b.Dy(), tc.wantW, tc.wantH)
+		}
+		for y := 0; y < tc.wantH; y++ {
+			for x := 0; x < tc.wantW; x++ {
+				want := tc.wantGrid[y][x]
+				gotC := color.NRGBAModel.Convert(got.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+				if gotC != want {
+					t.Errorf("orientation %d pixel (%d,%d) = %v, want %v", tc.orientation, x, y, gotC, want)
+				}
+			}
+		}
+	}
+
+	if ApplyOrientation(nil, 6) != nil {
+		t.Error("ApplyOrientation(nil, 6) != nil")
+	}
+	if ApplyOrientation(src, 0) != src {
+		t.Error("ApplyOrientation(src, 0) did not return src unchanged")
+	}
+	if ApplyOrientation(src, 9) != src {
+		t.Error("ApplyOrientation(src, 9) did not return src unchanged")
+	}
+}
+
+func TestDecodeWebPTIFFBMP(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := image.NewRGBA(image.Rect(0, 0, 8, 6))
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 8; x++ {
+			src.SetRGBA(x, y, color.RGBA{R: uint8(x * 30), G: uint8(y * 40), B: 128, A: 255})
+		}
+	}
+
+	var tiffBuf bytes.Buffer
+	if err := tiff.Encode(&tiffBuf, src, nil); err != nil {
+		t.Fatalf("tiff.Encode: %v", err)
+	}
+	var bmpBuf bytes.Buffer
+	if err := bmp.Encode(&bmpBuf, src); err != nil {
+		t.Fatalf("bmp.Encode: %v", err)
+	}
+
+	fixtures := []struct {
+		name  string
+		data  []byte
+		wantW int
+		wantH int
+	}{
+		{name: "sample.webp", data: minimalWebP, wantW: 4, wantH: 4},
+		{name: "sample.tiff", data: tiffBuf.Bytes(), wantW: 8, wantH: 6},
+		{name: "sample.bmp", data: bmpBuf.Bytes(), wantW: 8, wantH: 6},
+	}
+
+	p := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	for _, fx := range fixtures {
+		path := filepath.Join(dir, fx.name)
+		if err := os.WriteFile(path, fx.data, 0o644); err != nil {
+			t.Fatalf("write %s: %v", fx.name, err)
+		}
+
+		img, _, err := DecodeBounded(bytes.NewReader(fx.data))
+		if err != nil {
+			t.Fatalf("DecodeBounded(%s): %v", fx.name, err)
+		}
+		if img.Bounds().Dx() != fx.wantW || img.Bounds().Dy() != fx.wantH {
+			t.Errorf("%s dims = %dx%d, want %dx%d", fx.name, img.Bounds().Dx(), img.Bounds().Dy(), fx.wantW, fx.wantH)
+		}
+
+		ph, err := p.ExtractPHash(ctx, path)
+		if err != nil {
+			t.Fatalf("ExtractPHash(%s): %v", fx.name, err)
+		}
+		if ph == nil {
+			t.Errorf("ExtractPHash(%s) returned nil", fx.name)
+		}
+	}
+}
+
+func TestReadExifOrientation(t *testing.T) {
+	t.Parallel()
+
+	img := image.NewRGBA(image.Rect(0, 0, 16, 12))
+	jpegOrient6 := makeJPEGWithOrientation(t, img, 6)
+	if got := ReadExifOrientation(bytes.NewReader(jpegOrient6)); got != 6 {
+		t.Errorf("JPEG orientation = %d, want 6", got)
+	}
+
+	var plainJPEG bytes.Buffer
+	if err := jpeg.Encode(&plainJPEG, img, nil); err != nil {
+		t.Fatalf("jpeg.Encode: %v", err)
+	}
+	if got := ReadExifOrientation(bytes.NewReader(plainJPEG.Bytes())); got != 0 {
+		t.Errorf("plain JPEG orientation = %d, want 0", got)
+	}
+
+	if got := ReadExifOrientation(bytes.NewReader(makeTIFFWithOrientation(binary.LittleEndian, 8))); got != 8 {
+		t.Errorf("TIFF LE orientation = %d, want 8", got)
+	}
+	if got := ReadExifOrientation(bytes.NewReader(makeTIFFWithOrientation(binary.BigEndian, 3))); got != 3 {
+		t.Errorf("TIFF BE orientation = %d, want 3", got)
+	}
+
+	// WebP with an EXIF chunk.
+	tiffData := makeTIFFWithOrientation(binary.LittleEndian, 5)
+	var webpBuf bytes.Buffer
+	webpBuf.WriteString("RIFF")
+	var sz [4]byte
+	binary.LittleEndian.PutUint32(sz[:], uint32(4+8+len(tiffData)))
+	webpBuf.Write(sz[:])
+	webpBuf.WriteString("WEBPEXIF")
+	binary.LittleEndian.PutUint32(sz[:], uint32(len(tiffData)))
+	webpBuf.Write(sz[:])
+	webpBuf.Write(tiffData)
+	if got := ReadExifOrientation(bytes.NewReader(webpBuf.Bytes())); got != 5 {
+		t.Errorf("WebP orientation = %d, want 5", got)
+	}
+}
+
+func TestExifResultOrientation(t *testing.T) {
+	t.Parallel()
+
+	if got := exifResultFromRow(map[string]any{"EXIF:Orientation": float64(6)}).Orientation; got != 6 {
+		t.Errorf("float64 orientation = %d, want 6", got)
+	}
+	if got := exifResultFromRow(map[string]any{"EXIF:Orientation": "8"}).Orientation; got != 8 {
+		t.Errorf("string orientation = %d, want 8", got)
+	}
+	if got := exifResultFromRow(map[string]any{"EXIF:Orientation": float64(99)}).Orientation; got != 0 {
+		t.Errorf("out-of-range orientation = %d, want 0", got)
+	}
+}
+
+func TestExtractPHashOrientationMatchesRotated(t *testing.T) {
+	t.Parallel()
+
+	// Asymmetric 128x96 landscape image with multi-frequency structure so DCT
+	// coefficients are well above JPEG quantization noise.
+	raw := image.NewNRGBA(image.Rect(0, 0, 128, 96))
+	for y := 0; y < 96; y++ {
+		for x := 0; x < 128; x++ {
+			v := 128 + 60*math.Sin(float64(x)*0.11)*math.Cos(float64(y)*0.17) +
+				40*math.Sin(float64(x+y)*0.23)
+			if x < 50 && y < 40 {
+				v += 30
+			}
+			if v < 0 {
+				v = 0
+			} else if v > 255 {
+				v = 255
+			}
+			u := uint8(v)
+			raw.SetNRGBA(x, y, color.NRGBA{R: u, G: uint8(float64(u) * 0.8), B: uint8(255 - u/2), A: 255})
+		}
+	}
+
+	dir := t.TempDir()
+	orient6Path := filepath.Join(dir, "orient6.jpg")
+	if err := os.WriteFile(orient6Path, makeJPEGWithOrientation(t, raw, 6), 0o644); err != nil {
+		t.Fatalf("write orient6.jpg: %v", err)
+	}
+
+	rotated := ApplyOrientation(raw, 6)
+	var rotatedBuf bytes.Buffer
+	if err := jpeg.Encode(&rotatedBuf, rotated, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatalf("jpeg.Encode rotated: %v", err)
+	}
+	rotatedPath := filepath.Join(dir, "upright.jpg")
+	if err := os.WriteFile(rotatedPath, rotatedBuf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write upright.jpg: %v", err)
+	}
+
+	p := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	hOrient6, err := p.ExtractPHash(ctx, orient6Path)
+	if err != nil || hOrient6 == nil {
+		t.Fatalf("ExtractPHash(orient6): ph=%v err=%v", hOrient6, err)
+	}
+	hRotated, err := p.ExtractPHash(ctx, rotatedPath)
+	if err != nil || hRotated == nil {
+		t.Fatalf("ExtractPHash(upright): ph=%v err=%v", hRotated, err)
+	}
+
+	dist := bits.OnesCount64(uint64(*hOrient6 ^ *hRotated))
+	if dist > 2 {
+		t.Errorf("Hamming distance between orientation-6 JPEG and physically rotated copy = %d, want <= 2", dist)
+	}
+}

@@ -22,10 +22,14 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path/filepath"
 
+	_ "golang.org/x/image/bmp"
 	xdraw "golang.org/x/image/draw"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -100,15 +104,12 @@ func (c *Cache) shardDir(nodeUUID string) string {
 // permission denied) is a real error, distinct from ErrUnsupported, since
 // there was nothing to even attempt extraction against.
 func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
-	f, err := c.guard.OpenRead(filePath)
+	img, err := c.decodeStill(ctx, filePath)
 	if err != nil {
-		return nil, fmt.Errorf("thumbs: open source: %w", err)
-	}
-	img, _, decodeErr := probe.DecodeBounded(f)
-	_ = f.Close()
-
-	if decodeErr != nil {
-		img, err = c.decodeFallback(ctx, filePath)
+		if !errors.Is(err, ErrUnsupported) || !mediatype.IsVideo(filepath.Ext(filePath)) {
+			return nil, err
+		}
+		img, err = c.extractVideoPoster(ctx, filePath)
 		if err != nil {
 			return nil, err
 		}
@@ -125,18 +126,37 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 
 // Frame decodes the still image at filePath at full resolution through
 // the same paths as Generate (Go's decoders, then an exiftool-extracted
-// embedded preview for RAW/HEIC), without scaling or caching. Used by
-// internal/faces, which needs more pixels than a thumbnail. Returns
-// ErrUnsupported when nothing decodes. Videos are not handled here.
+// embedded preview for RAW/HEIC), applying EXIF orientation without scaling
+// or caching. Used by internal/faces, which needs more pixels than a
+// thumbnail. Returns ErrUnsupported when nothing decodes. Videos are not
+// handled here.
 func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error) {
+	return c.decodeStill(ctx, filePath)
+}
+
+func (c *Cache) decodeStill(ctx context.Context, filePath string) (image.Image, error) {
 	f, err := c.guard.OpenRead(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("thumbs: open source: %w", err)
 	}
-	img, _, decodeErr := probe.DecodeBounded(f)
+	orientation := probe.ReadExifOrientation(f)
+	_, seekErr := f.Seek(0, io.SeekStart)
+	var (
+		img       image.Image
+		decodeErr error
+	)
+	if seekErr != nil {
+		decodeErr = seekErr
+	} else {
+		img, _, decodeErr = probe.DecodeBounded(f)
+	}
 	_ = f.Close()
 	if decodeErr == nil {
-		return img, nil
+		return probe.ApplyOrientation(img, orientation), nil
+	}
+
+	if c.prober == nil {
+		return nil, ErrUnsupported
 	}
 	preview, pErr := c.prober.ExtractPreviewJPEG(ctx, filePath)
 	if pErr != nil {
@@ -144,7 +164,12 @@ func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error)
 	}
 	if len(preview) > 0 {
 		if img, _, err := image.Decode(bytes.NewReader(preview)); err == nil {
-			return img, nil
+			if orientation == 0 && c.prober.HasExiftool() {
+				if ex, err := c.prober.Exif(ctx, filePath); err == nil && ex != nil {
+					orientation = ex.Orientation
+				}
+			}
+			return probe.ApplyOrientation(img, orientation), nil
 		}
 	}
 	return nil, ErrUnsupported
@@ -155,42 +180,21 @@ func ScaleToMaxEdge(img image.Image, maxEdgePx int) image.Image {
 	return scaleToMaxEdge(img, maxEdgePx)
 }
 
-// decodeFallback tries, in order, an exiftool-extracted embedded preview
-// (RAW stills) and then -- ONLY for a recognized video extension -- an
-// ffmpeg-extracted representative frame, for a source Go's stdlib image
-// package couldn't decode directly. Returns ErrUnsupported, not a generic
-// error, when nothing yields a decodable image -- both ExtractPreviewJPEG
-// and ExtractVideoPoster already validate decodability themselves before
-// returning non-empty bytes, so a decode failure here is not expected to be
-// reachable in practice; it falls through to the next fallback (or
-// ErrUnsupported) rather than returning a hard error, since routing around
-// one extractor's edge case at the cost of a slower path is preferable to
-// failing a thumbnail outright.
+// extractVideoPoster extracts a representative video frame via ffmpeg.
 //
-// The mediatype.IsVideo gate before the ffmpeg attempt matters: thumb_state
+// The mediatype.IsVideo gate at Generate's caller matters: thumb_state
 // defaults to PENDING for every media_nodes row regardless of file type, and
 // there is no upstream filter excluding sidecars, .dam.json manifests, .xmp,
-// or any other non-media file from ever reaching Generate. Without this
+// or any other non-media file from ever reaching Generate. Without that
 // gate, every one of those would pay for exiftool's three preview-tag
 // attempts AND ffmpeg's two seek attempts just to conclude it has no
 // thumbnail -- five subprocess spawns per miss, which scales badly across a
 // real DAM tree where non-media files can be a large fraction of scanned
 // nodes.
-func (c *Cache) decodeFallback(ctx context.Context, filePath string) (image.Image, error) {
-	preview, pErr := c.prober.ExtractPreviewJPEG(ctx, filePath)
-	if pErr != nil {
-		return nil, fmt.Errorf("thumbs: extract preview: %w", pErr)
-	}
-	if len(preview) > 0 {
-		if img, _, err := image.Decode(bytes.NewReader(preview)); err == nil {
-			return img, nil
-		}
-	}
-
-	if !mediatype.IsVideo(filepath.Ext(filePath)) {
+func (c *Cache) extractVideoPoster(ctx context.Context, filePath string) (image.Image, error) {
+	if c.prober == nil {
 		return nil, ErrUnsupported
 	}
-
 	poster, vErr := c.prober.ExtractVideoPoster(ctx, filePath)
 	if vErr != nil {
 		// Not expected to be reachable except when ctx itself was

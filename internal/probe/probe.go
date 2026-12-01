@@ -52,6 +52,10 @@ import (
 	"strings"
 	"time"
 
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
+
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 )
 
@@ -364,6 +368,8 @@ type ExifResult struct {
 	GPSLatitude  *float64
 	GPSLongitude *float64
 
+	Orientation int // EXIF:Orientation (1-8, 0 if absent/invalid)
+
 	Raw map[string]string
 }
 
@@ -441,6 +447,7 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 		LensModel:          valString(row, "EXIF:LensModel"),
 		GPSLatitude:        valFloatPtr(row, "Composite:GPSLatitude"),
 		GPSLongitude:       valFloatPtr(row, "Composite:GPSLongitude"),
+		Orientation:        valOrientation(row, "EXIF:Orientation"),
 		Raw:                flattenToStrings(row),
 	}
 	result.CapturedAt, result.CapturedAtSource = capturedAt(row)
@@ -783,6 +790,34 @@ func valFloatPtr(row map[string]any, key string) *float64 {
 		return nil
 	}
 	return &f
+}
+
+func valOrientation(row map[string]any, key string) int {
+	v, ok := row[key]
+	if !ok || v == nil {
+		return 0
+	}
+	var n int
+	switch t := v.(type) {
+	case float64:
+		n = int(t)
+	case int:
+		n = t
+	case int64:
+		n = int(t)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(t))
+		if err != nil {
+			return 0
+		}
+		n = parsed
+	default:
+		return 0
+	}
+	if n < 1 || n > 8 {
+		return 0
+	}
+	return n
 }
 
 func flattenToStrings(row map[string]any) map[string]string {
@@ -1183,7 +1218,14 @@ func isNearUniform(img image.Image) bool {
 // should encode. hashing.PerceptualHash failing on a validly decoded image
 // is not observed in practice.
 func (p *Prober) ExtractPHash(ctx context.Context, path string) (*int64, error) {
-	if ph, err := p.decodeFileAndHash(path); err == nil {
+	return p.ExtractPHashWithOrientation(ctx, path, 0)
+}
+
+// ExtractPHashWithOrientation is ExtractPHash using a caller-supplied EXIF
+// orientation (1-8) so callers that already ran Exif do not spawn a second
+// exiftool process. Pass 0 when orientation is unknown.
+func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, orientation int) (*int64, error) {
+	if ph, err := p.decodeFileAndHash(path, orientation); err == nil {
 		return ph, nil
 	}
 
@@ -1195,6 +1237,12 @@ func (p *Prober) ExtractPHash(ctx context.Context, path string) (*int64, error) 
 	if err != nil {
 		return nil, nil
 	}
+	if orientation == 0 && p.HasExiftool() {
+		if ex, err := p.Exif(ctx, path); err == nil && ex != nil {
+			orientation = ex.Orientation
+		}
+	}
+	img = ApplyOrientation(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
 		return nil, nil
@@ -1202,17 +1250,25 @@ func (p *Prober) ExtractPHash(ctx context.Context, path string) (*int64, error) 
 	return &hash, nil
 }
 
-func (p *Prober) decodeFileAndHash(path string) (*int64, error) {
+func (p *Prober) decodeFileAndHash(path string, orientation int) (*int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 
+	if orientation == 0 {
+		orientation = ReadExifOrientation(f)
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+
 	img, _, err := DecodeBounded(f)
 	if err != nil {
 		return nil, err
 	}
+	img = ApplyOrientation(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
 		return nil, err
