@@ -20,7 +20,8 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 2. **Candidates.** Live images and videos on every tier: masters **and** exports. Proxies
    (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
    its master's vectors at query time. A node is rescanned when its file changes (`mtime:size`
-   stamp) or the model changes. A `FAILED` scan is retried up to 3 times.
+   stamp) or the model changes. A `FAILED` scan is retried up to 3 times. A node is also
+   listed while its `quality:version` is stale (see "Quality scores" below).
 3. **Frames.** One frame every `frameIntervalSec` (10 s), at most `maxFramesPerClip` (8) per
    clip spread evenly over it, scaled to 448 px on the long edge. A still is one frame. ffmpeg
    and the thumbnail decoder read media through `storage.Guard`, as for faces.
@@ -102,7 +103,8 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
   These nodes count in the status `backlog`. A scan that decodes no frame keeps any earlier
   scores but is still stamped, so it is not retried every pass; the exception is a `DONE`
   node that yields no frame during a quality-only recompute (a storage blip, an ffmpeg
-  timeout), which stays unstamped and is retried on the next pass.
+  timeout), which stays unstamped and is retried on the next pass, up to 3 times in a row
+  (counted in `quality:attempts`); after that it is stamped with its earlier scores.
 - **API.** `GET /api/v1/assets?sort=quality` lists the best score first, with unscored assets
   last (newest first among them). `minQuality` (1–100) keeps assets scoring at least that;
   unscored assets never match. Both combine with every other filter, work in smart

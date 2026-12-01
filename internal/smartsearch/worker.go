@@ -399,8 +399,15 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 		// A node that scanned fine before and yields no frame now (a
 		// storage blip, an ffmpeg timeout) is not stamped, so the next
 		// pass retries it rather than leaving it unscored or with a stale
-		// formula's score.
+		// formula's score; after maxQualityAttempts it is stamped anyway
+		// (keeping its old scores), like a FAILED CLIP scan, so a file
+		// that never decodes again is not re-listed forever.
 		if !res.hasQuality && row.ClipCurrent == 1 {
+			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+				return retryQuality(ctx, q, row.ID, res)
+			}); err != nil {
+				return "", fmt.Errorf("node %d: record quality retry: %w", row.ID, err)
+			}
 			return "FAILED", nil
 		}
 		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -539,8 +546,35 @@ const (
 	keyClippedPct     = "quality:clipped_pct"
 	keyFaceScore      = "quality:face_score"
 	keyQualityScore   = "quality:score"
-	faceRefreshBatch  = 256
+	// keyQualityAttempts counts quality-only recomputes in a row that
+	// decoded no frame; cleared whenever the node is stamped.
+	keyQualityAttempts = "quality:attempts"
+	maxQualityAttempts = 3
+	faceRefreshBatch   = 256
 )
+
+// retryQuality records one more failed quality-only recompute of node and,
+// at maxQualityAttempts, gives up: it stamps the node (writeQuality, which
+// keeps its earlier scores) so it is no longer a candidate.
+func retryQuality(ctx context.Context, q *sqlcgen.Queries, node int64, res scanResult) error {
+	rows, err := q.ListNodeMetadata(ctx, node)
+	if err != nil {
+		return err
+	}
+	attempts := 0
+	for _, r := range rows {
+		if r.Source == qualitySource && r.Key == keyQualityAttempts {
+			attempts, _ = strconv.Atoi(r.Value)
+		}
+	}
+	attempts++
+	if attempts >= maxQualityAttempts {
+		return writeQuality(ctx, q, node, res)
+	}
+	return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+		NodeID: node, Source: qualitySource, Key: keyQualityAttempts, Value: strconv.Itoa(attempts),
+	})
+}
 
 func formatFloat(v float64, prec int) string { return strconv.FormatFloat(v, 'f', prec, 64) }
 
@@ -584,6 +618,11 @@ func writeQuality(ctx context.Context, q *sqlcgen.Queries, node int64, res scanR
 			}
 		}
 	}
+	if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+		NodeID: node, Source: qualitySource, Key: keyQualityAttempts,
+	}); err != nil {
+		return err
+	}
 	return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 		NodeID: node, Source: qualitySource, Key: keyQualityVersion, Value: quality.Version,
 	})
@@ -621,8 +660,9 @@ func (w *Worker) refreshFaceScores(ctx context.Context) error {
 	}
 }
 
-// refreshFaceScore rewrites node's face score (face < 0: it has no
-// faces) and recomputes its combined score from the stored metrics.
+// refreshFaceScore rewrites node's face score and recomputes its combined
+// score from the stored metrics. Only nodes with face appearances reach
+// it (ListQualityFaceRefresh), so face is always a real score.
 func refreshFaceScore(ctx context.Context, q *sqlcgen.Queries, node int64, face float64) error {
 	rows, err := q.ListNodeMetadata(ctx, node)
 	if err != nil {
@@ -646,20 +686,13 @@ func refreshFaceScore(ctx context.Context, q *sqlcgen.Queries, node int64, face 
 			n.ClippedPct = v
 		}
 	}
-	hasFace := face >= 0
-	if hasFace {
-		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-			NodeID: node, Source: qualitySource, Key: keyFaceScore, Value: formatFloat(face, 6),
-		}); err != nil {
-			return err
-		}
-	} else if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
-		NodeID: node, Source: qualitySource, Key: keyFaceScore,
+	if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+		NodeID: node, Source: qualitySource, Key: keyFaceScore, Value: formatFloat(face, 6),
 	}); err != nil {
 		return err
 	}
 	return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 		NodeID: node, Source: qualitySource, Key: keyQualityScore,
-		Value: formatFloat(quality.Score(n, max(face, 0), hasFace), 1),
+		Value: formatFloat(quality.Score(n, face, true), 1),
 	})
 }

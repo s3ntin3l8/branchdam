@@ -210,6 +210,35 @@ func TestWorkerStoresQualityWithoutExtraDecode(t *testing.T) {
 	if v := e.meta(stillID)["quality:version"]; v != quality.Version {
 		t.Fatalf("retry left version %q", v)
 	}
+	if _, ok := e.meta(stillID)["quality:attempts"]; ok {
+		t.Fatal("stamping left the retry counter")
+	}
+
+	// A node that never decodes again is retried a bounded number of
+	// times, then stamped with its old scores so it stops being listed.
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: stillID, Source: "internal", Key: "quality:version", Value: "0",
+		})
+	})
+	oldScore := e.meta(stillID)["quality:score"]
+	frames.failStills.Store(true)
+	for pass := 1; pass <= 3; pass++ {
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		v := e.meta(stillID)["quality:version"]
+		if pass < 3 && v != "0" {
+			t.Fatalf("pass %d stamped version %q before the retry bound", pass, v)
+		}
+		if pass == 3 && v != quality.Version {
+			t.Fatalf("pass %d left version %q past the retry bound", pass, v)
+		}
+	}
+	if m := e.meta(stillID); m["quality:score"] != oldScore || m["quality:attempts"] != "" {
+		t.Fatalf("give-up lost the old score or kept the counter: %v", m)
+	}
+	frames.failStills.Store(false)
 
 	// Likewise a clip whose frames all come back empty (an ffmpeg timeout).
 	e.tx(func(q *sqlcgen.Queries) error {
