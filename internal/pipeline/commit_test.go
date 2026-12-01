@@ -1105,6 +1105,62 @@ func TestTouchPromotedColumnsCapturedAtNilDoesNotClear(t *testing.T) {
 	}
 }
 
+// TestTouchPromotedColumnsRefreshesPHash verifies that a touched pass updates
+// media_nodes.phash when the freshly computed pHash differs (or was NULL),
+// skips the write when unchanged, and never clears it when PHash is nil.
+func TestTouchPromotedColumnsRefreshesPHash(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	oldHash := int64(111111)
+	newHash := int64(222222)
+	first := Result{
+		Path: "/reoriented.jpg", FileName: "reoriented.jpg", FileExt: "jpg",
+		Size: 50, ModTime: time.Now(), FastHash: "eeeeeeeeeeeeeeee",
+		PHash: &oldHash,
+	}
+	if stats, err := Commit(ctx, database, locationID, []Result{first}, 0); err != nil {
+		t.Fatalf("Commit (pass 1, insert): %v", err)
+	} else if stats.Inserted != 1 {
+		t.Fatalf("pass 1: stats = %+v, want Inserted=1", stats)
+	}
+
+	// Pass 2: unchanged pHash -> no write.
+	same := first
+	if stats, err := Commit(ctx, database, locationID, []Result{same}, 0); err != nil {
+		t.Fatalf("Commit (pass 2, unchanged): %v", err)
+	} else if stats.PromotedColumnsRefreshed != 0 {
+		t.Fatalf("pass 2: stats = %+v, want PromotedColumnsRefreshed=0", stats)
+	}
+
+	// Pass 3: new pHash (e.g. orientation-aware after upgrade) -> updated.
+	updated := first
+	updated.PHash = &newHash
+	if stats, err := Commit(ctx, database, locationID, []Result{updated}, 0); err != nil {
+		t.Fatalf("Commit (pass 3, updated): %v", err)
+	} else if stats.Touched != 1 || stats.PromotedColumnsRefreshed != 1 {
+		t.Fatalf("pass 3: stats = %+v, want Touched=1 PromotedColumnsRefreshed=1", stats)
+	}
+	got := mustGetLiveNode(t, database, "/reoriented.jpg")
+	if !got.Phash.Valid || got.Phash.Int64 != newHash {
+		t.Fatalf("phash = %+v, want Valid %d", got.Phash, newHash)
+	}
+
+	// Pass 4: nil pHash -> never clears stored pHash.
+	noHash := first
+	noHash.PHash = nil
+	if stats, err := Commit(ctx, database, locationID, []Result{noHash}, 0); err != nil {
+		t.Fatalf("Commit (pass 4, nil): %v", err)
+	} else if stats.PromotedColumnsRefreshed != 0 {
+		t.Fatalf("pass 4: stats = %+v, want PromotedColumnsRefreshed=0", stats)
+	}
+	got = mustGetLiveNode(t, database, "/reoriented.jpg")
+	if !got.Phash.Valid || got.Phash.Int64 != newHash {
+		t.Fatalf("phash after nil pass = %+v, want Valid %d", got.Phash, newHash)
+	}
+}
+
 // TestTouchPromotedColumnsUnchangedWritesNothing pins the #105 property for
 // the promoted columns: a touched (unchanged fast_hash) node whose fresh
 // probe values match what's already stored must not issue the refresh UPDATE

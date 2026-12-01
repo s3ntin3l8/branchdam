@@ -79,7 +79,7 @@ type Stats struct {
 	Duplicates               int // byte-identical copy of an already-indexed live node at another path: not indexed
 	EdgesCreated             int // graph.Engine.ResolveAndCommit's newly-created (not merely refreshed) edges
 	MetadataWritten          int // #105: node_metadata rows actually upserted on touched/rebased nodes (0 when unchanged)
-	PromotedColumnsRefreshed int // #197: nodes whose promoted columns were refreshed on a touched/rebased pass (0 when nothing differed)
+	PromotedColumnsRefreshed int // #197: nodes whose promoted columns or phash were refreshed on a touched/rebased pass (0 when nothing differed)
 }
 
 // exifRawAllowlist is the closed set of exiftool tag names persisted into

@@ -1086,6 +1086,7 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 		}
 	}
 
+	var phashOrientation int
 	if deps.Prober != nil && deps.Prober.HasExiftool() {
 		// spec directive 9.4: fall back gracefully to fast_hash indexing if
 		// metadata parsing fails -- an Exif error here is logged, never
@@ -1109,12 +1110,13 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 			result.GPSLongitude = exif.GPSLongitude
 			result.ExifRaw = selectExifRaw(exif.Raw)
 			result.ExifProbed = true
+			phashOrientation = max(1, exif.Orientation)
 		}
 	}
 
 	if deps.Prober != nil && mediatype.IsImage(ext) && !deps.DisablePerceptualHash {
 		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-		ph, err := deps.Prober.ExtractPHash(phCtx, rec.Path)
+		ph, err := deps.Prober.ExtractPHashWithOrientation(phCtx, rec.Path, phashOrientation)
 		cancel()
 		if err != nil {
 			deps.logOrDiscard().Debug("pipeline: phash extraction failed", "path", rec.Path, "err", err)

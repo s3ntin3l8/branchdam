@@ -449,8 +449,12 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	perceptualHashEnabled := s.cfg() == nil || s.cfg().Workers.PerceptualHash
 
 	if s.prober != nil && perceptualHashEnabled && mediatype.IsImage(ext) {
+		phashOrientation := 0
+		if exifResult != nil {
+			phashOrientation = max(1, exifResult.Orientation)
+		}
 		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if ph, err := s.prober.ExtractPHash(phCtx, targetPath); err == nil && ph != nil {
+		if ph, err := s.prober.ExtractPHashWithOrientation(phCtx, targetPath, phashOrientation); err == nil && ph != nil {
 			pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
 		}
 		cancel()
