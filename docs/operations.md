@@ -223,6 +223,14 @@ golden file):
 | `gps` | the effective point as `lat,lon` (six decimals), from `node_locations` |
 | `master_path` | path of the nearest `TIER3_MASTER_ARCHIVE` ancestor through active, non-rejected lineage edges (a master reports its own path); empty when the asset has none |
 
+Creator and copyright are not CSV columns (the column set above is the format); they leave the DAM
+in the XMP packet as `dc:creator` and `dc:rights`.
+
+A complete CSV ends with a comment line, `# branchdam export complete: assets=<n>`, naming the
+number of assets the export planned to write. It is not an asset row, and it is written only when
+the stream finished, so a download that stops short (a dropped connection, a reader error
+mid-export) is missing the marker and can be told apart from a complete one.
+
 **XMP ZIP entries.** An entry is named after the asset's path relative to its storage-location
 root with `.xmp` appended (`2026/07/IMG_1.CR2.xmp`), which is the `<filename>.xmp` naming the
 graph already treats as a sidecar and keeps same-named assets in different folders distinct. The
@@ -230,7 +238,8 @@ document is a standard XMP packet: `dc:subject` and `lr:hierarchicalSubject` (th
 `xmp:Rating`, `xmp:Label`, `dc:title`, `dc:description`, `dc:creator`, `dc:rights`,
 `Iptc4xmpExt:PersonInImage`, `photoshop:City`/`State`/`Country`. Empty fields are omitted, and a
 file value that is not an integer is left out of `xmp:Rating` rather than making the packet
-invalid.
+invalid. If the export fails partway the archive is deliberately left unterminated (no central
+directory), so a partial download opens as a corrupt zip instead of a smaller but valid one.
 
 **The branchDAM namespace and write marker** (`internal/metadata/xmp.go`) are the provenance
 contract:

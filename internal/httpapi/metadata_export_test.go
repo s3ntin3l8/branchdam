@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
@@ -236,21 +237,25 @@ func TestExportMetadataCSVHonoursFilters(t *testing.T) {
 
 	// minRating=4 keeps the 5-star master and drops the 3-star render.
 	rows := lines(body("minRating=4&sort=name_asc"))
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3, "header, the matching asset, the completion marker")
 	assert.True(t, strings.HasPrefix(rows[1], "/srv/archive/2026/07/morning.jpg,"), rows[1])
+	assert.Equal(t, exportCSVCompletePrefix+": assets=1", rows[2])
 
 	// A structural filter (lifecycleState) takes the filtered query path.
 	rows = lines(body("lifecycleState=ACTIVE&sort=name_asc"))
-	require.Len(t, rows, 3)
+	require.Len(t, rows, 4)
+	assert.Equal(t, exportCSVCompletePrefix+": assets=2", rows[3])
 
 	// label is case-insensitive and matches the effective label.
 	rows = lines(body("label=red"))
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
+	assert.Equal(t, exportCSVCompletePrefix+": assets=1", rows[2])
 
-	// A filter that matches nothing exports the header only.
+	// A filter that matches nothing exports the header and the marker.
 	rows = lines(body("minRating=1&label=Blue"))
-	require.Len(t, rows, 1)
+	require.Len(t, rows, 2)
 	assert.Equal(t, strings.Join(exportCSVHeader, ","), rows[0])
+	assert.Equal(t, exportCSVCompletePrefix+": assets=0", rows[1])
 
 	// An invalid filter is rejected before anything streams.
 	rr := httptest.NewRecorder()
@@ -271,9 +276,10 @@ func TestExportMetadataSelectionExportsExactlyThoseAssets(t *testing.T) {
 	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, path, adminCookie, nil))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	rows := strings.Split(strings.TrimRight(rr.Body.String(), "\n"), "\n")
-	require.Len(t, rows, 3, "one header plus the two selected assets (the unknown id is skipped)")
+	require.Len(t, rows, 4, "header, the two selected assets (the unknown id is skipped), the completion marker")
 	// The selection keeps the caller's order.
 	assert.True(t, strings.HasPrefix(rows[1], "/srv/exports/render/clip.mov,"), rows[1])
+	assert.Equal(t, exportCSVCompletePrefix+": assets=2", rows[3])
 
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/export/metadata.csv?ids=abc", adminCookie, nil))
@@ -342,6 +348,43 @@ func TestExportMetadataXMPRoundTripsThroughExiftool(t *testing.T) {
 	assert.ElementsMatch(t, []any{"Anna", "Ben"}, got["PersonInImage"])
 	assert.Equal(t, "Lisbon", got["City"])
 	assert.Equal(t, "Portugal", got["Country"])
+}
+
+// deadlineRecordingWriter is an http.ResponseWriter that records the write
+// deadlines a handler sets on it. It lets a test prove a streamed handler
+// opted out of the server's absolute http.Server.WriteTimeout without waiting
+// for a real connection to time out.
+type deadlineRecordingWriter struct {
+	http.ResponseWriter
+	deadlines []time.Time
+}
+
+func (d *deadlineRecordingWriter) SetWriteDeadline(deadline time.Time) error {
+	d.deadlines = append(d.deadlines, deadline)
+	return nil
+}
+
+// TestExportMetadataStreamsOutliveWriteTimeout pins the fix for exports being
+// cut off at http.Server.WriteTimeout (15s by default, one absolute deadline
+// for the whole response that flushing does not extend). A large export runs
+// longer than that in SQLite work alone, so both streaming routes must clear
+// the connection's write deadline before their first write; the SSE handler
+// (events.go) does the same for the same reason.
+func TestExportMetadataStreamsOutliveWriteTimeout(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	handler := srv.Handler()
+	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	seedExportFixture(t, database, adminID)
+
+	for _, path := range []string{"/api/v1/export/metadata.csv", "/api/v1/export/metadata.zip"} {
+		t.Run(path, func(t *testing.T) {
+			w := &deadlineRecordingWriter{ResponseWriter: httptest.NewRecorder()}
+			handler.ServeHTTP(w, withSessionCookie(http.MethodGet, path, adminCookie, nil))
+			require.NotEmpty(t, w.deadlines, "the export handler did not touch the write deadline")
+			assert.True(t, w.deadlines[len(w.deadlines)-1].IsZero(),
+				"write deadline = %v, want it cleared", w.deadlines[len(w.deadlines)-1])
+		})
+	}
 }
 
 // TestExportMetadataRefusesAssistants covers the person-only rule: an

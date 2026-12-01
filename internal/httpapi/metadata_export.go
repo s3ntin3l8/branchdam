@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,12 @@ const (
 
 	exportCSVContentType = "text/csv; charset=utf-8"
 	exportZIPContentType = "application/zip"
+
+	// exportCSVCompletePrefix begins the CSV's final line, a comment (not a
+	// data row) that a complete export always ends with and a cut-off one
+	// never does. It names the expected asset count, so a consumer can also
+	// tell rows were lost in transit. Documented in docs/operations.md.
+	exportCSVCompletePrefix = "# branchdam export complete"
 )
 
 // exportCSVHeader is the CSV column order. Documented in
@@ -113,6 +120,7 @@ func (s *Server) handleExportMetadataCSV(ctx context.Context, in *ExportMetadata
 		return nil, err
 	}
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		clearExportWriteDeadline(hctx)
 		hctx.SetHeader("Content-Type", exportCSVContentType)
 		hctx.SetHeader("Content-Disposition", `attachment; filename="`+exportFilename("csv")+`"`)
 		w := csv.NewWriter(hctx.BodyWriter())
@@ -130,10 +138,22 @@ func (s *Server) handleExportMetadataCSV(ctx context.Context, in *ExportMetadata
 			return w.Error()
 		})
 		w.Flush()
+		if err == nil {
+			err = w.Error()
+		}
 		if err != nil {
-			// The status line and headers are already on the wire; the most
-			// honest thing left is a log line, not a second response.
+			// The status line and headers are already on the wire, so the
+			// completion marker below is what tells the caller the export
+			// ended early: without it, a body cut off at a row boundary
+			// looks exactly like a complete one.
 			s.log.Error("metadata export: stream csv", "err", err)
+			return
+		}
+		// A plain comment line, so it is not read as an asset row:
+		// "# branchdam export complete: assets=2". Only a complete stream
+		// reaches this point.
+		if _, werr := fmt.Fprintf(hctx.BodyWriter(), "%s: assets=%d\n", exportCSVCompletePrefix, plan.total); werr != nil {
+			s.log.Error("metadata export: write csv completion marker", "err", werr)
 		}
 	}}, nil
 }
@@ -148,6 +168,7 @@ func (s *Server) handleExportMetadataXMP(ctx context.Context, in *ExportMetadata
 		return nil, err
 	}
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		clearExportWriteDeadline(hctx)
 		hctx.SetHeader("Content-Type", exportZIPContentType)
 		hctx.SetHeader("Content-Disposition", `attachment; filename="`+exportFilename("zip")+`"`)
 		zw := zip.NewWriter(hctx.BodyWriter())
@@ -165,11 +186,18 @@ func (s *Server) handleExportMetadataXMP(ctx context.Context, in *ExportMetadata
 			}
 			return nil
 		})
-		if cerr := zw.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
 		if err != nil {
+			// Deliberately do not close the archive: zw.Close() writes the
+			// central directory for whatever entries did land, which hands
+			// the client a structurally valid ZIP holding only part of the
+			// library -- a short export indistinguishable from a complete
+			// one. Leaving it unterminated makes the truncation surface as
+			// a corrupt zip instead.
 			s.log.Error("metadata export: stream xmp zip", "err", err)
+			return
+		}
+		if cerr := zw.Close(); cerr != nil {
+			s.log.Error("metadata export: finalise xmp zip", "err", cerr)
 		}
 	}}, nil
 }
@@ -178,6 +206,25 @@ func (s *Server) handleExportMetadataXMP(ctx context.Context, in *ExportMetadata
 // from the server clock, so it is the same on every demo run.
 func exportFilename(ext string) string {
 	return "branchdam-metadata-" + clock.Now().UTC().Format("20060102") + "." + ext
+}
+
+// clearExportWriteDeadline opts a streamed export out of the server's
+// http.Server.WriteTimeout. That timeout (cmd/branchdam/main.go, 15s by
+// default) is a single absolute deadline for the whole response and flushing
+// does not extend it, so a full-library export -- which spends more than that
+// in SQLite work alone -- would be torn down mid-body with only a short file
+// to show for it. Same hazard, same fix as the SSE handler (events.go): clear
+// the deadline and let ctx.Done() (the client going away) bound the stream
+// instead. BodyWriter is humago's raw http.ResponseWriter, so it is the
+// connection the deadline is set on.
+func clearExportWriteDeadline(hctx huma.Context) {
+	rw, ok := hctx.BodyWriter().(http.ResponseWriter)
+	if !ok {
+		// Only an in-process writer that is not a real response; nothing to
+		// clear, and no error to report.
+		return
+	}
+	_ = http.NewResponseController(rw).SetWriteDeadline(time.Time{})
 }
 
 // prepareMetadataExport authorises the request, resolves its selection or
