@@ -281,7 +281,16 @@ func TestCacheGenerateCameraOriginalPoster(t *testing.T) {
 	if err := os.WriteFile(posterPath, poster.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexec /bin/cat \"$POSTER_JPEG\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(`#!/bin/sh
+while [ "$#" -gt 1 ]; do
+	if [ "$1" = "-i" ]; then
+		printf '%s' "$2" > "$FFMPEG_INPUT_LOG"
+		break
+	fi
+	shift
+done
+exec /bin/cat "$POSTER_JPEG"
+`), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
@@ -291,6 +300,8 @@ func TestCacheGenerateCameraOriginalPoster(t *testing.T) {
 	for _, ext := range []string{".mxf", ".braw"} {
 		t.Run(ext, func(t *testing.T) {
 			path := filepath.Join(dir, "camera-original"+ext)
+			inputLog := filepath.Join(t.TempDir(), "ffmpeg-input")
+			t.Setenv("FFMPEG_INPUT_LOG", inputLog)
 			if err := os.WriteFile(path, []byte("video fixture"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -300,6 +311,13 @@ func TestCacheGenerateCameraOriginalPoster(t *testing.T) {
 			}
 			if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
 				t.Fatalf("generated poster is not a decodable JPEG: %v", err)
+			}
+			input, err := os.ReadFile(inputLog)
+			if err != nil {
+				t.Fatalf("read fake ffmpeg input: %v", err)
+			}
+			if string(input) != path {
+				t.Errorf("ffmpeg input = %q, want %q", input, path)
 			}
 		})
 	}
