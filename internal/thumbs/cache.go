@@ -104,7 +104,7 @@ func (c *Cache) shardDir(nodeUUID string) string {
 // permission denied) is a real error, distinct from ErrUnsupported, since
 // there was nothing to even attempt extraction against.
 func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
-	img, err := c.decodeStill(ctx, filePath)
+	img, orientation, err := c.decodeStillRaw(ctx, filePath)
 	if err != nil {
 		if !errors.Is(err, ErrUnsupported) || !mediatype.IsVideo(filepath.Ext(filePath)) {
 			return nil, err
@@ -113,9 +113,13 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		orientation = 0
 	}
 
-	scaled := scaleToMaxEdge(img, c.maxEdgePx)
+	// Scale before rotating: 90-degree rotations and flips commute with
+	// scaleToMaxEdge, so rotating the thumbnail-sized image avoids allocating
+	// a full-resolution rotated buffer and never hits MaxOrientationPixels.
+	scaled := probe.ApplyOrientation(scaleToMaxEdge(img, c.maxEdgePx), orientation)
 
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: jpegQuality}); err != nil {
@@ -131,13 +135,17 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 // thumbnail. Returns ErrUnsupported when nothing decodes. Videos are not
 // handled here.
 func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error) {
-	return c.decodeStill(ctx, filePath)
+	img, orientation, err := c.decodeStillRaw(ctx, filePath)
+	if err != nil {
+		return nil, err
+	}
+	return probe.ApplyOrientation(img, orientation), nil
 }
 
-func (c *Cache) decodeStill(ctx context.Context, filePath string) (image.Image, error) {
+func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Image, int, error) {
 	f, err := c.guard.OpenRead(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("thumbs: open source: %w", err)
+		return nil, 0, fmt.Errorf("thumbs: open source: %w", err)
 	}
 	orientation := probe.ReadExifOrientation(f)
 	_, seekErr := f.Seek(0, io.SeekStart)
@@ -152,15 +160,15 @@ func (c *Cache) decodeStill(ctx context.Context, filePath string) (image.Image, 
 	}
 	_ = f.Close()
 	if decodeErr == nil {
-		return probe.ApplyOrientation(img, orientation), nil
+		return img, orientation, nil
 	}
 
 	if c.prober == nil {
-		return nil, ErrUnsupported
+		return nil, 0, ErrUnsupported
 	}
 	preview, pErr := c.prober.ExtractPreviewJPEG(ctx, filePath)
 	if pErr != nil {
-		return nil, fmt.Errorf("thumbs: extract preview: %w", pErr)
+		return nil, 0, fmt.Errorf("thumbs: extract preview: %w", pErr)
 	}
 	if len(preview) > 0 {
 		if img, _, err := image.Decode(bytes.NewReader(preview)); err == nil {
@@ -169,10 +177,10 @@ func (c *Cache) decodeStill(ctx context.Context, filePath string) (image.Image, 
 					orientation = ori
 				}
 			}
-			return probe.ApplyOrientation(img, orientation), nil
+			return img, orientation, nil
 		}
 	}
-	return nil, ErrUnsupported
+	return nil, 0, ErrUnsupported
 }
 
 // ScaleToMaxEdge is scaleToMaxEdge for other packages (internal/faces).

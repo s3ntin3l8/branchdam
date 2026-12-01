@@ -1264,7 +1264,7 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 			orientation = ori
 		}
 	}
-	img = ApplyOrientation(img, orientation)
+	img = orientForPHash(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
 		return nil, nil
@@ -1290,7 +1290,7 @@ func (p *Prober) decodeFileAndHash(path string, orientation int) (*int64, error)
 	if err != nil {
 		return nil, err
 	}
-	img = ApplyOrientation(img, orientation)
+	img = orientForPHash(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
 		return nil, err
@@ -1308,10 +1308,10 @@ const MaxDecodePixels = 150_000_000
 // exceed MaxDecodePixels.
 var ErrImageTooLarge = errors.New("probe: image dimensions exceed decode limit")
 
-// ErrRawTIFF is returned by DecodeBoundedForPath when a camera RAW filename
+// errRawTIFF is returned internally by decodeBounded when a camera RAW filename
 // has a TIFF header, so callers fall back to ExtractPreviewJPEG instead of
 // decoding an uncompressed CFA mosaic.
-var ErrRawTIFF = errors.New("probe: skipping native TIFF decode for camera RAW file")
+var errRawTIFF = errors.New("probe: skipping native TIFF decode for camera RAW file")
 
 // DecodeBounded is image.Decode that first reads only the header
 // (image.DecodeConfig) and refuses images over MaxDecodePixels, so a
@@ -1333,7 +1333,7 @@ func decodeBounded(r io.ReadSeeker, allowRawTIFF bool) (image.Image, string, err
 		return nil, "", err
 	}
 	if !allowRawTIFF && format == "tiff" {
-		return nil, "", ErrRawTIFF
+		return nil, "", errRawTIFF
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
 		return nil, "", ErrImageTooLarge

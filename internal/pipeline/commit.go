@@ -839,8 +839,8 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 
 // reconcilePromotedColumns refreshes media_nodes' promoted EXIF/XMP columns
 // (camera_model, lens_model, camera_serial, original_document_id, document_id,
-// derived_from_id, captured_at_unix) from a freshly-probed Result, on the
-// touched/rebased branches that never re-run insertNewNode (#197, #204).
+// derived_from_id, captured_at_unix) and phash from a freshly-probed Result, on
+// the touched/rebased branches that never re-run insertNewNode (#197, #204).
 //
 // captured_at_unix uses the same overwrite-on-differ contract as the other
 // six, not fill-only-when-NULL. That needed reasoning through, since it's the
@@ -889,7 +889,10 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 // must not clear a column. This is the same one-directional contract
 // reconcileMetadata applies to node_metadata (never delete, only add/update
 // changed values), so an absent probe degrades to a no-op rather than a
-// destructive wipe. Returns true when an UPDATE was actually issued.
+// destructive wipe. phash follows the same rule: a nil Result.PHash never clears
+// a stored phash, and a non-nil differing Result.PHash updates media_nodes.phash
+// via UpdateMediaNodePHash. Returns true when an UPDATE (promoted columns,
+// phash, or both) was actually issued.
 func reconcilePromotedColumns(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode, r Result) (bool, error) {
 	params := sqlcgen.UpdateMediaNodePromotedColumnsParams{ID: node.ID}
 	changed := false
