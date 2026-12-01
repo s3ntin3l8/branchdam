@@ -1322,7 +1322,7 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 							d.log.Warn("agent: failed to upsert evidence on reuse",
 								"nodeID", existing.ID, "err", mdErr)
 						}
-						if refErr := insertEvidenceReferences(ctx, q, existing.ID, p.EvidenceJSON); refErr != nil {
+						if refErr := graph.InsertEvidenceReferences(ctx, q, existing.ID, p.EvidenceJSON); refErr != nil {
 							d.log.Warn("agent: failed to index evidence references on reuse",
 								"nodeID", existing.ID, "err", refErr)
 						}
@@ -1357,7 +1357,7 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 			d.log.Warn("agent: failed to persist virtual node evidence, continuing",
 				"nodeUUID", p.NodeUUID, "err", err)
 		}
-		if refErr := insertEvidenceReferences(ctx, q, inserted.ID, p.EvidenceJSON); refErr != nil {
+		if refErr := graph.InsertEvidenceReferences(ctx, q, inserted.ID, p.EvidenceJSON); refErr != nil {
 			d.log.Warn("agent: failed to index virtual node evidence references, continuing",
 				"nodeUUID", p.NodeUUID, "err", refErr)
 		}
@@ -1374,64 +1374,4 @@ func isDuplicateEdgeError(err error) bool {
 	// failed" match here would swallow any unique violation this function
 	// might ever see, not just an already-exists edge.
 	return strings.Contains(err.Error(), "UNIQUE constraint failed: media_edges")
-}
-
-// insertEvidenceReferences extracts any file paths or filenames from an
-// agent virtual-node evidence_json payload and indexes their base names in
-// node_references so late-arriving masters can re-resolve the node.
-func insertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID int64, raw json.RawMessage) error {
-	var parsed any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil
-	}
-	if err := q.DeleteNodeReferencesByNode(ctx, nodeID); err != nil {
-		return err
-	}
-	seen := make(map[string]struct{})
-	var collect func(v any, key string)
-	collect = func(v any, key string) {
-		switch val := v.(type) {
-		case map[string]any:
-			for k, sub := range val {
-				collect(sub, k)
-			}
-		case []any:
-			for _, sub := range val {
-				collect(sub, key)
-			}
-		case string:
-			if val == "" {
-				return
-			}
-			isRefKey := false
-			switch strings.ToLower(key) {
-			case "raw_reference", "rawreference", "raw_path", "rawpath",
-				"media_file_path", "mediafilepath", "mediafilepaths",
-				"file_path", "filepath", "filepaths",
-				"source_path", "sourcepath", "file_name", "filename",
-				"clip", "clips", "references", "sources", "paths":
-				isRefKey = true
-			}
-			if !isRefKey && !strings.ContainsAny(val, `/\`) {
-				return
-			}
-			base := filepath.Base(strings.ReplaceAll(val, "\\", "/"))
-			if base == "" || base == "." || base == "/" {
-				return
-			}
-			dedupKey := base + "\x00" + val
-			if _, ok := seen[dedupKey]; ok {
-				return
-			}
-			seen[dedupKey] = struct{}{}
-			_ = q.InsertNodeReference(ctx, sqlcgen.InsertNodeReferenceParams{
-				NodeID:       nodeID,
-				RefBaseName:  base,
-				RawReference: val,
-				Role:         "evidence",
-			})
-		}
-	}
-	collect(parsed, "")
-	return nil
 }

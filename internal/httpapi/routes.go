@@ -3095,6 +3095,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 
 	var retiredNode, notOwner, hashConflict bool
 	var contentConflictUUID string
+	var createdNode sqlcgen.MediaNode
 	out := &AgentRebaseOutput{}
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		existing, aliased, err := agent.LookupNodeByUUID(ctx, q, p.Name, in.Body.NodeUUID)
@@ -3242,6 +3243,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 			return err
 		}
 
+		createdNode = newNode
 		out.Body.ID = newNode.ID
 		out.Body.NodeUUID = newNode.NodeUuid
 		out.Body.StorageLocationID = loc.ID
@@ -3264,6 +3266,9 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 	}
 	if contentConflictUUID != "" {
 		return nil, newAgentContentConflict(contentConflictUUID)
+	}
+	if createdNode.ID != 0 && s.engine != nil {
+		_, _ = s.engine.ResolveDependents(ctx, graph.ToNode(createdNode), nil)
 	}
 
 	return out, nil

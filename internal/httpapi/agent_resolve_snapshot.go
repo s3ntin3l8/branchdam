@@ -172,6 +172,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 
 	out := &ResolveSnapshotOutput{}
 	out.Body.Unresolved = len(b.Memberships) - len(seenResolved(desired))
+	var insertedTimelines []sqlcgen.MediaNode
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		sourcesByUUID, err := batchResolveSourceNodes(ctx, q, desired)
 		if err != nil {
@@ -230,6 +231,12 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "resolve_snapshot_evidence", Key: "evidence_json", Value: string(tl.EvidenceJSON)}); err != nil {
 				return err
 			}
+			if err := graph.InsertEvidenceReferences(ctx, q, node.ID, tl.EvidenceJSON); err != nil {
+				return err
+			}
+			if inserted {
+				insertedTimelines = append(insertedTimelines, node)
+			}
 			targets[node.ID] = tl.TimelineID
 		}
 		for _, nodeUUID := range b.LegacyTimelineNodeUUIDs {
@@ -285,6 +292,12 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			return nil, apierr.New(http.StatusConflict, apierr.CodeSnapshotConflict, conflict.message)
 		}
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "Resolve snapshot rolled back", err)
+	}
+	if s.engine != nil && len(insertedTimelines) > 0 {
+		revisited := make(map[int64]struct{})
+		for _, tlNode := range insertedTimelines {
+			_, _ = s.engine.ResolveDependents(ctx, graph.ToNode(tlNode), revisited)
+		}
 	}
 	return out, nil
 }

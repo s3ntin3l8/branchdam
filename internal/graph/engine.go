@@ -124,6 +124,15 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 		all = append(all, candidates...)
 	}
 
+	var existingRefs []sqlcgen.NodeReference
+	var refsErr error
+	if e.db != nil {
+		existingRefs, refsErr = e.db.Reader.ListNodeReferences(ctx, child.ID)
+		if refsErr == nil && len(existingRefs) > 0 {
+			all = append(all, resolveEvidenceReferences(ctx, child, existingRefs, e.lookup)...)
+		}
+	}
+
 	merged := mergeCandidates(all)
 
 	// Candidates below the floor are skipped inside the transaction; if none
@@ -142,8 +151,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 	var refsChanged bool
 	if refsParsed && e.db != nil {
 		desiredRefs = normalizeNodeReferences(child.ID, extractedRefs)
-		existingRefs, err := e.db.Reader.ListNodeReferences(ctx, child.ID)
-		if err != nil {
+		if refsErr != nil {
 			refsChanged = len(desiredRefs) > 0
 		} else {
 			refsChanged = !equalNodeReferences(existingRefs, desiredRefs)

@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -156,4 +157,118 @@ func equalNodeReferences(existing []sqlcgen.NodeReference, desired []sqlcgen.Ins
 		}
 	}
 	return true
+}
+
+// resolveEvidenceReferences turns stored role="evidence" rows in
+// node_references into Tier-1 PROJECT_SIDECAR candidates for virtual/agent
+// nodes that have no project file on disk for ProjectSidecarResolver to parse.
+func resolveEvidenceReferences(ctx context.Context, child Node, refs []sqlcgen.NodeReference, lookup Lookup) []Candidate {
+	var candidates []Candidate
+	seenParents := make(map[int64]bool)
+	for _, ref := range refs {
+		if ref.Role != "evidence" || ref.RawReference == "" {
+			continue
+		}
+		var target *Node
+		if n, err := lookup.ByPath(ctx, ref.RawReference); err == nil && n != nil && n.ID != child.ID {
+			target = n
+		} else if ref.RefBaseName != "" {
+			if nodes, err := lookup.ByFileName(ctx, ref.RefBaseName); err == nil {
+				var matches []Node
+				for _, n := range nodes {
+					if n.ID != child.ID {
+						matches = append(matches, n)
+					}
+				}
+				if len(matches) == 1 {
+					target = &matches[0]
+				}
+			}
+		}
+		if target == nil || seenParents[target.ID] {
+			continue
+		}
+		seenParents[target.ID] = true
+		candidates = append(candidates, Candidate{
+			ParentID:   target.ID,
+			ChildID:    child.ID,
+			Rel:        "PROJECT_SIDECAR",
+			Confidence: 1.00,
+			Tier:       1,
+			Resolver:   "evidence_reference",
+			Evidence: map[string]any{
+				"raw_reference": ref.RawReference,
+				"ref_base_name": ref.RefBaseName,
+				"role":          ref.Role,
+			},
+		})
+	}
+	return candidates
+}
+
+// InsertEvidenceReferences extracts any file paths or filenames from an
+// agent virtual-node or Resolve snapshot evidence_json payload and indexes
+// their base names in node_references so late-arriving masters can re-resolve
+// the node.
+func InsertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID int64, raw json.RawMessage) error {
+	var parsed any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil
+	}
+	if err := q.DeleteNodeReferencesByNode(ctx, nodeID); err != nil {
+		return err
+	}
+	seen := make(map[string]struct{})
+	var collect func(v any, key string) error
+	collect = func(v any, key string) error {
+		switch val := v.(type) {
+		case map[string]any:
+			for k, sub := range val {
+				if err := collect(sub, k); err != nil {
+					return err
+				}
+			}
+		case []any:
+			for _, sub := range val {
+				if err := collect(sub, key); err != nil {
+					return err
+				}
+			}
+		case string:
+			if val == "" {
+				return nil
+			}
+			isRefKey := false
+			switch strings.ToLower(key) {
+			case "raw_reference", "rawreference", "raw_path", "rawpath",
+				"media_file_path", "mediafilepath", "mediafilepaths",
+				"file_path", "filepath", "filepaths",
+				"source_path", "sourcepath", "file_name", "filename",
+				"clip", "clips", "references", "sources", "paths":
+				isRefKey = true
+			}
+			if !isRefKey && !strings.ContainsAny(val, `/\`) {
+				return nil
+			}
+			base := filepath.Base(strings.ReplaceAll(val, "\\", "/"))
+			if base == "" || base == "." || base == "/" {
+				return nil
+			}
+			dedupKey := base + "\x00" + val
+			if _, ok := seen[dedupKey]; ok {
+				return nil
+			}
+			seen[dedupKey] = struct{}{}
+			if err := q.InsertNodeReference(ctx, sqlcgen.InsertNodeReferenceParams{
+				NodeID:       nodeID,
+				RefBaseName:  base,
+				RawReference: val,
+				Role:         "evidence",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return collect(parsed, "")
 }
