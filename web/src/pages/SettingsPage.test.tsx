@@ -661,6 +661,38 @@ describe("SettingsPage", () => {
     }
   });
 
+  it("edits the smart search model with the curated select and never saves a blank custom name", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    const response = settingsResponse({
+      fields: [
+        field({
+          key: "smartSearch.model",
+          label: "CLIP Model",
+          group: "Smart search",
+          value: "ViT-B-32__openai",
+          source: "config",
+        }),
+      ],
+    });
+    vi.mocked(api.getSettings).mockResolvedValue(response);
+    vi.mocked(api.putSettings).mockResolvedValue(response);
+
+    renderWithClient(<SettingsPage />);
+
+    const select = await screen.findByLabelText("CLIP Model");
+    await user.selectOptions(select, "Custom model name…");
+    await user.clear(screen.getByLabelText("Custom CLIP model name"));
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+
+    await user.selectOptions(select, "XLM-Roberta-Large-Vit-B-16Plus");
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(api.putSettings).toHaveBeenCalledWith({ set: { "smartSearch.model": "XLM-Roberta-Large-Vit-B-16Plus" } });
+    });
+  });
+
   it("renders fields in the Metadata group under Workers & Indexing category", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
