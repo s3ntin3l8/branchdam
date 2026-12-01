@@ -124,8 +124,8 @@ func assetNames(b assetListBody) []string {
 
 // TestHandleListAssets_QSearchesFileNameServerSide: ?q= narrows the list
 // (and its total) to a case-insensitive file_name prefix across the
-// whole table, keeps % and _ literal, and on the unfiltered path still
-// hides TRASHED rows.
+// whole table, keeps % and _ literal, and on both paths hides TRASHED
+// rows unless lifecycleState asks for them.
 func TestHandleListAssets_QSearchesFileNameServerSide(t *testing.T) {
 	srv, _ := newSearchTestServer(t)
 	seedSearchNodes(t, srv, []searchNode{
@@ -150,10 +150,15 @@ func TestHandleListAssets_QSearchesFileNameServerSide(t *testing.T) {
 		}
 	}
 
-	// q composes with a structural filter (the filtered path).
+	// q composes with a structural filter (the filtered path), which hides
+	// TRASHED rows too unless lifecycleState names them.
 	_, body = getAssets(t, srv, url.Values{"q": {"DSC"}, "cameraModel": {"Sony"}})
-	if got := assetNames(body); body.Total != 2 || len(got) != 2 {
-		t.Fatalf("q=DSC&cameraModel=Sony: total=%d names=%v, want DSC_0001.ARW + DSC_TRASHED.jpg", body.Total, got)
+	if got := assetNames(body); body.Total != 1 || len(got) != 1 || got[0] != "DSC_0001.ARW" {
+		t.Fatalf("q=DSC&cameraModel=Sony: total=%d names=%v, want only DSC_0001.ARW", body.Total, got)
+	}
+	_, body = getAssets(t, srv, url.Values{"q": {"DSC"}, "cameraModel": {"Sony"}, "lifecycleState": {"TRASHED"}})
+	if got := assetNames(body); body.Total != 1 || len(got) != 1 || got[0] != "DSC_TRASHED.jpg" {
+		t.Fatalf("q=DSC&cameraModel=Sony&lifecycleState=TRASHED: total=%d names=%v, want only DSC_TRASHED.jpg", body.Total, got)
 	}
 
 	// % is literal, not a LIKE wildcard.

@@ -668,7 +668,7 @@ export default function AssetListPage() {
               onChange={(e) => updateFilters({ lifecycleState: e.target.value })}
               className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
             >
-              <option value="">All States</option>
+              <option value="">All except Trashed &amp; Archived</option>
               <option value="ACTIVE">ACTIVE</option>
               <option value="MISSING">MISSING</option>
               <option value="ARCHIVED">ARCHIVED</option>

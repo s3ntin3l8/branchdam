@@ -902,6 +902,9 @@ without anyone adding it.
   collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
   every reader.
+- **Lifecycle:** like the asset list, a collection without `lifecycleState` lists every state
+  but `ARCHIVED` and `TRASHED`, whatever other filters it has; those two are listed only when
+  `lifecycleState` names them.
 - **Visibility:** a collection is private to `user_id` unless `shared = 1`, which makes it
   readable by every user. Every read by id (`GetVisibleSavedSearch`) takes the caller and
   applies that rule, so a private collection of another user is a 404, not a 403.

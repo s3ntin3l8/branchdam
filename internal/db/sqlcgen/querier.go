@@ -139,6 +139,8 @@ type Querier interface {
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 	// makes it fall back to interface{} for every param.
+	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+	// unfiltered path; those two are listed only when asked for by name.
 	CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error)
 	// Backs GET /api/v1/assets' search-aware total (q, no structural filter;
 	// the plain unfiltered count is CountMediaNodes). Matches ListMediaNodes
@@ -1052,6 +1054,8 @@ type Querier interface {
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 	// makes it fall back to interface{} for every param.
+	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+	// unfiltered path; those two are listed only when asked for by name.
 	ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error)
 	// Smart (CLIP) search: the id-only variants of the asset list filters
 	// (GET /api/v1/assets with smart= and another filter scores only these
@@ -1096,6 +1100,8 @@ type Querier interface {
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 	// makes it fall back to interface{} for every param.
+	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+	// unfiltered path; those two are listed only when asked for by name.
 	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error)
 	// Pillar 5 move detection: a file vanished (lifecycle_state='MISSING') and
 	// a new file elsewhere hashes the same -- likely the same file, moved.

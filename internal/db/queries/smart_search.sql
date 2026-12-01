@@ -103,7 +103,10 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
 -- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 -- makes it fall back to interface{} for every param.
-WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_state') IS NULL)
+-- No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+-- unfiltered path; those two are listed only when asked for by name.
+WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
+       OR (sqlc.narg('lifecycle_state') IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   AND (camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
   AND (graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)

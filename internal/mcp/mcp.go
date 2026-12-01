@@ -53,7 +53,7 @@ type SearchAssetsInput struct {
 	Smart             string `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, e.g. red car on a bridge, written in a language the active model supports (see the tool description); ranks by relevance and combines with the other filters; needs smart search enabled"`
 	CameraModel       string `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
 	GraphStatus       string `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
-	LifecycleState    string `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter"`
+	LifecycleState    string `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
 	StorageLocationID int64  `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
 	UnlinkedOnly      bool   `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
 	UploadedByUserID  int64  `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`

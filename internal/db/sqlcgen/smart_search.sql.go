@@ -307,7 +307,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?10 AS TEXT) AS label_query,
                    CAST(?11 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?12 OR ?12 IS NULL)
+WHERE (lifecycle_state = ?12
+       OR (?12 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   AND (camera_model = ?13 OR ?13 IS NULL)
   AND (graph_status = ?14 OR ?14 IS NULL)
   AND (storage_location_id = ?15 OR ?15 IS NULL)
@@ -385,6 +386,8 @@ type ListMediaNodeIDsFilteredParams struct {
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 // makes it fall back to interface{} for every param.
+// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+// unfiltered path; those two are listed only when asked for by name.
 func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeIDsFiltered,
 		arg.NameQuery,

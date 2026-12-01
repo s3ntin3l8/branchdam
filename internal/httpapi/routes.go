@@ -491,7 +491,7 @@ type ListAssetsInput struct {
 	CameraModel       string `query:"cameraModel"`
 	GraphStatus       string `query:"graphStatus"`
 	StorageLocationID int64  `query:"storageLocationId"`
-	LifecycleState    string `query:"lifecycleState"`
+	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool   `query:"unlinkedOnly"`
 	// UploadedByUserID, when > 0, restricts the list to assets the
 	// given user uploaded (media_nodes.uploaded_by_user_id). The SPA's
@@ -765,10 +765,9 @@ type assetFilters struct {
 	meta metadataFilters
 }
 
-// hasFilters picks the query: without a structured filter the unfiltered
-// path keeps its ARCHIVED/TRASHED exclusion; q and sort apply on both
-// paths, so a search alone doesn't switch to the filtered path's "every
-// lifecycle state" semantics.
+// hasFilters picks the query. Both paths hide ARCHIVED and TRASHED rows
+// unless lifecycleState names one, so adding a structured filter never
+// widens the lifecycle states listed; q and sort apply on both paths.
 func (f assetFilters) hasFilters() bool {
 	return f.lifecycleState.Valid || f.graphStatus.Valid || f.cameraModel.Valid || f.storageLocationID.Valid || f.uploadedByUserID.Valid
 }

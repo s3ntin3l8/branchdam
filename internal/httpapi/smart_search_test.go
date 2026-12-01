@@ -130,6 +130,15 @@ func TestListAssetsSmart(t *testing.T) {
 	require.InDelta(t, 0.95, out.Assets[0].SmartMatch.Score, 0.01)
 	require.EqualValues(t, 20000, out.Assets[0].SmartMatch.FrameMs)
 
+	// A structural filter scores the same lifecycle states: the trashed
+	// asset (0.99, the best score) must not take one of the 3 slots and
+	// then vanish from the list.
+	out = get("smart=sunset+at+the+beach&graphStatus=UNLINKED")
+	require.Equal(t, []string{"top1.mp4", "top2.mp4", "top3.mp4"}, names(out))
+	require.EqualValues(t, 3, out.Total)
+	out = get("smart=sunset+at+the+beach&lifecycleState=TRASHED")
+	require.Equal(t, []string{"trashed.mp4"}, names(out))
+
 	// Paging keeps the relevance order.
 	out = get("smart=beach&limit=1&offset=1")
 	require.Equal(t, []string{"top2.mp4"}, names(out))
