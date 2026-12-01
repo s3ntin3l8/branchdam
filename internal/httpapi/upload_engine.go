@@ -335,7 +335,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			return nil, fmt.Errorf("failed to check target path: %w", existsErr)
 		}
 		if !exists {
-			candidatePart := targetPath + "." + stagingToken() + ".part"
+			candidatePart := filepath.Join(filepath.Dir(targetPath), ".upload-"+stagingToken()+".part")
 			f, createErr := s.guard.CreateExcl(candidatePart, 0o644)
 			if createErr == nil {
 				outFile = f
@@ -409,7 +409,8 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	// Guard.Link uses os.Link, which fails with os.ErrExist if targetPath
 	// appeared between the staging CreateExcl and placement. On filesystems
 	// without hard-link support (exFAT, some SMB/FUSE mounts), fall back to
-	// guarded Exists + Rename.
+	// guarded Exists + Rename. Note that the Exists + Rename fallback is not
+	// atomic (a concurrent writer could race between Exists and Rename).
 	useRenameFallback := false
 	for {
 		if !useRenameFallback {
@@ -737,7 +738,7 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 	}
 	defer func() { _ = srcFile.Close() }()
 
-	partDst := cleanDst + "." + stagingToken() + ".part"
+	partDst := filepath.Join(filepath.Dir(cleanDst), ".upload-"+stagingToken()+".part")
 	dstFile, err := s.guard.CreateExcl(partDst, 0o644)
 	if err != nil {
 		return fmt.Errorf("link error: %w, create dst error: %v", linkErr, err)

@@ -434,3 +434,19 @@ func TestIsLinkUnsupportedErr(t *testing.T) {
 		assert.True(t, isLinkUnsupportedErr(linkErr), "errno %v should trigger rename fallback", errno)
 	}
 }
+
+func TestUpload_LongFilenameNearNameMaxSucceeds(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+
+	longName := strings.Repeat("a", 246) + ".jpg" // 250 bytes (< 255 NAME_MAX, > 233)
+	res, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            longName,
+		Body:                bytes.NewReader([]byte("long filename payload")),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: false,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, longName, res.FileName)
+	_, statErr := os.Stat(filepath.Join(archiveDir, longName))
+	assert.NoError(t, statErr)
+}
