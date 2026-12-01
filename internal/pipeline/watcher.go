@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
@@ -28,9 +29,25 @@ const watchDebounce = 500 * time.Millisecond
 
 // WatcherSupervisor runs one indexer.Watch per watched storage location on
 // the server's signal context. Each watched location gets a long-lived
-// scan_jobs row with kind='WATCH' that stays RUNNING until shutdown (-
-// > CANCELLED) or the watcher dies (-> FAILED). Tier 3 locations are never
+// scan_jobs row with kind='WATCH' that stays RUNNING until shutdown (->
+// CANCELLED) or the watcher dies (-> FAILED). Tier 3 locations are never
 // watched -- main.go filters before Start.
+//
+// A dead watcher is not the end of the location's watch: the supervisor
+// restarts it with an exponential backoff (5s up to 10min) and keeps the
+// location watched, so a watcher that died for a transient reason (an
+// unmounted share, a dropped fsnotify handle) heals itself instead of
+// leaving the location unwatched until the next server restart. The
+// restart count and the last error are reported through Health(), so an
+// operator sees a flapping watcher in the storage-health panel.
+//
+// A watcher that stays alive but loses events -- the kernel's inotify
+// queue overflowed, or the supervisor's own bounded queue dropped events
+// under sustained backpressure -- no longer knows what changed on disk.
+// The supervisor answers both with the same pass the periodic sweeper
+// runs: a differential sweep of that location (see runDifferentialSweep),
+// queued at most once per location so a burst of overflows collapses into
+// a single pass.
 //
 // Every location's events are processed by a single consumer goroutine
 // reading a bounded, drop-oldest queue (watchWork -- see its own doc
@@ -64,23 +81,100 @@ type WatcherSupervisor struct {
 	wg        sync.WaitGroup
 	startOnce sync.Once
 
-	mu     sync.Mutex
-	active map[int64]*watchWork
+	// watchFn is the filesystem watch the supervisor drives. It is a field
+	// rather than a direct indexer.Watch call so a test can substitute a
+	// watcher that dies (to exercise the restart) or that reports an
+	// event-queue overflow (to exercise the self-heal sweep).
+	watchFn indexer.WatchFunc
+
+	// clock is the time source the restart backoff waits on. Tests
+	// substitute a clock.FakeTimer so the backoff schedule is exercised
+	// without waiting in real time.
+	clock clock.Timer
+
+	mu sync.Mutex
+	// states holds one entry per watched location, for the whole life of
+	// that location's watch -- including the windows between restart
+	// attempts, so a location waiting out its backoff is still reported
+	// (with Running=false) instead of vanishing from the storage-health
+	// panel exactly when an operator needs to see it.
+	states map[int64]*watchState
+
+	// restarts counts how many times each location's watcher has been
+	// restarted, and lastErr holds the error of the most recent attempt.
+	// Both are reported by Health().
+	restarts map[int64]int
+	lastErr  map[int64]string
 }
 
-func (w *WatcherSupervisor) registerActive(locID int64, work *watchWork) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.active == nil {
-		w.active = make(map[int64]*watchWork)
+// watchState is the per-location state the supervisor keeps for as long as
+// it watches that location. The queue (work) belongs to a single watch
+// attempt -- a restart replaces it -- while dropped accumulates across
+// attempts, so the operator sees that the location lost events in total,
+// not that only its latest attempt did.
+type watchState struct {
+	location string
+
+	mu   sync.Mutex
+	work *watchWork
+	// dropped is the number of events this location's queue dropped,
+	// summed over every attempt so far.
+	dropped int64
+}
+
+// setWork installs (or, with work == nil, retires) the attempt's queue.
+// Retiring folds the attempt's dropped count into the location's running
+// total, so a restart never loses the evidence that events were lost.
+func (s *watchState) setWork(work *watchWork) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if work != nil {
+		s.work = work
+		return
 	}
-	w.active[locID] = work
+	if s.work != nil {
+		s.dropped += s.work.droppedCount()
+		s.work = nil
+	}
 }
 
-func (w *WatcherSupervisor) unregisterActive(locID int64) {
+func (w *WatcherSupervisor) registerState(locID int64, st *watchState) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.active, locID)
+	if w.states == nil {
+		w.states = make(map[int64]*watchState)
+	}
+	w.states[locID] = st
+}
+
+func (w *WatcherSupervisor) unregisterState(locID int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.states, locID)
+}
+
+// noteWatchFailure records the error that killed a location's watch, so
+// an operator can see why the location is not being watched right now --
+// including during the backoff window before the restart.
+func (w *WatcherSupervisor) noteWatchFailure(locID int64, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.lastErr == nil {
+		w.lastErr = make(map[int64]string)
+	}
+	if err != nil {
+		w.lastErr[locID] = err.Error()
+	}
+}
+
+// noteRestart records that a location's watcher was actually restarted.
+func (w *WatcherSupervisor) noteRestart(locID int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.restarts == nil {
+		w.restarts = make(map[int64]int)
+	}
+	w.restarts[locID]++
 }
 
 type WatcherLocationHealth struct {
@@ -89,23 +183,40 @@ type WatcherLocationHealth struct {
 	BacklogLen    int    `json:"backlogLen"`
 	DroppedEvents int64  `json:"droppedEvents"`
 	Running       bool   `json:"running"`
+	// RestartCount is how many times this location's watcher has been
+	// restarted after dying. Zero for a watcher that has never died.
+	RestartCount int `json:"restartCount"`
+	// LastError is the error of the most recent failed attempt, empty when
+	// the watcher has never failed.
+	LastError string `json:"lastError,omitempty"`
 }
 
-// Health reports current telemetry for every active watcher.
+// Health reports current telemetry for every watched location.
 func (w *WatcherSupervisor) Health() []WatcherLocationHealth {
 	if w == nil {
 		return nil
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	out := make([]WatcherLocationHealth, 0, len(w.active))
-	for locID, work := range w.active {
+	out := make([]WatcherLocationHealth, 0, len(w.states))
+	for locID, st := range w.states {
+		st.mu.Lock()
+		work := st.work
+		dropped := st.dropped
+		st.mu.Unlock()
+		backlog := 0
+		if work != nil {
+			backlog = work.backlogLen()
+			dropped += work.droppedCount()
+		}
 		out = append(out, WatcherLocationHealth{
 			LocationID:    locID,
-			RootPath:      work.location,
-			BacklogLen:    work.backlogLen(),
-			DroppedEvents: work.droppedCount(),
-			Running:       true,
+			RootPath:      st.location,
+			BacklogLen:    backlog,
+			DroppedEvents: dropped,
+			Running:       work != nil,
+			RestartCount:  w.restarts[locID],
+			LastError:     w.lastErr[locID],
 		})
 	}
 	return out
@@ -116,7 +227,13 @@ func NewWatcherSupervisor(deps ScanDeps, nudge func()) *WatcherSupervisor {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &WatcherSupervisor{deps: deps, log: log, nudge: nudge}
+	return &WatcherSupervisor{
+		deps:    deps,
+		log:     log,
+		nudge:   nudge,
+		watchFn: indexer.Watch,
+		clock:   clock.SystemTimer{},
+	}
 }
 
 // Start begins one watch goroutine per location and returns immediately.
@@ -188,7 +305,11 @@ const watchQueueCapacity = 1024
 // asked to enqueue. Every eviction is counted in dropped (readable via
 // droppedCount for tests and any future surfacing) and rate-limited-logged
 // -- see enqueue's logDropThreshold/logDropSummaryEvery comment -- not
-// silent, but not one WARN line per eviction either.
+// silent, but not one WARN line per eviction either. An eviction also
+// notifies the supervisor (onDrop), which schedules the location's
+// differential self-heal sweep: the evicted event will never be
+// processed, so the location's on-disk state has to be reconciled some
+// other way.
 //
 // The order items land in the backlog carries no semantic weight -- the
 // debouncer fires one time.AfterFunc goroutine per path and Go does not
@@ -224,10 +345,16 @@ type watchWork struct {
 	dropped  atomic.Int64
 	log      *slog.Logger
 	location string // loc.RootPath, for attributing eviction logs in a multi-location deployment
+	// onDrop, when set, is called after an event was evicted to make room
+	// in the backlog. The supervisor uses it to schedule the location's
+	// self-heal sweep: an evicted event is an event the watcher will never
+	// process, so the location's on-disk state has to be reconciled some
+	// other way. Optional: nil means no notification.
+	onDrop func()
 }
 
-func newWatchWork(log *slog.Logger, location string) *watchWork {
-	return &watchWork{notify: make(chan struct{}, 1), log: log, location: location}
+func newWatchWork(log *slog.Logger, location string, onDrop func()) *watchWork {
+	return &watchWork{notify: make(chan struct{}, 1), log: log, location: location, onDrop: onDrop}
 }
 
 // logDropThreshold caps how many individual eviction warnings enqueue logs
@@ -245,22 +372,24 @@ const (
 
 func (q *watchWork) enqueue(item watchItem) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	if q.closed {
+		q.mu.Unlock()
 		return
 	}
+	dropped := false
 	if len(q.items) >= watchQueueCapacity {
 		oldest := q.items[0]
 		q.items = q.items[1:]
-		dropped := q.dropped.Add(1)
+		n := q.dropped.Add(1)
+		dropped = true
 		if q.log != nil {
 			switch {
-			case dropped <= logDropThreshold:
-				q.log.Warn("pipeline: watch queue full, dropping oldest queued event -- run a full rescan of this location to catch up",
+			case n <= logDropThreshold:
+				q.log.Warn("pipeline: watch queue full, dropping oldest queued event -- scheduling a differential sweep of this location to catch up",
 					"location", q.location, "dropped_path", oldest.path, "dropped_rec_path", oldest.rec.Path, "capacity", watchQueueCapacity)
-			case dropped%logDropSummaryEvery == 0:
-				q.log.Warn("pipeline: watch queue still under sustained pressure, dropping oldest events -- run a full rescan of this location to catch up",
-					"location", q.location, "dropped_total_this_run", dropped, "capacity", watchQueueCapacity)
+			case n%logDropSummaryEvery == 0:
+				q.log.Warn("pipeline: watch queue still under sustained pressure, dropping oldest events -- scheduling a differential sweep of this location to catch up",
+					"location", q.location, "dropped_total_this_run", n, "capacity", watchQueueCapacity)
 			}
 		}
 	}
@@ -270,6 +399,12 @@ func (q *watchWork) enqueue(item watchItem) {
 	select {
 	case q.notify <- struct{}{}:
 	default:
+	}
+	q.mu.Unlock()
+	// Outside the lock: the notification tells the supervisor to reconcile
+	// the location, and it must not run while this queue's mutex is held.
+	if dropped && q.onDrop != nil {
+		q.onDrop()
 	}
 }
 
@@ -313,10 +448,182 @@ func (q *watchWork) close() {
 	close(q.notify)
 }
 
-// watchLocation owns one location's watch lifecycle: creates the WATCH
-// scan_jobs row, runs indexer.Watch feeding a serialized consumer, and
-// finalizes the job on exit.
+// watchRestartBaseDelay is the backoff before the first restart of a
+// location's watcher; every consecutive failure doubles it, up to
+// watchRestartMaxDelay. The watcher usually dies for a transient reason
+// (an unmounted share, a dropped fsnotify handle), so the first retry is
+// quick -- but a location whose watcher dies immediately, over and over,
+// must not be restarted in a tight loop.
+const (
+	watchRestartBaseDelay = 5 * time.Second
+	watchRestartMaxDelay  = 10 * time.Minute
+)
+
+// watchRestartDelay returns the backoff before restart number attempt
+// (1-based): 5s, 10s, 20s, ... capped at watchRestartMaxDelay.
+func watchRestartDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := watchRestartBaseDelay
+	for i := 1; i < attempt; i++ {
+		delay *= 2
+		if delay >= watchRestartMaxDelay {
+			return watchRestartMaxDelay
+		}
+	}
+	return delay
+}
+
+// requestHeal queues a self-heal sweep for a location. The queue holds one
+// request at a time: a burst of overflows (or a storm of dropped events)
+// collapses into a single differential sweep, because the sweep reconciles
+// the location against the disk as it is at that moment -- a second sweep
+// queued right behind it would find the same state and cost a full pass
+// over the location for nothing.
+func requestHeal(healCh chan struct{}) {
+	if healCh == nil {
+		return
+	}
+	select {
+	case healCh <- struct{}{}:
+	default: // a sweep is already queued: it will reconcile this too
+	}
+}
+
+// watchLocation owns one location's watch lifecycle for as long as the
+// server watches it: it runs the watch, and when the watch dies it
+// restarts it after an exponential backoff until the server shuts down.
+//
+// It also owns the location's self-heal queue: a watcher that stays alive
+// but loses events (a kernel inotify overflow, or the supervisor's own
+// bounded queue dropping events) hands the location to healLoop, which
+// reconciles it with a differential sweep. Every restarted watch queues
+// the same sweep once it is installed, for the window in which the
+// location had no watcher at all.
 func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Location, debounce time.Duration) {
+	st := &watchState{location: loc.RootPath}
+	w.registerState(loc.ID, st)
+	defer w.unregisterState(loc.ID)
+
+	// healCh carries "this location lost events, reconcile it" requests.
+	// Its capacity of 1 is the debounce (see requestHeal).
+	healCh := make(chan struct{}, 1)
+	var healWG sync.WaitGroup
+	healWG.Add(1)
+	go func() {
+		defer healWG.Done()
+		w.healLoop(ctx, loc, healCh)
+	}()
+	// Joined before watchLocation returns -- and therefore before
+	// WatcherSupervisor.Wait() returns -- so a heal sweep in flight can
+	// never outlive the watcher goroutine and can never still hold the
+	// writer connection when main.go closes the database (skill §10).
+	defer healWG.Wait()
+
+	attempt := 0
+	for {
+		// A restart must reconcile the window in which the location had no
+		// watcher: a fresh watch reports only what changes after it is
+		// installed, so a file written in that gap would never produce an
+		// event. The heal is queued from onReady -- once every directory is
+		// watched -- not before the watch starts: a sweep racing the install
+		// could walk a directory before its watch is added and miss a file
+		// created in between. Queued after the install, the sweep sees
+		// everything older than the watch and the watch everything newer.
+		// A failed install queues nothing; the next one that succeeds heals
+		// the whole dead window at once.
+		restart := attempt > 0
+		var readyAt atomic.Int64 // clock.Real() at install, in UnixNano; 0 = never installed
+		onReady := func() {
+			readyAt.Store(clock.Real().UnixNano())
+			if restart {
+				requestHeal(healCh)
+			}
+		}
+		watchErr := w.runWatchAttempt(ctx, loc, debounce, st, healCh, onReady)
+		if ctx.Err() != nil {
+			// Shutdown has begun: no restart (skill §10).
+			return
+		}
+		if watchErr == nil {
+			// The watch ended without an error and without a shutdown --
+			// nothing to recover from.
+			return
+		}
+		w.noteWatchFailure(loc.ID, watchErr)
+		// Measured on the real clock, not clock.Now: the run length only
+		// decides the backoff, and a frozen server clock (skill §4) must
+		// not make every run look zero-length.
+		var healthyFor time.Duration
+		if at := readyAt.Load(); at != 0 {
+			healthyFor = clock.Real().Sub(time.Unix(0, at))
+		}
+		attempt = nextRestartAttempt(attempt, readyAt.Load() != 0, healthyFor)
+		delay := watchRestartDelay(attempt)
+		w.log.Error("pipeline: watcher died; restarting after backoff",
+			"location", loc.RootPath, "attempt", attempt, "backoff", delay, "err", watchErr)
+		select {
+		case <-ctx.Done():
+			// Shutdown began while the backoff was running: stop here.
+			return
+		case <-w.clock.After(delay):
+		}
+		w.noteRestart(loc.ID)
+	}
+}
+
+// nextRestartAttempt returns the restart number that follows a failed
+// watch attempt, given the number of the restart that preceded it (0 for
+// the first watch). The backoff exists to stop a tight restart loop, so
+// the streak only grows while the watch keeps failing: a watch that was
+// installed (onReady fired) and then stayed up for at least the delay that
+// preceded it was healthy, not looping, and its death starts a fresh streak
+// at the base delay instead of inheriting the delay of failures long past.
+// A watch that never got installed always extends the streak.
+func nextRestartAttempt(attempt int, installed bool, healthyFor time.Duration) int {
+	if attempt > 0 && installed && healthyFor >= watchRestartDelay(attempt) {
+		return 1
+	}
+	return attempt + 1
+}
+
+// healLoop reconciles a location that lost events by running one
+// differential sweep over it -- the same pass the periodic sweeper runs
+// (see runDifferentialSweep). A kernel inotify overflow and a dropped
+// watch event both mean the watcher no longer knows what changed on disk.
+//
+// The sweep runs under ctx, so a shutdown stops it, and a request that
+// arrives after the shutdown began starts nothing at all (skill §10).
+//
+// A sweep that cannot start -- because the periodic sweeper currently
+// holds the location's single INCREMENTAL slot -- is logged and skipped:
+// that pass is a differential pass over the same location, so the
+// location is reconciled either way, just a little later than the heal
+// asked for.
+func (w *WatcherSupervisor) healLoop(ctx context.Context, loc storage.Location, healCh <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-healCh:
+			if ctx.Err() != nil {
+				return
+			}
+			w.log.Info("pipeline: watcher lost events; reconciling the location with a differential sweep",
+				"location", loc.RootPath)
+			runDifferentialSweep(ctx, ctx, w.deps, loc, w.log)
+		}
+	}
+}
+
+// runWatchAttempt runs one watch attempt for loc: it creates the WATCH
+// scan_jobs row, feeds a serialized consumer from the filesystem watch,
+// and finalizes the row when the watch ends. It returns the watch's error
+// (or the error that kept the row from being created) -- nil when the
+// watch ended cleanly. onReady is handed to the watch, which calls it once
+// its watches are installed.
+func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Location, debounce time.Duration, st *watchState, healCh chan struct{}, onReady func()) error {
 	var job sqlcgen.ScanJob
 	if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 		j, err := q.CreateScanJob(ctx, sqlcgen.CreateScanJobParams{
@@ -330,12 +637,16 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 		return nil
 	}); err != nil {
 		w.log.Error("pipeline: create watch job", "location", loc.RootPath, "err", err)
-		return
+		// Returned, not swallowed: a failed row insert (a busy or briefly
+		// unavailable database) is as transient as a dead watch, so the
+		// location is retried on the same backoff instead of being left
+		// unwatched until the next server restart.
+		return fmt.Errorf("create watch job: %w", err)
 	}
 
-	work := newWatchWork(w.log, loc.RootPath)
-	w.registerActive(loc.ID, work)
-	defer w.unregisterActive(loc.ID)
+	work := newWatchWork(w.log, loc.RootPath, func() { requestHeal(healCh) })
+	st.setWork(work)
+	defer st.setWork(nil)
 	var consumerWG sync.WaitGroup
 	consumerWG.Add(1)
 	go func() {
@@ -371,7 +682,7 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 		}
 	}()
 
-	watchErr := indexer.Watch(ctx, loc.RootPath, debounce, w.log,
+	watchErr := w.watchFn(ctx, loc.RootPath, debounce, w.log,
 		func(rec indexer.Record) error {
 			if rec.IsSymlink {
 				return nil
@@ -383,6 +694,15 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 			work.enqueue(watchItem{remove: true, path: path})
 			return nil
 		},
+		func(overflowErr error) {
+			// The kernel dropped events: the watcher no longer knows what
+			// changed on disk, so the location is reconciled with a
+			// differential sweep.
+			w.log.Error("pipeline: watch queue overflowed; scheduling a differential sweep of this location",
+				"location", loc.RootPath, "err", overflowErr)
+			requestHeal(healCh)
+		},
+		onReady,
 	)
 
 	// Drain the queue and join the consumer before touching the job row: the
@@ -411,6 +731,7 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 	}); ferr != nil {
 		w.log.Warn("pipeline: finalize watch job", "jobID", job.ID, "err", ferr)
 	}
+	return watchErr
 }
 
 // consumeOne dispatches one dequeued item: if ctx is already done, it's

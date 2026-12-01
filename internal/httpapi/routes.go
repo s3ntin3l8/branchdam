@@ -3915,6 +3915,12 @@ type storageLocationHealthDTO struct {
 	// pipeline.ReadLimiter. 0 means unlimited. Reported so an operator can
 	// see the cap in force, not just the configured file.
 	MaxConcurrentReads int `json:"maxConcurrentReads"`
+	// WatcherRestartCount is how many times this location's watcher has
+	// been restarted after dying; WatcherLastError is the error of its most
+	// recent failed attempt. A location whose watcher is flapping shows a
+	// non-zero count here, and the error that killed it.
+	WatcherRestartCount int    `json:"watcherRestartCount"`
+	WatcherLastError    string `json:"watcherLastError,omitempty"`
 }
 
 // storageQueueHealthDTO is the storage-health view of both ingest worker
@@ -4158,9 +4164,13 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 		}
 		var watcherBacklog int
 		var watcherDropped int64
+		var watcherRestarts int
+		var watcherLastError string
 		if wh, ok := watcherMap[loc.ID]; ok {
 			watcherBacklog = wh.BacklogLen
 			watcherDropped = wh.DroppedEvents
+			watcherRestarts = wh.RestartCount
+			watcherLastError = wh.LastError
 		}
 		dtos[i] = storageLocationHealthDTO{
 			ID:                   loc.ID,
@@ -4182,6 +4192,8 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			WatcherBacklog:       watcherBacklog,
 			WatcherDroppedEvents: watcherDropped,
 			MaxConcurrentReads:   s.readLimiter.Limit(loc.ID),
+			WatcherRestartCount:  watcherRestarts,
+			WatcherLastError:     watcherLastError,
 		}
 	}
 	// Probe every location's root path concurrently (see

@@ -15,6 +15,12 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
+// WatchFunc is the signature of Watch. Naming it lets a caller substitute
+// its own implementation -- the pipeline's watcher supervisor does exactly
+// that in tests, to simulate a watcher that dies or reports an overflow.
+type WatchFunc func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func()) error
+
 // Watch watches root and all its subdirectories for changes, calling
 // onEvent for each path once activity on it has been quiet for debounce --
 // so a burst of writes to the same file (e.g. an export tool flushing in
@@ -26,8 +32,21 @@ import (
 // Lstat only, same as Walk -- onEvent's Record never implies the file has
 // been opened. onRemove fires for a path that has genuinely disappeared
 // (os.Lstat returns fs.ErrNotExist) after the debounce window; it may be nil.
+//
+// onOverflow, when non-nil, is called with fsnotify.ErrEventOverflow when
+// the kernel's inotify queue overflowed: the kernel dropped events
+// because this process was not draining fsnotify's channel fast enough,
+// so the watcher has lost track of what changed on disk and the caller
+// has to reconcile it (the pipeline answers with a differential sweep).
+//
+// onReady, when non-nil, is called once every directory under root is
+// watched, before the first event is handled: from that moment on every
+// change is reported, so a caller reconciling what happened before the
+// watch existed (the pipeline's restart heal) has to start after it.
+// Watch returns an error only before onReady -- once the watches are
+// installed, it ends only with ctx's error or a closed fsnotify channel.
 func Watch(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-	onEvent func(Record) error, onRemove func(path string) error) error {
+	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func()) error {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("indexer: create watcher: %w", err)
@@ -36,6 +55,9 @@ func Watch(ctx context.Context, root string, debounce time.Duration, log *slog.L
 
 	if err := addRecursive(watcher, root, log); err != nil {
 		return fmt.Errorf("indexer: watch %q: %w", root, err)
+	}
+	if onReady != nil {
+		onReady()
 	}
 
 	deb := newDebouncer(debounce)
@@ -55,6 +77,14 @@ func Watch(ctx context.Context, root string, debounce time.Duration, log *slog.L
 		case werr, ok := <-watcher.Errors:
 			if !ok {
 				return nil
+			}
+			// An overflow is not fatal -- fsnotify keeps watching -- but
+			// the kernel dropped events, so the watcher has lost track of
+			// what changed on disk. Tell the caller so it can reconcile
+			// (the pipeline answers with a differential sweep of the
+			// location); logWatcherError still records it for the operator.
+			if errors.Is(werr, fsnotify.ErrEventOverflow) && onOverflow != nil {
+				onOverflow(werr)
 			}
 			logWatcherError(log, werr)
 		}

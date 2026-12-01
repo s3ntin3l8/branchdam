@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,15 @@ func noRemovals(t *testing.T) func(string) error {
 	return func(path string) error {
 		t.Logf("watch removal (unexpected in this test): %s", path)
 		return nil
+	}
+}
+
+// noOverflows is the onOverflow callback for tests that do not expect an
+// inotify queue overflow: it fails the test if one happens.
+func noOverflows(t *testing.T) func(error) {
+	t.Helper()
+	return func(err error) {
+		t.Errorf("watch overflow (unexpected in this test): %v", err)
 	}
 }
 
@@ -56,7 +66,7 @@ func TestWatchReportsNewFile(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 
 	// Give the watcher a moment to install its inotify watch before the
@@ -95,7 +105,7 @@ func TestWatchDebouncesRapidWrites(t *testing.T) {
 			callCount++
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -136,7 +146,7 @@ func TestWatchTracksNewSubdirectory(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -179,7 +189,7 @@ func TestWatchReportsRemoval(t *testing.T) {
 				removed = append(removed, path)
 				mu.Unlock()
 				return nil
-			})
+			}, noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -200,6 +210,61 @@ func TestWatchReportsRemoval(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// TestWatchCallsOnReadyOnceInstalled backs the pipeline's restart heal
+// (#735): onReady fires once, after every directory under root is watched,
+// so a file created in a subdirectory the moment onReady returns is
+// already reported by the watch.
+func TestWatchCallsOnReadyOnceInstalled(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	var seen []string
+	var readyCalls atomic.Int32
+	ready := make(chan struct{})
+	go func() {
+		_ = Watch(ctx, root, 20*time.Millisecond, testLogger(), func(r Record) error {
+			mu.Lock()
+			seen = append(seen, r.Path)
+			mu.Unlock()
+			return nil
+		}, noRemovals(t), noOverflows(t), func() {
+			if readyCalls.Add(1) == 1 {
+				close(ready)
+			}
+		})
+	}()
+
+	select {
+	case <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("onReady never fired")
+	}
+	// No sleep: the watch must already cover sub.
+	target := filepath.Join(sub, "after-ready.txt")
+	if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	waitFor(t, 3*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, p := range seen {
+			if p == target {
+				return true
+			}
+		}
+		return false
+	})
+	if got := readyCalls.Load(); got != 1 {
+		t.Errorf("onReady calls = %d, want 1", got)
+	}
 }
 
 // TestLogWatcherErrorDistinguishesOverflow backs #87: an operator must be
@@ -295,7 +360,7 @@ func TestWatchWorksWhenRootPathHasHiddenComponent(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -341,7 +406,7 @@ func TestWatchReportsFilesInsideMovedInDirectory(t *testing.T) {
 			seen[r.Path] = true
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -381,7 +446,7 @@ func TestWatchWaitsForGrowingFileToSettle(t *testing.T) {
 			sizes = append(sizes, r.Size)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -477,7 +542,7 @@ func TestWatchIgnoresPartFiles(t *testing.T) {
 			seen[filepath.Base(r.Path)] = true
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t), nil)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
