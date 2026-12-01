@@ -446,7 +446,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		cameraModelDB = sql.NullString{String: cameraModel, Valid: true}
 	}
 
-	if s.prober != nil && mediatype.IsImage(ext) {
+	perceptualHashEnabled := s.cfg() == nil || s.cfg().Workers.PerceptualHash
+
+	if s.prober != nil && perceptualHashEnabled && mediatype.IsImage(ext) {
 		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		if ph, err := s.prober.ExtractPHash(phCtx, targetPath); err == nil && ph != nil {
 			pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
@@ -463,7 +465,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	}
 
 	var pHashSource string
-	if s.prober != nil && mediatype.IsVideo(ext) {
+	if s.prober != nil && perceptualHashEnabled && mediatype.IsVideo(ext) {
 		var durationSec *float64
 		if ffprobeResult != nil {
 			durationSec = ffprobeResult.DurationSeconds
