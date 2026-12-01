@@ -55,16 +55,18 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
   const detailId = useId();
   const customId = useId();
   const errorId = useId();
-  // choseCustom keeps the text input open after picking "Custom" while the
-  // name is still the curated one it started from. A value change that did
-  // not come from this control (revert, another tab) closes it again, and so
-  // does typing a curated name: the select then shows that option.
+  // choseCustom keeps the text input open after picking "Custom" or typing
+  // in it, even while the name passes through a curated one (typing
+  // "ViT-B-32__openai-onnx" must not lose focus at "ViT-B-32__openai").
+  // Only a value change that did not come from this control (revert,
+  // another tab) closes it; after a save, SettingsPage remounts this field
+  // keyed by the saved value, so a curated save shows its option again.
   const [choseCustom, setChoseCustom] = useState(false);
   const [seen, setSeen] = useState(value);
   const [emitted, setEmitted] = useState<string | null>(null);
   if (value !== seen) {
     setSeen(value);
-    if (value !== emitted || isCurated(value)) setChoseCustom(false);
+    if (value !== emitted) setChoseCustom(false);
   }
   const emit = (next: string) => {
     setEmitted(next);
@@ -115,7 +117,10 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
           value={value}
           disabled={disabled}
           placeholder="e.g. ViT-L-14__openai"
-          onChange={(e) => emit(e.target.value)}
+          onChange={(e) => {
+            setChoseCustom(true);
+            emit(e.target.value);
+          }}
           className={INPUT_CLASS}
         />
       )}

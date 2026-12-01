@@ -106,7 +106,9 @@ function renderInput(field: SettingsField, draft: unknown, onChange: (value: unk
     );
   }
   if (field.key === "smartSearch.model") {
-    return <SmartSearchModelField value={draft as string} onChange={onChange} />;
+    // Keyed by the saved value: a save remounts it, so the custom input
+    // closes when the stored model is a curated one.
+    return <SmartSearchModelField key={String(field.value ?? "")} value={draft as string} onChange={onChange} />;
   }
   const options = SELECT_OPTIONS[field.key];
   if (options) {

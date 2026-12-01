@@ -79,14 +79,33 @@ describe("SmartSearchModelField", () => {
     expect(screen.queryByLabelText("Custom CLIP model name")).not.toBeInTheDocument();
   });
 
-  it("closes custom once the typed name is a curated one", async () => {
-    render(<Harness initial="ViT-L-14__openai" />);
+  it("keeps custom open while the typed name passes through a curated one", async () => {
+    const onChange = vi.fn();
+    render(<Harness initial="ViT-B-32__openai" onChange={onChange} />);
+    await userEvent.selectOptions(screen.getByLabelText("CLIP Model"), "Custom model name…");
     const input = screen.getByLabelText("Custom CLIP model name");
     await userEvent.clear(input);
-    await userEvent.type(input, "XLM-Roberta-Large-Vit-B-16Plus");
-    expect(screen.getByLabelText("CLIP Model")).toHaveValue("XLM-Roberta-Large-Vit-B-16Plus");
+    await userEvent.type(input, "ViT-B-32__openai-onnx");
+    expect(screen.getByLabelText("Custom CLIP model name")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("ViT-B-32__openai-onnx");
+    expect(onChange).toHaveBeenLastCalledWith("ViT-B-32__openai-onnx");
+  });
+
+  it("shows a curated option once remounted with a curated saved value", () => {
+    const { rerender } = render(
+      <SmartSearchModelField key="ViT-L-14__openai" value="ViT-L-14__openai" onChange={vi.fn()} />,
+    );
+    expect(screen.getByLabelText("Custom CLIP model name")).toBeInTheDocument();
+    rerender(
+      <SmartSearchModelField
+        key="XLM-Roberta-Large-Vit-B-16Plus"
+        value="XLM-Roberta-Large-Vit-B-16Plus"
+        onChange={vi.fn()}
+      />,
+    );
     expect(screen.queryByLabelText("Custom CLIP model name")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("CLIP Model")).toHaveAccessibleDescription(/German, English and many more languages/);
+    expect(screen.getByRole("combobox")).toHaveValue("XLM-Roberta-Large-Vit-B-16Plus");
   });
 
   it("says why a custom name would be rejected, as the server does", async () => {
