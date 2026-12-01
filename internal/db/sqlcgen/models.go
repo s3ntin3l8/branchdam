@@ -249,37 +249,39 @@ type MediaEdge struct {
 }
 
 type MediaNode struct {
-	ID                 int64
-	NodeUuid           string
-	StorageLocationID  int64
-	FilePath           string
-	FileName           string
-	FileExt            string
-	SizeBytes          int64
-	MtimeUnix          int64
-	FastHash           *string
-	FullHash           *string
-	Phash              sql.NullInt64
-	IndexingStatus     string
-	GraphStatus        string
-	LifecycleState     string
-	SupersededBy       sql.NullInt64
-	OriginalDocumentID sql.NullString
-	DocumentID         sql.NullString
-	DerivedFromID      sql.NullString
-	CapturedAtUnix     sql.NullInt64
-	CameraModel        sql.NullString
-	FilenameStem       sql.NullString
-	FirstSeenAt        int64
-	LastSeenAt         int64
-	CreatedAt          int64
-	UpdatedAt          int64
-	CameraSerial       sql.NullString
-	LensModel          sql.NullString
-	ThumbState         string
-	ThumbAttempts      int64
-	SourcePathHash     *string
-	UploadedByUserID   sql.NullInt64
+	ID                   int64
+	NodeUuid             string
+	StorageLocationID    int64
+	FilePath             string
+	FileName             string
+	FileExt              string
+	SizeBytes            int64
+	MtimeUnix            int64
+	FastHash             *string
+	FullHash             *string
+	Phash                sql.NullInt64
+	IndexingStatus       string
+	GraphStatus          string
+	LifecycleState       string
+	SupersededBy         sql.NullInt64
+	OriginalDocumentID   sql.NullString
+	DocumentID           sql.NullString
+	DerivedFromID        sql.NullString
+	CapturedAtUnix       sql.NullInt64
+	CameraModel          sql.NullString
+	FilenameStem         sql.NullString
+	FirstSeenAt          int64
+	LastSeenAt           int64
+	CreatedAt            int64
+	UpdatedAt            int64
+	CameraSerial         sql.NullString
+	LensModel            sql.NullString
+	ThumbState           string
+	ThumbAttempts        int64
+	SourcePathHash       *string
+	UploadedByUserID     sql.NullInt64
+	ThumbNextAttemptUnix int64
+	ThumbCapability      string
 }
 
 type MediaNodesFt struct {

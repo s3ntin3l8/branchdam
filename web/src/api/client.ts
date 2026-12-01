@@ -71,6 +71,7 @@ import type {
   Collection,
   CollectionInput,
   PostRestartResponse,
+  RetryFailedThumbnailsResponse,
   PruneRequest,
   PruneResponse,
   PutSettingsRequest,
@@ -578,6 +579,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(input),
     }),
+  retryFailedThumbnails: () =>
+    request<RetryFailedThumbnailsResponse>("/api/v1/settings/retry-failed-thumbnails", { method: "POST" }),
   postRestart: () => request<PostRestartResponse>("/api/v1/restart", { method: "POST" }),
 
   uploadFile: (

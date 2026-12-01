@@ -141,6 +141,14 @@
       "padding": 24
     },
     {
+      "name": "settings-maintenance",
+      "path": "/settings#maintenance",
+      "tags": ["check"],
+      "settle": "section#maintenance > div",
+      "target": "section#maintenance",
+      "padding": 24
+    },
+    {
       "name": "settings-tag-rules",
       "path": "/settings#tag-rules",
       "tags": ["check", "audit"],

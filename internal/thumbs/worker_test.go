@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -231,8 +232,8 @@ func TestWorkerProcessPendingUnsupported(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMediaNodeByID: %v", err)
 	}
-	if got.ThumbState != "UNSUPPORTED" {
-		t.Errorf("thumb_state = %q, want UNSUPPORTED", got.ThumbState)
+	if got.ThumbState != "UNSUPPORTED" || got.ThumbCapability != w.capability {
+		t.Errorf("state=%q capability=%q, want UNSUPPORTED/%s", got.ThumbState, got.ThumbCapability, w.capability)
 	}
 }
 
@@ -242,6 +243,9 @@ func TestWorkerProcessPendingUnsupported(t *testing.T) {
 // the retry bound at all. Failures below the bound go back to PENDING with the
 // count incremented; only the bound-reaching failure is terminal FAILED.
 func TestWorkerProcessPendingFailedRetriesUntilBound(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(now)
+	t.Cleanup(clock.Unfreeze)
 	database := openWorkerTestDB(t)
 	locDir := t.TempDir()
 	locationID := seedTestLocation(t, database, locDir)
@@ -269,13 +273,21 @@ func TestWorkerProcessPendingFailedRetriesUntilBound(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ProcessPending (attempt %d): %v", attempt, err)
 		}
-		if stats.Failed != 1 {
-			t.Fatalf("attempt %d: stats.Failed = %d, want 1", attempt, stats.Failed)
+		if stats.Failed != 1 || stats.Retrying != 1 {
+			t.Fatalf("attempt %d: stats = %+v, want one retryable failure", attempt, stats)
 		}
+		delay := 30 * time.Second << (attempt - 1)
 		got := get()
-		if got.ThumbState != "PENDING" || got.ThumbAttempts != int64(attempt) {
-			t.Fatalf("after attempt %d: thumb_state=%q attempts=%d, want PENDING/%d (still retryable)", attempt, got.ThumbState, got.ThumbAttempts, attempt)
+		if got.ThumbState != "PENDING" || got.ThumbAttempts != int64(attempt) || got.ThumbNextAttemptUnix != now.Add(delay).Unix() {
+			t.Fatalf("after attempt %d: state=%q attempts=%d next=%d, want PENDING/%d/%d",
+				attempt, got.ThumbState, got.ThumbAttempts, got.ThumbNextAttemptUnix, attempt, now.Add(delay).Unix())
 		}
+		clock.Freeze(now.Add(DefaultInterval))
+		if stats, err := w.ProcessPending(context.Background()); err != nil || stats.Claimed != 0 {
+			t.Fatalf("next tick claimed a delayed retry: stats=%+v err=%v", stats, err)
+		}
+		now = now.Add(delay)
+		clock.Freeze(now)
 	}
 
 	// The bound-reaching failure is terminal.
@@ -283,8 +295,9 @@ func TestWorkerProcessPendingFailedRetriesUntilBound(t *testing.T) {
 		t.Fatalf("ProcessPending (final attempt): %v", err)
 	}
 	got := get()
-	if got.ThumbState != "FAILED" || got.ThumbAttempts != int64(DefaultMaxAttempts) {
-		t.Fatalf("after final attempt: thumb_state=%q attempts=%d, want FAILED/%d", got.ThumbState, got.ThumbAttempts, DefaultMaxAttempts)
+	if got.ThumbState != "FAILED" || got.ThumbAttempts != int64(DefaultMaxAttempts) ||
+		got.ThumbNextAttemptUnix != 0 || got.ThumbCapability != w.capability {
+		t.Fatalf("terminal attempt did not record FAILED with the current capability: %+v", got)
 	}
 	stats, err := w.ProcessPending(context.Background())
 	if err != nil {
@@ -586,155 +599,105 @@ func TestWorkerRunNoProgressWaitsForTick(t *testing.T) {
 	}
 }
 
-// TestWorkerRunRetryableFailuresWaitForTick: a full batch whose nodes all
-// failed below the retry bound went back to PENDING and would be claimed
-// again unchanged, so the drain must wait for the next tick rather than
-// spend every attempt back to back and make a transient error terminal.
-func TestWorkerRunRetryableFailuresWaitForTick(t *testing.T) {
+func TestWorkerDrainsHealthyBacklogPastDelayedRetry(t *testing.T) {
+	clock.Freeze(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	t.Cleanup(clock.Unfreeze)
 	database := openWorkerTestDB(t)
 	locDir := t.TempDir()
 	locationID := seedTestLocation(t, database, locDir)
-
-	const n = 20
-	nodes := make([]sqlcgen.MediaNode, 0, n)
-	for i := 0; i < n; i++ {
-		// Never written: every Generate fails with a not-exist error.
-		missing := filepath.Join(locDir, fmt.Sprintf("missing-%02d.png", i))
-		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), missing))
+	missing := seedTestNode(t, database, locationID, "00", filepath.Join(locDir, "missing.png"))
+	var healthy []sqlcgen.MediaNode
+	for i := 1; i <= 3; i++ {
+		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%02d.png", i))
+		writeWorkerTestPNG(t, imgPath)
+		healthy = append(healthy, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), imgPath))
 	}
+	w := NewWorker(database, New(t.TempDir(), tempDirGuard(t), nil, 0), nil, WithBatchSize(2))
+	ctx := context.Background()
+	w.drain(ctx)
 
-	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
-	w := NewWorker(database, cache, nil, WithBatchSize(n))
-	w.newTicker = neverTicker
-	var mu sync.Mutex
-	var passes []Stats
-	w.pass = func(ctx context.Context) (Stats, error) {
-		stats, err := w.ProcessPending(ctx)
-		mu.Lock()
-		passes = append(passes, stats)
-		mu.Unlock()
-		return stats, err
+	got, err := database.Reader.GetMediaNodeByID(ctx, missing.ID)
+	if err != nil || got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
+		t.Fatalf("missing node: %+v, err=%v", got, err)
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	w.Start(ctx, time.Hour)
-	t.Cleanup(func() { cancel(); w.Wait() })
-
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		mu.Lock()
-		got := len(passes)
-		mu.Unlock()
-		if got >= 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("startup pass did not run within 30s")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	// Give a (wrong) back-to-back pass time to show up before stopping.
-	time.Sleep(200 * time.Millisecond)
-	cancel()
-	w.Wait()
-
-	if len(passes) != 1 {
-		t.Fatalf("passes = %d, want 1 (retryable failures wait for the tick)", len(passes))
-	}
-	if s := passes[0]; s.Claimed != n || s.Failed != n || s.Retrying != n {
-		t.Errorf("stats = %+v, want Claimed/Failed/Retrying = %d", s, n)
-	}
-	for _, node := range nodes {
-		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
-		if err != nil {
-			t.Fatalf("GetMediaNodeByID: %v", err)
-		}
-		if got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
-			t.Errorf("node %d = %s/%d attempts, want PENDING/1", node.ID, got.ThumbState, got.ThumbAttempts)
+	for _, node := range healthy {
+		got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+		if err != nil || got.ThumbState != "READY" {
+			t.Fatalf("healthy node %d did not generate during the drain: %+v, err=%v", node.ID, got, err)
 		}
 	}
 }
 
-// TestWorkerRunMixedRetryableFailureWaitsForTick: a full batch that is
-// mostly healthy but holds one failure below the retry bound must still end
-// the drain. That node went back to PENDING with the lowest id, so the next
-// back-to-back pass would claim it again straight away and burn every
-// attempt within one drain.
-func TestWorkerRunMixedRetryableFailureWaitsForTick(t *testing.T) {
+func TestWorkerStartupRequeuesOlderCapabilities(t *testing.T) {
 	database := openWorkerTestDB(t)
 	locDir := t.TempDir()
 	locationID := seedTestLocation(t, database, locDir)
-
-	// Seeded first, so it has the lowest id and sorts into every batch.
-	missing := seedTestNode(t, database, locationID, "00", filepath.Join(locDir, "missing.png"))
-	const healthy = 24
-	nodes := make([]sqlcgen.MediaNode, 0, healthy)
-	for i := 1; i <= healthy; i++ {
-		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%02d.png", i))
-		writeWorkerTestPNG(t, imgPath)
-		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), imgPath))
-	}
-
-	const batch = 20
-	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
-	w := NewWorker(database, cache, nil, WithBatchSize(batch))
+	cache := New(t.TempDir(), tempDirGuard(t), nil, 0)
+	w := NewWorker(database, cache, nil)
 	w.newTicker = neverTicker
-	var mu sync.Mutex
-	var passes []Stats
-	w.pass = func(ctx context.Context) (Stats, error) {
-		stats, err := w.ProcessPending(ctx)
-		mu.Lock()
-		passes = append(passes, stats)
-		mu.Unlock()
-		return stats, err
-	}
-
 	ctx, cancel := context.WithCancel(context.Background())
-	w.Start(ctx, time.Hour)
 	t.Cleanup(func() { cancel(); w.Wait() })
 
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		mu.Lock()
-		got := len(passes)
-		mu.Unlock()
-		if got >= 1 {
-			break
+	var reset, unchanged []sqlcgen.SetThumbStateParams
+	for i := range requeueBatchSize + 4 {
+		name := fmt.Sprintf("%02x", i)
+		node := seedTestNode(t, database, locationID, name, filepath.Join(locDir, name+".png"))
+		params := sqlcgen.SetThumbStateParams{
+			ID: node.ID, ThumbState: "UNSUPPORTED", ThumbAttempts: 2,
+			ThumbNextAttemptUnix: 1_900_000_000, ThumbCapability: cache.capabilityFingerprint("previous-version"),
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("startup pass did not run within 30s")
+		switch i {
+		case 0:
+			params.ThumbCapability = w.capability
+			unchanged = append(unchanged, params)
+		case 1:
+			params.ThumbState = "PENDING"
+			params.ThumbCapability = ""
+			unchanged = append(unchanged, params)
+		case 2:
+			params.ThumbState = "FAILED"
+			params.ThumbCapability = "" // pre-migration failure
+			reset = append(reset, params)
+		default:
+			reset = append(reset, params)
 		}
-		time.Sleep(10 * time.Millisecond)
+		if err := database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.SetThumbState(ctx, params) }); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Give a (wrong) back-to-back pass time to show up before stopping.
-	time.Sleep(200 * time.Millisecond)
+
+	startup := make(chan struct{})
+	w.pass = func(context.Context) (Stats, error) {
+		close(startup)
+		return Stats{}, nil
+	}
+	w.Start(ctx, time.Hour)
+	select {
+	case <-startup:
+	case <-time.After(5 * time.Second):
+		t.Fatal("startup reconciliation did not finish")
+	}
 	cancel()
 	w.Wait()
 
-	if len(passes) != 1 {
-		t.Fatalf("passes = %d, want 1 (a retryable failure ends the drain)", len(passes))
-	}
-	if s := passes[0]; s.Claimed != batch || s.Generated != batch-1 || s.Retrying != 1 {
-		t.Errorf("stats = %+v, want Claimed %d, Generated %d, Retrying 1", s, batch, batch-1)
-	}
-	got, err := database.Reader.GetMediaNodeByID(context.Background(), missing.ID)
-	if err != nil {
-		t.Fatalf("GetMediaNodeByID: %v", err)
-	}
-	if got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
-		t.Errorf("failing node = %s/%d attempts, want PENDING/1", got.ThumbState, got.ThumbAttempts)
-	}
-	ready := 0
-	for _, node := range nodes {
-		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
-		if err != nil {
-			t.Fatalf("GetMediaNodeByID: %v", err)
-		}
-		if got.ThumbState == "READY" {
-			ready++
+	check := func(want sqlcgen.SetThumbStateParams) {
+		t.Helper()
+		got, err := database.Reader.GetMediaNodeByID(context.Background(), want.ID)
+		if err != nil || got.ThumbState != want.ThumbState || got.ThumbAttempts != want.ThumbAttempts ||
+			got.ThumbNextAttemptUnix != want.ThumbNextAttemptUnix || got.ThumbCapability != want.ThumbCapability {
+			t.Fatalf("startup state: got %+v, want thumbnail fields %+v, err=%v", got, want, err)
 		}
 	}
-	if ready != batch-1 {
-		t.Errorf("READY nodes = %d, want %d (only the first batch ran)", ready, batch-1)
+	for _, params := range reset {
+		check(sqlcgen.SetThumbStateParams{ID: params.ID, ThumbState: "PENDING"})
+	}
+	for _, params := range unchanged {
+		check(params)
+	}
+}
+
+func TestRetryDelayCapsAtSixHours(t *testing.T) {
+	if got := retryDelay(10_000); got != 6*time.Hour {
+		t.Errorf("retryDelay(10000) = %s, want 6h", got)
 	}
 }

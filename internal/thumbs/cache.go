@@ -41,8 +41,7 @@ import (
 // decodable image (Go's stdlib image package), a file exiftool can extract a
 // decodable embedded preview from, nor a video ffmpeg can extract a
 // decodable representative frame from. Distinct from a transient or I/O
-// failure -- a caller should mark the node permanently UNSUPPORTED on this
-// error, not retry it on an unbounded schedule.
+// failure. The worker marks the node UNSUPPORTED until it is requeued.
 var ErrUnsupported = errors.New("thumbs: no decodable image, embedded preview, or video frame available")
 
 // DefaultMaxEdgePx is the longest-edge target used when Cache is
@@ -63,6 +62,12 @@ type Cache struct {
 	guard     *storage.Guard
 	prober    *probe.Prober
 	maxEdgePx int
+}
+
+func (c *Cache) capabilityFingerprint(version string) string {
+	ffmpeg := c.prober != nil && c.prober.HasFFmpeg()
+	exiftool := c.prober != nil && c.prober.HasExiftool()
+	return fmt.Sprintf("%s;ffmpeg=%t;exiftool=%t", version, ffmpeg, exiftool)
 }
 
 // New returns a Cache rooted at root, reading source media through guard

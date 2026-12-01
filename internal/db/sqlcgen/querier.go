@@ -1114,17 +1114,9 @@ type Querier interface {
 	// ScheduleAgentEventRetry stays PENDING but is skipped until then, so it
 	// neither blocks the queue head nor burns its retry budget in seconds.
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
-	// internal/thumbs.Worker's claim query: up to ?2 PENDING nodes oldest-first
-	// (by id, this codebase's usual FIFO tiebreak), backed by 00007's partial
-	// index idx_media_nodes_thumb_pending (WHERE thumb_state = 'PENDING'), so
-	// the index stays cheap as the backlog drains rather than scanning every
-	// row regardless of state. thumb_attempts < ?1 excludes a node that has
-	// already exhausted the worker's retry bound -- a permanently-broken
-	// source (corrupt file, unsupported format that errors rather than
-	// returning thumbs.ErrUnsupported) stops being retried every pass forever,
-	// mirroring remote_sync_state's retry_count bound
-	// (ResetRemoteSyncStateFailed). lifecycle_state excludes MISSING/ARCHIVED:
-	// there is no live file left to read a thumbnail from.
+	// Claim eligible PENDING thumbnails oldest-first by id, using 00007's
+	// partial pending index. Skip rows in backoff, rows at the retry limit,
+	// and lifecycle states without live media to read.
 	//
 	// Joined against storage_locations to exclude TIER0_LOCAL_STAGING (#231):
 	// workstation-local staging a future offline-ingest agent may record a node
@@ -1561,6 +1553,11 @@ type Querier interface {
 	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
+	// Bound each startup writer transaction and resume after the last id
+	// updated. The empty fingerprint on pre-migration rows is also stale.
+	RequeueStaleTerminalThumbnails(ctx context.Context, arg RequeueStaleTerminalThumbnailsParams) ([]int64, error)
+	// An administrator explicitly retries terminal rows with any fingerprint.
+	RequeueTerminalThumbnails(ctx context.Context) (int64, error)
 	// Backs POST /api/v1/edges/{id}/reset-review: hands a human decision
 	// (CONFIRMED/REJECTED) back to the review queue as NEEDS_REVIEW. The
 	// review_state guard makes this a no-op (sql.ErrNoRows) for an edge that
@@ -1662,12 +1659,8 @@ type Querier interface {
 	// Step 3 of a version collision: link the archived row to its successor,
 	// once the successor's id is known (i.e. after InsertMediaNode).
 	SetSupersededBy(ctx context.Context, arg SetSupersededByParams) error
-	// The caller passes the effective thumb_attempts value itself (0 on a
-	// successful READY -- a later invalidation starts the attempt count fresh
-	// again; current+1 on a FAILED retry) rather than this query
-	// incrementing/resetting on its own, so one statement serves every
-	// transition -- same "caller passes effective values" contract as
-	// UpdateMediaNodePromotedColumns above.
+	// The caller passes the retry deadline for PENDING attempts, or the
+	// capability fingerprint for terminal failures. Both are cleared on READY.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
 	// Check the holder and any node at the copy path on the writer. A shallow

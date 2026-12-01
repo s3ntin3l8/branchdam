@@ -18,6 +18,7 @@ vi.mock("../api/client", async (importOriginal) => {
       getSettings: vi.fn(),
       putSettings: vi.fn(),
       postRestart: vi.fn(),
+      retryFailedThumbnails: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
       revertAssistantTags: vi.fn(),
       listPlaces: vi.fn().mockResolvedValue({ places: [] }),
@@ -520,6 +521,20 @@ describe("SettingsPage", () => {
     renderWithClient(<SettingsPage />);
 
     expect(await screen.findByText("Admin access is required to view settings.")).toBeInTheDocument();
+  });
+
+  it("queues failed thumbnails from Maintenance and reports the count", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
+    vi.mocked(api.retryFailedThumbnails).mockResolvedValue({ requeued: 2 });
+
+    renderWithClient(<SettingsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Retry failed thumbnails" }));
+    expect(await screen.findByText("Queued 2 thumbnails for retry.")).toBeInTheDocument();
+    expect(api.retryFailedThumbnails).toHaveBeenCalledTimes(1);
   });
 
   it("requires a confirm step before firing the restart request", async () => {

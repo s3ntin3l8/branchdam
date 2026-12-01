@@ -504,22 +504,8 @@ func TestDowngradeIndexSuffixStemEdges(t *testing.T) {
 		t.Fatalf("CreateMediaEdge (role pair): %v", err)
 	}
 
-	// UpTo 7, not just 6: migration 00007 is unrelated additive DDL (adds
-	// thumb_state/thumb_attempts with defaults) that doesn't touch any row
-	// this test asserts on, but the generated Queries below (GetMediaEdge,
-	// GetMediaNodeByID) are built against the current schema and would
-	// otherwise fail with "no such column" against a database still sitting
-	// at version 6.
-	if err := goose.UpTo(writerDB, migrationsDir, 7); err != nil {
-		t.Fatalf("goose UpTo 7: %v", err)
-	}
-	// Add additive source_path_hash column (from migration 15) so GetMediaNodeByID succeeds.
-	if _, err := writerDB.Exec("ALTER TABLE media_nodes ADD COLUMN source_path_hash TEXT CHECK (source_path_hash IS NULL OR length(source_path_hash) = 64);"); err != nil {
-		t.Fatalf("alter table add source_path_hash: %v", err)
-	}
-	// Add additive uploaded_by_user_id column (from migration 20) so GetMediaNodeByID succeeds.
-	if _, err := writerDB.Exec("ALTER TABLE media_nodes ADD COLUMN uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE RESTRICT;"); err != nil {
-		t.Fatalf("alter table add uploaded_by_user_id: %v", err)
+	if err := goose.UpTo(writerDB, migrationsDir, 6); err != nil {
+		t.Fatalf("goose UpTo 6: %v", err)
 	}
 
 	gotIndex, err := q.GetMediaEdge(ctx, indexEdge.ID)
@@ -544,20 +530,22 @@ func TestDowngradeIndexSuffixStemEdges(t *testing.T) {
 		t.Errorf("role pair confidence = %v, want 0.90 (untouched)", gotRole.Confidence)
 	}
 
-	indexChildAfter, err := q.GetMediaNodeByID(ctx, indexChild)
-	if err != nil {
-		t.Fatalf("GetMediaNodeByID (index child) after migration: %v", err)
-	}
-	if indexChildAfter.GraphStatus != "NEEDS_REVIEW" {
-		t.Errorf("index child graph_status = %q, want NEEDS_REVIEW", indexChildAfter.GraphStatus)
-	}
-
-	renderChildAfter, err := q.GetMediaNodeByID(ctx, renderChild)
-	if err != nil {
-		t.Fatalf("GetMediaNodeByID (role child) after migration: %v", err)
-	}
-	if renderChildAfter.GraphStatus != "LINKED" {
-		t.Errorf("role child graph_status = %q, want LINKED (untouched)", renderChildAfter.GraphStatus)
+	// Read only the column this migration affects. The current generated
+	// GetMediaNodeByID expects columns from migrations later than 00006.
+	for _, check := range []struct {
+		id   int64
+		want string
+	}{
+		{indexChild, "NEEDS_REVIEW"},
+		{renderChild, "LINKED"},
+	} {
+		var graphStatus string
+		if err := writerDB.QueryRowContext(ctx, "SELECT graph_status FROM media_nodes WHERE id = ?", check.id).Scan(&graphStatus); err != nil {
+			t.Fatalf("read graph status for node %d: %v", check.id, err)
+		}
+		if graphStatus != check.want {
+			t.Errorf("node %d graph_status = %q, want %q", check.id, graphStatus, check.want)
+		}
 	}
 }
 

@@ -360,7 +360,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC
@@ -403,6 +403,8 @@ func (q *Queries) GetLatestNodeByPath(ctx context.Context, filePath string) (Med
 		&i.ThumbAttempts,
 		&i.SourcePathHash,
 		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
 	)
 	return i, err
 }
@@ -415,7 +417,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -458,6 +460,8 @@ func (q *Queries) GetLiveNodeByPath(ctx context.Context, filePath string) (Media
 		&i.ThumbAttempts,
 		&i.SourcePathHash,
 		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
 	)
 	return i, err
 }
@@ -485,7 +489,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -525,6 +529,8 @@ func (q *Queries) GetMediaNodeByFilePath(ctx context.Context, filePath string) (
 		&i.ThumbAttempts,
 		&i.SourcePathHash,
 		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
 	)
 	return i, err
 }
@@ -570,7 +576,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE id = ?1
 `
@@ -612,6 +618,8 @@ func (q *Queries) GetMediaNodeByID(ctx context.Context, id int64) (MediaNode, er
 		&i.ThumbAttempts,
 		&i.SourcePathHash,
 		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
 	)
 	return i, err
 }
@@ -656,7 +664,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE node_uuid = ?1
 `
@@ -696,6 +704,8 @@ func (q *Queries) GetMediaNodeByUUID(ctx context.Context, nodeUuid string) (Medi
 		&i.ThumbAttempts,
 		&i.SourcePathHash,
 		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
 	)
 	return i, err
 }
@@ -758,7 +768,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           captured_at_unix, camera_model, filename_stem,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-          uploaded_by_user_id
+          uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 `
 
 type InsertMediaNodeParams struct {
@@ -846,12 +856,17 @@ func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams
 		&i.ThumbAttempts,
 		&i.SourcePathHash,
 		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
 	)
 	return i, err
 }
 
 const invalidateThumbnail = `-- name: InvalidateThumbnail :exec
-UPDATE media_nodes SET thumb_state = 'PENDING', thumb_attempts = 0, updated_at = unixepoch() WHERE id = ?1
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE id = ?1
 `
 
 // Resets a node's thumbnail generation state to PENDING with attempts
@@ -955,7 +970,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1015,6 +1030,8 @@ func (q *Queries) ListLiveNodesByDocumentID(ctx context.Context, arg ListLiveNod
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1037,7 +1054,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -1086,6 +1103,8 @@ func (q *Queries) ListLiveNodesByFastHash(ctx context.Context, fastHash *string)
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1108,7 +1127,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1168,6 +1187,8 @@ func (q *Queries) ListLiveNodesByFileName(ctx context.Context, arg ListLiveNodes
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1190,7 +1211,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1250,6 +1271,8 @@ func (q *Queries) ListLiveNodesByFilenameStem(ctx context.Context, arg ListLiveN
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1337,7 +1360,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -1512,6 +1535,8 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1546,7 +1571,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -1736,6 +1761,8 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1758,7 +1785,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -1811,6 +1838,8 @@ func (q *Queries) ListMissingNodesByFastHash(ctx context.Context, fastHash *stri
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -1832,14 +1861,16 @@ JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'PENDING'
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.thumb_attempts < ?1
+  AND n.thumb_next_attempt_unix <= ?2
   AND s.tier <> 'TIER0_LOCAL_STAGING'
 ORDER BY n.id
-LIMIT ?2
+LIMIT ?3
 `
 
 type ListPendingThumbnailsParams struct {
 	ThumbAttempts int64
-	Limit         int64
+	NowUnix       int64
+	BatchSize     int64
 }
 
 type ListPendingThumbnailsRow struct {
@@ -1849,17 +1880,9 @@ type ListPendingThumbnailsRow struct {
 	ThumbAttempts int64
 }
 
-// internal/thumbs.Worker's claim query: up to ?2 PENDING nodes oldest-first
-// (by id, this codebase's usual FIFO tiebreak), backed by 00007's partial
-// index idx_media_nodes_thumb_pending (WHERE thumb_state = 'PENDING'), so
-// the index stays cheap as the backlog drains rather than scanning every
-// row regardless of state. thumb_attempts < ?1 excludes a node that has
-// already exhausted the worker's retry bound -- a permanently-broken
-// source (corrupt file, unsupported format that errors rather than
-// returning thumbs.ErrUnsupported) stops being retried every pass forever,
-// mirroring remote_sync_state's retry_count bound
-// (ResetRemoteSyncStateFailed). lifecycle_state excludes MISSING/ARCHIVED:
-// there is no live file left to read a thumbnail from.
+// Claim eligible PENDING thumbnails oldest-first by id, using 00007's
+// partial pending index. Skip rows in backoff, rows at the retry limit,
+// and lifecycle states without live media to read.
 //
 // Joined against storage_locations to exclude TIER0_LOCAL_STAGING (#231):
 // workstation-local staging a future offline-ingest agent may record a node
@@ -1871,7 +1894,7 @@ type ListPendingThumbnailsRow struct {
 // scratch, Tier 2 exports, Tier 3 masters, and PROJECTS are all
 // server-readable.
 func (q *Queries) ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingThumbnails, arg.ThumbAttempts, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listPendingThumbnails, arg.ThumbAttempts, arg.NowUnix, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -2042,7 +2065,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
 FROM media_nodes
 WHERE camera_serial = ?1
   AND captured_at_unix >= ?2
@@ -2107,6 +2130,8 @@ func (q *Queries) ListTier3Candidates(ctx context.Context, arg ListTier3Candidat
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
@@ -2290,6 +2315,68 @@ func (q *Queries) RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg Ref
 	return err
 }
 
+const requeueStaleTerminalThumbnails = `-- name: RequeueStaleTerminalThumbnails :many
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE id IN (
+    SELECT n.id FROM media_nodes n
+    WHERE n.thumb_state IN ('FAILED', 'UNSUPPORTED')
+      AND n.id > ?1
+      AND n.thumb_capability <> ?2
+    ORDER BY n.id
+    LIMIT ?3
+)
+RETURNING media_nodes.id
+`
+
+type RequeueStaleTerminalThumbnailsParams struct {
+	AfterID    int64
+	Capability string
+	BatchSize  int64
+}
+
+// Bound each startup writer transaction and resume after the last id
+// updated. The empty fingerprint on pre-migration rows is also stale.
+func (q *Queries) RequeueStaleTerminalThumbnails(ctx context.Context, arg RequeueStaleTerminalThumbnailsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, requeueStaleTerminalThumbnails, arg.AfterID, arg.Capability, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const requeueTerminalThumbnails = `-- name: RequeueTerminalThumbnails :execrows
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE thumb_state IN ('FAILED', 'UNSUPPORTED')
+`
+
+// An administrator explicitly retries terminal rows with any fingerprint.
+func (q *Queries) RequeueTerminalThumbnails(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueTerminalThumbnails)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setSupersededBy = `-- name: SetSupersededBy :exec
 UPDATE media_nodes SET superseded_by = ?2, updated_at = unixepoch() WHERE id = ?1
 `
@@ -2307,23 +2394,30 @@ func (q *Queries) SetSupersededBy(ctx context.Context, arg SetSupersededByParams
 }
 
 const setThumbState = `-- name: SetThumbState :exec
-UPDATE media_nodes SET thumb_state = ?2, thumb_attempts = ?3, updated_at = unixepoch() WHERE id = ?1
+UPDATE media_nodes
+SET thumb_state = ?2, thumb_attempts = ?3, thumb_next_attempt_unix = ?4,
+    thumb_capability = ?5, updated_at = unixepoch()
+WHERE id = ?1
 `
 
 type SetThumbStateParams struct {
-	ID            int64
-	ThumbState    string
-	ThumbAttempts int64
+	ID                   int64
+	ThumbState           string
+	ThumbAttempts        int64
+	ThumbNextAttemptUnix int64
+	ThumbCapability      string
 }
 
-// The caller passes the effective thumb_attempts value itself (0 on a
-// successful READY -- a later invalidation starts the attempt count fresh
-// again; current+1 on a FAILED retry) rather than this query
-// incrementing/resetting on its own, so one statement serves every
-// transition -- same "caller passes effective values" contract as
-// UpdateMediaNodePromotedColumns above.
+// The caller passes the retry deadline for PENDING attempts, or the
+// capability fingerprint for terminal failures. Both are cleared on READY.
 func (q *Queries) SetThumbState(ctx context.Context, arg SetThumbStateParams) error {
-	_, err := q.db.ExecContext(ctx, setThumbState, arg.ID, arg.ThumbState, arg.ThumbAttempts)
+	_, err := q.db.ExecContext(ctx, setThumbState,
+		arg.ID,
+		arg.ThumbState,
+		arg.ThumbAttempts,
+		arg.ThumbNextAttemptUnix,
+		arg.ThumbCapability,
+	)
 	return err
 }
 
