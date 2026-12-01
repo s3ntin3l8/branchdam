@@ -15,6 +15,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn(),
+    getAssetMetadata: vi.fn(),
     getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn(),
     listLocations: vi.fn(),
@@ -89,6 +90,7 @@ beforeEach(() => {
   current.search = "";
   vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
   vi.mocked(api.getSmartSearchStatus).mockResolvedValue(ON);
+  vi.mocked(api.getAssetMetadata).mockResolvedValue({ metadata: [] });
   vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: [] });
   vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
   vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({})], total: 1 });
@@ -99,6 +101,66 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("AssetListPage quality", () => {
+  it("restores quality sort and the minimum from the URL, then updates them and resets paging", async () => {
+    renderAt("/assets?sort=quality&minQuality=73&page=2");
+    const minimum = await screen.findByLabelText("Minimum quality");
+    const sort = screen.getByLabelText("Sort");
+    expect(sort).toHaveValue("quality");
+    expect(minimum).toHaveValue("73");
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "quality", minQuality: 73, offset: 50 }))
+    );
+
+    await userEvent.selectOptions(minimum, "80");
+    expect(params().get("minQuality")).toBe("80");
+    expect(params().get("page")).toBe("1");
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "quality", minQuality: 80, offset: 0 }))
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    expect(params().get("minQuality")).toBeNull();
+    expect(params().get("sort")).toBe("quality");
+    expect(minimum).toHaveValue("");
+    await userEvent.selectOptions(sort, "name_asc");
+    expect(params().get("sort")).toBe("name_asc");
+    await userEvent.selectOptions(sort, "quality");
+    expect(params().get("sort")).toBe("quality");
+  });
+
+  it("hides the controls and leaves quality URL settings inactive while smart search is off", async () => {
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ ...ON, enabled: false, reachable: false });
+    renderAt("/assets?sort=quality&minQuality=80");
+    await screen.findByText("/scratch/photo1.jpg");
+    expect(screen.queryByRole("option", { name: "Best quality first" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Minimum quality")).not.toBeInTheDocument();
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: undefined, minQuality: undefined }));
+    expect(api.getAssetMetadata).not.toHaveBeenCalled();
+    expect(params().get("minQuality")).toBe("80");
+  });
+
+  it("shows a zero score and hides the badge on an unscored row", async () => {
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [asset({}), asset({ id: 2, filePath: "/scratch/photo2.jpg" })],
+      total: 2,
+    });
+    vi.mocked(api.getAssetMetadata).mockImplementation(async (nodeId) => ({
+      metadata: [{
+        nodeId,
+        key: "quality:score",
+        source: nodeId === 1 ? "internal" : "exiftool",
+        value: nodeId === 1 ? "0" : "99",
+      }],
+    }));
+    renderAt("/assets");
+    expect(await screen.findByText("Quality 0/100")).toBeInTheDocument();
+    await act(async () => {});
+    const unscored = screen.getByRole("row", { name: /photo2\.jpg/ });
+    expect(within(unscored).queryByText(/^Quality /)).not.toBeInTheDocument();
+  });
 });
 
 describe("AssetListPage describe-it search", () => {

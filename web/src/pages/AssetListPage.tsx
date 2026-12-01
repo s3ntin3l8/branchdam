@@ -5,9 +5,10 @@ import { api, ApiError } from "../api/client";
 import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
-import { collectionQueryFromParams } from "../lib/collectionParams";
+import { collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
+import { AssetQualityBadge } from "../components/AssetQuality";
 import Thumbnail from "../components/Thumbnail";
-import type { Asset, AssetSort } from "../api/types";
+import type { Asset, AssetSort, CollectionQuery } from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
 
 const statusColor: Record<string, string> = {
@@ -31,7 +32,10 @@ const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "created_asc", label: "Indexed (oldest)" },
   { value: "captured_desc", label: "Captured (newest)" },
   { value: "captured_asc", label: "Captured (oldest)" },
+  { value: "quality", label: "Best quality first" },
 ];
+
+const QUALITY_THRESHOLDS = [40, 60, 80];
 
 // The colour labels Lightroom and Bridge write to XMP:Label. A file can
 // carry any other string; the select keeps an unknown ?label= as an option.
@@ -103,9 +107,16 @@ export default function AssetListPage() {
   // ?smart= is a "Describe it" search (docs/smart-search.md): the server
   // scores footage by what it shows and orders it by relevance by default.
   const smart = searchParams.get("smart") || "";
+  const { data: smartStatus, isPending: smartStatusPending } = useSmartSearchStatus();
+  const qualityEnabled = smartStatus?.enabled === true;
+  const smartAvailable = qualityEnabled && smartStatus.configured;
+  const rawMinQuality = minQualityFromParams(searchParams);
+  const minQuality = qualityEnabled ? rawMinQuality : undefined;
   const defaultSort: AssetSort = smart ? "relevance" : "newest";
   const rawSort = searchParams.get("sort") || defaultSort;
-  const sort: AssetSort = SORT_OPTIONS.some((o) => o.value === rawSort) ? (rawSort as AssetSort) : defaultSort;
+  const sortOptions = qualityEnabled ? SORT_OPTIONS : SORT_OPTIONS.filter((o) => o.value !== "quality");
+  const sort = sortOptions.find((o) => o.value === rawSort)?.value ?? defaultSort;
+  const waitingForQualityStatus = smartStatusPending && (rawSort === "quality" || rawMinQuality !== undefined);
   const parsedPage = Number(searchParams.get("page") || "1");
   const page = Number.isFinite(parsedPage) ? Math.max(1, Math.floor(parsedPage)) : 1;
 
@@ -136,21 +147,16 @@ export default function AssetListPage() {
     capturedFrom: capturedFrom ? localDayStart(capturedFrom) : undefined,
     capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
     minRating: minRating || undefined,
+    minQuality,
     label: label || undefined,
     smart: smart || undefined,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
-  });
+  }, { enabled: !waitingForQualityStatus });
   // A 503 is smart search being off, its engine unreachable or its index
   // still loading: an inline notice, not a broken page.
   const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
-
-  // "Describe it" is offered only while smart search is on and has an ML
-  // service URL. A ?smart= link still shows the toggle, so the search can be
-  // switched back to words.
-  const { data: smartStatus } = useSmartSearchStatus();
-  const smartAvailable = Boolean(smartStatus?.enabled && smartStatus?.configured);
 
   const { data: tagData } = useTagCounts();
   const { data: locationFacets } = useLocationFacets();
@@ -200,6 +206,8 @@ export default function AssetListPage() {
     setSearchInput(nextMode === "smart" ? smart : q);
   }
   const searchKey = mode === "smart" ? "smart" : "q";
+  // A ?smart= link keeps the mode toggle visible so it can switch to words
+  // even when smart search is off or has no ML service URL.
   const showModeToggle = smartAvailable || Boolean(smart);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -445,7 +453,7 @@ export default function AssetListPage() {
   };
 
   const hasActiveFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
   );
 
   // The open smart collection (?collection=<id>), named in a chip. The
@@ -458,6 +466,7 @@ export default function AssetListPage() {
   // "My uploads" is saved as the caller's literal user id; until /me has
   // resolved it the saved query would be narrower than the list shown.
   const myUploadsPending = myUploads && myUserID <= 0;
+  const collectionFiltersPending = myUploadsPending || waitingForQualityStatus;
   const removeCollectionChip = () => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("collection");
@@ -481,7 +490,7 @@ export default function AssetListPage() {
             <button
               type="button"
               onClick={() => setSaving(true)}
-              disabled={myUploadsPending}
+              disabled={collectionFiltersPending}
               className="disabled:opacity-50 text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
             >
               Save as collection
@@ -516,8 +525,8 @@ export default function AssetListPage() {
 
       {saving && (
         <SaveCollectionDialog
-          searchParams={searchParams}
-          myUserId={myUserID}
+          query={{ ...collectionQueryFromParams(searchParams, myUserID), minQuality }}
+          filtersPending={collectionFiltersPending}
           onClose={() => setSaving(false)}
           onSaved={(id) => {
             setSaving(false);
@@ -585,7 +594,7 @@ export default function AssetListPage() {
               onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
               className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
             >
-              {SORT_OPTIONS.map((o) => (
+              {sortOptions.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
@@ -826,6 +835,26 @@ export default function AssetListPage() {
             </select>
           </div>
 
+          {qualityEnabled && (
+            <div>
+              <label htmlFor="quality-filter" className="block text-neutral-400 mb-1">Minimum quality</label>
+              <select
+                id="quality-filter"
+                value={minQuality ?? ""}
+                onChange={(e) => updateFilters({ minQuality: e.target.value })}
+                className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+              >
+                <option value="">None</option>
+                {(minQuality !== undefined && !QUALITY_THRESHOLDS.includes(minQuality)
+                  ? [...QUALITY_THRESHOLDS, minQuality].sort((a, b) => a - b)
+                  : QUALITY_THRESHOLDS
+                ).map((score) => (
+                  <option key={score} value={score}>{score} / 100</option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Unlinked Only Checkbox */}
           <div className="flex items-center pb-2 space-x-2">
             <input
@@ -922,7 +951,7 @@ export default function AssetListPage() {
         </div>
       )}
 
-      {isLoading ? (
+      {isLoading || waitingForQualityStatus ? (
         <div className="p-6 text-neutral-400">Loading assets…</div>
       ) : smartUnavailable ? (
         <div role="alert" className="rounded-lg border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300">
@@ -989,6 +1018,7 @@ export default function AssetListPage() {
                     <Link to={`/assets/${a.id}`} className="text-sky-400 hover:underline font-mono text-xs">
                       {a.filePath}
                     </Link>
+                    {qualityEnabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
                     {a.smartMatch && isVideo(a) && (
                       <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
                         match at {formatFrameTime(a.smartMatch.frameMs)}
@@ -1132,13 +1162,13 @@ export default function AssetListPage() {
 // SaveCollectionDialog saves the list's current filters (not page or
 // sort) as a smart collection: a saved search that fills itself.
 function SaveCollectionDialog({
-  searchParams,
-  myUserId,
+  query,
+  filtersPending,
   onClose,
   onSaved,
 }: {
-  searchParams: URLSearchParams;
-  myUserId: number;
+  query: CollectionQuery;
+  filtersPending: boolean;
   onClose: () => void;
   onSaved: (id: number) => void;
 }) {
@@ -1146,11 +1176,10 @@ function SaveCollectionDialog({
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
   const trimmed = name.trim();
-  const myUploadsPending = searchParams.get("myUploads") === "true" && myUserId <= 0;
   const submit = () => {
-    if (!trimmed || myUploadsPending) return;
+    if (!trimmed || filtersPending) return;
     create.mutate(
-      { name: trimmed, shared, query: collectionQueryFromParams(searchParams, myUserId) },
+      { name: trimmed, shared, query },
       { onSuccess: (c) => onSaved(c.id) },
     );
   };
@@ -1203,7 +1232,7 @@ function SaveCollectionDialog({
           </button>
           <button
             type="submit"
-            disabled={!trimmed || myUploadsPending || create.isPending}
+            disabled={!trimmed || filtersPending || create.isPending}
             className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
           >
             {create.isPending ? "Saving…" : "Save"}

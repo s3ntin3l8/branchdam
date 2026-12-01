@@ -12,6 +12,7 @@ import {
   useRestoreAsset,
   useRetrySync,
   useSimilarAssets,
+  useSmartSearchStatus,
   useStorageLocations,
 } from "../hooks/queries";
 import AssetGraphCanvas from "../components/AssetGraphCanvas";
@@ -21,6 +22,7 @@ import Thumbnail from "../components/Thumbnail";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
 import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
+import { AssetQualityBadge, AssetQualityBreakdown } from "../components/AssetQuality";
 import type { Asset, InheritMetadataResponse } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
 import { summarizeFileMetadata } from "../lib/fileMetadata";
@@ -414,6 +416,7 @@ function AssetMetadataInspector({ assetId }: { assetId: number }) {
 
   return (
     <section>
+      <AssetQualityBreakdown metadata={metadata} />
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-medium text-neutral-400">
           Extracted Tags & EXIF ({metadata.length})
@@ -549,6 +552,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
   const { data: lineage, isLoading: isLineageLoading } = useAssetLineage(assetId, depth);
   const { data: sync, isLoading: isSyncLoading } = useAssetSyncStatus(assetId);
   const { data: similar, isLoading: isSimilarLoading, isError: isSimilarError } = useSimilarAssets(assetId);
+  const { data: smartStatus } = useSmartSearchStatus({ enabled: Boolean(similar?.assets.length) });
   const retrySync = useRetrySync();
 
   if (assetId === undefined) {
@@ -645,7 +649,10 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
                     className="h-20 w-full rounded object-cover"
                   />
                   <span className="mt-1 block truncate text-xs text-neutral-200">{item.fileName}</span>
-                  <span className="text-xs text-neutral-500">distance {item.distance}</span>
+                  <span className="block text-xs text-neutral-500">distance {item.distance}</span>
+                  {smartStatus?.enabled && (
+                    <AssetQualityBadge assetId={item.id} className="mt-1" />
+                  )}
                 </Link>
               </li>
             ))}

@@ -13,6 +13,11 @@ function positiveInt(raw: string | null): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+export function minQualityFromParams(params: URLSearchParams): number | undefined {
+  const value = positiveInt(params.get("minQuality"));
+  return value !== undefined && value <= 100 ? value : undefined;
+}
+
 // collectionQueryFromParams builds the query to save from the list page's
 // URL. page, sort and collection are view state, not filters, and are left
 // out. "My uploads" is stored as the caller's literal user id, so a shared
@@ -37,6 +42,8 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (capturedTo) query.capturedTo = capturedTo;
   const minRating = positiveInt(params.get("minRating"));
   if (minRating && minRating <= 5) query.minRating = minRating;
+  const minQuality = minQualityFromParams(params);
+  if (minQuality !== undefined) query.minQuality = minQuality;
   return query;
 }
 
@@ -58,6 +65,7 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   const to = query.capturedTo ? localDay(query.capturedTo, -1) : undefined;
   if (to) params.set("capturedTo", to);
   if (query.minRating) params.set("minRating", String(query.minRating));
+  if (query.minQuality) params.set("minQuality", String(query.minQuality));
   params.set("collection", String(id));
   return `/assets?${params.toString()}`;
 }
