@@ -235,7 +235,10 @@ func main() {
 	if hashWorkers <= 0 {
 		hashWorkers = min(4, runtime.NumCPU())
 	}
-	prober := probe.NewWithExiftoolPool(hashWorkers)
+	// Each ExifTool process stays resident between requests. Bound memory
+	// use separately from the number of hash workers.
+	const maxExiftoolProcesses = 8
+	prober := probe.NewWithExiftoolPool(min(hashWorkers, maxExiftoolProcesses))
 	if !prober.HasExiftool() {
 		log.Warn("exiftool not found on PATH -- EXIF/XMP extraction disabled, falling back to fast_hash indexing per spec directive 9.4")
 	}
@@ -301,7 +304,7 @@ func main() {
 		watchedLocs, err := resolveWatchedLocations(ctx, database, watched)
 		if err != nil {
 			log.Error("resolve watched locations", "err", err)
-			os.Exit(1)
+			exitStartup()
 		}
 		supervisor = pipeline.NewWatcherSupervisor(pipeline.ScanDeps{
 			DB: database, Guard: guard, Prober: prober, Pool: pool, Engine: engine,

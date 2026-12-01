@@ -62,6 +62,14 @@ func (p *exiftoolPool) run(ctx context.Context, options []string, path string) (
 		return exiftoolResponse{}, errExiftoolPoolClosed
 	default:
 	}
+	if process != nil {
+		select {
+		case <-process.exited:
+			process.closePipes()
+			process = nil
+		default:
+		}
+	}
 	if process == nil {
 		var err error
 		process, err = startStayOpen(p.path)

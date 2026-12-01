@@ -114,6 +114,37 @@ func TestStayOpenTimeoutReplacesProcess(t *testing.T) {
 	}
 }
 
+func TestStayOpenReplacesExitedIdleProcess(t *testing.T) {
+	requireTool(t, "exiftool")
+	path := makeFixtureJPEG(t, t.TempDir())
+	ctx := exiftoolTestContext(t)
+	p := pooledProber(t, 1)
+	starts := 0
+	p.exiftoolPool.onStart = func(*exec.Cmd) { starts++ }
+	if _, err := p.Exif(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+
+	process := <-p.exiftoolPool.slots
+	p.exiftoolPool.slots <- process
+	if err := process.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-process.exited:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	assertExiftoolReaped(t, process.cmd)
+	got, err := p.Exif(ctx, path)
+	if err != nil {
+		t.Fatalf("Exif after idle process exited: %v", err)
+	}
+	if starts != 2 || got.DocumentID != "doc-abc-123" {
+		t.Fatalf("Exif after idle process exited: got document ID %q and %d starts, want doc-abc-123 and 2 starts", got.DocumentID, starts)
+	}
+}
+
 func TestStayOpenProcessExitsMidRequest(t *testing.T) {
 	requireTool(t, "exiftool")
 	path := makeFixtureJPEG(t, t.TempDir())
