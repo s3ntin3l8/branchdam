@@ -162,8 +162,13 @@ func TestTier3NodeGetsServerHash(t *testing.T) {
 		t.Fatalf("backlog before = %d, want 1", got)
 	}
 
-	if s := process(t, e.worker("tier3_and_collision")); s.Hashed != 1 {
+	notified := 0
+	w := e.worker("tier3_and_collision", WithNotify(func() { notified++ }))
+	if s := process(t, w); s.Hashed != 1 {
 		t.Fatalf("stats = %+v, want one hashed", s)
+	}
+	if notified != 1 {
+		t.Fatalf("notify called %d times, want 1", notified)
 	}
 
 	n := e.get(t, id)
@@ -184,8 +189,11 @@ func TestTier3NodeGetsServerHash(t *testing.T) {
 	if got := e.backlog(t, "tier3_and_collision"); got != 0 {
 		t.Fatalf("backlog after = %d, want 0", got)
 	}
-	if s := process(t, e.worker("tier3_and_collision")); s != (Stats{}) {
+	if s := process(t, w); s != (Stats{}) {
 		t.Fatalf("second pass = %+v, want nothing to do", s)
+	}
+	if notified != 1 {
+		t.Fatalf("notify called %d times after an idle pass, want still 1", notified)
 	}
 }
 

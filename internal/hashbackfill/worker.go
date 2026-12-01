@@ -115,6 +115,10 @@ type Worker struct {
 	duplicateRetryAfter time.Duration
 	now                 func() time.Time
 
+	// notify is called once after a batch that stored at least one hash,
+	// so the UI re-fetches (full_hash and indexing_status are shown).
+	notify func()
+
 	// afterHash runs between the read and the post-read re-stat. Tests use
 	// it to change the file mid-read; nil in production.
 	afterHash func(path string)
@@ -174,6 +178,12 @@ func WithDuplicateRetryAfter(d time.Duration) Option {
 			w.duplicateRetryAfter = d
 		}
 	}
+}
+
+// WithNotify sets the "something changed" callback (sse.Hub.Broadcast)
+// called once after a batch that stored at least one hash.
+func WithNotify(fn func()) Option {
+	return func(w *Worker) { w.notify = fn }
 }
 
 // WithClock overrides clock.Now, for tests of the retry windows.
@@ -406,6 +416,9 @@ func (w *Worker) ProcessBatch(ctx context.Context) (Stats, error) {
 		w.cursor = row.ID
 	}
 	wg.Wait()
+	if stats.Hashed > 0 && w.notify != nil {
+		w.notify()
+	}
 	if firstErr != nil {
 		return stats, firstErr
 	}

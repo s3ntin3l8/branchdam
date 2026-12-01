@@ -3971,9 +3971,12 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	var counts []sqlcgen.ListNodeCountsByLocationRow
 	var rawAgents []sqlcgen.AgentScratchTelemetry
 	var runningJobs, hashBackfillBacklog int64
-	fullHashPolicy := "tier3_and_collision"
-	if cfg := s.cfg(); cfg != nil {
-		fullHashPolicy = cfg.Workers.FullHashPolicy
+	fullHashPolicy := s.hashPolicy
+	if fullHashPolicy == "" {
+		fullHashPolicy = "tier3_and_collision"
+		if cfg := s.cfg(); cfg != nil {
+			fullHashPolicy = cfg.Workers.FullHashPolicy
+		}
 	}
 
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {

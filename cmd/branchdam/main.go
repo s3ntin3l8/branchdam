@@ -366,7 +366,7 @@ func main() {
 	// a time by default (ingest.hashBackfillConcurrency); paused while a
 	// scan runs. Reads go through guard.OpenRead.
 	hashBackfillWorker := hashbackfill.NewWorker(database, guard, cfg.Workers.FullHashPolicy,
-		cfg.Ingest.HashBackfillConcurrency, log)
+		cfg.Ingest.HashBackfillConcurrency, log, hashbackfill.WithNotify(hub.Broadcast))
 	hashBackfillWorker.Start(ctx, 0)
 
 	// Resolves GPS points (own EXIF, DJI telemetry proxies, lineage) to
@@ -624,20 +624,21 @@ func main() {
 		Config: &cfg, Settings: settingsStore, Log: log, DB: database, Guard: guard, Prober: prober,
 		Pool: pool, Engine: engine, Hub: hub, SPA: spa, Version: version,
 		Tracker: scanTracker, Shutdown: ctx.Done(), ThumbCache: thumbCache,
-		RequestRestart: requestRestart,
-		Pairing:        pairingService,
-		PAT:            auth.NewPATService(database, patPepper),
-		LocalAuth:      localAuthDeps,
-		Attribution:    attributionSvc,
-		Audit:          auditSvc,
-		Watcher:        supervisor,
-		Geotag:         geotagWorker,
-		Faces:          faceWorker,
-		SmartSearch:    smartSearcher,
-		TagRules:       smartWorker,
-		TagSuggestions: smartWorker,
-		FaceCrops:      faceCrops,
-		ImmichPeople:   immichSupervisor,
+		HashBackfillPolicy: cfg.Workers.FullHashPolicy,
+		RequestRestart:     requestRestart,
+		Pairing:            pairingService,
+		PAT:                auth.NewPATService(database, patPepper),
+		LocalAuth:          localAuthDeps,
+		Attribution:        attributionSvc,
+		Audit:              auditSvc,
+		Watcher:            supervisor,
+		Geotag:             geotagWorker,
+		Faces:              faceWorker,
+		SmartSearch:        smartSearcher,
+		TagRules:           smartWorker,
+		TagSuggestions:     smartWorker,
+		FaceCrops:          faceCrops,
+		ImmichPeople:       immichSupervisor,
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
