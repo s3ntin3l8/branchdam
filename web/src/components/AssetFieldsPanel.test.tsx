@@ -69,4 +69,27 @@ describe("AssetFieldsPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(api.putAssetField).toHaveBeenCalledWith(7, "caption", "Fishing boats");
   });
+
+  it("saving an untouched editor clears the override instead of pinning the file's value", async () => {
+    // A file rating of -1 (rejected) is shown but is not a value a person
+    // may set; an Edit then Save must not send it back.
+    const rejected: AssetField[] = fields.map((f) =>
+      f.field === "rating"
+        ? {
+            field: "rating",
+            effective: { value: "-1", source: "embedded", updatedAt: 1 },
+            sources: [{ value: "-1", source: "embedded", updatedAt: 1 }],
+          }
+        : f,
+    );
+    vi.mocked(api.getAssetFields).mockResolvedValue({ fields: rejected });
+    vi.mocked(api.putAssetField).mockResolvedValue(rejected[0]);
+    renderPanel();
+
+    expect(await screen.findByText("Rejected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit rating" }));
+    expect(screen.getByLabelText("Rating")).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.putAssetField).toHaveBeenLastCalledWith(7, "rating", "");
+  });
 });

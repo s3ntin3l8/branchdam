@@ -57,7 +57,11 @@ function FieldEditor({ assetId, field }: { assetId: number; field: AssetField })
   const userValue = field.sources.find((s) => s.source === "user");
 
   const startEditing = () => {
-    setDraft(field.effective?.value ?? "");
+    // Seed from the user override, the only value this editor writes: an
+    // unedited Save then sends "" (a no-op clear) instead of pinning the
+    // file's value, which may not even pass the user-value validation
+    // (a -1 "rejected" rating, a label outside the fixed set).
+    setDraft(userValue?.value ?? "");
     setEditing(true);
   };
   const submit = (event: FormEvent) => {
@@ -65,6 +69,9 @@ function FieldEditor({ assetId, field }: { assetId: number; field: AssetField })
     setField.mutate({ field: field.field, value: draft }, { onSuccess: () => setEditing(false) });
   };
 
+  // Text fields start empty when nothing is overridden; the value in
+  // force shows as the placeholder instead of being pre-filled.
+  const placeholder = userValue ? undefined : field.effective?.value;
   let control;
   if (field.field === "rating") {
     control = (
@@ -90,10 +97,10 @@ function FieldEditor({ assetId, field }: { assetId: number; field: AssetField })
     );
   } else if (field.field === "caption") {
     control = (
-      <textarea id={id} value={draft} maxLength={2000} rows={3} onChange={(e) => setDraft(e.target.value)} className={inputClass} />
+      <textarea id={id} value={draft} placeholder={placeholder} maxLength={2000} rows={3} onChange={(e) => setDraft(e.target.value)} className={inputClass} />
     );
   } else {
-    control = <input id={id} value={draft} maxLength={2000} onChange={(e) => setDraft(e.target.value)} className={inputClass} />;
+    control = <input id={id} value={draft} placeholder={placeholder} maxLength={2000} onChange={(e) => setDraft(e.target.value)} className={inputClass} />;
   }
 
   return (

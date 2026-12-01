@@ -761,9 +761,11 @@ export interface AssetQueryParams {
   // instants in the browser's time zone.
   capturedFrom?: string;
   capturedTo?: string;
-  // minRating (1-5) keeps files whose own XMP rating is at least this.
+  // minRating (1-5) keeps assets whose effective rating (user >
+  // assistant > file) is at least this.
   minRating?: number;
-  // label is the file's XMP colour label, case-insensitive.
+  // label is the effective colour label (user > assistant > file),
+  // case-insensitive.
   label?: string;
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;

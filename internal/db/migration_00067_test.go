@@ -62,7 +62,8 @@ func TestMigration00067AssetFields(t *testing.T) {
 	exec(`INSERT INTO storage_locations (id, name, root_path, tier) VALUES (1, 'a', '/a', 'TIER3_MASTER_ARCHIVE')`)
 	exec(`INSERT INTO users (id, username, password_hash, created_at, created_by) VALUES (7, 'bob', 'x', 0, 'test')`)
 	exec(`INSERT INTO media_nodes (id, node_uuid, storage_location_id, file_path, file_name) VALUES
-		(1, 'n1', 1, '/a/one.jpg', 'one.jpg'), (2, 'n2', 1, '/a/two.jpg', 'two.jpg')`)
+		(1, 'n1', 1, '/a/one.jpg', 'one.jpg'), (2, 'n2', 1, '/a/two.jpg', 'two.jpg'),
+		(3, 'n3', 1, '/a/three.jpg', 'three.jpg')`)
 	exec(`INSERT INTO node_metadata (node_id, source, key, value) VALUES
 		(1, 'exiftool', 'XMP:Rating', '-1'),
 		(1, 'exiftool', 'XMP:Label', 'Approved'),
@@ -72,7 +73,14 @@ func TestMigration00067AssetFields(t *testing.T) {
 		(2, 'exiftool', 'XMP:Rating', '4'),
 		(2, 'exiftool', 'EXIF:ImageDescription', char(10) || '  ' || char(9)),
 		(2, 'exiftool', 'EXIF:Copyright', 'Roe Photo' || char(10)),
-		(2, 'internal', 'EXIF:Artist', 'Not From The File')`)
+		(2, 'internal', 'EXIF:Artist', 'Not From The File'),
+		(3, 'exiftool', 'EXIF:ImageDescription', 'Exif Caption'),
+		(3, 'exiftool', 'XMP:Description', 'Xmp Caption'),
+		(3, 'exiftool', 'XMP:Credit', 'Credit Line'),
+		(3, 'exiftool', 'EXIF:Artist', 'Exif Artist'),
+		(3, 'exiftool', 'XMP:Creator', 'Xmp Creator'),
+		(3, 'exiftool', 'EXIF:Copyright', 'Exif Rights'),
+		(3, 'exiftool', 'XMP:Rights', 'Xmp Rights')`)
 
 	if err := goose.UpTo(database, migrationsDir, 67); err != nil {
 		t.Fatal(err)
@@ -81,8 +89,8 @@ func TestMigration00067AssetFields(t *testing.T) {
 	if err := database.QueryRow(`SELECT count(*) FROM asset_fields`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 7 {
-		t.Fatalf("asset_fields rows = %d, want 7 (five on node 1, rating and copyright on node 2)", n)
+	if n != 10 {
+		t.Fatalf("asset_fields rows = %d, want 10 (five on node 1, rating and copyright on node 2, one per field on node 3)", n)
 	}
 	for _, c := range []struct {
 		node        int64
@@ -91,6 +99,11 @@ func TestMigration00067AssetFields(t *testing.T) {
 		{1, "rating", "-1"}, {1, "label", "Approved"}, {1, "caption", "Meadow"},
 		{1, "creator", "Jane Roe"}, {1, "copyright", "Studio"}, {2, "rating", "4"},
 		{2, "copyright", "Roe Photo"},
+		// Several keys for one field: the backfill keeps the one
+		// fields.embeddedKeys ranks first (XMP over its EXIF fallback),
+		// regardless of insertion order.
+		{3, "caption", "Xmp Caption"}, {3, "creator", "Xmp Creator"},
+		{3, "copyright", "Xmp Rights"},
 	} {
 		if got := effective(c.node, c.field); got != c.want {
 			t.Errorf("node %d %s = %q, want %q", c.node, c.field, got, c.want)
