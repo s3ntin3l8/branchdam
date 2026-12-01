@@ -550,6 +550,40 @@ func TestPersistExifMetadataWritesExiftoolRows(t *testing.T) {
 	}
 }
 
+func TestPersistExifMetadataWritesCaptureTimeSource(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{Path: "/exports/inherited.mp4", FileName: "inherited.mp4", FileExt: "mp4", Size: 100, ModTime: time.Now(), FastHash: "bbbbbbbbbbbbbbbb"},
+	}, 0); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	node := mustGetLiveNode(t, database, "/exports/inherited.mp4")
+
+	exif := &probe.ExifResult{
+		CapturedAtSource: probe.CaptureSourceQuickTimeUTC,
+	}
+	if err := PersistExifMetadata(ctx, database, node.ID, exif, nil); err != nil {
+		t.Fatalf("PersistExifMetadata: %v", err)
+	}
+
+	rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("ListNodeMetadata: %v", err)
+	}
+	var got string
+	for _, r := range rows {
+		if r.Source == "internal" && r.Key == probe.CaptureTimeSourceMetadataKey {
+			got = r.Value
+		}
+	}
+	if got != probe.CaptureSourceQuickTimeUTC {
+		t.Errorf("%s = %q, want %q", probe.CaptureTimeSourceMetadataKey, got, probe.CaptureSourceQuickTimeUTC)
+	}
+}
+
 func TestIsVideoExt(t *testing.T) {
 	video := []string{"mp4", "mov", "mkv", "m2ts", "lrf"}
 	for _, ext := range video {

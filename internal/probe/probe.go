@@ -43,6 +43,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -290,6 +291,22 @@ func videoPosterArgs(path, seekSeconds string) []string {
 	}
 }
 
+// CaptureTimeSourceMetadataKey is the node_metadata key (under source
+// "internal") storing which tag produced media_nodes.captured_at_unix.
+const CaptureTimeSourceMetadataKey = "internal:capture_time_source"
+
+// Capture time source values stored on ExifResult.CapturedAtSource and
+// persisted as node_metadata (source='internal', key=CaptureTimeSourceMetadataKey).
+const (
+	CaptureSourceExifOffset      = "exif_offset"
+	CaptureSourceExifLocal       = "exif_local"
+	CaptureSourceSonyXML         = "sony_xml"
+	CaptureSourceKeys            = "keys"
+	CaptureSourceXMP             = "xmp"
+	CaptureSourceQuickTimeUTC    = "quicktime_utc"
+	CaptureSourceQuickTimeUTCEnd = "quicktime_utc_end"
+)
+
 // ExifResult holds the fields spec Pillar 4 inherits from parent to child
 // (DateTimeOriginal/OffsetTimeOriginal preserved as CapturedAt, GPS,
 // Make/Model/LensModel/SerialNumber) plus the graph-relevant XMP identity
@@ -300,11 +317,12 @@ type ExifResult struct {
 	DocumentID         string // XMP:DocumentID
 	DerivedFromID      string // XMP:DerivedFrom
 
-	CapturedAt   *time.Time // from Composite:SubSecDateTimeOriginal, falling back to EXIF:DateTimeOriginal(+OffsetTimeOriginal)
-	Make         string
-	Model        string
-	LensModel    string
-	SerialNumber string
+	CapturedAt       *time.Time // from the precedence list in capturedAt()
+	CapturedAtSource string     // CaptureSource* constant identifying which tag produced CapturedAt
+	Make             string
+	Model            string
+	LensModel        string
+	SerialNumber     string
 
 	// GPSLatitude/GPSLongitude come from the Composite group, NOT the raw
 	// EXIF group: EXIF:GPSLatitude/GPSLongitude are unsigned magnitudes --
@@ -361,7 +379,7 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 		GPSLongitude:       valFloatPtr(row, "Composite:GPSLongitude"),
 		Raw:                flattenToStrings(row),
 	}
-	result.CapturedAt = capturedAt(row)
+	result.CapturedAt, result.CapturedAtSource = capturedAt(row)
 
 	return result, nil
 }
@@ -420,41 +438,174 @@ func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]an
 	return rows[0], true
 }
 
-// exifTimeLayout matches exiftool's "YYYY:MM:DD HH:MM:SS[+-]HH:MM" format.
+// exifTimeLayout matches exiftool's "YYYY:MM:DD HH:MM:SS[+-]HH:MM" (or Z) format.
 // Go's time layout is token-positional (2006/01/02/etc.), so the literal
 // colons and space here are matched literally against the input -- this is
 // not a coincidence of exiftool's format resembling Go's reference time.
-const exifTimeLayout = "2006:01:02 15:04:05-07:00"
+// Z07:00 accepts both "Z" and numeric offsets while still requiring an
+// explicit zone/offset to be present.
+const exifTimeLayout = "2006:01:02 15:04:05Z07:00"
 
-// exifTimeLayoutNoOffset is used when only EXIF:DateTimeOriginal is present
-// with no offset at all (parsed as UTC, since that's Go's default for an
-// unzoned layout -- callers should treat this case as lower-confidence than
-// an offset-bearing timestamp).
+// exifTimeLayoutNoOffset is used when a tag carries no UTC offset (parsed as
+// UTC, since that's Go's default for an unzoned layout -- callers should
+// consult CapturedAtSource to distinguish local wall-clock times from UTC).
 const exifTimeLayoutNoOffset = "2006:01:02 15:04:05"
 
-func capturedAt(row map[string]any) *time.Time {
-	// Composite:SubSecDateTimeOriginal already combines DateTimeOriginal and
-	// OffsetTimeOriginal (and sub-seconds, when present) into one string --
-	// prefer it over manually combining the two EXIF fields.
+const isoTimeLayoutNoOffset = "2006-01-02T15:04:05"
+
+func parseExifOffsetTime(s string) (time.Time, bool) {
+	if t, err := time.Parse(exifTimeLayout, s); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+func parseExifLocalTime(s string) (time.Time, bool) {
+	if t, err := time.Parse(exifTimeLayoutNoOffset, s); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(isoTimeLayoutNoOffset, s); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+func parseQuickTimeUTCTime(s string) (time.Time, bool) {
+	if t, ok := parseExifLocalTime(s); ok {
+		return t, true
+	}
+	if t, ok := parseExifOffsetTime(s); ok {
+		return t.UTC(), true
+	}
+	return time.Time{}, false
+}
+
+func isAndroidVideo(row map[string]any) bool {
+	return valString(row, "QuickTime:AndroidVersion") != "" || valString(row, "QuickTime:AndroidModel") != ""
+}
+
+func valDurationSeconds(row map[string]any, key string) (float64, bool) {
+	v, ok := row[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	var dur float64
+	switch t := v.(type) {
+	case float64:
+		dur = t
+	case int:
+		dur = float64(t)
+	case int64:
+		dur = float64(t)
+	case string:
+		s := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), "s"))
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return 0, false
+		}
+		dur = f
+	default:
+		return 0, false
+	}
+	if math.IsNaN(dur) || math.IsInf(dur, 0) {
+		return 0, false
+	}
+	return dur, true
+}
+
+// maxPlausibleVideoDurationSeconds bounds QuickTime:Duration before
+// subtracting it from an Android video's end-of-recording CreateDate.
+// Corrupt mvhd headers can report huge durations that would overflow
+// time.Duration or shift the timestamp by decades.
+const maxPlausibleVideoDurationSeconds = 7 * 24 * 60 * 60
+
+// capturedAt extracts the capture timestamp and its source tag class using a
+// fixed precedence list (first hit wins):
+//  1. Composite:SubSecDateTimeOriginal with an offset (exif_offset)
+//  2. EXIF:DateTimeOriginal + EXIF:OffsetTimeOriginal (exif_offset)
+//  3. XML:CreationDateValue (sony_xml) and QuickTime:CreationDate / Keys:CreationDate (keys), with an offset
+//  4. XMP:DateTimeOriginal / XMP-exif:DateTimeOriginal (xmp when offset present, exif_local otherwise)
+//  5. EXIF:DateTimeOriginal without an offset (exif_local)
+//  6. QuickTime:CreateDate, falling back to QuickTime:MediaCreateDate, as UTC
+//     (quicktime_utc; skips zero/pre-1990 dates). When QuickTime:AndroidVersion
+//     or QuickTime:AndroidModel is present and QuickTime:Duration > 0, subtracts
+//     the rounded duration to correct end-of-recording timestamps (quicktime_utc_end).
+func capturedAt(row map[string]any) (*time.Time, string) {
+	// 1. Composite:SubSecDateTimeOriginal already combines DateTimeOriginal and
+	// OffsetTimeOriginal (and sub-seconds, when present) into one string.
 	if s := valString(row, "Composite:SubSecDateTimeOriginal"); s != "" {
-		if t, err := time.Parse(exifTimeLayout, s); err == nil {
-			return &t
+		if t, ok := parseExifOffsetTime(s); ok {
+			return &t, CaptureSourceExifOffset
 		}
 	}
 
+	// 2. EXIF:DateTimeOriginal + EXIF:OffsetTimeOriginal.
 	dto := valString(row, "EXIF:DateTimeOriginal")
-	if dto == "" {
-		return nil
-	}
-	if offset := valString(row, "EXIF:OffsetTimeOriginal"); offset != "" {
-		if t, err := time.Parse(exifTimeLayout, dto+offset); err == nil {
-			return &t
+	if dto != "" {
+		if offset := valString(row, "EXIF:OffsetTimeOriginal"); offset != "" {
+			if t, ok := parseExifOffsetTime(dto + offset); ok {
+				return &t, CaptureSourceExifOffset
+			}
 		}
 	}
-	if t, err := time.Parse(exifTimeLayoutNoOffset, dto); err == nil {
-		return &t
+
+	// 3. Sony XAVC NRT XML (XML:CreationDateValue) and Apple QuickTime/Keys
+	// CreationDate (both carry an explicit offset).
+	if s := valString(row, "XML:CreationDateValue"); s != "" {
+		if t, ok := parseExifOffsetTime(s); ok {
+			return &t, CaptureSourceSonyXML
+		}
 	}
-	return nil
+	for _, key := range []string{"QuickTime:CreationDate", "Keys:CreationDate"} {
+		if s := valString(row, key); s != "" {
+			if t, ok := parseExifOffsetTime(s); ok {
+				return &t, CaptureSourceKeys
+			}
+		}
+	}
+
+	// 4. XMP:DateTimeOriginal / XMP-exif:DateTimeOriginal (offset if present).
+	for _, key := range []string{"XMP:DateTimeOriginal", "XMP-exif:DateTimeOriginal"} {
+		if s := valString(row, key); s != "" {
+			if t, ok := parseExifOffsetTime(s); ok {
+				return &t, CaptureSourceXMP
+			}
+			if t, ok := parseExifLocalTime(s); ok {
+				return &t, CaptureSourceExifLocal
+			}
+		}
+	}
+
+	// 5. EXIF:DateTimeOriginal without an offset (UTC fallback until zone resolution).
+	if dto != "" {
+		if t, ok := parseExifLocalTime(dto); ok {
+			return &t, CaptureSourceExifLocal
+		}
+	}
+
+	// 6. QuickTime:CreateDate, falling back to QuickTime:MediaCreateDate, as UTC.
+	for _, key := range []string{"QuickTime:CreateDate", "QuickTime:MediaCreateDate"} {
+		s := valString(row, key)
+		if s == "" || s == "0000:00:00 00:00:00" {
+			continue
+		}
+		t, ok := parseQuickTimeUTCTime(s)
+		if !ok || t.Year() < 1990 {
+			continue
+		}
+		if isAndroidVideo(row) {
+			if dur, ok := valDurationSeconds(row, "QuickTime:Duration"); ok && dur > 0 && dur <= maxPlausibleVideoDurationSeconds {
+				t = t.Add(-time.Duration(math.Round(dur)) * time.Second)
+				return &t, CaptureSourceQuickTimeUTCEnd
+			}
+		}
+		return &t, CaptureSourceQuickTimeUTC
+	}
+
+	return nil, ""
 }
 
 func valString(row map[string]any, key string) string {

@@ -670,6 +670,9 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "ffprobe", ffprobeMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
+	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
+		return err
+	}
 	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil, r.ExifProbed)
 }
 
@@ -764,7 +767,8 @@ type metadataRowKey struct {
 func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode, r Result, stats *Stats, log *slog.Logger) error {
 	exif := exifMetadata(r)
 	ffprobe := ffprobeMetadata(r)
-	if len(exif) > 0 || len(ffprobe) > 0 || r.ExifProbed {
+	internal := internalMetadata(r)
+	if len(exif) > 0 || len(ffprobe) > 0 || len(internal) > 0 || r.ExifProbed {
 		// Only spend a ListNodeMetadata read on the writer connection when
 		// the probe actually derived rows to diff against. The pre-#105
 		// persistAllMetadata path made zero DB calls when neither tool
@@ -793,6 +797,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			return err
 		}
 		written += n
+		m, err := reconcileMetadata(ctx, q, node.ID, "internal", internal, metadataCap, prior, log)
+		if err != nil {
+			return err
+		}
+		written += m
 		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
@@ -974,6 +983,17 @@ func ffprobeMetadata(r Result) map[string]string {
 	return kv
 }
 
+// internalMetadata assembles the source='internal' rows derived from probe
+// fields (such as which tag produced captured_at_unix).
+func internalMetadata(r Result) map[string]string {
+	if r.CapturedAtSource == "" {
+		return nil
+	}
+	return map[string]string{
+		probe.CaptureTimeSourceMetadataKey: r.CapturedAtSource,
+	}
+}
+
 // PersistExifMetadata upserts a node's exiftool-derived metadata rows from a
 // probe.ExifResult, reusing the scan's own allowlist + row cap. Used by the
 // inherit-metadata endpoint (#54) so node_metadata stays consistent with a
@@ -1011,17 +1031,21 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		return nil
 	}
 	r := Result{
-		Make:         exif.Make,
-		LensModel:    exif.LensModel,
-		SerialNumber: exif.SerialNumber,
-		GPSLatitude:  exif.GPSLatitude,
-		GPSLongitude: exif.GPSLongitude,
-		ExifRaw:      selectExifRaw(exif.Raw),
-		ExifProbed:   true,
+		Make:             exif.Make,
+		LensModel:        exif.LensModel,
+		SerialNumber:     exif.SerialNumber,
+		GPSLatitude:      exif.GPSLatitude,
+		GPSLongitude:     exif.GPSLongitude,
+		CapturedAtSource: exif.CapturedAtSource,
+		ExifRaw:          selectExifRaw(exif.Raw),
+		ExifProbed:       true,
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		kv := exifMetadata(r)
 		if err := persistMetadata(ctx, q, nodeID, "exiftool", kv, metadataCap, log); err != nil {
+			return err
+		}
+		if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 			return err
 		}
 		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)

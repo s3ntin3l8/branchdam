@@ -553,6 +553,13 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			}
 		}
 
+		// Persist capture time source if exiftool produced a capture time
+		if exifResult != nil && exifResult.CapturedAt != nil && !exifResult.CapturedAt.IsZero() && exifResult.CapturedAtSource != "" {
+			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: archiveNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: exifResult.CapturedAtSource,
+			})
+		}
+
 		// Persist FFProbe metadata if present
 		if ffprobeResult != nil {
 			if ffprobeResult.FormatName != "" {
@@ -609,6 +616,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				ReviewState:      "AUTO_ACCEPTED",
 			}); edgeErr != nil {
 				return fmt.Errorf("create export edge: %w", edgeErr)
+			}
+			if exifResult != nil && exifResult.CapturedAt != nil && !exifResult.CapturedAt.IsZero() && exifResult.CapturedAtSource != "" {
+				_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: exportNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: exifResult.CapturedAtSource,
+				})
 			}
 		}
 		return nil

@@ -613,6 +613,212 @@ func TestExtractVideoPosterMissingFile(t *testing.T) {
 	}
 }
 
+func TestCapturedAt(t *testing.T) {
+	mustUTC := func(s string) time.Time {
+		t.Helper()
+		parsed, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatalf("parse want time %q: %v", s, err)
+		}
+		return parsed
+	}
+
+	tests := []struct {
+		name       string
+		row        map[string]any
+		wantTime   *time.Time
+		wantSource string
+	}{
+		{
+			name: "sony alpha 7r iii xml creation date value",
+			row: map[string]any{
+				"XML:CreationDateValue":  "2022:05:21 16:14:30+01:00",
+				"QuickTime:CreateDate":   "2022:05:21 15:14:30",
+				"QuickTime:TimeZone":     float64(60),
+				"XML:DeviceManufacturer": "Sony",
+				"XML:DeviceModelName":    "ILCE-7RM3",
+			},
+			wantTime:   ptrTime(mustUTC("2022-05-21T15:14:30Z")),
+			wantSource: CaptureSourceSonyXML,
+		},
+		{
+			name: "dji neo 2 quicktime utc",
+			row: map[string]any{
+				"QuickTime:CreateDate": "2026:08:12 08:20:00",
+				"QuickTime:Encoder":    "DJI NEO2",
+			},
+			wantTime:   ptrTime(mustUTC("2026-08-12T08:20:00Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
+		{
+			name: "dji osmo pocket 3 quicktime utc",
+			row: map[string]any{
+				"QuickTime:CreateDate": "2026:08:24 01:19:42",
+				"QuickTime:Encoder":    "DJI OsmoPocket3",
+			},
+			wantTime:   ptrTime(mustUTC("2026-08-24T01:19:42Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
+		{
+			name: "dji osmo action 4 quicktime utc",
+			row: map[string]any{
+				"QuickTime:CreateDate": "2026:08:14 03:18:45",
+				"QuickTime:Encoder":    "DJI OsmoAction4",
+			},
+			wantTime:   ptrTime(mustUTC("2026-08-14T03:18:45Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
+		{
+			name: "pixel 10 pro fold android end-of-recording",
+			row: map[string]any{
+				"QuickTime:CreateDate":     "2026:08:05 14:42:17",
+				"QuickTime:AndroidModel":   "Pixel 10 Pro Fold",
+				"QuickTime:GPSCoordinates": "52.52 13.40 0",
+				"QuickTime:Duration":       float64(23.4),
+			},
+			wantTime:   ptrTime(mustUTC("2026-08-05T14:41:54Z")),
+			wantSource: CaptureSourceQuickTimeUTCEnd,
+		},
+		{
+			name: "samsung android 7 end-of-recording",
+			row: map[string]any{
+				"QuickTime:CreateDate":     "2017:12:24 16:42:00",
+				"QuickTime:AndroidVersion": "7.0",
+				"QuickTime:Duration":       float64(58.2),
+			},
+			wantTime:   ptrTime(mustUTC("2017-12-24T16:41:02Z")),
+			wantSource: CaptureSourceQuickTimeUTCEnd,
+		},
+		{
+			name: "canon eos 600d exif local without offset",
+			row: map[string]any{
+				"EXIF:DateTimeOriginal":            "2017:07:22 15:23:29",
+				"QuickTime:CreateDate":             "2017:07:22 15:23:29",
+				"Composite:SubSecDateTimeOriginal": "2017:07:22 15:23:29.92",
+			},
+			wantTime:   ptrTime(mustUTC("2017-07-22T15:23:29Z")),
+			wantSource: CaptureSourceExifLocal,
+		},
+		{
+			name: "keys creation date with offset",
+			row: map[string]any{
+				"Keys:CreationDate":    "2025:06:10 12:30:00+02:00",
+				"QuickTime:CreateDate": "2025:06:10 10:30:00",
+			},
+			wantTime:   ptrTime(mustUTC("2025-06-10T10:30:00Z")),
+			wantSource: CaptureSourceKeys,
+		},
+		{
+			name: "quicktime creation date with offset",
+			row: map[string]any{
+				"QuickTime:CreationDate": "2025:06:10 12:30:00+02:00",
+			},
+			wantTime:   ptrTime(mustUTC("2025-06-10T10:30:00Z")),
+			wantSource: CaptureSourceKeys,
+		},
+		{
+			name: "xmp date time original with offset",
+			row: map[string]any{
+				"XMP:DateTimeOriginal": "2024:03:15 09:00:00-05:00",
+			},
+			wantTime:   ptrTime(mustUTC("2024-03-15T14:00:00Z")),
+			wantSource: CaptureSourceXMP,
+		},
+		{
+			name: "xmp-exif date time original without offset",
+			row: map[string]any{
+				"XMP-exif:DateTimeOriginal": "2024:03:15 09:00:00",
+			},
+			wantTime:   ptrTime(mustUTC("2024-03-15T09:00:00Z")),
+			wantSource: CaptureSourceExifLocal,
+		},
+		{
+			name: "composite subsec with offset wins over everything",
+			row: map[string]any{
+				"Composite:SubSecDateTimeOriginal": "2026:07:15 10:00:00+02:00",
+				"XML:CreationDateValue":            "2022:05:21 16:14:30+01:00",
+			},
+			wantTime:   ptrTime(mustUTC("2026-07-15T08:00:00Z")),
+			wantSource: CaptureSourceExifOffset,
+		},
+		{
+			name: "exif date time original plus offset time original",
+			row: map[string]any{
+				"EXIF:DateTimeOriginal":   "2026:07:15 10:00:00",
+				"EXIF:OffsetTimeOriginal": "+02:00",
+			},
+			wantTime:   ptrTime(mustUTC("2026-07-15T08:00:00Z")),
+			wantSource: CaptureSourceExifOffset,
+		},
+		{
+			name: "quicktime media create date fallback",
+			row: map[string]any{
+				"QuickTime:MediaCreateDate": "2024:11:02 18:05:00",
+			},
+			wantTime:   ptrTime(mustUTC("2024-11-02T18:05:00Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
+		{
+			name: "zero quicktime create date skipped",
+			row: map[string]any{
+				"QuickTime:CreateDate": "0000:00:00 00:00:00",
+			},
+			wantTime:   nil,
+			wantSource: "",
+		},
+		{
+			name: "pre-1990 quicktime create date skipped",
+			row: map[string]any{
+				"QuickTime:CreateDate": "1970:01:01 00:00:00",
+			},
+			wantTime:   nil,
+			wantSource: "",
+		},
+		{
+			name: "zero create date falls back to valid media create date",
+			row: map[string]any{
+				"QuickTime:CreateDate":      "0000:00:00 00:00:00",
+				"QuickTime:MediaCreateDate": "2024:11:02 18:05:00",
+			},
+			wantTime:   ptrTime(mustUTC("2024-11-02T18:05:00Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
+		{
+			name: "android implausibly huge duration falls back to quicktime_utc",
+			row: map[string]any{
+				"QuickTime:CreateDate":   "2026:08:05 14:42:17",
+				"QuickTime:AndroidModel": "Pixel 10 Pro Fold",
+				"QuickTime:Duration":     float64(1e18),
+			},
+			wantTime:   ptrTime(mustUTC("2026-08-05T14:42:17Z")),
+			wantSource: CaptureSourceQuickTimeUTC,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotTime, gotSource := capturedAt(tc.row)
+			if gotSource != tc.wantSource {
+				t.Errorf("source = %q, want %q", gotSource, tc.wantSource)
+			}
+			if tc.wantTime == nil {
+				if gotTime != nil {
+					t.Errorf("time = %v, want nil", gotTime)
+				}
+				return
+			}
+			if gotTime == nil {
+				t.Fatalf("time = nil, want %v", tc.wantTime)
+			}
+			if !gotTime.Equal(*tc.wantTime) {
+				t.Errorf("time = %v (UTC %v), want %v", gotTime, gotTime.UTC(), tc.wantTime)
+			}
+		})
+	}
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }
+
 func TestMain(m *testing.M) {
 	// Fail fast with a clear signal if TMPDIR itself is unwritable, rather
 	// than every fixture-generating test failing with a confusing ffmpeg
