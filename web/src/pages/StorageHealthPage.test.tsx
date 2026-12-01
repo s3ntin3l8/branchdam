@@ -103,6 +103,7 @@ describe("StorageHealthPage", () => {
           usedBytes: 400000000000,
           freeBytes: 600000000000,
           isDegraded: false,
+          maxConcurrentReads: 2,
         },
         {
           id: 2,
@@ -131,6 +132,10 @@ describe("StorageHealthPage", () => {
         workerPoolQueued: 12,
         workerPoolCapacity: 64,
         workerCount: 4,
+        probePoolInFlight: 7,
+        probePoolQueued: 5,
+        probePoolCapacity: 32,
+        probeWorkerCount: 6,
         runningScanJobs: 1,
         hashBackfillBacklog: 7,
       },
@@ -156,7 +161,18 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("4")).toBeInTheDocument();
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("Hash Backfill Backlog")).toBeInTheDocument();
-    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.getAllByText("7").length).toBeGreaterThan(0);
+
+    // The probe stage has its own pool depth after the hash/probe split --
+    // a probe-bound scan must be visible here, not hidden behind an idle
+    // hash pool.
+    expect(screen.getByText("5 / 32")).toBeInTheDocument();
+    expect(screen.getByText("6")).toBeInTheDocument();
+
+    // maxConcurrentReads: 2 is the cap the scan producer enforces for this
+    // location.
+    expect(screen.getByText("Max Concurrent Reads")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
   });
 
   it("only shows the purge control on prunable locations", async () => {
@@ -182,6 +198,9 @@ describe("StorageHealthPage", () => {
     await waitFor(() => expect(screen.getByText("Scratch Mount")).toBeInTheDocument());
 
     expect(screen.getAllByRole("button", { name: /purge cache/i })).toHaveLength(1);
+    // Locations without maxConcurrentReads are uncapped, and say so rather
+    // than showing a bare 0 (both healthy locations here).
+    expect(screen.getAllByText("Unlimited")).toHaveLength(2);
   });
 
   it("runs a dry-run plan then executes on confirm", async () => {

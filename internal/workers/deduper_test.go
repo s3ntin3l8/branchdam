@@ -14,9 +14,6 @@ func TestDeduperClaimRelease(t *testing.T) {
 	if d.Claim("a") {
 		t.Fatal("second Claim(a) = true, want false while a is in flight")
 	}
-	if d.Len() != 1 {
-		t.Fatalf("Len() = %d, want 1", d.Len())
-	}
 	d.Release("a")
 	if !d.Claim("a") {
 		t.Fatal("Claim(a) after Release = false, want true")
@@ -25,8 +22,8 @@ func TestDeduperClaimRelease(t *testing.T) {
 	// release the same key.
 	d.Release("a")
 	d.Release("a")
-	if d.Len() != 0 {
-		t.Fatalf("Len() after Release = %d, want 0", d.Len())
+	if !d.Claim("a") {
+		t.Fatal("Claim(a) after repeated Release = false, want true (release was not idempotent)")
 	}
 }
 
@@ -59,7 +56,7 @@ func TestDeduperNilIsUsable(t *testing.T) {
 		t.Fatal("nil Deduper Claim = false, want true (no dedup configured)")
 	}
 	d.Release("a") // must not panic
-	if d.Len() != 0 {
-		t.Fatalf("nil Deduper Len() = %d, want 0", d.Len())
+	if !d.Claim("a") {
+		t.Fatal("nil Deduper Claim after Release = false, want true")
 	}
 }

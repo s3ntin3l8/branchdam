@@ -3894,13 +3894,29 @@ type storageLocationHealthDTO struct {
 	DegradedMessage      *string  `json:"degradedMessage,omitempty"`
 	WatcherBacklog       int      `json:"watcherBacklog"`
 	WatcherDroppedEvents int64    `json:"watcherDroppedEvents"`
+	// MaxConcurrentReads is the effective
+	// storageLocations[].maxConcurrentReads cap on this location's hash-stage
+	// reads, which is what the scan producer actually enforces through
+	// pipeline.ReadLimiter. 0 means unlimited. Reported so an operator can
+	// see the cap in force, not just the configured file.
+	MaxConcurrentReads int `json:"maxConcurrentReads"`
 }
 
+// storageQueueHealthDTO is the storage-health view of both ingest worker
+// pools. The workerPool* fields are the hash stage; the probePool* fields are
+// the probe stage, which is a separate pool after the hash/probe split. Both
+// are zero when that stage has no pool (a probePool-less server runs probes
+// inline on the hash worker), so the UI can still tell "hashing" from
+// "probing" when one stage is the bottleneck.
 type storageQueueHealthDTO struct {
 	WorkerPoolInFlight  int   `json:"workerPoolInFlight"`
 	WorkerPoolQueued    int   `json:"workerPoolQueued"`
 	WorkerPoolCapacity  int   `json:"workerPoolCapacity"`
 	WorkerCount         int   `json:"workerCount"`
+	ProbePoolInFlight   int   `json:"probePoolInFlight"`
+	ProbePoolQueued     int   `json:"probePoolQueued"`
+	ProbePoolCapacity   int   `json:"probePoolCapacity"`
+	ProbeWorkerCount    int   `json:"probeWorkerCount"`
 	RunningScanJobs     int64 `json:"runningScanJobs"`
 	WatcherBacklogTotal int   `json:"watcherBacklogTotal"`
 	// HashBackfillBacklog counts live nodes the full hash policy wants a
@@ -4157,6 +4173,7 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			NodeCount:            countMap[loc.ID],
 			WatcherBacklog:       watcherBacklog,
 			WatcherDroppedEvents: watcherDropped,
+			MaxConcurrentReads:   s.readLimiter.Limit(loc.ID),
 		}
 	}
 	// Probe every location's root path concurrently (see
@@ -4173,22 +4190,26 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 		out.Body.Agents[i] = toAgentScratchHealthDTO(a, nowUnix)
 	}
 
+	// Report both ingest stages: the hash pool (file I/O) and, when wired,
+	// the probe pool (exiftool/ffprobe/perceptual hashes). A scan whose
+	// bottleneck is the probe stage shows its depth here instead of looking
+	// idle because the hash pool happens to be empty.
+	out.Body.Queues = storageQueueHealthDTO{
+		RunningScanJobs:     runningJobs,
+		WatcherBacklogTotal: watcherTotalBacklog,
+		HashBackfillBacklog: hashBackfillBacklog,
+	}
 	if s.pool != nil {
-		out.Body.Queues = storageQueueHealthDTO{
-			WorkerPoolInFlight:  s.pool.InFlight(),
-			WorkerPoolQueued:    s.pool.QueueDepth(),
-			WorkerPoolCapacity:  s.pool.QueueCapacity(),
-			WorkerCount:         s.pool.WorkerCount(),
-			RunningScanJobs:     runningJobs,
-			WatcherBacklogTotal: watcherTotalBacklog,
-			HashBackfillBacklog: hashBackfillBacklog,
-		}
-	} else {
-		out.Body.Queues = storageQueueHealthDTO{
-			RunningScanJobs:     runningJobs,
-			WatcherBacklogTotal: watcherTotalBacklog,
-			HashBackfillBacklog: hashBackfillBacklog,
-		}
+		out.Body.Queues.WorkerPoolInFlight = s.pool.InFlight()
+		out.Body.Queues.WorkerPoolQueued = s.pool.QueueDepth()
+		out.Body.Queues.WorkerPoolCapacity = s.pool.QueueCapacity()
+		out.Body.Queues.WorkerCount = s.pool.WorkerCount()
+	}
+	if s.probePool != nil {
+		out.Body.Queues.ProbePoolInFlight = s.probePool.InFlight()
+		out.Body.Queues.ProbePoolQueued = s.probePool.QueueDepth()
+		out.Body.Queues.ProbePoolCapacity = s.probePool.QueueCapacity()
+		out.Body.Queues.ProbeWorkerCount = s.probePool.WorkerCount()
 	}
 
 	return out, nil

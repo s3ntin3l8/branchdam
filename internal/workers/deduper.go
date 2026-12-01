@@ -49,13 +49,3 @@ func (d *Deduper[K]) Release(key K) {
 	defer d.mu.Unlock()
 	delete(d.keys, key)
 }
-
-// Len returns how many keys are currently claimed.
-func (d *Deduper[K]) Len() int {
-	if d == nil {
-		return 0
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return len(d.keys)
-}

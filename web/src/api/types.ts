@@ -434,23 +434,6 @@ export interface ScanJob {
   finishedAt?: number;
 }
 
-// QueueDepth is one ingest stage's worker-pool depth, as reported by
-// GET /api/v1/progress and GET /api/v1/jobs. inFlight includes jobs that are
-// still buffered in the queue (submitted but not finished).
-export interface QueueDepth {
-  queued: number;
-  inFlight: number;
-  capacity: number;
-  workers: number;
-}
-
-// IngestQueues is the two-stage ingest pipeline: the hash pool does the
-// file I/O, the probe pool handles exiftool/ffprobe/perceptual hashes.
-export interface IngestQueues {
-  hash: QueueDepth;
-  probe: QueueDepth;
-}
-
 export interface StartScanRequest {
   storageLocationId: number;
   // Differential, if true, uses the touch-only fast path instead of
@@ -534,6 +517,11 @@ export interface StorageLocationHealth {
   freeBytes: number;
   isDegraded: boolean;
   degradedMessage?: string;
+  // maxConcurrentReads is the effective hash-stage read cap the scan
+  // producer enforces for this location (storageLocations[].maxConcurrentReads);
+  // 0 means unlimited. Always sent by the server; optional here so fixtures
+  // that predate it stay valid.
+  maxConcurrentReads?: number;
 }
 
 export interface PutStorageLocationRequest {
@@ -542,10 +530,19 @@ export interface PutStorageLocationRequest {
 }
 
 export interface StorageQueueHealth {
+  // Hash stage (ingest.hashWorkers): file I/O, fast_hash and full_hash.
   workerPoolInFlight: number;
   workerPoolQueued: number;
   workerPoolCapacity: number;
   workerCount: number;
+  // Probe stage (ingest.probeWorkers): exiftool, ffprobe and perceptual
+  // hashes, on its own pool after the hash/probe split. Always sent by the
+  // server; optional here so fixtures that predate it stay valid. Zero when
+  // the server has no probe pool (probes run inline on the hash worker).
+  probePoolInFlight?: number;
+  probePoolQueued?: number;
+  probePoolCapacity?: number;
+  probeWorkerCount?: number;
   runningScanJobs: number;
   // Live nodes the full hash policy wants a full_hash on that have none
   // yet (Tier-3 masters by default); each blocks pruning of its proxies

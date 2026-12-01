@@ -612,7 +612,7 @@ var ingestFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Ingest.HashWorkers = v.(int); return nil },
 		Validate: nonNegativeInt,
 		Editable: true,
-		Doc:      "Worker pool size for the ingest hash stage (open + fast_hash + full_hash). 0 = auto (ingest.hashWorkers, else workers.hashWorkers, else 4).",
+		Doc:      "Worker pool size for the ingest hash stage (open + fast_hash + full_hash). 0 = auto (workers.hashWorkers when set, else 4).",
 	},
 	{
 		Key:      "ingest.probeWorkers",
