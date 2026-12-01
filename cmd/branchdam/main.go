@@ -404,12 +404,25 @@ func main() {
 		agent.WithImmichScanner(immichSupervisor))
 	drainer.Start(ctx, 0)
 
+	thumbWorker, thumbCache := startThumbWorker(ctx, &cfg, database, guard, prober, log, hub)
+
+	// The reconcile pass marks expired trash whose bytes are gone as purged:
+	// drop their thumbnails and tell open trash views to re-fetch.
+	onTrashPurged := func(nodeUUIDs []string) {
+		if thumbCache != nil {
+			for _, u := range nodeUUIDs {
+				if err := thumbCache.Delete(u); err != nil {
+					log.Warn("trash: delete thumbnail of purged asset", "nodeUuid", u, "err", err)
+				}
+			}
+		}
+		hub.Broadcast()
+	}
 	trashWorker := prune.NewTrashWorker(guard, func() int {
 		return settingsStore.Effective().Trash.RetentionDays
-	}, log, prune.WithTrashTimes(pipeline.TrashTimeLookup(database, log)))
+	}, log, prune.WithTrashTimes(pipeline.TrashTimeLookup(database, log)),
+		prune.WithReconcile(pipeline.ReconcilePurgedTrash(database, guard, onTrashPurged)))
 	trashWorker.Start(ctx, 0)
-
-	thumbWorker, thumbCache := startThumbWorker(ctx, &cfg, database, guard, prober, log, hub)
 
 	// Re-hashes Tier-3 masters whose full_hash a paired device only
 	// asserted, so they can authorise pruning again (#505). Reads go
@@ -708,7 +721,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tusStore, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tusStore, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -754,7 +767,7 @@ func main() {
 // though it never successfully started serving (#123).
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
-	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
+	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
 	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tusStore *tusupload.Store,
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
@@ -839,6 +852,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	// transaction against the writer DB) before the database closes.
 	if !waitBounded(joinCtx, log, "drainer.Wait()", drainer.Wait) {
 		*dbUnsafeToClose = true
+	}
+	// The trash worker's reconcile pass records purges on the writer DB
+	// (one short transaction per node); join it before the database closes.
+	if trashWorker != nil {
+		if !waitBounded(joinCtx, log, "trashWorker.Wait()", trashWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
 	}
 	if thumbWorker != nil {
 		// Same reasoning as drainer.Wait() above: thumbWorker's own pass

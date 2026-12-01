@@ -73,6 +73,7 @@ const (
 	EventAssetArchived       = "asset.archived"
 	EventAssetRestored       = "asset.restored"
 	EventAssetTrashed        = "asset.trashed"
+	EventAssetPurged         = "asset.purged"
 	EventUserCreated         = "user.created"
 	EventUserDisabled        = "user.disabled"
 	EventUserUpdated         = "user.updated"

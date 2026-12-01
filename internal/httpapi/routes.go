@@ -69,6 +69,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Delete(api, "/api/v1/assets/{id}", s.handleDeleteAsset)
 	huma.Post(api, "/api/v1/assets/{id}/trash", s.handleTrashAsset)
 	huma.Post(api, "/api/v1/assets/{id}/restore", s.handleRestoreAsset)
+	huma.Post(api, trashPurgePath, s.handlePurgeTrash)
 	huma.Get(api, "/api/v1/assets/{id}/metadata", s.handleGetAssetMetadata)
 	huma.Get(api, "/api/v1/assets/{id}/graph", s.handleAssetGraph)
 	huma.Get(api, "/api/v1/assets/{id}/lineage", s.handleAssetLineage)
@@ -447,6 +448,10 @@ type assetDTO struct {
 	// similarity of the query to the asset's best frame, and that frame's
 	// offset in milliseconds (0 for a still).
 	SmartMatch *smartMatchDTO `json:"smartMatch,omitempty"`
+	// Purged is set by GET /api/v1/assets/{id} on a TRASHED asset that was
+	// permanently deleted (node_purges): its bytes are gone and restore
+	// refuses it. Lists never contain purged assets.
+	Purged bool `json:"purged,omitempty"`
 }
 
 type smartMatchDTO struct {
@@ -901,6 +906,13 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			return huma.Error500InternalServerError("list duplicate copies", err)
 		}
 		out.Body.AssetDTO = toAssetDTO(node)
+		if node.LifecycleState == "TRASHED" {
+			purged, err := q.IsNodePurged(ctx, node.ID)
+			if err != nil {
+				return huma.Error500InternalServerError("check purge record", err)
+			}
+			out.Body.Purged = purged
+		}
 		out.Body.DuplicateCopies = make([]duplicateCopyDTO, 0, len(copies))
 		for _, copy := range copies {
 			out.Body.DuplicateCopies = append(out.Body.DuplicateCopies, duplicateCopyDTO{
@@ -1030,6 +1042,8 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 			case errors.Is(restoreErr, pipeline.ErrAssetNotTrashed):
 				return nil, huma.Error409Conflict(restoreErr.Error())
 			case errors.Is(restoreErr, pipeline.ErrAssetHasSuperseded):
+				return nil, huma.Error409Conflict(restoreErr.Error())
+			case errors.Is(restoreErr, pipeline.ErrAssetPurged):
 				return nil, huma.Error409Conflict(restoreErr.Error())
 			case errors.Is(restoreErr, pipeline.ErrAssetTrashFileMissing):
 				return nil, huma.Error409Conflict(restoreErr.Error())

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import { collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
@@ -262,6 +262,17 @@ export default function AssetListPage() {
   const queryClient = useQueryClient();
   const deleteAsset = useDeleteAsset();
   const restoreAsset = useRestoreAsset();
+  const purgeTrash = usePurgeTrash();
+  // The TRASHED view selects rows for permanent deletion instead of trash.
+  // A trashed asset may be deleted by its uploader or an admin (scanned
+  // assets have no uploader, so only an admin); the server checks again.
+  const trashView = lifecycleState === "TRASHED";
+  const isAdmin = meData?.isAdmin === true;
+  const canPurge = (a: Asset) =>
+    a.lifecycleState === "TRASHED" && (isAdmin || (myUserID > 0 && a.uploadedByUserId === myUserID));
+  const canSelect = (a: Asset) => (trashView ? canPurge(a) : canTrash(a));
+  const [purgeDialog, setPurgeDialog] = useState<"selected" | "all" | null>(null);
+  const [purgeNotice, setPurgeNotice] = useState<string | null>(null);
 
   // Per-row archive confirmation. Restore has no confirm step, matching
   // AssetDetailPage's AssetDeleteControl.
@@ -306,13 +317,14 @@ export default function AssetListPage() {
     setSelectedIds(new Set());
     setBatchError(null);
     setRestoreTargetId(null);
+    setPurgeNotice(null);
   }
 
   // A selected row that became untrashable (a refetch shows it TRASHED or
   // MISSING) can't be unchecked any more -- its checkbox is disabled -- so
   // drop it from the selection here instead of letting it inflate the count
   // and the batch.
-  const staleSelected = assets.filter((a) => !canTrash(a) && selectedIds.has(a.id));
+  const staleSelected = assets.filter((a) => !canSelect(a) && selectedIds.has(a.id));
   if (staleSelected.length > 0) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -321,7 +333,7 @@ export default function AssetListPage() {
     });
   }
 
-  const selectableIds = assets.filter(canTrash).map((a) => a.id);
+  const selectableIds = assets.filter(canSelect).map((a) => a.id);
   const allSelectableSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
   const someSelected = selectedIds.size > 0;
 
@@ -418,6 +430,25 @@ export default function AssetListPage() {
     }
   };
 
+  // runPurge permanently deletes the selected trashed assets, or every
+  // one the caller may delete. Skipped assets (not theirs, file changed,
+  // read-only location) stay selected with the first reason shown.
+  const runPurge = () => {
+    const body = purgeDialog === "all" ? { all: true } : { assetIds: Array.from(selectedIds) };
+    purgeTrash.mutate(body, {
+      onSuccess: (res) => {
+        setPurgeDialog(null);
+        const n = res.purged.length;
+        const skipped = res.skipped.length;
+        setPurgeNotice(
+          `Deleted ${n} asset${n === 1 ? "" : "s"} permanently.` +
+            (skipped > 0 ? ` ${skipped} skipped: ${res.skipped[0].reason}${skipped > 1 ? ", …" : ""}.` : ""),
+        );
+        setSelectedIds(new Set(res.skipped.map((s) => s.assetId).filter((id) => selectedIds.has(id))));
+      },
+    });
+  };
+
   const updateFilters = (updates: Record<string, string | null>) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", "1"); // Reset to first page on filter change
@@ -450,9 +481,15 @@ export default function AssetListPage() {
     setSearchParams(nextParams);
   };
 
-  const hasActiveFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
+  const hasNonLifecycleFilters = Boolean(
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy
   );
+  const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
+  // "Empty trash" deletes every trashed asset the caller may delete, with
+  // no filters: offer it only on the unfiltered trash view, so the count
+  // the dialog confirms is the count it deletes. A filtered trash view
+  // deletes by selection instead.
+  const canEmptyTrash = trashView && !hasNonLifecycleFilters && total > 0;
 
   // The open smart collection (?collection=<id>), named in a chip. The
   // filters themselves are ordinary URL params; removing the chip keeps
@@ -481,6 +518,18 @@ export default function AssetListPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {canEmptyTrash && (
+            <button
+              type="button"
+              onClick={() => {
+                purgeTrash.reset();
+                setPurgeDialog("all");
+              }}
+              className="text-xs font-medium text-red-300 hover:bg-red-900/60 border border-red-800/80 rounded px-2.5 py-1 bg-red-950/60"
+            >
+              Empty trash
+            </button>
+          )}
           {/* A collection stores no describe-it query (CollectionQuery has no
               smart), so saving one would silently drop it. */}
           {hasActiveFilters && !smart && (
@@ -952,15 +1001,34 @@ export default function AssetListPage() {
             >
               Clear
             </button>
-            <button
-              type="button"
-              onClick={() => setBatchDialogOpen(true)}
-              className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60"
-            >
-              Trash selected
-            </button>
+            {trashView ? (
+              <button
+                type="button"
+                onClick={() => {
+                  purgeTrash.reset();
+                  setPurgeDialog("selected");
+                }}
+                className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60"
+              >
+                Delete permanently
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setBatchDialogOpen(true)}
+                className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60"
+              >
+                Trash selected
+              </button>
+            )}
           </div>
         </div>
+      )}
+
+      {purgeNotice && (
+        <p role="status" className="text-xs text-neutral-300">
+          {purgeNotice}
+        </p>
       )}
 
       {isLoading ? (
@@ -1018,7 +1086,7 @@ export default function AssetListPage() {
                       type="checkbox"
                       aria-label={`Select ${a.fileName}`}
                       checked={selectedIds.has(a.id)}
-                      disabled={!canTrash(a)}
+                      disabled={!canSelect(a)}
                       onChange={() => toggleRow(a.id)}
                       className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
                     />
@@ -1165,6 +1233,35 @@ export default function AssetListPage() {
             void runBatchArchive();
           }}
           onCancel={() => setBatchDialogOpen(false)}
+        />
+      )}
+
+      {purgeDialog && (
+        <ConfirmDialog
+          titleId="purge-trash-title"
+          title={purgeDialog === "all" ? "Empty Trash" : "Delete Permanently"}
+          body={
+            <>
+              <p>
+                {purgeDialog === "all"
+                  ? isAdmin
+                    ? `Permanently delete all ${total} trashed asset${total === 1 ? "" : "s"}?`
+                    : "Permanently delete every trashed asset you uploaded?"
+                  : `Permanently delete ${selectedIds.size} trashed asset${selectedIds.size === 1 ? "" : "s"}?`}
+              </p>
+              <p className="mt-2">
+                Their files are removed from disk, including originals in the master archive, and they can no longer be
+                restored. This cannot be undone.
+              </p>
+            </>
+          }
+          confirmLabel="Delete permanently"
+          pendingLabel="Deleting…"
+          isPending={purgeTrash.isPending}
+          error={purgeTrash.isError ? purgeTrash.error : undefined}
+          errorLabel="Failed to delete"
+          onConfirm={runPurge}
+          onCancel={() => setPurgeDialog(null)}
         />
       )}
     </div>

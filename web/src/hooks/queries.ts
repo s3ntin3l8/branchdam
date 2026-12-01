@@ -414,6 +414,19 @@ export function useTrashAsset() {
   });
 }
 
+// usePurgeTrash permanently deletes trashed assets (by id, or all the
+// caller may delete). The response lists what was purged and what was
+// skipped and why; a skip is not an error.
+export function usePurgeTrash() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").PurgeTrashRequest) => api.purgeTrash(body),
+    onSuccess: (data) => {
+      for (const id of data.purged) invalidateAssetLifecycleQueries(queryClient, id);
+    },
+  });
+}
+
 export function useRestoreAsset() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -22,6 +22,8 @@ const DefaultTrashPurgeInterval = 1 * time.Hour
 type TrashPruneResult struct {
 	FilesPurged int
 	BytesFreed  int64
+	// NodesPurged counts trashed nodes the reconcile pass marked purged.
+	NodesPurged int
 	Errors      []error
 }
 
@@ -156,6 +158,7 @@ type TrashWorker struct {
 	guard            *storage.Guard
 	getRetentionDays func() int
 	trashTimes       TrashTimeFunc
+	reconcile        ReconcileFunc
 	log              *slog.Logger
 
 	wg        sync.WaitGroup
@@ -169,6 +172,18 @@ type TrashWorkerOption func(*TrashWorker)
 // trash time (see TrashTimeFunc) instead of by mtime alone.
 func WithTrashTimes(fn TrashTimeFunc) TrashWorkerOption {
 	return func(w *TrashWorker) { w.trashTimes = fn }
+}
+
+// ReconcileFunc marks trashed nodes purged whose trash time is before
+// cutoff and whose bytes are verifiably gone, returning how many it marked
+// -- pipeline.ReconcilePurgedTrash is the production implementation. It
+// runs after each purge pass, so a node whose .trash/ copy the pass just
+// unlinked stops being listed (and offered for restore) as trashed.
+type ReconcileFunc func(ctx context.Context, cutoff time.Time) (int, error)
+
+// WithReconcile makes each purge pass end with fn (see ReconcileFunc).
+func WithReconcile(fn ReconcileFunc) TrashWorkerOption {
+	return func(w *TrashWorker) { w.reconcile = fn }
 }
 
 // NewTrashWorker creates a new TrashWorker.
@@ -196,8 +211,24 @@ func (w *TrashWorker) PurgeOnce(ctx context.Context) (TrashPruneResult, error) {
 	if retentionDays <= 0 {
 		return TrashPruneResult{}, nil
 	}
-	return PurgeAllTrash(ctx, w.guard, retentionDays, clock.Now().UTC(), w.trashTimes)
+	now := clock.Now().UTC()
+	res, err := PurgeAllTrash(ctx, w.guard, retentionDays, now, w.trashTimes)
+	if err != nil || w.reconcile == nil {
+		return res, err
+	}
+	cutoff := now.Add(-time.Duration(retentionDays) * 24 * time.Hour)
+	n, rerr := w.reconcile(ctx, cutoff)
+	if rerr != nil {
+		res.Errors = append(res.Errors, rerr)
+	}
+	res.NodesPurged = n
+	return res, nil
 }
+
+// Wait blocks until the worker's goroutine (started by Start) has
+// returned, after its context is cancelled. A worker never started
+// returns at once.
+func (w *TrashWorker) Wait() { w.wg.Wait() }
 
 // Start launches the background ticker for periodic trash purge.
 func (w *TrashWorker) Start(ctx context.Context, interval time.Duration) {
@@ -215,8 +246,8 @@ func (w *TrashWorker) Start(ctx context.Context, interval time.Duration) {
 				if len(res.Errors) > 0 {
 					w.log.Warn("trash: errors encountered during purge", "errCount", len(res.Errors))
 				}
-				if res.FilesPurged > 0 {
-					w.log.Info("trash: pruned expired files", "purged", res.FilesPurged, "freedBytes", res.BytesFreed)
+				if res.FilesPurged > 0 || res.NodesPurged > 0 {
+					w.log.Info("trash: pruned expired files", "purged", res.FilesPurged, "freedBytes", res.BytesFreed, "nodesPurged", res.NodesPurged)
 				}
 			}
 
@@ -234,8 +265,8 @@ func (w *TrashWorker) Start(ctx context.Context, interval time.Duration) {
 						if len(res.Errors) > 0 {
 							w.log.Warn("trash: errors encountered during purge", "errCount", len(res.Errors))
 						}
-						if res.FilesPurged > 0 {
-							w.log.Info("trash: pruned expired files", "purged", res.FilesPurged, "freedBytes", res.BytesFreed)
+						if res.FilesPurged > 0 || res.NodesPurged > 0 {
+							w.log.Info("trash: pruned expired files", "purged", res.FilesPurged, "freedBytes", res.BytesFreed, "nodesPurged", res.NodesPurged)
 						}
 					}
 				}

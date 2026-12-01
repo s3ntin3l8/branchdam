@@ -722,6 +722,7 @@ type Querier interface {
 	InvalidateThumbnail(ctx context.Context, id int64) error
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
+	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)
@@ -889,6 +890,10 @@ type Querier interface {
 	// (internal/sync), which refreshes them in batches.
 	ListEmbeddedTagCandidates(ctx context.Context) ([]int64, error)
 	ListEnabledTagRules(ctx context.Context) ([]TagRule, error)
+	// The retention purge's reconcile pass: TRASHED, not purged nodes whose
+	// recorded trash time is before the cutoff. The worker marks one purged
+	// only when its bytes are verifiably gone (see prune.ReconcilePurged).
+	ListExpiredUnpurgedTrashedNodes(ctx context.Context, cutoff sql.NullInt64) ([]ListExpiredUnpurgedTrashedNodesRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
@@ -1220,6 +1225,9 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
+	// Every TRASHED, not yet purged node, oldest trash first: the candidates
+	// of "empty trash". The handler filters them by who may purge each one.
+	ListPurgeableTrashedNodes(ctx context.Context) ([]ListPurgeableTrashedNodesRow, error)
 	// A node's face appearances (detection score and box in 0..1 of the
 	// frame) for its quality:face_score (internal/quality FaceScore).
 	ListQualityFaceBoxes(ctx context.Context, nodeID int64) ([]ListQualityFaceBoxesRow, error)
@@ -1516,6 +1524,13 @@ type Querier interface {
 	// (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
 	// when any of them differs.
 	RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error
+	// node_purges: trashed nodes whose bytes are gone for good (migration
+	// 00068). Purged nodes stay TRASHED, drop out of every asset list and
+	// cannot be restored.
+	// pipeline.PurgeTrashedAsset and the retention purge's reconcile pass call
+	// this in the writer transaction that re-checked the node is TRASHED.
+	// A second purge of the same node keeps the first record.
+	RecordNodePurged(ctx context.Context, arg RecordNodePurgedParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file
 	// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the

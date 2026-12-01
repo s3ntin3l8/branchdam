@@ -145,6 +145,8 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE (lifecycle_state = ?13
        OR (?13 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  -- Purged trash (migration 00068) is gone for good and never listed.
+  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_model = ?14 OR ?14 IS NULL)
   AND (graph_status = ?15 OR ?15 IS NULL)
   AND (storage_location_id = ?16 OR ?16 IS NULL)
@@ -1614,6 +1616,8 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE (lifecycle_state = ?16
        OR (?16 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  -- Purged trash (migration 00068) is gone for good and never listed.
+  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_model = ?17 OR ?17 IS NULL)
   AND (graph_status = ?18 OR ?18 IS NULL)
   AND (storage_location_id = ?19 OR ?19 IS NULL)

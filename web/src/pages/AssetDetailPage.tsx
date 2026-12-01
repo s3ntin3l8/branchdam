@@ -286,6 +286,13 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
         </div>
       );
     }
+    if (asset.purged) {
+      return (
+        <span className="rounded border border-neutral-700 bg-neutral-800/80 px-2.5 py-1 text-xs text-neutral-400">
+          Permanently deleted
+        </span>
+      );
+    }
     const label = asset.lifecycleState === "ARCHIVED" ? "Archived" : "Trashed";
     const spanClass =
       asset.lifecycleState === "ARCHIVED"

@@ -1918,6 +1918,40 @@ func TestCommitDoesNotResurrectLogicallyTrashedFile(t *testing.T) {
 	}
 }
 
+// A permanently deleted (purged) node is no longer the user's trash: the
+// same bytes put back at its path (e.g. from a backup) are indexed as a
+// new ACTIVE node instead of being skipped for good.
+func TestCommitIndexesFileBackAtPurgedPath(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
+	res := Result{Path: "/archive/back.raw", FileName: "back.raw", FileExt: "raw", Size: 4, ModTime: time.Now(), FastHash: "9191919191919191"}
+
+	if _, err := Commit(ctx, database, locationID, []Result{res}, 0); err != nil {
+		t.Fatal(err)
+	}
+	node := mustGetLiveNode(t, database, res.Path)
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.MarkNodeTrashed(ctx, node.ID); err != nil {
+			return err
+		}
+		return q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: node.ID})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stats, err := Commit(ctx, database, locationID, []Result{res}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Inserted != 1 {
+		t.Fatalf("stats = %+v, want the file at the purged path indexed as a new node", stats)
+	}
+	if live := mustGetLiveNode(t, database, res.Path); live.ID == node.ID {
+		t.Fatal("the purged node itself came back")
+	}
+}
+
 func TestIndexingStatusFor(t *testing.T) {
 	full := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	if got := IndexingStatusFor(&full); got != "INDEXED_FULL" {

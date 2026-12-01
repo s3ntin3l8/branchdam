@@ -176,6 +176,9 @@ export interface Asset {
   // smartMatch is set on a smart (semantic) search result: cosine
   // similarity of the query to the best frame, and that frame's offset.
   smartMatch?: SmartMatch;
+  // purged: set by GET /api/v1/assets/{id} on a TRASHED asset that was
+  // permanently deleted; it cannot be restored. Lists never contain one.
+  purged?: boolean;
 }
 
 export interface AssetDetail extends Asset {
@@ -1383,4 +1386,19 @@ export interface FaceClusterQuery {
   minAppearances?: number;
   limit?: number;
   offset?: number;
+}
+
+// POST /api/v1/trash/purge (internal/httpapi/trash_purge.go): permanently
+// deletes trashed assets. A purged asset's bytes are unlinked and it drops
+// out of every asset list, the TRASHED filter included; restore refuses it.
+export interface PurgeTrashRequest {
+  assetIds?: number[];
+  // all deletes every trashed asset the caller may delete (their own
+  // uploads; an admin: every one).
+  all?: boolean;
+}
+
+export interface PurgeTrashResponse {
+  purged: number[];
+  skipped: { assetId: number; reason: string }[];
 }

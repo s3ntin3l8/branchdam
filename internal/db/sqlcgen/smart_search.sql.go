@@ -309,6 +309,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE (lifecycle_state = ?12
        OR (?12 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  -- Purged trash (migration 00068) is gone for good and never listed.
+  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_model = ?13 OR ?13 IS NULL)
   AND (graph_status = ?14 OR ?14 IS NULL)
   AND (storage_location_id = ?15 OR ?15 IS NULL)
