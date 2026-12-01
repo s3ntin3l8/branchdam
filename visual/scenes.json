@@ -120,6 +120,14 @@
       "padding": 24
     },
     {
+      "name": "settings-smart-search-model",
+      "path": "/settings#integrations",
+      "tags": ["check"],
+      "settle": "[data-testid=\"field-row-smartSearch.model\"]",
+      "target": "[data-testid=\"field-row-smartSearch.model\"]",
+      "padding": 24
+    },
+    {
       "name": "audit-queue",
       "path": "/audit",
       "tags": ["presentation", "check", "audit"],
