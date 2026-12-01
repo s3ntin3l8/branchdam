@@ -276,6 +276,12 @@ func restoreTrashedAssetTx(
 		return sqlcgen.MediaNode{}, fmt.Errorf("%w: node %d lifecycle_state=%s", ErrAssetNotTrashed, nodeID, loaded.LifecycleState)
 	}
 
+	if purged, err := q.IsNodePurged(ctx, nodeID); err != nil {
+		return sqlcgen.MediaNode{}, fmt.Errorf("check purge record: %w", err)
+	} else if purged {
+		return sqlcgen.MediaNode{}, fmt.Errorf("%w (id=%d)", ErrAssetPurged, nodeID)
+	}
+
 	if loaded.SupersededBy.Valid && loaded.SupersededBy.Int64 != 0 {
 		return sqlcgen.MediaNode{}, fmt.Errorf("%w: node %d superseded by %d", ErrAssetHasSuperseded, nodeID, loaded.SupersededBy.Int64)
 	}
@@ -756,6 +762,12 @@ func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storag
 			return fmt.Errorf("close trash cascade for export %d: %w", exp.ID, err)
 		}
 		if exp.LifecycleState != "TRASHED" {
+			continue
+		}
+		// A permanently deleted export stays deleted.
+		if purged, err := q.IsNodePurged(ctx, exp.ID); err != nil {
+			return fmt.Errorf("check purge record for export %d: %w", exp.ID, err)
+		} else if purged {
 			continue
 		}
 		if guard != nil && exp.FilePath != "" {

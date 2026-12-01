@@ -379,7 +379,8 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			stats.Inserted++
 			return nil
 		} else if err == nil && latest.LifecycleState == "TRASHED" &&
-			(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) {
+			(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) &&
+			!nodePurged(ctx, q, latest.ID) {
 			// Logical-only trash (Tier 3 / read-only: the bytes were never moved)
 			// leaves the file where it was, so every later scan sees it again.
 			// Unchanged bytes at a TRASHED path are the user's trash, not new
@@ -389,7 +390,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			// unlike ARCHIVED (an explicit "keep this deleted" intent that the
 			// successor inherits), a trashed path whose bytes were replaced is
 			// new content the user did not delete, so it is deliberately not
-			// linked via superseded_by nor archived.
+			// linked via superseded_by nor archived. A permanently deleted
+			// (purged) row is not the user's trash any more: a file put back
+			// at its path is indexed as a new node (nodePurged above).
 			return nil
 		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("get latest node by path: %w", err)
@@ -1201,4 +1204,12 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		}
 		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)
 	})
+}
+
+// nodePurged reports whether nodeID was permanently deleted (node_purges).
+// A lookup error counts as not purged, which keeps the scan's older,
+// conservative "unchanged bytes at a trashed path are the user's trash".
+func nodePurged(ctx context.Context, q *sqlcgen.Queries, nodeID int64) bool {
+	purged, err := q.IsNodePurged(ctx, nodeID)
+	return err == nil && purged
 }

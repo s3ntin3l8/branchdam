@@ -51,6 +51,8 @@ import type {
   LocationSuggestionListParams,
   LocationSuggestionListResponse,
   SimilarAssetsResponse,
+  PurgeTrashRequest,
+  PurgeTrashResponse,
   LoginInput,
   LoginResponse,
   Me,
@@ -436,6 +438,8 @@ export const api = {
   trashAsset: (id: number, body: { keepExports: boolean }) =>
     request<{ ok: boolean }>(`/api/v1/assets/${id}/trash`, { method: "POST", body: JSON.stringify(body) }),
   restoreAsset: (id: number) => request<{ ok: boolean }>(`/api/v1/assets/${id}/restore`, { method: "POST" }),
+  purgeTrash: (body: PurgeTrashRequest) =>
+    request<PurgeTrashResponse>("/api/v1/trash/purge", { method: "POST", body: JSON.stringify(body) }),
   getAssetMetadata: (id: number) => request<{ metadata: NodeMetadatum[] }>(`/api/v1/assets/${id}/metadata`),
   getAssetGraph: (id: number) => request<AssetGraph>(`/api/v1/assets/${id}/graph`),
   getAssetLineage: (id: number | string, depth = 2) => request<LineageResponse>(`/api/v1/assets/${id}/lineage?depth=${depth}`),
