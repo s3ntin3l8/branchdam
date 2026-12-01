@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -382,11 +383,40 @@ func TestDJITelemetryDuplicateTimestampDoesNotAbortWorker(t *testing.T) {
 	if track[0].TMs != 500 || track[1].TMs != 1500 || track[0].TMs >= track[1].TMs {
 		t.Fatalf("track t_ms = [%d, %d], want strictly increasing [500, 1500]", track[0].TMs, track[1].TMs)
 	}
+	if track[1].Lat != 30.3353 || track[1].Lon != -81.6553 {
+		t.Fatalf("surviving duplicate-t_ms point = (%v, %v), want last cue (30.3353, -81.6553)", track[1].Lat, track[1].Lon)
+	}
 	if _, ok := e.loc(video); !ok {
 		t.Fatal("video has no node_locations row after duplicate-t_ms .srt")
 	}
 	if s := e.run(); s.Written+s.Removed != 0 || s.Rounds != 1 {
 		t.Fatalf("second run = %+v, want idle", s)
+	}
+}
+
+func TestRecordTrackForPairedVideosTx_DuplicateTimestampUpserts(t *testing.T) {
+	e := newEnv(t)
+	video := e.nodeNamed("DJI_0012", ".mp4")
+	srt := e.nodeNamed("DJI_0012", ".srt")
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	track := []djisrt.Frame{
+		{TimeOffsetMs: 1500, Latitude: 30.3352, Longitude: -81.6554},
+		{TimeOffsetMs: 1500, Latitude: 30.3353, Longitude: -81.6553},
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		return recordTrackForPairedVideosTx(context.Background(), q, srt, track)
+	})
+
+	rows, err := e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("len(rows) = %d, want 1", len(rows))
+	}
+	if rows[0].Lat != 30.3353 || rows[0].Lon != -81.6553 {
+		t.Fatalf("upserted row = (%v, %v), want (30.3353, -81.6553)", rows[0].Lat, rows[0].Lon)
 	}
 }
 

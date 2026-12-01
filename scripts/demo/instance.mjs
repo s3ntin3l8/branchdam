@@ -284,6 +284,15 @@ export async function startDemo({ keep = false } = {}) {
         serverAlive,
       );
     await thumbnailsDone();
+    await waitFor(
+      async () => {
+        const res = await api("/api/v1/locations/points?bbox=-23,63,-20,65&zoom=6");
+        return (Array.isArray(res) ? res : (res.points ?? [])).length > 0;
+      },
+      "DJI telemetry",
+      undefined,
+      serverAlive,
+    );
     try {
       await api("/api/v1/places", {
         method: "POST",

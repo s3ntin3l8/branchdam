@@ -269,6 +269,17 @@
       "path": "/map",
       "tags": ["presentation", "check", "audit"],
       "settle": "[aria-label=\"Asset locations map\"]"
+    },
+    {
+      "name": "map-track",
+      "path": "/map",
+      "tags": ["check", "audit"],
+      "steps": [
+        {
+          "click": "path.leaflet-interactive[stroke=\"#0284c7\"]"
+        }
+      ],
+      "settle": "span:has-text(\"track pts\"), [role=\"alert\"]:has-text(\"Failed to load flight track\")"
     }
   ]
 }
