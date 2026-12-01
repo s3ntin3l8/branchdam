@@ -227,7 +227,7 @@
       "mask": [
         "div.flex.justify-between.text-xs:has(> span:text-matches(\"^Capacity Used\"))",
         "div.h-2\\.5.w-full.rounded-full",
-        "div.grid.grid-cols-3 > div:nth-child(n+2)"
+        "div.grid > div:has(> span:text-matches(\"^(Used Space|Free Space)$\"))"
       ]
     },
     {
