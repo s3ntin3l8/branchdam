@@ -233,6 +233,7 @@ Every migration after `00001_init.sql`, in order:
 | `00063_thumbnail_retries.sql` | `media_nodes.thumb_next_attempt_unix INTEGER NOT NULL DEFAULT 0`, `thumb_capability TEXT NOT NULL DEFAULT ''`, and partial index `idx_media_nodes_thumb_terminal` on `(id)` for `FAILED` and `UNSUPPORTED` | Persists retry deadlines and the capabilities that produced terminal failures. An empty fingerprint makes pre-migration failures eligible for a retry at startup. Down drops the index and both columns |
 | `00064_hash_backfill.sql` | `hash_backfill_attempts` (`node_id` PK -> `media_nodes` RESTRICT, `state` CHANGED/ERROR/DUPLICATE, `size_bytes`, `mtime_unix`, `retry_at`, `checked_at`, `attempts`) + partial index `ix_media_nodes_missing_full_hash` on live nodes with a NULL `full_hash` | `internal/hashbackfill` (#740) computes a missing `full_hash` on live nodes the full hash policy covers and records it with `full_hash_provenance` `SERVER`. A read that stores nothing is recorded here: `CHANGED` (size/mtime differed from the row before or after the read, or the path was replaced) retries after an hour, doubling with every further `CHANGED` on the same bytes (`attempts`) up to a week; `ERROR` (unreadable, e.g. an unmounted share) always retries after an hour, so a share that comes back is read on the next pass; `DUPLICATE` (another live node holds the hash, so `ux_media_nodes_live_full_hash` forbids it) after a week. An attempt only counts while the node's `size_bytes`/`mtime_unix` equal the recorded ones, so a scan that sees new bytes makes the node a candidate again at once and restarts `attempts`, as does a different outcome. A `DUPLICATE` node can never store its hash while the other copy stays live, so it stays in Storage Health's `hashBackfillBacklog` and its proxies stay unprunable: that count need not drain to zero. Auxiliary table: the row is deleted once the hash is stored. Down drops the index and table |
 | `00065_node_references.sql` | `node_references` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `ref_base_name`, `raw_reference`, `role`, PK `(node_id, ref_base_name, raw_reference)`), plus `ix_node_references_base_name (ref_base_name, node_id)` | Reverse-lookup index of project-file references and agent `evidence_json` base names so `graph.Engine.ResolveDependents` can find live `UNLINKED` dependents when a late-arriving master is inserted. Down drops the index then the table |
+| `00066_searchable_metadata_keys.sql` | `searchable_metadata_keys` (`key` TEXT PK), read by the search view and the three metadata FTS triggers. Rebuilds the FTS index | Preserves the 00059 keyword list and adds EXIF image descriptions, artist and copyright. Down restores the 00059 definitions and rebuilds the index |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -290,7 +291,9 @@ for backfill and trigger maintenance. Relative paths omit the storage location's
 root and leading separator; paths outside that root retain their stored value.
 
 `meta` combines the promoted `media_nodes.camera_model` and `lens_model` with
-these selected `node_metadata.key` values (all sources):
+tags, annotation text, locations, places, people and values from
+`node_metadata`. The `searchable_metadata_keys` table selects metadata keys
+across all sources. Migration 00066 seeds these keys.
 
 | Keys | Contents |
 |---|---|
@@ -298,12 +301,26 @@ these selected `node_metadata.key` values (all sources):
 | `EXIF:LensModel` | Lens |
 | `EXIF:DateTimeOriginal` | Raw capture date/time |
 | `project_name`, `timeline_name` | Project/timeline names, when present |
+| `XMP:Subject`, `XMP:HierarchicalSubject`, `IPTC:Keywords` | Embedded keywords |
+| `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` | Embedded description, artist and copyright |
 
-`internal/metadata` plans the EXIF inheritance keys; `internal/pipeline` persists
-make, lens and raw capture date as metadata, but camera model normally lives in
-the promoted column. Current project parsers do not persist project/timeline
-names into `node_metadata`; the two name keys are indexed when supplied, without
-adding parser behavior here. Tags, descriptions and annotations are excluded.
+Camera model normally lives in the promoted column. Project and timeline
+names enter the index when supplied in `node_metadata`.
+
+To add a key, register it and re-index the nodes that already carry it in the
+same migration transaction. The metadata triggers handle subsequent writes.
+
+```sql
+INSERT INTO searchable_metadata_keys (key) VALUES ('EXIF:Example');
+INSERT OR REPLACE INTO media_nodes_fts(rowid, file_name, relative_path, meta)
+SELECT rowid, file_name, relative_path, meta FROM v_media_nodes_search
+WHERE rowid IN (SELECT node_id FROM node_metadata WHERE key = 'EXIF:Example');
+```
+
+To remove a key, delete it from `searchable_metadata_keys` and run the same
+re-index statement with that key in the same migration transaction. Changes to
+the key table do not refresh existing FTS rows, so run the statement after both
+removing and re-registering a key.
 
 Migration 00045 is a narrow exception to the no-triggers rule: triggers maintain
 only this derived search index, never lifecycle, lineage or audit timestamps.

@@ -307,6 +307,7 @@ func TestHandleListAssets_FTSSearch(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO node_metadata(node_id,source,key,value) SELECT id,'exiftool','EXIF:Model','Sony Sony Sony' FROM media_nodes WHERE file_name='clip.mov'`,
 		`INSERT INTO node_metadata(node_id,source,key,value) SELECT id,'exiftool','EXIF:Model','Sony' FROM media_nodes WHERE file_name='another.mov'`,
+		`INSERT INTO node_metadata(node_id,source,key,value) SELECT id,'exiftool','EXIF:Artist','Jane Roe' FROM media_nodes WHERE file_name='clip.mov'`,
 		`UPDATE media_nodes SET file_path='/tmp/search-loc/vacation/clip.mov' WHERE file_name='clip.mov'`,
 	} {
 		if _, err := srv.db.ExecInTx(ctx, statement); err != nil {
@@ -345,10 +346,10 @@ func TestHandleListAssets_FTSSearch(t *testing.T) {
 			}
 		}
 	}
-	for _, q := range []string{"vaca", "sony vaca", "son-vac"} {
+	for _, q := range []string{"vaca", "sony vaca", "son-vac", "Roe"} {
 		code, body := getAssets(t, srv, url.Values{"q": {q}})
 		if code != http.StatusOK || body.Total != 1 || body.Assets[0].FileName != "clip.mov" {
-			t.Fatalf("path search %q: status=%d body=%+v", q, code, body)
+			t.Fatalf("q=%q: status=%d body=%+v", q, code, body)
 		}
 	}
 	code, body := getAssets(t, srv, url.Values{"q": {"björ"}})
