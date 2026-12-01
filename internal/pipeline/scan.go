@@ -1098,6 +1098,17 @@ func resolveEdgesForBatch(ctx context.Context, deps ScanDeps, buf []Result, log 
 	return created, sidecarPaths
 }
 
+// ResolveNodeEdges re-fetches the live node at path, resolves its lineage
+// edges via deps.Engine, runs auto-inheritance when enabled, and re-evaluates
+// unlinked same-stem siblings (reverse lineage pass). Returns how many edges
+// were newly created.
+func ResolveNodeEdges(ctx context.Context, deps ScanDeps, path string, revisited map[int64]struct{}) int {
+	if deps.Engine == nil {
+		return 0
+	}
+	return resolveNodeEdges(ctx, deps, path, deps.logOrDiscard(), revisited)
+}
+
 // resolveNodeEdges re-fetches the live node at path and runs edge
 // resolution for it once, returning how many of the resulting edges were
 // newly created. Shared by resolveEdgesForBatch (the ordinary per-batch
@@ -1205,8 +1216,44 @@ func needsFullHash(policy string, tier string, hasCollision bool) bool {
 // stale. Not a failure -- the writer's further events/next scan pick it up.
 var ErrFileChangedDuringHash = errors.New("pipeline: file changed while being hashed")
 
+type processOptions struct {
+	precomputedFullHash string
+	skipFullHash        bool
+}
+
+// ProcessOption configures ProcessFile behavior.
+type ProcessOption func(*processOptions)
+
+// WithPrecomputedFullHash supplies an already-computed BLAKE3 digest (e.g.
+// hashed while streaming an upload to disk) so ProcessFile does not re-read
+// the entire file to recompute it.
+func WithPrecomputedFullHash(hash string) ProcessOption {
+	return func(o *processOptions) {
+		o.precomputedFullHash = hash
+	}
+}
+
+func withSkipFullHash(skip bool) ProcessOption {
+	return func(o *processOptions) {
+		o.skipFullHash = skip
+	}
+}
+
 func processFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, skipFullHash bool) (*Result, error) {
-	result, err := hashFile(ctx, deps, location, rec, skipFullHash)
+	return ProcessFile(ctx, deps, location, rec, withSkipFullHash(skipFullHash))
+}
+
+// ProcessFile does all the slow, off-transaction work for one file: opens it
+// through storage.Guard, computes fast_hash (and full_hash unless precomputed
+// or skipped by policy), and runs exiftool/ffprobe/pHash extraction.
+func ProcessFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, opts ...ProcessOption) (*Result, error) {
+	var opt processOptions
+	for _, o := range opts {
+		if o != nil {
+			o(&opt)
+		}
+	}
+	result, err := hashFileWithOptions(ctx, deps, location, rec, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -1230,6 +1277,10 @@ func (d ScanDeps) hashStage(ctx context.Context, location storage.Location, rec 
 // probe half needs; the file handle is closed before it returns, so a slow
 // probe never pins an open descriptor from the hash stage.
 func hashFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, skipFullHash bool) (*Result, error) {
+	return hashFileWithOptions(ctx, deps, location, rec, processOptions{skipFullHash: skipFullHash})
+}
+
+func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, opt processOptions) (*Result, error) {
 	f, err := deps.Guard.OpenRead(rec.Path)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
@@ -1252,7 +1303,7 @@ func hashFile(ctx context.Context, deps ScanDeps, location storage.Location, rec
 	}
 
 	hasCollision := false
-	if deps.DB != nil && !skipFullHash {
+	if deps.DB != nil && !opt.skipFullHash {
 		if nodes, err := deps.DB.Reader.ListLiveNodesByFastHash(ctx, &fastHash); err == nil {
 			for _, n := range nodes {
 				if n.FilePath != rec.Path {
@@ -1274,7 +1325,9 @@ func hashFile(ctx context.Context, deps ScanDeps, location storage.Location, rec
 
 	// fullHashStillValid costs one extra reader query per file, but only on
 	// the Tier-3/collision/always path; keep it out of the cheap touch branch.
-	if !skipFullHash && needsFullHash(deps.FullHashPolicy, location.Tier, hasCollision) &&
+	if opt.precomputedFullHash != "" {
+		result.FullHash = opt.precomputedFullHash
+	} else if !opt.skipFullHash && needsFullHash(deps.FullHashPolicy, location.Tier, hasCollision) &&
 		(deps.FullHashPolicy == "always" || !fullHashStillValid(ctx, deps, rec)) {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return nil, fmt.Errorf("seek for full hash: %w", err)

@@ -472,3 +472,40 @@ func TestDebouncerPendingTracksArmedTimer(t *testing.T) {
 		t.Fatal("still pending after the timer fired")
 	}
 }
+
+func TestWatchIgnoresPartFiles(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	go func() {
+		_ = Watch(ctx, root, 20*time.Millisecond, testLogger(), func(r Record) error {
+			mu.Lock()
+			seen[filepath.Base(r.Path)] = true
+			mu.Unlock()
+			return nil
+		}, noRemovals(t))
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	if err := os.WriteFile(filepath.Join(root, "staged.jpg.part"), []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "real.jpg"), []byte("complete"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, 3*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return seen["real.jpg"]
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if seen["staged.jpg.part"] {
+		t.Fatalf("watcher reported .part file: %+v", seen)
+	}
+}

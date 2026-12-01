@@ -119,8 +119,8 @@ func isHiddenBelow(root, path string) bool {
 }
 
 func handleEvent(watcher *fsnotify.Watcher, root string, event fsnotify.Event, deb *debouncer, log *slog.Logger, onEvent func(Record) error, onRemove func(path string) error) {
-	// Skip .trash and hidden paths from being watched or processed
-	if isHiddenBelow(root, event.Name) {
+	// Skip .trash, hidden paths, and *.part staging files from being watched or processed
+	if isHiddenBelow(root, event.Name) || isPartFile(filepath.Base(event.Name)) {
 		return
 	}
 
@@ -145,7 +145,7 @@ func handleEvent(watcher *fsnotify.Watcher, root string, event fsnotify.Event, d
 					}
 					return nil
 				}
-				if !isHiddenBelow(root, p) {
+				if !isHiddenBelow(root, p) && !isPartFile(d.Name()) {
 					triggerPath(deb, log, p, onEvent, onRemove)
 				}
 				return nil
