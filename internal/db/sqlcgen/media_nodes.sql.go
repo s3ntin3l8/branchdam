@@ -2367,6 +2367,22 @@ func (q *Queries) UpdateMediaNodeGraphStatus(ctx context.Context, arg UpdateMedi
 	return err
 }
 
+const updateMediaNodePHash = `-- name: UpdateMediaNodePHash :exec
+UPDATE media_nodes
+SET phash = ?2, updated_at = unixepoch()
+WHERE id = ?1
+`
+
+type UpdateMediaNodePHashParams struct {
+	ID    int64
+	Phash sql.NullInt64
+}
+
+func (q *Queries) UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error {
+	_, err := q.db.ExecContext(ctx, updateMediaNodePHash, arg.ID, arg.Phash)
+	return err
+}
+
 const updateMediaNodePromotedColumns = `-- name: UpdateMediaNodePromotedColumns :exec
 UPDATE media_nodes SET
     original_document_id = ?2,

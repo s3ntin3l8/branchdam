@@ -6,15 +6,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
 func TestListSimilarOrdersByHammingDistance(t *testing.T) {
@@ -174,4 +178,81 @@ func TestSimilarBoundsMatchHandlerTags(t *testing.T) {
 	assert.Equal(t, strconv.Itoa(SimilarMaxLimit), limit.Tag.Get("maximum"))
 	assert.Equal(t, strconv.Itoa(SimilarDefaultDistance), dist.Tag.Get("default"))
 	assert.Equal(t, strconv.Itoa(SimilarMaxDistance), dist.Tag.Get("maximum"))
+}
+
+func TestListSimilarVideoReencodedCopy(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("skipping: required tool \"ffmpeg\" not found on PATH")
+	}
+
+	dir := t.TempDir()
+	origPath := filepath.Join(dir, "orig.mp4")
+	reencPath := filepath.Join(dir, "reenc.mp4")
+
+	out, err := exec.Command(ffmpeg, "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", origPath,
+	).CombinedOutput()
+	require.NoError(t, err, "ffmpeg generate orig.mp4: %s", string(out))
+
+	out, err = exec.Command(ffmpeg, "-v", "error", "-y",
+		"-i", origPath,
+		"-c:v", "libx264", "-crf", "28", "-preset", "ultrafast",
+		"-pix_fmt", "yuv420p", reencPath,
+	).CombinedOutput()
+	require.NoError(t, err, "ffmpeg re-encode reenc.mp4: %s", string(out))
+
+	prober := probe.New()
+	pCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dur := 2.0
+	origPH, _, err := prober.ExtractVideoPHash(pCtx, origPath, &dur)
+	require.NoError(t, err)
+	require.NotNil(t, origPH)
+	reencPH, _, err := prober.ExtractVideoPHash(pCtx, reencPath, &dur)
+	require.NoError(t, err)
+	require.NotNil(t, reencPH)
+
+	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
+	ctx := context.Background()
+	cookie, _ := mintSessionForUser(t, database, userSvc, "similar-video-admin", true, "local")
+
+	var origID, reencID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "similar-video", RootPath: dir, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		origNode, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198dddd-0000-7000-8000-000000000001", StorageLocationID: loc.ID,
+			FilePath: origPath, FileName: "orig.mp4", FileExt: "mp4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			Phash: sql.NullInt64{Int64: *origPH, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		origID = origNode.ID
+		reencNode, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198dddd-0000-7000-8000-000000000002", StorageLocationID: loc.ID,
+			FilePath: reencPath, FileName: "reenc.mp4", FileExt: "mp4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			Phash: sql.NullInt64{Int64: *reencPH, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		reencID = reencNode.ID
+		return nil
+	})
+	require.NoError(t, err)
+
+	body := getSimilar(t, srv.Handler(), cookie, origID, "")
+	require.Empty(t, body.Reason)
+	require.Len(t, body.Assets, 1)
+	assert.Equal(t, reencID, body.Assets[0].ID)
+	assert.LessOrEqual(t, body.Assets[0].Distance, 10)
 }

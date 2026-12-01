@@ -1136,7 +1136,39 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 		}
 	}
 
+	if deps.Prober != nil && !deps.DisablePerceptualHash && mediatype.IsVideo(ext) && !phashStillValid(ctx, deps, rec) {
+		var durationSec *float64
+		if result.FFProbe != nil {
+			durationSec = result.FFProbe.DurationSeconds
+		}
+		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		ph, phSource, err := deps.Prober.ExtractVideoPHash(phCtx, rec.Path, durationSec)
+		cancel()
+		if err != nil {
+			deps.logOrDiscard().Debug("pipeline: video phash extraction failed", "path", rec.Path, "err", err)
+		} else if ph != nil {
+			result.PHash = ph
+			result.PHashSource = phSource
+		}
+	}
+
 	return result, nil
+}
+
+// phashStillValid reports whether the live node already indexed at rec's path
+// holds a perceptual hash and its size and mtime are unchanged. Used to avoid
+// re-decoding video frames via ffmpeg on every full scan pass when the file
+// has not changed.
+func phashStillValid(ctx context.Context, deps ScanDeps, rec indexer.Record) bool {
+	if deps.DB == nil {
+		return false
+	}
+	node, err := deps.DB.Reader.GetLiveNodeByPath(ctx, rec.Path)
+	if err != nil {
+		return false
+	}
+	return node.Phash.Valid &&
+		node.SizeBytes == rec.Size && node.MtimeUnix == rec.ModTime.Unix()
 }
 
 // fullHashStillValid reports whether the live node already indexed at rec's

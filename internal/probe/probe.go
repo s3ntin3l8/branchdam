@@ -313,6 +313,11 @@ func videoPosterArgs(path, seekSeconds string) []string {
 // "internal") storing which tag produced media_nodes.captured_at_unix.
 const CaptureTimeSourceMetadataKey = "internal:capture_time_source"
 
+// PHashSourceMetadataKey is the node_metadata key (under source "internal")
+// storing where a video's perceptual hash was sampled from (e.g.
+// "video_frame@1000").
+const PHashSourceMetadataKey = "internal:phash_source"
+
 // Capture time source values stored on ExifResult.CapturedAtSource and
 // persisted as node_metadata (source='internal', key=CaptureTimeSourceMetadataKey).
 const (
@@ -1023,8 +1028,13 @@ func (p *Prober) ExtractVideoFrame(ctx context.Context, path string, seekSeconds
 // happens) must land on the latter, not silently and permanently give up on
 // that node.
 func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, error) {
+	poster, _, err := p.extractVideoPosterWithSeek(ctx, path)
+	return poster, err
+}
+
+func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string) ([]byte, string, error) {
 	if !p.HasFFmpeg() {
-		return nil, nil
+		return nil, "", nil
 	}
 	for _, seek := range videoPosterSeekOffsets {
 		cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek)...)
@@ -1034,7 +1044,7 @@ func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, e
 		runErr := cmd.Run()
 		if runErr != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, fmt.Errorf("probe: ffmpeg %s: %w (stderr: %s)", path, ctxErr, stderr.String())
+				return nil, "", fmt.Errorf("probe: ffmpeg %s: %w (stderr: %s)", path, ctxErr, stderr.String())
 			}
 			continue
 		}
@@ -1044,12 +1054,69 @@ func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, e
 		if _, _, err := image.Decode(bytes.NewReader(stdout.Bytes())); err != nil {
 			continue
 		}
-		return stdout.Bytes(), nil
+		return stdout.Bytes(), seek, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
+		return nil, "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
 	}
-	return nil, nil
+	return nil, "", nil
+}
+
+// ExtractVideoPHash computes a perceptual hash for the video at path by
+// decoding one representative frame via ffmpeg and running hashing.PerceptualHash.
+//
+// When durationSeconds is positive, it samples at 10% of the duration (skipping
+// black lead-in frames). If that seek yields nothing usable (or
+// durationSeconds is nil / <= 0), it falls back to ExtractVideoPoster's seek
+// offsets ("1", then "0").
+//
+// Returns (phash, source, nil) on success where source is "video_frame@<ms>".
+// Returns (nil, "", nil) when ffmpeg is unavailable or no frame could be
+// decoded. A context cancellation/deadline is returned as an error.
+func (p *Prober) ExtractVideoPHash(ctx context.Context, path string, durationSeconds *float64) (*int64, string, error) {
+	if !p.HasFFmpeg() {
+		return nil, "", nil
+	}
+
+	if durationSeconds != nil && *durationSeconds > 0 {
+		seekSec := *durationSeconds * 0.10
+		frame, err := p.ExtractVideoFrame(ctx, path, seekSec)
+		if err != nil {
+			return nil, "", err
+		}
+		if ph, ok := hashDecodedJPEG(frame); ok {
+			ms := int64(math.Round(seekSec * 1000))
+			return ph, fmt.Sprintf("video_frame@%d", ms), nil
+		}
+	}
+
+	poster, seek, err := p.extractVideoPosterWithSeek(ctx, path)
+	if err != nil {
+		return nil, "", err
+	}
+	if ph, ok := hashDecodedJPEG(poster); ok {
+		var ms int64
+		if s, parseErr := strconv.ParseFloat(seek, 64); parseErr == nil {
+			ms = int64(math.Round(s * 1000))
+		}
+		return ph, fmt.Sprintf("video_frame@%d", ms), nil
+	}
+	return nil, "", nil
+}
+
+func hashDecodedJPEG(data []byte) (*int64, bool) {
+	if len(data) == 0 {
+		return nil, false
+	}
+	img, _, err := DecodeBounded(bytes.NewReader(data))
+	if err != nil {
+		return nil, false
+	}
+	hash, err := hashing.PerceptualHash(img)
+	if err != nil {
+		return nil, false
+	}
+	return &hash, true
 }
 
 // ExtractPHash attempts to compute a perceptual hash (pHash) for path.

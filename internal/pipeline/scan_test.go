@@ -20,6 +20,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -2593,5 +2594,146 @@ func TestScanVideoCaptureTimeAndOverwriteOnDiffer(t *testing.T) {
 	}
 	if foundSource != probe.CaptureSourceQuickTimeUTC {
 		t.Errorf("internal:capture_time_source = %q, want %q", foundSource, probe.CaptureSourceQuickTimeUTC)
+	}
+}
+
+func TestVideoPerceptualHashInScan(t *testing.T) {
+	ffmpeg := requireTool(t, "ffmpeg")
+	requireTool(t, "ffprobe")
+
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	origPath := filepath.Join(root, "clip.mp4")
+	reencPath := filepath.Join(root, "clip_reencoded.mp4")
+
+	gen := exec.Command(ffmpeg, "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", origPath,
+	)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg generate clip.mp4: %v (%s)", err, string(out))
+	}
+
+	reenc := exec.Command(ffmpeg, "-v", "error", "-y",
+		"-i", origPath,
+		"-c:v", "libx264", "-crf", "28", "-preset", "ultrafast",
+		"-pix_fmt", "yuv420p", reencPath,
+	)
+	if out, err := reenc.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg re-encode clip_reencoded.mp4: %v (%s)", err, string(out))
+	}
+
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := scanTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-video-phash", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	jobID, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan: %v", err)
+	}
+	if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+		t.Fatalf("scan job state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	origNode := mustGetLiveNode(t, database, filepath.Join(resolvedRoot, "clip.mp4"))
+	reencNode := mustGetLiveNode(t, database, filepath.Join(resolvedRoot, "clip_reencoded.mp4"))
+	if !origNode.Phash.Valid || origNode.Phash.Int64 == 0 {
+		t.Fatalf("origNode.Phash = %+v, want valid non-zero pHash", origNode.Phash)
+	}
+	if !reencNode.Phash.Valid || reencNode.Phash.Int64 == 0 {
+		t.Fatalf("reencNode.Phash = %+v, want valid non-zero pHash", reencNode.Phash)
+	}
+
+	dist := hashing.HammingDistance(origNode.Phash.Int64, reencNode.Phash.Int64)
+	if dist > 10 {
+		t.Errorf("HammingDistance(orig, reencoded) = %d, want <= 10", dist)
+	}
+
+	meta, err := database.Reader.ListNodeMetadata(ctx, origNode.ID)
+	if err != nil {
+		t.Fatalf("ListNodeMetadata: %v", err)
+	}
+	var phashSource string
+	for _, m := range meta {
+		if m.Source == "internal" && m.Key == probe.PHashSourceMetadataKey {
+			phashSource = m.Value
+		}
+	}
+	if !strings.HasPrefix(phashSource, "video_frame@") {
+		t.Errorf("%s = %q, want prefix video_frame@", probe.PHashSourceMetadataKey, phashSource)
+	}
+}
+
+func TestVideoPerceptualHashSkipsUnchangedOnRescan(t *testing.T) {
+	ffmpeg := requireTool(t, "ffmpeg")
+
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	videoPath := filepath.Join(root, "clip.mp4")
+	gen := exec.Command(ffmpeg, "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", videoPath,
+	)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg generate clip.mp4: %v (%s)", err, string(out))
+	}
+
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := scanTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-video-phash-rescan", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	// Pass 1: initial full scan computes the video pHash.
+	job1, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan pass 1: %v", err)
+	}
+	if job := waitJobDone(t, database, job1); job.State != "COMPLETED" {
+		t.Fatalf("pass 1 state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	node1 := mustGetLiveNode(t, database, filepath.Join(resolvedRoot, "clip.mp4"))
+	if !node1.Phash.Valid {
+		t.Fatal("pass 1 node.Phash.Valid = false, want true")
+	}
+
+	// Pass 2: full scan with a fake ffmpeg on PATH that records any invocation.
+	// Because the file is unchanged, processFile must skip ExtractVideoPHash.
+	fakeBin := t.TempDir()
+	marker := filepath.Join(fakeBin, "ffmpeg-called")
+	fakeFFmpeg := filepath.Join(fakeBin, "ffmpeg")
+	script := fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 1\n", marker)
+	if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake ffmpeg: %v", err)
+	}
+	t.Setenv("PATH", fakeBin)
+	deps.Prober = probe.New()
+
+	job2, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan pass 2: %v", err)
+	}
+	if job := waitJobDone(t, database, job2); job.State != "COMPLETED" {
+		t.Fatalf("pass 2 state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("fake ffmpeg was invoked on unchanged video rescan (marker stat err=%v)", err)
+	}
+
+	node2 := mustGetLiveNode(t, database, filepath.Join(resolvedRoot, "clip.mp4"))
+	if !node2.Phash.Valid || node2.Phash.Int64 != node1.Phash.Int64 {
+		t.Errorf("pass 2 Phash = %+v, want %+v", node2.Phash, node1.Phash)
 	}
 }

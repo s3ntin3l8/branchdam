@@ -819,6 +819,74 @@ func TestCapturedAt(t *testing.T) {
 
 func ptrTime(t time.Time) *time.Time { return &t }
 
+func TestExtractVideoPHash(t *testing.T) {
+	requireTool(t, "ffmpeg")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "clip.mp4")
+	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", path,
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg generate fixture: %v (%s)", err, string(out))
+	}
+
+	p := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dur := 2.0
+	ph, src, err := p.ExtractVideoPHash(ctx, path, &dur)
+	if err != nil {
+		t.Fatalf("ExtractVideoPHash(dur=2.0): %v", err)
+	}
+	if ph == nil || *ph == 0 {
+		t.Fatalf("ExtractVideoPHash(dur=2.0) = %v, want non-nil non-zero hash", ph)
+	}
+	if src != "video_frame@200" {
+		t.Errorf("source = %q, want %q", src, "video_frame@200")
+	}
+
+	// Fallback to poster frame when duration is nil.
+	phFallback, srcFallback, err := p.ExtractVideoPHash(ctx, path, nil)
+	if err != nil {
+		t.Fatalf("ExtractVideoPHash(dur=nil): %v", err)
+	}
+	if phFallback == nil || *phFallback == 0 {
+		t.Fatalf("ExtractVideoPHash(dur=nil) = %v, want non-nil non-zero hash", phFallback)
+	}
+	if srcFallback != "video_frame@1000" {
+		t.Errorf("fallback source = %q, want %q", srcFallback, "video_frame@1000")
+	}
+}
+
+func TestExtractVideoPHashNoFFmpegAndTimeout(t *testing.T) {
+	pZero := &Prober{}
+	ph, src, err := pZero.ExtractVideoPHash(context.Background(), "/nonexistent/video.mp4", nil)
+	if err != nil {
+		t.Fatalf("no ffmpeg returned error: %v", err)
+	}
+	if ph != nil || src != "" {
+		t.Errorf("no ffmpeg returned (%v, %q), want (nil, \"\")", ph, src)
+	}
+
+	requireTool(t, "ffmpeg")
+	path := makeFixtureMP4(t, t.TempDir())
+	p := New()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	time.Sleep(time.Millisecond)
+
+	dur := 1.0
+	phTimeout, _, err := p.ExtractVideoPHash(ctx, path, &dur)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("expired ctx err = %v, want context.DeadlineExceeded", err)
+	}
+	if phTimeout != nil {
+		t.Errorf("expired ctx ph = %v, want nil", phTimeout)
+	}
+}
+
 func TestMain(m *testing.M) {
 	// Fail fast with a clear signal if TMPDIR itself is unwritable, rather
 	// than every fixture-generating test failing with a confusing ffmpeg

@@ -719,6 +719,11 @@ UPDATE media_nodes SET
     updated_at = unixepoch()
 WHERE id = ?1;
 
+-- name: UpdateMediaNodePHash :exec
+UPDATE media_nodes
+SET phash = ?2, updated_at = unixepoch()
+WHERE id = ?1;
+
 -- name: MarkNodeMissing :exec
 -- Only live nodes go MISSING. A caller's earlier read (reader pool) can be
 -- stale by the time this write runs; without the guard a node that was

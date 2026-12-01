@@ -1699,6 +1699,7 @@ type Querier interface {
 	// location (docs/schema.md fix #8's full_hash policy).
 	UpdateMediaNodeFullHash(ctx context.Context, arg UpdateMediaNodeFullHashParams) error
 	UpdateMediaNodeGraphStatus(ctx context.Context, arg UpdateMediaNodeGraphStatusParams) error
+	UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error
 	// #197: the touched/rebased branches' backfill (reconcileAllMetadata ->
 	// reconcilePromotedColumns, internal/pipeline/commit.go) refreshes the
 	// promoted EXIF/XMP columns from a freshly-probed Result. Before #188 these
