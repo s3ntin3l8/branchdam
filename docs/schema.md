@@ -234,6 +234,7 @@ Every migration after `00001_init.sql`, in order:
 | `00064_hash_backfill.sql` | `hash_backfill_attempts` (`node_id` PK -> `media_nodes` RESTRICT, `state` CHANGED/ERROR/DUPLICATE, `size_bytes`, `mtime_unix`, `retry_at`, `checked_at`, `attempts`) + partial index `ix_media_nodes_missing_full_hash` on live nodes with a NULL `full_hash` | `internal/hashbackfill` (#740) computes a missing `full_hash` on live nodes the full hash policy covers and records it with `full_hash_provenance` `SERVER`. A read that stores nothing is recorded here: `CHANGED` (size/mtime differed from the row before or after the read, or the path was replaced) retries after an hour, doubling with every further `CHANGED` on the same bytes (`attempts`) up to a week; `ERROR` (unreadable, e.g. an unmounted share) always retries after an hour, so a share that comes back is read on the next pass; `DUPLICATE` (another live node holds the hash, so `ux_media_nodes_live_full_hash` forbids it) after a week. An attempt only counts while the node's `size_bytes`/`mtime_unix` equal the recorded ones, so a scan that sees new bytes makes the node a candidate again at once and restarts `attempts`, as does a different outcome. A `DUPLICATE` node can never store its hash while the other copy stays live, so it stays in Storage Health's `hashBackfillBacklog` and its proxies stay unprunable: that count need not drain to zero. Auxiliary table: the row is deleted once the hash is stored. Down drops the index and table |
 | `00065_node_references.sql` | `node_references` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `ref_base_name`, `raw_reference`, `role`, PK `(node_id, ref_base_name, raw_reference)`), plus `ix_node_references_base_name (ref_base_name, node_id)` | Reverse-lookup index of project-file references and agent `evidence_json` base names so `graph.Engine.ResolveDependents` can find live `UNLINKED` dependents when a late-arriving master is inserted. Down drops the index then the table |
 | `00066_searchable_metadata_keys.sql` | `searchable_metadata_keys` (`key` TEXT PK), read by the search view and the three metadata FTS triggers. Rebuilds the FTS index | Preserves the 00059 keyword list and adds EXIF image descriptions, artist and copyright. Down restores the 00059 definitions and rebuilds the index |
+| `00067_asset_fields.sql` | `asset_fields` (`node_id` FK RESTRICT, `field` CHECK rating/label/title/caption/creator/copyright, `value` 1-2000 characters, `source` CHECK user/assistant/embedded, `user_id` FK RESTRICT, NULL only for `embedded`, `updated_at`, UNIQUE `(node_id, field, source)`), index `(field, node_id)`, view `v_asset_fields_effective`, three `asset_fields_fts_*` triggers; search view recreated; `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` removed from `searchable_metadata_keys`; FTS rebuilt | Editable descriptive fields, see "Asset fields" below. Backfills one `embedded` row per field from the stored `exiftool` `node_metadata` (first present key wins, value trimmed and cut to 2000 characters, blanks skipped; no range check, so a file rating of `-1` is kept). Auxiliary table: clearing a user value deletes its row. Down restores the 00066 view and keys, drops the view and table, and rebuilds the index |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -302,7 +303,7 @@ across all sources. Migration 00066 seeds these keys.
 | `EXIF:DateTimeOriginal` | Raw capture date/time |
 | `project_name`, `timeline_name` | Project/timeline names, when present |
 | `XMP:Subject`, `XMP:HierarchicalSubject`, `IPTC:Keywords` | Embedded keywords |
-| `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` | Embedded description, artist and copyright |
+| `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` | Removed by 00067: search reads the effective title, caption, creator and copyright from `v_asset_fields_effective` instead, so an overridden file value no longer matches |
 
 Camera model normally lives in the promoted column. Project and timeline
 names enter the index when supplied in `node_metadata`.
@@ -373,14 +374,15 @@ upgrading. `probe.ParseKeywords` reads both forms and
 returns nothing for the old one, whose boundaries are lost. Since 00059 the
 keywords feed the FTS `meta` column, so `q` matches them.
 
-`GET /api/v1/assets` also filters on the file's own `XMP:Rating`
-(`minRating`, 1 to 5) and `XMP:Label` (`label`, case-insensitive) rows,
+`GET /api/v1/assets` also filters on the effective rating (`minRating`,
+1 to 5) and label (`label`, case-insensitive) from `v_asset_fields_effective`
+(see "Asset fields": a user's value outranks the file's `XMP:Rating`/`XMP:Label`),
 and on `media_nodes.captured_at_unix` (`capturedFrom`/`capturedTo`, RFC 3339
 instants, half-open; a node without a capture time never matches a range).
 A capture time whose file carries no UTC offset is stored as if it were UTC
 (`probe.capturedAt`), so near midnight it can fall on the neighbouring day of
 a range picked in another time zone.
-These are `EXISTS` checks on `node_metadata`'s primary key, the same shape as
+These are `EXISTS` checks on `asset_fields`' unique key, the same shape as
 the tag, person and location filters, so rating and label are not copied onto
 `media_nodes`.
 `undescribed=true` keeps assets with no `asset_annotations` row of kind
@@ -570,6 +572,51 @@ write that changed nothing (re-adding a tag already held) skips the
 refresh. The people/tag loop re-derives every lineage row on the
 coalesced scan and edge events, which also covers edge review and
 lifecycle changes no tag write saw.
+
+### Asset fields
+
+`asset_fields` (migration 00067) holds six descriptive fields, one row per
+`(node_id, field, source)`: `rating`, `label`, `title`, `caption`, `creator`
+and `copyright`. The effective value is the highest source present,
+`user` > `assistant` > `embedded` (`v_asset_fields_effective`, mirrored by
+`fields.Effective`). The rating and label filters and the FTS `meta` column
+(title, caption, creator, copyright) read the effective value only.
+
+- `embedded`: projected from the file's own `exiftool` `node_metadata` by
+  `fields.RefreshEmbeddedTx`, in the pipeline's commit transaction whenever
+  one of the keys below is new or changed. The first key present wins:
+
+  | Field | Keys |
+  |---|---|
+  | `rating` | `XMP:Rating` |
+  | `label` | `XMP:Label` |
+  | `title` | `XMP:Title` (dc:title) |
+  | `caption` | `XMP:Description` (dc:description), `EXIF:ImageDescription` |
+  | `creator` | `XMP:Creator` (dc:creator, a list stored as `A; B`), `EXIF:Artist`, `XMP:Credit` (photoshop:Credit) |
+  | `copyright` | `XMP:Rights` (dc:rights), `EXIF:Copyright` |
+
+  A file value is trimmed and cut to 2000 characters but never rejected
+  (Lightroom's rejected rating is `-1`; a label can be any text). `user_id`
+  is NULL. The XMP keys are on the ingest allowlist since 00067, so files
+  scanned earlier gain them on their next full scan.
+- `user`: `PUT /api/v1/assets/{id}/fields/{field}` with `{"value": "..."}`.
+  Validated: `rating` an integer 0 to 5, `label` one of Red, Yellow, Green,
+  Blue, Purple (any case, stored canonical), the rest at most 2000
+  characters without control characters other than newlines and tabs; an
+  invalid value is 422. An empty value deletes the user row, so the next
+  source (assistant, then the file's) becomes effective again. A scan never
+  touches a user row, so a user's 4 stars stay effective when the file later
+  says 2, while the embedded row updates underneath. Any signed-in person may
+  set fields (like tags, `isUserEnrichment`); an assistant caller (OAuth or
+  MCP-only token) is refused with 403, and a PAT write needs the `admin`
+  scope. Writes `actor_audit` `field.set` (with the value) or
+  `field.cleared`, and broadcasts over SSE.
+- `assistant`: reserved; nothing writes it yet (the assistant write tool
+  stays `set_description`).
+
+`GET /api/v1/assets/{id}/fields` returns all six fields in that order, each
+with `effective` (null when no source has a value) and `sources` (highest
+first). MCP `get_asset` carries the same list as `fields`.
 
 ### Locations
 

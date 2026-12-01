@@ -15,6 +15,7 @@ vi.mock("../api/client", () => ({
     getSmartSearchStatus: vi.fn(),
     listAssetTags: vi.fn().mockResolvedValue({ tags: [] }),
     listAssetAnnotations: vi.fn().mockResolvedValue({ annotations: [] }),
+    getAssetFields: vi.fn().mockResolvedValue({ fields: [] }),
     addAssetTag: vi.fn(),
     deleteAssetTag: vi.fn(),
     getAssetPeople: vi.fn().mockResolvedValue({ people: [] }),

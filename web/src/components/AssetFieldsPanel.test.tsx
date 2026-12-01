@@ -1,0 +1,72 @@
+import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import AssetFieldsPanel from "./AssetFieldsPanel";
+import { api } from "../api/client";
+import type { AssetField } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    getAssetFields: vi.fn(),
+    putAssetField: vi.fn(),
+  },
+}));
+
+function renderPanel() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AssetFieldsPanel assetId={7} />
+    </QueryClientProvider>,
+  );
+}
+
+const fields: AssetField[] = [
+  {
+    field: "rating",
+    effective: { value: "4", source: "user", userId: 3, updatedAt: 2 },
+    sources: [
+      { value: "4", source: "user", userId: 3, updatedAt: 2 },
+      { value: "2", source: "embedded", updatedAt: 1 },
+    ],
+  },
+  { field: "label", effective: null, sources: [] },
+  { field: "title", effective: null, sources: [] },
+  {
+    field: "caption",
+    effective: { value: "Harbour at dawn", source: "embedded", updatedAt: 1 },
+    sources: [{ value: "Harbour at dawn", source: "embedded", updatedAt: 1 }],
+  },
+  { field: "creator", effective: null, sources: [] },
+  { field: "copyright", effective: null, sources: [] },
+];
+
+describe("AssetFieldsPanel", () => {
+  it("shows each value's source and reverts a user value to the file's", async () => {
+    vi.mocked(api.getAssetFields).mockResolvedValue({ fields });
+    vi.mocked(api.putAssetField).mockResolvedValue(fields[0]);
+    renderPanel();
+
+    expect(await screen.findByText("★★★★ (4)")).toBeInTheDocument();
+    expect(screen.getByText("edited")).toBeInTheDocument();
+    expect(screen.getByText("Harbour at dawn")).toBeInTheDocument();
+    expect(screen.getByText("from file")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Revert rating to the file's value" }));
+    expect(api.putAssetField).toHaveBeenCalledWith(7, "rating", "");
+  });
+
+  it("edits a caption", async () => {
+    vi.mocked(api.getAssetFields).mockResolvedValue({ fields });
+    vi.mocked(api.putAssetField).mockResolvedValue(fields[3]);
+    renderPanel();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit caption" }));
+    const box = screen.getByLabelText("Caption");
+    await userEvent.clear(box);
+    await userEvent.type(box, "Fishing boats");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.putAssetField).toHaveBeenCalledWith(7, "caption", "Fishing boats");
+  });
+});

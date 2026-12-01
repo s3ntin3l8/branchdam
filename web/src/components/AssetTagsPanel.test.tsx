@@ -12,6 +12,7 @@ vi.mock("../api/client", () => ({
     listAssetAnnotations: vi.fn(),
     addAssetTag: vi.fn(),
     deleteAssetTag: vi.fn(),
+    putAssetDescription: vi.fn(),
   },
 }));
 
@@ -75,6 +76,27 @@ describe("AssetTagsPanel", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Remove tag kept" }));
     expect(api.deleteAssetTag).toHaveBeenCalledWith(7, "kept");
+  });
+
+  it("edits the user's own description", async () => {
+    vi.mocked(api.listAssetTags).mockResolvedValue({ tags: [] });
+    vi.mocked(api.listAssetAnnotations).mockResolvedValue({
+      annotations: [
+        { id: 5, nodeId: 7, kind: "description", text: "my note", source: "user", createdByUserId: 3, createdAt: 2, updatedAt: 2 },
+      ],
+    });
+    vi.mocked(api.putAssetDescription).mockResolvedValue({
+      id: 5, nodeId: 7, kind: "description", text: "my pier", source: "user", createdByUserId: 3, createdAt: 2, updatedAt: 3,
+    });
+
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit your description" }));
+    const box = screen.getByLabelText("Your description");
+    expect(box).toHaveValue("my note");
+    await userEvent.clear(box);
+    await userEvent.type(box, "my pier");
+    await userEvent.click(screen.getByRole("button", { name: "Save description" }));
+    expect(api.putAssetDescription).toHaveBeenCalledWith(7, "my pier");
   });
 
   it("shows where projected tags came from", async () => {

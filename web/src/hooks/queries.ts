@@ -7,7 +7,7 @@ import { ApiError, api } from "../api/client";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-location", "asset-people"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people"] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -256,6 +256,40 @@ export function useAssetAnnotations(id: number | undefined) {
     queryKey: ["asset-annotations", id],
     queryFn: () => api.listAssetAnnotations(id as number),
     enabled: id !== undefined,
+  });
+}
+
+export function useAssetFields(id: number | undefined) {
+  return useQuery({
+    queryKey: ["asset-fields", id],
+    queryFn: () => api.getAssetFields(id as number),
+    enabled: id !== undefined,
+  });
+}
+
+// useSetAssetField sets (or, with "", clears) the user's value of a field.
+// The rating and label filters and search read the effective value, so the
+// asset list is refreshed too.
+export function useSetAssetField(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ field, value }: { field: import("../api/types").AssetFieldName; value: string }) =>
+      api.putAssetField(id, field, value),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["asset-fields", id] });
+      queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+  });
+}
+
+export function useSetAssetDescription(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api.putAssetDescription(id, text),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["asset-annotations", id] });
+      queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
   });
 }
 

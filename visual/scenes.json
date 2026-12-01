@@ -47,6 +47,15 @@
       "padding": 24
     },
     {
+      "name": "asset-fields",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "settle": "#asset-fields-heading",
+      "target": "section[aria-labelledby=\"asset-fields-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "asset-file-metadata",
       "path": "/assets",
       "tags": ["check", "audit"],
