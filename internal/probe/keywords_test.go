@@ -47,3 +47,20 @@ func TestParseKeywords(t *testing.T) {
 		assert.Equal(t, tc.want, ParseKeywords(tc.in), tc.in)
 	}
 }
+
+func TestFlattenLtcChangeKeepsFirstEntry(t *testing.T) {
+	var row map[string]any
+	// A Sony clip with two LtcChange entries (start and a later jump):
+	// exiftool -j reports the repeated elements as arrays.
+	assert.NoError(t, json.Unmarshal([]byte(`{
+		"XML:LtcChangeTableTcFps": 25,
+		"XML:LtcChangeTableLtcChangeValue": ["08160000", "11480100"],
+		"XML:LtcChangeTableLtcChangeFrameCount": [0, 1499],
+		"XML:LtcChangeTableLtcChangeStatus": "increment"
+	}`), &row))
+	got := flattenToStrings(row)
+	assert.Equal(t, "08160000", got["XML:LtcChangeTableLtcChangeValue"])
+	assert.Equal(t, "0", got["XML:LtcChangeTableLtcChangeFrameCount"])
+	assert.Equal(t, "increment", got["XML:LtcChangeTableLtcChangeStatus"])
+	assert.Equal(t, "25", got["XML:LtcChangeTableTcFps"])
+}

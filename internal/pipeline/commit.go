@@ -1013,6 +1013,9 @@ func ffprobeMetadata(r Result) map[string]string {
 	}
 	// Video production fields (#741), under stable "ffprobe:" keys
 	// (docs/schema.md "Video production fields").
+	// The web/agent upload path (internal/httpapi/upload_engine.go) writes
+	// only format_name, video_codec and audio_codec; an uploaded clip gains
+	// these rows on the next full scan of its location.
 	set := func(key, v string) {
 		if v != "" {
 			kv[key] = v

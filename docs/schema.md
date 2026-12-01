@@ -430,7 +430,8 @@ is kept in `NEEDS_REVIEW` (capped at `0.79`).
 For every video (`mediatype.IsVideo`) the scan stores the fields multicam
 sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,
 `pipeline.ffprobeMetadata`; #741). A key is written only when the probe
-reported a value.
+reported a value, except `ffprobe:hdr`: every file with a video stream gets
+one, `none` when the transfer is not PQ or HLG (including when it is unknown).
 
 `source = 'ffprobe'`, from the first video stream that is not an attached picture (cover art) unless noted (the older
 `format_name`, `duration_seconds`, `video_codec`, `audio_codec`, `width` and
@@ -457,14 +458,17 @@ reported a value.
 | `QuickTime:StartTimecode` | QuickTime user-data start timecode (`QuickTime:TimeCode` is only the `tmcd` track reference and is not stored) |
 | `QuickTime:AndroidCaptureFPS` | Android capture frame rate |
 | `XML:VideoFormatVideoFrameCaptureFps`, `XML:VideoFormatVideoFrameFormatFps` | Sony XAVC NRT XML capture and format frame rate (capture differs from playback for slow motion) |
-| `XML:LtcChangeTableTcFps`, `XML:LtcChangeTableLtcChangeValue`, `XML:LtcChangeTableLtcChangeFrameCount`, `XML:LtcChangeTableLtcChangeStatus` | Sony NRT XML LTC timecode table, when present (exiftool reports its first `LtcChange` entry: the clip's starting LTC) |
+| `XML:LtcChangeTableTcFps`, `XML:LtcChangeTableLtcChangeValue`, `XML:LtcChangeTableLtcChangeFrameCount`, `XML:LtcChangeTableLtcChangeStatus` | Sony NRT XML LTC timecode table, when present. A clip with more than one `LtcChange` entry (a timecode jump) stores only the first: the clip's starting LTC (`FirstValueKeys` in `internal/probe/probe.go`) |
 | `XMP:StartTimecodeTimeValue`, `XMP:StartTimecodeTimeFormat` | `XMP-xmpDM:StartTimecode` |
 | `XMP:TapeName`, `XMP:AltTapeName`, `XMP:Scene`, `XMP:TakeNumber`, `XMP:ShotName`, `XMP:CameraLabel` | `XMP-xmpDM` production fields. xmpDM has no `Reel` property: the reel is `tapeName` (Premiere's Tape Name), `altTapeName` the alternate reel name. `XMP:Scene` also carries an IPTC Core scene code when that is what the file has |
 
 Rows follow the usual reconcile: a full scan re-probes every file and
 overwrites a row whose value differs, so a node indexed before these keys
 existed gains them on its next full scan (a differential scan only re-probes
-changed files).
+changed files). A clip uploaded through the browser or an agent upload is
+stored with only `format_name`, `video_codec` and `audio_codec` from ffprobe;
+it gains the other `ffprobe` rows, including the production fields, the next
+time its location is fully scanned.
 
 ### Tags and annotations
 

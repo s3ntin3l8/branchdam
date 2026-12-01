@@ -920,9 +920,28 @@ func flattenToStrings(row map[string]any) map[string]string {
 			out[k] = keywordsJSON(v)
 			continue
 		}
+		if FirstValueKeys[k] {
+			if arr, ok := v.([]any); ok {
+				if len(arr) == 0 {
+					continue
+				}
+				v = arr[0]
+			}
+		}
 		out[k] = fmt.Sprint(v)
 	}
 	return out
+}
+
+// FirstValueKeys are repeated tags where only the first entry is kept.
+// Sony NRT XML lists one LtcChange element per timecode discontinuity;
+// exiftool -j reports several as a JSON array, which fmt.Sprint would store
+// as "[08160000 11480100]". The first entry is the clip's starting LTC,
+// which is what docs/schema.md documents for these keys.
+var FirstValueKeys = map[string]bool{
+	"XML:LtcChangeTableLtcChangeValue":      true,
+	"XML:LtcChangeTableLtcChangeFrameCount": true,
+	"XML:LtcChangeTableLtcChangeStatus":     true,
 }
 
 // KeywordKeys are the list-valued keyword tags. exiftool reports several
