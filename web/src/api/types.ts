@@ -781,6 +781,10 @@ export interface AssetQueryParams {
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
   minQuality?: number;
+  // minAltitude / maxAltitude filter assets by their DJI flight track max
+  // altitude in meters (DJISRT:MaxAltRel, falling back to MaxAltAbs).
+  minAltitude?: number;
+  maxAltitude?: number;
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
   smart?: string;
@@ -885,6 +889,35 @@ export interface AssetLocation {
   setByUserId?: number;
   updatedAt: number;
   places: PlaceRef[];
+}
+
+export interface TrackPoint {
+  tMs: number;
+  lat: number;
+  lon: number;
+  altRel?: number;
+  altAbs?: number;
+}
+
+export interface AssetTrackFeature {
+  type: "Feature";
+  geometry:
+    | { type: "LineString"; coordinates: number[][] }
+    | { type: "Point"; coordinates: number[] };
+  properties: {
+    nodeId: number;
+    pointCount: number;
+    maxAltRel?: number;
+    maxAltAbs?: number;
+    distanceM: number;
+    points: TrackPoint[];
+  };
+}
+
+export interface AssetTrackGeoJSON {
+  type: "FeatureCollection";
+  bbox?: number[];
+  features: AssetTrackFeature[];
 }
 
 // CollectionQuery is a smart collection's stored filter set: the filter

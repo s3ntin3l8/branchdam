@@ -80,6 +80,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // Tags also change without a user action here: file keywords on a
         // scan commit and lineage copies on the server's coalesced refresh.
         void queryClient.invalidateQueries({ queryKey: ["tags"] });
+        void queryClient.invalidateQueries({ queryKey: ["asset-track"] });
         // A settings write from a second browser session broadcasts the same
         // coarse nudge as a scan progress tick (the hub has no per-topic
         // channel) -- this session's SettingsPage, if mounted, must still

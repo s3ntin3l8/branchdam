@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const mockMapInstance = {
   })),
   getZoom: vi.fn(() => 4),
   setView: vi.fn(),
+  fitBounds: vi.fn(),
   invalidateSize: vi.fn(),
 };
 
@@ -23,6 +24,11 @@ const mockLayerGroup = {
   addTo: vi.fn(() => mockLayerGroup),
   clearLayers: vi.fn(),
 };
+
+const mockPolylines: Array<{
+  latLngs: [number, number][];
+  addTo: ReturnType<typeof vi.fn>;
+}> = [];
 
 const mockCircleMarkers: Array<{
   coords: [number, number];
@@ -39,6 +45,11 @@ vi.mock("leaflet", () => ({
     map: vi.fn(() => mockMapInstance),
     tileLayer: vi.fn(() => mockTileLayer),
     layerGroup: vi.fn(() => mockLayerGroup),
+    polyline: vi.fn((latLngs: [number, number][]) => {
+      const p = { latLngs, addTo: vi.fn() };
+      mockPolylines.push(p);
+      return p;
+    }),
     circleMarker: vi.fn((coords: [number, number]) => {
       const handlers: Record<string, () => void> = {};
       const m = {
@@ -62,6 +73,7 @@ vi.mock("../api/client", () => ({
   api: {
     config: vi.fn(),
     getLocationPoints: vi.fn(),
+    getAssetTrack: vi.fn(),
   },
 }));
 
@@ -87,6 +99,7 @@ describe("MapPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCircleMarkers.length = 0;
+    mockPolylines.length = 0;
   });
 
   it("renders disabled message when map.enabled is false", async () => {
@@ -118,6 +131,32 @@ describe("MapPage", () => {
       { lat: 38.72, lon: -9.14, count: 1, assetId: 42 },
       { lat: 48.85, lon: 2.35, count: 5 },
     ]);
+    vi.mocked(api.getAssetTrack).mockResolvedValue({
+      type: "FeatureCollection",
+      bbox: [-9.14, 38.72, -9.13, 38.73],
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [-9.14, 38.72, 10],
+              [-9.13, 38.73, 45.2],
+            ],
+          },
+          properties: {
+            nodeId: 42,
+            pointCount: 2,
+            maxAltRel: 45.2,
+            distanceM: 1410,
+            points: [
+              { tMs: 0, lat: 38.72, lon: -9.14, altRel: 10 },
+              { tMs: 1000, lat: 38.73, lon: -9.13, altRel: 45.2 },
+            ],
+          },
+        },
+      ],
+    });
 
     renderMapPage();
 
@@ -137,8 +176,23 @@ describe("MapPage", () => {
     mockCircleMarkers[1].handlers.click();
     expect(mockMapInstance.setView).toHaveBeenCalledWith([48.85, 2.35], 6);
 
-    // Clicking single asset navigates to /assets/42.
+    // Clicking single asset selects it and draws its flight track.
     mockCircleMarkers[0].handlers.click();
+    await waitFor(() => {
+      expect(api.getAssetTrack).toHaveBeenCalledWith(42);
+    });
+    await waitFor(() => {
+      expect(mockPolylines).toHaveLength(1);
+    });
+    expect(mockPolylines[0].latLngs).toEqual([
+      [38.72, -9.14],
+      [38.73, -9.13],
+    ]);
+    expect(mockMapInstance.fitBounds).toHaveBeenCalled();
+    expect(screen.getByText(/45\.2 m/)).toBeInTheDocument();
+
+    // Clicking "View asset" navigates to /assets/42.
+    fireEvent.click(screen.getByRole("link", { name: "View asset" }));
     expect(await screen.findByText("Asset Detail Page")).toBeInTheDocument();
   });
 

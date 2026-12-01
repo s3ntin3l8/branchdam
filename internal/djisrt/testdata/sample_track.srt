@@ -1,0 +1,35 @@
+1
+00:00:00,000 --> 00:00:00,033
+<font size="28">FrameCnt: 1, DiffTime: 33ms
+2024-03-20 12:59:16,000
+[iso: 100] [shutter: 1/500.0] [fnum: 2.8] [latitude: 0.000000] [longitude: 0.000000] [rel_alt: 0.000 abs_alt: 0.000]</font>
+
+2
+00:00:00,500 --> 00:00:00,533
+<font size="28">FrameCnt: 16, DiffTime: 33ms
+2024-03-20 12:59:17,500
+[iso: 200] [shutter: 1/400.0] [fnum: 2.8] [latitude: 30.335100] [longitude: -81.655500] [rel_alt: 5.000 abs_alt: -33.800]</font>
+
+3
+00:00:01,000 --> 00:00:01,033
+<font size="28">FrameCnt: 31, DiffTime: 33ms
+2024-03-20 12:59:18,000
+[iso: 200] [shutter: 1/400.0] [fnum: 2.8] [latitude: 30.335150] [longitude: -81.655450] [rel_alt: 10.500 abs_alt: -28.300]</font>
+
+4
+00:00:01,500 --> 00:00:01,533
+<font size="28">FrameCnt: 46, DiffTime: 33ms
+2024-03-20 12:59:18,500
+[iso: 400] [shutter: 1/320.0] [fnum: 1.7] [latitude: 30.335200] [longitude: -81.655400] [rel_alt: 15.000 abs_alt: -23.800]</font>
+
+5
+00:00:02,000 --> 00:00:02,033
+<font size="28">FrameCnt: 61, DiffTime: 33ms
+2024-03-20 12:59:19,000
+[iso: 400] [shutter: 1/320.0] [fnum: 1.7] [latitude: 30.335250] [longitude: -81.655350] [rel_alt: 22.000 abs_alt: -16.800]</font>
+
+6
+00:00:02,350 --> 00:00:02,383
+<font size="28">FrameCnt: 71, DiffTime: 33ms
+2024-03-20 12:59:19,350
+[iso: 800] [shutter: 1/250.0] [fnum: 1.7] [latitude: 30.335300] [longitude: -81.655300] [rel_alt: 25.500 abs_alt: -13.300]</font>

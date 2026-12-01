@@ -20,6 +20,7 @@ import type {
   AssetQueryParams,
   AssetSyncStatus,
   AssetTag,
+  AssetTrackGeoJSON,
   AuditEntry,
   AuditQueryParams,
   AuditQueueParams,
@@ -315,6 +316,12 @@ export const api = {
     if (params.label?.trim()) qs.set("label", params.label.trim());
     if (params.undescribed) qs.set("undescribed", "true");
     if (params.minQuality) qs.set("minQuality", String(params.minQuality));
+    if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
+      qs.set("minAltitude", String(params.minAltitude));
+    }
+    if (params.maxAltitude !== undefined && Number.isFinite(params.maxAltitude)) {
+      qs.set("maxAltitude", String(params.maxAltitude));
+    }
     if (params.smart?.trim()) qs.set("smart", params.smart.trim());
     // With smart the server defaults to relevance, so an explicit "newest"
     // must be sent; without it "newest" is the default and stays implicit.
@@ -402,6 +409,7 @@ export const api = {
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
   getLocationPoints: (bbox: string, zoom: number) =>
     request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),
+  getAssetTrack: (id: number) => request<AssetTrackGeoJSON>(`/api/v1/assets/${id}/track`),
   listPlaces: () => request<{ places: Place[] }>("/api/v1/places"),
   createPlace: (body: PlaceInput) =>
     request<Place>("/api/v1/places", { method: "POST", body: JSON.stringify(body) }),

@@ -1,15 +1,11 @@
-// Package djisrt parses just enough of a DJI drone's ".srt" flight-telemetry
-// sidecar to pull out ONE representative GPS point (the first frame's fix).
-// It is deliberately NOT a full flight-path/track parser -- issue #229 scopes
-// it to a single point, matching the single geotag internal/probe already
-// extracts from a still photo's EXIF. If a future issue wants the full
-// per-second track (speed, heading, every fix), that is new scope, not an
-// extension of this package's contract.
+// Package djisrt parses a DJI drone's ".srt" flight-telemetry sidecar, either
+// for a single representative GPS point (ParseFirstPoint) or for the full
+// per-frame telemetry track (ParseFrames / ParseTrack).
 //
 // DJI (and several similar consumer drones) write a subtitle-formatted
-// sidecar alongside the flight video -- one .srt "cue" roughly per second,
-// each cue's text line embedding flight telemetry (GPS, altitude, gimbal,
-// camera settings) as plain text rather than as real SRT subtitle content.
+// sidecar alongside the flight video -- one .srt "cue" per frame or second,
+// each cue's text line embedding flight telemetry (GPS, altitude, camera
+// settings) as plain text rather than as real SRT subtitle content.
 // This is never muxed into the video container, so exiftool/ffprobe never
 // see it when probing the .MP4 itself -- see internal/pipeline's videoExts,
 // which deliberately does NOT include ".srt".
@@ -30,8 +26,7 @@
 // specifically to consume it). This parser accepts either, and is
 // deliberately tolerant of whitespace/case variance around the bracketed
 // keys (a space before the colon, e.g. "[latitude : ...]", has been observed
-// on some firmware) -- but does not attempt to enumerate every DJI model's
-// exact field list, since it only needs the first fix.
+// on some firmware).
 package djisrt
 
 import (
@@ -41,16 +36,35 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
-// Point is a single geotagged fix extracted from a .srt sidecar -- one GPS
-// point, not a flight path. Latitude/Longitude are signed decimal degrees,
-// the same convention as probe.ExifResult.GPSLatitude/GPSLongitude
-// (hemisphere-corrected, not an unsigned EXIF magnitude+ref pair).
+// Point is a single geotagged fix extracted from a .srt sidecar.
+// Latitude/Longitude are signed decimal degrees, the same convention as
+// probe.ExifResult.GPSLatitude/GPSLongitude (hemisphere-corrected, not an
+// unsigned EXIF magnitude+ref pair).
 type Point struct {
 	Latitude  float64
 	Longitude float64
 }
+
+// Frame is a single telemetry fix extracted from a DJI .srt cue.
+// Optional fields (RelAlt, AbsAlt, ISO, Shutter, FNum) are nil / empty
+// when absent from the cue.
+type Frame struct {
+	TimeOffsetMs int64
+	Latitude     float64
+	Longitude    float64
+	RelAlt       *float64
+	AbsAlt       *float64
+	ISO          *int
+	Shutter      string
+	FNum         *float64
+}
+
+// TrackIntervalMs is the minimum spacing between intermediate points when
+// downsampling a flight track (at most 1 point per second).
+const TrackIntervalMs int64 = 1000
 
 // ErrNoGPSData is returned when no cue in the file carries a GPS point
 // recognizable by either supported format (see package doc).
@@ -60,12 +74,19 @@ var ErrNoGPSData = errors.New("djisrt: no GPS coordinates found in file")
 // key-value format, e.g. "[latitude: 30.123456]". Case-insensitive and
 // tolerant of a space before the colon -- see package doc.
 var (
+	srtTimeRe = regexp.MustCompile(`^(\d{2,}):(\d{2}):(\d{2})[,.](\d{3})\s*-->`)
+
 	latBracketRe = regexp.MustCompile(`(?i)\[\s*latitude\s*:\s*(-?\d+(?:\.\d+)?)\s*\]`)
 	lonBracketRe = regexp.MustCompile(`(?i)\[\s*longitude\s*:\s*(-?\d+(?:\.\d+)?)\s*\]`)
+	relAltRe     = regexp.MustCompile(`(?i)\brel_alt\s*:\s*(-?\d+(?:\.\d+)?)`)
+	absAltRe     = regexp.MustCompile(`(?i)\babs_alt\s*:\s*(-?\d+(?:\.\d+)?)`)
+	isoRe        = regexp.MustCompile(`(?i)\[\s*iso\s*:\s*(\d+)\s*\]`)
+	shutterRe    = regexp.MustCompile(`(?i)\[\s*shutter\s*:\s*([^\]]+?)\s*\]`)
+	fnumRe       = regexp.MustCompile(`(?i)\[\s*fnum\s*:\s*(\d+(?:\.\d+)?)\s*\]`)
 
 	// gpsParenRe matches the older "GPS(longitude,latitude,altitude)"
 	// inline format -- note the longitude-first ordering, see package doc.
-	gpsParenRe = regexp.MustCompile(`(?i)GPS\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*-?\d+(?:\.\d+)?\s*\)`)
+	gpsParenRe = regexp.MustCompile(`(?i)GPS\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)`)
 )
 
 // ParseFirstPoint reads a DJI .srt sidecar from r and returns the first GPS
@@ -108,18 +129,97 @@ func ParseFirstPoint(r io.Reader) (Point, error) {
 	return Point{}, ErrNoGPSData
 }
 
-// extractPoint tries both supported formats against a single line/cue of
-// text and reports whether it found a usable point. A syntactically parsed
-// coordinate is still rejected (ok=false, ParseFirstPoint keeps scanning) if
-// it fails isValidFix -- see that function's doc comment.
-func extractPoint(text string) (Point, bool) {
+// ParseFrames reads a DJI .srt sidecar from r and returns every valid
+// telemetry frame in file order. Returns ErrNoGPSData if no recognizable
+// coordinate ever appears.
+func ParseFrames(r io.Reader) ([]Frame, error) {
+	scanner := bufio.NewScanner(r)
+	buf := make([]byte, 0, 4096)
+	scanner.Buffer(buf, 1<<20)
+
+	var frames []Frame
+	var currentOffsetMs int64
+	for scanner.Scan() {
+		line := scanner.Text()
+		if ms, ok := parseSRTTimeMs(line); ok {
+			currentOffsetMs = ms
+			continue
+		}
+		if f, ok := extractFrame(line, currentOffsetMs); ok {
+			frames = append(frames, f)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("djisrt: read: %w", err)
+	}
+	if len(frames) == 0 {
+		return nil, ErrNoGPSData
+	}
+	return frames, nil
+}
+
+// ParseTrack reads a DJI .srt sidecar from r and returns its telemetry frames
+// downsampled to at most one point per second (TrackIntervalMs), always
+// preserving the first and last valid points.
+func ParseTrack(r io.Reader) ([]Frame, error) {
+	frames, err := ParseFrames(r)
+	if err != nil {
+		return nil, err
+	}
+	return Downsample(frames, TrackIntervalMs), nil
+}
+
+// Downsample thins frames so intermediate points are at least minIntervalMs
+// apart, while always keeping the first and last frames when len(frames) >= 2.
+func Downsample(frames []Frame, minIntervalMs int64) []Frame {
+	if len(frames) <= 2 || minIntervalMs <= 0 {
+		out := make([]Frame, len(frames))
+		copy(out, frames)
+		return out
+	}
+	out := make([]Frame, 0, len(frames))
+	out = append(out, frames[0])
+	lastKept := frames[0]
+	for i := 1; i < len(frames)-1; i++ {
+		if frames[i].TimeOffsetMs-lastKept.TimeOffsetMs >= minIntervalMs {
+			out = append(out, frames[i])
+			lastKept = frames[i]
+		}
+	}
+	out = append(out, frames[len(frames)-1])
+	return out
+}
+
+func parseSRTTimeMs(line string) (int64, bool) {
+	m := srtTimeRe.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return 0, false
+	}
+	h, err1 := strconv.ParseInt(m[1], 10, 64)
+	min, err2 := strconv.ParseInt(m[2], 10, 64)
+	sec, err3 := strconv.ParseInt(m[3], 10, 64)
+	ms, err4 := strconv.ParseInt(m[4], 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		return 0, false
+	}
+	return ((h*3600+min*60+sec)*1000 + ms), true
+}
+
+// extractFrame parses a single telemetry line into a Frame at offsetMs.
+func extractFrame(text string, offsetMs int64) (Frame, bool) {
 	latM := latBracketRe.FindStringSubmatch(text)
 	lonM := lonBracketRe.FindStringSubmatch(text)
 	if latM != nil && lonM != nil {
 		lat, errLat := strconv.ParseFloat(latM[1], 64)
 		lon, errLon := strconv.ParseFloat(lonM[1], 64)
 		if errLat == nil && errLon == nil && isValidFix(lat, lon) {
-			return Point{Latitude: lat, Longitude: lon}, true
+			f := Frame{
+				TimeOffsetMs: offsetMs,
+				Latitude:     lat,
+				Longitude:    lon,
+			}
+			populateOptionalFields(&f, text)
+			return f, true
 		}
 	}
 
@@ -127,11 +227,58 @@ func extractPoint(text string) (Point, bool) {
 		lon, errLon := strconv.ParseFloat(m[1], 64)
 		lat, errLat := strconv.ParseFloat(m[2], 64)
 		if errLat == nil && errLon == nil && isValidFix(lat, lon) {
-			return Point{Latitude: lat, Longitude: lon}, true
+			f := Frame{
+				TimeOffsetMs: offsetMs,
+				Latitude:     lat,
+				Longitude:    lon,
+			}
+			if alt, err := strconv.ParseFloat(m[3], 64); err == nil {
+				f.RelAlt = &alt
+			}
+			populateOptionalFields(&f, text)
+			return f, true
 		}
 	}
 
-	return Point{}, false
+	return Frame{}, false
+}
+
+func populateOptionalFields(f *Frame, text string) {
+	if m := relAltRe.FindStringSubmatch(text); m != nil {
+		if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+			f.RelAlt = &v
+		}
+	}
+	if m := absAltRe.FindStringSubmatch(text); m != nil {
+		if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+			f.AbsAlt = &v
+		}
+	}
+	if m := isoRe.FindStringSubmatch(text); m != nil {
+		if v, err := strconv.Atoi(m[1]); err == nil {
+			f.ISO = &v
+		}
+	}
+	if m := shutterRe.FindStringSubmatch(text); m != nil {
+		f.Shutter = strings.TrimSpace(m[1])
+	}
+	if m := fnumRe.FindStringSubmatch(text); m != nil {
+		if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+			f.FNum = &v
+		}
+	}
+}
+
+// extractPoint tries both supported formats against a single line/cue of
+// text and reports whether it found a usable point. A syntactically parsed
+// coordinate is still rejected (ok=false, ParseFirstPoint keeps scanning) if
+// it fails isValidFix -- see that function's doc comment.
+func extractPoint(text string) (Point, bool) {
+	f, ok := extractFrame(text, 0)
+	if !ok {
+		return Point{}, false
+	}
+	return Point{Latitude: f.Latitude, Longitude: f.Longitude}, true
 }
 
 // isValidFix rejects two classes of syntactically-parsed-but-unusable

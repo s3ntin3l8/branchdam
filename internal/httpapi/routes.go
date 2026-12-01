@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -87,6 +88,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/assets/{id}/location", s.handleGetAssetLocation)
 	huma.Put(api, "/api/v1/assets/{id}/location", s.handlePutAssetLocation)
 	huma.Delete(api, "/api/v1/assets/{id}/location", s.handleDeleteAssetLocation)
+	huma.Get(api, "/api/v1/assets/{id}/track", s.handleGetAssetTrack)
 	huma.Get(api, "/api/v1/locations", s.handleListLocations)
 	huma.Get(api, "/api/v1/locations/points", s.handleListLocationPoints)
 	huma.Get(api, "/api/v1/assets/{id}/people", s.handleGetAssetPeople)
@@ -531,6 +533,10 @@ type ListAssetsInput struct {
 	// smart-search worker; docs/smart-search.md "Quality scores") is at
 	// least this. Unscored assets never match. 0 disables it.
 	MinQuality int64 `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
+	// MinAltitude and MaxAltitude filter assets by their DJI flight track
+	// max altitude in meters (DJISRT:MaxAltRel, falling back to MaxAltAbs).
+	MinAltitude string `query:"minAltitude" maxLength:"32"`
+	MaxAltitude string `query:"maxAltitude" maxLength:"32"`
 	// Smart is a semantic search (docs/smart-search.md): assets whose
 	// frames look like the text, e.g. "red car on a bridge". It combines
 	// with every other filter (only the filtered assets are ranked) and is
@@ -585,6 +591,7 @@ type metadataFilters struct {
 	label                    sql.NullString
 	undescribed              sql.NullInt64
 	minQuality               sql.NullFloat64
+	minAltitude, maxAltitude sql.NullFloat64
 }
 
 // metadataFilterParams validates and converts the capture-range, rating
@@ -632,6 +639,26 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	if in.MinQuality > 0 {
 		f.minQuality = sql.NullFloat64{Float64: float64(in.MinQuality), Valid: true}
 	}
+	parseAlt := func(name, raw string) (sql.NullFloat64, error) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return sql.NullFloat64{}, nil
+		}
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return sql.NullFloat64{}, huma.Error422UnprocessableEntity(name + " must be a finite number")
+		}
+		return sql.NullFloat64{Float64: v, Valid: true}, nil
+	}
+	if f.minAltitude, err = parseAlt("minAltitude", in.MinAltitude); err != nil {
+		return f, err
+	}
+	if f.maxAltitude, err = parseAlt("maxAltitude", in.MaxAltitude); err != nil {
+		return f, err
+	}
+	if f.minAltitude.Valid && f.maxAltitude.Valid && f.maxAltitude.Float64 < f.minAltitude.Float64 {
+		return f, huma.Error422UnprocessableEntity("maxAltitude must be at least minAltitude")
+	}
 	return f, nil
 }
 
@@ -660,6 +687,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+				MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
@@ -667,6 +695,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+				MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
 			})
 		}
 		if err != nil {
@@ -704,6 +733,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: in.Limit, Offset: in.Offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+			MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
@@ -725,6 +755,8 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			Label:             f.meta.label,
 			Undescribed:       f.meta.undescribed,
 			MinQuality:        f.meta.minQuality,
+			MinAltitude:       f.meta.minAltitude,
+			MaxAltitude:       f.meta.maxAltitude,
 			LifecycleState:    f.lifecycleState,
 			CameraModel:       f.cameraModel,
 			GraphStatus:       f.graphStatus,
@@ -823,6 +855,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+			MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
 		})
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
@@ -838,6 +871,8 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Label:             f.meta.label,
 		Undescribed:       f.meta.undescribed,
 		MinQuality:        f.meta.minQuality,
+		MinAltitude:       f.meta.minAltitude,
+		MaxAltitude:       f.meta.maxAltitude,
 		LifecycleState:    f.lifecycleState,
 		CameraModel:       f.cameraModel,
 		GraphStatus:       f.graphStatus,

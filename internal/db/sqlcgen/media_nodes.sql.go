@@ -124,7 +124,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?12, '[]')) AS j
+    FROM json_each(coalesce(?14, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -138,17 +138,19 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS REAL) AS min_quality,
-                   CAST(?10 AS TEXT) AS label_query,
-                   CAST(?11 AS INTEGER) AS undescribed,
-                   CAST(?12 AS TEXT) AS smart_query) AS p
+                   CAST(?10 AS REAL) AS min_altitude,
+                   CAST(?11 AS REAL) AS max_altitude,
+                   CAST(?12 AS TEXT) AS label_query,
+                   CAST(?13 AS INTEGER) AS undescribed,
+                   CAST(?14 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?13
-       OR (?13 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (camera_model = ?14 OR ?14 IS NULL)
-  AND (graph_status = ?15 OR ?15 IS NULL)
-  AND (storage_location_id = ?16 OR ?16 IS NULL)
-  AND (uploaded_by_user_id = ?17 OR ?17 IS NULL)
+WHERE (lifecycle_state = ?15
+       OR (?15 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (camera_model = ?16 OR ?16 IS NULL)
+  AND (graph_status = ?17 OR ?17 IS NULL)
+  AND (storage_location_id = ?18 OR ?18 IS NULL)
+  AND (uploaded_by_user_id = ?19 OR ?19 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -196,6 +198,18 @@ WHERE (lifecycle_state = ?13
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 `
 
 type CountMediaNodesFilteredParams struct {
@@ -208,6 +222,8 @@ type CountMediaNodesFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	MinQuality        sql.NullFloat64
+	MinAltitude       sql.NullFloat64
+	MaxAltitude       sql.NullFloat64
 	Label             sql.NullString
 	Undescribed       sql.NullInt64
 	Smart             sql.NullString
@@ -239,6 +255,8 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,
@@ -263,7 +281,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?12, '[]')) AS j
+    FROM json_each(coalesce(?14, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -277,9 +295,11 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS REAL) AS min_quality,
-                   CAST(?10 AS TEXT) AS label_query,
-                   CAST(?11 AS INTEGER) AS undescribed,
-                   CAST(?12 AS TEXT) AS smart_query) AS p
+                   CAST(?10 AS REAL) AS min_altitude,
+                   CAST(?11 AS REAL) AS max_altitude,
+                   CAST(?12 AS TEXT) AS label_query,
+                   CAST(?13 AS INTEGER) AS undescribed,
+                   CAST(?14 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -330,6 +350,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 `
 
 type CountMediaNodesSearchParams struct {
@@ -342,6 +374,8 @@ type CountMediaNodesSearchParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	MinQuality   sql.NullFloat64
+	MinAltitude  sql.NullFloat64
+	MaxAltitude  sql.NullFloat64
 	Label        sql.NullString
 	Undescribed  sql.NullInt64
 	Smart        sql.NullString
@@ -366,6 +400,8 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,
@@ -1373,7 +1409,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?14, '[]')) AS j
+    FROM json_each(coalesce(?16, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1394,10 +1430,12 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS REAL) AS min_quality,
-                   CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS INTEGER) AS undescribed,
-                   CAST(?14 AS TEXT) AS smart_query,
-                   CAST(?15 AS TEXT) AS sort_key) AS p
+                   CAST(?12 AS REAL) AS min_altitude,
+                   CAST(?13 AS REAL) AS max_altitude,
+                   CAST(?14 AS TEXT) AS label_query,
+                   CAST(?15 AS INTEGER) AS undescribed,
+                   CAST(?16 AS TEXT) AS smart_query,
+                   CAST(?17 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -1448,6 +1486,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -1483,6 +1533,8 @@ type ListMediaNodesParams struct {
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
 	MinQuality   sql.NullFloat64
+	MinAltitude  sql.NullFloat64
+	MaxAltitude  sql.NullFloat64
 	Label        sql.NullString
 	Undescribed  sql.NullInt64
 	Smart        sql.NullString
@@ -1515,6 +1567,8 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,
@@ -1585,7 +1639,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?14, '[]')) AS j
+    FROM json_each(coalesce(?16, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1606,18 +1660,20 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS REAL) AS min_quality,
-                   CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS INTEGER) AS undescribed,
-                   CAST(?14 AS TEXT) AS smart_query,
-                   CAST(?15 AS TEXT) AS sort_key) AS p
+                   CAST(?12 AS REAL) AS min_altitude,
+                   CAST(?13 AS REAL) AS max_altitude,
+                   CAST(?14 AS TEXT) AS label_query,
+                   CAST(?15 AS INTEGER) AS undescribed,
+                   CAST(?16 AS TEXT) AS smart_query,
+                   CAST(?17 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?16
-       OR (?16 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (camera_model = ?17 OR ?17 IS NULL)
-  AND (graph_status = ?18 OR ?18 IS NULL)
-  AND (storage_location_id = ?19 OR ?19 IS NULL)
-  AND (uploaded_by_user_id = ?20 OR ?20 IS NULL)
+WHERE (lifecycle_state = ?18
+       OR (?18 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (camera_model = ?19 OR ?19 IS NULL)
+  AND (graph_status = ?20 OR ?20 IS NULL)
+  AND (storage_location_id = ?21 OR ?21 IS NULL)
+  AND (uploaded_by_user_id = ?22 OR ?22 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -1665,6 +1721,18 @@ WHERE (lifecycle_state = ?16
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -1700,6 +1768,8 @@ type ListMediaNodesFilteredParams struct {
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
 	MinQuality        sql.NullFloat64
+	MinAltitude       sql.NullFloat64
+	MaxAltitude       sql.NullFloat64
 	Label             sql.NullString
 	Undescribed       sql.NullInt64
 	Smart             sql.NullString
@@ -1740,6 +1810,8 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,

@@ -52,10 +52,14 @@ import (
 // read, so a file that changed since (a copy still in progress) is read
 // again.
 const (
-	djiStatusKey = "DJISRT:Status"
-	djiStampKey  = "DJISRT:Stamp"
-	djiLatKey    = "DJISRT:GPSLatitude"
-	djiLonKey    = "DJISRT:GPSLongitude"
+	djiStatusKey    = "DJISRT:Status"
+	djiStampKey     = "DJISRT:Stamp"
+	djiLatKey       = "DJISRT:GPSLatitude"
+	djiLonKey       = "DJISRT:GPSLongitude"
+	djiMaxAltRelKey = "DJISRT:MaxAltRel"
+	djiMaxAltAbsKey = "DJISRT:MaxAltAbs"
+	djiDistanceMKey = "DJISRT:DistanceM"
+	djiBBoxKey      = "DJISRT:BBox"
 )
 
 // placeRefreshChunk bounds the nodes RefreshPlace writes per transaction.
@@ -423,7 +427,7 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 		type result struct {
 			nodeID int64
 			stamp  string
-			point  djisrt.Point
+			track  []djisrt.Frame
 			ok     bool
 		}
 		var results []result
@@ -431,26 +435,30 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			pt, ok, err := w.readSRT(row.FilePath)
+			track, ok, err := w.readSRT(row.FilePath)
 			if err != nil {
 				// Unmounted share or permission problem: record nothing,
 				// retry on a later pass.
 				w.log.Debug("geotag: read .srt failed", "node", row.ID, "err", err)
 				continue
 			}
-			results = append(results, result{nodeID: row.ID, stamp: row.Stamp, point: pt, ok: ok})
+			results = append(results, result{nodeID: row.ID, stamp: row.Stamp, track: track, ok: ok})
 		}
 		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			for _, r := range results {
 				status := "none"
-				if r.ok {
+				if r.ok && len(r.track) > 0 {
 					status = "ok"
-					for k, v := range map[string]float64{djiLatKey: r.point.Latitude, djiLonKey: r.point.Longitude} {
+					first := r.track[0]
+					for k, v := range map[string]float64{djiLatKey: first.Latitude, djiLonKey: first.Longitude} {
 						if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 							NodeID: r.nodeID, Source: "internal", Key: k, Value: strconv.FormatFloat(v, 'f', -1, 64),
 						}); err != nil {
 							return err
 						}
+					}
+					if err := recordTrackForPairedVideosTx(ctx, q, r.nodeID, r.track); err != nil {
+						return err
 					}
 				}
 				for k, v := range map[string]string{djiStatusKey: status, djiStampKey: r.stamp} {
@@ -473,20 +481,143 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 	}
 }
 
-// readSRT parses the first fix of a DJI .srt. ok is false for a readable
-// file that is not telemetry or has no valid fix; err is set only when the
-// file could not be opened.
-func (w *Worker) readSRT(path string) (djisrt.Point, bool, error) {
+// readSRT parses the downsampled flight track of a DJI .srt. ok is false for
+// a readable file that is not telemetry or has no valid fix; err is set only
+// when the file could not be opened.
+func (w *Worker) readSRT(path string) ([]djisrt.Frame, bool, error) {
 	f, err := w.guard.OpenRead(path)
 	if err != nil {
-		return djisrt.Point{}, false, err
+		return nil, false, err
 	}
 	defer func() { _ = f.Close() }()
-	pt, err := djisrt.ParseFirstPoint(f)
-	if err != nil || !geo.Valid(pt.Latitude, pt.Longitude) {
-		return djisrt.Point{}, false, nil
+	track, err := djisrt.ParseTrack(f)
+	if err != nil || len(track) == 0 || !geo.Valid(track[0].Latitude, track[0].Longitude) {
+		return nil, false, nil
 	}
-	return pt, true, nil
+	return track, true, nil
+}
+
+func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64, track []djisrt.Frame) error {
+	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
+	if err != nil {
+		return fmt.Errorf("list paired dji videos: %w", err)
+	}
+	if len(videos) == 0 {
+		return nil
+	}
+	summary := summarizeTrack(track)
+	for _, vid := range videos {
+		if err := q.DeleteNodeTrack(ctx, vid); err != nil {
+			return fmt.Errorf("delete node track %d: %w", vid, err)
+		}
+		for _, pt := range track {
+			if err := q.InsertNodeTrackPoint(ctx, sqlcgen.InsertNodeTrackPointParams{
+				NodeID: vid,
+				TMs:    pt.TimeOffsetMs,
+				Lat:    pt.Latitude,
+				Lon:    pt.Longitude,
+				AltRel: nullFloat64Ptr(pt.RelAlt),
+				AltAbs: nullFloat64Ptr(pt.AbsAlt),
+			}); err != nil {
+				return fmt.Errorf("insert node track point %d: %w", vid, err)
+			}
+		}
+		if err := writeTrackSummaryTx(ctx, q, vid, summary); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type trackSummary struct {
+	hasMaxRel bool
+	maxRel    float64
+	hasMaxAbs bool
+	maxAbs    float64
+	distanceM float64
+	bbox      string
+}
+
+func summarizeTrack(track []djisrt.Frame) trackSummary {
+	var s trackSummary
+	minLat, maxLat := track[0].Latitude, track[0].Latitude
+	minLon, maxLon := track[0].Longitude, track[0].Longitude
+	for i, pt := range track {
+		if pt.Latitude < minLat {
+			minLat = pt.Latitude
+		}
+		if pt.Latitude > maxLat {
+			maxLat = pt.Latitude
+		}
+		if pt.Longitude < minLon {
+			minLon = pt.Longitude
+		}
+		if pt.Longitude > maxLon {
+			maxLon = pt.Longitude
+		}
+		if pt.RelAlt != nil && (!s.hasMaxRel || *pt.RelAlt > s.maxRel) {
+			s.maxRel = *pt.RelAlt
+			s.hasMaxRel = true
+		}
+		if pt.AbsAlt != nil && (!s.hasMaxAbs || *pt.AbsAlt > s.maxAbs) {
+			s.maxAbs = *pt.AbsAlt
+			s.hasMaxAbs = true
+		}
+		if i > 0 {
+			s.distanceM += geo.DistanceKm(track[i-1].Latitude, track[i-1].Longitude, pt.Latitude, pt.Longitude) * 1000.0
+		}
+	}
+	s.bbox = fmt.Sprintf("%s,%s,%s,%s",
+		strconv.FormatFloat(minLon, 'f', -1, 64),
+		strconv.FormatFloat(minLat, 'f', -1, 64),
+		strconv.FormatFloat(maxLon, 'f', -1, 64),
+		strconv.FormatFloat(maxLat, 'f', -1, 64),
+	)
+	return s
+}
+
+func writeTrackSummaryTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, s trackSummary) error {
+	if s.hasMaxRel {
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: nodeID, Source: "internal", Key: djiMaxAltRelKey, Value: strconv.FormatFloat(s.maxRel, 'f', 3, 64),
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+			NodeID: nodeID, Source: "internal", Key: djiMaxAltRelKey,
+		}); err != nil {
+			return err
+		}
+	}
+	if s.hasMaxAbs {
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: nodeID, Source: "internal", Key: djiMaxAltAbsKey, Value: strconv.FormatFloat(s.maxAbs, 'f', 3, 64),
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+			NodeID: nodeID, Source: "internal", Key: djiMaxAltAbsKey,
+		}); err != nil {
+			return err
+		}
+	}
+	if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+		NodeID: nodeID, Source: "internal", Key: djiDistanceMKey, Value: strconv.FormatFloat(s.distanceM, 'f', 2, 64),
+	}); err != nil {
+		return err
+	}
+	return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+		NodeID: nodeID, Source: "internal", Key: djiBBoxKey, Value: s.bbox,
+	})
+}
+
+func nullFloat64Ptr(v *float64) sql.NullFloat64 {
+	if v == nil {
+		return sql.NullFloat64{}
+	}
+	return sql.NullFloat64{Float64: *v, Valid: true}
 }
 
 // pass walks every candidate once, in node-id order, one writer

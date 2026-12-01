@@ -271,6 +271,54 @@ func TestDJITelemetryProxyLocatesTheVideo(t *testing.T) {
 	}
 }
 
+func TestDJITelemetryStoresTrackAndSummaryOnVideo(t *testing.T) {
+	e := newEnv(t)
+	video := e.nodeNamed("DJI_0010", ".mp4")
+	srt := e.nodeNamed("DJI_0010", ".srt")
+	b, err := os.ReadFile("../djisrt/testdata/sample_track.srt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.writeFile("DJI_0010.srt", b)
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	e.run()
+
+	track, err := e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track) != 3 {
+		t.Fatalf("len(track) = %d, want 3 downsampled points", len(track))
+	}
+	if track[0].TMs != 500 || track[len(track)-1].TMs != 2350 {
+		t.Fatalf("track t_ms endpoints = [%d, %d], want [500, 2350]", track[0].TMs, track[len(track)-1].TMs)
+	}
+
+	meta, err := e.db.Reader.ListNodeMetadata(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, m := range meta {
+		if m.Source == "internal" {
+			got[m.Key] = m.Value
+		}
+	}
+	if got[djiMaxAltRelKey] != "25.500" {
+		t.Errorf("DJISRT:MaxAltRel = %q, want 25.500", got[djiMaxAltRelKey])
+	}
+	if got[djiMaxAltAbsKey] != "-13.300" {
+		t.Errorf("DJISRT:MaxAltAbs = %q, want -13.300", got[djiMaxAltAbsKey])
+	}
+	if got[djiDistanceMKey] == "" || got[djiDistanceMKey] == "0.00" {
+		t.Errorf("DJISRT:DistanceM = %q, want > 0", got[djiDistanceMKey])
+	}
+	if got[djiBBoxKey] == "" {
+		t.Errorf("DJISRT:BBox missing")
+	}
+}
+
 // A device can attach a PROXY_OF edge with any evidence to a node it does
 // not own. Without telemetry in a file next to the video, nothing happens.
 func TestDJIEvidenceAloneLocatesNothing(t *testing.T) {

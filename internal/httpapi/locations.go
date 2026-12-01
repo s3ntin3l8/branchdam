@@ -44,7 +44,7 @@ func isLocationReadAPI(method, path string) bool {
 		return false
 	}
 	parts := strings.Split(rest, "/")
-	return len(parts) == 2 && parts[0] != "" && parts[1] == "location"
+	return len(parts) == 2 && parts[0] != "" && (parts[1] == "location" || parts[1] == "track")
 }
 
 // isLocationWriteAPI reports the paths whose writes a non-admin person
@@ -69,7 +69,7 @@ func isLocationWriteAPI(path string) bool {
 		return false
 	}
 	parts := strings.Split(rest, "/")
-	return len(parts) == 2 && parts[0] != "" && parts[1] == "location"
+	return len(parts) == 2 && parts[0] != "" && (parts[1] == "location" || parts[1] == "track")
 }
 
 type placeRefDTO struct {
@@ -183,6 +183,136 @@ func (s *Server) handleGetAssetLocation(ctx context.Context, in *AssetPathInput)
 	}
 	out := &AssetLocationOutput{}
 	out.Body.Location = loc
+	return out, nil
+}
+
+type trackPointDTO struct {
+	TMs    int64    `json:"tMs"`
+	Lat    float64  `json:"lat"`
+	Lon    float64  `json:"lon"`
+	AltRel *float64 `json:"altRel,omitempty"`
+	AltAbs *float64 `json:"altAbs,omitempty"`
+}
+
+type trackGeometryDTO struct {
+	Type        string `json:"type"`
+	Coordinates any    `json:"coordinates"`
+}
+
+type trackPropertiesDTO struct {
+	NodeID     int64           `json:"nodeId"`
+	PointCount int             `json:"pointCount"`
+	MaxAltRel  *float64        `json:"maxAltRel,omitempty"`
+	MaxAltAbs  *float64        `json:"maxAltAbs,omitempty"`
+	DistanceM  float64         `json:"distanceM"`
+	Points     []trackPointDTO `json:"points"`
+}
+
+type trackFeatureDTO struct {
+	Type       string             `json:"type"`
+	Geometry   trackGeometryDTO   `json:"geometry"`
+	Properties trackPropertiesDTO `json:"properties"`
+}
+
+// AssetTrackOutput is a GeoJSON FeatureCollection representing a video asset's
+// downsampled DJI flight track.
+type AssetTrackOutput struct {
+	Body struct {
+		Type     string            `json:"type"`
+		BBox     []float64         `json:"bbox,omitempty"`
+		Features []trackFeatureDTO `json:"features"`
+	}
+}
+
+func (s *Server) handleGetAssetTrack(ctx context.Context, in *AssetPathInput) (*AssetTrackOutput, error) {
+	if err := s.enrichmentNode(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Reader.ListNodeTrack(ctx, in.ID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get track", err)
+	}
+	out := &AssetTrackOutput{}
+	out.Body.Type = "FeatureCollection"
+	if len(rows) == 0 {
+		out.Body.Features = []trackFeatureDTO{}
+		return out, nil
+	}
+
+	points := make([]trackPointDTO, len(rows))
+	coords := make([][]float64, len(rows))
+	minLat, maxLat := rows[0].Lat, rows[0].Lat
+	minLon, maxLon := rows[0].Lon, rows[0].Lon
+	var maxAltRel, maxAltAbs *float64
+	var distanceM float64
+
+	for i, r := range rows {
+		if r.Lat < minLat {
+			minLat = r.Lat
+		}
+		if r.Lat > maxLat {
+			maxLat = r.Lat
+		}
+		if r.Lon < minLon {
+			minLon = r.Lon
+		}
+		if r.Lon > maxLon {
+			maxLon = r.Lon
+		}
+		if i > 0 {
+			distanceM += geo.DistanceKm(rows[i-1].Lat, rows[i-1].Lon, r.Lat, r.Lon) * 1000.0
+		}
+		pt := trackPointDTO{
+			TMs: r.TMs,
+			Lat: r.Lat,
+			Lon: r.Lon,
+		}
+		if r.AltRel.Valid {
+			v := r.AltRel.Float64
+			pt.AltRel = &v
+			if maxAltRel == nil || v > *maxAltRel {
+				c := v
+				maxAltRel = &c
+			}
+			coords[i] = []float64{r.Lon, r.Lat, v}
+		} else {
+			coords[i] = []float64{r.Lon, r.Lat}
+		}
+		if r.AltAbs.Valid {
+			v := r.AltAbs.Float64
+			pt.AltAbs = &v
+			if maxAltAbs == nil || v > *maxAltAbs {
+				c := v
+				maxAltAbs = &c
+			}
+		}
+		points[i] = pt
+	}
+
+	geom := trackGeometryDTO{
+		Type:        "LineString",
+		Coordinates: coords,
+	}
+	if len(coords) == 1 {
+		geom = trackGeometryDTO{
+			Type:        "Point",
+			Coordinates: coords[0],
+		}
+	}
+
+	out.Body.BBox = []float64{minLon, minLat, maxLon, maxLat}
+	out.Body.Features = []trackFeatureDTO{{
+		Type:     "Feature",
+		Geometry: geom,
+		Properties: trackPropertiesDTO{
+			NodeID:     in.ID,
+			PointCount: len(rows),
+			MaxAltRel:  maxAltRel,
+			MaxAltAbs:  maxAltAbs,
+			DistanceM:  math.Round(distanceM*100) / 100,
+			Points:     points,
+		},
+	}}
 	return out, nil
 }
 
