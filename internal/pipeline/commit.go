@@ -826,6 +826,14 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			log.Debug("pipeline: media_nodes promoted columns reconciled", "nodeID", node.ID)
 		}
 	}
+	if r.PHash != nil && (!node.Phash.Valid || node.Phash.Int64 != *r.PHash) {
+		if err := q.UpdateMediaNodePHash(ctx, sqlcgen.UpdateMediaNodePHashParams{
+			ID:    node.ID,
+			Phash: sql.NullInt64{Int64: *r.PHash, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("update media_node phash: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -984,14 +992,20 @@ func ffprobeMetadata(r Result) map[string]string {
 }
 
 // internalMetadata assembles the source='internal' rows derived from probe
-// fields (such as which tag produced captured_at_unix).
+// fields (such as which tag produced captured_at_unix or where a video pHash
+// frame was sampled).
 func internalMetadata(r Result) map[string]string {
-	if r.CapturedAtSource == "" {
+	kv := make(map[string]string, 2)
+	if r.CapturedAtSource != "" {
+		kv[probe.CaptureTimeSourceMetadataKey] = r.CapturedAtSource
+	}
+	if r.PHashSource != "" {
+		kv[probe.PHashSourceMetadataKey] = r.PHashSource
+	}
+	if len(kv) == 0 {
 		return nil
 	}
-	return map[string]string{
-		probe.CaptureTimeSourceMetadataKey: r.CapturedAtSource,
-	}
+	return kv
 }
 
 // PersistExifMetadata upserts a node's exiftool-derived metadata rows from a

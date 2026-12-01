@@ -10,6 +10,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // AutoAcceptThresholdForTier returns the confidence threshold for auto-accepting
@@ -89,6 +90,15 @@ func NewEngine(database *db.DB, log *slog.Logger, resolvers ...Resolver) *Engine
 // RETURNING row looks the same either way, so the caller can't tell the two
 // apart without this. Backs scan_jobs.edges_created.
 func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.MediaEdge, int, error) {
+	if child.PHash != nil && child.PHashSource == "" && e.db != nil && mediatype.IsVideo(child.FileExt) {
+		if src, err := e.db.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+			NodeID: child.ID,
+			Source: "internal",
+			Key:    "internal:phash_source",
+		}); err == nil {
+			child.PHashSource = src
+		}
+	}
 	var all []Candidate
 	for _, r := range e.resolvers {
 		candidates, err := r.Resolve(ctx, child, e.lookup)

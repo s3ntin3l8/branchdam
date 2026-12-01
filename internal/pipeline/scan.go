@@ -1136,7 +1136,56 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 		}
 	}
 
+	if deps.Prober != nil && !deps.DisablePerceptualHash && mediatype.IsVideo(ext) && !phashStillValid(ctx, deps, rec) {
+		var durationSec *float64
+		if result.FFProbe != nil {
+			durationSec = result.FFProbe.DurationSeconds
+		}
+		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		ph, phSource, err := deps.Prober.ExtractVideoPHash(phCtx, rec.Path, durationSec)
+		cancel()
+		if err != nil {
+			deps.logOrDiscard().Debug("pipeline: video phash extraction failed", "path", rec.Path, "err", err)
+		} else if ph != nil {
+			result.PHash = ph
+			result.PHashSource = phSource
+		} else if deps.Prober.HasFFmpeg() {
+			// Extraction ran with ffmpeg available and yielded no usable frame
+			// (e.g. unsupported camera-raw video or uniform-only frames). Mark
+			// the attempt so subsequent scans with unchanged size and mtime do
+			// not re-spawn ffmpeg on every pass.
+			result.PHashSource = probe.PHashSourceUnavailable
+		}
+	}
+
 	return result, nil
+}
+
+// phashStillValid reports whether the live node already indexed at rec's path
+// has a settled perceptual hash state (either a computed phash or a recorded
+// unavailable marker from a prior attempt) and its size and mtime are
+// unchanged. Used to avoid re-decoding video frames via ffmpeg on every full
+// scan pass when the file has not changed.
+func phashStillValid(ctx context.Context, deps ScanDeps, rec indexer.Record) bool {
+	if deps.DB == nil {
+		return false
+	}
+	node, err := deps.DB.Reader.GetLiveNodeByPath(ctx, rec.Path)
+	if err != nil {
+		return false
+	}
+	if node.SizeBytes != rec.Size || node.MtimeUnix != rec.ModTime.Unix() {
+		return false
+	}
+	if node.Phash.Valid {
+		return true
+	}
+	src, err := deps.DB.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+		NodeID: node.ID,
+		Source: "internal",
+		Key:    probe.PHashSourceMetadataKey,
+	})
+	return err == nil && src == probe.PHashSourceUnavailable
 }
 
 // fullHashStillValid reports whether the live node already indexed at rec's

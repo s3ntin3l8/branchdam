@@ -26,6 +26,7 @@ type Node struct {
 	CameraModel        string
 	FilenameStem       string
 	PHash              *int64
+	PHashSource        string // internal:phash_source from node_metadata (e.g. "video_frame@1000")
 	CameraSerial       string
 	LensModel          string
 }

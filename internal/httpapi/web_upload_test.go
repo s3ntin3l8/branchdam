@@ -10,13 +10,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -719,4 +722,104 @@ func TestWebUpload_NonArchiveLocationRejected(t *testing.T) {
 	recExports := httptest.NewRecorder()
 	handler.ServeHTTP(recExports, reqExports)
 	assert.Equal(t, http.StatusBadRequest, recExports.Code)
+}
+
+func TestWebUpload_VideoPHash(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed, skipping")
+	}
+
+	srv, database, _, _, _, _ := serverWithGuard(t)
+	ctx := context.Background()
+	archiveDir := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name:     "Writable archive",
+			RootPath: archiveDir,
+			Tier:     "TIER3_MASTER_ARCHIVE",
+		})
+		return err
+	}))
+	syncGuardFromDB(t, srv, database)
+	handler := srv.Handler()
+
+	genVideo := func(t *testing.T, name, source string) []byte {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), name)
+		cmd := exec.Command(ffmpeg, "-v", "error", "-y",
+			"-f", "lavfi", "-i", source,
+			"-pix_fmt", "yuv420p", p,
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "ffmpeg generate %s: %s", name, string(out))
+		b, err := os.ReadFile(p)
+		require.NoError(t, err)
+		return b
+	}
+
+	uploadFile := func(t *testing.T, name string, content []byte) sqlcgen.MediaNode {
+		t.Helper()
+		req, _ := createMultipartUploadRequest(t, name, content, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp WebUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.Equal(t, "UPLOADED", resp.Status)
+		node, err := database.Reader.GetMediaNodeByUUID(ctx, resp.NodeUUID)
+		require.NoError(t, err)
+		return node
+	}
+
+	testsrcBytes := genVideo(t, "testsrc.mp4", "testsrc=size=64x64:rate=10:duration=2")
+
+	t.Run("testsrc_produces_phash_and_source", func(t *testing.T) {
+		node := uploadFile(t, "testsrc.mp4", testsrcBytes)
+		require.True(t, node.Phash.Valid, "video upload should produce a pHash")
+		assert.NotZero(t, node.Phash.Int64)
+
+		src, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+			NodeID: node.ID,
+			Source: "internal",
+			Key:    probe.PHashSourceMetadataKey,
+		})
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(src, "video_frame@"), "got %q", src)
+		assert.NotEqual(t, probe.PHashSourceUnavailable, src)
+	})
+
+	t.Run("black_records_unavailable_marker", func(t *testing.T) {
+		blackBytes := genVideo(t, "black.mp4", "color=c=black:size=64x64:rate=10:duration=2")
+		node := uploadFile(t, "black.mp4", blackBytes)
+		assert.False(t, node.Phash.Valid, "uniform black video should not produce a pHash")
+
+		src, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+			NodeID: node.ID,
+			Source: "internal",
+			Key:    probe.PHashSourceMetadataKey,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, probe.PHashSourceUnavailable, src)
+	})
+
+	t.Run("disabled_by_config_skips_image_and_video_phash", func(t *testing.T) {
+		srv.cfgProvider = staticConfigProvider{cfg: &config.Config{Workers: config.Workers{PerceptualHash: false}}}
+
+		// Use a different file name/content so it doesn't content-dedup against testsrc.mp4.
+		disabledBytes := genVideo(t, "disabled.mp4", "smptebars=size=64x64:rate=10:duration=2")
+		vNode := uploadFile(t, "disabled.mp4", disabledBytes)
+		assert.False(t, vNode.Phash.Valid, "video upload must skip pHash when workers.perceptualHash is false")
+		_, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+			NodeID: vNode.ID,
+			Source: "internal",
+			Key:    probe.PHashSourceMetadataKey,
+		})
+		assert.Error(t, err, "no phash_source marker should be written when perceptualHash is false")
+
+		var imgBuf bytes.Buffer
+		require.NoError(t, png.Encode(&imgBuf, image.NewRGBA(image.Rect(0, 0, 64, 64))))
+		iNode := uploadFile(t, "disabled.png", imgBuf.Bytes())
+		assert.False(t, iNode.Phash.Valid, "image upload must skip pHash when workers.perceptualHash is false")
+	})
 }

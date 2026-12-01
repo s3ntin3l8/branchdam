@@ -449,7 +449,7 @@ type Workers struct {
 	// FullHashPolicy is one of "always", "tier3_and_collision" (default),
 	// "never" — see docs/schema.md fix #8.
 	FullHashPolicy string `yaml:"fullHashPolicy"`
-	// PerceptualHash enables pHash extraction for images (default true).
+	// PerceptualHash enables pHash extraction for images and videos (default true).
 	PerceptualHash bool `yaml:"perceptualHash"`
 }
 

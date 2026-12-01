@@ -525,6 +525,9 @@ type Querier interface {
 	GetMediaNodesByUUIDs(ctx context.Context, nodeUuids string) ([]GetMediaNodesByUUIDsRow, error)
 	GetNodeCreator(ctx context.Context, nodeUuid string) (string, error)
 	GetNodeLocation(ctx context.Context, nodeID int64) (NodeLocation, error)
+	// Reads a single internal metadata value (e.g. internal:phash_source) for
+	// scan settlement checks and graph Tier-3 video pHash handling.
+	GetNodeMetadataValue(ctx context.Context, arg GetNodeMetadataValueParams) (string, error)
 	// Read-back for tests and diagnostics.
 	GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error)
 	GetNodeUUIDAlias(ctx context.Context, aliasUuid string) (NodeUuidAlias, error)
@@ -1730,6 +1733,13 @@ type Querier interface {
 	// location (docs/schema.md fix #8's full_hash policy).
 	UpdateMediaNodeFullHash(ctx context.Context, arg UpdateMediaNodeFullHashParams) error
 	UpdateMediaNodeGraphStatus(ctx context.Context, arg UpdateMediaNodeGraphStatusParams) error
+	// Called from reconcileAllMetadata on the scan's touched/rebased branch under
+	// the overwrite-on-differ contract against media_nodes.phash. Kept separate
+	// from UpdateMediaNodePromotedColumns because phash is not always probed on
+	// every pass (it is gated by DisablePerceptualHash and phashStillValid), so
+	// promoted EXIF columns and phash reconcile independently; bumps updated_at
+	// when phash changes, matching UpdateMediaNodePromotedColumns.
+	UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error
 	// #197: the touched/rebased branches' backfill (reconcileAllMetadata ->
 	// reconcilePromotedColumns, internal/pipeline/commit.go) refreshes the
 	// promoted EXIF/XMP columns from a freshly-probed Result. Before #188 these

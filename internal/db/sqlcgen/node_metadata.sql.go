@@ -26,6 +26,27 @@ func (q *Queries) DeleteNodeMetadataKey(ctx context.Context, arg DeleteNodeMetad
 	return err
 }
 
+const getNodeMetadataValue = `-- name: GetNodeMetadataValue :one
+SELECT value
+FROM node_metadata
+WHERE node_id = ?1 AND source = ?2 AND key = ?3
+`
+
+type GetNodeMetadataValueParams struct {
+	NodeID int64
+	Source string
+	Key    string
+}
+
+// Reads a single internal metadata value (e.g. internal:phash_source) for
+// scan settlement checks and graph Tier-3 video pHash handling.
+func (q *Queries) GetNodeMetadataValue(ctx context.Context, arg GetNodeMetadataValueParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getNodeMetadataValue, arg.NodeID, arg.Source, arg.Key)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
 const insertNodeMetadata = `-- name: InsertNodeMetadata :exec
 INSERT INTO node_metadata (node_id, source, key, value)
 VALUES (?1, ?2, ?3, ?4)

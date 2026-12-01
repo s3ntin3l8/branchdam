@@ -446,7 +446,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		cameraModelDB = sql.NullString{String: cameraModel, Valid: true}
 	}
 
-	if s.prober != nil && mediatype.IsImage(ext) {
+	perceptualHashEnabled := s.cfg() == nil || s.cfg().Workers.PerceptualHash
+
+	if s.prober != nil && perceptualHashEnabled && mediatype.IsImage(ext) {
 		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		if ph, err := s.prober.ExtractPHash(phCtx, targetPath); err == nil && ph != nil {
 			pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
@@ -458,6 +460,24 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		ffCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		if ff, err := s.prober.FFProbe(ffCtx, targetPath); err == nil && ff != nil {
 			ffprobeResult = ff
+		}
+		cancel()
+	}
+
+	var pHashSource string
+	if s.prober != nil && perceptualHashEnabled && mediatype.IsVideo(ext) {
+		var durationSec *float64
+		if ffprobeResult != nil {
+			durationSec = ffprobeResult.DurationSeconds
+		}
+		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if ph, src, err := s.prober.ExtractVideoPHash(phCtx, targetPath, durationSec); err == nil {
+			if ph != nil {
+				pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
+				pHashSource = src
+			} else if s.prober.HasFFmpeg() {
+				pHashSource = probe.PHashSourceUnavailable
+			}
 		}
 		cancel()
 	}
@@ -557,6 +577,13 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		if exifResult != nil && exifResult.CapturedAt != nil && !exifResult.CapturedAt.IsZero() && exifResult.CapturedAtSource != "" {
 			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 				NodeID: archiveNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: exifResult.CapturedAtSource,
+			})
+		}
+
+		// Persist video pHash source (sampled timestamp or unavailable marker)
+		if pHashSource != "" {
+			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: archiveNode.ID, Source: "internal", Key: probe.PHashSourceMetadataKey, Value: pHashSource,
 			})
 		}
 

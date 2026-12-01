@@ -761,6 +761,17 @@ UPDATE media_nodes SET
     updated_at = unixepoch()
 WHERE id = ?1;
 
+-- name: UpdateMediaNodePHash :exec
+-- Called from reconcileAllMetadata on the scan's touched/rebased branch under
+-- the overwrite-on-differ contract against media_nodes.phash. Kept separate
+-- from UpdateMediaNodePromotedColumns because phash is not always probed on
+-- every pass (it is gated by DisablePerceptualHash and phashStillValid), so
+-- promoted EXIF columns and phash reconcile independently; bumps updated_at
+-- when phash changes, matching UpdateMediaNodePromotedColumns.
+UPDATE media_nodes
+SET phash = ?2, updated_at = unixepoch()
+WHERE id = ?1;
+
 -- name: MarkNodeMissing :exec
 -- Only live nodes go MISSING. A caller's earlier read (reader pool) can be
 -- stale by the time this write runs; without the guard a node that was

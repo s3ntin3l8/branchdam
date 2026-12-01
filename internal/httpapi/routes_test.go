@@ -4631,7 +4631,7 @@ func serverWithGuard(t *testing.T) (*Server, *db.DB, *storage.Guard, string, str
 	})
 
 	srv := New(Deps{
-		Config:  &config.Config{Agent: config.Agent{}},
+		Config:  &config.Config{Agent: config.Agent{}, Workers: config.Workers{PerceptualHash: true}},
 		DB:      database,
 		Guard:   guard,
 		Prober:  probe.New(),
@@ -5566,7 +5566,7 @@ func TestAgentRebase_NonTier3ReadOnlyRefusedEvenWithFile(t *testing.T) {
 		{ID: roLoc.ID, Name: "readonly_import", RootPath: resRoDir, Tier: "TIER2_EXPORTS", ReadOnly: true},
 	})
 	srv := New(Deps{
-		Config:  &config.Config{Agent: config.Agent{}},
+		Config:  &config.Config{Agent: config.Agent{}, Workers: config.Workers{PerceptualHash: true}},
 		DB:      database,
 		Guard:   guard,
 		Prober:  probe.New(),
