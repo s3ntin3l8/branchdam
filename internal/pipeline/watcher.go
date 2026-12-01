@@ -578,7 +578,8 @@ func (w *WatcherSupervisor) healLoop(ctx context.Context, loc storage.Location, 
 // runWatchAttempt runs one watch attempt for loc: it creates the WATCH
 // scan_jobs row, feeds a serialized consumer from the filesystem watch,
 // and finalizes the row when the watch ends. It returns the watch's error
-// -- nil when the watch ended cleanly.
+// (or the error that kept the row from being created) -- nil when the
+// watch ended cleanly.
 func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Location, debounce time.Duration, st *watchState, healCh chan struct{}) error {
 	var job sqlcgen.ScanJob
 	if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -593,7 +594,11 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 		return nil
 	}); err != nil {
 		w.log.Error("pipeline: create watch job", "location", loc.RootPath, "err", err)
-		return nil
+		// Returned, not swallowed: a failed row insert (a busy or briefly
+		// unavailable database) is as transient as a dead watch, so the
+		// location is retried on the same backoff instead of being left
+		// unwatched until the next server restart.
+		return fmt.Errorf("create watch job: %w", err)
 	}
 
 	work := newWatchWork(w.log, loc.RootPath, func() { requestHeal(healCh) })
