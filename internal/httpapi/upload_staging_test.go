@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -266,6 +267,11 @@ func TestUpload_ReuploadToArchivedAndTrashedPath_CreatesFreshActiveNode(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, "ACTIVE", node3.LifecycleState)
 	assert.Equal(t, trashedFirstNode.FilePath, node3.FilePath)
+
+	// Deliberate trade-off: restoring the earlier TRASHED node must fail with
+	// ErrAssetPathCollision rather than overwriting the new live upload.
+	_, err = pipeline.RestoreTrashedAsset(ctx, srv.db, srv.guard, nil, trashedFirstNode.ID)
+	require.ErrorIs(t, err, pipeline.ErrAssetPathCollision)
 }
 
 func TestUpload_RejectsPartFilename(t *testing.T) {
@@ -397,4 +403,34 @@ func (r *racingReader) Read(p []byte) (int, error) {
 	n := copy(p, r.data[r.offset:])
 	r.offset += n
 	return n, nil
+}
+
+func TestUpload_StalePartFileDoesNotCollideFinalName(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+
+	// Simulate a leftover .part file from a killed upload process.
+	stalePart := filepath.Join(archiveDir, "IMG_1234.jpg.part")
+	require.NoError(t, os.WriteFile(stalePart, []byte("truncated"), 0o644))
+
+	res, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "IMG_1234.jpg",
+		Body:                bytes.NewReader([]byte("complete upload bytes")),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: false,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "IMG_1234.jpg", res.FileName, "stale .part file must not force a _1 suffix on a free target path")
+}
+
+func TestIsLinkUnsupportedErr(t *testing.T) {
+	assert.False(t, isLinkUnsupportedErr(nil))
+	assert.False(t, isLinkUnsupportedErr(os.ErrExist))
+	assert.False(t, isLinkUnsupportedErr(&storage.ErrReadOnlyTier{Path: "/ro/a", Location: "ro", Tier: "TIER3_MASTER_ARCHIVE"}))
+	assert.False(t, isLinkUnsupportedErr(&storage.ErrUnknownLocation{Path: "/unknown/a"}))
+	assert.False(t, isLinkUnsupportedErr(fmt.Errorf("wrapped: %w", &storage.ErrReadOnlyTier{Path: "/ro/a"})))
+
+	for _, errno := range []syscall.Errno{syscall.ENOTSUP, syscall.ENOSYS, syscall.EPERM} {
+		linkErr := &os.LinkError{Op: "link", Old: "/a", New: "/b", Err: errno}
+		assert.True(t, isLinkUnsupportedErr(linkErr), "errno %v should trigger rename fallback", errno)
+	}
 }

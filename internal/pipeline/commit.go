@@ -344,6 +344,10 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 	// Explicit uploads (r.IngestOverNonLive) bypass this suppression: the bytes were
 	// just uploaded to a free path on disk, so re-ingesting over an ARCHIVED or
 	// TRASHED history row must create a fresh ACTIVE node rather than silently no-oping.
+	// Note: for an ARCHIVED row, this inserts an unrelated ACTIVE node without
+	// superseded_by linkage; for a TRASHED row whose bytes remain in .trash/, the
+	// TRASHED row is kept and a later RestoreTrashedAsset will deliberately return
+	// ErrAssetPathCollision rather than overwriting the new upload.
 	if !r.IngestOverNonLive {
 		latest, err := q.GetLatestNodeByPath(ctx, r.Path)
 		if err == nil && latest.LifecycleState == "ARCHIVED" {
@@ -430,6 +434,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 					return err
 				}
 			}
+			// SetNodeCreator uses ON CONFLICT DO NOTHING (first-writer-wins), so this
+			// backfills creator attribution when rebasing a scan-created node without
+			// overwriting an existing device's ownership.
 			if r.CreatorAgentID != "" {
 				if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{
 					NodeUuid: missing.NodeUuid,

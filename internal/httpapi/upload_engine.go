@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
@@ -333,7 +335,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			return nil, fmt.Errorf("failed to check target path: %w", existsErr)
 		}
 		if !exists {
-			candidatePart := targetPath + ".part"
+			candidatePart := targetPath + "." + stagingToken() + ".part"
 			f, createErr := s.guard.CreateExcl(candidatePart, 0o644)
 			if createErr == nil {
 				outFile = f
@@ -343,6 +345,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			if !errors.Is(createErr, os.ErrExist) {
 				return nil, fmt.Errorf("failed to create staging file: %w", createErr)
 			}
+			// A random-token collision means another staging file collided, not
+			// targetPath; retry with a fresh token without advancing collisionCount.
+			continue
 		}
 		collisionCount++
 		var advErr error
@@ -402,16 +407,38 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	// Atomically claim targetPath without overwriting a concurrent writer:
 	// Guard.Link uses os.Link, which fails with os.ErrExist if targetPath
-	// appeared between the staging CreateExcl and placement.
+	// appeared between the staging CreateExcl and placement. On filesystems
+	// without hard-link support (exFAT, some SMB/FUSE mounts), fall back to
+	// guarded Exists + Rename.
+	useRenameFallback := false
 	for {
-		linkErr := s.guard.Link(partPath, targetPath)
-		if linkErr == nil {
-			_ = s.removeFile(partPath)
-			break
+		if !useRenameFallback {
+			linkErr := s.guard.Link(partPath, targetPath)
+			if linkErr == nil {
+				_ = s.removeFile(partPath)
+				break
+			}
+			if !errors.Is(linkErr, os.ErrExist) {
+				if !isLinkUnsupportedErr(linkErr) {
+					_ = s.removeFile(partPath)
+					return nil, fmt.Errorf("failed to place staged file: %w", linkErr)
+				}
+				useRenameFallback = true
+			}
 		}
-		if !errors.Is(linkErr, os.ErrExist) {
-			_ = s.removeFile(partPath)
-			return nil, fmt.Errorf("failed to place staged file: %w", linkErr)
+		if useRenameFallback {
+			exists, existsErr := s.guard.Exists(targetPath)
+			if existsErr != nil {
+				_ = s.removeFile(partPath)
+				return nil, fmt.Errorf("failed to check target path: %w", existsErr)
+			}
+			if !exists {
+				if renameErr := s.guard.Rename(partPath, targetPath); renameErr != nil {
+					_ = s.removeFile(partPath)
+					return nil, fmt.Errorf("failed to rename staged file: %w", renameErr)
+				}
+				break
+			}
 		}
 		collisionCount++
 		var advErr error
@@ -710,7 +737,7 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 	}
 	defer func() { _ = srcFile.Close() }()
 
-	partDst := cleanDst + ".part"
+	partDst := cleanDst + "." + stagingToken() + ".part"
 	dstFile, err := s.guard.CreateExcl(partDst, 0o644)
 	if err != nil {
 		return fmt.Errorf("link error: %w, create dst error: %v", linkErr, err)
@@ -736,4 +763,30 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 	}
 	_ = s.guard.Remove(partDst)
 	return nil
+}
+
+func stagingToken() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return strconv.FormatInt(clock.Real().UnixNano(), 36)
+}
+
+// isLinkUnsupportedErr reports whether err indicates that the underlying
+// filesystem does not support hard links (exFAT/FAT32, some SMB/FUSE mounts).
+// Guard policy errors (read-only tier, unknown location) are excluded so
+// callers never fall back to another write method on a refused location.
+func isLinkUnsupportedErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var roErr *storage.ErrReadOnlyTier
+	var unknownErr *storage.ErrUnknownLocation
+	if errors.As(err, &roErr) || errors.As(err, &unknownErr) {
+		return false
+	}
+	return errors.Is(err, syscall.ENOTSUP) ||
+		errors.Is(err, syscall.ENOSYS) ||
+		errors.Is(err, syscall.EPERM)
 }
