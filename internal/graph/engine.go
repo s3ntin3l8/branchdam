@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -73,6 +74,15 @@ func NewEngine(database *db.DB, log *slog.Logger, resolvers ...Resolver) *Engine
 	}
 }
 
+func (e *Engine) pathRewrites() []config.PathRewrite {
+	for _, r := range e.resolvers {
+		if ps, ok := r.(*ProjectSidecarResolver); ok {
+			return ps.Rewrites()
+		}
+	}
+	return nil
+}
+
 // ResolveAndCommit runs every resolver against child, merges their
 // candidates (max confidence per (parent, child, rel), evidence unioned),
 // and commits survivors inside one write transaction. Each candidate is
@@ -126,10 +136,10 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 
 	var existingRefs []sqlcgen.NodeReference
 	var refsErr error
-	if e.db != nil {
+	if e.db != nil && (refsParsed || child.FileExt == "") {
 		existingRefs, refsErr = e.db.Reader.ListNodeReferences(ctx, child.ID)
-		if refsErr == nil && len(existingRefs) > 0 {
-			all = append(all, resolveEvidenceReferences(ctx, child, existingRefs, e.lookup)...)
+		if refsErr == nil && len(existingRefs) > 0 && child.FileExt == "" {
+			all = append(all, resolveEvidenceReferences(ctx, child, existingRefs, e.pathRewrites(), e.lookup)...)
 		}
 	}
 

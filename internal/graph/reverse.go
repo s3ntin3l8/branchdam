@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
@@ -162,29 +163,14 @@ func equalNodeReferences(existing []sqlcgen.NodeReference, desired []sqlcgen.Ins
 // resolveEvidenceReferences turns stored role="evidence" rows in
 // node_references into Tier-1 PROJECT_SIDECAR candidates for virtual/agent
 // nodes that have no project file on disk for ProjectSidecarResolver to parse.
-func resolveEvidenceReferences(ctx context.Context, child Node, refs []sqlcgen.NodeReference, lookup Lookup) []Candidate {
+func resolveEvidenceReferences(ctx context.Context, child Node, refs []sqlcgen.NodeReference, rewrites []config.PathRewrite, lookup Lookup) []Candidate {
 	var candidates []Candidate
 	seenParents := make(map[int64]bool)
 	for _, ref := range refs {
 		if ref.Role != "evidence" || ref.RawReference == "" {
 			continue
 		}
-		var target *Node
-		if n, err := lookup.ByPath(ctx, ref.RawReference); err == nil && n != nil && n.ID != child.ID {
-			target = n
-		} else if ref.RefBaseName != "" {
-			if nodes, err := lookup.ByFileName(ctx, ref.RefBaseName); err == nil {
-				var matches []Node
-				for _, n := range nodes {
-					if n.ID != child.ID {
-						matches = append(matches, n)
-					}
-				}
-				if len(matches) == 1 {
-					target = &matches[0]
-				}
-			}
-		}
+		target := resolveReferenceTarget(ctx, ref.RawReference, child.FilePath, child.ID, rewrites, lookup, "evidence_reference")
 		if target == nil || seenParents[target.ID] {
 			continue
 		}

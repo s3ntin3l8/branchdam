@@ -3268,7 +3268,9 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		return nil, newAgentContentConflict(contentConflictUUID)
 	}
 	if createdNode.ID != 0 && s.engine != nil {
-		_, _ = s.engine.ResolveDependents(ctx, graph.ToNode(createdNode), nil)
+		n := graph.ToNode(createdNode)
+		_, _, _ = s.engine.ResolveAndCommit(ctx, n)
+		_, _ = s.engine.ResolveDependents(ctx, n, nil)
 	}
 
 	return out, nil

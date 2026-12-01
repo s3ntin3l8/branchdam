@@ -172,7 +172,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 
 	out := &ResolveSnapshotOutput{}
 	out.Body.Unresolved = len(b.Memberships) - len(seenResolved(desired))
-	var insertedTimelines []sqlcgen.MediaNode
+	var indexedTimelines []sqlcgen.MediaNode
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		sourcesByUUID, err := batchResolveSourceNodes(ctx, q, desired)
 		if err != nil {
@@ -225,6 +225,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			if err := q.UpdateResolveTimelineDisplayName(ctx, sqlcgen.UpdateResolveTimelineDisplayNameParams{ID: node.ID, FileName: tl.DisplayName}); err != nil {
 				return err
 			}
+			node.FileName = tl.DisplayName
 			// Keep synchronous snapshot evidence in a distinct slot from the
 			// legacy async drainer so an already-queued virtual-node event cannot
 			// race and overwrite the authoritative snapshot metadata.
@@ -234,9 +235,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			if err := graph.InsertEvidenceReferences(ctx, q, node.ID, tl.EvidenceJSON); err != nil {
 				return err
 			}
-			if inserted {
-				insertedTimelines = append(insertedTimelines, node)
-			}
+			indexedTimelines = append(indexedTimelines, node)
 			targets[node.ID] = tl.TimelineID
 		}
 		for _, nodeUUID := range b.LegacyTimelineNodeUUIDs {
@@ -293,9 +292,12 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 		}
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "Resolve snapshot rolled back", err)
 	}
-	if s.engine != nil && len(insertedTimelines) > 0 {
+	if s.engine != nil && len(indexedTimelines) > 0 {
 		revisited := make(map[int64]struct{})
-		for _, tlNode := range insertedTimelines {
+		for _, tlNode := range indexedTimelines {
+			_, _, _ = s.engine.ResolveAndCommit(ctx, graph.ToNode(tlNode))
+		}
+		for _, tlNode := range indexedTimelines {
 			_, _ = s.engine.ResolveDependents(ctx, graph.ToNode(tlNode), revisited)
 		}
 	}

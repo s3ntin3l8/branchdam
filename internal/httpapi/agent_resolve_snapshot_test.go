@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -319,5 +320,83 @@ func TestResolveSnapshotEmptyDatabaseRetiresPriorTimelineEdges(t *testing.T) {
 	edges, err = database.Reader.ListEdgesByTarget(context.Background(), target.ID)
 	if err != nil || len(edges) != 1 || edges[0].IsActive != 1 {
 		t.Fatalf("recovered timeline edges = %+v, err = %v", edges, err)
+	}
+}
+
+func TestResolveSnapshotLinksTimelineToExistingMasterViaEvidence(t *testing.T) {
+	ctx := context.Background()
+	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
+	srv.engine = graph.NewEngine(database, nil,
+		graph.NewProjectSidecarResolver(nil),
+		graph.XMPOriginalDocumentIDResolver{},
+		graph.FilenameStemResolver{},
+		graph.HeuristicSpatialTemporalResolver{},
+	)
+
+	master, err := database.Reader.GetMediaNodeByUUID(ctx, sourceUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Send snapshot with empty memberships so only ResolveAndCommit + evidence_reference can link it.
+	body := map[string]any{
+		"agentId": "test-device", "scopeId": strings.Repeat("b", 64),
+		"timelines": []map[string]any{{
+			"timelineId": "tl1", "nodeUuid": targetUUID,
+			"filePath":     "/virtual/resolve/" + targetUUID,
+			"displayName":  "Main Timeline",
+			"evidenceJson": map[string]any{"mediaFilePaths": []string{"/workstation/a.mov"}},
+		}},
+		"memberships": []map[string]any{},
+	}
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
+		t.Fatalf("initial snapshot = %d %s", rr.Code, rr.Body.String())
+	}
+
+	target, err := database.Reader.GetMediaNodeByUUID(ctx, targetUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.GraphStatus != "LINKED" {
+		t.Fatalf("timeline graph_status = %q, want LINKED", target.GraphStatus)
+	}
+	edges, err := database.Reader.ListEdgesByTarget(ctx, target.ID)
+	if err != nil || len(edges) != 1 || edges[0].SourceNodeID != master.ID || edges[0].RelationshipType != "PROJECT_SIDECAR" || edges[0].ReviewState != "AUTO_ACCEPTED" {
+		t.Fatalf("unexpected edges after initial snapshot: %+v (err=%v)", edges, err)
+	}
+
+	// Index a second master and re-send the same timeline (now non-inserted) with updated evidenceJson.
+	var secondMaster sqlcgen.MediaNode
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		secondMaster, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "018f0000-0000-7000-8000-000000000103", StorageLocationID: master.StorageLocationID,
+			FilePath: "/storage/media/b.mov", FileName: "b.mov", FileExt: "mov",
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	body["timelines"].([]map[string]any)[0]["evidenceJson"] = map[string]any{
+		"mediaFilePaths": []string{"/workstation/a.mov", "/workstation/b.mov"},
+	}
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
+		t.Fatalf("refresh snapshot = %d %s", rr.Code, rr.Body.String())
+	}
+
+	edges, err = database.Reader.ListEdgesByTarget(ctx, target.ID)
+	if err != nil || len(edges) != 2 {
+		t.Fatalf("edges after refresh snapshot = %d (%+v), want 2 (err=%v)", len(edges), edges, err)
+	}
+	foundSecond := false
+	for _, e := range edges {
+		if e.SourceNodeID == secondMaster.ID && e.RelationshipType == "PROJECT_SIDECAR" {
+			foundSecond = true
+		}
+	}
+	if !foundSecond {
+		t.Fatalf("expected second master %d to be linked on refreshed timeline, got %+v", secondMaster.ID, edges)
 	}
 }

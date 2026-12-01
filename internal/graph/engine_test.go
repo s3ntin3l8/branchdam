@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -2610,5 +2611,64 @@ func TestResolveDependentsEvidenceReferences(t *testing.T) {
 	}
 	if len(ambigEdges) != 0 {
 		t.Fatalf("ambiguous virtual node got %d edges, want 0", len(ambigEdges))
+	}
+}
+
+func TestResolveEvidenceReferences_AppliesPathRewrites(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	loc := seedLocation(t, database)
+
+	// Two masters share the same filename so basename fallback is ambiguous;
+	// only applying pathRewrites resolves the operator's path unambiguously.
+	_ = seedNode(t, database, loc, nodeFixture{
+		Path: "/archive/shoot1/clip.mov", FileName: "clip.mov", FileExt: ".mov",
+	})
+	target := seedNode(t, database, loc, nodeFixture{
+		Path: "/archive/shoot2/clip.mov", FileName: "clip.mov", FileExt: ".mov",
+	})
+
+	var dep sqlcgen.MediaNode
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		dep, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          uuid.NewString(),
+			StorageLocationID: loc,
+			FilePath:          "virtual://resolve/tl-rewrite",
+			FileName:          "Rewrite Timeline",
+			FileExt:           "",
+			IndexingStatus:    "INDEXED_SHALLOW",
+			GraphStatus:       "UNLINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		return InsertEvidenceReferences(ctx, q, dep.ID, []byte(`{"mediaFilePaths":["D:\\Footage\\shoot2\\clip.mov"]}`))
+	}); err != nil {
+		t.Fatalf("seed virtual node: %v", err)
+	}
+
+	eng := NewEngine(database, nil,
+		NewProjectSidecarResolver([]config.PathRewrite{{From: "D:/Footage", To: "/archive"}}),
+		XMPOriginalDocumentIDResolver{},
+		FilenameStemResolver{},
+		HeuristicSpatialTemporalResolver{},
+	)
+
+	_, created, err := eng.ResolveAndCommit(ctx, asGraphNode(dep))
+	if err != nil {
+		t.Fatalf("ResolveAndCommit: %v", err)
+	}
+	if created != 1 {
+		t.Fatalf("created = %d, want 1", created)
+	}
+
+	edges, err := database.Reader.ListEdgesByTarget(ctx, dep.ID)
+	if err != nil {
+		t.Fatalf("ListEdgesByTarget: %v", err)
+	}
+	if len(edges) != 1 || edges[0].SourceNodeID != target.ID || edges[0].RelationshipType != "PROJECT_SIDECAR" {
+		t.Fatalf("unexpected edges: %+v (want source %d)", edges, target.ID)
 	}
 }
