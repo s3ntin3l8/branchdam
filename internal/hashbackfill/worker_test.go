@@ -595,14 +595,16 @@ func TestRepointedSymlinkIsNotHashed(t *testing.T) {
 	}
 }
 
-// TestRepeatedFailuresBackOff: each further failure on unchanged bytes
+// TestRepeatedChangesBackOff: each further CHANGED on unchanged row bytes
 // doubles the wait, capped at MaxRetryAfter; a scan that records new
 // bytes starts the count over.
-func TestRepeatedFailuresBackOff(t *testing.T) {
+func TestRepeatedChangesBackOff(t *testing.T) {
 	e := newEnv(t)
 	id := e.node(t, e.tier3ID, e.archive, "master.mov", "master bytes")
-	path := e.get(t, id).FilePath
-	if err := os.Remove(path); err != nil {
+	n := e.get(t, id)
+	// The file on disk no longer matches the row, so every read is CHANGED.
+	moved := time.Unix(n.MtimeUnix+60, 0)
+	if err := os.Chtimes(n.FilePath, moved, moved); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Unix(1_800_000_000, 0)
@@ -610,12 +612,12 @@ func TestRepeatedFailuresBackOff(t *testing.T) {
 
 	wantWaits := []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour}
 	for i, want := range wantWaits {
-		if s := process(t, w); s.Errored != 1 {
-			t.Fatalf("pass %d = %+v, want one errored", i, s)
+		if s := process(t, w); s.Changed != 1 {
+			t.Fatalf("pass %d = %+v, want one changed", i, s)
 		}
 		a, ok := e.attempt(t, id)
-		if !ok || a.Attempts != int64(i+1) || a.RetryAt != now.Add(want).Unix() {
-			t.Fatalf("pass %d attempt = %+v (found %v), want attempts %d retry in %s", i, a, ok, i+1, want)
+		if !ok || a.State != StateChanged || a.Attempts != int64(i+1) || a.RetryAt != now.Add(want).Unix() {
+			t.Fatalf("pass %d attempt = %+v (found %v), want CHANGED attempts %d retry in %s", i, a, ok, i+1, want)
 		}
 		now = now.Add(want + time.Second)
 	}
@@ -625,11 +627,54 @@ func TestRepeatedFailuresBackOff(t *testing.T) {
 		"UPDATE media_nodes SET size_bytes = size_bytes + 1 WHERE id = ?", id); err != nil {
 		t.Fatal(err)
 	}
-	if s := process(t, w); s.Errored != 1 {
-		t.Fatalf("pass after new bytes = %+v, want one errored", s)
+	if s := process(t, w); s.Changed != 1 {
+		t.Fatalf("pass after new bytes = %+v, want one changed", s)
 	}
 	if a, _ := e.attempt(t, id); a.Attempts != 1 || a.RetryAt != now.Add(time.Hour).Unix() {
 		t.Fatalf("attempt after new bytes = %+v, want attempts 1 retry in 1h", a)
+	}
+}
+
+// TestRepeatedErrorsDoNotBackOff: an unreadable file (an unmounted share)
+// is retried after the base wait every time, so it is read again on the
+// first pass after it is back; an ERROR does not inherit a CHANGED count.
+func TestRepeatedErrorsDoNotBackOff(t *testing.T) {
+	e := newEnv(t)
+	id := e.node(t, e.tier3ID, e.archive, "master.mov", "master bytes")
+	n := e.get(t, id)
+	path := n.FilePath
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	w := e.worker(DefaultPolicy, WithClock(func() time.Time { return now }))
+
+	for i := range 4 {
+		if s := process(t, w); s.Errored != 1 {
+			t.Fatalf("pass %d = %+v, want one errored", i, s)
+		}
+		a, ok := e.attempt(t, id)
+		if !ok || a.State != StateError || a.Attempts != int64(i+1) || a.RetryAt != now.Add(time.Hour).Unix() {
+			t.Fatalf("pass %d attempt = %+v (found %v), want ERROR attempts %d retry in 1h", i, a, ok, i+1)
+		}
+		now = now.Add(time.Hour + time.Second)
+	}
+
+	// The share is back, but the file's mtime no longer matches the row:
+	// the first CHANGED starts its own count rather than doubling off the
+	// ERRORs.
+	if err := os.WriteFile(path, []byte("master bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	moved := time.Unix(n.MtimeUnix+60, 0)
+	if err := os.Chtimes(path, moved, moved); err != nil {
+		t.Fatal(err)
+	}
+	if s := process(t, w); s.Changed != 1 {
+		t.Fatalf("pass after the share is back = %+v, want one changed", s)
+	}
+	if a, _ := e.attempt(t, id); a.State != StateChanged || a.Attempts != 1 || a.RetryAt != now.Add(time.Hour).Unix() {
+		t.Fatalf("attempt after ERRORs = %+v, want CHANGED attempts 1 retry in 1h", a)
 	}
 }
 

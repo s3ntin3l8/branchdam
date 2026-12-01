@@ -17,8 +17,9 @@
 -- recorded size or mtime has since changed (a scan saw new bytes) is a
 -- candidate again at once, whatever retry_at says. retry_at (unix seconds)
 -- is when an unchanged node may be read again; attempts counts consecutive
--- failures on the same size/mtime, and the worker doubles its wait per
--- attempt (capped at a week). The row is deleted once the
+-- failures in the same state on the same size/mtime, and the worker
+-- doubles a CHANGED or DUPLICATE wait per attempt (capped at a week);
+-- ERROR always waits the base hour. The row is deleted once the
 -- hash is stored. Auxiliary table: the FK is RESTRICT like every other, no
 -- trigger, no CASCADE.
 CREATE TABLE hash_backfill_attempts (

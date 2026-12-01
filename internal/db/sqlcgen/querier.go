@@ -1485,8 +1485,9 @@ type Querier interface {
 	// Records a backfill read that stored no hash (CHANGED, ERROR or
 	// DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
 	// before ?5 (unix seconds) unless its size or mtime changes. attempts
-	// counts consecutive failures on the same size/mtime (the worker's
-	// backoff reads it) and starts over at 1 when they differ.
+	// counts consecutive failures in the same state on the same size/mtime
+	// (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
+	// when any of them differs.
 	RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file

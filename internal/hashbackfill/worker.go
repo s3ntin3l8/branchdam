@@ -20,14 +20,15 @@
 // Any difference means the digest describes no stable bytes, or bytes the
 // row does not describe: nothing is stored, the attempt is recorded as
 // CHANGED and retried after RetryAfter -- or at once, when a scan records
-// a new size or mtime for the node. Repeated failures on unchanged bytes
-// back off: the wait doubles with every further attempt, up to
-// MaxRetryAfter. The store itself is conditional on the
+// a new size or mtime for the node. Repeated CHANGED outcomes on
+// unchanged bytes back off: the wait doubles with every further attempt,
+// up to MaxRetryAfter. The store itself is conditional on the
 // row still having no hash, still being live and still recording the size
 // and mtime that were read against.
 //
 // A file that cannot be read is recorded as ERROR and retried after
-// RetryAfter. A computed hash another live node already holds cannot be
+// RetryAfter, every time: an unmounted share is read again on the first
+// pass after it is back. A computed hash another live node already holds cannot be
 // stored (ux_media_nodes_live_full_hash), so it is recorded as DUPLICATE
 // and read again only after DuplicateRetryAfter -- also should the unique
 // index itself refuse the update.
@@ -89,8 +90,9 @@ const DefaultRetryAfter = time.Hour
 const DefaultDuplicateRetryAfter = 7 * 24 * time.Hour
 
 // MaxRetryAfter caps the backoff of a node whose unchanged bytes keep
-// failing (attempts counted in hash_backfill_attempts.attempts): each
-// further attempt doubles the base wait up to this.
+// coming back CHANGED or DUPLICATE (attempts counted in
+// hash_backfill_attempts.attempts): each further attempt in the same
+// state doubles the base wait up to this. ERROR does not back off.
 const MaxRetryAfter = 7 * 24 * time.Hour
 
 // DefaultPolicy is workers.fullHashPolicy when nothing sets it; it must
@@ -460,13 +462,21 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 	}
 	switch {
 	case errors.Is(readErr, errChanged):
+		wait, err := w.recordAttempt(ctx, row, StateChanged, w.retryAfter)
+		if err != nil {
+			return "", err
+		}
 		w.log.Info("hashbackfill: file changed while being hashed; will retry",
-			"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", w.retryAfter)
-		return StateChanged, w.recordAttempt(ctx, row, StateChanged, w.retryAfter)
+			"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", wait)
+		return StateChanged, nil
 	case readErr != nil:
+		wait, err := w.recordAttempt(ctx, row, StateError, w.retryAfter)
+		if err != nil {
+			return "", err
+		}
 		w.log.Warn("hashbackfill: could not read file; will retry",
-			"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", w.retryAfter, "err", readErr)
-		return StateError, w.recordAttempt(ctx, row, StateError, w.retryAfter)
+			"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", wait, "err", readErr)
+		return StateError, nil
 	}
 
 	state := ""
@@ -475,10 +485,14 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 		switch {
 		case err == nil && holder.ID != row.ID:
 			state = StateDuplicate
+			wait, err := w.recordAttemptTx(ctx, q, row, StateDuplicate, w.duplicateRetryAfter)
+			if err != nil {
+				return err
+			}
 			w.log.Info("hashbackfill: another live node already holds this content; not storing the hash",
 				"nodeUuid", row.NodeUuid, "path", row.FilePath, "existingNodeId", holder.ID,
-				"retryAfter", w.duplicateRetryAfter)
-			return w.recordAttemptTx(ctx, q, row, StateDuplicate, w.duplicateRetryAfter)
+				"retryAfter", wait)
+			return nil
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("check duplicate full_hash: %w", err)
 		}
@@ -494,9 +508,13 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 			// SQLite rolls back only the failed statement, so the
 			// transaction can still record the attempt.
 			state = StateDuplicate
+			wait, err := w.recordAttemptTx(ctx, q, row, StateDuplicate, w.duplicateRetryAfter)
+			if err != nil {
+				return err
+			}
 			w.log.Info("hashbackfill: the live full_hash index refused this content; not storing the hash",
-				"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", w.duplicateRetryAfter)
-			return w.recordAttemptTx(ctx, q, row, StateDuplicate, w.duplicateRetryAfter)
+				"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", wait)
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("store full_hash: %w", err)
@@ -523,36 +541,46 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 	return state, nil
 }
 
-func (w *Worker) recordAttempt(ctx context.Context, row sqlcgen.ListHashBackfillCandidatesRow, state string, wait time.Duration) error {
+func (w *Worker) recordAttempt(ctx context.Context, row sqlcgen.ListHashBackfillCandidatesRow, state string, base time.Duration) (time.Duration, error) {
+	var wait time.Duration
 	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return w.recordAttemptTx(ctx, q, row, state, wait)
+		var err error
+		wait, err = w.recordAttemptTx(ctx, q, row, state, base)
+		return err
 	}); err != nil {
-		return fmt.Errorf("record hash backfill attempt: %w", err)
+		return 0, fmt.Errorf("record hash backfill attempt: %w", err)
 	}
-	return nil
+	return wait, nil
 }
 
-// recordAttemptTx records a read that stored nothing. base is the wait
-// after a first failure; it doubles for every earlier attempt on the same
-// size and mtime (a scan that records new bytes starts the count over),
-// capped at MaxRetryAfter.
-func (w *Worker) recordAttemptTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListHashBackfillCandidatesRow, state string, base time.Duration) error {
+// recordAttemptTx records a read that stored nothing and returns the wait
+// it recorded. base is the wait after a first failure. For CHANGED and
+// DUPLICATE it doubles for every earlier attempt in the same state on the
+// same size and mtime (a scan that records new bytes starts the count over), capped at
+// MaxRetryAfter. ERROR always waits base: an unreadable file is usually
+// an unmounted share, and a growing wait would leave the master unread
+// long after the share is back (internal/rehash retries ERROR the same
+// way).
+func (w *Worker) recordAttemptTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListHashBackfillCandidatesRow, state string, base time.Duration) (time.Duration, error) {
 	var prior int64
-	prev, err := q.GetHashBackfillAttempt(ctx, row.ID)
-	switch {
-	case err == nil:
-		if prev.SizeBytes == row.SizeBytes && prev.MtimeUnix == row.MtimeUnix {
-			prior = prev.Attempts
+	if state != StateError {
+		prev, err := q.GetHashBackfillAttempt(ctx, row.ID)
+		switch {
+		case err == nil:
+			if prev.State == state && prev.SizeBytes == row.SizeBytes && prev.MtimeUnix == row.MtimeUnix {
+				prior = prev.Attempts
+			}
+		case !errors.Is(err, sql.ErrNoRows):
+			return 0, fmt.Errorf("read hash backfill attempt: %w", err)
 		}
-	case !errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("read hash backfill attempt: %w", err)
 	}
-	return q.RecordHashBackfillAttempt(ctx, sqlcgen.RecordHashBackfillAttemptParams{
+	wait := retryBackoff(base, prior)
+	return wait, q.RecordHashBackfillAttempt(ctx, sqlcgen.RecordHashBackfillAttemptParams{
 		NodeID:    row.ID,
 		State:     state,
 		SizeBytes: row.SizeBytes,
 		MtimeUnix: row.MtimeUnix,
-		RetryAt:   w.now().Add(retryBackoff(base, prior)).Unix(),
+		RetryAt:   w.now().Add(wait).Unix(),
 	})
 }
 

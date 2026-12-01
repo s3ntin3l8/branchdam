@@ -59,8 +59,9 @@ WHERE id = sqlc.arg(id)
 -- Records a backfill read that stored no hash (CHANGED, ERROR or
 -- DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
 -- before ?5 (unix seconds) unless its size or mtime changes. attempts
--- counts consecutive failures on the same size/mtime (the worker's
--- backoff reads it) and starts over at 1 when they differ.
+-- counts consecutive failures in the same state on the same size/mtime
+-- (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
+-- when any of them differs.
 INSERT INTO hash_backfill_attempts (node_id, state, size_bytes, mtime_unix, retry_at, checked_at, attempts)
 VALUES (?1, ?2, ?3, ?4, ?5, unixepoch(), 1)
 ON CONFLICT (node_id) DO UPDATE SET
@@ -72,6 +73,7 @@ ON CONFLICT (node_id) DO UPDATE SET
     attempts = CASE
         WHEN hash_backfill_attempts.size_bytes = excluded.size_bytes
          AND hash_backfill_attempts.mtime_unix = excluded.mtime_unix
+         AND hash_backfill_attempts.state = excluded.state
         THEN hash_backfill_attempts.attempts + 1
         ELSE 1
     END;

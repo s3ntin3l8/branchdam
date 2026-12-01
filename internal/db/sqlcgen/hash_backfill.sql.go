@@ -153,6 +153,7 @@ ON CONFLICT (node_id) DO UPDATE SET
     attempts = CASE
         WHEN hash_backfill_attempts.size_bytes = excluded.size_bytes
          AND hash_backfill_attempts.mtime_unix = excluded.mtime_unix
+         AND hash_backfill_attempts.state = excluded.state
         THEN hash_backfill_attempts.attempts + 1
         ELSE 1
     END
@@ -169,8 +170,9 @@ type RecordHashBackfillAttemptParams struct {
 // Records a backfill read that stored no hash (CHANGED, ERROR or
 // DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
 // before ?5 (unix seconds) unless its size or mtime changes. attempts
-// counts consecutive failures on the same size/mtime (the worker's
-// backoff reads it) and starts over at 1 when they differ.
+// counts consecutive failures in the same state on the same size/mtime
+// (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
+// when any of them differs.
 func (q *Queries) RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error {
 	_, err := q.db.ExecContext(ctx, recordHashBackfillAttempt,
 		arg.NodeID,
