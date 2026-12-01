@@ -486,7 +486,7 @@ func TestWatchIgnoresPartFiles(t *testing.T) {
 			seen[filepath.Base(r.Path)] = true
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 
