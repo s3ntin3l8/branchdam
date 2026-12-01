@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
+
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -560,10 +563,14 @@ func TestWatchJobFailedOnDeath(t *testing.T) {
 	loc := storage.Location{ID: locationID, Name: "dead", RootPath: rootForRow, Tier: "TIER2_EXPORTS", ReadOnly: false}
 
 	sctx, scancel := context.WithCancel(context.Background())
-	defer scancel()
 	super := NewWatcherSupervisor(deps, nil)
 	super.Start(sctx, []storage.Location{loc}, 20*time.Millisecond)
+	// Deferred LIFO: the cancel runs before the wait. A watcher whose root
+	// path does not exist dies immediately, and the supervisor now restarts
+	// it with a backoff -- so the cancel has to land before the wait, or
+	// the supervisor would keep retrying and the wait would never return.
 	defer super.Wait()
+	defer scancel()
 
 	waitFor(t, 5*time.Second, func() bool {
 		rows, err := database.Reader.ListRecentScanJobs(ctx, 10)
@@ -834,7 +841,7 @@ func TestWatchEdgesCreatedAccumulatesAcrossItems(t *testing.T) {
 // property without needing runtime.NumGoroutine(): if enqueue blocked even
 // once, this loop would hang and the test would time out.
 func TestWatchWorkEnqueueNeverBlocks(t *testing.T) {
-	work := newWatchWork(nil, "/test/location")
+	work := newWatchWork(nil, "/test/location", nil)
 	const burst = watchQueueCapacity * 5
 	done := make(chan struct{})
 	go func() {
@@ -857,7 +864,7 @@ func TestWatchWorkEnqueueNeverBlocks(t *testing.T) {
 func TestWatchWorkDropsOldestUnderPressure(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	work := newWatchWork(log, "/test/location")
+	work := newWatchWork(log, "/test/location", nil)
 
 	const burst = watchQueueCapacity * 3
 	for i := 0; i < burst; i++ {
@@ -896,7 +903,7 @@ func TestWatchWorkDropsOldestUnderPressure(t *testing.T) {
 // fully drained -- never while items remain, and never blocking forever
 // after close() with nothing left.
 func TestWatchWorkDequeueDrainsThenCloses(t *testing.T) {
-	work := newWatchWork(nil, "/test/location")
+	work := newWatchWork(nil, "/test/location", nil)
 	for i := 0; i < 5; i++ {
 		work.enqueue(watchItem{rec: indexer.Record{Path: fmt.Sprintf("/item/%d", i)}})
 	}
@@ -948,7 +955,7 @@ func TestWatchWorkDequeueDrainsThenCloses(t *testing.T) {
 // before the blocking receive) to guarantee the enqueue below genuinely
 // races a parked receiver, not a coincidentally-fast one.
 func TestWatchWorkDequeueWakesFromBlockedWait(t *testing.T) {
-	work := newWatchWork(nil, "/test/location")
+	work := newWatchWork(nil, "/test/location", nil)
 
 	var waiting atomic.Bool
 	got := make(chan string, 1)
@@ -998,7 +1005,7 @@ func TestWatchWorkDequeueWakesFromBlockedWait(t *testing.T) {
 // iterations is the regression guard against it recurring.
 func TestWatchWorkEnqueueRaceWithClose(t *testing.T) {
 	for iter := 0; iter < 200; iter++ {
-		work := newWatchWork(nil, "/test/location")
+		work := newWatchWork(nil, "/test/location", nil)
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
@@ -1121,5 +1128,172 @@ func TestPrefixRangeEnd(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// locationJobs returns the scan_jobs rows of the given kind that belong to
+// locationID.
+func locationJobs(t *testing.T, database *db.DB, locationID int64, kind string) []sqlcgen.ScanJob {
+	t.Helper()
+	rows, err := database.Reader.ListRecentScanJobs(context.Background(), 100)
+	if err != nil {
+		t.Fatalf("ListRecentScanJobs: %v", err)
+	}
+	var out []sqlcgen.ScanJob
+	for _, j := range rows {
+		if j.Kind == kind && j.StorageLocationID.Valid && j.StorageLocationID.Int64 == locationID {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// TestWatcherOverflowTriggersOneDifferentialSweep covers the self-heal
+// path of #735: a kernel inotify overflow means the kernel dropped
+// filesystem events, so the watcher no longer knows what changed on disk.
+// The supervisor must reconcile the location with a differential sweep --
+// the same pass the periodic sweeper runs -- and with exactly one sweep,
+// not one per overflow.
+//
+// The file written here is never delivered as a watch event (the fake
+// watch below reports the overflow and nothing else), so the only way it
+// can end up indexed is the sweep.
+func TestWatcherOverflowTriggersOneDifferentialSweep(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	orphan := filepath.Join(resolvedRoot, "orphan.txt")
+	if err := writeFileToDisk(orphan, "never seen by the watcher"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := watchTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "overflow-test", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	super := NewWatcherSupervisor(deps, nil)
+	overflows := atomic.Int64{}
+	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		// The kernel dropped events; the watcher keeps running.
+		overflows.Add(1)
+		onOverflow(fsnotify.ErrEventOverflow)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	sctx, scancel := context.WithCancel(context.Background())
+	super.Start(sctx, []storage.Location{loc}, 20*time.Millisecond)
+	// Deferred LIFO: the cancel runs before the wait, so the watcher
+	// goroutine can finish.
+	defer super.Wait()
+	defer scancel()
+
+	// The sweep indexes the file the watcher never reported.
+	waitFor(t, 10*time.Second, func() bool {
+		n, err := database.Reader.GetLiveNodeByPath(ctx, orphan)
+		return err == nil && n.LifecycleState == "ACTIVE"
+	})
+
+	if got := overflows.Load(); got != 1 {
+		t.Errorf("reported overflows = %d, want 1 (one overflow must trigger one sweep)", got)
+	}
+
+	// Exactly one differential sweep of that location, and it is the
+	// sweeper's own pass -- an INCREMENTAL job, not a full scan.
+	// The sweep has to have finished before the count means anything: a
+	// second (wrongly queued) sweep would only create its row once it
+	// starts.
+	waitFor(t, 10*time.Second, func() bool {
+		jobs := locationJobs(t, database, locationID, "INCREMENTAL")
+		return len(jobs) > 0 && jobs[0].State != "RUNNING"
+	})
+
+	if got := len(locationJobs(t, database, locationID, "INCREMENTAL")); got != 1 {
+		t.Errorf("INCREMENTAL jobs for the location = %d, want exactly 1", got)
+	}
+	if got := len(locationJobs(t, database, locationID, "FULL_SCAN")); got != 0 {
+		t.Errorf("FULL_SCAN jobs for the location = %d, want 0 (the heal sweep is differential)", got)
+	}
+}
+
+// TestWatcherRestartsAfterBackoffAndStopsOnShutdown covers the restart
+// path of #735: a watcher whose Watch returns an error is restarted after
+// an exponential backoff, and the restart stops once the shutdown begins.
+//
+// The backoff runs on a fake clock, so the schedule is asserted without
+// waiting in real time.
+func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
+	database := openTestDB(t)
+
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := watchTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "restart-test", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	fakeClock := clock.NewFakeTimer(clock.Real())
+	calls := atomic.Int64{}
+	super := NewWatcherSupervisor(deps, nil)
+	super.clock = fakeClock
+	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		calls.Add(1)
+		return errors.New("watcher died")
+	}
+
+	sctx, scancel := context.WithCancel(context.Background())
+	super.Start(sctx, []storage.Location{loc}, 20*time.Millisecond)
+	defer scancel()
+
+	// The first attempt dies; the supervisor parks on the backoff.
+	waitFor(t, 5*time.Second, func() bool {
+		return calls.Load() >= 1 && fakeClock.Pending() > 0
+	})
+
+	// Nothing restarts before the backoff has elapsed.
+	time.Sleep(100 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("watch calls before the backoff elapsed = %d, want 1", got)
+	}
+
+	// Advancing past the first backoff (5s) restarts the watcher.
+	fakeClock.Advance(watchRestartBaseDelay)
+	waitFor(t, 5*time.Second, func() bool { return calls.Load() >= 2 })
+
+	// The restart is visible in the health the UI reads.
+	health := super.Health()
+	var found *WatcherLocationHealth
+	for i := range health {
+		if health[i].LocationID == locationID {
+			found = &health[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("no watcher health for location %d: %+v", locationID, health)
+	}
+	if found.RestartCount != 1 {
+		t.Errorf("restart count = %d, want 1", found.RestartCount)
+	}
+	if found.LastError == "" {
+		t.Error("last error is empty, want the error that killed the watcher")
+	}
+
+	// The second failure parks on the next backoff; the shutdown must stop
+	// the restart that would follow it.
+	waitFor(t, 5*time.Second, func() bool { return fakeClock.Pending() > 0 })
+	scancel()
+	super.Wait()
+
+	time.Sleep(100 * time.Millisecond)
+	if got := calls.Load(); got != 2 {
+		t.Errorf("watch calls after the shutdown = %d, want 2 (no restart once the shutdown began)", got)
 	}
 }

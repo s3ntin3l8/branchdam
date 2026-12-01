@@ -27,6 +27,15 @@ func noRemovals(t *testing.T) func(string) error {
 	}
 }
 
+// noOverflows is the onOverflow callback for tests that do not expect an
+// inotify queue overflow: it fails the test if one happens.
+func noOverflows(t *testing.T) func(error) {
+	t.Helper()
+	return func(err error) {
+		t.Errorf("watch overflow (unexpected in this test): %v", err)
+	}
+}
+
 // waitFor polls cond until it's true or the deadline passes, failing the
 // test otherwise. fsnotify delivery is asynchronous (a real kernel queue),
 // so watch tests poll rather than asserting on a fixed sleep.
@@ -56,7 +65,7 @@ func TestWatchReportsNewFile(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 
 	// Give the watcher a moment to install its inotify watch before the
@@ -95,7 +104,7 @@ func TestWatchDebouncesRapidWrites(t *testing.T) {
 			callCount++
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -136,7 +145,7 @@ func TestWatchTracksNewSubdirectory(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -179,7 +188,7 @@ func TestWatchReportsRemoval(t *testing.T) {
 				removed = append(removed, path)
 				mu.Unlock()
 				return nil
-			})
+			}, noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -295,7 +304,7 @@ func TestWatchWorksWhenRootPathHasHiddenComponent(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -341,7 +350,7 @@ func TestWatchReportsFilesInsideMovedInDirectory(t *testing.T) {
 			seen[r.Path] = true
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -381,7 +390,7 @@ func TestWatchWaitsForGrowingFileToSettle(t *testing.T) {
 			sizes = append(sizes, r.Size)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t))
+		}, noRemovals(t), noOverflows(t))
 	}()
 	time.Sleep(50 * time.Millisecond)
 

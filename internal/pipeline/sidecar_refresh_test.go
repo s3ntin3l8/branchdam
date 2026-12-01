@@ -216,7 +216,7 @@ func TestWatchSidecarEditRefreshesMediaRating(t *testing.T) {
 	if bumped, abandoned := w.consumeOne(context.Background(), loc, item, &seen, &hashed, &failed, &edgesCreated); !bumped || abandoned {
 		t.Fatalf("consumeOne = bumped %v abandoned %v, want true, false", bumped, abandoned)
 	}
-	work := newWatchWork(nil, loc.RootPath)
+	work := newWatchWork(nil, loc.RootPath, nil)
 	w.enqueueSidecarOwners(context.Background(), work, item)
 	if n := work.backlogLen(); n != 1 {
 		t.Fatalf("queued owners = %d, want 1 (the media file)", n)

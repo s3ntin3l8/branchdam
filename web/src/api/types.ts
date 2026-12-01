@@ -522,6 +522,15 @@ export interface StorageLocationHealth {
   // 0 means unlimited. Always sent by the server; optional here so fixtures
   // that predate it stay valid.
   maxConcurrentReads?: number;
+  // watcher* mirror the server's watcher telemetry for this location:
+  // how many events the watch queue currently holds, how many it has
+  // dropped, how many times the watcher has been restarted after dying,
+  // and the error of its most recent failed attempt. watcherLastError is
+  // omitted when the watcher has never failed.
+  watcherBacklog?: number;
+  watcherDroppedEvents?: number;
+  watcherRestartCount?: number;
+  watcherLastError?: string;
 }
 
 export interface PutStorageLocationRequest {

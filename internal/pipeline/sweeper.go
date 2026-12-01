@@ -96,6 +96,33 @@ func (s *SweeperSupervisor) sweepLocation(ctx context.Context, loc storage.Locat
 	}
 }
 
+// runDifferentialSweep creates an INCREMENTAL scan job for loc and runs
+// one differential pass over it to completion.
+//
+// It is the single implementation of "sweep this location now", shared by
+// the periodic SweeperSupervisor and by the watcher's self-heal path: a
+// kernel event-queue overflow, or a dropped watch event, means the watcher
+// lost track of what changed on disk (see the WatcherSupervisor), and the
+// answer is the same pass a scheduled sweep would run -- same job kind,
+// same mtime-only fast path, same clean-completion-gated MISSING sweep
+// and node_metadata pruning.
+//
+// The two contexts differ on purpose. ctx creates the job row; scanCtx is
+// the context the pass itself runs under. The periodic sweeper passes
+// context.WithoutCancel(ctx) for the pass, so a pass already under way
+// survives the shutdown and reaches its own terminal state (see
+// runOneSweep's note), while the watcher's self-heal passes the watch
+// context itself, so a shutdown stops the heal sweep instead of running a
+// full pass over the location during teardown.
+func runDifferentialSweep(ctx, scanCtx context.Context, deps ScanDeps, loc storage.Location, log *slog.Logger) {
+	job, err := createScanJob(ctx, deps, loc, "INCREMENTAL")
+	if err != nil {
+		log.Error("pipeline: create sweep job", "location", loc.RootPath, "err", err)
+		return
+	}
+	runScan(scanCtx, deps, loc, job.ID, job.StartedAt, true)
+}
+
 // runOneSweep creates the pass's scan_jobs row and runs it to completion
 // before returning -- deliberately synchronous, not RunSweep's
 // fire-and-forget async wrapper, since sweepLocation's own select loop
@@ -126,10 +153,5 @@ func (s *SweeperSupervisor) sweepLocation(ctx context.Context, loc storage.Locat
 // per-file early-exit path, which is a change to the shared core this PR
 // deliberately leaves untouched, not a sweep-specific tweak.
 func (s *SweeperSupervisor) runOneSweep(ctx context.Context, loc storage.Location) {
-	job, err := createScanJob(ctx, s.deps, loc, "INCREMENTAL")
-	if err != nil {
-		s.log.Error("pipeline: create sweep job", "location", loc.RootPath, "err", err)
-		return
-	}
-	runScan(context.WithoutCancel(ctx), s.deps, loc, job.ID, job.StartedAt, true)
+	runDifferentialSweep(ctx, context.WithoutCancel(ctx), s.deps, loc, s.log)
 }
