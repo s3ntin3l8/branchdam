@@ -29,6 +29,17 @@
       "padding": 16
     },
     {
+      "name": "assets-bulk-selection",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[aria-label=\"Select all on this page\"]" }
+      ],
+      "settle": "[aria-label=\"Bulk selection actions\"]",
+      "target": "[aria-label=\"Bulk selection actions\"]",
+      "padding": 24
+    },
+    {
       "name": "asset-detail",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],

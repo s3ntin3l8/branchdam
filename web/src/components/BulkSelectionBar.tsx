@@ -1,0 +1,453 @@
+import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type { BulkAssetFilter, BulkAssetsRequest, BulkAssetsResponse, BulkOperations } from "../api/types";
+import Dialog from "./Dialog";
+
+export type BulkActionKind = "tag" | "rating" | "label" | "location" | "inherit";
+
+const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
+
+export interface BulkSelectionBarProps {
+  selectedCount: number;
+  totalMatching: number;
+  selectAllMatching: boolean;
+  selectedIds: number[];
+  currentFilter: BulkAssetFilter;
+  batchError: { count: number; message: string } | null;
+  onSelectAllMatching: () => void;
+  onClearSelection: () => void;
+  onTrashSelected: () => void;
+}
+
+function parseTagList(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export default function BulkSelectionBar({
+  selectedCount,
+  totalMatching,
+  selectAllMatching,
+  selectedIds,
+  currentFilter,
+  batchError,
+  onSelectAllMatching,
+  onClearSelection,
+  onTrashSelected,
+}: BulkSelectionBarProps) {
+  const queryClient = useQueryClient();
+  const [activeAction, setActiveAction] = useState<BulkActionKind | null>(null);
+  const [addTagsInput, setAddTagsInput] = useState("");
+  const [removeTagsInput, setRemoveTagsInput] = useState("");
+  const [ratingValue, setRatingValue] = useState("5");
+  const [labelValue, setLabelValue] = useState("Green");
+  const [latInput, setLatInput] = useState("");
+  const [lonInput, setLonInput] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [phase, setPhase] = useState<"confirm" | "running" | "results">("confirm");
+  const [result, setResult] = useState<BulkAssetsResponse | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+
+  const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
+  const canSelectAllMatching = !selectAllMatching && totalMatching > selectedCount;
+
+  const openAction = (kind: BulkActionKind) => {
+    setActiveAction(kind);
+    setPhase("confirm");
+    setResult(null);
+    setRequestError(null);
+    setValidationError(null);
+    if (kind === "tag") {
+      setAddTagsInput("");
+      setRemoveTagsInput("");
+    } else if (kind === "rating") {
+      setRatingValue("5");
+    } else if (kind === "label") {
+      setLabelValue("Green");
+    } else if (kind === "location") {
+      setLatInput("");
+      setLonInput("");
+    }
+  };
+
+  const closeDialog = () => {
+    if (phase === "running") return;
+    setActiveAction(null);
+    setPhase("confirm");
+    setResult(null);
+    setRequestError(null);
+    setValidationError(null);
+  };
+
+  const buildOperations = (): BulkOperations | null => {
+    if (!activeAction) return null;
+    switch (activeAction) {
+      case "tag": {
+        const addTags = parseTagList(addTagsInput);
+        const removeTags = parseTagList(removeTagsInput);
+        if (addTags.length === 0 && removeTags.length === 0) {
+          setValidationError("Enter at least one tag to add or remove.");
+          return null;
+        }
+        return {
+          ...(addTags.length > 0 ? { addTags } : {}),
+          ...(removeTags.length > 0 ? { removeTags } : {}),
+        };
+      }
+      case "rating":
+        return { rating: ratingValue };
+      case "label":
+        return { label: labelValue };
+      case "location": {
+        const lat = latInput.trim() === "" ? NaN : Number(latInput);
+        const lon = lonInput.trim() === "" ? NaN : Number(lonInput);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+          setValidationError("Enter valid numeric coordinates.");
+          return null;
+        }
+        if (lat < -90 || lat > 90) {
+          setValidationError("Latitude must be between -90 and 90.");
+          return null;
+        }
+        if (lon < -180 || lon > 180) {
+          setValidationError("Longitude must be between -180 and 180.");
+          return null;
+        }
+        if (lat === 0 && lon === 0) {
+          setValidationError("Coordinates cannot both be 0.");
+          return null;
+        }
+        return { location: { lat, lon } };
+      }
+      case "inherit":
+        return { inheritMetadata: true };
+    }
+  };
+
+  const handleConfirm = async (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    const operations = buildOperations();
+    if (!operations) return;
+
+    const payload: BulkAssetsRequest = selectAllMatching
+      ? { filter: currentFilter, operations }
+      : { nodeIds: selectedIds, operations };
+
+    setPhase("running");
+    setRequestError(null);
+    try {
+      const res = await api.bulkAssets(payload);
+      setResult(res);
+      setPhase("results");
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+      void queryClient.invalidateQueries({ queryKey: ["tags"] });
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+      for (const id of selectedIds) {
+        void queryClient.invalidateQueries({ queryKey: ["asset", id] });
+        void queryClient.invalidateQueries({ queryKey: ["asset-metadata", id] });
+      }
+    } catch (err) {
+      setRequestError(err instanceof Error ? err.message : String(err));
+      setPhase("results");
+    }
+  };
+
+  const actionTitle: Record<BulkActionKind, string> = {
+    tag: "Bulk Edit Tags",
+    rating: "Bulk Set Rating",
+    label: "Bulk Set Label",
+    location: "Bulk Set Location",
+    inherit: "Bulk Inherit Metadata",
+  };
+
+  return (
+    <>
+      <div
+        role="region"
+        aria-label="Bulk selection actions"
+        className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-medium text-neutral-200">
+            {selectAllMatching ? `All ${totalMatching} matching selected` : `${selectedCount} selected`}
+          </span>
+          {canSelectAllMatching && (
+            <button
+              type="button"
+              onClick={onSelectAllMatching}
+              className="rounded border border-indigo-700/80 bg-indigo-900/50 px-2.5 py-1 font-medium text-neutral-200 hover:bg-indigo-800/60"
+            >
+              Select all {totalMatching} matching
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {batchError && (
+            <span className="text-red-400">
+              {batchError.count} failed to trash: {batchError.message}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => openAction("tag")}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
+          >
+            Tag
+          </button>
+          <button
+            type="button"
+            onClick={() => openAction("rating")}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
+          >
+            Rating
+          </button>
+          <button
+            type="button"
+            onClick={() => openAction("label")}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
+          >
+            Label
+          </button>
+          <button
+            type="button"
+            onClick={() => openAction("location")}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
+          >
+            Location
+          </button>
+          <button
+            type="button"
+            onClick={() => openAction("inherit")}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
+          >
+            Inherit metadata
+          </button>
+          <button
+            type="button"
+            onClick={onClearSelection}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={onTrashSelected}
+            disabled={selectAllMatching}
+            title={selectAllMatching ? "Trash only applies to assets selected on this page" : undefined}
+            className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60 disabled:opacity-40"
+          >
+            Trash selected
+          </button>
+        </div>
+      </div>
+
+      {activeAction && (
+        <Dialog
+          title={actionTitle[activeAction]}
+          titleId="bulk-edit-dialog-title"
+          onClose={closeDialog}
+          dismissible={phase !== "running"}
+        >
+          {phase === "confirm" && (
+            <form onSubmit={handleConfirm} className="space-y-4 text-xs">
+              <p className="text-neutral-300">
+                Apply this change to <strong>{effectiveCount}</strong>{" "}
+                {selectAllMatching ? "matching " : ""}
+                asset{effectiveCount === 1 ? "" : "s"}.
+              </p>
+
+              {activeAction === "tag" && (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="bulk-add-tags" className="block text-neutral-400 mb-1">
+                      Add tags (comma-separated)
+                    </label>
+                    <input
+                      id="bulk-add-tags"
+                      type="text"
+                      value={addTagsInput}
+                      onChange={(e) => setAddTagsInput(e.target.value)}
+                      placeholder="e.g. harbour, sunset"
+                      className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bulk-remove-tags" className="block text-neutral-400 mb-1">
+                      Remove tags (comma-separated)
+                    </label>
+                    <input
+                      id="bulk-remove-tags"
+                      type="text"
+                      value={removeTagsInput}
+                      onChange={(e) => setRemoveTagsInput(e.target.value)}
+                      placeholder="e.g. draft"
+                      className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeAction === "rating" && (
+                <div>
+                  <label htmlFor="bulk-rating" className="block text-neutral-400 mb-1">
+                    Rating
+                  </label>
+                  <select
+                    id="bulk-rating"
+                    value={ratingValue}
+                    onChange={(e) => setRatingValue(e.target.value)}
+                    className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
+                  >
+                    <option value="5">5 stars</option>
+                    <option value="4">4 stars</option>
+                    <option value="3">3 stars</option>
+                    <option value="2">2 stars</option>
+                    <option value="1">1 star</option>
+                    <option value="">Clear user rating</option>
+                  </select>
+                </div>
+              )}
+
+              {activeAction === "label" && (
+                <div>
+                  <label htmlFor="bulk-label" className="block text-neutral-400 mb-1">
+                    Label
+                  </label>
+                  <select
+                    id="bulk-label"
+                    value={labelValue}
+                    onChange={(e) => setLabelValue(e.target.value)}
+                    className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
+                  >
+                    {LABEL_OPTIONS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                    <option value="">Clear user label</option>
+                  </select>
+                </div>
+              )}
+
+              {activeAction === "location" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="bulk-lat" className="block text-neutral-400 mb-1">
+                      Latitude
+                    </label>
+                    <input
+                      id="bulk-lat"
+                      type="text"
+                      inputMode="decimal"
+                      value={latInput}
+                      onChange={(e) => setLatInput(e.target.value)}
+                      placeholder="e.g. 54.3233"
+                      className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bulk-lon" className="block text-neutral-400 mb-1">
+                      Longitude
+                    </label>
+                    <input
+                      id="bulk-lon"
+                      type="text"
+                      inputMode="decimal"
+                      value={lonInput}
+                      onChange={(e) => setLonInput(e.target.value)}
+                      placeholder="e.g. 10.1228"
+                      className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeAction === "inherit" && (
+                <p className="text-neutral-400">
+                  Copy identity metadata (camera serial, lens model, capture time) from each asset&apos;s resolved parent into its file on disk.
+                </p>
+              )}
+
+              {validationError && <p className="text-red-400">{validationError}</p>}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={closeDialog}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-neutral-300 hover:bg-neutral-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500"
+                >
+                  Confirm ({effectiveCount})
+                </button>
+              </div>
+            </form>
+          )}
+
+          {phase === "running" && (
+            <div className="space-y-3 text-xs text-neutral-300" role="status" aria-live="polite">
+              <p>
+                Applying changes to <strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}…
+              </p>
+              <div className="h-1.5 w-full overflow-hidden rounded bg-neutral-800">
+                <div className="h-full w-1/2 animate-pulse rounded bg-indigo-500" />
+              </div>
+            </div>
+          )}
+
+          {phase === "results" && (
+            <div className="space-y-4 text-xs">
+              {requestError ? (
+                <p className="text-red-400">Bulk edit failed: {requestError}</p>
+              ) : result ? (
+                <div className="space-y-2">
+                  <p className="text-neutral-200">
+                    Updated <strong>{result.succeeded}</strong> of <strong>{result.total}</strong> asset{result.total === 1 ? "" : "s"}.
+                    {result.failed > 0 && (
+                      <span className="ml-1 text-amber-400">({result.failed} failed)</span>
+                    )}
+                  </p>
+                  {result.errors.length > 0 && (
+                    <ul className="max-h-40 space-y-1 overflow-y-auto rounded border border-neutral-800 bg-neutral-900 p-2 text-neutral-300">
+                      {result.errors.slice(0, 50).map((err) => (
+                        <li key={err.nodeId}>
+                          Asset #{err.nodeId}: {err.error}
+                        </li>
+                      ))}
+                      {result.errors.length > 50 && (
+                        <li className="text-neutral-500">…and {result.errors.length - 50} more</li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeDialog();
+                    if (!requestError) {
+                      onClearSelection();
+                    }
+                  }}
+                  className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+        </Dialog>
+      )}
+    </>
+  );
+}

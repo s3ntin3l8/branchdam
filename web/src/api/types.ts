@@ -812,6 +812,41 @@ export type AssetSort =
   // quality: best quality score first, unscored assets last.
   | "quality";
 
+export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort">;
+
+export interface BulkLocationOp {
+  lat: number;
+  lon: number;
+}
+
+export interface BulkOperations {
+  addTags?: string[];
+  removeTags?: string[];
+  rating?: string;
+  label?: string;
+  caption?: string;
+  location?: BulkLocationOp;
+  inheritMetadata?: boolean;
+}
+
+export interface BulkAssetsRequest {
+  nodeIds?: number[];
+  filter?: BulkAssetFilter;
+  operations: BulkOperations;
+}
+
+export interface BulkAssetError {
+  nodeId: number;
+  error: string;
+}
+
+export interface BulkAssetsResponse {
+  total: number;
+  succeeded: number;
+  failed: number;
+  errors: BulkAssetError[];
+}
+
 // Who wrote a tag. Precedence on the one row per (asset, tag):
 // user > assistant > embedded (a keyword in the file) > auto (a machine
 // tag) > lineage (copied down from sourceNodeId).
