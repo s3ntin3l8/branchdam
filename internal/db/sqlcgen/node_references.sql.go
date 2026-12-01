@@ -84,7 +84,7 @@ SELECT DISTINCT m.id, m.node_uuid, m.storage_location_id, m.file_path, m.file_na
        m.captured_at_unix, m.camera_model, m.filename_stem,
        m.first_seen_at, m.last_seen_at, m.created_at, m.updated_at,
        m.camera_serial, m.lens_model, m.thumb_state, m.thumb_attempts, m.source_path_hash,
-       m.uploaded_by_user_id
+       m.uploaded_by_user_id, m.thumb_next_attempt_unix, m.thumb_capability
 FROM node_references r
 JOIN media_nodes m ON m.id = r.node_id
 WHERE r.ref_base_name = ?1
@@ -143,6 +143,8 @@ func (q *Queries) ListUnlinkedNodesByReferenceBaseName(ctx context.Context, arg 
 			&i.ThumbAttempts,
 			&i.SourcePathHash,
 			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
 		); err != nil {
 			return nil, err
 		}
