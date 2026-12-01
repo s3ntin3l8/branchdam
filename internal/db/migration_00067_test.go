@@ -70,7 +70,8 @@ func TestMigration00067AssetFields(t *testing.T) {
 		(1, 'exiftool', 'EXIF:Artist', 'Jane Roe'),
 		(1, 'exiftool', 'EXIF:Copyright', 'Studio'),
 		(2, 'exiftool', 'XMP:Rating', '4'),
-		(2, 'exiftool', 'EXIF:ImageDescription', '   '),
+		(2, 'exiftool', 'EXIF:ImageDescription', char(10) || '  ' || char(9)),
+		(2, 'exiftool', 'EXIF:Copyright', 'Roe Photo' || char(10)),
 		(2, 'internal', 'EXIF:Artist', 'Not From The File')`)
 
 	if err := goose.UpTo(database, migrationsDir, 67); err != nil {
@@ -80,8 +81,8 @@ func TestMigration00067AssetFields(t *testing.T) {
 	if err := database.QueryRow(`SELECT count(*) FROM asset_fields`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 6 {
-		t.Fatalf("asset_fields rows = %d, want 6 (five on node 1, the rating on node 2)", n)
+	if n != 7 {
+		t.Fatalf("asset_fields rows = %d, want 7 (five on node 1, rating and copyright on node 2)", n)
 	}
 	for _, c := range []struct {
 		node        int64
@@ -89,6 +90,7 @@ func TestMigration00067AssetFields(t *testing.T) {
 	}{
 		{1, "rating", "-1"}, {1, "label", "Approved"}, {1, "caption", "Meadow"},
 		{1, "creator", "Jane Roe"}, {1, "copyright", "Studio"}, {2, "rating", "4"},
+		{2, "copyright", "Roe Photo"},
 	} {
 		if got := effective(c.node, c.field); got != c.want {
 			t.Errorf("node %d %s = %q, want %q", c.node, c.field, got, c.want)

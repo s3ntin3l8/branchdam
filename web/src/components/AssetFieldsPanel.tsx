@@ -145,7 +145,7 @@ function FieldEditor({ assetId, field }: { assetId: number; field: AssetField })
                 onClick={() => setField.mutate({ field: field.field, value: "" })}
                 aria-label={
                   fileValue
-                    ? `Revert ${FIELD_TITLES[field.field].toLowerCase()} to the file's value`
+                    ? `Revert to file value: ${FIELD_TITLES[field.field].toLowerCase()}`
                     : `Clear ${FIELD_TITLES[field.field].toLowerCase()}`
                 }
                 title={fileValue ? `The file says: ${displayValue(field.field, fileValue.value)}` : undefined}

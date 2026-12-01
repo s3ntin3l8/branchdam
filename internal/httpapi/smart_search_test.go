@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
@@ -79,6 +80,10 @@ func TestListAssetsSmart(t *testing.T) {
 			return err
 		}
 		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: ids["anna"], Source: "exiftool", Key: "XMP:Rating", Value: "5"}); err != nil {
+			return err
+		}
+		// The rating filter reads the projected (effective) rating.
+		if _, err := fields.RefreshEmbeddedTx(ctx, q, []int64{ids["anna"]}); err != nil {
 			return err
 		}
 		if _, err := q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: ids["sea"], Tag: "sea", Source: "user", CreatedByUserID: userID}); err != nil {

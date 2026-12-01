@@ -35,7 +35,9 @@ WHERE NOT EXISTS (
 
 -- Backfill the embedded rows from what scans already stored. The key
 -- order per field matches internal/fields.embeddedKeys (first present
--- key wins); values are trimmed, and truncated to 2000 characters.
+-- key wins); values are trimmed of spaces, tabs and newlines (as
+-- strings.TrimSpace does for the ASCII ones), and truncated to 2000
+-- characters.
 INSERT INTO asset_fields (node_id, field, value, source)
 WITH k(key, field, priority) AS (VALUES
     ('XMP:Rating', 'rating', 0),
@@ -49,10 +51,10 @@ WITH k(key, field, priority) AS (VALUES
     ('XMP:Rights', 'copyright', 0),
     ('EXIF:Copyright', 'copyright', 1)),
 ranked AS (
-    SELECT m.node_id, k.field, substr(trim(m.value), 1, 2000) AS value,
+    SELECT m.node_id, k.field, trim(substr(trim(m.value, ' ' || char(9, 10, 13)), 1, 2000), ' ' || char(9, 10, 13)) AS value,
            row_number() OVER (PARTITION BY m.node_id, k.field ORDER BY k.priority) AS rn
     FROM node_metadata m JOIN k ON k.key = m.key
-    WHERE m.source = 'exiftool' AND trim(m.value) <> '')
+    WHERE m.source = 'exiftool' AND trim(m.value, ' ' || char(9, 10, 13)) <> '')
 SELECT node_id, field, value, 'embedded' FROM ranked WHERE rn = 1
 ORDER BY node_id, field;
 

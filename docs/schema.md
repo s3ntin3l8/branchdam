@@ -595,7 +595,10 @@ and `copyright`. The effective value is the highest source present,
   | `creator` | `XMP:Creator` (dc:creator, a list stored as `A; B`), `EXIF:Artist`, `XMP:Credit` (photoshop:Credit) |
   | `copyright` | `XMP:Rights` (dc:rights), `EXIF:Copyright` |
 
-  A file value is trimmed and cut to 2000 characters but never rejected
+  A key a fresh exiftool probe no longer reports is deleted from
+  `node_metadata` (as for keywords; only when exiftool actually ran), so
+  removing a caption in Lightroom drops the embedded value or lets the next
+  key take over. A file value is trimmed and cut to 2000 characters but never rejected
   (Lightroom's rejected rating is `-1`; a label can be any text). `user_id`
   is NULL. The XMP keys are on the ingest allowlist since 00067, so files
   scanned earlier gain them on their next full scan.

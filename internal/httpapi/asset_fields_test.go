@@ -37,17 +37,12 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 		locID = loc.ID
 		return err
 	}))
-	ingest := func(rating string) int64 {
+	ingestRaw := func(raw map[string]string) int64 {
 		t.Helper()
 		r := pipeline.Result{
 			Path: root + "/harbour.jpg", FileName: "harbour.jpg", FileExt: "jpg",
 			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: "abababababababab",
-			ExifRaw: map[string]string{
-				"XMP:Rating":      rating,
-				"XMP:Description": "Harbour at dawn",
-				"XMP:Creator":     "Jane Doe; John Roe",
-				"EXIF:Artist":     "Camera Owner",
-			},
+			ExifRaw:    raw,
 			ExifProbed: true,
 		}
 		_, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{r}, 0)
@@ -55,6 +50,15 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 		node, err := database.Reader.GetLiveNodeByPath(ctx, root+"/harbour.jpg")
 		require.NoError(t, err)
 		return node.ID
+	}
+	ingest := func(rating string) int64 {
+		t.Helper()
+		return ingestRaw(map[string]string{
+			"XMP:Rating":      rating,
+			"XMP:Description": "Harbour at dawn",
+			"XMP:Creator":     "Jane Doe; John Roe",
+			"EXIF:Artist":     "Camera Owner",
+		})
 	}
 	nodeID := ingest("2")
 
@@ -161,6 +165,14 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 	handler.ServeHTTP(rr, bearerJSON(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/fields/rating", nodeID), enrichToken, `{"value":"5"}`))
 	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
 	assert.Equal(t, "Green", field("label").Effective.Value)
+
+	// The file's XMP creator is removed: the next key (EXIF:Artist) takes
+	// over, and the removed rating leaves no embedded value behind.
+	require.Equal(t, nodeID, ingestRaw(map[string]string{"XMP:Description": "Harbour at dawn", "EXIF:Artist": "Camera Owner"}))
+	creator = field("creator")
+	require.NotNil(t, creator.Effective)
+	assert.Equal(t, "Camera Owner", creator.Effective.Value)
+	assert.Nil(t, field("rating").Effective)
 
 	// The MCP get_asset body carries the fields.
 	body, err := mcpBackend{s: srv}.GetAsset(ctx, nodeID)

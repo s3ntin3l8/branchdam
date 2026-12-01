@@ -53,7 +53,7 @@ describe("AssetFieldsPanel", () => {
     expect(screen.getByText("Harbour at dawn")).toBeInTheDocument();
     expect(screen.getByText("from file")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Revert rating to the file's value" }));
+    await userEvent.click(screen.getByRole("button", { name: "Revert to file value: rating" }));
     expect(api.putAssetField).toHaveBeenCalledWith(7, "rating", "");
   });
 

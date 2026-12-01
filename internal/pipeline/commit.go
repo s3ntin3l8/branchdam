@@ -726,7 +726,7 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
-	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil); err != nil {
+	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil, r.ExifProbed); err != nil {
 		return err
 	}
 	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil, r.ExifProbed)
@@ -770,13 +770,23 @@ func refreshEmbeddedTags(ctx context.Context, q *sqlcgen.Queries, nodeID int64, 
 // (fields.MetadataKeys) in exif is new or differs from prior (nil: every
 // key counts as new). A user value on the same field is never touched, so
 // it stays effective while the file's value updates underneath it.
-func refreshEmbeddedFields(ctx context.Context, q *sqlcgen.Queries, nodeID int64, exif map[string]string, prior map[metadataRowKey]string) error {
+//
+// As for keywords, a field key in prior that this probe no longer reports
+// is deleted first (the file's caption or rating was removed), but only on
+// a pass where exiftool actually ran (probed).
+func refreshEmbeddedFields(ctx context.Context, q *sqlcgen.Queries, nodeID int64, exif map[string]string, prior map[metadataRowKey]string, probed bool) error {
 	changed := false
 	for key := range fields.MetadataKeys {
 		old, seen := prior[metadataRowKey{"exiftool", key}]
-		if v, ok := exif[key]; ok && (!seen || old != v) {
+		v, ok := exif[key]
+		switch {
+		case !ok && seen && probed:
+			if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: "exiftool", Key: key}); err != nil {
+				return fmt.Errorf("delete node_metadata %s: %w", key, err)
+			}
 			changed = true
-			break
+		case ok && (!seen || old != v):
+			changed = true
 		}
 	}
 	if !changed {
@@ -884,7 +894,7 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
-		if err := refreshEmbeddedFields(ctx, q, node.ID, exif, prior); err != nil {
+		if err := refreshEmbeddedFields(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
 
@@ -1186,7 +1196,7 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 			return err
 		}
-		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, nil); err != nil {
+		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, nil, true); err != nil {
 			return err
 		}
 		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)
