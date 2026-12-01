@@ -865,19 +865,49 @@ type AssetPathInput struct {
 	ID int64 `path:"id"`
 }
 
+type duplicateCopyDTO struct {
+	StorageLocation string `json:"storageLocation"`
+	Path            string `json:"path"`
+	LastSeen        int64  `json:"lastSeen"`
+}
+
+// AssetDTO is embedded under an exported name so Huma includes its fields.
+type AssetDTO = assetDTO
+
 type GetAssetOutput struct {
-	Body assetDTO
+	Body struct {
+		AssetDTO
+		DuplicateCopies []duplicateCopyDTO `json:"duplicateCopies"`
+	}
 }
 
 func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAssetOutput, error) {
-	node, err := s.db.Reader.GetMediaNodeByID(ctx, in.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, huma.Error404NotFound("asset not found")
-	}
+	out := &GetAssetOutput{}
+	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		node, err := q.GetMediaNodeByID(ctx, in.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return huma.Error404NotFound("asset not found")
+		}
+		if err != nil {
+			return huma.Error500InternalServerError("get asset", err)
+		}
+		copies, err := q.ListAssetDuplicateCopies(ctx, node.ID)
+		if err != nil {
+			return huma.Error500InternalServerError("list duplicate copies", err)
+		}
+		out.Body.AssetDTO = toAssetDTO(node)
+		out.Body.DuplicateCopies = make([]duplicateCopyDTO, 0, len(copies))
+		for _, copy := range copies {
+			out.Body.DuplicateCopies = append(out.Body.DuplicateCopies, duplicateCopyDTO{
+				StorageLocation: copy.StorageLocation, Path: copy.FilePath, LastSeen: copy.LastSeenUnix,
+			})
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("get asset", err)
+		return nil, err
 	}
-	return &GetAssetOutput{Body: toAssetDTO(node)}, nil
+	return out, nil
 }
 
 type DeleteAssetOutput struct {
@@ -2454,14 +2484,15 @@ type ProgressInput struct {
 }
 
 type scanJobDTO struct {
-	ID           int64  `json:"id"`
-	Kind         string `json:"kind"`
-	State        string `json:"state"`
-	FilesSeen    int64  `json:"filesSeen"`
-	FilesHashed  int64  `json:"filesHashed"`
-	FilesFailed  int64  `json:"filesFailed"`
-	EdgesCreated int64  `json:"edgesCreated"`
-	LastError    string `json:"lastError,omitempty"`
+	ID             int64  `json:"id"`
+	Kind           string `json:"kind"`
+	State          string `json:"state"`
+	FilesSeen      int64  `json:"filesSeen"`
+	FilesHashed    int64  `json:"filesHashed"`
+	FilesDuplicate int64  `json:"filesDuplicate"`
+	FilesFailed    int64  `json:"filesFailed"`
+	EdgesCreated   int64  `json:"edgesCreated"`
+	LastError      string `json:"lastError,omitempty"`
 	// StorageLocationID is the location the job scanned (the column is
 	// nullable, so it is omitted for a row without one).
 	StorageLocationID *int64 `json:"storageLocationId,omitempty"`
@@ -2478,9 +2509,9 @@ func scanJobToDTO(r sqlcgen.ScanJob) scanJobDTO {
 	dto := scanJobDTO{
 		ID: r.ID, Kind: r.Kind, State: r.State,
 		FilesSeen: r.FilesSeen, FilesHashed: r.FilesHashed, FilesFailed: r.FilesFailed,
-		EdgesCreated: r.EdgesCreated,
-		StartedAt:    r.StartedAt,
-		UpdatedAt:    r.UpdatedAt,
+		EdgesCreated: r.EdgesCreated, FilesDuplicate: r.FilesDuplicate,
+		StartedAt: r.StartedAt,
+		UpdatedAt: r.UpdatedAt,
 	}
 	if r.LastError.Valid {
 		dto.LastError = r.LastError.String

@@ -1303,6 +1303,54 @@ func TestGetAssetNotFound(t *testing.T) {
 	}
 }
 
+func TestGetAssetDuplicateCopies(t *testing.T) {
+	srv, database := fullTestServer(t)
+	ctx := context.Background()
+	locID := seedTestStorageLocation(t, srv, "Backup", "/backup", "TIER2_EXPORTS", false)
+	modTime := time.Unix(1000, 0)
+	holderPath, copyPath := "/backup/original.jpg", "/backup/copy.jpg"
+	if _, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{
+		{Path: holderPath, FileName: "original.jpg", FileExt: "jpg", Size: 100, ModTime: modTime, FastHash: strings.Repeat("a", 16), FullHash: strings.Repeat("b", 64)},
+		{Path: copyPath, FileName: "copy.jpg", FileExt: "jpg", Size: 100, ModTime: modTime, FastHash: strings.Repeat("a", 16), FullHash: strings.Repeat("b", 64)},
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := database.Reader.GetLiveNodeByPath(ctx, holderPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	getCopies := func() []duplicateCopyDTO {
+		t.Helper()
+		response := doJSON(t, srv.Handler(), http.MethodGet, fmt.Sprintf("/api/v1/assets/%d", holder.ID), nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("get asset: %d %s", response.Code, response.Body)
+		}
+		var body struct {
+			ID              int64              `json:"id"`
+			DuplicateCopies []duplicateCopyDTO `json:"duplicateCopies"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.ID != holder.ID || body.DuplicateCopies == nil {
+			t.Fatalf("unexpected asset body: %s", response.Body)
+		}
+		return body.DuplicateCopies
+	}
+	if copies := getCopies(); len(copies) != 1 || copies[0].StorageLocation != "Backup" ||
+		copies[0].Path != copyPath || copies[0].LastSeen <= 0 {
+		t.Fatalf("unexpected duplicateCopies: %+v", copies)
+	}
+
+	if _, err := database.ExecInTx(ctx, "UPDATE duplicate_copies SET missing = 1 WHERE holder_node_id = ?", holder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if copies := getCopies(); len(copies) != 0 {
+		t.Fatalf("asset detail returned missing copies: %+v", copies)
+	}
+}
+
 func TestDeleteAsset(t *testing.T) {
 	srv, database := fullTestServer(t)
 	ctx := context.Background()

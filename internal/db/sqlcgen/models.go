@@ -130,6 +130,20 @@ type DevicePairingKey struct {
 	AdoptedAt         sql.NullInt64
 }
 
+type DuplicateCopy struct {
+	ID                int64
+	StorageLocationID int64
+	FilePath          string
+	SizeBytes         int64
+	MtimeUnix         int64
+	FullHash          string
+	HolderNodeID      int64
+	FirstSeenUnix     int64
+	LastSeenUnix      int64
+	SeenRevision      int64
+	Missing           int64
+}
+
 type EventQueue struct {
 	ID            int64
 	EventUuid     string
@@ -434,6 +448,7 @@ type ScanJob struct {
 	LastError         sql.NullString
 	UpdatedAt         int64
 	StartedByUserID   sql.NullInt64
+	FilesDuplicate    int64
 }
 
 type Session struct {

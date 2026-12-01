@@ -34,6 +34,7 @@ describe("IngestJobsPage", () => {
           state: "COMPLETED",
           filesSeen: 1200,
           filesHashed: 1200,
+          filesDuplicate: 3,
           filesFailed: 0,
           edgesCreated: 45,
         },
@@ -50,6 +51,8 @@ describe("IngestJobsPage", () => {
     expect(screen.getAllByText("FULL_SCAN").length).toBeGreaterThan(0);
     expect(screen.getAllByText("COMPLETED").length).toBeGreaterThan(0);
     expect(screen.getAllByText("1,200").length).toBeGreaterThan(0);
+    expect(screen.getByRole("columnheader", { name: "Duplicates" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "3" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
   });
@@ -63,6 +66,7 @@ describe("IngestJobsPage", () => {
           state: "RUNNING",
           filesSeen: 4,
           filesHashed: 4,
+          filesDuplicate: 0,
           filesFailed: 0,
           edgesCreated: 2,
         },
@@ -72,6 +76,7 @@ describe("IngestJobsPage", () => {
           state: "CANCELLED",
           filesSeen: 0,
           filesHashed: 0,
+          filesDuplicate: 0,
           filesFailed: 0,
           edgesCreated: 0,
         },
@@ -136,6 +141,7 @@ describe("IngestJobsPage", () => {
           state: "RUNNING",
           filesSeen: 10,
           filesHashed: 5,
+          filesDuplicate: 0,
           filesFailed: 0,
           edgesCreated: 0,
         },
@@ -169,7 +175,7 @@ describe("IngestJobsPage", () => {
     vi.mocked(api.cancelJob).mockReset();
     vi.mocked(api.listJobs).mockResolvedValueOnce({
       jobs: [
-        { id: 42, kind: "FULL_SCAN", state: "RUNNING", filesSeen: 10, filesHashed: 5, filesFailed: 0, edgesCreated: 0 },
+        { id: 42, kind: "FULL_SCAN", state: "RUNNING", filesSeen: 10, filesHashed: 5, filesDuplicate: 0, filesFailed: 0, edgesCreated: 0 },
       ],
       total: 1,
     });
@@ -195,11 +201,11 @@ describe("IngestJobsPage: location and timestamps", () => {
     vi.mocked(api.listJobs).mockResolvedValueOnce({
       jobs: [
         {
-          id: 21, kind: "FULL_SCAN", state: "COMPLETED", filesSeen: 1, filesHashed: 1, filesFailed: 0, edgesCreated: 0,
+          id: 21, kind: "FULL_SCAN", state: "COMPLETED", filesSeen: 1, filesHashed: 1, filesDuplicate: 0, filesFailed: 0, edgesCreated: 0,
           storageLocationId: 3, startedAt: 1700000000, updatedAt: 1700000200, finishedAt: 1700000200,
         },
         {
-          id: 22, kind: "INCREMENTAL", state: "RUNNING", filesSeen: 1, filesHashed: 0, filesFailed: 0, edgesCreated: 0,
+          id: 22, kind: "INCREMENTAL", state: "RUNNING", filesSeen: 1, filesHashed: 0, filesDuplicate: 0, filesFailed: 0, edgesCreated: 0,
           storageLocationId: 9, startedAt: 1700000300, updatedAt: 1700000400,
         },
       ],

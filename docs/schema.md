@@ -147,6 +147,24 @@ bug; [sqlc#4535](https://github.com/sqlc-dev/sqlc/pull/4535) replaced the SQLite
 parser on `main` in August 2026, after v1.31.1 (April 2026) shipped — there is no released
 version past v1.31.1 to upgrade to yet. Revisit this rule once one ships.
 
+## Byte-identical copies
+
+`duplicate_copies` records a skipped file's location, path, size, Unix-second mtime and
+BLAKE3 hash, along with its holder node and Unix-second first/last observation times.
+Full and differential scans reuse an unchanged copy's size and mtime while its holder
+still has the same live hash. An existing shallow node still gets its usual metadata
+and liveness updates. `scan_jobs.files_duplicate` counts newly detected and unchanged copies observed in a pass.
+
+A clean walk that sees at least one file marks unseen copy rows with `missing = 1`.
+A zero-file walk preserves the copy inventory because a storage mount may be unavailable
+(#225). An observation revision prevents an overlapping scan from marking a copy missing
+after another scan has seen it again.
+Rechecking a file whose content
+changed also clears the old copy from the present inventory. If a copy returns, a new hash
+match can reactivate the same row. The asset detail API returns present copies for the holder's
+current hash. Copy records describe storage observations. Lineage and pruning use the node
+and edge tables.
+
 ## Post-Increment-1 Additions
 
 Every migration after `00001_init.sql`, in order:
@@ -211,6 +229,7 @@ Every migration after `00001_init.sql`, in order:
 | `00059_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00057 view and triggers |
 | `00060_saved_searches.sql` | `saved_searches` (`user_id` RESTRICT, `name` unique per owner case-insensitively, `query_json` CHECK `json_valid`, `shared` 0/1, `created_at`/`updated_at`), plus partial index `saved_searches_shared` | Smart collections: a saved asset-list search, see "Collections" below. Auxiliary table: deleting a collection deletes its row. Down drops the index and table |
 | `00061_tag_rule_suggestions.sql` | `scan_jobs` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `kind` `TAG_SUGGESTIONS`, `ix_scan_jobs_active` recreated; new `tag_rule_suggestions` (`prompt` PK, `tag` with the `asset_tags` tag CHECK, `threshold REAL` 0–1, `match_count`, `sample_node_ids` JSON array, `model`, `created_at`) | Tag-rule suggestions ([smart-search.md](smart-search.md) "Tag rule suggestions"): the job is recorded in the jobs list, its proposals in the new table. Auxiliary table: each completed job replaces every row, accepting one deletes it. Down drops the table and the `TAG_SUGGESTIONS` job rows before restoring the narrower CHECK |
+| `00062_duplicate_copies.sql` | `duplicate_copies` with RESTRICT foreign keys to the storage location and holder node, a unique (location, path) key, and a partial index on the holder for present copies. Adds `scan_jobs.files_duplicate` (defaults to zero for existing jobs). | Scans record byte-identical copies at additional paths when a live node already owns their BLAKE3 hash. The migration starts with an empty copy table and preserves existing nodes and jobs. |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.

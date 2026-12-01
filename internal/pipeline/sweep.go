@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"sync/atomic"
 
@@ -116,4 +118,58 @@ func (b *touchBatcher) flush(ctx context.Context) {
 		return
 	}
 	b.total += len(entries)
+}
+
+// duplicateSweep snapshots present copies before the walk. Removing every seen
+// path leaves only missing candidates, even when two scans start in the same
+// second or use the frozen demo clock.
+type duplicateSweep map[string]sqlcgen.DuplicateCopy
+
+func loadDuplicateSweep(ctx context.Context, database *db.DB, locationID int64, log *slog.Logger) duplicateSweep {
+	copies, err := database.Reader.ListPresentDuplicateCopiesForLocation(ctx, locationID)
+	if err != nil {
+		log.Warn("pipeline: load known duplicate copies", "locationID", locationID, "err", err)
+		return nil
+	}
+	unseen := make(duplicateSweep, len(copies))
+	for _, copy := range copies {
+		unseen[copy.FilePath] = copy
+	}
+	return unseen
+}
+
+// A cached copy with an existing shallow node still goes through the normal
+// node path for metadata and liveness updates.
+func touchUnchangedDuplicate(ctx context.Context, database *db.DB, copy sqlcgen.DuplicateCopy, rec indexer.Record, log *slog.Logger) (cached, hasNode bool) {
+	if copy.SizeBytes != rec.Size || copy.MtimeUnix != rec.ModTime.Unix() {
+		return false, false
+	}
+	liveNodes, err := database.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		return q.TouchDuplicateCopy(ctx, sqlcgen.TouchDuplicateCopyParams{
+			ID: copy.ID, SizeBytes: rec.Size, MtimeUnix: rec.ModTime.Unix(),
+		})
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		log.Warn("pipeline: touch duplicate copy", "copyID", copy.ID, "err", err)
+	}
+	return err == nil, liveNodes > 0
+}
+
+func (unseen duplicateSweep) markMissing(ctx context.Context, database *db.DB) (int64, error) {
+	if len(unseen) == 0 {
+		return 0, nil
+	}
+	return database.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		var marked int64
+		for _, copy := range unseen {
+			n, err := q.MarkUnseenDuplicateCopyMissing(ctx, sqlcgen.MarkUnseenDuplicateCopyMissingParams{
+				ID: copy.ID, SeenRevision: copy.SeenRevision,
+			})
+			if err != nil {
+				return 0, err
+			}
+			marked += n
+		}
+		return marked, nil
+	})
 }

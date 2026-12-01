@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 
 import { describe, expect, it, vi } from "vitest";
 import AssetDetailPage from "./AssetDetailPage";
 import { api } from "../api/client";
-import type { Asset, StorageLocation } from "../api/types";
+import type { AssetDetail, StorageLocation } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -36,7 +36,8 @@ vi.mock("../api/client", () => ({
   },
 }));
 
-const asset: Asset = {
+const asset: AssetDetail = {
+  duplicateCopies: [],
   id: 42,
   nodeUuid: "uuid-42",
   filePath: "/mnt/scratch/proxy.jpg",
@@ -74,7 +75,7 @@ function renderWithClient() {
   );
 }
 
-const otherAsset: Asset = { ...asset, id: 43, fileName: "a43.jpg", filePath: "/mnt/scratch/a43.jpg" };
+const otherAsset: AssetDetail = { ...asset, id: 43, fileName: "a43.jpg", filePath: "/mnt/scratch/a43.jpg" };
 
 describe("AssetDetailPage quality", () => {
   it("explains the stored measurements and shows a badge on a scored similar-asset card", async () => {
@@ -608,7 +609,7 @@ describe("AssetDetailPage media preview", () => {
   // The inline preview is the thumbnail; the master is only streamed once
   // the operator opens the lightbox.
   it("previews images from the thumbnail and streams the master only in the lightbox", async () => {
-    const readyAsset: Asset = { ...asset, thumbState: "READY" };
+    const readyAsset: AssetDetail = { ...asset, thumbState: "READY" };
     vi.mocked(api.getAsset).mockResolvedValue(readyAsset);
     vi.mocked(api.getAssetLineage).mockResolvedValue({ rootId: 42, nodes: [readyAsset], edges: [] });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [prunableLocation] });
@@ -638,7 +639,7 @@ describe("AssetDetailPage media preview", () => {
   });
 
   it("renders video player when asset has video extension", async () => {
-    const videoAsset: Asset = { ...asset, fileName: "video.mp4", fileExt: "mp4" };
+    const videoAsset: AssetDetail = { ...asset, fileName: "video.mp4", fileExt: "mp4" };
     vi.mocked(api.getAsset).mockResolvedValue(videoAsset);
     vi.mocked(api.getAssetLineage).mockResolvedValue({ rootId: 42, nodes: [videoAsset], edges: [] });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [prunableLocation] });
@@ -653,8 +654,8 @@ describe("AssetDetailPage media preview", () => {
   });
 
   it("switches stream source when proxy pair is available in lineage", async () => {
-    const originalAsset: Asset = { ...asset, id: 42, fileName: "clip.mov", fileExt: "mov" };
-    const proxyAsset: Asset = { ...asset, id: 43, fileName: "clip_proxy.mp4", fileExt: "mp4" };
+    const originalAsset: AssetDetail = { ...asset, id: 42, fileName: "clip.mov", fileExt: "mov" };
+    const proxyAsset: AssetDetail = { ...asset, id: 43, fileName: "clip_proxy.mp4", fileExt: "mp4" };
     vi.mocked(api.getAsset).mockResolvedValue(originalAsset);
     vi.mocked(api.getAssetLineage).mockResolvedValue({
       rootId: 42,

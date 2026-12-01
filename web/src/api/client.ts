@@ -2,6 +2,7 @@ import type {
   AdminResetPasswordInput,
   AdminResetPasswordResponse,
   Asset,
+  AssetDetail,
   AssetAnnotation,
   AssetGraph,
   AssetLocation,
@@ -419,7 +420,7 @@ export const api = {
     request<Collection>(`/api/v1/collections/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteCollection: (id: number) => request<{ ok: boolean }>(`/api/v1/collections/${id}`, { method: "DELETE" }),
   getAssetFacets: () => request<{ cameraModels: string[] }>("/api/v1/assets/facets"),
-  getAsset: (id: number) => request<Asset>(`/api/v1/assets/${id}`),
+  getAsset: (id: number) => request<AssetDetail>(`/api/v1/assets/${id}`),
   getSimilarAssets: (id: number) => request<SimilarAssetsResponse>(`/api/v1/assets/${id}/similar`),
   deleteAsset: (id: number) => request<{ ok: boolean }>(`/api/v1/assets/${id}`, { method: "DELETE" }),
   trashAsset: (id: number, body: { keepExports: boolean }) =>

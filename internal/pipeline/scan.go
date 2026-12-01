@@ -49,6 +49,7 @@ type ScanDeps struct {
 	FullHashPolicy        string // "always" | "tier3_and_collision" (default) | "never"
 	DisablePerceptualHash bool   // when true, disables pHash extraction for images
 	Log                   *slog.Logger
+	fullHash              func(io.Reader) (string, error) // defaults to hashing.FullHash
 
 	// WalkFn is the directory-walk function RunScan uses, defaulting to
 	// indexer.Walk. Overridable in tests to force a mid-walk error -- the
@@ -373,7 +374,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 
 	results := make(chan Result, batchSize*2)
 	var wg sync.WaitGroup
-	var filesSeen, filesFailed atomic.Int32
+	var filesSeen, filesFailed, cachedDuplicates atomic.Int32
 	var abandonedCount atomic.Int32
 	// interrupted is set when work is interrupted or refused due to shutdown:
 	// - OnAbandon (jobs queued when the pool's context was cancelled)
@@ -385,6 +386,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 	var interrupted atomic.Bool
 	uncertain := newUncertainPaths()
 	touchBatch := newTouchBatcher(deps.DB, uncertain, &filesFailed, log)
+	copySweep := loadDuplicateSweep(ctx, deps.DB, location.ID, log)
 
 	walkFn := deps.WalkFn
 	if walkFn == nil {
@@ -431,6 +433,17 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				return nil // following a symlink is a storage.Guard-mediated decision elsewhere, not this pass's
 			}
 			filesSeen.Add(1)
+			skipFullHash := false
+			if copy, knownCopy := copySweep[rec.Path]; knownCopy {
+				delete(copySweep, rec.Path)
+				if cached, hasNode := touchUnchangedDuplicate(ctx, deps.DB, copy, rec, log); cached {
+					cachedDuplicates.Add(1)
+					if !hasNode {
+						return nil
+					}
+					skipFullHash = true
+				}
+			}
 
 			if differential {
 				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
@@ -444,7 +457,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				Key: rec.Path,
 				Run: func(jobCtx context.Context) error {
 					defer wg.Done()
-					result, err := processFile(jobCtx, deps, location, rec)
+					result, err := processFile(jobCtx, deps, location, rec, skipFullHash)
 					if errors.Is(err, ErrFileChangedDuringHash) {
 						// Still being written: skip (not a failure) and keep it
 						// out of the MISSING sweep; the next scan or the
@@ -521,7 +534,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 		close(results)
 	}()
 
-	total, sidecarPaths := drainAndCommit(ctx, deps, location.ID, jobID, results, &filesSeen, &filesFailed, uncertain, log)
+	total, sidecarPaths := drainAndCommit(ctx, deps, location.ID, jobID, results, &filesSeen, &filesFailed, &cachedDuplicates, uncertain, log)
 	<-walkDone
 
 	finalErr := walkErr
@@ -585,11 +598,12 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 			total.EdgesCreated += retryCreated
 			if err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 				return q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
-					ID:           jobID,
-					FilesSeen:    int64(filesSeen.Load()),
-					FilesHashed:  int64(total.Inserted + total.Touched + total.VersionCollisions + total.Moved),
-					FilesFailed:  int64(filesFailed.Load()),
-					EdgesCreated: int64(total.EdgesCreated),
+					ID:             jobID,
+					FilesSeen:      int64(filesSeen.Load()),
+					FilesHashed:    int64(total.Inserted + total.Touched + total.VersionCollisions + total.Moved),
+					FilesFailed:    int64(filesFailed.Load()),
+					FilesDuplicate: int64(total.Duplicates),
+					EdgesCreated:   int64(total.EdgesCreated),
 				})
 			}); err != nil {
 				log.Error("pipeline: update scan job progress after sidecar retry", "jobID", jobID, "err", err)
@@ -643,6 +657,14 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 			log.Info("pipeline: skipping MISSING sweep -- scan saw zero files, but the location has no prior ACTIVE nodes to lose (first scan of a genuinely empty location)", "jobID", jobID, "locationID", location.ID, "locationRoot", location.RootPath)
 		}
 	} else {
+		if !interrupted.Load() && ctx.Err() == nil {
+			if marked, err := copySweep.markMissing(ctx, deps.DB); err != nil {
+				log.Error("pipeline: mark unseen duplicate copies missing", "jobID", jobID, "err", err)
+			} else if marked > 0 && deps.Nudge != nil {
+				deps.Nudge()
+			}
+		}
+
 		// The sweep runs on every successful, non-empty walk, excluding this
 		// pass's seen-but-uncertain paths. A file the walk saw but failed to
 		// commit never had last_seen_at bumped -- sweeping it would flip a
@@ -752,7 +774,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 	}
 	log.Info("pipeline: scan finished", "jobID", jobID, "seen", filesSeen.Load(), "failed", filesFailed.Load(),
 		"cancelled", interruptedByShutdown, "inserted", total.Inserted, "touched", total.Touched,
-		"versionCollisions", total.VersionCollisions, "moved", total.Moved, "edgesCreated", total.EdgesCreated,
+		"versionCollisions", total.VersionCollisions, "moved", total.Moved, "edgesCreated", total.EdgesCreated, "duplicates", total.Duplicates,
 		"metadataWritten", total.MetadataWritten, "promotedColumnsRefreshed", total.PromotedColumnsRefreshed,
 		"differential", differential, "sweepTouched", touchBatch.total, "sweepSkippedZeroFiles", sweepSkippedZeroFiles,
 		"sweepWarningNeeded", sweepWarningNeeded)
@@ -780,10 +802,11 @@ func isClosed(ch <-chan struct{}) bool {
 // committed batches even while the walk itself keeps advancing, and the old
 // "empty buf means nothing to do" early return left files_seen -- already
 // incrementing in memory -- unreported for that entire stretch.
-func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64, results <-chan Result, filesSeen, filesFailed *atomic.Int32, uncertain *uncertainPaths, log *slog.Logger) (Stats, []string) {
+func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64, results <-chan Result, filesSeen, filesFailed, cachedDuplicates *atomic.Int32, uncertain *uncertainPaths, log *slog.Logger) (Stats, []string) {
 	var total Stats
 	var sidecarPaths []string
 	buf := make([]Result, 0, batchSize)
+	var lastReportedDuplicates int
 	var lastReportedSeen int32 = -1 // forces the very first flush to always report
 
 	flush := func() {
@@ -806,26 +829,31 @@ func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64,
 				for _, r := range buf {
 					uncertain.add(r.Path)
 				}
-			} else if deps.Engine != nil {
-				created, sp := resolveEdgesForBatch(ctx, deps, buf, log)
-				total.EdgesCreated += created
-				sidecarPaths = append(sidecarPaths, sp...)
+			} else {
+				total.Duplicates += stats.Duplicates
+				if deps.Engine != nil {
+					created, sp := resolveEdgesForBatch(ctx, deps, buf, log)
+					total.EdgesCreated += created
+					sidecarPaths = append(sidecarPaths, sp...)
+				}
 			}
 			buf = buf[:0]
 		}
 
 		seen := filesSeen.Load()
-		if !committedBatch && seen == lastReportedSeen {
+		duplicates := total.Duplicates + int(cachedDuplicates.Load())
+		if !committedBatch && seen == lastReportedSeen && duplicates == lastReportedDuplicates {
 			return // nothing changed since the last report: no write, no nudge
 		}
 
 		err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 			return q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
-				ID:           jobID,
-				FilesSeen:    int64(seen),
-				FilesHashed:  int64(total.Inserted + total.Touched + total.VersionCollisions + total.Moved),
-				FilesFailed:  int64(filesFailed.Load()),
-				EdgesCreated: int64(total.EdgesCreated),
+				ID:             jobID,
+				FilesSeen:      int64(seen),
+				FilesHashed:    int64(total.Inserted + total.Touched + total.VersionCollisions + total.Moved),
+				FilesFailed:    int64(filesFailed.Load()),
+				FilesDuplicate: int64(duplicates),
+				EdgesCreated:   int64(total.EdgesCreated),
 			})
 		})
 		if err != nil {
@@ -833,6 +861,7 @@ func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64,
 			return // the write didn't land -- retry on the next tick, so don't advance lastReportedSeen
 		}
 		lastReportedSeen = seen
+		lastReportedDuplicates = duplicates
 		if deps.Nudge != nil {
 			deps.Nudge()
 		}
@@ -846,6 +875,7 @@ func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64,
 		case r, ok := <-results:
 			if !ok {
 				flush()
+				total.Duplicates += int(cachedDuplicates.Load())
 				return total, sidecarPaths
 			}
 			buf = append(buf, r)
@@ -1017,7 +1047,7 @@ func needsFullHash(policy string, tier string, hasCollision bool) bool {
 // stale. Not a failure -- the writer's further events/next scan pick it up.
 var ErrFileChangedDuringHash = errors.New("pipeline: file changed while being hashed")
 
-func processFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record) (*Result, error) {
+func processFile(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, skipFullHash bool) (*Result, error) {
 	f, err := deps.Guard.OpenRead(rec.Path)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
@@ -1040,7 +1070,7 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 	}
 
 	hasCollision := false
-	if deps.DB != nil {
+	if deps.DB != nil && !skipFullHash {
 		if nodes, err := deps.DB.Reader.ListLiveNodesByFastHash(ctx, &fastHash); err == nil {
 			for _, n := range nodes {
 				if n.FilePath != rec.Path {
@@ -1062,11 +1092,16 @@ func processFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 
 	// fullHashStillValid costs one extra reader query per file, but only on
 	// the Tier-3/collision/always path; keep it out of the cheap touch branch.
-	if needsFullHash(deps.FullHashPolicy, location.Tier, hasCollision) && (deps.FullHashPolicy == "always" || !fullHashStillValid(ctx, deps, rec)) {
+	if !skipFullHash && needsFullHash(deps.FullHashPolicy, location.Tier, hasCollision) &&
+		(deps.FullHashPolicy == "always" || !fullHashStillValid(ctx, deps, rec)) {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return nil, fmt.Errorf("seek for full hash: %w", err)
 		}
-		if fh, err := hashing.FullHash(f); err != nil {
+		fullHash := deps.fullHash
+		if fullHash == nil {
+			fullHash = hashing.FullHash
+		}
+		if fh, err := fullHash(f); err != nil {
 			deps.logOrDiscard().Warn("pipeline: full hash failed", "path", rec.Path, "err", err)
 		} else {
 			// The BLAKE3 pass streamed the whole file, and the file may have

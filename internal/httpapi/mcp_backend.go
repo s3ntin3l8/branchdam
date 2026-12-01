@@ -124,7 +124,7 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 		Location    *locationDTO       `json:"location"`
 		Faces       []assetFaceDTO     `json:"faces"`
 	}{
-		Asset:       asset.Body,
+		Asset:       asset.Body.AssetDTO,
 		Metadata:    meta.Body.Metadata,
 		Sync:        syncStatus.Body.Sync,
 		Tags:        tagRows,

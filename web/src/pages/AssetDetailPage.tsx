@@ -616,6 +616,20 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
         </div>
       </div>
 
+      {asset.duplicateCopies.length > 0 && (
+        <section aria-labelledby="asset-copies-heading">
+          <h2 id="asset-copies-heading" className="mb-2 text-sm font-medium text-neutral-400">Also stored at</h2>
+          <ul className="divide-y divide-neutral-800 rounded border border-neutral-800 px-3 text-sm">
+            {asset.duplicateCopies.map((copy) => (
+              <li key={`${copy.storageLocation}:${copy.path}`} className="py-2">
+                <p className="font-medium text-neutral-200">{copy.storageLocation}</p>
+                <p className="break-all text-neutral-400">{copy.path}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <AssetTagsPanel assetId={asset.id} />
 
       <AssetLocationPanel assetId={asset.id} />

@@ -38,7 +38,7 @@ func TestVideoCameraIdentityFromContainerTags(t *testing.T) {
 		if err != nil {
 			t.Fatalf("stat %s: %v", path, err)
 		}
-		r, err := processFile(ctx, deps, loc, indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()})
+		r, err := processFile(ctx, deps, loc, indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()}, false)
 		if err != nil {
 			t.Fatalf("processFile %s: %v", path, err)
 		}
