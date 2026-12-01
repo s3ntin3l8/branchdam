@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -180,9 +181,49 @@ func TestExifSidecarMerge(t *testing.T) {
 	}
 }
 
+// TestExifFullNameSidecarMerge is issue #733's probe acceptance criterion:
+// a darktable-style "<name>.<ext>.xmp" sidecar ("IMG_1.CR2.xmp" next to
+// "IMG_1.CR2") is merged just like the "<stem>.xmp" form, and wins over a
+// "<stem>.xmp" sitting next to it because it names exactly one file.
+func TestExifFullNameSidecarMerge(t *testing.T) {
+	exiftoolPath := requireTool(t, "exiftool")
+	dir := t.TempDir()
+	rawPath := makeFixtureJPEG(t, dir)
+
+	writeSidecar := func(path, docID string) {
+		t.Helper()
+		cmd := exec.Command(exiftoolPath, "-XMP-xmpMM:OriginalDocumentID="+docID, path)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("write sidecar %s: %v\n%s", path, err, out)
+		}
+	}
+
+	p := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	writeSidecar(rawPath+".xmp", "full-name-id")
+	result, err := p.Exif(ctx, rawPath)
+	if err != nil {
+		t.Fatalf("Exif: %v", err)
+	}
+	if result.OriginalDocumentID != "full-name-id" {
+		t.Errorf("OriginalDocumentID = %q, want full-name-id (the <name>.<ext>.xmp sidecar's value)", result.OriginalDocumentID)
+	}
+
+	writeSidecar(strings.TrimSuffix(rawPath, filepath.Ext(rawPath))+".xmp", "stem-id")
+	result, err = p.Exif(ctx, rawPath)
+	if err != nil {
+		t.Fatalf("Exif: %v", err)
+	}
+	if result.OriginalDocumentID != "full-name-id" {
+		t.Errorf("OriginalDocumentID = %q, want full-name-id (<name>.<ext>.xmp preferred over <stem>.xmp)", result.OriginalDocumentID)
+	}
+}
+
 // TestExifNoSidecarUnaffected proves the common case (no .xmp next to the
 // RAW) behaves exactly as before -- no second exiftool invocation changes
-// its behavior or exit code just because sidecarPath's stat check ran.
+// its behavior or exit code just because SidecarPath's stat check ran.
 func TestExifNoSidecarUnaffected(t *testing.T) {
 	requireTool(t, "exiftool")
 	path := makeFixtureJPEG(t, t.TempDir())
@@ -204,7 +245,7 @@ func TestExifNoSidecarUnaffected(t *testing.T) {
 // registering ".xmp" as its own internal/projectfile extension (so
 // indexer.Walk stops handing sidecars to Exif at all) is explicitly out of
 // scope for this PR, so a bare .xmp can still reach Exif directly today.
-// sidecarPath(".../x.xmp") is a fixed point ("x.xmp" again) -- without the
+// stemSidecarPath(".../x.xmp") is a fixed point ("x.xmp" again) -- without the
 // readSidecarRow guard, Exif would spawn a second exiftool against the same
 // file and merge its own row into itself on every call. This proves Exif on
 // an .xmp still succeeds and returns exactly the sidecar's own values, with

@@ -33,7 +33,7 @@ func exiftoolTestContext(t *testing.T) context.Context {
 func TestStayOpenExifMatchesOneShot(t *testing.T) {
 	exiftool := requireTool(t, "exiftool")
 	path := makeFixtureJPEG(t, t.TempDir())
-	sidecar := sidecarPath(path)
+	sidecar := stemSidecarPath(path)
 	cmd := exec.Command(exiftool, "-XMP-xmpMM:OriginalDocumentID=sidecar-id", "-XMP-dc:Subject+=keyword", sidecar)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("create XMP sidecar: %v\n%s", err, out)

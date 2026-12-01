@@ -2,7 +2,10 @@ package probe
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"testing"
 )
 
@@ -141,23 +144,73 @@ func indexOf(s string, r rune) int {
 	return -1
 }
 
-// TestSidecarPath is deliberately case-preserving: on a case-sensitive
-// filesystem, a sidecar an editor actually wrote alongside "DSC01234.ARW"
-// is named "DSC01234.xmp", never the lowercased "dsc01234.xmp" internal/
-// naming.Stem would produce (naming.Stem exists for graph-identity
-// comparisons, not on-disk lookups -- see sidecarPath's doc comment).
-func TestSidecarPath(t *testing.T) {
+// TestSidecarCandidates is deliberately case-preserving: on a
+// case-sensitive filesystem, a sidecar an editor actually wrote alongside
+// "DSC01234.ARW" is named "DSC01234.xmp" (or "DSC01234.ARW.xmp"), never the
+// lowercased "dsc01234.xmp" internal/naming.Stem would produce (naming.Stem
+// exists for graph-identity comparisons, not on-disk lookups -- see
+// stemSidecarPath's doc comment). The "<name>.<ext>.xmp" form comes first:
+// it is the preferred one when both exist.
+func TestSidecarCandidates(t *testing.T) {
 	t.Parallel()
-	cases := map[string]string{
-		"/media/DSC01234.ARW":        "/media/DSC01234.xmp",
-		"/media/DSC01234.arw":        "/media/DSC01234.xmp",
-		"/media/trip/IMG_0001.CR2":   "/media/trip/IMG_0001.xmp",
-		"/media/no_extension_at_all": "/media/no_extension_at_all.xmp",
+	cases := map[string][]string{
+		"/media/DSC01234.ARW":        {"/media/DSC01234.ARW.xmp", "/media/DSC01234.xmp"},
+		"/media/DSC01234.arw":        {"/media/DSC01234.arw.xmp", "/media/DSC01234.xmp"},
+		"/media/trip/IMG_0001.CR2":   {"/media/trip/IMG_0001.CR2.xmp", "/media/trip/IMG_0001.xmp"},
+		"/media/no_extension_at_all": {"/media/no_extension_at_all.xmp"},
 	}
 	for path, want := range cases {
-		if got := sidecarPath(path); got != want {
-			t.Errorf("sidecarPath(%q) = %q, want %q", path, got, want)
+		if got := sidecarCandidates(path); !slices.Equal(got, want) {
+			t.Errorf("sidecarCandidates(%q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+// TestSidecarPathPrefersFullName proves the on-disk resolution: either
+// naming form alone is found, the "<name>.<ext>.xmp" form wins when both
+// exist, and a symlink or directory at a candidate path is never returned.
+func TestSidecarPathPrefersFullName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "IMG_1.CR2")
+	stem := filepath.Join(dir, "IMG_1.xmp")
+	full := filepath.Join(dir, "IMG_1.CR2.xmp")
+	write := func(p string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(raw)
+
+	if got := SidecarPath(raw); got != "" {
+		t.Errorf("no sidecar: SidecarPath = %q, want \"\"", got)
+	}
+	write(stem)
+	if got := SidecarPath(raw); got != stem {
+		t.Errorf("stem form only: SidecarPath = %q, want %q", got, stem)
+	}
+	write(full)
+	if got := SidecarPath(raw); got != full {
+		t.Errorf("both forms: SidecarPath = %q, want %q (full-name form preferred)", got, full)
+	}
+	if err := os.Remove(stem); err != nil {
+		t.Fatal(err)
+	}
+	if got := SidecarPath(raw); got != full {
+		t.Errorf("full-name form only: SidecarPath = %q, want %q", got, full)
+	}
+
+	other := filepath.Join(dir, "OTHER.CR2")
+	write(other)
+	if err := os.Symlink(full, other+".xmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "OTHER.xmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := SidecarPath(other); got != "" {
+		t.Errorf("symlink/dir candidates: SidecarPath = %q, want \"\"", got)
 	}
 }
 

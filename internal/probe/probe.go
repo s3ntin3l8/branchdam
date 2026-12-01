@@ -15,7 +15,7 @@
 // next to path (issue #227, gap 1: editors like Luminar write
 // non-destructive edits to a sidecar rather than embedding them in the RAW
 // itself). The sidecar path is derived deterministically from path alone
-// (same directory, same stem, ".xmp" extension -- see sidecarPath) and read
+// (same directory, "<name>.<ext>.xmp" or "<stem>.xmp" -- see SidecarPath) and read
 // through the exact same fixed, never-writes argv as the RAW, so the
 // allowlist property holds for both invocations. Registering ".xmp" as its
 // own internal/projectfile extension so it stops surfacing as an orphan
@@ -136,20 +136,101 @@ func exiftoolArgs(path string) []string {
 // this extension.
 const sidecarExt = ".xmp"
 
-// sidecarPath returns the deterministic path of path's possible XMP
-// sidecar: same directory, same stem (everything before path's own last
-// extension, case preserved), ".xmp" extension. Deliberately NOT built
-// from internal/naming.Stem -- that normalizes case and strips duplicate/
-// role suffixes for graph-identity comparisons, which would silently break
-// this on-disk lookup on a case-sensitive filesystem (a RAW named
-// "DSC01234.ARW" would look for "dsc01234.xmp" instead of the sidecar an
-// editor actually wrote, "DSC01234.xmp"). The result is derived only from
-// path itself -- never operator-supplied or accepted from external input --
-// which is what keeps this consistent with exiftoolArgs' fixed-argv
-// allowlist property: the sidecar path fed to exiftoolArgs can never be
-// attacker-controlled independent of the RAW's own already-trusted path.
-func sidecarPath(path string) string {
+// Two naming forms are in use for a standalone XMP sidecar next to a media
+// file, and both must be found (issue #733):
+//
+//   - "<stem>.xmp"        "IMG_1.xmp"     next to "IMG_1.CR2" (Lightroom,
+//     Luminar): the sidecar carries the media file's stem, so it is shared
+//     by every media file in the directory with that stem.
+//   - "<name>.<ext>.xmp"  "IMG_1.CR2.xmp" next to "IMG_1.CR2" (darktable
+//     and others): the sidecar carries the media file's FULL name, so it
+//     can only ever describe that one file.
+//
+// The second form is PREFERRED when both exist: it names exactly one media
+// file, while the stem form cannot say which of several same-stem files an
+// edit belongs to. Picking the unambiguous name first keeps a merge from
+// applying one file's sidecar to a different file that merely shares its
+// stem.
+
+// stemSidecarPath returns the "<stem>.xmp" sidecar path for the media file
+// at path: same directory, same stem (everything before path's own last
+// extension, case preserved), ".xmp" extension. Deliberately NOT built from
+// internal/naming.Stem -- that normalizes case and strips duplicate/role
+// suffixes for graph-identity comparisons, which would silently break this
+// on-disk lookup on a case-sensitive filesystem (a RAW named "DSC01234.ARW"
+// would look for "dsc01234.xmp" instead of the sidecar an editor actually
+// wrote, "DSC01234.xmp"). The result is derived only from path itself --
+// never operator-supplied or accepted from external input -- which is what
+// keeps this consistent with exiftoolArgs' fixed-argv allowlist property:
+// the sidecar path fed to exiftoolArgs can never be attacker-controlled
+// independent of the RAW's own already-trusted path.
+func stemSidecarPath(path string) string {
 	return strings.TrimSuffix(path, filepath.Ext(path)) + sidecarExt
+}
+
+// nameSidecarPath returns the "<name>.<ext>.xmp" sidecar path for the media
+// file at path: the media file's full name plus ".xmp" ("IMG_1.CR2.xmp" for
+// "IMG_1.CR2"). Derived only from path itself, like stemSidecarPath.
+func nameSidecarPath(path string) string {
+	return path + sidecarExt
+}
+
+// sidecarCandidates returns the sidecar paths that may apply to the media
+// file at path, most preferred first: the unambiguous "<name>.<ext>.xmp"
+// form, then the ambiguous "<stem>.xmp" form. A media file without an
+// extension yields the same path for both forms, so the duplicate is
+// collapsed.
+func sidecarCandidates(path string) []string {
+	name := nameSidecarPath(path)
+	stem := stemSidecarPath(path)
+	if name == stem {
+		return []string{name}
+	}
+	return []string{name, stem}
+}
+
+// SidecarPath returns the XMP sidecar that applies to the media file at
+// path: the first of the two naming forms (see sidecarCandidates) that
+// exists on disk as a regular file, or "" when the media file has no
+// sidecar next to it.
+//
+// The unambiguous "<name>.<ext>.xmp" form wins over the ambiguous
+// "<stem>.xmp" form (see sidecarCandidates).
+//
+// Exported for internal/pipeline, which resolves the same relationship in
+// reverse -- which media file does a given sidecar belong to? -- to refresh
+// that media file's metadata when only the sidecar changed.
+func SidecarPath(path string) string {
+	for _, candidate := range sidecarCandidates(path) {
+		if candidate == path {
+			continue // a file is never its own sidecar
+		}
+		// os.Lstat, deliberately not os.Stat -- a symlink is rejected
+		// outright rather than followed, so a sidecar path that is really a
+		// symlink escape can't get read. (storage.Guard.CheckWrite's own
+		// canonicalize step is the opposite mechanism -- it uses
+		// filepath.EvalSymlinks to resolve a symlink to its real target
+		// before checking that target, not to reject the symlink itself;
+		// not the right comparison here.) Mode().IsRegular() rather than a
+		// bare !IsDir() additionally rejects a FIFO planted at the sidecar
+		// path, which would otherwise block exiftool's read until
+		// probeTimeout fires on every scan of the RAW next to it.
+		info, err := os.Lstat(candidate)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		return candidate
+	}
+	return ""
+}
+
+// IsSidecarPath reports whether path names a standalone XMP sidecar file --
+// the kind whose tags are merged over a media file's own (see SidecarPath).
+// It is deliberately narrower than mediatype.IsSidecar, which also covers
+// ".srt": a SubRip subtitle is a sidecar of a video, but no tool merges its
+// text over the video's metadata.
+func IsSidecarPath(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), sidecarExt)
 }
 
 // sidecarBookkeepingPrefixes are exiftool's own per-file plumbing groups --
@@ -564,41 +645,30 @@ func (p *Prober) ExifOrientation(ctx context.Context, path string) (int, error) 
 }
 
 // readSidecarRow looks for a standalone XMP sidecar next to path (see
-// sidecarPath) and, if one exists, reads it through exiftool the same
-// read-only way as the RAW itself -- exiftoolArgs, unchanged, so the
-// never-writes property TestExiftoolArgsNeverWrite proves stays intact for
-// this second invocation too. The stat check is what keeps exiftool's
-// behavior/exit code unchanged for the common case of no sidecar: exiftool
-// is never invoked a second time unless a sidecar file actually exists.
-// An absent, unreadable or malformed sidecar contributes no tags.
-// Transport errors still fail the probe for this file.
+// SidecarPath for the two naming forms and which one wins) and, if one
+// exists, reads it through exiftool the same read-only way as the RAW
+// itself -- exiftoolArgs, unchanged, so the never-writes property
+// TestExiftoolArgsNeverWrite proves stays intact for this second invocation
+// too. SidecarPath's stat check is what keeps exiftool's behavior/exit code
+// unchanged for the common case of no sidecar: exiftool is never invoked a
+// second time unless a sidecar file actually exists. An absent, unreadable
+// or malformed sidecar contributes no tags. Transport errors still fail the
+// probe for this file.
 //
-// Guards against two failure modes:
-//   - path itself already IS a ".xmp" (even with .xmp registered in
-//     internal/projectfile, a direct probe on an .xmp can still reach here).
-//     sidecarPath("x.xmp") is a fixed point ("x.xmp" again), so without this
-//     check Exif would spawn a second exiftool against the same file and merge
-//     its own row into itself on every sidecar node, doubling the subprocess
-//     cost for no effect.
-//   - os.Lstat, deliberately not os.Stat -- same non-following stat used by
-//     internal/prune.Execute's pre-delete check (see AGENTS.md's key
-//     invariants): reject a symlink outright rather than following it, so
-//     a sidecar path that's actually a symlink escape can't get read.
-//     (storage.Guard.CheckWrite's own canonicalize step is the opposite
-//     mechanism -- it uses filepath.EvalSymlinks to resolve a symlink to
-//     its real target before checking that target, not to reject the
-//     symlink itself; not the right comparison here.) Mode().IsRegular()
-//     rather than a bare !IsDir() additionally rejects a FIFO planted at
-//     the sidecar path, which would otherwise block exiftool's read until
-//     probeTimeout fires on every scan of the RAW next to it.
+// path itself already being a ".xmp" short-circuits: even with .xmp
+// registered in internal/projectfile, a direct probe on an .xmp can still
+// reach here, and an .xmp never has a sidecar of its own -- without this
+// check "x.xmp" would look for "x.xmp.xmp" and, worse, the stem form of
+// "x.xmp" is "x.xmp" itself, which would merge the file's own row into
+// itself at twice the subprocess cost. The symlink/FIFO rejection lives in
+// SidecarPath.
 func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]any, error) {
-	if strings.EqualFold(filepath.Ext(path), sidecarExt) {
+	if IsSidecarPath(path) {
 		return nil, nil
 	}
 
-	sidecar := sidecarPath(path)
-	info, err := os.Lstat(sidecar)
-	if err != nil || !info.Mode().IsRegular() {
+	sidecar := SidecarPath(path)
+	if sidecar == "" {
 		return nil, nil
 	}
 

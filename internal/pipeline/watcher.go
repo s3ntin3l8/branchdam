@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -490,6 +491,22 @@ func (w *WatcherSupervisor) handleWatchItem(ctx context.Context, loc storage.Loc
 		// "batch" here to retry against, so it's intentionally discarded.
 		created, _ := resolveEdgesForBatch(ctx, w.deps, []Result{*result}, w.log)
 		edgesCreated.Add(int32(created))
+	}
+	// An XMP sidecar's tags are merged into its media file's probe
+	// (probe.SidecarPath), so a sidecar edit alone must re-probe that media
+	// file too -- its own bytes didn't change, so no event of its own will
+	// ever arrive (#733). Processed inline, in this same pass, rather than
+	// re-enqueued: the refresh can't be evicted by queue pressure, and the
+	// sidecar's own node above is handled exactly as before. Only settled,
+	// already-indexed owners qualify (see sidecarOwnerFinder.owners), and a
+	// shutdown stops the loop the same way consumeOne abandons queued items.
+	if probe.IsSidecarPath(item.rec.Path) {
+		for _, owner := range newSidecarOwnerFinder().owners(ctx, w.deps, item.rec.Path) {
+			if ctx.Err() != nil {
+				break
+			}
+			w.handleWatchItem(ctx, loc, watchItem{rec: owner}, seen, hashed, failed, edgesCreated)
+		}
 	}
 	return true
 }
