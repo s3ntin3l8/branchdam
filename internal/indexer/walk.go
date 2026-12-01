@@ -11,8 +11,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 )
+
+// isPartFile reports whether name is a staging file (*.part, case-insensitive)
+// that must never be indexed as a media asset.
+func isPartFile(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".part")
+}
 
 // Record is a shallow filesystem observation -- no bytes read, no hash
 // computed.
@@ -67,7 +74,7 @@ func Walk(ctx context.Context, root string, onFile func(Record) error) error {
 			}
 			return nil
 		}
-		if d.Name()[0] == '.' {
+		if d.Name()[0] == '.' || isPartFile(d.Name()) {
 			return nil
 		}
 

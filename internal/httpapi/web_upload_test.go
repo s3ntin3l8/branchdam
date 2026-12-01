@@ -155,13 +155,13 @@ printf '%s\n' '{"format":{"format_name":"3gp"}}'
 		var content bytes.Buffer
 		require.NoError(t, png.Encode(&content, image.NewRGBA(image.Rect(0, 0, 64, 64))))
 		node := upload(t, "photo.rw2", content.Bytes())
-		assert.Equal(t, ".rw2", node.FileExt)
+		assert.Equal(t, "rw2", node.FileExt)
 		assert.True(t, node.Phash.Valid, "the image upload should produce a pHash")
 	})
 
 	t.Run("3gp", func(t *testing.T) {
 		node := upload(t, "clip.3gp", []byte("video fixture for fake ffprobe"))
-		assert.Equal(t, ".3gp", node.FileExt)
+		assert.Equal(t, "3gp", node.FileExt)
 		rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
 		require.NoError(t, err)
 		formats := make(map[string]string)

@@ -219,3 +219,22 @@ func TestWalkStillFailsWhenRootIsMissing(t *testing.T) {
 		t.Fatal("Walk of a missing root must return an error, not silently report an empty tree")
 	}
 }
+
+func TestWalkSkipsPartFiles(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFile(t, filepath.Join(root, "final.jpg"), "valid")
+	writeFixtureFile(t, filepath.Join(root, "staging.jpg.part"), "partial")
+	writeFixtureFile(t, filepath.Join(root, "sub", "upper.MOV.PART"), "partial-upper")
+
+	var paths []string
+	err := Walk(context.Background(), root, func(r Record) error {
+		paths = append(paths, filepath.Base(r.Path))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Walk: %v", err)
+	}
+	if len(paths) != 1 || paths[0] != "final.jpg" {
+		t.Fatalf("paths = %v, want [final.jpg]", paths)
+	}
+}
