@@ -614,6 +614,7 @@ func main() {
 		Faces:          faceWorker,
 		SmartSearch:    smartSearcher,
 		TagRules:       smartWorker,
+		TagSuggestions: smartWorker,
 		FaceCrops:      faceCrops,
 		ImmichPeople:   immichSupervisor,
 	})

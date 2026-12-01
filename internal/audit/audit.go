@@ -129,6 +129,10 @@ const (
 	EventTagRuleCreated = "tag_rule.created"
 	EventTagRuleUpdated = "tag_rule.updated"
 	EventTagRuleDeleted = "tag_rule.deleted"
+	// EventTagRuleSuggestionsRun is an admin starting a tag-rule
+	// suggestion job (docs/smart-search.md "Tag rule suggestions"); an
+	// accepted suggestion is a tag_rule.created with "suggested": true.
+	EventTagRuleSuggestionsRun = "tag_rule.suggestions_run"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

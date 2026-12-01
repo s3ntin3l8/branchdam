@@ -112,6 +112,14 @@
       "padding": 24
     },
     {
+      "name": "settings-tag-rules",
+      "path": "/settings#tag-rules",
+      "tags": ["check", "audit"],
+      "settle": "#tag-rule-suggestions-title",
+      "target": "section#tag-rules",
+      "padding": 24
+    },
+    {
       "name": "audit-queue",
       "path": "/audit",
       "tags": ["presentation", "check", "audit"],

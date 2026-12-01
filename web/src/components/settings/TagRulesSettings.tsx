@@ -1,18 +1,21 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import ConfirmDialog from "../ConfirmDialog";
 import Thumbnail from "../Thumbnail";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import {
+  useAcceptTagRuleSuggestion,
   useCreateTagRule,
   useDeleteTagRule,
   useTagRuleCount,
   useTagRulePreview,
   useMe,
+  useRunTagRuleSuggestions,
+  useTagRuleSuggestions,
   useTagRules,
   useUpdateTagRule,
 } from "../../hooks/queries";
-import type { TagRule, TagRuleInput } from "../../api/types";
+import type { ScanJob, TagRule, TagRuleInput, TagRuleSuggestion } from "../../api/types";
 
 // Tag rules (docs/smart-search.md "Tag rules"): a CLIP text prompt that tags
 // every asset whose best frame scores at or above a threshold. The editor
@@ -272,6 +275,206 @@ function TagRuleMatchCount({ rule }: { rule: TagRule }) {
   );
 }
 
+// Dismissed suggestions are a per-browser preference: the server keeps the
+// job's proposals, this list hides the ones an admin waved away.
+export const DISMISSED_SUGGESTIONS_STORAGE_KEY = "branchdam.tagRuleSuggestions.dismissed";
+
+function readDismissed(): string[] {
+  try {
+    const raw = localStorage.getItem(DISMISSED_SUGGESTIONS_STORAGE_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDismissed(prompts: string[]): void {
+  try {
+    localStorage.setItem(DISMISSED_SUGGESTIONS_STORAGE_KEY, JSON.stringify(prompts));
+  } catch {
+    /* storage unavailable (private mode, quota) -- dismissals are session-only */
+  }
+}
+
+function suggestionJobStatus(job: ScanJob | undefined): string {
+  if (!job) return "Score a built-in vocabulary of photo and video concepts against your library to find rules worth adding.";
+  switch (job.state) {
+    case "RUNNING":
+      return "Scoring the vocabulary against your library…";
+    case "FAILED":
+      return `The last run failed${job.lastError ? `: ${job.lastError}` : "."}`;
+    case "CANCELLED":
+      return "The last run was cancelled.";
+    default:
+      return `Last run scored ${job.filesSeen} prompt${job.filesSeen === 1 ? "" : "s"}.${job.lastError ? ` ${job.lastError}` : ""}`;
+  }
+}
+
+function SuggestionRow({
+  suggestion,
+  pending,
+  onAccept,
+  onDismiss,
+}: {
+  suggestion: TagRuleSuggestion;
+  pending: boolean;
+  onAccept: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <li className="space-y-2 py-3 first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-neutral-200">{suggestion.tagName}</span>
+            <span className="text-xs text-neutral-400">
+              {suggestion.matchCount} match{suggestion.matchCount === 1 ? "" : "es"}
+            </span>
+          </div>
+          <p className="break-words text-xs text-neutral-400">“{suggestion.prompt}”</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label={`Accept suggestion ${suggestion.tagName} (${suggestion.prompt})`}
+            disabled={pending}
+            onClick={onAccept}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+          >
+            Accept
+          </button>
+          <button
+            type="button"
+            aria-label={`Dismiss suggestion ${suggestion.tagName} (${suggestion.prompt})`}
+            onClick={onDismiss}
+            className="rounded border border-neutral-800 px-2.5 py-1 text-xs text-neutral-400 hover:text-neutral-200"
+          >
+            Dismiss
+          </button>
+        </div>
+      </div>
+      {suggestion.sampleNodeIds.length > 0 && (
+        <ul aria-label={`Samples for ${suggestion.tagName}`} className="grid grid-cols-5 gap-2 sm:max-w-md">
+          {suggestion.sampleNodeIds.map((id) => (
+            <li key={id}>
+              <Link
+                to={`/assets/${id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="block rounded border border-neutral-800 bg-neutral-900 p-0.5 hover:border-neutral-600"
+              >
+                <Thumbnail
+                  assetId={id}
+                  thumbState="READY"
+                  alt={`Sample ${id} for ${suggestion.tagName}`}
+                  className="aspect-square w-full rounded object-cover"
+                />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// TagRuleSuggestionsPanel lists the suggestion job's proposals (admin only).
+// Accept creates a disabled rule to preview and enable in the editor above;
+// Dismiss hides a proposal in this browser.
+export function TagRuleSuggestionsPanel() {
+  const { data, isLoading, isError, error } = useTagRuleSuggestions(true);
+  const run = useRunTagRuleSuggestions();
+  const accept = useAcceptTagRuleSuggestion();
+  const [dismissed, setDismissed] = useState<string[]>(readDismissed);
+  const [accepted, setAccepted] = useState<string | null>(null);
+
+  const updateDismissed = useCallback((next: string[]) => {
+    setDismissed(next);
+    writeDismissed(next);
+  }, []);
+
+  const job = data?.job;
+  const running = job?.state === "RUNNING";
+  const dismissedSet = new Set(dismissed);
+  const all = data?.suggestions ?? [];
+  const visible = all.filter((s) => !dismissedSet.has(s.prompt));
+  const hiddenCount = all.length - visible.length;
+
+  return (
+    <section aria-labelledby="tag-rule-suggestions-title" className="space-y-3 border-t border-neutral-800 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          <h3 id="tag-rule-suggestions-title" className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+            Suggestions
+          </h3>
+          <p className="text-xs text-neutral-400" aria-live="polite">
+            {suggestionJobStatus(job)}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={running || run.isPending}
+          onClick={() => run.mutate()}
+          className="shrink-0 rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+        >
+          {running || run.isPending ? "Finding suggestions…" : "Find suggestions"}
+        </button>
+      </div>
+
+      {run.isError && (
+        <p role="alert" className="text-xs text-red-400">
+          Could not start: {errorText(run.error)}
+        </p>
+      )}
+      {accept.isError && (
+        <p role="alert" className="text-xs text-red-400">
+          Accept failed: {errorText(accept.error)}
+        </p>
+      )}
+      {accepted && !accept.isError && (
+        <p role="status" className="text-xs text-emerald-400">
+          Added a disabled rule for “{accepted}”: preview and enable it above.
+        </p>
+      )}
+
+      {isLoading ? (
+        <p className="text-xs text-neutral-400">Loading suggestions…</p>
+      ) : isError ? (
+        <p className="text-xs text-red-400">Failed to load suggestions: {errorText(error)}</p>
+      ) : visible.length === 0 ? (
+        job && job.state === "COMPLETED" && <p className="text-xs text-neutral-400">No suggestions to review.</p>
+      ) : (
+        <ul aria-label="Tag rule suggestions" className="divide-y divide-neutral-800">
+          {visible.map((s) => (
+            <SuggestionRow
+              key={s.prompt}
+              suggestion={s}
+              pending={accept.isPending}
+              onAccept={() => {
+                setAccepted(null);
+                accept.mutate(s.prompt, { onSuccess: (rule) => setAccepted(rule.tag) });
+              }}
+              onDismiss={() => updateDismissed([...dismissed, s.prompt])}
+            />
+          ))}
+        </ul>
+      )}
+
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => updateDismissed(dismissed.filter((p) => !all.some((s) => s.prompt === p)))}
+          className="text-xs text-neutral-400 underline hover:text-neutral-200"
+        >
+          Show {hiddenCount} dismissed suggestion{hiddenCount === 1 ? "" : "s"}
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function TagRulesSettings() {
   const { data, isLoading, isError } = useTagRules();
   // Anyone signed in may list rules; writing and scoring them (the match
@@ -402,6 +605,8 @@ export function TagRulesSettings() {
           ))}
         </ul>
       )}
+
+      {canEdit && <TagRuleSuggestionsPanel />}
 
       {deleteTarget && (
         <ConfirmDialog

@@ -475,6 +475,16 @@ type TagRule struct {
 	UpdatedAt       int64
 }
 
+type TagRuleSuggestion struct {
+	Prompt        string
+	Tag           string
+	Threshold     float64
+	MatchCount    int64
+	SampleNodeIds string
+	Model         string
+	CreatedAt     int64
+}
+
 type TrashCascade struct {
 	ID           int64
 	ParentNodeID int64

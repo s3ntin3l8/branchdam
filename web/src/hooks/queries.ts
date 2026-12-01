@@ -924,7 +924,7 @@ export function useDeletePlace() {
 // would-match count (its saved preview). Both are refreshed by a rule write
 // and by the SSE nudge (a sweep or another session's edit). The editor's
 // live preview of unsaved values is "tag-rule-preview".
-export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count"] as const;
+export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count", "tag-rule-suggestions"] as const;
 
 export function useTagRules() {
   return useQuery({ queryKey: ["tag-rules"], queryFn: api.listTagRules });
@@ -971,6 +971,37 @@ export function useUpdateTagRule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: import("../api/types").TagRuleInput }) => api.updateTagRule(id, body),
+    onSuccess: () => invalidateTagRuleQueries(queryClient),
+  });
+}
+
+// useTagRuleSuggestions is GET /api/v1/tag-rules/suggestions (admin only:
+// callers pass enabled=false for anyone else). While a job runs it polls,
+// besides the SSE re-fetch.
+export function useTagRuleSuggestions(enabled: boolean) {
+  return useQuery({
+    queryKey: ["tag-rule-suggestions"],
+    queryFn: api.listTagRuleSuggestions,
+    enabled,
+    refetchInterval: (query) => (query.state.data?.job?.state === "RUNNING" ? 3000 : false),
+  });
+}
+
+export function useRunTagRuleSuggestions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.runTagRuleSuggestions(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tag-rule-suggestions"] });
+      void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
+export function useAcceptTagRuleSuggestion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (prompt: string) => api.acceptTagRuleSuggestion(prompt),
     onSuccess: () => invalidateTagRuleQueries(queryClient),
   });
 }

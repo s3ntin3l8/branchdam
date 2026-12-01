@@ -244,13 +244,22 @@ func (s *Server) handleDeleteTagRule(ctx context.Context, in *TagRulePathInput) 
 // tagRuleChanged audits a rule write, asks the worker to re-sweep the
 // auto tags, and tells open pages to re-fetch.
 func (s *Server) tagRuleChanged(ctx context.Context, event string, r sqlcgen.TagRule) error {
+	return s.tagRuleChangedDetail(ctx, event, r, nil)
+}
+
+// tagRuleChangedDetail is tagRuleChanged with extra audit detail.
+func (s *Server) tagRuleChangedDetail(ctx context.Context, event string, r sqlcgen.TagRule, extra map[string]any) error {
 	if s.tagRules != nil {
 		s.tagRules.RequestRuleSweep()
 	}
 	if s.audit != nil {
-		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "tag_rule", strconv.FormatInt(r.ID, 10), map[string]any{
+		detail := map[string]any{
 			"tag": r.Tag, "prompt": r.Prompt, "threshold": r.Threshold, "enabled": r.Enabled == 1,
-		}); err != nil {
+		}
+		for k, v := range extra {
+			detail[k] = v
+		}
+		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "tag_rule", strconv.FormatInt(r.ID, 10), detail); err != nil {
 			return huma.Error500InternalServerError("write audit", err)
 		}
 	}

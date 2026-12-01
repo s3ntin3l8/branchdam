@@ -18,6 +18,9 @@ vi.mock("../../api/client", async (importOriginal) => {
       deleteTagRule: vi.fn(),
       previewTagRule: vi.fn(),
       previewSavedTagRule: vi.fn(),
+      listTagRuleSuggestions: vi.fn(),
+      runTagRuleSuggestions: vi.fn(),
+      acceptTagRuleSuggestion: vi.fn(),
       me: vi.fn(),
       thumbnailUrl: (id: number) => `/api/v1/assets/${id}/thumbnail`,
     },
@@ -67,6 +70,7 @@ describe("TagRulesSettings", () => {
     >);
     vi.mocked(api.previewSavedTagRule).mockResolvedValue(preview(7, []));
     vi.mocked(api.previewTagRule).mockResolvedValue(preview(0, []));
+    vi.mocked(api.listTagRuleSuggestions).mockResolvedValue({ suggestions: [] });
   });
 
   afterEach(() => {

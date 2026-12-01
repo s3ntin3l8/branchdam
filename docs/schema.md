@@ -210,6 +210,7 @@ Every migration after `00001_init.sql`, in order:
 | `00058_tag_rules.sql` | `tag_rules` (`tag` with the `asset_tags` tag CHECK, `prompt` 1–256 characters, `threshold REAL` 0–1, `enabled` 0/1, `created_by_user_id` FK RESTRICT, `created_at`, `updated_at`) | Auto tags from text prompts (see "Smart search"). Auxiliary table: `DELETE /api/v1/tag-rules/{id}` deletes the row. Down deletes every `auto` tag row (nothing maintains them without rules) and drops the table |
 | `00059_keyword_search.sql` | Search view and the three `node_metadata_fts_*` triggers recreated with `XMP:Subject`, `XMP:HierarchicalSubject` and `IPTC:Keywords` in their key lists; FTS rebuilt | Keywords embedded in files (Lightroom, Bridge, Photo Mechanic) become searchable through `q`. Down restores the 00057 view and triggers |
 | `00060_saved_searches.sql` | `saved_searches` (`user_id` RESTRICT, `name` unique per owner case-insensitively, `query_json` CHECK `json_valid`, `shared` 0/1, `created_at`/`updated_at`), plus partial index `saved_searches_shared` | Smart collections: a saved asset-list search, see "Collections" below. Auxiliary table: deleting a collection deletes its row. Down drops the index and table |
+| `00061_tag_rule_suggestions.sql` | `scan_jobs` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `kind` `TAG_SUGGESTIONS`, `ix_scan_jobs_active` recreated; new `tag_rule_suggestions` (`prompt` PK, `tag` with the `asset_tags` tag CHECK, `threshold REAL` 0–1, `match_count`, `sample_node_ids` JSON array, `model`, `created_at`) | Tag-rule suggestions ([smart-search.md](smart-search.md) "Tag rule suggestions"): the job is recorded in the jobs list, its proposals in the new table. Auxiliary table: each completed job replaces every row, accepting one deletes it. Down drops the table and the `TAG_SUGGESTIONS` job rows before restoring the narrower CHECK |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -719,6 +720,11 @@ Smart (semantic) search is described in [smart-search.md](smart-search.md). Its 
   Several rules may share a tag; a node then holds it at the best matching score. The
   smart-search worker keeps the `auto` rows in step (per node after a scan, and a batched
   sweep after a rule change); see [smart-search.md](smart-search.md) "Tag rules".
+- **`tag_rule_suggestions`** (00061): the last tag-rule suggestion job's proposals, one row
+  per vocabulary prompt (`prompt` PK) with its German `tag`, the `threshold` it was counted
+  at, `match_count` and up to five `sample_node_ids` (JSON, best first). The job itself is a
+  `scan_jobs` row of kind `TAG_SUGGESTIONS` (no storage location; `files_seen` = prompts
+  scored, `files_failed` = prompts not encoded).
 
 The asset list queries take the search result as a JSON parameter (`smart`, an array of
 `[id, score]` pairs). A `LIMIT -1` CTE over `json_each` materialises it once; the list

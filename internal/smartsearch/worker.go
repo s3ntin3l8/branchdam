@@ -91,6 +91,9 @@ type Worker struct {
 	ruleMu       sync.Mutex
 	ruleVecs     map[cacheKey][]float32
 
+	// Tag-rule suggestion jobs (suggest.go).
+	suggest suggestState
+
 	kick      chan struct{}
 	startOnce sync.Once
 	wg        sync.WaitGroup
@@ -143,6 +146,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober, cach
 		notify:    func() {},
 		ruleVecs:  map[cacheKey][]float32{},
 	}
+	w.suggest.vecs = map[cacheKey][]float32{}
 	for _, opt := range opts {
 		opt(w)
 	}
@@ -162,6 +166,9 @@ func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 		if ctx.Err() != nil {
 			return
 		}
+		w.suggest.mu.Lock()
+		w.suggest.ctx = ctx
+		w.suggest.mu.Unlock()
 		w.pool.Run(ctx)
 		w.pooled = true
 		w.wg.Add(1)
@@ -175,6 +182,10 @@ func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 // Wait joins the pass loop and drains the pool. Call after cancelling the
 // Start context, before the database closes.
 func (w *Worker) Wait() {
+	w.suggest.mu.Lock()
+	w.suggest.closed = true
+	w.suggest.mu.Unlock()
+	w.suggest.wg.Wait()
 	w.wg.Wait()
 	w.pool.Drain()
 }

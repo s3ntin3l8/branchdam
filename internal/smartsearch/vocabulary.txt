@@ -1,0 +1,377 @@
+# Tag-rule suggestion vocabulary (docs/smart-search.md "Tag rule
+# suggestions"): one concept per line, "English CLIP prompt | German tag".
+# Prompts are lowercase ASCII letters, digits, spaces and hyphens (they
+# travel in a URL path); tags follow the asset tag rules (internal/tags).
+# Blank lines and lines starting with # are ignored.
+
+# Shot types and camera
+aerial shot | luftaufnahme
+drone footage | drohne
+underwater | unterwasser
+close-up | nahaufnahme
+macro photo | makro
+wide landscape panorama | panorama
+selfie | selfie
+group photo | gruppenfoto
+portrait | portrait
+silhouette | silhouette
+time-lapse of clouds | zeitraffer
+long exposure | langzeitbelichtung
+black and white photo | schwarzweiss
+point of view shot | ego-perspektive
+slow motion splash | zeitlupe
+dashcam view of a road | dashcam
+gopro helmet camera view | actioncam
+screenshot of a computer screen | bildschirmfoto
+scanned document | dokument
+scanned old photograph | altes foto
+shot through a window | durchs fenster
+reflection in water | spiegelung
+bokeh lights | bokeh
+lens flare | blendenfleck
+fisheye view | fischauge
+
+# Time of day and light
+sunset | sonnenuntergang
+sunrise | sonnenaufgang
+golden hour | goldene stunde
+blue hour | blaue stunde
+night sky with stars | sternenhimmel
+milky way | milchstrasse
+moon | mond
+night city | stadt bei nacht
+city lights at night | lichter der stadt
+fireworks | feuerwerk
+candle light | kerzenlicht
+neon signs | neonlicht
+dark scene at night | nacht
+backlit against the sun | gegenlicht
+
+# Weather and seasons
+snow | schnee
+snowfall | schneefall
+rain | regen
+fog | nebel
+storm clouds | gewitterwolken
+lightning | blitz
+rainbow | regenbogen
+blue sky with clouds | wolken
+frost and ice | frost
+autumn leaves | herbstlaub
+spring blossoms | blueten
+summer heat | sommer
+winter landscape | winterlandschaft
+
+# Nature and landscapes
+beach | strand
+ocean waves | wellen
+sea | meer
+coast with cliffs | kueste
+island | insel
+lake | see
+river | fluss
+waterfall | wasserfall
+mountains | berge
+mountain summit | gipfel
+alpine meadow | almwiese
+glacier | gletscher
+volcano | vulkan
+desert | wueste
+sand dunes | duenen
+forest | wald
+jungle | dschungel
+field of flowers | blumenwiese
+wheat field | kornfeld
+vineyard | weinberg
+countryside farmland | landschaft
+hills | huegel
+valley | tal
+canyon | schlucht
+cave | hoehle
+rocks | felsen
+garden | garten
+park | park
+pond | teich
+swamp | sumpf
+tropical palm trees | palmen
+sunflowers | sonnenblumen
+tulips | tulpen
+roses | rosen
+tree | baum
+moss | moos
+mushrooms | pilze
+northern lights | polarlicht
+iceberg | eisberg
+
+# Animals
+dog | hund
+cat | katze
+horse | pferd
+cow | kuh
+sheep | schaf
+goat | ziege
+pig | schwein
+chicken | huhn
+duck | ente
+swan | schwan
+bird | vogel
+seagull | moewe
+eagle | adler
+owl | eule
+parrot | papagei
+fish | fisch
+shark | hai
+dolphin | delfin
+whale | wal
+turtle | schildkroete
+jellyfish | qualle
+coral reef | korallenriff
+butterfly | schmetterling
+bee | biene
+spider | spinne
+insect | insekt
+squirrel | eichhoernchen
+deer | reh
+fox | fuchs
+rabbit | hase
+bear | baer
+wolf | wolf
+lion | loewe
+elephant | elefant
+giraffe | giraffe
+zebra | zebra
+monkey | affe
+penguin | pinguin
+snake | schlange
+lizard | eidechse
+frog | frosch
+zoo | zoo
+aquarium | aquarium
+
+# People and life
+baby | baby
+toddler | kleinkind
+children playing | spielende kinder
+teenagers | jugendliche
+elderly people | senioren
+family | familie
+couple | paar
+friends | freunde
+crowd of people | menschenmenge
+smiling face | laecheln
+laughing | lachen
+crying | weinen
+kiss | kuss
+hug | umarmung
+sleeping | schlafen
+pregnant woman | schwangerschaft
+newborn baby | neugeborenes
+person with sunglasses | sonnenbrille
+person wearing a hat | hut
+costume | kostuem
+face paint | schminke
+
+# Events and celebrations
+wedding | hochzeit
+bride in a wedding dress | braut
+birthday party | geburtstag
+birthday cake | geburtstagstorte
+christmas | weihnachten
+christmas tree | weihnachtsbaum
+easter eggs | ostern
+halloween | halloween
+carnival parade | karneval
+new year celebration | silvester
+graduation ceremony | abschluss
+baptism | taufe
+party | party
+concert | konzert
+festival | festival
+music festival crowd | musikfestival
+dj playing music | dj
+live band on stage | liveband
+theater stage | theater
+circus | zirkus
+fair with rides | jahrmarkt
+oktoberfest | oktoberfest
+christmas market | weihnachtsmarkt
+parade | umzug
+picnic | picknick
+barbecue | grillen
+campfire | lagerfeuer
+camping tent | zelten
+conference | konferenz
+presentation on stage | vortrag
+meeting in an office | besprechung
+
+# Activities and sports
+hiking | wandern
+climbing | klettern
+skiing | skifahren
+snowboarding | snowboarden
+ice skating | eislaufen
+sledding | rodeln
+swimming | schwimmen
+swimming pool | schwimmbad
+surfing | surfen
+sailing | segeln
+kayaking | kajak
+stand up paddling | stand-up-paddling
+diving | tauchen
+snorkeling | schnorcheln
+fishing | angeln
+cycling | radfahren
+mountain biking | mountainbike
+running | laufen
+marathon | marathon
+football soccer | fussball
+basketball | basketball
+tennis | tennis
+volleyball | volleyball
+golf | golf
+horse riding | reiten
+yoga | yoga
+gym workout | fitness
+dancing | tanzen
+skateboarding | skateboard
+paragliding | paragliding
+skydiving | fallschirmsprung
+motocross | motocross
+car racing | autorennen
+playing guitar | gitarre
+playing piano | klavier
+singing | singen
+painting a picture | malen
+reading a book | lesen
+cooking | kochen
+baking | backen
+gardening | gartenarbeit
+playing video games | videospiele
+board game | brettspiel
+shopping | einkaufen
+working on a laptop | laptop
+
+# Food and drink
+food | essen
+plate of food | gericht
+breakfast | fruehstueck
+pizza | pizza
+pasta | pasta
+burger | burger
+sushi | sushi
+salad | salat
+soup | suppe
+steak | steak
+fruit | obst
+vegetables | gemuese
+bread | brot
+cake | kuchen
+ice cream | eis
+chocolate | schokolade
+coffee | kaffee
+tea | tee
+beer | bier
+wine | wein
+cocktail | cocktail
+restaurant | restaurant
+cafe | cafe
+street food | streetfood
+market stall | markt
+kitchen | kueche
+dinner table | abendessen
+
+# Places and architecture
+city skyline | skyline
+city street | strasse
+old town | altstadt
+village | dorf
+skyscraper | hochhaus
+church | kirche
+cathedral | kathedrale
+castle | burg
+palace | schloss
+ruins | ruine
+temple | tempel
+mosque | moschee
+lighthouse | leuchtturm
+bridge | bruecke
+harbor | hafen
+windmill | windmuehle
+museum | museum
+art gallery | galerie
+library | bibliothek
+school classroom | klassenzimmer
+university campus | universitaet
+hospital | krankenhaus
+office | buero
+factory | fabrik
+construction site | baustelle
+farm | bauernhof
+stadium | stadion
+playground | spielplatz
+amusement park | freizeitpark
+shopping mall | einkaufszentrum
+train station | bahnhof
+airport | flughafen
+hotel room | hotelzimmer
+living room | wohnzimmer
+bedroom | schlafzimmer
+bathroom | badezimmer
+house exterior | haus
+interior design | innenraum
+staircase | treppe
+graffiti | graffiti
+street art mural | wandbild
+monument | denkmal
+fountain | brunnen
+cemetery | friedhof
+
+# Vehicles and transport
+car | auto
+vintage car | oldtimer
+motorcycle | motorrad
+bicycle | fahrrad
+bus | bus
+train | zug
+tram | strassenbahn
+airplane | flugzeug
+airplane window view | flugzeugfenster
+helicopter | hubschrauber
+boat | boot
+sailboat | segelboot
+ship | schiff
+cruise ship | kreuzfahrtschiff
+truck | lastwagen
+tractor | traktor
+camper van | wohnmobil
+road trip | roadtrip
+highway | autobahn
+traffic jam | stau
+gas station | tankstelle
+parking lot | parkplatz
+
+# Objects and things
+flowers | blumen
+bouquet | blumenstrauss
+gift | geschenk
+balloons | luftballons
+toys | spielzeug
+teddy bear | teddybaer
+books | buecher
+smartphone | smartphone
+camera | kamera
+musical instrument | musikinstrument
+clock | uhr
+map | landkarte
+sign with text | schild
+whiteboard with writing | whiteboard
+document with text | text
+receipt | quittung
+ticket | ticket
+money | geld
+painting on a wall | gemaelde
+sculpture | skulptur
+furniture | moebel
+christmas lights | lichterkette
+flag | flagge
+tools | werkzeug

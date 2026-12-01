@@ -406,7 +406,9 @@ export interface AssetSyncStatus {
 
 export interface ScanJob {
   id: number;
-  kind: "FULL_SCAN" | "INCREMENTAL" | "WATCH";
+  // TAG_SUGGESTIONS is a tag-rule suggestion job: no storage location;
+  // filesSeen counts prompts scored, filesFailed prompts not encoded.
+  kind: "FULL_SCAN" | "INCREMENTAL" | "WATCH" | "TAG_SUGGESTIONS";
   state: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
   filesSeen: number;
   filesHashed: number;
@@ -901,6 +903,24 @@ export interface TagRulePreview {
   model: string;
   /** The best 20 matches, best first. */
   matches: TagRuleMatch[];
+}
+
+/** One proposal of the tag-rule suggestion job (vocabulary sweep). */
+export interface TagRuleSuggestion {
+  prompt: string;
+  /** The (German) tag an accepted rule assigns. */
+  tagName: string;
+  /** Assets scoring at or above the suggestion threshold when the job ran. */
+  matchCount: number;
+  /** Up to five of them (asset ids), best first. */
+  sampleNodeIds: number[];
+}
+
+/** GET /api/v1/tag-rules/suggestions (admin only). */
+export interface TagRuleSuggestions {
+  suggestions: TagRuleSuggestion[];
+  /** The latest suggestion job, absent before the first run. */
+  job?: ScanJob;
 }
 
 export interface LocationFacets {
