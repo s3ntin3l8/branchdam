@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 type idIn struct {
@@ -63,8 +65,23 @@ func writeTool(name, description string) *sdkmcp.Tool {
 	}
 }
 
-func registerTools(s *sdkmcp.Server, b Backend) {
-	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, smart, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, capturedFrom, capturedTo, minRating, label, undescribed, minQuality, limit, offset. undescribed keeps assets with no description from any source. q also matches keywords embedded in the files. smart is a semantic search by what the footage shows (English, e.g. \"sunset at the beach\"); its results carry smartMatch {score, frameMs} and sort by relevance. sort=quality orders by quality score (0-100 from sharpness, exposure and faces; best first, unscored last) for culling a shoot; minQuality keeps assets scoring at least that. Offset pagination, no cursor."),
+// smartLanguages describes what a smart query may be written in under the
+// active smart search model, for the search_assets description.
+func smartLanguages(model string) string {
+	switch langs := smartsearch.Languages(model); {
+	case model == "":
+		return "in a language the configured model supports"
+	case langs != "":
+		return "active model " + model + ": " + langs
+	default:
+		return "active model " + model + ", a custom one: write in a language it supports"
+	}
+}
+
+// registerTools adds every tool. model is the active smart search model,
+// named in search_assets' description with its languages.
+func registerTools(s *sdkmcp.Server, b Backend, model string) {
+	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, smart, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, capturedFrom, capturedTo, minRating, label, undescribed, minQuality, limit, offset. undescribed keeps assets with no description from any source. q also matches keywords embedded in the files. smart is a semantic search by what the footage shows ("+smartLanguages(model)+", e.g. \"sunset at the beach\"); its results carry smartMatch {score, frameMs} and sort by relevance. sort=quality orders by quality score (0-100 from sharpness, exposure and faces; best first, unscored last) for culling a shoot; minQuality keeps assets scoring at least that. Offset pagination, no cursor."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SearchAssetsInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
