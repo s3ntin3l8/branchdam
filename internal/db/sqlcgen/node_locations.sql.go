@@ -660,6 +660,7 @@ WHERE e.relationship_type = 'PROXY_OF'
   AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
       = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
   AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
+  AND v.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND srt.id > ?1
   AND NOT (
       EXISTS (SELECT 1 FROM node_metadata m

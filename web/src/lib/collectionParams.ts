@@ -18,6 +18,13 @@ export function minQualityFromParams(params: URLSearchParams): number | undefine
   return value !== undefined && value <= 100 ? value : undefined;
 }
 
+export function altitudeFromParams(params: URLSearchParams, key: "minAltitude" | "maxAltitude"): string | undefined {
+  const raw = params.get(key)?.trim();
+  if (!raw) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? raw : undefined;
+}
+
 // collectionQueryFromParams builds the query to save from the list page's
 // URL. page, sort and collection are view state, not filters, and are left
 // out. "My uploads" is stored as the caller's literal user id, so a shared
@@ -44,6 +51,10 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (minRating && minRating <= 5) query.minRating = minRating;
   const minQuality = minQualityFromParams(params);
   if (minQuality !== undefined) query.minQuality = minQuality;
+  const minAltitude = altitudeFromParams(params, "minAltitude");
+  if (minAltitude !== undefined) query.minAltitude = minAltitude;
+  const maxAltitude = altitudeFromParams(params, "maxAltitude");
+  if (maxAltitude !== undefined) query.maxAltitude = maxAltitude;
   return query;
 }
 
@@ -66,6 +77,8 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (to) params.set("capturedTo", to);
   if (query.minRating) params.set("minRating", String(query.minRating));
   if (query.minQuality) params.set("minQuality", String(query.minQuality));
+  if (query.minAltitude) params.set("minAltitude", query.minAltitude);
+  if (query.maxAltitude) params.set("maxAltitude", query.maxAltitude);
   params.set("collection", String(id));
   return `/assets?${params.toString()}`;
 }

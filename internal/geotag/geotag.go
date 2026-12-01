@@ -60,6 +60,9 @@ const (
 	djiMaxAltAbsKey = "DJISRT:MaxAltAbs"
 	djiDistanceMKey = "DJISRT:DistanceM"
 	djiBBoxKey      = "DJISRT:BBox"
+	djiISOKey       = "DJISRT:ISO"
+	djiShutterKey   = "DJISRT:Shutter"
+	djiFNumKey      = "DJISRT:FNum"
 )
 
 // placeRefreshChunk bounds the nodes RefreshPlace writes per transaction.
@@ -444,8 +447,11 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 			}
 			results = append(results, result{nodeID: row.ID, stamp: row.Stamp, track: track, ok: ok})
 		}
-		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-			for _, r := range results {
+		for _, r := range results {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				status := "none"
 				if r.ok && len(r.track) > 0 {
 					status = "ok"
@@ -468,11 +474,10 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 						return err
 					}
 				}
+				return nil
+			}); err != nil {
+				return fmt.Errorf("record dji telemetry: %w", err)
 			}
-			return nil
-		})
-		if err != nil {
-			return fmt.Errorf("record dji telemetry: %w", err)
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
@@ -536,12 +541,16 @@ type trackSummary struct {
 	maxAbs    float64
 	distanceM float64
 	bbox      string
+	iso       *int
+	shutter   string
+	fnum      *float64
 }
 
 func summarizeTrack(track []djisrt.Frame) trackSummary {
 	var s trackSummary
 	minLat, maxLat := track[0].Latitude, track[0].Latitude
 	minLon, maxLon := track[0].Longitude, track[0].Longitude
+	expFrame := track[0]
 	for i, pt := range track {
 		if pt.Latitude < minLat {
 			minLat = pt.Latitude
@@ -558,15 +567,22 @@ func summarizeTrack(track []djisrt.Frame) trackSummary {
 		if pt.RelAlt != nil && (!s.hasMaxRel || *pt.RelAlt > s.maxRel) {
 			s.maxRel = *pt.RelAlt
 			s.hasMaxRel = true
+			expFrame = pt
 		}
 		if pt.AbsAlt != nil && (!s.hasMaxAbs || *pt.AbsAlt > s.maxAbs) {
 			s.maxAbs = *pt.AbsAlt
 			s.hasMaxAbs = true
+			if !s.hasMaxRel {
+				expFrame = pt
+			}
 		}
 		if i > 0 {
 			s.distanceM += geo.DistanceKm(track[i-1].Latitude, track[i-1].Longitude, pt.Latitude, pt.Longitude) * 1000.0
 		}
 	}
+	s.iso = expFrame.ISO
+	s.shutter = expFrame.Shutter
+	s.fnum = expFrame.FNum
 	s.bbox = fmt.Sprintf("%s,%s,%s,%s",
 		strconv.FormatFloat(minLon, 'f', -1, 64),
 		strconv.FormatFloat(minLat, 'f', -1, 64),
@@ -576,30 +592,50 @@ func summarizeTrack(track []djisrt.Frame) trackSummary {
 	return s
 }
 
+func writeOptionalMetaTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, key string, val *string) error {
+	if val != nil {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: nodeID, Source: "internal", Key: key, Value: *val,
+		})
+	}
+	return q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+		NodeID: nodeID, Source: "internal", Key: key,
+	})
+}
+
 func writeTrackSummaryTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, s trackSummary) error {
+	var maxRelStr, maxAbsStr, isoStr, shutterStr, fnumStr *string
 	if s.hasMaxRel {
-		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-			NodeID: nodeID, Source: "internal", Key: djiMaxAltRelKey, Value: strconv.FormatFloat(s.maxRel, 'f', 3, 64),
-		}); err != nil {
-			return err
-		}
-	} else {
-		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
-			NodeID: nodeID, Source: "internal", Key: djiMaxAltRelKey,
-		}); err != nil {
-			return err
-		}
+		v := strconv.FormatFloat(s.maxRel, 'f', 3, 64)
+		maxRelStr = &v
 	}
 	if s.hasMaxAbs {
-		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-			NodeID: nodeID, Source: "internal", Key: djiMaxAltAbsKey, Value: strconv.FormatFloat(s.maxAbs, 'f', 3, 64),
-		}); err != nil {
-			return err
-		}
-	} else {
-		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
-			NodeID: nodeID, Source: "internal", Key: djiMaxAltAbsKey,
-		}); err != nil {
+		v := strconv.FormatFloat(s.maxAbs, 'f', 3, 64)
+		maxAbsStr = &v
+	}
+	if s.iso != nil {
+		v := strconv.Itoa(*s.iso)
+		isoStr = &v
+	}
+	if s.shutter != "" {
+		v := s.shutter
+		shutterStr = &v
+	}
+	if s.fnum != nil {
+		v := strconv.FormatFloat(*s.fnum, 'f', -1, 64)
+		fnumStr = &v
+	}
+	for _, kv := range []struct {
+		key string
+		val *string
+	}{
+		{djiMaxAltRelKey, maxRelStr},
+		{djiMaxAltAbsKey, maxAbsStr},
+		{djiISOKey, isoStr},
+		{djiShutterKey, shutterStr},
+		{djiFNumKey, fnumStr},
+	} {
+		if err := writeOptionalMetaTx(ctx, q, nodeID, kv.key, kv.val); err != nil {
 			return err
 		}
 	}

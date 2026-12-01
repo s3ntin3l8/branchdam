@@ -282,3 +282,42 @@ func TestParseFrames_LegacyGPSParenAlt(t *testing.T) {
 		t.Errorf("frames[1].TimeOffsetMs = %d, want 33", frames[1].TimeOffsetMs)
 	}
 }
+
+func TestDownsample_DuplicateTrailingTimestamp(t *testing.T) {
+	// 3-cue input whose last two cues share t_ms=1500: Downsample must replace
+	// the 1500 point with the final frame rather than emitting a duplicate t_ms.
+	text := `1
+00:00:00,000 --> 00:00:00,500
+[latitude: 30.0] [longitude: -81.0] [rel_alt: 5.0]
+
+2
+00:00:01,500 --> 00:00:02,000
+[latitude: 30.1] [longitude: -81.1] [rel_alt: 10.0]
+
+3
+00:00:01,500 --> 00:00:02,000
+[latitude: 30.2] [longitude: -81.2] [rel_alt: 15.0]
+`
+	track, err := ParseTrack(strings.NewReader(text))
+	if err != nil {
+		t.Fatalf("ParseTrack: %v", err)
+	}
+	if len(track) != 2 {
+		t.Fatalf("len(track) = %d, want 2 (got %+v)", len(track), track)
+	}
+	if track[0].TimeOffsetMs != 0 || track[1].TimeOffsetMs != 1500 {
+		t.Errorf("got offsets = [%d, %d], want [0, 1500]", track[0].TimeOffsetMs, track[1].TimeOffsetMs)
+	}
+	if track[1].Latitude != 30.2 || track[1].Longitude != -81.2 {
+		t.Errorf("last point = (%v, %v), want (30.2, -81.2)", track[1].Latitude, track[1].Longitude)
+	}
+
+	// 2-frame input with identical timestamps collapses to the final frame.
+	twoSame := Downsample([]Frame{
+		{TimeOffsetMs: 500, Latitude: 30.0, Longitude: -81.0},
+		{TimeOffsetMs: 500, Latitude: 30.1, Longitude: -81.1},
+	}, TrackIntervalMs)
+	if len(twoSame) != 1 || twoSame[0].Latitude != 30.1 {
+		t.Errorf("2-frame duplicate = %+v, want single frame with Lat 30.1", twoSame)
+	}
+}

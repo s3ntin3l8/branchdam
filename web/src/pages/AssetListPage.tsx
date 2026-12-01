@@ -5,7 +5,7 @@ import { api, ApiError } from "../api/client";
 import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
-import { collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
+import { altitudeFromParams, collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
 import Thumbnail from "../components/Thumbnail";
 import type { Asset, AssetSort, CollectionQuery } from "../api/types";
@@ -111,6 +111,8 @@ export default function AssetListPage() {
   const smartAvailable = smartStatus?.enabled === true && smartStatus.configured;
   // Stored scores can still filter and sort assets when the worker is off.
   const minQuality = minQualityFromParams(searchParams);
+  const minAltitude = altitudeFromParams(searchParams, "minAltitude");
+  const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
   const defaultSort: AssetSort = smart ? "relevance" : "newest";
   const rawSort = searchParams.get("sort") || defaultSort;
   const sortOptions = SORT_OPTIONS.filter((o) => o.value !== "quality" || smartAvailable || rawSort === "quality");
@@ -146,6 +148,8 @@ export default function AssetListPage() {
     capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
     minRating: minRating || undefined,
     minQuality,
+    minAltitude: minAltitude !== undefined ? Number(minAltitude) : undefined,
+    maxAltitude: maxAltitude !== undefined ? Number(maxAltitude) : undefined,
     label: label || undefined,
     smart: smart || undefined,
     // With smart an explicit "newest" must reach the server (its default
@@ -451,7 +455,7 @@ export default function AssetListPage() {
   };
 
   const hasActiveFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy || lifecycleState
   );
 
   // The open smart collection (?collection=<id>), named in a chip. The
@@ -851,6 +855,32 @@ export default function AssetListPage() {
               </select>
             </div>
           )}
+
+          <div>
+            <label htmlFor="min-altitude-filter" className="block text-neutral-400 mb-1">Min altitude (m)</label>
+            <input
+              id="min-altitude-filter"
+              type="number"
+              step="any"
+              placeholder="Any"
+              value={minAltitude ?? ""}
+              onChange={(e) => updateFilters({ minAltitude: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="max-altitude-filter" className="block text-neutral-400 mb-1">Max altitude (m)</label>
+            <input
+              id="max-altitude-filter"
+              type="number"
+              step="any"
+              placeholder="Any"
+              value={maxAltitude ?? ""}
+              onChange={(e) => updateFilters({ maxAltitude: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
 
           {/* Unlinked Only Checkbox */}
           <div className="flex items-center pb-2 space-x-2">

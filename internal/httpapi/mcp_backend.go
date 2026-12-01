@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -51,6 +52,12 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		MinQuality:        in.MinQuality,
 		Smart:             in.Smart,
 		Sort:              in.Sort,
+	}
+	if in.MinAltitude != nil {
+		listIn.MinAltitude = strconv.FormatFloat(*in.MinAltitude, 'f', -1, 64)
+	}
+	if in.MaxAltitude != nil {
+		listIn.MaxAltitude = strconv.FormatFloat(*in.MaxAltitude, 'f', -1, 64)
 	}
 	if err := checkListFilters(listIn); err != nil {
 		return nil, err

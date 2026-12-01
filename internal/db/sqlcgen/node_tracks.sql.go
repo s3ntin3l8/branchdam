@@ -23,6 +23,11 @@ func (q *Queries) DeleteNodeTrack(ctx context.Context, nodeID int64) error {
 const insertNodeTrackPoint = `-- name: InsertNodeTrackPoint :exec
 INSERT INTO node_tracks (node_id, t_ms, lat, lon, alt_rel, alt_abs)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT(node_id, t_ms) DO UPDATE SET
+    lat = excluded.lat,
+    lon = excluded.lon,
+    alt_rel = excluded.alt_rel,
+    alt_abs = excluded.alt_abs
 `
 
 type InsertNodeTrackPointParams struct {

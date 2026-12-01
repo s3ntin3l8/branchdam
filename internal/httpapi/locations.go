@@ -69,7 +69,7 @@ func isLocationWriteAPI(path string) bool {
 		return false
 	}
 	parts := strings.Split(rest, "/")
-	return len(parts) == 2 && parts[0] != "" && (parts[1] == "location" || parts[1] == "track")
+	return len(parts) == 2 && parts[0] != "" && parts[1] == "location"
 }
 
 type placeRefDTO struct {

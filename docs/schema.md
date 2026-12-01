@@ -235,6 +235,7 @@ Every migration after `00001_init.sql`, in order:
 | `00065_node_references.sql` | `node_references` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `ref_base_name`, `raw_reference`, `role`, PK `(node_id, ref_base_name, raw_reference)`), plus `ix_node_references_base_name (ref_base_name, node_id)` | Reverse-lookup index of project-file references and agent `evidence_json` base names so `graph.Engine.ResolveDependents` can find live `UNLINKED` dependents when a late-arriving master is inserted. Down drops the index then the table |
 | `00066_searchable_metadata_keys.sql` | `searchable_metadata_keys` (`key` TEXT PK), read by the search view and the three metadata FTS triggers. Rebuilds the FTS index | Preserves the 00059 keyword list and adds EXIF image descriptions, artist and copyright. Down restores the 00059 definitions and rebuilds the index |
 | `00067_asset_fields.sql` | `asset_fields` (`node_id` FK RESTRICT, `field` CHECK rating/label/title/caption/creator/copyright, `value` 1-2000 characters, `source` CHECK user/assistant/embedded, `user_id` FK RESTRICT, NULL only for `embedded`, `updated_at`, UNIQUE `(node_id, field, source)`), index `(field, node_id)`, view `v_asset_fields_effective`, three `asset_fields_fts_*` triggers; search view recreated; `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` removed from `searchable_metadata_keys`; FTS rebuilt | Editable descriptive fields, see "Asset fields" below. Backfills one `embedded` row per field from the stored `exiftool` `node_metadata` (first present key wins, value trimmed and cut to 2000 characters, blanks skipped; no range check, so a file rating of `-1` is kept). Auxiliary table: clearing a user value deletes its row. Down restores the 00066 view and keys, drops the view and table, and rebuilds the index |
+| `00068_node_tracks.sql` | `node_tracks` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `t_ms`, `lat`, `lon`, `alt_rel`, `alt_abs`, PK `(node_id, t_ms)`) | Downsampled DJI flight track (at most one point per second) written by `internal/geotag` for the video node a `.srt` pairs with. Summary metadata (`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`, `DJISRT:ISO`, `DJISRT:Shutter`, `DJISRT:FNum`) is stored on the paired video node in `node_metadata` (source `internal`). Down drops the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -648,6 +649,15 @@ A `user` row (`set_by_user_id`) is a person's manual location and
 outranks all three. The worker only refreshes its names after a
 `geocoder_version` bump. `(0, 0)` is "no fix" and is ignored.
 
+For paired DJI `.srt` videos, `internal/geotag` also records the
+downsampled flight track (at most one point per second) in `node_tracks`
+(migration 00067) keyed by `(node_id, t_ms)`, and caches summary
+metadata on the video node in `node_metadata` (`source` `internal`,
+`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`,
+plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
+frame when present). `GET /api/v1/assets/{id}/track` serves the track as
+GeoJSON, and `minAltitude`/`maxAltitude` filter by the cached max altitude.
+
 `internal/geo` turns coordinates into `city`, `admin1` (region) and
 `country`/`country_code` from an embedded GeoNames extract, with no
 network access. A place covers a radius that grows with its population,
@@ -943,7 +953,7 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`).
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`, `minAltitude`, `maxAltitude`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
   capture-range check (`metadataFilterParams`); the capture range is stored as the instants the

@@ -171,8 +171,11 @@ func ParseTrack(r io.Reader) ([]Frame, error) {
 
 // Downsample thins frames so intermediate points are at least minIntervalMs
 // apart, while always keeping the first and last frames when len(frames) >= 2.
+// Output timestamps remain strictly increasing when the input is non-decreasing:
+// if the final frame shares a TimeOffsetMs with the previous kept point, it
+// replaces that point rather than emitting a duplicate t_ms.
 func Downsample(frames []Frame, minIntervalMs int64) []Frame {
-	if len(frames) <= 2 || minIntervalMs <= 0 {
+	if len(frames) <= 1 || minIntervalMs <= 0 {
 		out := make([]Frame, len(frames))
 		copy(out, frames)
 		return out
@@ -186,7 +189,12 @@ func Downsample(frames []Frame, minIntervalMs int64) []Frame {
 			lastKept = frames[i]
 		}
 	}
-	out = append(out, frames[len(frames)-1])
+	last := frames[len(frames)-1]
+	if last.TimeOffsetMs == lastKept.TimeOffsetMs {
+		out[len(out)-1] = last
+	} else {
+		out = append(out, last)
+	}
 	return out
 }
 

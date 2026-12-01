@@ -940,6 +940,8 @@ export interface CollectionQuery {
   minRating?: number;
   label?: string;
   minQuality?: number;
+  minAltitude?: string;
+  maxAltitude?: string;
 }
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card
