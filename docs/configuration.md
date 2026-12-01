@@ -181,6 +181,7 @@ session-cookie signing — that path is closed off entirely.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `namingTemplate` | string | `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}` | Path and filename pattern evaluated by server when ingesting media (`POST /api/v1/agent/upload`). Available tokens: `{yyyy}`, `{mm}`, `{dd}`, `{camera_model}`, `{original_name}`, `{stem}`, `{ext}`. Editable live via web UI settings. |
+| `hashBackfillConcurrency` | int | `1` | Files the background full-hash backfill (`internal/hashbackfill`) reads at once. The backfill computes a missing BLAKE3 `full_hash` for live nodes the `workers.fullHashPolicy` covers (Tier-3 masters by default), which a differential scan never does, so such a master can authorise Tier-1 pruning. It pauses while a scan runs; the remaining backlog shows on Storage Health. Applied at restart. |
 
 ## `pruning`
 

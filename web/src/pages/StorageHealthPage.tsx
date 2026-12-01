@@ -787,7 +787,7 @@ export default function StorageHealthPage() {
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-neutral-200">Queue & Worker Pool Status</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
           <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
             <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
               In-Flight Worker Jobs
@@ -826,6 +826,18 @@ export default function StorageHealthPage() {
               {queues.runningScanJobs}
             </span>
             <span className="text-xs text-neutral-400 mt-1 block">Active pipeline scans</span>
+          </div>
+
+          <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+            <span className="text-xs text-neutral-400 font-medium uppercase tracking-wider block">
+              Hash Backfill Backlog
+            </span>
+            <span className="mt-2 text-2xl font-bold text-amber-400 block">
+              {queues.hashBackfillBacklog ?? 0}
+            </span>
+            <span className="text-xs text-neutral-400 mt-1 block">
+              Files still missing a full hash (paused during scans)
+            </span>
           </div>
         </div>
       </section>

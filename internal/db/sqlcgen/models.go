@@ -218,6 +218,16 @@ type FullHashProvenance struct {
 	RehashRetryAt    sql.NullInt64
 }
 
+type HashBackfillAttempt struct {
+	NodeID    int64
+	State     string
+	SizeBytes int64
+	MtimeUnix int64
+	RetryAt   int64
+	CheckedAt int64
+	Attempts  int64
+}
+
 type LoginAudit struct {
 	ID                int64
 	UserID            sql.NullInt64

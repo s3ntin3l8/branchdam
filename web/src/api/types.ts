@@ -530,6 +530,10 @@ export interface StorageQueueHealth {
   workerPoolCapacity: number;
   workerCount: number;
   runningScanJobs: number;
+  // Live nodes the full hash policy wants a full_hash on that have none
+  // yet (Tier-3 masters by default); each blocks pruning of its proxies
+  // until the background backfill has hashed it.
+  hashBackfillBacklog?: number;
 }
 
 export interface AgentScratchHealth {

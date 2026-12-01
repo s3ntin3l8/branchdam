@@ -108,17 +108,20 @@ motivating cost (re-hashing) is what #226 addresses directly.
 The recommended way to record a master without an operator-triggered scan is the workstation agent
 (`branchdam-agent ingest -card <path>`), which posts `EVENT_NODE_CREATED` directly over REST.
 
-**A differential pass never backfills a missing or unverified `full_hash`.** `sweepUnchanged`
+**A differential pass never computes a missing `full_hash`; the background backfill does.** `sweepUnchanged`
 gates purely on `lifecycle_state = 'ACTIVE'` plus a matching `(mtime, size)` — it never looks at
-`full_hash`/`indexing_status`, so a node that was never fully hashed (or whose hash failed) stays
-that way forever under a differential-only maintenance routine; only a full scan's
-`needsFullHash(policy, tierReadOnly=true, ...)` computes it. This matters beyond integrity
-verification: `ListPrunableNodes` requires a non-NULL, 64-length `full_hash` on the live Tier-3
-ancestor before a Tier-1 cache copy is purge-eligible (see [`operations.md#pruning`](operations.md#pruning)), so
-an archive maintained exclusively via `differential: true` passes can silently block Tier-1
-pruning for any node whose hash was never computed. A periodic full (non-differential) scan is
-still what verifies integrity and keeps Tier-1 pruning eligibility current — differential is a
-cost reduction for routine "did anything change" passes, not a full scan's replacement.
+`full_hash`/`indexing_status`, so a node that was never fully hashed (or whose hash failed) keeps a
+NULL `full_hash` under a differential-only maintenance routine. That matters beyond integrity
+verification: `ListPrunableNodes` requires a server-verified `full_hash` on the live Tier-3
+ancestor before a Tier-1 cache copy is purge-eligible (see [`operations.md#pruning`](operations.md#pruning)).
+`internal/hashbackfill` (#740) closes the gap: a background worker finds live nodes the full hash
+policy covers (every Tier-3 master; every node under `always`; none under `never`) that have no
+`full_hash`, reads each through `storage.Guard.OpenRead`, and stores the hash with
+`full_hash_provenance` source `SERVER`. The file's size and mtime must match the node's row before
+and after the read (and the path must still name the file read), otherwise nothing is stored and
+the file is retried later. It reads one file at a time by default (`ingest.hashBackfillConcurrency`)
+and pauses while a scan runs. Storage health shows the remaining backlog (`hashBackfillBacklog`).
+A full (non-differential) scan is still what re-verifies the hashes that already exist.
 
 ## 5. The DaVinci Resolve hook needs no dedicated `PROJECTS` tier
 

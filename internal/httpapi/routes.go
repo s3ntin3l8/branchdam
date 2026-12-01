@@ -29,6 +29,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
@@ -3852,6 +3853,11 @@ type storageQueueHealthDTO struct {
 	WorkerCount         int   `json:"workerCount"`
 	RunningScanJobs     int64 `json:"runningScanJobs"`
 	WatcherBacklogTotal int   `json:"watcherBacklogTotal"`
+	// HashBackfillBacklog counts live nodes the full hash policy wants a
+	// full_hash on that have none yet (internal/hashbackfill, #740),
+	// including ones waiting to retry. On Tier 3 each one blocks pruning
+	// of its proxies and caches until the backfill has hashed it.
+	HashBackfillBacklog int64 `json:"hashBackfillBacklog"`
 }
 
 type storageHealthDTO struct {
@@ -3964,7 +3970,11 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	var locations []sqlcgen.StorageLocation
 	var counts []sqlcgen.ListNodeCountsByLocationRow
 	var rawAgents []sqlcgen.AgentScratchTelemetry
-	var runningJobs int64
+	var runningJobs, hashBackfillBacklog int64
+	fullHashPolicy := "tier3_and_collision"
+	if cfg := s.cfg(); cfg != nil {
+		fullHashPolicy = cfg.Workers.FullHashPolicy
+	}
 
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
@@ -3981,6 +3991,10 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			return err
 		}
 		runningJobs, err = q.CountRunningScanJobs(ctx)
+		if err != nil || hashbackfill.Disabled(fullHashPolicy) {
+			return err
+		}
+		hashBackfillBacklog, err = q.CountHashBackfillBacklog(ctx, hashbackfill.AllTiers(fullHashPolicy))
 		return err
 	})
 	if err != nil {
@@ -4114,11 +4128,13 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			WorkerCount:         s.pool.WorkerCount(),
 			RunningScanJobs:     runningJobs,
 			WatcherBacklogTotal: watcherTotalBacklog,
+			HashBackfillBacklog: hashBackfillBacklog,
 		}
 	} else {
 		out.Body.Queues = storageQueueHealthDTO{
 			RunningScanJobs:     runningJobs,
 			WatcherBacklogTotal: watcherTotalBacklog,
+			HashBackfillBacklog: hashBackfillBacklog,
 		}
 	}
 

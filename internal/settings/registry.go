@@ -590,6 +590,18 @@ var ingestFields = []Field{
 		Editable: true,
 		Doc:      "Naming and folder path template for ingested files (e.g. {yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}).",
 	},
+	{
+		Key:      "ingest.hashBackfillConcurrency",
+		Type:     KindInt,
+		Label:    "Hash Backfill Concurrency",
+		Group:    "Ingest & Archive",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.Ingest.HashBackfillConcurrency },
+		Set:      func(cfg *config.Config, v any) error { cfg.Ingest.HashBackfillConcurrency = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Files the background full-hash backfill reads at once (paused while a scan runs).",
+	},
 }
 
 var trashFields = []Field{
