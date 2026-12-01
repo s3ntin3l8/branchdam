@@ -46,7 +46,9 @@ CREATE INDEX ix_scan_jobs_active ON scan_jobs(state, started_at DESC);
 -- a vocabulary prompt (ASCII, see internal/smartsearch/vocabulary.txt) with
 -- its German tag name, the threshold it was counted at, and up to five
 -- sample node ids (a JSON array, best score first). Replaced wholesale by
--- each completed job; accepting one deletes its row.
+-- each completed job; accepting one deletes its row. Dropped first so a
+-- re-run after a crash between COMMIT and goose's version row succeeds.
+DROP TABLE IF EXISTS tag_rule_suggestions;
 CREATE TABLE tag_rule_suggestions (
     prompt TEXT PRIMARY KEY CHECK (length(prompt) BETWEEN 1 AND 256),
     tag TEXT NOT NULL CHECK (length(tag) BETWEEN 1 AND 64 AND tag = lower(trim(tag))),
@@ -57,6 +59,7 @@ CREATE TABLE tag_rule_suggestions (
     created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
+DROP TABLE IF EXISTS migration_00061_up_fk_guard;
 CREATE TEMP TABLE migration_00061_up_fk_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );
@@ -73,7 +76,7 @@ PRAGMA foreign_keys = ON;
 PRAGMA foreign_keys = OFF;
 BEGIN TRANSACTION;
 
-DROP TABLE tag_rule_suggestions;
+DROP TABLE IF EXISTS tag_rule_suggestions;
 
 -- The narrower CHECK has no room for suggestion jobs: drop their rows.
 DROP TABLE IF EXISTS scan_jobs_old;
@@ -103,6 +106,7 @@ DROP TABLE scan_jobs;
 ALTER TABLE scan_jobs_old RENAME TO scan_jobs;
 CREATE INDEX ix_scan_jobs_active ON scan_jobs(state, started_at DESC);
 
+DROP TABLE IF EXISTS migration_00061_down_fk_guard;
 CREATE TEMP TABLE migration_00061_down_fk_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );

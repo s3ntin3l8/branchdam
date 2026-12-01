@@ -148,11 +148,11 @@ func TestSuggestionJob(t *testing.T) {
 		"beach":   {1, 0, 0, 0}, // 2 of 10: in band
 		"snow":    {0, 1, 0, 0}, // 8 of 10: too common
 		"sunset":  {1, 0, 0, 0}, // in band, but already has a (disabled) rule
-		"glacier": {1, 0, 0, 0}, // in band, but a rule has it with stray spaces
+		"glacier": {1, 0, 0, 0}, // in band, but a rule has it with stray spaces and capitals
 	}}}
 	sunset := e.addRule("sonnenuntergang", "sunset", 0.3)
 	e.updateRule(sunset, "sonnenuntergang", "sunset", 0.3, 0)
-	e.addRule("gletscher", "  glacier ", 0.3)
+	e.addRule("gletscher", "  Glacier ", 0.3)
 	w := e.ruleWorker(enc)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

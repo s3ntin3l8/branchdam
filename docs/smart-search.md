@@ -142,7 +142,8 @@ built-in vocabulary and proposes rules worth adding. Code: `internal/smartsearch
   cache), with no transaction open, and counts the indexed assets whose best frame scores at
   or above 0.24 (the editor's default threshold). Prompts that match between 0.5% and 30% of
   the indexed assets are proposed, most matches first; prompts any rule (enabled or not)
-  already uses are left out. The result replaces the stored proposals in one transaction.
+  already uses (ignoring case and surrounding spaces) are left out. The result replaces the
+  stored proposals in one transaction.
   One job runs at a time; a refused prompt is skipped, while the service being down or the
   index changing model fails the job. A job cut short by shutdown ends `CANCELLED`.
 - **Accept** creates the rule **disabled** (the proposal's prompt and German tag, threshold

@@ -281,7 +281,7 @@ func (w *Worker) suggestRun(ctx context.Context, cfg Config, id int64) (SuggestR
 	}
 	have := make(map[string]bool, len(rules))
 	for _, r := range rules {
-		have[strings.TrimSpace(r.Prompt)] = true
+		have[strings.ToLower(strings.TrimSpace(r.Prompt))] = true
 	}
 	enc := w.encoder(cfg)
 	encode := func(ctx context.Context, text string) ([]float32, error) {
@@ -301,7 +301,7 @@ func (w *Worker) suggestRun(ctx context.Context, cfg Config, id int64) (SuggestR
 		w.suggest.vecMu.Unlock()
 		return vec, nil
 	}
-	res, err := Suggest(ctx, encode, w.idx, cfg.Model, Vocabulary(), func(p string) bool { return have[p] }, DefaultRuleThreshold)
+	res, err := Suggest(ctx, encode, w.idx, cfg.Model, Vocabulary(), func(p string) bool { return have[strings.ToLower(p)] }, DefaultRuleThreshold)
 	if err != nil {
 		return res, err
 	}

@@ -10,11 +10,11 @@ import (
 )
 
 const countTagRulesWithPrompt = `-- name: CountTagRulesWithPrompt :one
-SELECT COUNT(*) FROM tag_rules WHERE trim(prompt) = ?1
+SELECT COUNT(*) FROM tag_rules WHERE lower(trim(prompt)) = lower(?1)
 `
 
-func (q *Queries) CountTagRulesWithPrompt(ctx context.Context, prompt string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTagRulesWithPrompt, prompt)
+func (q *Queries) CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTagRulesWithPrompt, lower)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -89,14 +89,14 @@ const listTagRuleSuggestions = `-- name: ListTagRuleSuggestions :many
 
 SELECT s.prompt, s.tag, s.threshold, s.match_count, s.sample_node_ids, s.model, s.created_at
 FROM tag_rule_suggestions s
-WHERE NOT EXISTS (SELECT 1 FROM tag_rules r WHERE trim(r.prompt) = s.prompt)
+WHERE NOT EXISTS (SELECT 1 FROM tag_rules r WHERE lower(trim(r.prompt)) = lower(s.prompt))
 ORDER BY s.match_count DESC, s.prompt
 `
 
 // Tag-rule suggestions: the last suggestion job's proposals. See
 // internal/smartsearch/suggest.go and docs/smart-search.md.
 // Proposals whose prompt no rule (enabled or not) uses yet, most matches
-// first.
+// first. Compared case-insensitively: CLIP prompts are case-insensitive.
 func (q *Queries) ListTagRuleSuggestions(ctx context.Context) ([]TagRuleSuggestion, error) {
 	rows, err := q.db.QueryContext(ctx, listTagRuleSuggestions)
 	if err != nil {

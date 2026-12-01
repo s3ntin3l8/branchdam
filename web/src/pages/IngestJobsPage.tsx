@@ -168,7 +168,7 @@ export default function IngestJobsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="font-semibold text-neutral-300 uppercase tracking-wider text-[11px]">Filter Jobs</div>
           {/* Quick presets */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
             <button
               type="button"
               onClick={() => updateFilters({ kind: null })}
@@ -212,6 +212,17 @@ export default function IngestJobsPage() {
               }`}
             >
               Watchers
+            </button>
+            <button
+              type="button"
+              onClick={() => updateFilters({ kind: "TAG_SUGGESTIONS" })}
+              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                kind === "TAG_SUGGESTIONS"
+                  ? "bg-teal-900 text-teal-200 border border-teal-700"
+                  : "bg-neutral-800 text-neutral-400 hover:bg-neutral-750 hover:text-neutral-200"
+              }`}
+            >
+              Suggestions
             </button>
           </div>
         </div>

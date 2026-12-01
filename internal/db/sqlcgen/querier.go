@@ -181,7 +181,7 @@ type Querier interface {
 	// long-lived by design, so they must not block (or be blocked by) either.
 	CountRunningScansForLocationByKind(ctx context.Context, arg CountRunningScansForLocationByKindParams) (int64, error)
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
-	CountTagRulesWithPrompt(ctx context.Context, prompt string) (int64, error)
+	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
 	CountUserPATs(ctx context.Context, userID int64) (int64, error)
 	// Local auth queries. The handlers in internal/httpapi/local_auth.go
 	// and the middleware in internal/auth/session.go both go through these --
@@ -1214,7 +1214,7 @@ type Querier interface {
 	// Tag-rule suggestions: the last suggestion job's proposals. See
 	// internal/smartsearch/suggest.go and docs/smart-search.md.
 	// Proposals whose prompt no rule (enabled or not) uses yet, most matches
-	// first.
+	// first. Compared case-insensitively: CLIP prompts are case-insensitive.
 	ListTagRuleSuggestions(ctx context.Context) ([]TagRuleSuggestion, error)
 	// Tag rules: a CLIP text prompt that assigns a tag (source auto) to every
 	// indexed node scoring at or above threshold. See internal/smartsearch

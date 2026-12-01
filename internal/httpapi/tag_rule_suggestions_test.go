@@ -147,9 +147,9 @@ func TestTagRuleSuggestionsRoutes(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
 
 	// A prompt that gained a rule since the job ran: hidden from the list,
-	// and accepting it is a conflict.
+	// and accepting it is a conflict. Prompts compare case-insensitively.
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		_, err := q.InsertTagRule(ctx, sqlcgen.InsertTagRuleParams{Tag: "beach", Prompt: "beach", Threshold: 0.3, Enabled: 1, CreatedByUserID: adminID})
+		_, err := q.InsertTagRule(ctx, sqlcgen.InsertTagRuleParams{Tag: "beach", Prompt: "Beach", Threshold: 0.3, Enabled: 1, CreatedByUserID: adminID})
 		return err
 	}))
 	require.Empty(t, list().Suggestions)

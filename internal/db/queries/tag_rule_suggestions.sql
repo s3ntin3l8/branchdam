@@ -3,10 +3,10 @@
 
 -- name: ListTagRuleSuggestions :many
 -- Proposals whose prompt no rule (enabled or not) uses yet, most matches
--- first.
+-- first. Compared case-insensitively: CLIP prompts are case-insensitive.
 SELECT s.prompt, s.tag, s.threshold, s.match_count, s.sample_node_ids, s.model, s.created_at
 FROM tag_rule_suggestions s
-WHERE NOT EXISTS (SELECT 1 FROM tag_rules r WHERE trim(r.prompt) = s.prompt)
+WHERE NOT EXISTS (SELECT 1 FROM tag_rules r WHERE lower(trim(r.prompt)) = lower(s.prompt))
 ORDER BY s.match_count DESC, s.prompt;
 
 -- name: GetTagRuleSuggestion :one
@@ -25,4 +25,4 @@ DELETE FROM tag_rule_suggestions;
 DELETE FROM tag_rule_suggestions WHERE prompt = ?1;
 
 -- name: CountTagRulesWithPrompt :one
-SELECT COUNT(*) FROM tag_rules WHERE trim(prompt) = ?1;
+SELECT COUNT(*) FROM tag_rules WHERE lower(trim(prompt)) = lower(?1);
