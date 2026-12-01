@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // MetadataConflict contains the values from the two sources before merging.
@@ -44,7 +45,8 @@ func recordSidecarConflicts(embedded, sidecar map[string]any) map[string]Metadat
 	}
 	fromFile, fromSidecar := mergeConflictingKeywords(embedded, sidecar)
 	record("keywords", fromFile, fromSidecar)
-	record("captureTime", conflictCaptureTime(embedded), conflictCaptureTime(sidecar))
+	fromFile, fromSidecar = conflictCaptureTimes(embedded, sidecar)
+	record("captureTime", fromFile, fromSidecar)
 	record("gps", conflictGPSValue(embedded), conflictGPSValue(sidecar))
 	return conflicts
 }
@@ -96,16 +98,18 @@ func conflictKeywordValue(words []string) string {
 	return string(value)
 }
 
-func conflictCaptureTime(row map[string]any) string {
-	t, source := capturedAt(row)
-	switch {
-	case t == nil:
-		return ""
-	case source == CaptureSourceExifLocal:
-		return t.Format("2006-01-02T15:04:05.999999999")
-	default:
-		return t.UTC().Format("2006-01-02T15:04:05.999999999Z")
+func conflictCaptureTimes(embedded, sidecar map[string]any) (string, string) {
+	fileTime, fileSource := capturedAt(embedded)
+	sidecarTime, sidecarSource := capturedAt(sidecar)
+	if fileTime == nil || sidecarTime == nil {
+		return "", ""
 	}
+	// A zone-less timestamp can only be compared by its recorded wall time.
+	if fileSource == CaptureSourceExifLocal || sidecarSource == CaptureSourceExifLocal {
+		const wallTimeLayout = "2006-01-02T15:04:05.999999999"
+		return fileTime.Format(wallTimeLayout), sidecarTime.Format(wallTimeLayout)
+	}
+	return fileTime.UTC().Format(time.RFC3339Nano), sidecarTime.UTC().Format(time.RFC3339Nano)
 }
 
 // A standalone XMP with GPS usually reports coordinates in the XMP group.

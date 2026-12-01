@@ -35,18 +35,30 @@ export async function beforeScene({ context, scene }) {
     });
   }
   if (scene.name === "asset-metadata-conflicts") {
+    const conflicts = [
+      { key: "rating", embedded: "1", sidecar: "2" },
+      { key: "keywords", embedded: '["dolomites"]', sidecar: '["hiking trail","mountains"]' },
+      { key: "captureTime", embedded: "2025-01-02T11:30:00", sidecar: "2025-01-02T11:45:00" },
+    ];
     await context.route(/\/api\/v1\/assets\/\d+$/, async (route) => {
       const response = await route.fetch();
       await route.fulfill({
         response,
         json: {
           ...await response.json(),
-          metadataConflicts: [
-            { key: "rating", embedded: "1", sidecar: "2" },
-            { key: "keywords", embedded: '["dolomites"]', sidecar: '["hiking trail","mountains"]' },
-          ],
+          metadataConflicts: conflicts,
         },
       });
+    });
+    await context.route(/\/api\/v1\/assets\/(\d+)\/metadata$/, async (route) => {
+      const response = await route.fetch();
+      const { metadata } = await response.json();
+      const nodeId = Number(new URL(route.request().url()).pathname.split("/").at(-2));
+      const conflictRows = conflicts.flatMap(({ key, embedded, sidecar }) => [
+        { nodeId, source: "internal", key: `internal:conflict:${key}`, value: embedded },
+        { nodeId, source: "internal", key: `internal:conflict-sidecar:${key}`, value: sidecar },
+      ]);
+      await route.fulfill({ response, json: { metadata: [...conflictRows, ...metadata] } });
     });
   }
   if (scene.name === "assets-with-metadata-conflicts") {
@@ -99,7 +111,7 @@ export async function beforeScene({ context, scene }) {
 export async function settle({ page, scene }) {
   if (scene.name === "asset-metadata-conflicts") {
     // The merge base has no conflict disclosure.
-    const chip = page.getByText("2 metadata conflicts", { exact: true });
+    const chip = page.getByText("3 metadata conflicts", { exact: true });
     if (await chip.isVisible()) await chip.click();
   }
 

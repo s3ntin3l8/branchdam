@@ -86,11 +86,19 @@ describe("AssetDetailPage metadata conflicts", () => {
       metadataConflicts: [
         { key: "rating", embedded: "5", sidecar: "1" },
         { key: "keywords", embedded: '["beach","seagull"]', sidecar: '["coast"]' },
+        { key: "captureTime", embedded: "2025-01-02T11:30:00", sidecar: "2025-01-02T11:45:00" },
+      ],
+    });
+    vi.mocked(api.getAssetMetadata).mockResolvedValueOnce({
+      metadata: [
+        { nodeId: 42, source: "exiftool", key: "XMP:Rating", value: "1" },
+        { nodeId: 42, source: "internal", key: "internal:conflict:rating", value: "5" },
+        { nodeId: 42, source: "internal", key: "internal:conflict-sidecar:rating", value: "1" },
       ],
     });
     renderWithClient();
 
-    const chip = await screen.findByText("2 metadata conflicts");
+    const chip = await screen.findByText("3 metadata conflicts");
     await userEvent.click(chip);
     const warning = within(chip.closest("details")!);
     expect(warning.getByText("Rating")).toBeVisible();
@@ -100,6 +108,12 @@ describe("AssetDetailPage metadata conflicts", () => {
     expect(warning.getByText("beach, seagull")).toBeVisible();
     expect(warning.getByText("coast")).toBeVisible();
     expect(warning.getAllByText("Sidecar (used)")).toHaveLength(2);
+    expect(warning.getByText("Capture time")).toBeVisible();
+    expect(warning.getByText("Sidecar", { exact: true })).toBeVisible();
+    expect(await screen.findByText("Extracted Tags & EXIF (1)")).toBeVisible();
+    const extractedTags = within(screen.getByRole("region", { name: "Extracted metadata" }));
+    expect(extractedTags.getByText("XMP:Rating")).toBeVisible();
+    expect(extractedTags.queryByText(/^internal:conflict/)).not.toBeInTheDocument();
   });
 
   it("hides the warning when there are no conflicts", async () => {

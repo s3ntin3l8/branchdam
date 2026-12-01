@@ -144,9 +144,9 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 }
 
 func TestAssetMetadataConflicts(t *testing.T) {
-	srv, database, _, _ := newMCPReviewServer(t)
+	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
-	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "reviewer", false, "local")
+	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "reviewer", false, "local")
 	var conflicted, clean int64
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "archive", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
@@ -195,12 +195,20 @@ func TestAssetMetadataConflicts(t *testing.T) {
 		assert.Equal(t, conflicted, assets[0].ID)
 		assert.Empty(t, list("hasMetadataConflicts=true&limit=1&offset=1"+q))
 	}
+	token, _, err := patSvc.Mint(ctx, userID, "metadata search", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	session := dialMCP(t, handler, token)
+	mcpResult := callMCP(t, session, "search_assets", map[string]any{"hasMetadataConflicts": true})
+	require.False(t, mcpResult.IsError, "%s", mcpText(mcpResult))
+	assets := structuredSlice(t, mcpResult, "assets")
+	require.Len(t, assets, 1)
+	assert.Equal(t, "conflicted.jpg", assets[0]["fileName"])
 
 	require.NoError(t, pipeline.PersistExifMetadata(ctx, database, conflicted, &probe.ExifResult{
 		Raw: map[string]string{"EXIF:Rating": "5"},
 	}, srv.log))
 	assert.Equal(t, []metadataConflictDTO{}, detail(conflicted))
-	_, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+	_, err = database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
 		NodeID: conflicted, Source: "exiftool", Key: "XMP:Rating",
 	})
 	assert.ErrorIs(t, err, sql.ErrNoRows, "the old sidecar rating should disappear when absent on re-probe")

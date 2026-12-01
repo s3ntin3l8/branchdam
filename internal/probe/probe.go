@@ -524,16 +524,28 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return exifResultWithSidecar(row, sidecar), nil
+}
+
+func exifResultWithSidecar(row, sidecar map[string]any) *ExifResult {
+	captureTime, captureSource := capturedAt(sidecar)
+	if captureSource == CaptureSourceExifLocal {
+		// Read the embedded timestamp before overlaying the raw tags so a
+		// zone-less sidecar cannot replace an instant with a known offset.
+		if t, source := capturedAt(row); t != nil && source != CaptureSourceExifLocal {
+			captureTime, captureSource = t, source
+		}
+	}
 	conflicts := mergeSidecarRow(row, sidecar)
 	result := exifResultFromRow(row)
 	result.MetadataConflicts = conflicts
-	if t, source := capturedAt(sidecar); t != nil {
-		result.CapturedAt, result.CapturedAtSource = t, source
+	if captureTime != nil {
+		result.CapturedAt, result.CapturedAtSource = captureTime, captureSource
 	}
 	if lat, lon := conflictGPS(sidecar); lat != nil && lon != nil {
 		result.GPSLatitude, result.GPSLongitude = lat, lon
 	}
-	return result, nil
+	return result
 }
 
 // exifResultFromRow maps one exiftool JSON row (already merged with its XMP

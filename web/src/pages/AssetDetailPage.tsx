@@ -433,7 +433,7 @@ function MetadataConflictWarning({ conflicts }: { conflicts: MetadataConflict[] 
             <dl className="grid gap-x-3 gap-y-1 [grid-template-columns:auto_minmax(0,1fr)]">
               <dt className="text-neutral-400">Embedded</dt>
               <dd className="text-neutral-200">{key === "keywords" ? parseKeywords(embedded).join(", ") : embedded}</dd>
-              <dt className="text-neutral-400">Sidecar (used)</dt>
+              <dt className="text-neutral-400">{key === "captureTime" ? "Sidecar" : "Sidecar (used)"}</dt>
               <dd className="text-neutral-200">{key === "keywords" ? parseKeywords(sidecar).join(", ") : sidecar}</dd>
             </dl>
           </li>
@@ -446,7 +446,10 @@ function MetadataConflictWarning({ conflicts }: { conflicts: MetadataConflict[] 
 function AssetMetadataInspector({ assetId, conflicts }: { assetId: number; conflicts: MetadataConflict[] }) {
   const { data, isLoading, isError } = useAssetMetadata(assetId);
   const [filter, setFilter] = useState("");
-  const metadata = data?.metadata ?? [];
+  const metadata = data?.metadata.filter((m) =>
+    m.source !== "internal" ||
+    (!m.key.startsWith("internal:conflict:") && !m.key.startsWith("internal:conflict-sidecar:"))
+  ) ?? [];
   const summary = summarizeFileMetadata(metadata);
   const hasSummary = summary.rating !== null || summary.label !== "" || summary.keywords.length > 0;
   const production = summarizeVideoProduction(metadata);
