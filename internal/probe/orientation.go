@@ -7,16 +7,16 @@ import (
 	"image/color"
 	stddraw "image/draw"
 	"io"
-	"log/slog"
 
 	xdraw "golang.org/x/image/draw"
 )
 
 // MaxOrientationPixels caps the pixel count of an image that ApplyOrientation
 // will allocate a rotated copy for (~40 MP / ~160 MB NRGBA, well below
-// MaxDecodePixels). Callers computing thumbnails or pHashes should downscale
-// before rotating so large images are still oriented without a large buffer.
-const MaxOrientationPixels = 40_000_000
+// MaxDecodePixels). Callers computing thumbnails, frames, or pHashes should
+// downscale before rotating so large images are still oriented without a large
+// buffer. Declared as a var so tests can lower it with a small fixture.
+var MaxOrientationPixels int64 = 40_000_000
 
 func orientCoord(orientation, w, h, x, y int) (int, int) {
 	switch orientation {
@@ -41,7 +41,7 @@ func orientCoord(orientation, w, h, x, y int) (int, int) {
 
 // ApplyOrientation transforms img according to EXIF orientation (1-8).
 // Values outside 2-8 (including 0 and 1) or images exceeding
-// MaxOrientationPixels return img unchanged (logging the skip at debug).
+// MaxOrientationPixels return img unchanged.
 func ApplyOrientation(img image.Image, orientation int) image.Image {
 	if img == nil || orientation < 2 || orientation > 8 {
 		return img
@@ -52,8 +52,6 @@ func ApplyOrientation(img image.Image, orientation int) image.Image {
 		return img
 	}
 	if int64(w) > MaxOrientationPixels/int64(h) {
-		slog.Debug("probe: skipping orientation transform for oversized image",
-			"width", w, "height", h, "orientation", orientation, "maxPixels", MaxOrientationPixels)
 		return img
 	}
 
@@ -114,18 +112,21 @@ func ApplyOrientation(img image.Image, orientation int) image.Image {
 	}
 }
 
-// orientForPHash downscales large images before applying EXIF orientation so
-// pHash computation never allocates a full-resolution rotated buffer and never
-// skips rotation on >MaxOrientationPixels images (90-degree rotations and flips
-// commute with isotropic downscaling).
+// orientForPHash applies EXIF orientation for pHash computation, downscaling
+// oversized oriented images (>MaxOrientationPixels) to maxPHashEdge first so
+// ApplyOrientation never skips rotation on large photos while ordinary and
+// unrotated images keep their exact full-resolution pHash input.
 func orientForPHash(img image.Image, orientation int) image.Image {
 	const maxPHashEdge = 512
-	if img == nil {
-		return nil
+	if img == nil || orientation < 2 || orientation > 8 {
+		return img
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if w > maxPHashEdge || h > maxPHashEdge {
+	if w <= 0 || h <= 0 {
+		return img
+	}
+	if int64(w) > MaxOrientationPixels/int64(h) && (w > maxPHashEdge || h > maxPHashEdge) {
 		var newW, newH int
 		if w >= h {
 			newW = maxPHashEdge

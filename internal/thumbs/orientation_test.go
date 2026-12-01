@@ -186,3 +186,52 @@ func TestGenerateSkipsNativeDecodeForDNG(t *testing.T) {
 		t.Fatalf("Generate(dng) = %v, want ErrUnsupported (must not natively decode RAW as TIFF)", err)
 	}
 }
+
+func TestCacheFrameOversizedExifOrientation(t *testing.T) {
+	orig := probe.MaxOrientationPixels
+	probe.MaxOrientationPixels = 10_000
+	t.Cleanup(func() { probe.MaxOrientationPixels = orig })
+
+	dir := t.TempDir()
+	guard := tempDirGuard(t)
+	imgPath := filepath.Join(dir, "oversized-orient6.jpg")
+	writeOrientation6JPEG(t, imgPath, 200, 100) // 20,000 px > 10,000
+
+	cache := New(t.TempDir(), guard, probe.New(), 0)
+	frame, err := cache.Frame(context.Background(), imgPath)
+	if err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	b := frame.Bounds()
+	if b.Dy() <= b.Dx() {
+		t.Errorf("frame dimensions = %dx%d, want taller than wide (Dy > Dx) for orientation 6", b.Dx(), b.Dy())
+	}
+	if pixels := int64(b.Dx()) * int64(b.Dy()); pixels > probe.MaxOrientationPixels {
+		t.Errorf("frame pixels = %d, want <= %d", pixels, probe.MaxOrientationPixels)
+	}
+}
+
+func TestCacheGenerateScalesBeforeRotating(t *testing.T) {
+	orig := probe.MaxOrientationPixels
+	probe.MaxOrientationPixels = 10_000
+	t.Cleanup(func() { probe.MaxOrientationPixels = orig })
+
+	dir := t.TempDir()
+	guard := tempDirGuard(t)
+	imgPath := filepath.Join(dir, "oversized-thumb-orient6.jpg")
+	writeOrientation6JPEG(t, imgPath, 200, 100) // 20,000 px > 10,000
+
+	cache := New(t.TempDir(), guard, probe.New(), 80)
+	thumbBytes, err := cache.Generate(context.Background(), imgPath)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	thumbImg, _, err := image.Decode(bytes.NewReader(thumbBytes))
+	if err != nil {
+		t.Fatalf("decode thumbnail: %v", err)
+	}
+	b := thumbImg.Bounds()
+	if b.Dy() <= b.Dx() || b.Dy() > 80 {
+		t.Errorf("thumbnail dimensions = %dx%d, want portrait with Dy <= 80", b.Dx(), b.Dy())
+	}
+}

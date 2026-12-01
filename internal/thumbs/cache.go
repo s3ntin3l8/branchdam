@@ -23,6 +23,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -128,16 +129,31 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Frame decodes the still image at filePath at full resolution through
-// the same paths as Generate (Go's decoders, then an exiftool-extracted
-// embedded preview for RAW/HEIC), applying EXIF orientation without scaling
-// or caching. Used by internal/faces, which needs more pixels than a
-// thumbnail. Returns ErrUnsupported when nothing decodes. Videos are not
-// handled here.
+// Frame decodes the still image at filePath through the same paths as
+// Generate (Go's decoders, then an exiftool-extracted embedded preview for
+// RAW/HEIC), applying EXIF orientation without caching. Images within
+// probe.MaxOrientationPixels (or without non-trivial orientation) are returned
+// at full resolution; larger oriented stills (e.g. 45-102 MP cameras) are
+// downscaled to fit within probe.MaxOrientationPixels before rotating so
+// ApplyOrientation never skips rotation. Used by internal/faces and
+// internal/smartsearch, which need more pixels than a thumbnail. Returns
+// ErrUnsupported when nothing decodes. Videos are not handled here.
 func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error) {
 	img, orientation, err := c.decodeStillRaw(ctx, filePath)
 	if err != nil {
 		return nil, err
+	}
+	if orientation >= 2 && orientation <= 8 {
+		b := img.Bounds()
+		w, h := b.Dx(), b.Dy()
+		if w > 0 && h > 0 && int64(w) > probe.MaxOrientationPixels/int64(h) {
+			scale := math.Sqrt(float64(probe.MaxOrientationPixels) / float64(int64(w)*int64(h)))
+			maxEdge := max(1, int(math.Floor(float64(max(w, h))*scale)))
+			if min(w, h) == 1 || int64(float64(min(w, h))*scale) < 1 {
+				maxEdge = min(maxEdge, int(probe.MaxOrientationPixels))
+			}
+			img = scaleToMaxEdge(img, maxEdge)
+		}
 	}
 	return probe.ApplyOrientation(img, orientation), nil
 }

@@ -481,3 +481,42 @@ func TestExtractPHashSkipsNativeDecodeForDNG(t *testing.T) {
 		t.Errorf("DNG pHash distance from oriented preview = %d, want <= 2 (DNG decoded TIFF instead of preview?)", dist)
 	}
 }
+
+func TestApplyOrientationSkipsOversized(t *testing.T) {
+	orig := MaxOrientationPixels
+	MaxOrientationPixels = 10
+	t.Cleanup(func() { MaxOrientationPixels = orig })
+
+	src := image.NewNRGBA(image.Rect(0, 0, 4, 4)) // 16 px > 10
+	got := ApplyOrientation(src, 6)
+	if got != src {
+		t.Fatalf("ApplyOrientation on oversized image returned a new image (%v), want src unchanged", got.Bounds())
+	}
+}
+
+func TestOrientForPHash(t *testing.T) {
+	large := image.NewNRGBA(image.Rect(0, 0, 600, 400))
+
+	// Unrotated (0 or 1) returns the exact input unchanged even above maxPHashEdge.
+	for _, ori := range []int{0, 1} {
+		if got := orientForPHash(large, ori); got != large {
+			t.Errorf("orientForPHash(600x400, %d) returned a different image, want unchanged", ori)
+		}
+	}
+
+	// Oriented image within MaxOrientationPixels keeps full resolution (no prescale).
+	got := orientForPHash(large, 6)
+	if b := got.Bounds(); b.Dx() != 400 || b.Dy() != 600 {
+		t.Errorf("orientForPHash(600x400, 6) within cap = %dx%d, want 400x600", b.Dx(), b.Dy())
+	}
+
+	// Oriented image above MaxOrientationPixels is prescaled to maxPHashEdge (512) then rotated.
+	orig := MaxOrientationPixels
+	MaxOrientationPixels = 200_000 // 600*400 = 240,000 > 200,000, while 512*341 = 174,592 <= 200,000
+	t.Cleanup(func() { MaxOrientationPixels = orig })
+
+	got = orientForPHash(large, 6)
+	if b := got.Bounds(); b.Dy() != 512 || b.Dx() >= b.Dy() {
+		t.Errorf("orientForPHash(600x400, 6) above cap = %dx%d, want rotated portrait with height 512", b.Dx(), b.Dy())
+	}
+}
