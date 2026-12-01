@@ -491,7 +491,7 @@ type ListAssetsInput struct {
 	CameraModel       string `query:"cameraModel"`
 	GraphStatus       string `query:"graphStatus"`
 	StorageLocationID int64  `query:"storageLocationId"`
-	LifecycleState    string `query:"lifecycleState"`
+	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool   `query:"unlinkedOnly"`
 	// UploadedByUserID, when > 0, restricts the list to assets the
 	// given user uploaded (media_nodes.uploaded_by_user_id). The SPA's
