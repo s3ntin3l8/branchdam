@@ -434,6 +434,23 @@ export interface ScanJob {
   finishedAt?: number;
 }
 
+// QueueDepth is one ingest stage's worker-pool depth, as reported by
+// GET /api/v1/progress and GET /api/v1/jobs. inFlight includes jobs that are
+// still buffered in the queue (submitted but not finished).
+export interface QueueDepth {
+  queued: number;
+  inFlight: number;
+  capacity: number;
+  workers: number;
+}
+
+// IngestQueues is the two-stage ingest pipeline: the hash pool does the
+// file I/O, the probe pool handles exiftool/ffprobe/perceptual hashes.
+export interface IngestQueues {
+  hash: QueueDepth;
+  probe: QueueDepth;
+}
+
 export interface StartScanRequest {
   storageLocationId: number;
   // Differential, if true, uses the touch-only fast path instead of

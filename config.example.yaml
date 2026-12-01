@@ -28,8 +28,10 @@ http:
 #   fixed: "2026-10-15T09:00:00Z" # RFC 3339; every timestamp and UUIDv7 derives from it
 
 workers:
-  hashWorkers: 0                  # 0 = auto (min(4, NumCPU)); hashing is I/O
-                                   # bound on a NAS, going wide thrashes disks
+  hashWorkers: 0                  # legacy alias for ingest.hashWorkers: used only
+                                   # when ingest.hashWorkers is 0. 0 = default 4.
+                                   # hashing is I/O bound on a NAS, going wide
+                                   # thrashes disks
   fullHashPolicy: tier3_and_collision   # always | tier3_and_collision | never
   perceptualHash: true            # default true; disable to skip pHash extraction
                                    # (Tier-3 heuristic matching needs this on)
@@ -63,6 +65,12 @@ ingest:
   # covers (Tier-3 masters), pauses while a scan runs, and is what lets a
   # master indexed without a hash authorise pruning again. Restart to apply.
   hashBackfillConcurrency: 1
+
+  # Two-stage ingest worker pools. The hash pool does the file I/O (fast_hash,
+  # optional BLAKE3 full_hash); the probe pool does exiftool/ffprobe and the
+  # perceptual hashes, one bounded handoff queue apart. 0 = default 4.
+  hashWorkers: 0
+  probeWorkers: 0
 
 agent:
   # Per-device pairing is the only auth path for /api/v1/agent/* routes.
@@ -213,3 +221,9 @@ storageLocations:
     # adjunct for those mounts instead of watch (#60).
     sweep: true
     sweepIntervalSecs: 600        # 10 minutes (the default; shown explicitly here)
+    # maxConcurrentReads caps how many hash-stage reads (open + fast_hash +
+    # optional full_hash) this location may have in flight at once, so a slow
+    # NAS cannot occupy every hash worker while a fast local SSD waits behind
+    # it. 0 (the default) means unlimited. Probes are bounded separately by
+    # ingest.probeWorkers.
+    maxConcurrentReads: 2

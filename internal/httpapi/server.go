@@ -68,16 +68,25 @@ func (p staticConfigProvider) Effective() *config.Config { return p.cfg }
 // Deps bundles everything the HTTP layer needs. Built once at startup in
 // cmd/branchdam and handed to New.
 type Deps struct {
-	Config  *config.Config
-	Log     *slog.Logger
-	DB      *db.DB
-	Guard   *storage.Guard
-	Prober  *probe.Prober
-	Pool    *workers.Pool[string]
-	Engine  *graph.Engine
-	Hub     *sse.Hub
-	SPA     fs.FS
-	Version string
+	Config *config.Config
+	Log    *slog.Logger
+	DB     *db.DB
+	Guard  *storage.Guard
+	Prober *probe.Prober
+	// Pool is the ingest hash stage's worker pool; ProbePool is the probe
+	// stage's. ProbePool may be nil (probe runs inline on the hash worker),
+	// mirroring pipeline.ScanDeps. Both may be nil in tests that never scan.
+	Pool      *workers.Pool[string]
+	ProbePool *workers.Pool[string]
+	// Dedup is the per-path in-flight set shared by both pools and every
+	// scan, and ReadLimiter bounds per-location hash concurrency. Both may
+	// be nil: a scan then uses its own per-scan dedup and no read limit.
+	Dedup       *workers.Deduper[string]
+	ReadLimiter *pipeline.ReadLimiter
+	Engine      *graph.Engine
+	Hub         *sse.Hub
+	SPA         fs.FS
+	Version     string
 
 	// Settings, if set, is the live-resolved config source: s.cfg() reads
 	// through it (Store.Effective()) instead of Config directly, and the
@@ -253,6 +262,9 @@ type Server struct {
 	guard         *storage.Guard
 	prober        *probe.Prober
 	pool          *workers.Pool[string]
+	probePool     *workers.Pool[string]
+	dedup         *workers.Deduper[string]
+	readLimiter   *pipeline.ReadLimiter
 	engine        *graph.Engine
 	hub           *sse.Hub
 	sseSlot       *limiter
@@ -380,6 +392,9 @@ func New(d Deps) *Server {
 		guard:          d.Guard,
 		prober:         d.Prober,
 		pool:           d.Pool,
+		probePool:      d.ProbePool,
+		dedup:          d.Dedup,
+		readLimiter:    d.ReadLimiter,
 		engine:         d.Engine,
 		hub:            d.Hub,
 		sseSlot:        newLimiter(maxSSEClients),

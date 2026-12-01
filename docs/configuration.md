@@ -54,7 +54,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`,
   `metadata.autoInherit`, `cameraClockOffsets`.
-- `restart`: `logLevel`, `workers.*`, `thumbnails.*`, `http.readTimeoutSecs`,
+- `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
   `agent.replayWindowSecs`, `agent.signedMaxBodyBytes`, `agent.skipSignaturePaths`.
 - `never` (display-only): `listenAddr`, `database.path`, `authz.groups`.
@@ -94,7 +94,7 @@ implications and what happens if that key is absent or lost.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `hashWorkers` | int | `0` (auto: `min(4, NumCPU)`) | Goroutine count for the hash pool. Hashing is I/O-bound on a NAS — going wider than the default can thrash disks rather than speed anything up. |
+| `hashWorkers` | int | `0` (auto) | **Legacy alias** for `ingest.hashWorkers`: honored only when `ingest.hashWorkers` is `0`, so existing configs keep their pool size. 0 with both keys unset means `config.DefaultIngestWorkers` (4). Hashing is I/O-bound on a NAS — going wider than the default can thrash disks rather than speed anything up. |
 | `fullHashPolicy` | string | `tier3_and_collision` | One of `always` / `tier3_and_collision` / `never`. Controls when the expensive BLAKE3-256 `full_hash` runs, versus relying on the cheap xxHash64 `fast_hash` remap key alone. |
 | `perceptualHash` | bool | `true` | **Missing from `config.example.yaml` — this is the default, not something the template shows you turning on.** Enables pHash extraction (`internal/hashing.PerceptualHash`, via `internal/probe`'s RAW-preview fallback chain when an image isn't natively decodable, and one `ffmpeg` frame decode per new or changed video). Everything Tier-3 heuristic matching does (Hamming distance ≤ 10) and `/similar` lookups depend on this being on. Turn it off only if you want faster scans and don't need pHash similarity or Tier-3 pHash bonuses. |
 
@@ -182,6 +182,13 @@ session-cookie signing — that path is closed off entirely.
 |---|---|---|---|
 | `namingTemplate` | string | `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}` | Path and filename pattern evaluated by server when ingesting media (`POST /api/v1/agent/upload`). Available tokens: `{yyyy}`, `{mm}`, `{dd}`, `{camera_model}`, `{original_name}`, `{stem}`, `{ext}`. Editable live via web UI settings. |
 | `hashBackfillConcurrency` | int | `1` | Files the background full-hash backfill (`internal/hashbackfill`) reads at once. The backfill computes a missing BLAKE3 `full_hash` for live nodes the `workers.fullHashPolicy` covers (Tier-3 masters by default), which a differential scan never does, so such a master can authorise Tier-1 pruning. It pauses while a scan runs; the remaining backlog shows on Storage Health. Applied at restart. |
+| `hashWorkers` | int | `0` (auto: 4, or `workers.hashWorkers` when that is set) | Goroutine count for the **hash stage** of a scan: open through `storage.Guard`, xxHash64 `fast_hash`, and the optional BLAKE3 `full_hash`. Hashing is I/O-bound, so a slow mount is governed by this and by each location's `maxConcurrentReads`, not by going wider. Restart to change. |
+| `probeWorkers` | int | `0` (auto: 4) | Goroutine count for the **probe stage**: exiftool, ffprobe and the image/video perceptual hashes. A hashed file is handed from the hash pool to this one over a bounded queue, so a 50 GB video's read no longer occupies the worker that would have probed the next files, and one slow probe cannot stall hashing. Restart to change. |
+
+The two stages share one per-path in-flight set, so the same file submitted twice by concurrent
+scans (a full scan and a differential sweep, say) is still processed once. Both queue depths are
+reported per stage by `GET /api/v1/progress` and `GET /api/v1/jobs` under `queues.hash` /
+`queues.probe` (`queued`, `inFlight`, `capacity`, `workers`).
 
 ## `pruning`
 
@@ -348,6 +355,7 @@ bug to work around.
 | `watch` | bool | `false` | Opts into continuous fsnotify watching. Local NVMe only — fsnotify does not fire reliably over SMB/NFS; use `sweep` for those. **Never honored on Tier 3 or virtual locations** regardless of this flag — the master archive and virtual namespaces are never watched. |
 | `sweep` | bool | `false` | Opts into a low-priority differential mtime sweep — the polling adjunct for SMB/NFS shares where `watch` doesn't fire. **Never honored on Tier 3 or virtual locations** — the master archive and virtual namespaces are never swept (a manual scan already covers the MISSING-detection case). |
 | `sweepIntervalSecs` | int | `600` (10 min) | Interval between sweep passes. Zero or negative both fall back to the default rather than busy-looping — but a negative value isn't a meaningful setting, just a value that happens to be handled safely. |
+| `maxConcurrentReads` | int | `0` (unlimited) | Caps how many hash-stage reads (open + `fast_hash` + optional `full_hash`) this location may have in flight at once. The limit is acquired by the scan producer before a file is submitted to the hash pool, so a deep queue for one slow NAS cannot occupy every hash worker while a fast local SSD waits behind it. `0` means unlimited; a negative value is a fatal startup config error. Probes are bounded separately by `ingest.probeWorkers`. |
 
 Setting both `watch` and `sweep` on the same location is logged as a WARN at startup — wasteful
 (both mechanisms will independently notice the same change) but not corrupting, since the writer

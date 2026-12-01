@@ -84,6 +84,10 @@ trash:
 # way: the asset list and the audit queue are ordered by id, and a pool of workers would shuffle them.
 workers:
   hashWorkers: 1
+# One probe worker too: the probe stage hands results on in completion order, so more than one would shuffle the
+# scan's insert order and break the visual baselines' determinism.
+ingest:
+  probeWorkers: 1
 ${clock}storageLocations:
 ${locations}
 `;
