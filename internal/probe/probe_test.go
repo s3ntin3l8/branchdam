@@ -887,6 +887,48 @@ func TestExtractVideoPHashNoFFmpegAndTimeout(t *testing.T) {
 	}
 }
 
+func TestExtractVideoPHashRejectsUniformFrame(t *testing.T) {
+	// Pure-Go check: a solid-color frame must be rejected so all-black fades
+	// and title slates do not produce the constant zero-AC DCT hash.
+	solid := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := range 64 {
+		for x := range 64 {
+			solid.Set(x, y, color.RGBA{R: 16, G: 16, B: 16, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, solid); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	if ph, ok := hashDecodedJPEG(buf.Bytes()); ok || ph != nil {
+		t.Fatalf("hashDecodedJPEG(solid) = (%v, %v), want (nil, false)", ph, ok)
+	}
+
+	requireTool(t, "ffmpeg")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "black.mp4")
+	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "color=c=black:size=64x64:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", path,
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg generate black.mp4: %v (%s)", err, string(out))
+	}
+
+	p := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dur := 2.0
+	ph, src, err := p.ExtractVideoPHash(ctx, path, &dur)
+	if err != nil {
+		t.Fatalf("ExtractVideoPHash(black): %v", err)
+	}
+	if ph != nil || src != "" {
+		t.Errorf("ExtractVideoPHash(black) = (%v, %q), want (nil, \"\")", ph, src)
+	}
+}
+
 func TestMain(m *testing.M) {
 	// Fail fast with a clear signal if TMPDIR itself is unwritable, rather
 	// than every fixture-generating test failing with a confusing ffmpeg

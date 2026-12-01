@@ -1934,6 +1934,115 @@ func TestHeuristicSpatialTemporalResolver(t *testing.T) {
 	}
 }
 
+func TestHeuristicSpatialTemporalResolverVideoPHash(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database)
+
+	t0 := time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC)
+	t1 := t0.Add(1 * time.Second)
+
+	phashParent := int64(0x0f0f0f0f0f0f0f0f)
+	phashClose := int64(0x0f0f0f0f0f0f0f00) // Hamming distance = 4 (<= 10)
+	phashFar := ^phashParent                // Hamming distance = 64 (> 10)
+
+	parentFar := seedNode(t, database, locationID, nodeFixture{
+		Path:         "/vid_parent_far.arw",
+		FileName:     "vid_parent_far.arw",
+		FileExt:      "arw",
+		CameraSerial: "VID_SERIAL_1",
+		LensModel:    "FE 24-70mm F2.8 GM II",
+		CapturedAt:   &t0,
+		PHash:        &phashParent,
+	})
+	childVideoFar := seedNode(t, database, locationID, nodeFixture{
+		Path:         "/vid_child_far.mp4",
+		FileName:     "vid_child_far.mp4",
+		FileExt:      "mp4",
+		CameraSerial: "VID_SERIAL_1",
+		LensModel:    "FE 24-70mm F2.8 GM II",
+		CapturedAt:   &t1,
+		PHash:        &phashFar,
+	})
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: childVideoFar.ID,
+			Source: "internal",
+			Key:    "internal:phash_source",
+			Value:  "video_frame@1000",
+		})
+	}); err != nil {
+		t.Fatalf("InsertNodeMetadata video far: %v", err)
+	}
+
+	parentClose := seedNode(t, database, locationID, nodeFixture{
+		Path:         "/vid_parent_close.arw",
+		FileName:     "vid_parent_close.arw",
+		FileExt:      "arw",
+		CameraSerial: "VID_SERIAL_2",
+		LensModel:    "FE 24-70mm F2.8 GM II",
+		CapturedAt:   &t0,
+		PHash:        &phashParent,
+	})
+	childVideoClose := seedNode(t, database, locationID, nodeFixture{
+		Path:         "/vid_child_close.mp4",
+		FileName:     "vid_child_close.mp4",
+		FileExt:      "mp4",
+		CameraSerial: "VID_SERIAL_2",
+		LensModel:    "FE 24-70mm F2.8 GM II",
+		CapturedAt:   &t1,
+		PHash:        &phashClose,
+	})
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: childVideoClose.ID,
+			Source: "internal",
+			Key:    "internal:phash_source",
+			Value:  "video_frame@500",
+		})
+	}); err != nil {
+		t.Fatalf("InsertNodeMetadata video close: %v", err)
+	}
+
+	engine := NewEngine(database, nil, HeuristicSpatialTemporalResolver{})
+
+	// Distant video frame (dist > 10) must NOT be dropped; it keeps the 0.79 NEEDS_REVIEW candidate.
+	edgesFar, _, err := engine.ResolveAndCommit(ctx, asGraphNode(childVideoFar))
+	if err != nil {
+		t.Fatalf("ResolveAndCommit video far: %v", err)
+	}
+	if len(edgesFar) != 1 {
+		t.Fatalf("video far edges = %d, want 1", len(edgesFar))
+	}
+	if edgesFar[0].SourceNodeID != parentFar.ID {
+		t.Errorf("video far SourceNodeID = %d, want %d", edgesFar[0].SourceNodeID, parentFar.ID)
+	}
+	if edgesFar[0].Confidence != 0.79 {
+		t.Errorf("video far Confidence = %v, want 0.79", edgesFar[0].Confidence)
+	}
+	if edgesFar[0].ReviewState != "NEEDS_REVIEW" {
+		t.Errorf("video far ReviewState = %q, want NEEDS_REVIEW", edgesFar[0].ReviewState)
+	}
+
+	// Matching video frame (dist <= 10) still awards +0.09 -> 0.89 -> AUTO_ACCEPTED.
+	edgesClose, _, err := engine.ResolveAndCommit(ctx, asGraphNode(childVideoClose))
+	if err != nil {
+		t.Fatalf("ResolveAndCommit video close: %v", err)
+	}
+	if len(edgesClose) != 1 {
+		t.Fatalf("video close edges = %d, want 1", len(edgesClose))
+	}
+	if edgesClose[0].SourceNodeID != parentClose.ID {
+		t.Errorf("video close SourceNodeID = %d, want %d", edgesClose[0].SourceNodeID, parentClose.ID)
+	}
+	if edgesClose[0].Confidence != 0.89 {
+		t.Errorf("video close Confidence = %v, want 0.89", edgesClose[0].Confidence)
+	}
+	if edgesClose[0].ReviewState != "AUTO_ACCEPTED" {
+		t.Errorf("video close ReviewState = %q, want AUTO_ACCEPTED", edgesClose[0].ReviewState)
+	}
+}
+
 // TestPromotedCapturedAtUnixEnablesTier3MatchAfterReconcile backs #204: a
 // child indexed before it had a capture time (the inherit-metadata case --
 // node_metadata can carry an inherited EXIF:DateTimeOriginal while

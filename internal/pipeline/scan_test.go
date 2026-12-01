@@ -2737,3 +2737,75 @@ func TestVideoPerceptualHashSkipsUnchangedOnRescan(t *testing.T) {
 		t.Errorf("pass 2 Phash = %+v, want %+v", node2.Phash, node1.Phash)
 	}
 }
+
+func TestVideoPerceptualHashUnavailableSkipsRescan(t *testing.T) {
+	ffmpeg := requireTool(t, "ffmpeg")
+
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	videoPath := filepath.Join(root, "black.mp4")
+	gen := exec.Command(ffmpeg, "-v", "error", "-y",
+		"-f", "lavfi", "-i", "color=c=black:size=64x64:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", videoPath,
+	)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg generate black.mp4: %v (%s)", err, string(out))
+	}
+
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := scanTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-video-phash-unavail", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	// Pass 1: uniform-only video yields no pHash and records unavailable marker.
+	job1, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan pass 1: %v", err)
+	}
+	if job := waitJobDone(t, database, job1); job.State != "COMPLETED" {
+		t.Fatalf("pass 1 state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	node1 := mustGetLiveNode(t, database, filepath.Join(resolvedRoot, "black.mp4"))
+	if node1.Phash.Valid {
+		t.Fatalf("pass 1 node.Phash.Valid = true (%d), want false for uniform black video", node1.Phash.Int64)
+	}
+	src, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+		NodeID: node1.ID,
+		Source: "internal",
+		Key:    probe.PHashSourceMetadataKey,
+	})
+	if err != nil {
+		t.Fatalf("GetNodeMetadataValue: %v", err)
+	}
+	if src != probe.PHashSourceUnavailable {
+		t.Errorf("%s = %q, want %q", probe.PHashSourceMetadataKey, src, probe.PHashSourceUnavailable)
+	}
+
+	// Pass 2: unchanged size/mtime must not re-invoke ffmpeg.
+	fakeBin := t.TempDir()
+	marker := filepath.Join(fakeBin, "ffmpeg-called")
+	fakeFFmpeg := filepath.Join(fakeBin, "ffmpeg")
+	script := fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 1\n", marker)
+	if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake ffmpeg: %v", err)
+	}
+	t.Setenv("PATH", fakeBin)
+	deps.Prober = probe.New()
+
+	job2, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan pass 2: %v", err)
+	}
+	if job := waitJobDone(t, database, job2); job.State != "COMPLETED" {
+		t.Fatalf("pass 2 state = %q (last_error=%v)", job.State, job.LastError)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("fake ffmpeg was invoked on unchanged unavailable video rescan (marker stat err=%v)", err)
+	}
+}

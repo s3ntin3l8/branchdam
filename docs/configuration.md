@@ -96,7 +96,7 @@ implications and what happens if that key is absent or lost.
 |---|---|---|---|
 | `hashWorkers` | int | `0` (auto: `min(4, NumCPU)`) | Goroutine count for the hash pool. Hashing is I/O-bound on a NAS — going wider than the default can thrash disks rather than speed anything up. |
 | `fullHashPolicy` | string | `tier3_and_collision` | One of `always` / `tier3_and_collision` / `never`. Controls when the expensive BLAKE3-256 `full_hash` runs, versus relying on the cheap xxHash64 `fast_hash` remap key alone. |
-| `perceptualHash` | bool | `true` | **Missing from `config.example.yaml` — this is the default, not something the template shows you turning on.** Enables pHash extraction (`internal/hashing.PerceptualHash`, via `internal/probe`'s RAW-preview fallback chain when a file isn't natively decodable). Everything Tier-3 heuristic matching does (Hamming distance ≤ 10) depends on this being on. Turn it off only if you want faster scans and don't need Tier-3 spatial-temporal matching. |
+| `perceptualHash` | bool | `true` | **Missing from `config.example.yaml` — this is the default, not something the template shows you turning on.** Enables pHash extraction (`internal/hashing.PerceptualHash`, via `internal/probe`'s RAW-preview fallback chain when an image isn't natively decodable, and one `ffmpeg` frame decode per new or changed video). Everything Tier-3 heuristic matching does (Hamming distance ≤ 10) and `/similar` lookups depend on this being on. Turn it off only if you want faster scans and don't need pHash similarity or Tier-3 pHash bonuses. |
 
 ## `clock`
 

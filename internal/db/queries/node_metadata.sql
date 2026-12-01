@@ -17,6 +17,13 @@ FROM node_metadata
 WHERE node_id = ?1
 ORDER BY source, key;
 
+-- name: GetNodeMetadataValue :one
+-- Reads a single internal metadata value (e.g. internal:phash_source) for
+-- scan settlement checks and graph Tier-3 video pHash handling.
+SELECT value
+FROM node_metadata
+WHERE node_id = ?1 AND source = ?2 AND key = ?3;
+
 -- name: PruneArchivedNodeMetadata :execrows
 -- Phase 1 (#89): remove node_metadata rows whose owning media_nodes row is
 -- a SUPERSEDED version (ARCHIVED with superseded_by set). Superseded versions

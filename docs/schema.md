@@ -372,6 +372,31 @@ whenever a freshly probed value differs ("overwrite-on-differ"), so existing
 rows with a `NULL` or stale `captured_at_unix` are repaired on the next full
 scan without a backfill migration.
 
+### Video perceptual hash extraction and source
+
+Video nodes (`mediatype.IsVideo`) also populate `media_nodes.phash` when
+`workers.perceptualHash` is enabled (`probe.ExtractVideoPHash`). `ffmpeg`
+samples one frame at 10% of the probed duration (falling back to the poster
+seek offsets `"1"` then `"0"`), rejects near-uniform frames (all-black
+lead-ins, fades, or solid slates), and records the source in
+`node_metadata` (`source = 'internal'`, `key = 'internal:phash_source'`):
+
+- `video_frame@<ms>`: timestamp in milliseconds of the frame that produced
+  `media_nodes.phash`.
+- `video_frame@unavailable`: `ffmpeg` was available and ran, but no usable
+  non-uniform frame could be decoded (for example, unsupported camera-original
+  RAW video such as `.braw`/`.r3d` or uniform-only frames).
+
+`pipeline/scan.go` (`phashStillValid`) skips re-running `ffmpeg` on subsequent
+passes as long as `size_bytes` and `mtime_unix` are unchanged and either
+`phash` is non-null or `internal:phash_source` is `video_frame@unavailable`.
+
+In Tier-3 matching (`HeuristicSpatialTemporalResolver`), a video-sourced
+`phash` (`video_frame@*`) still awards the `+0.09` bonus when Hamming distance
+is `<= 10`, but a distance `> 10` does not hard-drop the candidate — because a
+frame 10% into a clip normally differs from a paired still RAW, the candidate
+is kept in `NEEDS_REVIEW` (capped at `0.79`).
+
 ### Tags and annotations
 
 `asset_tags` and `asset_annotations` (migration 00048) hold text a

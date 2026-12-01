@@ -53,6 +53,7 @@ type querier interface {
 	ListTier3Candidates(ctx context.Context, arg sqlcgen.ListTier3CandidatesParams) ([]sqlcgen.MediaNode, error)
 	GetLiveNodeByPath(ctx context.Context, filePath string) (sqlcgen.MediaNode, error)
 	ListLiveNodesByFileName(ctx context.Context, arg sqlcgen.ListLiveNodesByFileNameParams) ([]sqlcgen.MediaNode, error)
+	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
 }
 
 // dbLookup implements Lookup against a real *sqlcgen.Queries (i.e.
@@ -141,6 +142,7 @@ func (l *dbLookup) ByPath(ctx context.Context, filePath string) (*Node, error) {
 		return nil, err
 	}
 	n := ToNode(row)
+	l.populatePHashSource(ctx, &n)
 	return &n, nil
 }
 
@@ -206,6 +208,19 @@ func ToNode(r sqlcgen.MediaNode) Node {
 		n.LensModel = r.LensModel.String
 	}
 	return n
+}
+
+func (l *dbLookup) populatePHashSource(ctx context.Context, n *Node) {
+	if n.PHash == nil || n.PHashSource != "" {
+		return
+	}
+	if src, err := l.q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+		NodeID: n.ID,
+		Source: "internal",
+		Key:    "internal:phash_source",
+	}); err == nil {
+		n.PHashSource = src
+	}
 }
 
 func toNodes(rows []sqlcgen.MediaNode) []Node {

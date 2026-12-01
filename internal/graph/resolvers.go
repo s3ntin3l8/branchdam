@@ -47,6 +47,10 @@ func isExportExt(ext string) bool {
 	return exportExts[strings.ToLower(strings.TrimPrefix(ext, "."))]
 }
 
+func isVideoPHash(n Node) bool {
+	return strings.HasPrefix(n.PHashSource, "video_frame@")
+}
+
 func isProxyExt(ext string) bool {
 	return proxyExts[strings.ToLower(strings.TrimPrefix(ext, "."))]
 }
@@ -473,14 +477,24 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 		}
 
 		hamming := math.MaxInt
+		videoPHash := isVideoPHash(child) || isVideoPHash(parent)
 		if child.PHash != nil && parent.PHash != nil {
 			dist := hashing.HammingDistance(*child.PHash, *parent.PHash)
 			evidence["hamming_distance"] = dist
-			if dist > 10 {
+			if dist <= 10 {
+				hamming = dist
+				confidence += 0.09
+			} else if !videoPHash {
 				continue
+			} else {
+				// A video's pHash is sampled from a frame inside the clip
+				// rather than the start, so it commonly differs from a paired
+				// still RAW; keep the spatial-temporal candidate in review
+				// instead of dropping it.
+				if confidence > 0.79 {
+					confidence = 0.79
+				}
 			}
-			hamming = dist
-			confidence += 0.09
 		} else {
 			evidence["phash_missing"] = true
 			if confidence > 0.79 {

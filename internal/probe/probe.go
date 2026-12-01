@@ -315,8 +315,15 @@ const CaptureTimeSourceMetadataKey = "internal:capture_time_source"
 
 // PHashSourceMetadataKey is the node_metadata key (under source "internal")
 // storing where a video's perceptual hash was sampled from (e.g.
-// "video_frame@1000").
+// "video_frame@1000"), or PHashSourceUnavailable when extraction yielded no
+// usable frame.
 const PHashSourceMetadataKey = "internal:phash_source"
+
+// PHashSourceUnavailable is recorded under PHashSourceMetadataKey when video
+// pHash extraction ran with ffmpeg available and yielded no usable frame (e.g.
+// unsupported camera-raw video or uniform-only frames), so subsequent scans
+// with unchanged size and mtime do not re-spawn ffmpeg.
+const PHashSourceUnavailable = "video_frame@unavailable"
 
 // Capture time source values stored on ExifResult.CapturedAtSource and
 // persisted as node_metadata (source='internal', key=CaptureTimeSourceMetadataKey).
@@ -1112,11 +1119,53 @@ func hashDecodedJPEG(data []byte) (*int64, bool) {
 	if err != nil {
 		return nil, false
 	}
+	// Near-uniform frames (all-black lead-ins, fades, solid title slates)
+	// produce zero AC DCT coefficients and therefore the exact same constant
+	// perceptual hash regardless of content, causing unrelated clips to match
+	// at Hamming distance 0. Reject them so callers fall through to poster
+	// offsets or leave phash unset.
+	if isNearUniform(img) {
+		return nil, false
+	}
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
 		return nil, false
 	}
 	return &hash, true
+}
+
+// minFrameLuminanceVariance is the minimum sampled luminance variance (on a
+// 0-255 scale) required for a video frame to be considered non-uniform.
+// Solid/fade frames have variance ~0 (or < 1.0 with JPEG ringing), whereas
+// real scenes have variance orders of magnitude higher.
+const minFrameLuminanceVariance = 4.0
+
+func isNearUniform(img image.Image) bool {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return true
+	}
+	stepX := max(1, w/64)
+	stepY := max(1, h/64)
+	var sum, sumSq float64
+	var count int
+	for y := b.Min.Y; y < b.Max.Y; y += stepY {
+		for x := b.Min.X; x < b.Max.X; x += stepX {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			// RGBA() returns 16-bit premultiplied values [0, 65535]; shift to [0, 255].
+			lum := 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(bl>>8)
+			sum += lum
+			sumSq += lum * lum
+			count++
+		}
+	}
+	if count == 0 {
+		return true
+	}
+	mean := sum / float64(count)
+	variance := sumSq/float64(count) - mean*mean
+	return variance < minFrameLuminanceVariance
 }
 
 // ExtractPHash attempts to compute a perceptual hash (pHash) for path.

@@ -462,6 +462,24 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		cancel()
 	}
 
+	var pHashSource string
+	if s.prober != nil && mediatype.IsVideo(ext) {
+		var durationSec *float64
+		if ffprobeResult != nil {
+			durationSec = ffprobeResult.DurationSeconds
+		}
+		phCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if ph, src, err := s.prober.ExtractVideoPHash(phCtx, targetPath, durationSec); err == nil {
+			if ph != nil {
+				pHashVal = sql.NullInt64{Int64: *ph, Valid: true}
+				pHashSource = src
+			} else if s.prober.HasFFmpeg() {
+				pHashSource = probe.PHashSourceUnavailable
+			}
+		}
+		cancel()
+	}
+
 	// Hardlink non-RAW standalone photos into Tier 2 Immich exports
 	var (
 		exportCreated bool
@@ -557,6 +575,13 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		if exifResult != nil && exifResult.CapturedAt != nil && !exifResult.CapturedAt.IsZero() && exifResult.CapturedAtSource != "" {
 			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 				NodeID: archiveNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: exifResult.CapturedAtSource,
+			})
+		}
+
+		// Persist video pHash source (sampled timestamp or unavailable marker)
+		if pHashSource != "" {
+			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: archiveNode.ID, Source: "internal", Key: probe.PHashSourceMetadataKey, Value: pHashSource,
 			})
 		}
 

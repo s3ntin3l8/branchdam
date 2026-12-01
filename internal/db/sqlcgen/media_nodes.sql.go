@@ -2378,6 +2378,12 @@ type UpdateMediaNodePHashParams struct {
 	Phash sql.NullInt64
 }
 
+// Called from reconcileAllMetadata on the scan's touched/rebased branch under
+// the overwrite-on-differ contract against media_nodes.phash. Kept separate
+// from UpdateMediaNodePromotedColumns because phash is not always probed on
+// every pass (it is gated by DisablePerceptualHash and phashStillValid), so
+// promoted EXIF columns and phash reconcile independently; bumps updated_at
+// when phash changes, matching UpdateMediaNodePromotedColumns.
 func (q *Queries) UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error {
 	_, err := q.db.ExecContext(ctx, updateMediaNodePHash, arg.ID, arg.Phash)
 	return err
