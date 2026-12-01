@@ -396,10 +396,11 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 		return "", err
 	}
 	if qualityOnly {
-		// A node that scanned fine before and fails now (a storage blip,
-		// say) is not stamped, so the next pass retries it rather than
-		// leaving it unscored or with a stale formula's score.
-		if res.state == "FAILED" && row.ClipCurrent == 1 {
+		// A node that scanned fine before and yields no frame now (a
+		// storage blip, an ffmpeg timeout) is not stamped, so the next
+		// pass retries it rather than leaving it unscored or with a stale
+		// formula's score.
+		if !res.hasQuality && row.ClipCurrent == 1 {
 			return "FAILED", nil
 		}
 		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {

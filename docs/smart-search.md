@@ -101,8 +101,8 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
   re-encoded, and `node_clip_frames`, `clip_scan_state` and the index stay as they are.
   These nodes count in the status `backlog`. A scan that decodes no frame keeps any earlier
   scores but is still stamped, so it is not retried every pass; the exception is a `DONE`
-  node that fails to read during a quality-only recompute (a storage blip), which stays
-  unstamped and is retried on the next pass.
+  node that yields no frame during a quality-only recompute (a storage blip, an ffmpeg
+  timeout), which stays unstamped and is retried on the next pass.
 - **API.** `GET /api/v1/assets?sort=quality` lists the best score first, with unscored assets
   last (newest first among them). `minQuality` (1–100) keeps assets scoring at least that;
   unscored assets never match. Both combine with every other filter, work in smart

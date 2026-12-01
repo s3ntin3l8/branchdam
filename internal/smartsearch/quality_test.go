@@ -23,6 +23,7 @@ type countingFrames struct {
 	videoFrames atomic.Int64
 	stills      atomic.Int64
 	failStills  atomic.Bool
+	emptyVideo  atomic.Bool
 }
 
 func testFrame() *image.RGBA {
@@ -43,6 +44,9 @@ func (c *countingFrames) Duration(context.Context, string) float64 { return 25 }
 
 func (c *countingFrames) VideoFrame(context.Context, string, float64) ([]byte, error) {
 	c.videoFrames.Add(1)
+	if c.emptyVideo.Load() {
+		return nil, nil
+	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, testFrame(), &jpeg.Options{Quality: 95}); err != nil {
 		return nil, err
@@ -205,6 +209,27 @@ func TestWorkerStoresQualityWithoutExtraDecode(t *testing.T) {
 	}
 	if v := e.meta(stillID)["quality:version"]; v != quality.Version {
 		t.Fatalf("retry left version %q", v)
+	}
+
+	// Likewise a clip whose frames all come back empty (an ffmpeg timeout).
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: clipID, Source: "internal", Key: "quality:version", Value: "0",
+		})
+	})
+	frames.emptyVideo.Store(true)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.meta(clipID)["quality:version"]; v != "0" {
+		t.Fatalf("empty-frame recompute stamped version %q", v)
+	}
+	frames.emptyVideo.Store(false)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.meta(clipID)["quality:version"]; v != quality.Version {
+		t.Fatalf("clip retry left version %q", v)
 	}
 
 	// Nothing stale: a further pass decodes nothing.
