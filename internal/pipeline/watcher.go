@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -365,6 +366,7 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 			w.updateJob(job.ID, &seen, &hashed, &failed, &edgesCreated)
 			if bumped {
 				w.bump()
+				w.enqueueSidecarOwners(ctx, work, item)
 			}
 		}
 	}()
@@ -492,6 +494,27 @@ func (w *WatcherSupervisor) handleWatchItem(ctx context.Context, loc storage.Loc
 		edgesCreated.Add(int32(created))
 	}
 	return true
+}
+
+// enqueueSidecarOwners queues the media files a just-handled XMP sidecar
+// describes. A sidecar's tags are merged into its media file's probe
+// (probe.SidecarPath), so a sidecar edit alone must re-probe that media
+// file too -- its own bytes didn't change, so no event of its own will ever
+// arrive (#733). The owners go through the same bounded queue as every
+// other event rather than being processed inline: a bulk rating edit
+// (hundreds of sidecars at once) then costs queue slots under the usual
+// drop-oldest backpressure instead of serialising full media re-probes
+// ahead of every unrelated event. An evicted refresh is caught up by the
+// next sweep or full scan, like any other dropped event. Only settled,
+// already-indexed owners qualify (see sidecarOwnerFinder.owners); the
+// sidecar's own node is handled exactly as before.
+func (w *WatcherSupervisor) enqueueSidecarOwners(ctx context.Context, work *watchWork, item watchItem) {
+	if item.remove || !probe.IsSidecarPath(item.rec.Path) {
+		return
+	}
+	for _, owner := range newSidecarOwnerFinder().owners(ctx, w.deps, item.rec.Path) {
+		work.enqueue(watchItem{rec: owner})
+	}
 }
 
 // rebaseIfMoved recognizes a rename when the create event reaches the

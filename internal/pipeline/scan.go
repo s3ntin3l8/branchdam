@@ -472,34 +472,11 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 	walkDone := make(chan struct{})
 	go func() {
 		defer close(walkDone)
-		walkErr = walkFn(ctx, location.RootPath, func(rec indexer.Record) error {
-			if ctx.Err() != nil {
-				interrupted.Store(true)
-				return ctx.Err()
-			}
-			if rec.IsSymlink {
-				return nil // following a symlink is a storage.Guard-mediated decision elsewhere, not this pass's
-			}
-			filesSeen.Add(1)
-			skipFullHash := false
-			if copy, knownCopy := copySweep[rec.Path]; knownCopy {
-				delete(copySweep, rec.Path)
-				if cached, hasNode := touchUnchangedDuplicate(ctx, deps.DB, copy, rec, log); cached {
-					cachedDuplicates.Add(1)
-					if !hasNode {
-						return nil
-					}
-					skipFullHash = true
-				}
-			}
-
-			if differential {
-				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
-					touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix())
-					return nil
-				}
-			}
-
+		// changedSidecars feeds the post-walk sidecar refresh below. Only
+		// touched from this goroutine (indexer.Walk calls onFile serially,
+		// and the refresh runs after it returns), so it needs no lock.
+		var changedSidecars []string
+		submit := func(rec indexer.Record, skipFullHash bool) {
 			// The per-path claim spans BOTH stages: the hash pool releases
 			// its own key as soon as the hash half returns, which is
 			// exactly when the probe half starts, so a second scan
@@ -511,7 +488,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 					interrupted.Store(true)
 				}
 				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
-				return nil
+				return
 			}
 
 			// The location's read slot is acquired here, on the producer,
@@ -525,7 +502,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				uncertain.add(rec.Path)
 				filesFailed.Add(1)
 				interrupted.Store(true) // Acquire only refuses when ctx is done
-				return nil
+				return
 			}
 
 			wg.Add(1)
@@ -661,8 +638,68 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
 				finish()
 			}
+		}
+		walkErr = walkFn(ctx, location.RootPath, func(rec indexer.Record) error {
+			if ctx.Err() != nil {
+				interrupted.Store(true)
+				return ctx.Err()
+			}
+			if rec.IsSymlink {
+				return nil // following a symlink is a storage.Guard-mediated decision elsewhere, not this pass's
+			}
+			filesSeen.Add(1)
+			skipFullHash := false
+			if copy, knownCopy := copySweep[rec.Path]; knownCopy {
+				delete(copySweep, rec.Path)
+				if cached, hasNode := touchUnchangedDuplicate(ctx, deps.DB, copy, rec, log); cached {
+					cachedDuplicates.Add(1)
+					if !hasNode {
+						return nil
+					}
+					skipFullHash = true
+				}
+			}
+
+			if differential {
+				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
+					touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix())
+					return nil
+				}
+			}
+
+			if differential && probe.IsSidecarPath(rec.Path) {
+				changedSidecars = append(changedSidecars, rec.Path)
+			}
+			submit(rec, skipFullHash)
 			return nil
 		})
+		// #733: an XMP sidecar's tags are merged into its media file's probe
+		// (probe.SidecarPath), so a new or changed sidecar must re-probe
+		// that media file in this same pass -- even when the media file
+		// itself is unchanged and the differential sweep just touched it
+		// instead. A full scan needs nothing extra: it probes every file,
+		// so changedSidecars stays empty there. Run after the walk, not
+		// inline, so the media file's own visit has already happened
+		// whichever order the two names sort in. Only owners whose node
+		// still matches the disk are refreshed (sidecarOwnerFinder.owners):
+		// one that changed itself was already submitted by its own visit,
+		// and one that appeared after the walk passed its slot is left to
+		// the next pass rather than hashed unsettled. skipFullHash: the
+		// owner's bytes are known unchanged (its node matches size and
+		// mtime), so this is a metadata-only refresh -- the existing
+		// full_hash is kept, never re-read for a rating edit. The
+		// sidecar's own node is handled above exactly as before.
+		if walkErr == nil && len(changedSidecars) > 0 {
+			finder := newSidecarOwnerFinder()
+			for _, sidecar := range changedSidecars {
+				if ctx.Err() != nil {
+					break
+				}
+				for _, owner := range finder.owners(ctx, deps, sidecar) {
+					submit(owner, true)
+				}
+			}
+		}
 		// Flush whatever's left in the touch batch regardless of walkErr --
 		// every file that reached this point was genuinely seen and matched,
 		// so those touches are valid even when the walk failed partway and
