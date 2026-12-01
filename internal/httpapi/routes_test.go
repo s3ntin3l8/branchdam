@@ -4262,7 +4262,7 @@ func TestStorageHealth(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+		loc2, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
 			Name: "invalid", RootPath: invalidDir, Tier: "TIER3_MASTER_ARCHIVE", ReadOnly: 1, Prunable: 0,
 		})
 		if err != nil {
@@ -4270,6 +4270,14 @@ func TestStorageHealth(t *testing.T) {
 		}
 		_, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 			StorageLocationID: loc1.ID, NodeUuid: "uuid-s1", FilePath: filepath.Join(tmpDir, "f1.raw"), FileName: "f1.raw", FileExt: ".raw", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		// A Tier-3 master without a full_hash: the hash backfill's backlog
+		// under the default policy (the Tier-1 node above is not).
+		_, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			StorageLocationID: loc2.ID, NodeUuid: "uuid-s2", FilePath: filepath.Join(invalidDir, "m1.raw"), FileName: "m1.raw", FileExt: ".raw", IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
 		})
 		return err
 	})
@@ -4291,13 +4299,18 @@ func TestStorageHealth(t *testing.T) {
 			DegradedMessage *string `json:"degradedMessage"`
 		} `json:"locations"`
 		Queues struct {
-			WorkerPoolCapacity int   `json:"workerPoolCapacity"`
-			RunningScanJobs    int64 `json:"runningScanJobs"`
+			WorkerPoolCapacity  int   `json:"workerPoolCapacity"`
+			RunningScanJobs     int64 `json:"runningScanJobs"`
+			HashBackfillBacklog int64 `json:"hashBackfillBacklog"`
 		} `json:"queues"`
 	}
 
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal storage health response: %v", err)
+	}
+
+	if got.Queues.HashBackfillBacklog != 1 {
+		t.Errorf("got HashBackfillBacklog = %d, want 1 (the Tier-3 master without a full_hash)", got.Queues.HashBackfillBacklog)
 	}
 
 	if len(got.Locations) != 2 {

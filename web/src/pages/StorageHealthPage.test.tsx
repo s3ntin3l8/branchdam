@@ -132,6 +132,7 @@ describe("StorageHealthPage", () => {
         workerPoolCapacity: 64,
         workerCount: 4,
         runningScanJobs: 1,
+        hashBackfillBacklog: 7,
       },
     });
 
@@ -154,6 +155,8 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("12 / 64")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
     expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("Hash Backfill Backlog")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
   });
 
   it("only shows the purge control on prunable locations", async () => {

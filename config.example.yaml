@@ -58,6 +58,11 @@ trash:
 ingest:
   # Centralized naming template for server-ingested media (POST /api/v1/agent/upload).
   namingTemplate: "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}"
+  # Files the background full-hash backfill reads at once (default 1). It
+  # computes a missing BLAKE3 full_hash for live nodes the full hash policy
+  # covers (Tier-3 masters), pauses while a scan runs, and is what lets a
+  # master indexed without a hash authorise pruning again. Restart to apply.
+  hashBackfillConcurrency: 1
 
 agent:
   # Per-device pairing is the only auth path for /api/v1/agent/* routes.

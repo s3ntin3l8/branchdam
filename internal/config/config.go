@@ -234,6 +234,10 @@ type Trash struct {
 // Ingest configures server-side ingest and folder naming templates.
 type Ingest struct {
 	NamingTemplate string `yaml:"namingTemplate"`
+	// HashBackfillConcurrency is how many files the background full-hash
+	// backfill (internal/hashbackfill, #740) reads at once. Default 1; a
+	// value below 1 is treated as 1. Applied at restart.
+	HashBackfillConcurrency int `yaml:"hashBackfillConcurrency"`
 }
 
 // Pruning configures the cache pruning engine (internal/prune).
@@ -610,7 +614,8 @@ func defaultConfig() Config {
 			Enabled: true,
 		},
 		Ingest: Ingest{
-			NamingTemplate: naming.DefaultPathTemplate,
+			NamingTemplate:          naming.DefaultPathTemplate,
+			HashBackfillConcurrency: 1,
 		},
 		Agent: Agent{
 			SignedRequests:   false,

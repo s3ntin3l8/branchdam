@@ -83,6 +83,7 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/db` | SQLite pools (single writer, multi reader), `ConnectHook` pragmas, goose migrations |
 | `internal/storage` | `Guard`: strictly resolves tiers from `storage_locations`, refuses writes to read-only tiers before syscall |
 | `internal/hashing` | `FastHash` (xxHash64), `FullHash` (BLAKE3-256), `PerceptualHash` (DCT). No I/O |
+| `internal/hashbackfill` | Background worker that computes a missing `full_hash` (through `Guard.OpenRead`, size/mtime checked before and after the read) on live nodes the full hash policy covers, recorded as server-computed; paused while a scan runs |
 | `internal/probe` | `exiftool`/`ffprobe`/`ffmpeg` subprocess wrappers; graceful `ErrToolUnavailable` fallback |
 | `internal/indexer` | `Walk` (directory scan) and `Watch` (fsnotify), both `Lstat`-only |
 | `internal/workers` | Bounded worker pool, per-path dedup, non-blocking `Submit` |

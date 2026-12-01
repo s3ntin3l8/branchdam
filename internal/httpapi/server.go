@@ -95,6 +95,13 @@ type Deps struct {
 	// wired at all in a test) -- the route 404s rather than panicking.
 	ThumbCache *thumbs.Cache
 
+	// HashBackfillPolicy is the workers.fullHashPolicy the running
+	// internal/hashbackfill worker booted with (the setting is
+	// ApplyRestart), so storage health counts the backlog that worker
+	// will actually drain, not one a pending override describes. Empty
+	// falls back to the effective config.
+	HashBackfillPolicy string
+
 	// Tracker, if set, is passed through to every pipeline.ScanDeps this
 	// server builds, so cmd/branchdam can join scans started via
 	// POST /api/v1/scan before closing the database on shutdown.
@@ -272,6 +279,7 @@ type Server struct {
 	tagSuggest     TagRuleSuggester
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
+	hashPolicy     string
 	requestRestart func()
 	pairingService *pairing.Service
 	// agentKeyLookup, when non-nil, overrides Pairing.KeyLookup for
@@ -389,6 +397,7 @@ func New(d Deps) *Server {
 		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,
+		hashPolicy:     d.HashBackfillPolicy,
 		requestRestart: d.RequestRestart,
 		pairingService: d.Pairing,
 		agentKeyLookup: d.agentKeyLookup,

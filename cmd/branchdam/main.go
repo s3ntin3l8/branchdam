@@ -39,6 +39,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -359,6 +360,15 @@ func main() {
 	rehashWorker := rehash.NewWorker(database, guard, log)
 	rehashWorker.Start(ctx, 0)
 
+	// Computes a missing full_hash for live nodes the full hash policy
+	// covers (Tier-3 masters), which a differential scan never does, so a
+	// master indexed without one can authorise pruning (#740). One file at
+	// a time by default (ingest.hashBackfillConcurrency); paused while a
+	// scan runs. Reads go through guard.OpenRead.
+	hashBackfillWorker := hashbackfill.NewWorker(database, guard, cfg.Workers.FullHashPolicy,
+		cfg.Ingest.HashBackfillConcurrency, log, hashbackfill.WithNotify(hub.Broadcast))
+	hashBackfillWorker.Start(ctx, 0)
+
 	// Resolves GPS points (own EXIF, DJI telemetry proxies, lineage) to
 	// city/region/country offline and matches named places. Every SSE
 	// broadcast (a scan commit, an edge review) is a debounced kick, so a
@@ -614,20 +624,21 @@ func main() {
 		Config: &cfg, Settings: settingsStore, Log: log, DB: database, Guard: guard, Prober: prober,
 		Pool: pool, Engine: engine, Hub: hub, SPA: spa, Version: version,
 		Tracker: scanTracker, Shutdown: ctx.Done(), ThumbCache: thumbCache,
-		RequestRestart: requestRestart,
-		Pairing:        pairingService,
-		PAT:            auth.NewPATService(database, patPepper),
-		LocalAuth:      localAuthDeps,
-		Attribution:    attributionSvc,
-		Audit:          auditSvc,
-		Watcher:        supervisor,
-		Geotag:         geotagWorker,
-		Faces:          faceWorker,
-		SmartSearch:    smartSearcher,
-		TagRules:       smartWorker,
-		TagSuggestions: smartWorker,
-		FaceCrops:      faceCrops,
-		ImmichPeople:   immichSupervisor,
+		HashBackfillPolicy: cfg.Workers.FullHashPolicy,
+		RequestRestart:     requestRestart,
+		Pairing:            pairingService,
+		PAT:                auth.NewPATService(database, patPepper),
+		LocalAuth:          localAuthDeps,
+		Attribution:        attributionSvc,
+		Audit:              auditSvc,
+		Watcher:            supervisor,
+		Geotag:             geotagWorker,
+		Faces:              faceWorker,
+		SmartSearch:        smartSearcher,
+		TagRules:           smartWorker,
+		TagSuggestions:     smartWorker,
+		FaceCrops:          faceCrops,
+		ImmichPeople:       immichSupervisor,
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -637,7 +648,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, geotagWorker, faceWorker, smartWorker, pool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, pool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -684,6 +695,7 @@ func main() {
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
+	hashBackfillWorker *hashbackfill.Worker,
 	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, pool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
@@ -780,6 +792,15 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// anything; Wait joins the loop (each outcome its own short
 		// writer transaction) before db.Close.
 		if !waitBounded(joinCtx, log, "rehashWorker.Wait()", rehashWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if hashBackfillWorker != nil {
+		// Same shape as rehashWorker: an in-flight read aborts on ctx.Done
+		// without recording anything; Wait joins the loop and drains the
+		// pool (each outcome its own short writer transaction) before
+		// db.Close.
+		if !waitBounded(joinCtx, log, "hashBackfillWorker.Wait()", hashBackfillWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

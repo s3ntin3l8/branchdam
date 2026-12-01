@@ -119,6 +119,10 @@ type Querier interface {
 	CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error)
 	CountFaceReviewQueue(ctx context.Context) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	// Storage health's backlog: every node ListHashBackfillCandidates would
+	// ever claim, including the ones waiting out a retry -- they block pruning
+	// just the same.
+	CountHashBackfillBacklog(ctx context.Context, allTiers int64) (int64, error)
 	CountLocationSuggestions(ctx context.Context) (int64, error)
 	// Counterpart to ListLoginAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows.
@@ -356,6 +360,8 @@ type Querier interface {
 	// really did compute. Only the row that asserts the disproved value is
 	// removed.
 	DeleteFullHashProvenance(ctx context.Context, arg DeleteFullHashProvenanceParams) error
+	// The node's hash is stored; its earlier failed attempts describe nothing.
+	DeleteHashBackfillAttempt(ctx context.Context, nodeID int64) error
 	DeleteImmichNodePeople(ctx context.Context, nodeID int64) error
 	DeleteLineageTag(ctx context.Context, arg DeleteLineageTagParams) error
 	DeleteMFACredentials(ctx context.Context, userID int64) error
@@ -486,6 +492,8 @@ type Querier interface {
 	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
 	GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
+	// The worker's backoff reads the attempt count before recording the next.
+	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)
 	GetLatestJobByKind(ctx context.Context, kind string) (ScanJob, error)
 	// Retrieves the most recent media node at a given path, including archived rows.
 	GetLatestNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
@@ -916,6 +924,16 @@ type Querier interface {
 	// NULLs come back as sentinels (empty source, 0) so sqlc types stay plain;
 	// want_source '' means "no location".
 	ListGeotagCandidates(ctx context.Context, arg ListGeotagCandidatesParams) ([]ListGeotagCandidatesRow, error)
+	// internal/hashbackfill's claim query (#740): up to batch_limit live nodes,
+	// in id order after after_id, that carry no full_hash although the full
+	// hash policy wants one -- every node on an active, non-virtual
+	// TIER3_MASTER_ARCHIVE location, or every node on any active, non-virtual
+	// location when all_tiers = 1 (policy "always"). A node with a
+	// hash_backfill_attempts row for its CURRENT size and mtime waits until
+	// that row's retry_at; a row recorded for other size/mtime values describes
+	// bytes the node no longer has and is ignored. Driven from the partial
+	// index ix_media_nodes_missing_full_hash (00064).
+	ListHashBackfillCandidates(ctx context.Context, arg ListHashBackfillCandidatesParams) ([]ListHashBackfillCandidatesRow, error)
 	ListImmichPeopleNodes(ctx context.Context) ([]int64, error)
 	ListKeysByPairing(ctx context.Context, pairingID int64) ([]DevicePairingKey, error)
 	// The embedded keyword lists of the given nodes (a JSON array of ids).
@@ -1464,6 +1482,13 @@ type Querier interface {
 	// 'SERVER' also clears it: the server has just computed this value from the
 	// bytes, which supersedes an earlier re-hash outcome.
 	RecordFullHashProvenance(ctx context.Context, arg RecordFullHashProvenanceParams) error
+	// Records a backfill read that stored no hash (CHANGED, ERROR or
+	// DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
+	// before ?5 (unix seconds) unless its size or mtime changes. attempts
+	// counts consecutive failures in the same state on the same size/mtime
+	// (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
+	// when any of them differs.
+	RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file
 	// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the
@@ -1648,6 +1673,13 @@ type Querier interface {
 	SetActiveKeyExpirations(ctx context.Context, arg SetActiveKeyExpirationsParams) error
 	// Toggles the is_admin flag.
 	SetAdmin(ctx context.Context, arg SetAdminParams) error
+	// Stores the full hash the backfill worker computed from the bytes.
+	// Conditional on the node still having no hash, still being live, and
+	// still recording the size and mtime the worker read against: zero rows
+	// means the node changed while the file was being read (a scan stored a
+	// hash or saw new bytes, the node was trashed), and the newer state
+	// stands. The caller records SERVER provenance in the same transaction.
+	SetBackfilledFullHash(ctx context.Context, arg SetBackfilledFullHashParams) (int64, error)
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
