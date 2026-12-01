@@ -1178,7 +1178,7 @@ func TestWatcherOverflowTriggersOneDifferentialSweep(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	overflows := atomic.Int64{}
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
 		// The kernel dropped events; the watcher keeps running.
 		overflows.Add(1)
 		onOverflow(fsnotify.ErrEventOverflow)
@@ -1244,7 +1244,7 @@ func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	super.clock = fakeClock
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
 		calls.Add(1)
 		return errors.New("watcher died")
 	}
@@ -1317,15 +1317,24 @@ func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
 
 	fakeClock := clock.NewFakeTimer(clock.Real())
 	calls := atomic.Int64{}
+	// installed gates the restarted watch's install, so the test can check
+	// that the heal waits for it.
+	installed := make(chan struct{})
 	super := NewWatcherSupervisor(deps, nil)
 	super.clock = fakeClock
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
 		if calls.Add(1) == 1 {
 			return errors.New("watcher died")
 		}
+		select {
+		case <-installed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 		// The restarted watch is healthy but, like a real fresh watch,
 		// never reports a file that was written before it was installed.
+		onReady()
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -1350,6 +1359,15 @@ func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
 	}
 
 	fakeClock.Advance(watchRestartBaseDelay)
+
+	// The restarted watch is still installing: a heal started now would
+	// race the install, so none may start until the watch is ready.
+	waitFor(t, 5*time.Second, func() bool { return calls.Load() >= 2 })
+	time.Sleep(100 * time.Millisecond)
+	if got := len(locationJobs(t, database, locationID, "INCREMENTAL")); got != 0 {
+		t.Fatalf("INCREMENTAL jobs before the restarted watch was installed = %d, want 0", got)
+	}
+	close(installed)
 
 	waitFor(t, 10*time.Second, func() bool {
 		n, err := database.Reader.GetLiveNodeByPath(ctx, orphan)
@@ -1390,7 +1408,7 @@ func TestWatcherRetriesWhenTheWatchJobCannotBeCreated(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	super.clock = fakeClock
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error)) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
 		calls.Add(1)
 		<-ctx.Done()
 		return ctx.Err()
@@ -1427,5 +1445,31 @@ func TestWatcherRetriesWhenTheWatchJobCannotBeCreated(t *testing.T) {
 
 	if got := calls.Load(); got != 0 {
 		t.Errorf("watch calls = %d, want 0 (no watch without its job row)", got)
+	}
+}
+
+// TestNextRestartAttempt pins the backoff streak rule: only a watch that
+// was installed and then stayed up for the delay that preceded it resets
+// the streak; a watch that never got installed always extends it.
+func TestNextRestartAttempt(t *testing.T) {
+	cases := []struct {
+		name       string
+		attempt    int
+		installed  bool
+		healthyFor time.Duration
+		want       int
+	}{
+		{"first failure", 0, false, 0, 1},
+		{"first watch ran long, then died", 0, true, time.Hour, 1},
+		{"install keeps failing", 3, false, 0, 4},
+		{"installed but died quickly", 3, true, time.Second, 4},
+		{"installed and outlived its delay", 3, true, watchRestartDelay(3), 1},
+		{"installed and outlived the max delay", 20, true, watchRestartMaxDelay, 1},
+	}
+	for _, tc := range cases {
+		if got := nextRestartAttempt(tc.attempt, tc.installed, tc.healthyFor); got != tc.want {
+			t.Errorf("%s: nextRestartAttempt(%d, %v, %v) = %d, want %d",
+				tc.name, tc.attempt, tc.installed, tc.healthyFor, got, tc.want)
+		}
 	}
 }

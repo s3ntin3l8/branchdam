@@ -498,8 +498,9 @@ func requestHeal(healCh chan struct{}) {
 // It also owns the location's self-heal queue: a watcher that stays alive
 // but loses events (a kernel inotify overflow, or the supervisor's own
 // bounded queue dropping events) hands the location to healLoop, which
-// reconciles it with a differential sweep. Every restart queues the same
-// sweep, for the window in which the location had no watcher at all.
+// reconciles it with a differential sweep. Every restarted watch queues
+// the same sweep once it is installed, for the window in which the
+// location had no watcher at all.
 func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Location, debounce time.Duration) {
 	st := &watchState{location: loc.RootPath}
 	w.registerState(loc.ID, st)
@@ -522,11 +523,25 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 
 	attempt := 0
 	for {
-		// Measured on the real clock, not clock.Now: the run length only
-		// decides the backoff, and a frozen server clock (skill §4) must
-		// not make every run look zero-length.
-		start := clock.Real()
-		watchErr := w.runWatchAttempt(ctx, loc, debounce, st, healCh)
+		// A restart must reconcile the window in which the location had no
+		// watcher: a fresh watch reports only what changes after it is
+		// installed, so a file written in that gap would never produce an
+		// event. The heal is queued from onReady -- once every directory is
+		// watched -- not before the watch starts: a sweep racing the install
+		// could walk a directory before its watch is added and miss a file
+		// created in between. Queued after the install, the sweep sees
+		// everything older than the watch and the watch everything newer.
+		// A failed install queues nothing; the next one that succeeds heals
+		// the whole dead window at once.
+		restart := attempt > 0
+		var readyAt atomic.Int64 // clock.Real() at install, in UnixNano; 0 = never installed
+		onReady := func() {
+			readyAt.Store(clock.Real().UnixNano())
+			if restart {
+				requestHeal(healCh)
+			}
+		}
+		watchErr := w.runWatchAttempt(ctx, loc, debounce, st, healCh, onReady)
 		if ctx.Err() != nil {
 			// Shutdown has begun: no restart (skill §10).
 			return
@@ -537,14 +552,14 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 			return
 		}
 		w.noteWatchFailure(loc.ID, watchErr)
-		// The backoff exists to stop a tight restart loop. A watch that
-		// outlived the delay that preceded it was healthy, not looping, so
-		// its death starts a fresh streak at the base delay instead of
-		// inheriting the delay of failures long past.
-		if attempt > 0 && clock.Real().Sub(start) >= watchRestartDelay(attempt) {
-			attempt = 0
+		// Measured on the real clock, not clock.Now: the run length only
+		// decides the backoff, and a frozen server clock (skill §4) must
+		// not make every run look zero-length.
+		var healthyFor time.Duration
+		if at := readyAt.Load(); at != 0 {
+			healthyFor = clock.Real().Sub(time.Unix(0, at))
 		}
-		attempt++
+		attempt = nextRestartAttempt(attempt, readyAt.Load() != 0, healthyFor)
 		delay := watchRestartDelay(attempt)
 		w.log.Error("pipeline: watcher died; restarting after backoff",
 			"location", loc.RootPath, "attempt", attempt, "backoff", delay, "err", watchErr)
@@ -554,15 +569,23 @@ func (w *WatcherSupervisor) watchLocation(ctx context.Context, loc storage.Locat
 			return
 		case <-w.clock.After(delay):
 		}
-		// The location had no watcher from the moment the watch died until
-		// now, and a fresh watch reports only what changes after it is
-		// installed -- a file written in that gap would never produce an
-		// event. Queue a heal so the differential sweep reconciles the gap;
-		// the restarted watch covers everything after it. A location whose
-		// watch keeps failing is thereby reconciled once per backoff.
-		requestHeal(healCh)
 		w.noteRestart(loc.ID)
 	}
+}
+
+// nextRestartAttempt returns the restart number that follows a failed
+// watch attempt, given the number of the restart that preceded it (0 for
+// the first watch). The backoff exists to stop a tight restart loop, so
+// the streak only grows while the watch keeps failing: a watch that was
+// installed (onReady fired) and then stayed up for at least the delay that
+// preceded it was healthy, not looping, and its death starts a fresh streak
+// at the base delay instead of inheriting the delay of failures long past.
+// A watch that never got installed always extends the streak.
+func nextRestartAttempt(attempt int, installed bool, healthyFor time.Duration) int {
+	if attempt > 0 && installed && healthyFor >= watchRestartDelay(attempt) {
+		return 1
+	}
+	return attempt + 1
 }
 
 // healLoop reconciles a location that lost events by running one
@@ -598,8 +621,9 @@ func (w *WatcherSupervisor) healLoop(ctx context.Context, loc storage.Location, 
 // scan_jobs row, feeds a serialized consumer from the filesystem watch,
 // and finalizes the row when the watch ends. It returns the watch's error
 // (or the error that kept the row from being created) -- nil when the
-// watch ended cleanly.
-func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Location, debounce time.Duration, st *watchState, healCh chan struct{}) error {
+// watch ended cleanly. onReady is handed to the watch, which calls it once
+// its watches are installed.
+func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Location, debounce time.Duration, st *watchState, healCh chan struct{}, onReady func()) error {
 	var job sqlcgen.ScanJob
 	if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 		j, err := q.CreateScanJob(ctx, sqlcgen.CreateScanJobParams{
@@ -678,6 +702,7 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 				"location", loc.RootPath, "err", overflowErr)
 			requestHeal(healCh)
 		},
+		onReady,
 	)
 
 	// Drain the queue and join the consumer before touching the job row: the
