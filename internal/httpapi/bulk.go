@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
@@ -21,11 +22,12 @@ import (
 )
 
 const (
-	maxBulkNodeIDs      = 5000
-	bulkTxBatchSize     = 200
-	maxBulkFilterBatch  = 500
-	maxBulkInheritBatch = 50
-	bulkAuditTimeout    = 5 * time.Second
+	maxBulkNodeIDs         = 5000
+	bulkTxBatchSize        = 200
+	maxBulkFilterBatch     = 500
+	maxBulkInheritBatch    = 50
+	maxBulkInheritDuration = 5 * time.Second
+	bulkAuditTimeout       = 5 * time.Second
 )
 
 // BulkAssetFilter mirrors ListAssetsInput's filter parameters (without
@@ -231,9 +233,6 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 				ids = append(ids, id)
 			}
 		}
-		if len(ids) <= batchLimit && afterID == 0 {
-			return ids, "ids", false, 0, nil
-		}
 		slices.Sort(ids)
 		batch, hasMore, nextAfterID := paginateSortedIDs(ids, afterID, batchLimit)
 		return batch, "ids", hasMore, nextAfterID, nil
@@ -355,6 +354,13 @@ func (s *Server) willAutoInherit() bool {
 	return s.prober != nil && s.prober.HasExiftool()
 }
 
+func (s *Server) bulkInheritBudget() time.Duration {
+	if s.bulkInheritTimeBudget > 0 {
+		return s.bulkInheritTimeBudget
+	}
+	return maxBulkInheritDuration
+}
+
 // handleBulkAssets applies metadata operations as the user source across a
 // bounded batch of explicit nodeIds (at most 5000 total) or a list filter,
 // in writer transactions of at most 200 nodes each, followed by one actor
@@ -374,8 +380,11 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 		return nil, err
 	}
 
+	reqStart := clock.Real()
+	needsInheritBudget := ops.inheritMetadata || (ops.location != nil && s.willAutoInherit())
+	inheritBudget := s.bulkInheritBudget()
 	batchLimit := maxBulkFilterBatch
-	if ops.inheritMetadata || (ops.location != nil && s.willAutoInherit()) {
+	if needsInheritBudget {
 		batchLimit = maxBulkInheritBatch
 	}
 
@@ -387,6 +396,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 	var errs []BulkAssetError
 	var inheritTargets []int64
 	committedNodes := 0
+	var stoppedAtID int64
 
 	writeBulkAudit := func(partial bool, appliedTotal int) error {
 		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bulkAuditTimeout)
@@ -397,6 +407,9 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 			"succeeded":  appliedTotal - len(errs),
 			"failed":     len(errs),
 			"operations": ops.auditSummary(),
+		}
+		if in.Body.AfterID > 0 {
+			details["afterId"] = in.Body.AfterID
 		}
 		if partial {
 			details["partial"] = true
@@ -499,8 +512,15 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 			errs = append(errs, chunkErrs...)
 			inheritTargets = append(inheritTargets, chunkInherit...)
 
-			for _, id := range locTouched {
+			for i, id := range locTouched {
 				if ctx.Err() != nil {
+					if committedNodes > 0 {
+						_ = writeBulkAudit(true, committedNodes)
+					}
+					return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
+				}
+				if needsInheritBudget && i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
+					stoppedAtID = locTouched[i-1]
 					break
 				}
 				s.autoInherit(ctx, id)
@@ -512,7 +532,10 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 
 	if ops.inheritMetadata {
 		inheritAttempted := 0
-		for _, id := range inheritTargets {
+		for i, id := range inheritTargets {
+			if stoppedAtID > 0 && id > stoppedAtID {
+				break
+			}
 			if ctx.Err() != nil {
 				appliedTotal := committedNodes
 				if !ops.hasDBWrites() {
@@ -523,11 +546,34 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				}
 				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 			}
+			if i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
+				stoppedAtID = inheritTargets[i-1]
+				break
+			}
 			if _, err := pipeline.InheritMetadata(ctx, s.inheritDeps(), id); err != nil {
 				errs = append(errs, BulkAssetError{NodeID: id, Error: inheritErrorMessage(err)})
 			}
 			inheritAttempted++
 		}
+	}
+
+	if stoppedAtID > 0 {
+		hasMore = true
+		nextAfterID = stoppedAtID
+		processed := 0
+		for _, id := range targetIDs {
+			if id <= stoppedAtID {
+				processed++
+			}
+		}
+		targetIDs = targetIDs[:processed]
+		filteredErrs := errs[:0]
+		for _, e := range errs {
+			if e.NodeID <= stoppedAtID {
+				filteredErrs = append(filteredErrs, e)
+			}
+		}
+		errs = filteredErrs
 	}
 
 	if errs == nil {

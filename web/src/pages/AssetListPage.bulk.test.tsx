@@ -266,4 +266,45 @@ describe("AssetListPage bulk metadata edit", () => {
     expect(await screen.findByText(/Asset #1: asset has no resolved parent edge to inherit from/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
   });
+
+  it("disables the header select-all checkbox while selectAllMatching is active", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+
+    expect(screen.getByRole("checkbox", { name: "Select all on this page" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Select photo1.jpg" })).toBeDisabled();
+    expect(screen.getByText(/use Clear to change selection/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("checkbox", { name: "Select all on this page" })).toBeEnabled();
+  });
+
+  it("shows partial updated counts alongside the error when a later page fails", async () => {
+    vi.mocked(api.bulkAssets)
+      .mockResolvedValueOnce({
+        total: 50,
+        succeeded: 50,
+        failed: 0,
+        errors: [],
+        hasMore: true,
+        nextAfterId: 50,
+      })
+      .mockRejectedValueOnce(new Error("page 2 network failure"));
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rating" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Rating"), "4");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm (120)" }));
+
+    expect(await screen.findByText(/Bulk edit failed: page 2 network failure/)).toBeInTheDocument();
+    expect(screen.getByText(/Updated/)).toHaveTextContent("Updated 50 of 50 assets.");
+  });
 });

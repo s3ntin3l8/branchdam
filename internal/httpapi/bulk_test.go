@@ -3,10 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
-	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 )
@@ -422,30 +423,221 @@ func TestBulkAssets_FilterCursorPaginationAndInheritCap(t *testing.T) {
 func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
-	_, aliceID := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
 
-	cancelledCtx, cancel := context.WithCancel(auth.WithPrincipal(ctx, auth.Principal{
-		Kind:          auth.KindUser,
-		Name:          "alice",
-		Authenticated: true,
-		UserID:        aliceID,
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "cancel", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
 	}))
-	cancel()
 
-	auditCtx, auditCancel := context.WithTimeout(context.WithoutCancel(cancelledCtx), bulkAuditTimeout)
-	defer auditCancel()
-	err := srv.writeEnrichmentAudit(auditCtx, audit.EventAssetsBulkEdited, 0, map[string]any{
-		"mode":      "filter",
-		"total":     200,
-		"succeeded": 200,
-		"failed":    0,
-		"partial":   true,
+	const count = 400
+	results := make([]pipeline.Result, count)
+	for i := range count {
+		name := fmt.Sprintf("cancel_%03d.jpg", i)
+		results[i] = pipeline.Result{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: fmt.Sprintf("%016x", i+1),
+		}
+	}
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
 	})
 	require.NoError(t, err)
+	require.Len(t, ids, count)
+
+	body, _ := json.Marshal(map[string]any{
+		"nodeIds":    ids,
+		"operations": map[string]any{"rating": "4"},
+	})
+	reqCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req := withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body).WithContext(reqCtx)
+	rr := httptest.NewRecorder()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.ServeHTTP(rr, req)
+	}()
+
+	require.Eventually(t, func() bool {
+		fs, err := database.Reader.ListAssetFields(ctx, ids[0])
+		return err == nil && len(fs) > 0
+	}, 5*time.Second, 2*time.Millisecond)
+	cancel()
+	<-done
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 
 	auditRows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 10, Offset: 0})
 	require.NoError(t, err)
-	require.NotEmpty(t, auditRows)
-	assert.Equal(t, audit.EventAssetsBulkEdited, auditRows[0].Event)
-	assert.Contains(t, auditRows[0].DetailsJson, `"partial":true`)
+	var bulkRows []sqlcgen.ListActorAuditRow
+	for _, row := range auditRows {
+		if row.Event == audit.EventAssetsBulkEdited {
+			bulkRows = append(bulkRows, row)
+		}
+	}
+	require.Len(t, bulkRows, 1)
+	assert.Contains(t, bulkRows[0].DetailsJson, `"partial":true`)
+	assert.Contains(t, bulkRows[0].DetailsJson, `"succeeded":200`)
+}
+
+func TestBulkAssets_ExplicitNodeIDsCursorPagination(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "explicit", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+
+	const count = 600
+	results := make([]pipeline.Result, count)
+	for i := range count {
+		name := fmt.Sprintf("exp_%03d.jpg", i)
+		results[i] = pipeline.Result{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: fmt.Sprintf("%016x", i+1),
+		}
+	}
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, ids, count)
+
+	// Send unsorted (reversed) IDs to verify sorting + cursor pagination.
+	reversed := make([]int64, len(ids))
+	for i, id := range ids {
+		reversed[len(ids)-1-i] = id
+	}
+
+	type bulkResp struct {
+		Total       int   `json:"total"`
+		Succeeded   int   `json:"succeeded"`
+		Failed      int   `json:"failed"`
+		HasMore     bool  `json:"hasMore"`
+		NextAfterID int64 `json:"nextAfterId"`
+	}
+
+	body1, _ := json.Marshal(map[string]any{
+		"nodeIds":    reversed,
+		"operations": map[string]any{"rating": "5"},
+	})
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body1))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res1 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res1))
+	assert.Equal(t, maxBulkFilterBatch, res1.Total)
+	assert.Equal(t, maxBulkFilterBatch, res1.Succeeded)
+	assert.True(t, res1.HasMore)
+	assert.Positive(t, res1.NextAfterID)
+
+	body2, _ := json.Marshal(map[string]any{
+		"nodeIds":    reversed,
+		"afterId":    res1.NextAfterID,
+		"operations": map[string]any{"rating": "5"},
+	})
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body2))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res2 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res2))
+	assert.Equal(t, 100, res2.Total)
+	assert.Equal(t, 100, res2.Succeeded)
+	assert.False(t, res2.HasMore)
+	assert.Equal(t, int64(0), res2.NextAfterID)
+
+	for _, id := range ids {
+		fs, err := database.Reader.ListAssetFields(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, fs, 1)
+		assert.Equal(t, "5", fs[0].Value)
+	}
+}
+
+func TestBulkAssets_InheritTimeBudgetPagination(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	srv.bulkInheritTimeBudget = time.Nanosecond
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "budget", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+
+	const count = 3
+	results := make([]pipeline.Result, count)
+	for i := range count {
+		name := fmt.Sprintf("bud_%03d.jpg", i)
+		results[i] = pipeline.Result{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: fmt.Sprintf("%016x", i+1),
+		}
+	}
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, ids, count)
+	slices.Sort(ids)
+
+	type bulkResp struct {
+		Total       int   `json:"total"`
+		Succeeded   int   `json:"succeeded"`
+		Failed      int   `json:"failed"`
+		HasMore     bool  `json:"hasMore"`
+		NextAfterID int64 `json:"nextAfterId"`
+	}
+
+	body1, _ := json.Marshal(map[string]any{
+		"nodeIds":    ids,
+		"operations": map[string]any{"inheritMetadata": true},
+	})
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body1))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res1 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res1))
+	assert.Equal(t, 1, res1.Total)
+	assert.True(t, res1.HasMore)
+	assert.Equal(t, ids[0], res1.NextAfterID)
+
+	body2, _ := json.Marshal(map[string]any{
+		"nodeIds":    ids,
+		"afterId":    res1.NextAfterID,
+		"operations": map[string]any{"inheritMetadata": true},
+	})
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body2))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res2 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res2))
+	assert.Equal(t, 1, res2.Total)
+	assert.True(t, res2.HasMore)
+	assert.Equal(t, ids[1], res2.NextAfterID)
 }

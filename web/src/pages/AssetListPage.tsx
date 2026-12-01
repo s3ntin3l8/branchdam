@@ -1128,7 +1128,8 @@ export default function AssetListPage() {
                     type="checkbox"
                     aria-label="Select all on this page"
                     checked={allSelectableSelected}
-                    disabled={selectableIds.length === 0}
+                    disabled={selectableIds.length === 0 || selectAllMatching}
+                    title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
                     onChange={toggleSelectAll}
                     className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
                   />

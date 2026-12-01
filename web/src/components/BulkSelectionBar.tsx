@@ -242,6 +242,9 @@ export default function BulkSelectionBar({
           <span className="font-medium text-neutral-200">
             {selectAllMatching ? `All ${totalMatching} matching selected` : `${selectedCount} selected`}
           </span>
+          {selectAllMatching && (
+            <span className="text-neutral-400">(use Clear to change selection)</span>
+          )}
           {canSelectAllMatching && (
             <button
               type="button"
@@ -490,9 +493,10 @@ export default function BulkSelectionBar({
 
           {phase === "results" && (
             <div className="space-y-4 text-xs">
-              {requestError ? (
+              {requestError && (
                 <p className="text-red-400">Bulk edit failed: {requestError}</p>
-              ) : result ? (
+              )}
+              {result && (
                 <div className="space-y-2">
                   <p className="text-neutral-200">
                     Updated <strong>{result.succeeded}</strong> of <strong>{result.total}</strong> asset{result.total === 1 ? "" : "s"}.
@@ -513,7 +517,7 @@ export default function BulkSelectionBar({
                     </ul>
                   )}
                 </div>
-              ) : null}
+              )}
               <div className="flex justify-end pt-2">
                 <button
                   type="button"
