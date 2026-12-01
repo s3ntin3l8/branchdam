@@ -537,8 +537,8 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 			var finishOnce sync.Once
 			finish := func() {
 				finishOnce.Do(func() {
-					wg.Done()
 					dedup.Release(rec.Path)
+					wg.Done()
 				})
 			}
 			var slotOnce sync.Once
@@ -583,8 +583,8 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 					hashed, err := deps.hashStage(jobCtx, location, rec, skipFullHash)
 					releaseSlotOnce()
 					if err != nil {
-						finish()
 						recordFailure(jobCtx, err)
+						finish()
 						return err
 					}
 					if deps.ProbePool == nil {
@@ -608,23 +608,23 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 							return nil
 						},
 						OnAbandon: func() {
-							finish()
 							uncertain.add(rec.Path)
 							filesFailed.Add(1)
 							abandonedCount.Add(1)
 							interrupted.Store(true)
+							finish()
 						},
 					})
 					if !handedOff {
 						// Probe pool shutting down (or ctx cancelled): no
 						// probe job owns the token or the claim.
-						finish()
 						uncertain.add(rec.Path)
 						filesFailed.Add(1)
 						if jobCtx.Err() != nil || isClosed(deps.Shutdown) {
 							interrupted.Store(true)
 						}
 						log.Warn("pipeline: probe handoff refused (pool shutting down)", "path", rec.Path)
+						finish()
 					}
 					return nil
 				},
@@ -638,16 +638,15 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				// line per queued file; a single summary line is logged once
 				// after wg.Wait() below instead.
 				OnAbandon: func() {
-					finish()
 					releaseSlotOnce()
 					uncertain.add(rec.Path)
 					filesFailed.Add(1)
 					abandonedCount.Add(1)
 					interrupted.Store(true)
+					finish()
 				},
 			})
 			if !submitted {
-				finish()
 				releaseSlotOnce()
 				uncertain.add(rec.Path)
 				filesFailed.Add(1)
@@ -660,6 +659,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 				// already closed it is recorded as interrupted by shutdown;
 				// otherwise the scan can still complete.
 				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
+				finish()
 			}
 			return nil
 		})
@@ -1100,37 +1100,14 @@ func resolveNodeEdges(ctx context.Context, deps ScanDeps, path string, log *slog
 
 	created := n
 
-	// Reverse lineage resolution: when a potential parent node (e.g. master camera RAW)
-	// is ingested, previously ingested children/exports that share its filename stem
-	// were unlinked because the parent did not yet exist. Re-evaluate unlinked siblings.
-	if node.FilenameStem.Valid && node.FilenameStem.String != "" {
-		siblings, err := deps.DB.Reader.ListLiveNodesByFilenameStem(ctx, sqlcgen.ListLiveNodesByFilenameStemParams{
-			FilenameStem: node.FilenameStem,
-			Limit:        graph.FilenameStemCandidateCap,
-		})
-		if err != nil {
-			deps.logOrDiscard().Warn("pipeline.scan: reverse lineage stem lookup failed", "node_id", node.ID, "stem", node.FilenameStem.String, "err", err)
-		} else {
-			for _, sib := range siblings {
-				if sib.ID == node.ID || sib.StorageLocationID != node.StorageLocationID {
-					continue
-				}
-				if sib.GraphStatus == "UNLINKED" {
-					if revisited != nil {
-						if _, done := revisited[sib.ID]; done {
-							continue
-						}
-						revisited[sib.ID] = struct{}{}
-					}
-					_, sibCreated, sibErr := deps.Engine.ResolveAndCommit(ctx, toGraphNode(sib))
-					if sibErr != nil {
-						deps.logOrDiscard().Warn("pipeline.scan: reverse lineage resolve failed", "sibling_id", sib.ID, "parent_id", node.ID, "err", sibErr)
-					} else {
-						created += sibCreated
-					}
-				}
-			}
-		}
+	// Reverse lineage resolution: when a potential parent node (e.g. master
+	// camera RAW) is ingested, previously ingested UNLINKED dependents
+	// (sidecars/manifests referencing its base name, same-stem siblings, or
+	// XMP OriginalDocumentID children) are re-evaluated.
+	if depCreated, depErr := deps.Engine.ResolveDependents(ctx, toGraphNode(node), revisited); depErr != nil {
+		deps.logOrDiscard().Warn("pipeline: reverse lineage resolve failed", "node_id", node.ID, "err", depErr)
+	} else {
+		created += depCreated
 	}
 
 	return created

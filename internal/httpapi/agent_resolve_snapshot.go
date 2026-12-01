@@ -172,6 +172,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 
 	out := &ResolveSnapshotOutput{}
 	out.Body.Unresolved = len(b.Memberships) - len(seenResolved(desired))
+	var indexedTimelines []sqlcgen.MediaNode
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		sourcesByUUID, err := batchResolveSourceNodes(ctx, q, desired)
 		if err != nil {
@@ -224,11 +225,19 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			if err := q.UpdateResolveTimelineDisplayName(ctx, sqlcgen.UpdateResolveTimelineDisplayNameParams{ID: node.ID, FileName: tl.DisplayName}); err != nil {
 				return err
 			}
+			node.FileName = tl.DisplayName
 			// Keep synchronous snapshot evidence in a distinct slot from the
 			// legacy async drainer so an already-queued virtual-node event cannot
 			// race and overwrite the authoritative snapshot metadata.
 			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "resolve_snapshot_evidence", Key: "evidence_json", Value: string(tl.EvidenceJSON)}); err != nil {
 				return err
+			}
+			refsChanged, err := graph.InsertEvidenceReferences(ctx, q, node.ID, tl.EvidenceJSON)
+			if err != nil {
+				return err
+			}
+			if inserted || refsChanged {
+				indexedTimelines = append(indexedTimelines, node)
 			}
 			targets[node.ID] = tl.TimelineID
 		}
@@ -285,6 +294,19 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			return nil, apierr.New(http.StatusConflict, apierr.CodeSnapshotConflict, conflict.message)
 		}
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "Resolve snapshot rolled back", err)
+	}
+	if s.engine != nil && len(indexedTimelines) > 0 {
+		revisited := make(map[int64]struct{})
+		for _, tlNode := range indexedTimelines {
+			if _, _, err := s.engine.ResolveAndCommit(ctx, graph.ToNode(tlNode)); err != nil && s.log != nil {
+				s.log.Warn("resolve snapshot: forward resolve failed", "nodeID", tlNode.ID, "err", err)
+			}
+		}
+		for _, tlNode := range indexedTimelines {
+			if _, err := s.engine.ResolveDependents(ctx, graph.ToNode(tlNode), revisited); err != nil && s.log != nil {
+				s.log.Warn("resolve snapshot: resolve dependents failed", "nodeID", tlNode.ID, "err", err)
+			}
+		}
 	}
 	return out, nil
 }
@@ -361,13 +383,20 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 		keep[src.ID] = true
 		evidenceJSON := string(m.EvidenceJSON)
 		if edge, found := bySource[src.ID]; found {
-			if edge.Resolver != "resolve_project_db" {
+			if edge.Resolver != "resolve_project_db" && edge.Resolver != "evidence_reference" {
 				return resolveSnapshotConflict{message: "matching edge is owned by another resolver"}
 			}
 			if edge.ReviewState == "CONFIRMED" || edge.ReviewState == "REJECTED" {
 				if edge.EvidenceJson != evidenceJSON || edge.IsActive == 0 {
 					stats.ReviewedConflicts++
 				}
+				continue
+			}
+			if edge.Resolver == "evidence_reference" {
+				if err := q.AdoptResolveEdge(ctx, sqlcgen.AdoptResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON}); err != nil {
+					return err
+				}
+				stats.Refreshed++
 				continue
 			}
 			if edge.EvidenceJson == evidenceJSON && edge.IsActive == 1 {

@@ -9,6 +9,8 @@ package graph
 import (
 	"context"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
 
 // Node is the subset of a media_nodes row resolvers need to compare a
@@ -70,4 +72,13 @@ type Resolver interface {
 	Name() string
 	Tier() int
 	Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error)
+}
+
+// ReferenceAwareResolver is an optional interface a Resolver may implement to
+// also return the external media references it parsed from child (non-nil when
+// parsing succeeded), so Engine can index their base names for reverse lookup
+// when a referenced master arrives later.
+type ReferenceAwareResolver interface {
+	Resolver
+	ResolveWithReferences(ctx context.Context, child Node, lookup Lookup) ([]Candidate, []projectfile.Reference, error)
 }

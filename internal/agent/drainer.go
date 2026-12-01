@@ -264,20 +264,22 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 			// inside the InTx above. Mirrors
 			// pipeline.resolveEdgesForBatch's same after-commit call.
 			// Failure here is logged, not fatal to the event: the create/
-			// rebase itself already succeeded and committed. Unlike a
-			// scanned node (which gets a fresh ResolveAndCommit attempt on
-			// every subsequent scan pass that touches it), there is
-			// currently no retry path for this one-shot call -- a failure
-			// here leaves the node UNLINKED with nothing to re-trigger
-			// resolution. Flagged by Hermes on #189; still a strict
-			// improvement over never resolving at all, which is the
-			// pre-#166 behavior this replaces.
+			// rebase itself already succeeded and committed. If the node
+			// remains UNLINKED (e.g. its master hasn't arrived yet),
+			// ResolveDependents re-evaluates it when a matching master
+			// later commits via scan, watcher, upload, or agent.
 			if resolveNodeID != 0 && d.engine != nil {
 				node, err := d.db.Reader.GetMediaNodeByID(ctx, resolveNodeID)
 				if err != nil {
 					d.log.Warn("agent: re-fetch agent-created node for resolution", "nodeID", resolveNodeID, "err", err)
-				} else if _, _, err := d.engine.ResolveAndCommit(ctx, graph.ToNode(node)); err != nil {
-					d.log.Warn("agent: resolve edges for agent-created node", "nodeID", resolveNodeID, "err", err)
+				} else {
+					gNode := graph.ToNode(node)
+					if _, _, err := d.engine.ResolveAndCommit(ctx, gNode); err != nil {
+						d.log.Warn("agent: resolve edges for agent-created node", "nodeID", resolveNodeID, "err", err)
+					}
+					if _, err := d.engine.ResolveDependents(ctx, gNode, nil); err != nil {
+						d.log.Warn("agent: resolve dependents for agent-created node", "nodeID", resolveNodeID, "err", err)
+					}
 				}
 			}
 			continue
@@ -1320,6 +1322,10 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 							d.log.Warn("agent: failed to upsert evidence on reuse",
 								"nodeID", existing.ID, "err", mdErr)
 						}
+						if _, refErr := graph.InsertEvidenceReferences(ctx, q, existing.ID, p.EvidenceJSON); refErr != nil {
+							d.log.Warn("agent: failed to index evidence references on reuse",
+								"nodeID", existing.ID, "err", refErr)
+						}
 					}
 					return existing.ID, nil
 				}
@@ -1350,6 +1356,10 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 		}); err != nil {
 			d.log.Warn("agent: failed to persist virtual node evidence, continuing",
 				"nodeUUID", p.NodeUUID, "err", err)
+		}
+		if _, refErr := graph.InsertEvidenceReferences(ctx, q, inserted.ID, p.EvidenceJSON); refErr != nil {
+			d.log.Warn("agent: failed to index virtual node evidence references, continuing",
+				"nodeUUID", p.NodeUUID, "err", refErr)
 		}
 	}
 

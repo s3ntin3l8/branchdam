@@ -1124,3 +1124,21 @@ LIMIT 1;
 SELECT id FROM media_nodes
 WHERE file_path >= ?1 AND file_path < ?2
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN');
+
+-- name: ListUnlinkedNodesByOriginalDocumentID :many
+-- Reverse lookup when a master with document_id arrives: find live UNLINKED
+-- children whose XMP:OriginalDocumentID matches it, capped at ?2 rows.
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+FROM media_nodes
+WHERE original_document_id = ?1
+  AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND graph_status = 'UNLINKED'
+ORDER BY id
+LIMIT ?2;

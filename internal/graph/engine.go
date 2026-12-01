@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
 
 // AutoAcceptThresholdForTier returns the confidence threshold for auto-accepting
@@ -72,6 +74,15 @@ func NewEngine(database *db.DB, log *slog.Logger, resolvers ...Resolver) *Engine
 	}
 }
 
+func (e *Engine) pathRewrites() []config.PathRewrite {
+	for _, r := range e.resolvers {
+		if ps, ok := r.(*ProjectSidecarResolver); ok {
+			return ps.Rewrites()
+		}
+	}
+	return nil
+}
+
 // ResolveAndCommit runs every resolver against child, merges their
 // candidates (max confidence per (parent, child, rel), evidence unioned),
 // and commits survivors inside one write transaction. Each candidate is
@@ -100,12 +111,36 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 		}
 	}
 	var all []Candidate
+	var extractedRefs []projectfile.Reference
+	var refsParsed bool
 	for _, r := range e.resolvers {
-		candidates, err := r.Resolve(ctx, child, e.lookup)
+		var (
+			candidates []Candidate
+			err        error
+		)
+		if rar, ok := r.(ReferenceAwareResolver); ok {
+			var rRefs []projectfile.Reference
+			candidates, rRefs, err = rar.ResolveWithReferences(ctx, child, e.lookup)
+			if rRefs != nil {
+				refsParsed = true
+				extractedRefs = append(extractedRefs, rRefs...)
+			}
+		} else {
+			candidates, err = r.Resolve(ctx, child, e.lookup)
+		}
 		if err != nil {
 			return nil, 0, fmt.Errorf("resolver %s: %w", r.Name(), err)
 		}
 		all = append(all, candidates...)
+	}
+
+	var existingRefs []sqlcgen.NodeReference
+	var refsErr error
+	if e.db != nil && (refsParsed || child.FileExt == "") {
+		existingRefs, refsErr = e.db.Reader.ListNodeReferences(ctx, child.ID)
+		if refsErr == nil && len(existingRefs) > 0 && child.FileExt == "" {
+			all = append(all, resolveEvidenceReferences(ctx, child, existingRefs, e.pathRewrites(), e.lookup)...)
+		}
 	}
 
 	merged := mergeCandidates(all)
@@ -121,13 +156,35 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 			break
 		}
 	}
-	if !eligible {
+
+	var desiredRefs []sqlcgen.InsertNodeReferenceParams
+	var refsChanged bool
+	if refsParsed && e.db != nil {
+		desiredRefs = normalizeNodeReferences(child.ID, extractedRefs)
+		if refsErr != nil {
+			refsChanged = len(desiredRefs) > 0
+		} else {
+			refsChanged = !equalNodeReferences(existingRefs, desiredRefs)
+		}
+	}
+
+	if !eligible && !refsChanged {
 		return nil, 0, nil
 	}
 
 	var committed []sqlcgen.MediaEdge
 	var created int
 	err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if refsChanged {
+			if err := q.DeleteNodeReferencesByNode(ctx, child.ID); err != nil {
+				return fmt.Errorf("clear node references: %w", err)
+			}
+			for _, ref := range desiredRefs {
+				if err := q.InsertNodeReference(ctx, ref); err != nil {
+					return fmt.Errorf("insert node reference: %w", err)
+				}
+			}
+		}
 		for _, c := range merged {
 			if c.Confidence < NeedsReviewFloor {
 				continue
@@ -144,6 +201,22 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 				e.log.Warn("graph: candidate edge would close a cycle, skipping",
 					"parent", c.ParentID, "child", c.ChildID, "rel", c.Rel, "resolver", c.Resolver)
 				continue
+			}
+
+			// Evidence references are a fallback for virtual/agent nodes when no
+			// authoritative edge exists yet. Never overwrite or resurrect an
+			// existing edge (e.g. an active or inactivated resolve_project_db
+			// membership edge) on the same (parent, child, rel) key.
+			if c.Resolver == "evidence_reference" {
+				if _, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+					SourceNodeID:     c.ParentID,
+					TargetNodeID:     c.ChildID,
+					RelationshipType: c.Rel,
+				}); getErr == nil {
+					continue
+				} else if !errors.Is(getErr, sql.ErrNoRows) {
+					return fmt.Errorf("check existing evidence edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
+				}
 			}
 
 			// Exact, not approximate: media_edges' UNIQUE (source_node_id,

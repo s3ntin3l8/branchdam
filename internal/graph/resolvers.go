@@ -569,27 +569,47 @@ func (r *ProjectSidecarResolver) SetRewrites(rewrites []config.PathRewrite) {
 	r.rewrites = rewrites
 }
 
+// Rewrites returns a snapshot of the configured operator prefix rewrites.
+func (r *ProjectSidecarResolver) Rewrites() []config.PathRewrite {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]config.PathRewrite, len(r.rewrites))
+	copy(out, r.rewrites)
+	return out
+}
+
 func (r *ProjectSidecarResolver) Name() string { return "project_sidecar" }
 func (r *ProjectSidecarResolver) Tier() int    { return 1 }
 
 func (r *ProjectSidecarResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
+	candidates, _, err := r.ResolveWithReferences(ctx, child, lookup)
+	return candidates, err
+}
+
+// ResolveWithReferences parses the project file once and returns both
+// resolved lineage candidates and the raw parsed references (non-nil when
+// child is a supported project/sidecar file that parsed cleanly).
+func (r *ProjectSidecarResolver) ResolveWithReferences(ctx context.Context, child Node, lookup Lookup) ([]Candidate, []projectfile.Reference, error) {
 	parser, ok := projectfile.GetParser(child.FilePath)
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	f, err := os.Open(child.FilePath)
 	if err != nil {
 		slog.Warn("project_sidecar resolver unable to open file", "path", child.FilePath, "err", err)
-		return nil, nil
+		return nil, nil, nil
 	}
 	defer func() { _ = f.Close() }()
 
 	refs, err := parser.Parse(ctx, f)
 	if err != nil {
 		slog.Warn("project_sidecar resolver failed to parse project file", "path", child.FilePath, "err", err)
-		return nil, nil
+		return nil, nil, nil
 	}
+
+	parsedRefs := make([]projectfile.Reference, len(refs))
+	copy(parsedRefs, refs)
 
 	var candidates []Candidate
 	seenParents := make(map[int64]bool)
@@ -683,23 +703,26 @@ func (r *ProjectSidecarResolver) Resolve(ctx context.Context, child Node, lookup
 		}
 	}
 
-	return candidates, nil
+	return candidates, parsedRefs, nil
 }
 
 func (r *ProjectSidecarResolver) resolveReference(ctx context.Context, rawPath, childPath string, lookup Lookup) *Node {
+	r.mu.RLock()
+	rewrites := r.rewrites
+	r.mu.RUnlock()
+	return resolveReferenceTarget(ctx, rawPath, childPath, 0, rewrites, lookup, "project_sidecar")
+}
+
+func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, childID int64, rewrites []config.PathRewrite, lookup Lookup, logName string) *Node {
 	// 1. Try exact container path match
-	if node, err := lookup.ByPath(ctx, rawPath); err == nil && node != nil {
+	if node, err := lookup.ByPath(ctx, rawPath); err == nil && node != nil && node.ID != childID {
 		return node
 	}
 
 	// 2. Try operator prefix rewrites
-	r.mu.RLock()
-	rewrites := r.rewrites
-	r.mu.RUnlock()
-
 	rewritten := applyPathRewrite(rawPath, rewrites)
 	if rewritten != rawPath {
-		if node, err := lookup.ByPath(ctx, rewritten); err == nil && node != nil {
+		if node, err := lookup.ByPath(ctx, rewritten); err == nil && node != nil && node.ID != childID {
 			return node
 		}
 	}
@@ -709,14 +732,20 @@ func (r *ProjectSidecarResolver) resolveReference(ctx context.Context, rawPath, 
 	if base != "" && base != "." && base != "/" {
 		nodes, err := lookup.ByFileName(ctx, base)
 		if err == nil {
-			if len(nodes) == 1 {
-				return &nodes[0]
+			var matches []Node
+			for _, n := range nodes {
+				if n.ID != childID {
+					matches = append(matches, n)
+				}
 			}
-			if len(nodes) > 1 {
-				slog.Warn("project_sidecar ambiguous reference match skipped",
+			if len(matches) == 1 {
+				return &matches[0]
+			}
+			if len(matches) > 1 {
+				slog.Warn(logName+" ambiguous reference match skipped",
 					"project_file", childPath,
 					"raw_reference", rawPath,
-					"candidate_count", len(nodes),
+					"candidate_count", len(matches),
 				)
 			}
 		}

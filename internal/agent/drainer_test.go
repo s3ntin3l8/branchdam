@@ -17,7 +17,10 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
 
 type testEnv struct {
@@ -2167,4 +2170,108 @@ func TestDrainer_VirtualNodeCreated_DuplicateFilePath_LegacyUnscoped(t *testing.
 	stats, err = drainer.DrainAll(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 0, stats.Failed)
+}
+
+func TestDrainer_AgentNodeLinkedWhenMasterScannedLater(t *testing.T) {
+	env := setupTestDB(t)
+	engine := graph.NewEngine(env.db, nil, graph.FilenameStemResolver{})
+	drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithEngine(engine))
+	ctx := context.Background()
+
+	// 1. Agent creates an export node before the master exists in the catalog.
+	childUUID := uuid.New().String()
+	enqueueEvent(t, env.db, agent.EventNodeCreated, agent.NodeCreatedPayload{
+		NodeUUID:     childUUID,
+		FilePath:     filepath.Join(env.exports, "IMG_0099.jpg"),
+		FilenameStem: strPtr("img_0099"),
+	})
+	stats, err := drainer.DrainAll(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.Processed)
+
+	childBefore, err := env.db.Reader.GetMediaNodeByUUID(ctx, childUUID)
+	require.NoError(t, err)
+	require.Equal(t, "UNLINKED", childBefore.GraphStatus)
+
+	// 2. Later, the master arrives via a scan on the archive location.
+	masterPath := filepath.Join(env.archive, "IMG_0099.cr2")
+	require.NoError(t, os.WriteFile(masterPath, []byte("raw master bytes"), 0o644))
+
+	pool := workers.New[string](2, 16)
+	poolCtx, cancelPool := context.WithCancel(ctx)
+	t.Cleanup(cancelPool)
+	pool.Run(poolCtx)
+
+	jobID, err := pipeline.RunScan(ctx, pipeline.ScanDeps{
+		DB:             env.db,
+		Guard:          env.guard,
+		Prober:         probe.New(),
+		Pool:           pool,
+		Engine:         engine,
+		FullHashPolicy: "never",
+	}, storage.Location{
+		ID:       env.locID3,
+		Name:     "archive",
+		RootPath: env.archive,
+		Tier:     "TIER3_MASTER_ARCHIVE",
+		ReadOnly: true,
+	})
+	require.NoError(t, err)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		job, err := env.db.Reader.GetScanJob(ctx, jobID)
+		require.NoError(t, err)
+		if job.State == "COMPLETED" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	childAfter, err := env.db.Reader.GetMediaNodeByUUID(ctx, childUUID)
+	require.NoError(t, err)
+	require.NotEqual(t, "UNLINKED", childAfter.GraphStatus)
+
+	master, err := env.db.Reader.GetLiveNodeByPath(ctx, masterPath)
+	require.NoError(t, err)
+	edges, err := env.db.Reader.ListEdgesByTarget(ctx, childAfter.ID)
+	require.NoError(t, err)
+	require.Len(t, edges, 1)
+	require.Equal(t, master.ID, edges[0].SourceNodeID)
+	require.Equal(t, "filename_stem", edges[0].Resolver)
+}
+
+func TestDrainer_ReverseResolutionOnMasterCreated(t *testing.T) {
+	env := setupTestDB(t)
+	engine := graph.NewEngine(env.db, nil, graph.FilenameStemResolver{})
+	drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithEngine(engine))
+	ctx := context.Background()
+
+	// Child created first -> UNLINKED.
+	childUUID := uuid.New().String()
+	enqueueEvent(t, env.db, agent.EventNodeCreated, agent.NodeCreatedPayload{
+		NodeUUID:     childUUID,
+		FilePath:     filepath.Join(env.exports, "IMG_0100.jpg"),
+		FilenameStem: strPtr("img_0100"),
+	})
+	_, err := drainer.DrainAll(ctx)
+	require.NoError(t, err)
+
+	childBefore, err := env.db.Reader.GetMediaNodeByUUID(ctx, childUUID)
+	require.NoError(t, err)
+	require.Equal(t, "UNLINKED", childBefore.GraphStatus)
+
+	// Master arrives via agent -> ResolveDependents links the child.
+	masterUUID := uuid.New().String()
+	enqueueEvent(t, env.db, agent.EventNodeCreated, agent.NodeCreatedPayload{
+		NodeUUID:     masterUUID,
+		FilePath:     filepath.Join(env.staging, "IMG_0100.cr2"),
+		FilenameStem: strPtr("img_0100"),
+	})
+	_, err = drainer.DrainAll(ctx)
+	require.NoError(t, err)
+
+	childAfter, err := env.db.Reader.GetMediaNodeByUUID(ctx, childUUID)
+	require.NoError(t, err)
+	require.NotEqual(t, "UNLINKED", childAfter.GraphStatus)
 }

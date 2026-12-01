@@ -679,7 +679,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	if s.engine != nil {
 		node, err := s.db.Reader.GetMediaNodeByUUID(ctx, nodeUUIDStr)
 		if err == nil {
-			_, _, _ = s.engine.ResolveAndCommit(ctx, graph.ToNode(node))
+			gNode := graph.ToNode(node)
+			_, _, _ = s.engine.ResolveAndCommit(ctx, gNode)
+			_, _ = s.engine.ResolveDependents(ctx, gNode, nil)
 		}
 	}
 

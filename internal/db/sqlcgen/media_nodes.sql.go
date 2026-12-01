@@ -2164,6 +2164,87 @@ func (q *Queries) ListTier3Candidates(ctx context.Context, arg ListTier3Candidat
 	return items, nil
 }
 
+const listUnlinkedNodesByOriginalDocumentID = `-- name: ListUnlinkedNodesByOriginalDocumentID :many
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+FROM media_nodes
+WHERE original_document_id = ?1
+  AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND graph_status = 'UNLINKED'
+ORDER BY id
+LIMIT ?2
+`
+
+type ListUnlinkedNodesByOriginalDocumentIDParams struct {
+	OriginalDocumentID sql.NullString
+	Limit              int64
+}
+
+// Reverse lookup when a master with document_id arrives: find live UNLINKED
+// children whose XMP:OriginalDocumentID matches it, capped at ?2 rows.
+func (q *Queries) ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg ListUnlinkedNodesByOriginalDocumentIDParams) ([]MediaNode, error) {
+	rows, err := q.db.QueryContext(ctx, listUnlinkedNodesByOriginalDocumentID, arg.OriginalDocumentID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaNode{}
+	for rows.Next() {
+		var i MediaNode
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeUuid,
+			&i.StorageLocationID,
+			&i.FilePath,
+			&i.FileName,
+			&i.FileExt,
+			&i.SizeBytes,
+			&i.MtimeUnix,
+			&i.FastHash,
+			&i.FullHash,
+			&i.Phash,
+			&i.IndexingStatus,
+			&i.GraphStatus,
+			&i.LifecycleState,
+			&i.SupersededBy,
+			&i.OriginalDocumentID,
+			&i.DocumentID,
+			&i.DerivedFromID,
+			&i.CapturedAtUnix,
+			&i.CameraModel,
+			&i.FilenameStem,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CameraSerial,
+			&i.LensModel,
+			&i.ThumbState,
+			&i.ThumbAttempts,
+			&i.SourcePathHash,
+			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markNodeMissing = `-- name: MarkNodeMissing :exec
 UPDATE media_nodes SET lifecycle_state = 'MISSING', updated_at = unixepoch()
 WHERE id = ?1 AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
