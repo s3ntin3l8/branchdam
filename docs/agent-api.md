@@ -611,7 +611,8 @@ is committed. Its response carries the result in headers, which saves a follow-u
 or non-admin browser principal, `404` unknown upload (including an upload that belongs to another
 device -- an upload ID is 128-bit random and only its creator may read, extend or delete it), `409`
 offset mismatch or already-complete upload, `413` the declared or sent length exceeds the limit,
-`503` no writable location configured or resumable uploads disabled.
+`429` too many partial uploads open for this principal, `503` no writable location configured or
+resumable uploads disabled.
 
 The ingest runs before the final `PATCH` responds, so a `204` always means the asset is committed.
 When it fails, that response carries the status above (`400`, `403` or `503`) and a stable `ERR_*`
@@ -623,6 +624,11 @@ ingest before it answers (so it never reports a finished upload that was not ing
 **Partial data** lives on the server's `/data` volume, never inside a storage location, and is
 reclaimed after 24 hours of inactivity (`DELETE` reclaims it immediately). A partial upload is not an
 asset: it is never listed, indexed or pruned until its final `PATCH` ingests it.
+
+**In-flight cap:** one principal (paired device or browser user) may hold at most 8 partial uploads at
+a time, so a client stuck in a create/retry loop cannot fill the volume. A further `POST` while 8 are
+open is `429 ERR_TOO_MANY_UPLOADS`; finishing (`PATCH` to the full length), `DELETE` or expiry frees
+the slot, and a retry after any of those succeeds.
 
 ---
 

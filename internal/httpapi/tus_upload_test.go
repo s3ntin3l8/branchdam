@@ -332,6 +332,7 @@ func TestTUSUpload_ReadOnlyLocationRefusedBeforeAnyByte(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode, "%s", body)
+	assert.NotContains(t, string(body), archiveDir, "the refusal must not leak the target path")
 
 	// Refused at creation: no staging directory, no bytes in the location.
 	staged, err := os.ReadDir(store.Root())
@@ -544,6 +545,47 @@ func TestTUSUpload_DeleteAbandonsTheUpload(t *testing.T) {
 	// Abandoning never commits a node.
 	_, err := srv.db.Reader.GetLiveNodeByPath(context.Background(), filepath.Join(archiveDir, "abandoned.jpg"))
 	require.Error(t, err)
+}
+
+// TestTUSUpload_TooManyInFlightUploadsIs429 pins the per-device cap: the
+// store's tus error reaches the client as a 429 with a stable code, and
+// DELETE frees the slot.
+func TestTUSUpload_TooManyInFlightUploadsIs429(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+	store, err := tusupload.NewStore(tusupload.Config{
+		Root:               filepath.Join(t.TempDir(), "tus"),
+		MaxSize:            DefaultMaxUploadSizeBytes,
+		MaxUploadsPerOwner: 1,
+	})
+	require.NoError(t, err)
+	store.SetComplete(srv.completeTUSUpload)
+	srv.tus = store
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	first := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", 16, tusMeta("filename", "first.jpg"))
+	tusCreateUpload(t, ts.URL+tusBrowserBasePath, "bob", 16, tusMeta("filename", "bob.jpg"))
+
+	// Alice's second in-flight upload is refused before any bytes.
+	req, err := http.NewRequest(http.MethodPost, ts.URL+tusBrowserBasePath, nil)
+	require.NoError(t, err)
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	req.Header.Set("Upload-Length", "16")
+	req.Header.Set("Upload-Metadata", tusMeta("filename", "second.jpg"))
+	req.Header.Set("X-Authentik-Username", "alice")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode, "%s", body)
+	assert.Contains(t, string(body), "ERR_TOO_MANY_UPLOADS")
+
+	// Abandoning the first upload frees the slot.
+	del := tusDelete(t, first, "alice")
+	_ = del.Body.Close()
+	require.Equal(t, http.StatusNoContent, del.StatusCode)
+	tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", 16, tusMeta("filename", "second.jpg"))
 }
 
 func TestTUSUpload_StagingRootInsideStorageLocationIsRefused(t *testing.T) {

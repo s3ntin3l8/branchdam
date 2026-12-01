@@ -46,6 +46,12 @@ const (
 	// sweep. One pass is a single ReadDir plus a stat per upload.
 	DefaultCleanupInterval = time.Hour
 
+	// DefaultMaxUploadsPerOwner bounds how many partial uploads one principal
+	// may have in flight. Each one can grow to MaxSize and keeps its bytes
+	// until the TTL sweep, so a client stuck in a create/retry loop would fill
+	// the /data volume without this bound.
+	DefaultMaxUploadsPerOwner = 8
+
 	stateFile = "meta.json"
 	dataFile  = "data"
 
@@ -64,6 +70,11 @@ const (
 // ErrUploadComplete is returned for a chunk write on an upload whose bytes
 // have already been ingested.
 var ErrUploadComplete = handler.NewError("ERR_UPLOAD_COMPLETE", "upload is already complete", http.StatusConflict)
+
+// ErrTooManyUploads is returned when a principal already has the configured
+// number of partial uploads in flight. It is a tus error so the handler
+// answers 429 with a stable code instead of a generic 500.
+var ErrTooManyUploads = handler.NewError("ERR_TOO_MANY_UPLOADS", "too many uploads in progress", http.StatusTooManyRequests)
 
 // completeUploadID matches every upload ID this store generates. Enforcing it
 // on read and delete keeps a client-supplied ID from ever addressing a path
@@ -120,6 +131,10 @@ type Config struct {
 	// CleanupInterval is how often Start sweeps. Zero means
 	// DefaultCleanupInterval.
 	CleanupInterval time.Duration
+	// MaxUploadsPerOwner bounds how many incomplete uploads one principal may
+	// have staged at once. Zero means DefaultMaxUploadsPerOwner; a negative
+	// value disables the bound.
+	MaxUploadsPerOwner int
 	// Log is the logger for sweep and ingest failures. Nil discards.
 	Log *slog.Logger
 }
@@ -127,18 +142,26 @@ type Config struct {
 // Store is a tusd handler.DataStore and handler.TerminaterDataStore backed by
 // the staging root.
 type Store struct {
-	root            string
-	maxSize         int64
-	partialTTL      time.Duration
-	cleanupInterval time.Duration
-	log             *slog.Logger
-	locker          *memorylocker.MemoryLocker
+	root               string
+	maxSize            int64
+	partialTTL         time.Duration
+	cleanupInterval    time.Duration
+	maxUploadsPerOwner int
+	log                *slog.Logger
+	locker             *memorylocker.MemoryLocker
 
 	completeMu sync.Mutex
 	complete   CompleteFunc
 
 	activeMu sync.Mutex
 	active   map[string]int
+
+	// ownerSlots records which incomplete uploads hold a slot of their
+	// owner's in-flight budget. Keyed by upload ID, not just counted, so a
+	// repeated release (a DELETE racing the expiry sweep) cannot free a slot
+	// a newer upload of the same owner now holds.
+	ownerMu    sync.Mutex
+	ownerSlots map[string]map[string]struct{}
 
 	startOnce sync.Once
 	wg        sync.WaitGroup
@@ -163,19 +186,29 @@ func NewStore(cfg Config) (*Store, error) {
 	if cfg.CleanupInterval <= 0 {
 		cfg.CleanupInterval = DefaultCleanupInterval
 	}
+	if cfg.MaxUploadsPerOwner == 0 {
+		cfg.MaxUploadsPerOwner = DefaultMaxUploadsPerOwner
+	}
 	log := cfg.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Store{
-		root:            cfg.Root,
-		maxSize:         cfg.MaxSize,
-		partialTTL:      cfg.PartialTTL,
-		cleanupInterval: cfg.CleanupInterval,
-		log:             log,
-		locker:          memorylocker.New(),
-		active:          make(map[string]int),
-	}, nil
+	s := &Store{
+		root:               cfg.Root,
+		maxSize:            cfg.MaxSize,
+		partialTTL:         cfg.PartialTTL,
+		cleanupInterval:    cfg.CleanupInterval,
+		maxUploadsPerOwner: cfg.MaxUploadsPerOwner,
+		log:                log,
+		locker:             memorylocker.New(),
+		active:             make(map[string]int),
+		ownerSlots:         make(map[string]map[string]struct{}),
+	}
+	// Seed the budget from partial uploads a previous process left behind, so
+	// a restart does not hand the same principal a fresh allowance on top of
+	// what is still on disk.
+	s.seedOwnerSlots()
+	return s, nil
 }
 
 // Root is the staging directory, for the HTTP layer's "not inside a storage
@@ -339,6 +372,10 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 	if err != nil {
 		return nil, err
 	}
+	if err := s.reserveOwnerSlot(owner, id); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
 	now := clock.Now().Unix()
 	st := state{
 		ID:             id,
@@ -355,14 +392,17 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 	f, err := os.OpenFile(dataPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		_ = os.RemoveAll(dir)
+		s.releaseOwnerSlot(owner, id)
 		return nil, fmt.Errorf("tusupload: create upload data file: %w", err)
 	}
 	if err := f.Close(); err != nil {
 		_ = os.RemoveAll(dir)
+		s.releaseOwnerSlot(owner, id)
 		return nil, fmt.Errorf("tusupload: close upload data file: %w", err)
 	}
 	if err := writeState(dir, &st); err != nil {
 		_ = os.RemoveAll(dir)
+		s.releaseOwnerSlot(owner, id)
 		return nil, err
 	}
 	return &upload{store: s, id: id, dir: dir, state: st}, nil
@@ -565,6 +605,9 @@ func (u *upload) finish(ctx context.Context) error {
 	if err := writeState(u.dir, &u.state); err != nil {
 		return err
 	}
+	// The upload no longer occupies a staging slot: its bytes are committed
+	// (or deduplicated) and the partial data is about to go.
+	u.store.releaseOwnerSlot(u.state.Owner, u.id)
 	// The bytes now live in their storage location (or were deduplicated);
 	// the staging copy is dead weight.
 	if err := os.Remove(u.dataPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -575,7 +618,68 @@ func (u *upload) finish(ctx context.Context) error {
 
 // Terminate implements handler.TerminatableUpload.
 func (u *upload) Terminate(_ context.Context) error {
-	return os.RemoveAll(u.dir)
+	if err := os.RemoveAll(u.dir); err != nil {
+		return err
+	}
+	// Free the in-flight slot with the bytes. A completed upload already
+	// released it when it was ingested, and releaseOwnerSlot is keyed by
+	// upload ID, so this cannot free a newer upload's slot.
+	u.store.releaseOwnerSlot(u.state.Owner, u.id)
+	return nil
+}
+
+// reserveOwnerSlot adds id to owner's in-flight budget, or returns
+// ErrTooManyUploads when the owner is already at the bound.
+func (s *Store) reserveOwnerSlot(owner, id string) error {
+	s.ownerMu.Lock()
+	defer s.ownerMu.Unlock()
+	if s.maxUploadsPerOwner > 0 && len(s.ownerSlots[owner]) >= s.maxUploadsPerOwner {
+		return ErrTooManyUploads
+	}
+	if s.ownerSlots[owner] == nil {
+		s.ownerSlots[owner] = make(map[string]struct{})
+	}
+	s.ownerSlots[owner][id] = struct{}{}
+	return nil
+}
+
+// releaseOwnerSlot frees id's budget slot. It is idempotent: releasing an ID
+// that no longer holds a slot (a DELETE after the expiry sweep already
+// reclaimed it) is a no-op, not a decrement of a newer upload's slot.
+func (s *Store) releaseOwnerSlot(owner, id string) {
+	if owner == "" {
+		return
+	}
+	s.ownerMu.Lock()
+	defer s.ownerMu.Unlock()
+	slots := s.ownerSlots[owner]
+	if slots == nil {
+		return
+	}
+	delete(slots, id)
+	if len(slots) == 0 {
+		delete(s.ownerSlots, owner)
+	}
+}
+
+// seedOwnerSlots accounts for partial uploads left by a previous process. An
+// upload whose state cannot be read is skipped: its owner is unknown, and the
+// expiry sweep reclaims it by directory mtime.
+func (s *Store) seedOwnerSlots() {
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !validID(entry.Name()) {
+			continue
+		}
+		st, err := readState(filepath.Join(s.root, entry.Name()))
+		if err != nil || st.Completed || st.Owner == "" {
+			continue
+		}
+		_ = s.reserveOwnerSlot(st.Owner, entry.Name())
+	}
 }
 
 func (s *Store) beginActive(id string) {
@@ -664,7 +768,7 @@ func (s *Store) CleanupExpired(now time.Time) (int, error) {
 			continue
 		}
 		dir := filepath.Join(s.root, entry.Name())
-		stale, staleErr := dirStale(dir, cutoff)
+		st, stale, staleErr := dirStale(dir, cutoff)
 		if staleErr != nil {
 			s.log.Warn("tusupload: inspect partial upload", "id", entry.Name(), "err", staleErr)
 			continue
@@ -676,6 +780,11 @@ func (s *Store) CleanupExpired(now time.Time) (int, error) {
 			s.log.Warn("tusupload: remove expired partial upload", "id", entry.Name(), "err", err)
 			continue
 		}
+		// Free the owner's in-flight slot with the bytes; otherwise an
+		// abandoned upload keeps blocking new ones past its TTL.
+		if st != nil && !st.Completed {
+			s.releaseOwnerSlot(st.Owner, entry.Name())
+		}
 		removed++
 	}
 	if removed > 0 {
@@ -685,20 +794,22 @@ func (s *Store) CleanupExpired(now time.Time) (int, error) {
 }
 
 // dirStale reports whether dir was last touched before cutoff, falling back to
-// the directory's own mtime when its state file is unreadable.
-func dirStale(dir string, cutoff time.Time) (bool, error) {
+// the directory's own mtime when its state file is unreadable. It also returns
+// the parsed state when there is one, so the caller can release its owner's
+// in-flight slot.
+func dirStale(dir string, cutoff time.Time) (*state, bool, error) {
 	st, err := readState(dir)
 	if err == nil && st.UpdatedUnix > 0 {
-		return time.Unix(st.UpdatedUnix, 0).Before(cutoff), nil
+		return st, time.Unix(st.UpdatedUnix, 0).Before(cutoff), nil
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+		return nil, false, err
 	}
 	info, statErr := os.Stat(dir)
 	if statErr != nil {
-		return false, statErr
+		return nil, false, statErr
 	}
-	return info.ModTime().Before(cutoff), nil
+	return st, info.ModTime().Before(cutoff), nil
 }
 
 // Start runs the expiry sweep in the background until ctx is cancelled. The

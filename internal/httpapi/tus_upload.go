@@ -312,18 +312,20 @@ func tusError(status int, code, message string) error {
 }
 
 // tusTargetError maps a target-location resolution failure onto a tus error.
+// Messages are fixed rather than err.Error(): the guard's read-only error
+// carries the target path, which is not the client's business.
 func tusTargetError(err error) error {
 	var readOnly *StorageLocationReadOnlyError
 	var readOnlyTier *storage.ErrReadOnlyTier
 	switch {
 	case errors.As(err, &readOnly), errors.As(err, &readOnlyTier):
-		return tusError(http.StatusForbidden, "ERR_READ_ONLY_TARGET", err.Error())
+		return tusError(http.StatusForbidden, "ERR_READ_ONLY_TARGET", "storage location is read-only")
 	case errors.Is(err, ErrStorageLocationNotFound),
 		errors.Is(err, ErrInvalidStorageLocation),
 		errors.Is(err, ErrStorageLocationInactive):
-		return tusError(http.StatusBadRequest, "ERR_INVALID_STORAGE_LOCATION", err.Error())
+		return tusError(http.StatusBadRequest, "ERR_INVALID_STORAGE_LOCATION", "invalid storage location")
 	case errors.Is(err, ErrNoWritableLocation), errors.Is(err, ErrDatabaseUnavailable):
-		return tusError(http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED", err.Error())
+		return tusError(http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured")
 	default:
 		return tusError(http.StatusInternalServerError, "ERR_INTERNAL_SERVER_ERROR", "failed to resolve the upload target")
 	}

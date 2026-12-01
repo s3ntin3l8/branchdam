@@ -85,6 +85,8 @@ zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
   rather than restarted.
 - Partial data stays on the server's `/data` volume -- never inside a storage location -- and is
   reclaimed after 24 hours of inactivity. Abandoning an upload explicitly (`DELETE`) frees it at once.
+  A device may keep at most 8 partial uploads open; a further create is `429 ERR_TOO_MANY_UPLOADS`
+  until one finishes, is deleted, or expires.
 - The single-request path is unchanged and remains the right choice for small files.
 - Full request/response contract: [`agent-api.md` §4.1](agent-api.md#41-resumable-uploads-apiv1agentuploadstus).
 

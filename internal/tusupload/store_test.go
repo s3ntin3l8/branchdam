@@ -228,3 +228,103 @@ func TestFinishUploadIsIdempotent(t *testing.T) {
 	require.NoError(t, u.FinishUpload(ctx))
 	assert.Equal(t, 1, calls)
 }
+
+// inFlightUpload creates a partial upload of the given owner and returns it.
+func inFlightUpload(t *testing.T, store *Store, owner string) (context.Context, handler.Upload) {
+	t.Helper()
+	ctx := WithOwner(context.Background(), owner)
+	u, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    4,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"a.jpg"}`},
+	})
+	require.NoError(t, err)
+	return ctx, u
+}
+
+// One principal cannot create partial uploads without bound: each one can grow
+// to MaxSize and holds its bytes for the TTL, so a create/retry loop would fill
+// the volume. Finishing, deleting or expiry frees the slot again.
+func TestNewUploadCapsInFlightUploadsPerOwner(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir(), MaxUploadsPerOwner: 2})
+	require.NoError(t, err)
+	const alice = "user:forward:alice"
+	ctx, first := inFlightUpload(t, store, alice)
+	_, second := inFlightUpload(t, store, alice)
+
+	// The third is refused with a tus error so the handler answers 429.
+	_, err = store.NewUpload(ctx, handler.FileInfo{
+		Size:    4,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"c.jpg"}`},
+	})
+	require.Error(t, err)
+	var tusErr handler.Error
+	require.True(t, errors.As(err, &tusErr))
+	assert.Equal(t, http.StatusTooManyRequests, tusErr.HTTPResponse.StatusCode)
+	assert.Equal(t, "ERR_TOO_MANY_UPLOADS", tusErr.ErrorCode)
+	staged, err := os.ReadDir(store.Root())
+	require.NoError(t, err)
+	assert.Len(t, staged, 2, "a refused creation must not leave a staging directory")
+
+	// The cap is per owner: another principal has its own budget.
+	_, bob := inFlightUpload(t, store, "user:forward:bob")
+
+	// DELETE frees the slot at once.
+	require.NoError(t, store.AsTerminatableUpload(second).Terminate(ctx))
+	_, third := inFlightUpload(t, store, alice)
+
+	// So does a completed ingest.
+	store.SetComplete(func(context.Context, Params, string) (*Result, error) {
+		return &Result{NodeUUID: "node-uuid", Status: "UPLOADED"}, nil
+	})
+	_, err = first.WriteChunk(ctx, 0, strings.NewReader("abcd"))
+	require.NoError(t, err)
+	require.NoError(t, first.FinishUpload(ctx))
+	_, fourth := inFlightUpload(t, store, alice)
+	assert.NotNil(t, fourth)
+	assert.NotNil(t, third)
+	assert.NotNil(t, bob)
+}
+
+// A partial upload reclaimed by the expiry sweep frees its owner's slot too;
+// otherwise an abandoned upload would block new ones past its TTL.
+func TestCleanupExpiredFreesOwnerSlot(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewStore(Config{Root: root, PartialTTL: time.Hour, MaxUploadsPerOwner: 1})
+	require.NoError(t, err)
+	ctx, u := inFlightUpload(t, store, "user:forward:alice")
+	info, err := u.GetInfo(ctx)
+	require.NoError(t, err)
+
+	dir := filepath.Join(root, info.ID)
+	st, err := readState(dir)
+	require.NoError(t, err)
+	st.UpdatedUnix = clock.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, writeState(dir, st))
+
+	removed, err := store.CleanupExpired(clock.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, removed)
+
+	// The slot is free again.
+	inFlightUpload(t, store, "user:forward:alice")
+}
+
+// A restart must not hand a principal a fresh allowance on top of the partial
+// uploads still sitting on disk.
+func TestNewStoreSeedsOwnerSlotsFromDisk(t *testing.T) {
+	root := t.TempDir()
+	first, err := NewStore(Config{Root: root, MaxUploadsPerOwner: 1})
+	require.NoError(t, err)
+	inFlightUpload(t, first, "user:forward:alice")
+
+	second, err := NewStore(Config{Root: root, MaxUploadsPerOwner: 1})
+	require.NoError(t, err)
+	_, err = second.NewUpload(WithOwner(context.Background(), "user:forward:alice"), handler.FileInfo{
+		Size:    4,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"b.jpg"}`},
+	})
+	require.Error(t, err, "the seeded partial upload already holds the only slot")
+	var tusErr handler.Error
+	require.True(t, errors.As(err, &tusErr))
+	assert.Equal(t, http.StatusTooManyRequests, tusErr.HTTPResponse.StatusCode)
+}
