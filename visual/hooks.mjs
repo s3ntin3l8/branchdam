@@ -13,6 +13,13 @@ const BLANK_TILE_PNG = Buffer.from(
 );
 
 export async function beforeScene({ context, scene }) {
+  if (scene.name === "asset-quality-disabled") {
+    // Keep the seeded scores available while simulating a disabled worker in the SPA.
+    await context.route("**/api/v1/smart-search/status", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), enabled: false } });
+    });
+  }
   // People are fetched from Immich in production; keep this UI fixture offline and deterministic.
   if (scene.name === "asset-people") {
     await context.route("**/api/v1/assets/*/people", (route) => route.fulfill({

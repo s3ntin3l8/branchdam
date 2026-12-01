@@ -107,6 +107,19 @@ describe("CollectionsPage", () => {
     await waitFor(() => expect(api.deleteCollection).toHaveBeenCalledWith(1));
   });
 
+  it("summarizes saved rating and quality thresholds and includes them in the link", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [{ ...MINE, query: { minRating: 4, minQuality: 80 } }],
+    });
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+    expect(mine).toHaveTextContent("rating ≥ 4 · quality ≥ 80");
+    expect(within(mine).getByRole("link", { name: MINE.name })).toHaveAttribute(
+      "href",
+      "/assets?minRating=4&minQuality=80&collection=1",
+    );
+  });
+
   it("flags a stored query that no longer validates instead of summarising it", async () => {
     vi.mocked(api.listCollections).mockResolvedValue({
       collections: [{ ...MINE, query: {}, queryValid: false }],

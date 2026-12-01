@@ -75,6 +75,16 @@ export const DEMO_CLIP_FRAMES = [
   { file: "DSC01302.ARW", frames: [{ ms: 0, desert: 0.25 }] },
 ];
 
+// Pinned to internal/quality.Version so the worker keeps these synthetic
+// measurements for its already-current CLIP scans. The face scores match
+// the demo's appearances in faces.mjs so the face refresh keeps them too.
+const DEMO_QUALITY_VERSION = "1";
+const DEMO_QUALITY = {
+  "DSC01101.ARW": { score: 93.8, sharpness: 525.8, exposure_mean: 0.48, clipped_pct: 1.2, face_score: 0.03744 },
+  "DSC01102.ARW": { score: 78.4, sharpness: 156.3, exposure_mean: 0.57, clipped_pct: 4.1, face_score: 0.029568 },
+  "DSC01103.ARW": { score: 49.5, sharpness: 22.1, exposure_mean: 0.79, clipped_pct: 18.3, face_score: 0.03024 },
+};
+
 /** A unit vector with the given weights per axis, padded on padAxis. */
 export function vectorOf(weights, padAxis) {
   const v = new Float32Array(CLIP_DIM);
@@ -111,8 +121,8 @@ export function encodeVec(v) {
 }
 
 /**
- * Writes the seeded vectors and their DONE scans into the database at dbPath,
- * after the scans and before smart search is switched on. The stamp is the
+ * Writes seeded vectors, DONE scans and quality scores into the database at
+ * dbPath after the scans and before smart search is switched on. The stamp is the
  * node's mtime_unix:size_bytes, as the worker records it, so the worker
  * treats these nodes as done and never re-embeds them.
  */
@@ -133,6 +143,9 @@ export async function seedSmartSearch({ dbPath, seededAt }) {
       `INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
        VALUES (?, 'DONE', '', 1, ?, ?, ?, ?)`,
     );
+    const insertMetadata = db.prepare(
+      "INSERT INTO node_metadata (node_id, source, key, value) VALUES (?, 'internal', ?, ?)",
+    );
     for (const { file, frames: list } of DEMO_CLIP_FRAMES) {
       const rows = findNode.all(file);
       if (rows.length !== 1) throw new Error(`demo smart search: ${rows.length} live assets named ${file}, want 1`);
@@ -142,6 +155,13 @@ export async function seedSmartSearch({ dbPath, seededAt }) {
         frames++;
       }
       insertState.run(node.id, DEMO_CLIP_MODEL, `${node.mtime_unix}:${node.size_bytes}`, list.length, seededAt);
+      const quality = DEMO_QUALITY[file];
+      if (quality) {
+        insertMetadata.run(node.id, "quality:version", DEMO_QUALITY_VERSION);
+        for (const [key, value] of Object.entries(quality)) {
+          insertMetadata.run(node.id, `quality:${key}`, String(value));
+        }
+      }
     }
     db.exec("COMMIT");
   } catch (err) {

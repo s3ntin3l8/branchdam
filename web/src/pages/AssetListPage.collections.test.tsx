@@ -81,7 +81,7 @@ describe("AssetListPage smart collections", () => {
 
   it("saves the current filters, without page or sort, as a collection", async () => {
     vi.mocked(api.createCollection).mockResolvedValue({ ...LISBON, id: 9, name: "Trams", shared: false, ownerUserId: 7 });
-    renderAt("/assets?q=tram&myUploads=true&page=3&sort=name_asc");
+    renderAt("/assets?q=tram&myUploads=true&page=3&sort=quality&minQuality=73");
     const open = await screen.findByRole("button", { name: "Save as collection" });
     await waitFor(() => expect(open).toBeEnabled());
     await userEvent.click(open);
@@ -89,7 +89,9 @@ describe("AssetListPage smart collections", () => {
     await userEvent.click(screen.getByLabelText("Share with every user"));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(api.createCollection).toHaveBeenCalledWith({ name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7 } }),
+      expect(api.createCollection).toHaveBeenCalledWith({
+        name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7, minQuality: 73 },
+      }),
     );
   });
 

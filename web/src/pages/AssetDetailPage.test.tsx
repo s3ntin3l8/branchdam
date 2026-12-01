@@ -11,6 +11,8 @@ vi.mock("../api/client", () => ({
   api: {
     getAsset: vi.fn(),
     getSimilarAssets: vi.fn().mockResolvedValue({ assets: [] }),
+    getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
+    getSmartSearchStatus: vi.fn(),
     listAssetTags: vi.fn().mockResolvedValue({ tags: [] }),
     listAssetAnnotations: vi.fn().mockResolvedValue({ annotations: [] }),
     addAssetTag: vi.fn(),
@@ -73,6 +75,36 @@ function renderWithClient() {
 }
 
 const otherAsset: Asset = { ...asset, id: 43, fileName: "a43.jpg", filePath: "/mnt/scratch/a43.jpg" };
+
+describe("AssetDetailPage quality", () => {
+  it("explains the stored measurements and shows a badge on a scored similar-asset card", async () => {
+    vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [asset], edges: [] });
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValueOnce({
+      enabled: true, configured: true, reachable: true, model: "", reindexing: false,
+      indexed: 2, backlog: 0, failed: 0, skipped: 0,
+    });
+    vi.mocked(api.getSimilarAssets).mockResolvedValueOnce({ assets: [{ ...otherAsset, distance: 4 }] });
+    const storedQuality = (nodeId: number, values: Record<string, string>) =>
+      Object.entries(values).map(([key, value]) => ({ nodeId, source: "internal", key: `quality:${key}`, value }));
+    vi.mocked(api.getAssetMetadata)
+      .mockResolvedValueOnce({ metadata: storedQuality(42, {
+        score: "86.3", sharpness: "312.5", exposure_mean: "0.48", clipped_pct: "1.2", face_score: "0.032",
+      }) })
+      .mockResolvedValueOnce({ metadata: storedQuality(43, { score: "71.2" }) });
+    renderWithClient();
+
+    const quality = within(await screen.findByRole("region", { name: "Quality score" }));
+    expect(quality.getByText("Quality 86.3/100")).toBeInTheDocument();
+    expect(quality.getByText("Sharpness")).toBeInTheDocument();
+    expect(quality.getByText("312.5")).toBeInTheDocument();
+    expect(quality.getByText("Exposure")).toBeInTheDocument();
+    expect(quality.getByText("48% brightness · 1.2% clipped")).toBeInTheDocument();
+    expect(quality.getByText("Face score")).toBeInTheDocument();
+    expect(quality.getByText("0.032")).toBeInTheDocument();
+    expect(await within(screen.getByRole("link", { name: /a43\.jpg/ })).findByText("Quality 71.2/100")).toBeInTheDocument();
+  });
+});
 
 // renderAt42AfterVisiting43 renders the page at /assets/43 first, then
 // navigates to /assets/42: 43 is then in the query cache, so navigating back
