@@ -521,6 +521,10 @@ type ListAssetsInput struct {
 	// Undescribed keeps assets with no description from any source
 	// (user or assistant). false disables it.
 	Undescribed bool `query:"undescribed"`
+	// MinQuality keeps assets whose quality score (0-100, computed by the
+	// smart-search worker; docs/smart-search.md "Quality scores") is at
+	// least this. Unscored assets never match. 0 disables it.
+	MinQuality int64 `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
 	// Smart is a semantic search (docs/smart-search.md): assets whose
 	// frames look like the text, e.g. "red car on a bridge". It combines
 	// with every other filter (only the filtered assets are ranked) and is
@@ -531,8 +535,9 @@ type ListAssetsInput struct {
 	// a 422 from Huma's enum validation before the handler runs. The
 	// default is relevance for smart, bm25 for q, otherwise id DESC;
 	// explicit newest uses id DESC. relevance without smart is id DESC.
+	// quality orders by quality score, best first, unscored assets last.
 	// Every sort tiebreaks on id so paging stays stable.
-	Sort string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc"`
+	Sort string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc,quality"`
 }
 
 // nameQueryParam normalises literal asset/user search input into
@@ -566,13 +571,14 @@ func assetFTSQuery(q string) sql.NullString {
 	return sql.NullString{String: strings.Join(terms, " AND "), Valid: true}
 }
 
-// metadataFilters are the capture-range, rating and label filters in the
+// metadataFilters are the capture-range, rating, label and quality filters in the
 // nullable form the list queries take.
 type metadataFilters struct {
 	capturedFrom, capturedTo sql.NullInt64
 	minRating                sql.NullInt64
 	label                    sql.NullString
 	undescribed              sql.NullInt64
+	minQuality               sql.NullFloat64
 }
 
 // metadataFilterParams validates and converts the capture-range, rating
@@ -614,6 +620,12 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	if in.Undescribed {
 		f.undescribed = sql.NullInt64{Int64: 1, Valid: true}
 	}
+	if in.MinQuality < 0 || in.MinQuality > 100 {
+		return f, huma.Error422UnprocessableEntity("minQuality must be between 0 and 100")
+	}
+	if in.MinQuality > 0 {
+		f.minQuality = sql.NullFloat64{Float64: float64(in.MinQuality), Valid: true}
+	}
 	return f, nil
 }
 
@@ -641,14 +653,14 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
 			})
 		}
 		if err != nil {
@@ -685,7 +697,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if !f.hasFilters() {
 		rows, err = s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: in.Limit, Offset: in.Offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
@@ -706,6 +718,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 			MinRating:         f.meta.minRating,
 			Label:             f.meta.label,
 			Undescribed:       f.meta.undescribed,
+			MinQuality:        f.meta.minQuality,
 			LifecycleState:    f.lifecycleState,
 			CameraModel:       f.cameraModel,
 			GraphStatus:       f.graphStatus,
@@ -804,7 +817,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
 		})
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
@@ -819,6 +832,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		MinRating:         f.meta.minRating,
 		Label:             f.meta.label,
 		Undescribed:       f.meta.undescribed,
+		MinQuality:        f.meta.minQuality,
 		LifecycleState:    f.lifecycleState,
 		CameraModel:       f.cameraModel,
 		GraphStatus:       f.graphStatus,

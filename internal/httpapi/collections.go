@@ -399,7 +399,7 @@ type CollectionAssetsInput struct {
 	ID     int64  `path:"id"`
 	Limit  int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	Offset int64  `query:"offset" default:"0" minimum:"0"`
-	Sort   string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc"`
+	Sort   string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc,quality"`
 }
 
 func (s *Server) handleCollectionAssets(ctx context.Context, in *CollectionAssetsInput) (*ListAssetsOutput, error) {

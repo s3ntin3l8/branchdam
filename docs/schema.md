@@ -348,6 +348,11 @@ the tag, person and location filters, so rating and label are not copied onto
 `description` from any source (a note does not count); it is a `NOT EXISTS`
 check on the same table, applied on every list path.
 
+`minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
+row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
+through the same `EXISTS` shape on `node_metadata`; an unscored node never
+matches `minQuality` and sorts last.
+
 ### Capture time extraction and sources
 
 `probe.capturedAt` resolves `media_nodes.captured_at_unix` using a fixed
@@ -740,7 +745,9 @@ Smart (semantic) search is described in [smart-search.md](smart-search.md). Its 
   same transaction; a `FAILED` or `SKIPPED` scan leaves them alone.
 - **`clip_scan_state`**: like `face_scan_state`: `DONE`/`SKIPPED`/`FAILED`, `attempts`,
   `model`, `stamp` (`mtime_unix:size_bytes`), `frames`. `ListClipScanCandidates` rescans a
-  node when its stamp or model differs and retries `FAILED` until 3 attempts. Candidates are
+  node when its stamp or model differs and retries `FAILED` until 3 attempts. It also lists a
+  node whose `node_metadata` `quality:version` is stale, to recompute its quality scores
+  ([smart-search.md](smart-search.md) "Quality scores"). Candidates are
   live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.
 
 - **`tag_rules`** (00058): a CLIP text prompt (`prompt`) that assigns `tag` (source `auto`)
@@ -777,7 +784,7 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`).
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
   capture-range check (`metadataFilterParams`); the capture range is stored as the instants the

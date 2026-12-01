@@ -106,7 +106,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?11, '[]')) AS j
+    FROM json_each(coalesce(?12, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -119,16 +119,17 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query,
-                   CAST(?10 AS INTEGER) AS undescribed,
-                   CAST(?11 AS TEXT) AS smart_query) AS p
+                   CAST(?9 AS REAL) AS min_quality,
+                   CAST(?10 AS TEXT) AS label_query,
+                   CAST(?11 AS INTEGER) AS undescribed,
+                   CAST(?12 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?12 OR ?12 IS NULL)
-  AND (camera_model = ?13 OR ?13 IS NULL)
-  AND (graph_status = ?14 OR ?14 IS NULL)
-  AND (storage_location_id = ?15 OR ?15 IS NULL)
-  AND (uploaded_by_user_id = ?16 OR ?16 IS NULL)
+WHERE (lifecycle_state = ?13 OR ?13 IS NULL)
+  AND (camera_model = ?14 OR ?14 IS NULL)
+  AND (graph_status = ?15 OR ?15 IS NULL)
+  AND (storage_location_id = ?16 OR ?16 IS NULL)
+  AND (uploaded_by_user_id = ?17 OR ?17 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -168,6 +169,13 @@ WHERE (lifecycle_state = ?12 OR ?12 IS NULL)
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 `
 
 type CountMediaNodesFilteredParams struct {
@@ -179,6 +187,7 @@ type CountMediaNodesFilteredParams struct {
 	CapturedFrom      sql.NullInt64
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
+	MinQuality        sql.NullFloat64
 	Label             sql.NullString
 	Undescribed       sql.NullInt64
 	Smart             sql.NullString
@@ -207,6 +216,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.CapturedFrom,
 		arg.CapturedTo,
 		arg.MinRating,
+		arg.MinQuality,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,
@@ -231,7 +241,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?11, '[]')) AS j
+    FROM json_each(coalesce(?12, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -244,9 +254,10 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query,
-                   CAST(?10 AS INTEGER) AS undescribed,
-                   CAST(?11 AS TEXT) AS smart_query) AS p
+                   CAST(?9 AS REAL) AS min_quality,
+                   CAST(?10 AS TEXT) AS label_query,
+                   CAST(?11 AS INTEGER) AS undescribed,
+                   CAST(?12 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -289,6 +300,13 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 `
 
 type CountMediaNodesSearchParams struct {
@@ -300,6 +318,7 @@ type CountMediaNodesSearchParams struct {
 	CapturedFrom sql.NullInt64
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
+	MinQuality   sql.NullFloat64
 	Label        sql.NullString
 	Undescribed  sql.NullInt64
 	Smart        sql.NullString
@@ -323,6 +342,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.CapturedFrom,
 		arg.CapturedTo,
 		arg.MinRating,
+		arg.MinQuality,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,
@@ -1307,7 +1327,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?13, '[]')) AS j
+    FROM json_each(coalesce(?14, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1327,10 +1347,11 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?8 AS INTEGER) AS captured_from,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
-                   CAST(?11 AS TEXT) AS label_query,
-                   CAST(?12 AS INTEGER) AS undescribed,
-                   CAST(?13 AS TEXT) AS smart_query,
-                   CAST(?14 AS TEXT) AS sort_key) AS p
+                   CAST(?11 AS REAL) AS min_quality,
+                   CAST(?12 AS TEXT) AS label_query,
+                   CAST(?13 AS INTEGER) AS undescribed,
+                   CAST(?14 AS TEXT) AS smart_query,
+                   CAST(?15 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -1373,6 +1394,13 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -1386,6 +1414,11 @@ ORDER BY
   CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
   CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_unix END ASC,
   CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_unix END DESC,
+  -- quality: best quality:score first; unscored nodes (NULL) sort last.
+  CASE WHEN p.sort_key = 'quality' THEN (
+       SELECT CAST(nq.value AS REAL) FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score') END DESC,
   CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
   id DESC
 LIMIT ?1 OFFSET ?2
@@ -1402,6 +1435,7 @@ type ListMediaNodesParams struct {
 	CapturedFrom sql.NullInt64
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
+	MinQuality   sql.NullFloat64
 	Label        sql.NullString
 	Undescribed  sql.NullInt64
 	Smart        sql.NullString
@@ -1433,6 +1467,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.CapturedFrom,
 		arg.CapturedTo,
 		arg.MinRating,
+		arg.MinQuality,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,
@@ -1501,7 +1536,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?13, '[]')) AS j
+    FROM json_each(coalesce(?14, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1521,17 +1556,18 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?8 AS INTEGER) AS captured_from,
                    CAST(?9 AS INTEGER) AS captured_to,
                    CAST(?10 AS INTEGER) AS min_rating,
-                   CAST(?11 AS TEXT) AS label_query,
-                   CAST(?12 AS INTEGER) AS undescribed,
-                   CAST(?13 AS TEXT) AS smart_query,
-                   CAST(?14 AS TEXT) AS sort_key) AS p
+                   CAST(?11 AS REAL) AS min_quality,
+                   CAST(?12 AS TEXT) AS label_query,
+                   CAST(?13 AS INTEGER) AS undescribed,
+                   CAST(?14 AS TEXT) AS smart_query,
+                   CAST(?15 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?15 OR ?15 IS NULL)
-  AND (camera_model = ?16 OR ?16 IS NULL)
-  AND (graph_status = ?17 OR ?17 IS NULL)
-  AND (storage_location_id = ?18 OR ?18 IS NULL)
-  AND (uploaded_by_user_id = ?19 OR ?19 IS NULL)
+WHERE (lifecycle_state = ?16 OR ?16 IS NULL)
+  AND (camera_model = ?17 OR ?17 IS NULL)
+  AND (graph_status = ?18 OR ?18 IS NULL)
+  AND (storage_location_id = ?19 OR ?19 IS NULL)
+  AND (uploaded_by_user_id = ?20 OR ?20 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -1571,6 +1607,13 @@ WHERE (lifecycle_state = ?15 OR ?15 IS NULL)
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -1584,6 +1627,11 @@ ORDER BY
   CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
   CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_unix END ASC,
   CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_unix END DESC,
+  -- quality: best quality:score first; unscored nodes (NULL) sort last.
+  CASE WHEN p.sort_key = 'quality' THEN (
+       SELECT CAST(nq.value AS REAL) FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score') END DESC,
   CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
   id DESC
 LIMIT ?1 OFFSET ?2
@@ -1600,6 +1648,7 @@ type ListMediaNodesFilteredParams struct {
 	CapturedFrom      sql.NullInt64
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
+	MinQuality        sql.NullFloat64
 	Label             sql.NullString
 	Undescribed       sql.NullInt64
 	Smart             sql.NullString
@@ -1637,6 +1686,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.CapturedFrom,
 		arg.CapturedTo,
 		arg.MinRating,
+		arg.MinQuality,
 		arg.Label,
 		arg.Undescribed,
 		arg.Smart,

@@ -310,6 +310,7 @@ export const api = {
     if (params.minRating) qs.set("minRating", String(params.minRating));
     if (params.label?.trim()) qs.set("label", params.label.trim());
     if (params.undescribed) qs.set("undescribed", "true");
+    if (params.minQuality) qs.set("minQuality", String(params.minQuality));
     if (params.smart?.trim()) qs.set("smart", params.smart.trim());
     // With smart the server defaults to relevance, so an explicit "newest"
     // must be sent; without it "newest" is the default and stays implicit.
