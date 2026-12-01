@@ -641,3 +641,81 @@ func TestBulkAssets_InheritTimeBudgetPagination(t *testing.T) {
 	assert.True(t, res2.HasMore)
 	assert.Equal(t, ids[1], res2.NextAfterID)
 }
+
+func TestBulkAssets_CombinedLocationAndInheritTimeBudget(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	srv.bulkInheritTimeBudget = time.Nanosecond
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "combo-budget", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+
+	const count = 3
+	results := make([]pipeline.Result, count)
+	for i := range count {
+		name := fmt.Sprintf("combo_%03d.jpg", i)
+		results[i] = pipeline.Result{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: fmt.Sprintf("%016x", i+1),
+		}
+	}
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, ids, count)
+	slices.Sort(ids)
+
+	type bulkResp struct {
+		Total       int   `json:"total"`
+		Succeeded   int   `json:"succeeded"`
+		Failed      int   `json:"failed"`
+		HasMore     bool  `json:"hasMore"`
+		NextAfterID int64 `json:"nextAfterId"`
+	}
+
+	// Combining location + inheritMetadata must advance the cursor monotonically
+	// and never overwrite stoppedAtID backward.
+	body1, _ := json.Marshal(map[string]any{
+		"nodeIds": ids,
+		"operations": map[string]any{
+			"location":        map[string]any{"lat": 48.1, "lon": 11.5},
+			"inheritMetadata": true,
+		},
+	})
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body1))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res1 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res1))
+	assert.Equal(t, 1, res1.Total)
+	assert.True(t, res1.HasMore)
+	assert.Equal(t, ids[0], res1.NextAfterID)
+
+	body2, _ := json.Marshal(map[string]any{
+		"nodeIds": ids,
+		"afterId": res1.NextAfterID,
+		"operations": map[string]any{
+			"location":        map[string]any{"lat": 48.1, "lon": 11.5},
+			"inheritMetadata": true,
+		},
+	})
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body2))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var res2 bulkResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res2))
+	assert.Equal(t, 1, res2.Total)
+	assert.True(t, res2.HasMore)
+	assert.Equal(t, ids[1], res2.NextAfterID)
+}

@@ -512,18 +512,20 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 			errs = append(errs, chunkErrs...)
 			inheritTargets = append(inheritTargets, chunkInherit...)
 
-			for i, id := range locTouched {
-				if ctx.Err() != nil {
-					if committedNodes > 0 {
-						_ = writeBulkAudit(true, committedNodes)
+			if !ops.inheritMetadata {
+				for i, id := range locTouched {
+					if ctx.Err() != nil {
+						if committedNodes > 0 {
+							_ = writeBulkAudit(true, committedNodes)
+						}
+						return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 					}
-					return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
+					if needsInheritBudget && i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
+						stoppedAtID = locTouched[i-1]
+						break
+					}
+					s.autoInherit(ctx, id)
 				}
-				if needsInheritBudget && i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
-					stoppedAtID = locTouched[i-1]
-					break
-				}
-				s.autoInherit(ctx, id)
 			}
 		}
 	} else if ops.inheritMetadata {
