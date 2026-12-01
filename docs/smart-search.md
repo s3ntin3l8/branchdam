@@ -57,6 +57,53 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 - **Errors.** `503` while smart search is off, while the service is unreachable, or while the
   index is loading after a model change. Lists without `smart` are unaffected.
 
+## Quality scores
+
+Culling signals for finding the sharp, well-exposed takes of a shoot. The smart-search
+worker measures them on the frames it already samples (no extra decode or ffmpeg call;
+before the 448 px CLIP resize), so they exist only while smart search is enabled and the
+machine-learning service is reachable. Code: `internal/quality` (pure functions on an
+`image.Image`), `internal/smartsearch/worker.go` (storage).
+
+- **Per frame.** The frame is reduced to Rec. 601 luma (0–255), box-averaged down to 512 px
+  on the long edge.
+  - *Sharpness*: the variance of the 4-neighbour Laplacian. Higher is sharper; a blurred or
+    out-of-focus frame scores far lower.
+  - *Exposure*: mean luminance (0 black to 1 white), and the percentage of pixels that are
+    clipped highlights (luma ≥ 250) or crushed shadows (luma ≤ 5).
+- **Per node.** Stored as `node_metadata` rows, source `internal`:
+
+  | Key | Value |
+  |---|---|
+  | `quality:sharpness` | best sharpness over the frames (one sharp frame makes a usable take) |
+  | `quality:exposure_mean` | median mean luminance over the frames, 0–1 |
+  | `quality:clipped_pct` | median clipped-highlight plus crushed-shadow percentage, 0–100 |
+  | `quality:face_score` | only when the node has face appearances: best detection score × the face box's share of the frame area |
+  | `quality:score` | the combined score, 0–100 |
+  | `quality:version` | the `quality.Version` the scores were computed with |
+
+- **Combined score.** With `S = min(1, ln(1 + sharpness) / ln(501))`,
+  `E = 0.5 · (1 − 2·|exposure_mean − 0.5|) + 0.5 · max(0, 1 − clipped_pct / 30)` and
+  `F = min(1, face_score / 0.05)`:
+  `score = 100 · (0.6·S + 0.4·E)` without faces, `100 · (0.5·S + 0.3·E + 0.2·F)` with faces.
+  A sharpness of 500 counts as fully sharp; a 0.8-confidence face covering 6.25 % of the frame
+  counts as a full-weight face.
+- **Faces.** Face recognition runs on its own schedule. Each pass first brings
+  `quality:face_score` and `quality:score` up to date for nodes whose face appearances
+  changed since their quality scan, from the stored metrics alone (no decode).
+- **Backfill and versioning.** A node is a candidate while its `quality:version` row differs
+  from `quality.Version`. Existing nodes are scored on the worker's next pass, and bumping the
+  version (any change to the metrics or the formula) recomputes every score. When the node's
+  CLIP vectors are current, only the quality scores are recomputed: frames are sampled and
+  measured, nothing is re-encoded, and `node_clip_frames`, `clip_scan_state` and the index
+  stay as they are. These nodes count in the status `backlog`. A scan that decodes no frame
+  keeps any earlier scores but is still stamped, so it is not retried every pass.
+- **API.** `GET /api/v1/assets?sort=quality` lists the best score first, with unscored assets
+  last (newest first among them). `minQuality` (1–100) keeps assets scoring at least that;
+  unscored assets never match. Both combine with every other filter, work in smart
+  collections (`minQuality` is stored, the sort is not) and in MCP `search_assets`.
+  Proxies are not scanned, so they have no score of their own.
+
 ## Tag rules
 
 A tag rule turns a text prompt into a dynamic tag: "tag `beach` when frames match *a photo

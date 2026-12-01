@@ -725,6 +725,9 @@ export interface AssetQueryParams {
   label?: string;
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
+  // minQuality (1-100) keeps assets whose quality score (computed by the
+  // smart-search worker) is at least this; unscored assets never match.
+  minQuality?: number;
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
   smart?: string;
@@ -741,7 +744,9 @@ export type AssetSort =
   | "created_asc"
   | "created_desc"
   | "captured_asc"
-  | "captured_desc";
+  | "captured_desc"
+  // quality: best quality score first, unscored assets last.
+  | "quality";
 
 // Who wrote a tag. Precedence on the one row per (asset, tag):
 // user > assistant > embedded (a keyword in the file) > auto (a machine
@@ -824,6 +829,7 @@ export interface CollectionQuery {
   capturedTo?: string;
   minRating?: number;
   label?: string;
+  minQuality?: number;
 }
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card

@@ -7,6 +7,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/quality"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
@@ -116,7 +118,11 @@ func (s *Server) handleSmartSearchStatus(ctx context.Context, _ *struct{}) (*Sma
 			out.Body.Skipped = r.Count
 		}
 	}
-	if out.Body.Backlog, err = s.db.Reader.CountClipScanBacklog(ctx, cfg.Model); err != nil {
+	// The backlog includes nodes waiting only for a quality-score
+	// recompute (a new quality.Version), as the worker lists them.
+	if out.Body.Backlog, err = s.db.Reader.CountClipScanBacklog(ctx, sqlcgen.CountClipScanBacklogParams{
+		Model: cfg.Model, QualityVersion: quality.Version,
+	}); err != nil {
 		return nil, huma.Error500InternalServerError("smart search status", err)
 	}
 	return out, nil

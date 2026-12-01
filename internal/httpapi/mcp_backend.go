@@ -48,6 +48,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		MinRating:         in.MinRating,
 		Label:             in.Label,
 		Undescribed:       in.Undescribed,
+		MinQuality:        in.MinQuality,
 		Smart:             in.Smart,
 		Sort:              in.Sort,
 	}

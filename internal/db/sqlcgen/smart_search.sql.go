@@ -29,12 +29,21 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (s.node_id IS NULL
        OR s.model <> ?1
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (s.state = 'FAILED' AND s.attempts < 3))
+       OR (s.state = 'FAILED' AND s.attempts < 3)
+       OR NOT EXISTS (
+           SELECT 1 FROM node_metadata qv
+           WHERE qv.node_id = n.id AND qv.source = 'internal'
+             AND qv.key = 'quality:version' AND qv.value = ?2))
 `
 
+type CountClipScanBacklogParams struct {
+	Model          string
+	QualityVersion string
+}
+
 // How many nodes ListClipScanCandidates would still return (status).
-func (q *Queries) CountClipScanBacklog(ctx context.Context, model string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countClipScanBacklog, model)
+func (q *Queries) CountClipScanBacklog(ctx context.Context, arg CountClipScanBacklogParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countClipScanBacklog, arg.Model, arg.QualityVersion)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -144,7 +153,10 @@ SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = ?1
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-                 THEN s.attempts ELSE 0 END AS INTEGER) AS attempts
+                 THEN s.attempts ELSE 0 END AS INTEGER) AS attempts,
+       CAST(CASE WHEN s.state = 'DONE' AND s.model = ?1
+                      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                 THEN 1 ELSE 0 END AS INTEGER) AS clip_current
 FROM media_nodes n
 LEFT JOIN clip_scan_state s ON s.node_id = n.id
 WHERE n.id > ?2
@@ -163,23 +175,29 @@ WHERE n.id > ?2
   AND (s.node_id IS NULL
        OR s.model <> ?1
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (s.state = 'FAILED' AND s.attempts < 3))
+       OR (s.state = 'FAILED' AND s.attempts < 3)
+       OR NOT EXISTS (
+           SELECT 1 FROM node_metadata qv
+           WHERE qv.node_id = n.id AND qv.source = 'internal'
+             AND qv.key = 'quality:version' AND qv.value = ?3))
 ORDER BY n.id
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListClipScanCandidatesParams struct {
-	Model   string
-	AfterID int64
-	Lim     int64
+	Model          string
+	AfterID        int64
+	QualityVersion string
+	Lim            int64
 }
 
 type ListClipScanCandidatesRow struct {
-	ID       int64
-	FilePath string
-	FileExt  string
-	Stamp    string
-	Attempts int64
+	ID          int64
+	FilePath    string
+	FileExt     string
+	Stamp       string
+	Attempts    int64
+	ClipCurrent int64
 }
 
 // Nodes the smart-search worker still has to embed, in node-id order after
@@ -189,8 +207,16 @@ type ListClipScanCandidatesRow struct {
 // the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
 // FAILED scan is retried until it has failed 3 times for the same stamp and
 // model. .lrf is a DJI low-res proxy and is left out.
+// A node is also listed when its quality:version row (internal/quality)
+// is not quality_version; clip_current then says its CLIP vectors are
+// already current, so the worker recomputes only the quality scores.
 func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listClipScanCandidates, arg.Model, arg.AfterID, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listClipScanCandidates,
+		arg.Model,
+		arg.AfterID,
+		arg.QualityVersion,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +230,7 @@ func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCa
 			&i.FileExt,
 			&i.Stamp,
 			&i.Attempts,
+			&i.ClipCurrent,
 		); err != nil {
 			return nil, err
 		}
@@ -273,14 +300,15 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query,
-                   CAST(?10 AS INTEGER) AS undescribed) AS p
+                   CAST(?9 AS REAL) AS min_quality,
+                   CAST(?10 AS TEXT) AS label_query,
+                   CAST(?11 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?11 OR ?11 IS NULL)
-  AND (camera_model = ?12 OR ?12 IS NULL)
-  AND (graph_status = ?13 OR ?13 IS NULL)
-  AND (storage_location_id = ?14 OR ?14 IS NULL)
-  AND (uploaded_by_user_id = ?15 OR ?15 IS NULL)
+WHERE (lifecycle_state = ?12 OR ?12 IS NULL)
+  AND (camera_model = ?13 OR ?13 IS NULL)
+  AND (graph_status = ?14 OR ?14 IS NULL)
+  AND (storage_location_id = ?15 OR ?15 IS NULL)
+  AND (uploaded_by_user_id = ?16 OR ?16 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
@@ -318,6 +346,13 @@ WHERE (lifecycle_state = ?11 OR ?11 IS NULL)
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 ORDER BY media_nodes.id
 `
 
@@ -330,6 +365,7 @@ type ListMediaNodeIDsFilteredParams struct {
 	CapturedFrom      sql.NullInt64
 	CapturedTo        sql.NullInt64
 	MinRating         sql.NullInt64
+	MinQuality        sql.NullFloat64
 	Label             sql.NullString
 	Undescribed       sql.NullInt64
 	LifecycleState    sql.NullString
@@ -356,6 +392,7 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.CapturedFrom,
 		arg.CapturedTo,
 		arg.MinRating,
+		arg.MinQuality,
 		arg.Label,
 		arg.Undescribed,
 		arg.LifecycleState,
@@ -403,8 +440,9 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?6 AS INTEGER) AS captured_from,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS TEXT) AS label_query,
-                   CAST(?10 AS INTEGER) AS undescribed) AS p
+                   CAST(?9 AS REAL) AS min_quality,
+                   CAST(?10 AS TEXT) AS label_query,
+                   CAST(?11 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -444,6 +482,13 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 ORDER BY media_nodes.id
 `
 
@@ -456,6 +501,7 @@ type ListMediaNodeIDsSearchParams struct {
 	CapturedFrom sql.NullInt64
 	CapturedTo   sql.NullInt64
 	MinRating    sql.NullInt64
+	MinQuality   sql.NullFloat64
 	Label        sql.NullString
 	Undescribed  sql.NullInt64
 }
@@ -478,6 +524,7 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.CapturedFrom,
 		arg.CapturedTo,
 		arg.MinRating,
+		arg.MinQuality,
 		arg.Label,
 		arg.Undescribed,
 	)
@@ -528,6 +575,105 @@ func (q *Queries) ListProxyMasters(ctx context.Context) ([]ListProxyMastersRow, 
 	for rows.Next() {
 		var i ListProxyMastersRow
 		if err := rows.Scan(&i.ProxyID, &i.MasterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQualityFaceBoxes = `-- name: ListQualityFaceBoxes :many
+SELECT best_score, x1, y1, x2, y2 FROM face_appearances
+WHERE node_id = ?1 ORDER BY id
+`
+
+type ListQualityFaceBoxesRow struct {
+	BestScore float64
+	X1        float64
+	Y1        float64
+	X2        float64
+	Y2        float64
+}
+
+// A node's face appearances (detection score and box in 0..1 of the
+// frame) for its quality:face_score (internal/quality FaceScore).
+func (q *Queries) ListQualityFaceBoxes(ctx context.Context, nodeID int64) ([]ListQualityFaceBoxesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listQualityFaceBoxes, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQualityFaceBoxesRow{}
+	for rows.Next() {
+		var i ListQualityFaceBoxesRow
+		if err := rows.Scan(
+			&i.BestScore,
+			&i.X1,
+			&i.Y1,
+			&i.X2,
+			&i.Y2,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQualityFaceRefresh = `-- name: ListQualityFaceRefresh :many
+SELECT CAST(r.node_id AS INTEGER) AS node_id, CAST(coalesce(r.face, -1) AS REAL) AS face_score
+FROM (SELECT q.node_id AS node_id,
+             (SELECT MAX(a.best_score * max(a.x2 - a.x1, 0) * max(a.y2 - a.y1, 0))
+              FROM face_appearances a WHERE a.node_id = q.node_id) AS face,
+             (SELECT CAST(fs.value AS REAL) FROM node_metadata fs
+              WHERE fs.node_id = q.node_id AND fs.source = 'internal'
+                AND fs.key = 'quality:face_score') AS stored_face
+      FROM node_metadata q
+      WHERE q.source = 'internal' AND q.key = 'quality:sharpness'
+        AND q.node_id > ?1) AS r
+WHERE (r.face IS NULL AND r.stored_face IS NOT NULL)
+   OR (r.face IS NOT NULL AND (r.stored_face IS NULL OR abs(r.face - r.stored_face) > 0.000001))
+ORDER BY r.node_id
+LIMIT ?2
+`
+
+type ListQualityFaceRefreshParams struct {
+	AfterID int64
+	Lim     int64
+}
+
+type ListQualityFaceRefreshRow struct {
+	NodeID    int64
+	FaceScore float64
+}
+
+// Nodes with stored quality metrics whose quality:face_score no longer
+// matches their face appearances (the face worker ran after the quality
+// scan, or rescanned): face_score is MAX(best_score * box area) over the
+// node's appearances, -1 when it has none (drop the stored value). A
+// tolerance absorbs the text round-trip of the stored value.
+func (q *Queries) ListQualityFaceRefresh(ctx context.Context, arg ListQualityFaceRefreshParams) ([]ListQualityFaceRefreshRow, error) {
+	rows, err := q.db.QueryContext(ctx, listQualityFaceRefresh, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQualityFaceRefreshRow{}
+	for rows.Next() {
+		var i ListQualityFaceRefreshRow
+		if err := rows.Scan(&i.NodeID, &i.FaceScore); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

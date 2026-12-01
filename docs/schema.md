@@ -347,6 +347,11 @@ the tag, person and location filters, so rating and label are not copied onto
 `description` from any source (a note does not count); it is a `NOT EXISTS`
 check on the same table, applied on every list path.
 
+`minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
+row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
+through the same `EXISTS` shape on `node_metadata`; an unscored node never
+matches `minQuality` and sorts last.
+
 ### Capture time extraction and sources
 
 `probe.capturedAt` resolves `media_nodes.captured_at_unix` using a fixed
@@ -771,7 +776,7 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`).
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
   capture-range check (`metadataFilterParams`); the capture range is stored as the instants the

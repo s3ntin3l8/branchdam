@@ -24,6 +24,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -65,6 +66,13 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 ORDER BY media_nodes.id;
 
 -- name: ListMediaNodeIDsFiltered :many
@@ -87,6 +95,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -136,6 +145,13 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state') OR sqlc.narg('lifecycle_st
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
        WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
 ORDER BY media_nodes.id;
 
 -- name: ListClipScanCandidates :many
@@ -146,11 +162,17 @@ ORDER BY media_nodes.id;
 -- the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
 -- FAILED scan is retried until it has failed 3 times for the same stamp and
 -- model. .lrf is a DJI low-res proxy and is left out.
+-- A node is also listed when its quality:version row (internal/quality)
+-- is not quality_version; clip_current then says its CLIP vectors are
+-- already current, so the worker recomputes only the quality scores.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-                 THEN s.attempts ELSE 0 END AS INTEGER) AS attempts
+                 THEN s.attempts ELSE 0 END AS INTEGER) AS attempts,
+       CAST(CASE WHEN s.state = 'DONE' AND s.model = sqlc.arg('model')
+                      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                 THEN 1 ELSE 0 END AS INTEGER) AS clip_current
 FROM media_nodes n
 LEFT JOIN clip_scan_state s ON s.node_id = n.id
 WHERE n.id > sqlc.arg('after_id')
@@ -169,7 +191,11 @@ WHERE n.id > sqlc.arg('after_id')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (s.state = 'FAILED' AND s.attempts < 3))
+       OR (s.state = 'FAILED' AND s.attempts < 3)
+       OR NOT EXISTS (
+           SELECT 1 FROM node_metadata qv
+           WHERE qv.node_id = n.id AND qv.source = 'internal'
+             AND qv.key = 'quality:version' AND qv.value = sqlc.arg('quality_version')))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
@@ -193,7 +219,11 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (s.state = 'FAILED' AND s.attempts < 3));
+       OR (s.state = 'FAILED' AND s.attempts < 3)
+       OR NOT EXISTS (
+           SELECT 1 FROM node_metadata qv
+           WHERE qv.node_id = n.id AND qv.source = 'internal'
+             AND qv.key = 'quality:version' AND qv.value = sqlc.arg('quality_version')));
 
 -- name: UpsertClipScanState :exec
 INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
@@ -233,3 +263,30 @@ ORDER BY e.target_node_id, e.source_node_id;
 -- Every scan state row (tests and diagnostics).
 SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
 FROM clip_scan_state ORDER BY node_id;
+
+-- name: ListQualityFaceRefresh :many
+-- Nodes with stored quality metrics whose quality:face_score no longer
+-- matches their face appearances (the face worker ran after the quality
+-- scan, or rescanned): face_score is MAX(best_score * box area) over the
+-- node's appearances, -1 when it has none (drop the stored value). A
+-- tolerance absorbs the text round-trip of the stored value.
+SELECT CAST(r.node_id AS INTEGER) AS node_id, CAST(coalesce(r.face, -1) AS REAL) AS face_score
+FROM (SELECT q.node_id AS node_id,
+             (SELECT MAX(a.best_score * max(a.x2 - a.x1, 0) * max(a.y2 - a.y1, 0))
+              FROM face_appearances a WHERE a.node_id = q.node_id) AS face,
+             (SELECT CAST(fs.value AS REAL) FROM node_metadata fs
+              WHERE fs.node_id = q.node_id AND fs.source = 'internal'
+                AND fs.key = 'quality:face_score') AS stored_face
+      FROM node_metadata q
+      WHERE q.source = 'internal' AND q.key = 'quality:sharpness'
+        AND q.node_id > sqlc.arg('after_id')) AS r
+WHERE (r.face IS NULL AND r.stored_face IS NOT NULL)
+   OR (r.face IS NOT NULL AND (r.stored_face IS NULL OR abs(r.face - r.stored_face) > 0.000001))
+ORDER BY r.node_id
+LIMIT sqlc.arg('lim');
+
+-- name: ListQualityFaceBoxes :many
+-- A node's face appearances (detection score and box in 0..1 of the
+-- frame) for its quality:face_score (internal/quality FaceScore).
+SELECT best_score, x1, y1, x2, y2 FROM face_appearances
+WHERE node_id = sqlc.arg('node_id') ORDER BY id;

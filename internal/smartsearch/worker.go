@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/immichml"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/quality"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
@@ -279,13 +281,17 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := w.maybeSweep(ctx, enc, cfg.Model); err != nil {
 		return stats, err
 	}
+	// Face scores that changed since the quality scan need no decode.
+	if err := w.refreshFaceScores(ctx); err != nil {
+		return stats, err
+	}
 	changed := func(now Config) bool {
 		return !now.Usable() || now.MLURL != cfg.MLURL || now.Model != cfg.Model
 	}
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
-			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
+			AfterID: after, Model: cfg.Model, QualityVersion: quality.Version, Lim: int64(w.batchSize),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list smart search candidates: %w", err)
@@ -368,6 +374,10 @@ type scanResult struct {
 	state  string
 	reason string
 	frames []Frame
+	// quality is the node's aggregate over the decoded frames (hasQuality
+	// false when none decoded).
+	quality    quality.Node
+	hasQuality bool
 }
 
 // process embeds one node: sampling and encoding with no transaction open
@@ -376,9 +386,21 @@ type scanResult struct {
 // short transaction) the node's auto tags from rules. An unavailable
 // service returns ErrUnavailable and records nothing.
 func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model string, rules []rule, row sqlcgen.ListClipScanCandidatesRow) (string, error) {
-	res, err := w.scan(ctx, enc, cfg, row)
+	// CLIP vectors already current: only the quality scores are stale
+	// (a new quality.Version). Sample and measure, encode nothing, and
+	// leave the frames, scan state and index alone.
+	qualityOnly := row.ClipCurrent == 1
+	res, err := w.scan(ctx, enc, cfg, row, qualityOnly)
 	if err != nil {
 		return "", err
+	}
+	if qualityOnly {
+		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			return writeQuality(ctx, q, row.ID, res)
+		}); err != nil {
+			return "", fmt.Errorf("node %d: save quality scores: %w", row.ID, err)
+		}
+		return "QUALITY", nil
 	}
 	attempts := int64(0)
 	if res.state == "FAILED" {
@@ -399,6 +421,9 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 				}
 			}
 		}
+		if err := writeQuality(ctx, q, row.ID, res); err != nil {
+			return err
+		}
 		return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
 			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
 			Model: model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
@@ -417,7 +442,9 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 	return res.state, nil
 }
 
-func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.ListClipScanCandidatesRow) (scanResult, error) {
+// scan samples row's frames and, unless qualityOnly, encodes them. The
+// quality metrics are measured on the same decoded frames: no extra decode.
+func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.ListClipScanCandidatesRow, qualityOnly bool) (scanResult, error) {
 	// The source must resolve inside a configured storage location; ffmpeg
 	// and the still decoder only ever read it.
 	if w.guard != nil {
@@ -467,6 +494,14 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 	}
 
 	res := scanResult{state: "DONE"}
+	metrics := make([]quality.Metrics, len(images))
+	for i, img := range images {
+		metrics[i] = quality.Measure(img)
+	}
+	res.quality, res.hasQuality = quality.Aggregate(metrics)
+	if qualityOnly {
+		return res, nil
+	}
 	for i, img := range images {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, thumbs.ScaleToMaxEdge(img, FrameMaxPx), &jpeg.Options{Quality: 90}); err != nil {
@@ -477,12 +512,146 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
 				return scanResult{}, err
 			}
-			return scanResult{state: "FAILED", reason: "encode: " + err.Error()}, nil
+			return scanResult{state: "FAILED", reason: "encode: " + err.Error(), quality: res.quality, hasQuality: res.hasQuality}, nil
 		}
 		res.frames = append(res.frames, Frame{Ms: times[i], Vec: vec})
 	}
 	if len(res.frames) == 0 {
-		return scanResult{state: "SKIPPED", reason: "no frame could be encoded"}, nil
+		return scanResult{state: "SKIPPED", reason: "no frame could be encoded", quality: res.quality, hasQuality: res.hasQuality}, nil
 	}
 	return res, nil
+}
+
+// Quality metadata keys (node_metadata, source internal).
+const (
+	qualitySource     = "internal"
+	keyQualityVersion = "quality:version"
+	keySharpness      = "quality:sharpness"
+	keyExposureMean   = "quality:exposure_mean"
+	keyClippedPct     = "quality:clipped_pct"
+	keyFaceScore      = "quality:face_score"
+	keyQualityScore   = "quality:score"
+	faceRefreshBatch  = 256
+)
+
+func formatFloat(v float64, prec int) string { return strconv.FormatFloat(v, 'f', prec, 64) }
+
+// writeQuality stores res's quality scores for node and stamps it with
+// quality.Version, inside the caller's transaction. A scan that decoded
+// no frame keeps any earlier scores (like the CLIP vectors) but is still
+// stamped, so an undecodable file is not re-listed on every pass.
+func writeQuality(ctx context.Context, q *sqlcgen.Queries, node int64, res scanResult) error {
+	if res.hasQuality {
+		boxes, err := q.ListQualityFaceBoxes(ctx, node)
+		if err != nil {
+			return err
+		}
+		fb := make([]quality.Box, len(boxes))
+		for i, b := range boxes {
+			fb[i] = quality.Box{Score: b.BestScore, X1: b.X1, Y1: b.Y1, X2: b.X2, Y2: b.Y2}
+		}
+		face := quality.FaceScore(fb)
+		set := map[string]string{
+			keySharpness:    formatFloat(res.quality.Sharpness, 2),
+			keyExposureMean: formatFloat(res.quality.ExposureMean, 4),
+			keyClippedPct:   formatFloat(res.quality.ClippedPct, 2),
+			keyQualityScore: formatFloat(quality.Score(res.quality, face, len(fb) > 0), 1),
+		}
+		if len(fb) > 0 {
+			set[keyFaceScore] = formatFloat(face, 6)
+		} else if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+			NodeID: node, Source: qualitySource, Key: keyFaceScore,
+		}); err != nil {
+			return err
+		}
+		for _, k := range []string{keySharpness, keyExposureMean, keyClippedPct, keyFaceScore, keyQualityScore} {
+			v, ok := set[k]
+			if !ok {
+				continue
+			}
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: node, Source: qualitySource, Key: k, Value: v,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+		NodeID: node, Source: qualitySource, Key: keyQualityVersion, Value: quality.Version,
+	})
+}
+
+// refreshFaceScores brings quality:face_score and quality:score up to
+// date for nodes whose face appearances changed after their quality scan
+// (the face worker runs on its own schedule). Database only: the stored
+// sharpness and exposure are reused, no frame is decoded.
+func (w *Worker) refreshFaceScores(ctx context.Context) error {
+	var after int64
+	for {
+		rows, err := w.db.Reader.ListQualityFaceRefresh(ctx, sqlcgen.ListQualityFaceRefreshParams{AfterID: after, Lim: faceRefreshBatch})
+		if err != nil {
+			return fmt.Errorf("list quality face refresh: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			for _, r := range rows {
+				if err := refreshFaceScore(ctx, q, r.NodeID, r.FaceScore); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("refresh quality face scores: %w", err)
+		}
+		if len(rows) < faceRefreshBatch {
+			return nil
+		}
+		after = rows[len(rows)-1].NodeID
+	}
+}
+
+// refreshFaceScore rewrites node's face score (face < 0: it has no faces
+// any more) and recomputes its combined score from the stored metrics.
+func refreshFaceScore(ctx context.Context, q *sqlcgen.Queries, node int64, face float64) error {
+	rows, err := q.ListNodeMetadata(ctx, node)
+	if err != nil {
+		return err
+	}
+	var n quality.Node
+	for _, r := range rows {
+		if r.Source != qualitySource {
+			continue
+		}
+		v, perr := strconv.ParseFloat(r.Value, 64)
+		if perr != nil {
+			continue
+		}
+		switch r.Key {
+		case keySharpness:
+			n.Sharpness = v
+		case keyExposureMean:
+			n.ExposureMean = v
+		case keyClippedPct:
+			n.ClippedPct = v
+		}
+	}
+	hasFace := face >= 0
+	if hasFace {
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: node, Source: qualitySource, Key: keyFaceScore, Value: formatFloat(face, 6),
+		}); err != nil {
+			return err
+		}
+	} else if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+		NodeID: node, Source: qualitySource, Key: keyFaceScore,
+	}); err != nil {
+		return err
+	}
+	return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+		NodeID: node, Source: qualitySource, Key: keyQualityScore,
+		Value: formatFloat(quality.Score(n, max(face, 0), hasFace), 1),
+	})
 }
