@@ -203,6 +203,22 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 				continue
 			}
 
+			// Evidence references are a fallback for virtual/agent nodes when no
+			// authoritative edge exists yet. Never overwrite or resurrect an
+			// existing edge (e.g. an active or inactivated resolve_project_db
+			// membership edge) on the same (parent, child, rel) key.
+			if c.Resolver == "evidence_reference" {
+				if _, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+					SourceNodeID:     c.ParentID,
+					TargetNodeID:     c.ChildID,
+					RelationshipType: c.Rel,
+				}); getErr == nil {
+					continue
+				} else if !errors.Is(getErr, sql.ErrNoRows) {
+					return fmt.Errorf("check existing evidence edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
+				}
+			}
+
 			// Exact, not approximate: media_edges' UNIQUE (source_node_id,
 			// target_node_id, relationship_type) constraint -- the same one
 			// UpsertMediaEdge's ON CONFLICT target relies on -- guarantees at

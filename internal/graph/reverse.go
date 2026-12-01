@@ -195,34 +195,27 @@ func resolveEvidenceReferences(ctx context.Context, child Node, refs []sqlcgen.N
 // InsertEvidenceReferences extracts any file paths or filenames from an
 // agent virtual-node or Resolve snapshot evidence_json payload and indexes
 // their base names in node_references so late-arriving masters can re-resolve
-// the node.
-func InsertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID int64, raw json.RawMessage) error {
+// the node. It returns true when the stored reference set for nodeID changed.
+func InsertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID int64, raw json.RawMessage) (bool, error) {
 	var parsed any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil
+		return false, nil
 	}
-	if err := q.DeleteNodeReferencesByNode(ctx, nodeID); err != nil {
-		return err
-	}
-	seen := make(map[string]struct{})
-	var collect func(v any, key string) error
-	collect = func(v any, key string) error {
+	var rawRefs []projectfile.Reference
+	var collect func(v any, key string)
+	collect = func(v any, key string) {
 		switch val := v.(type) {
 		case map[string]any:
 			for k, sub := range val {
-				if err := collect(sub, k); err != nil {
-					return err
-				}
+				collect(sub, k)
 			}
 		case []any:
 			for _, sub := range val {
-				if err := collect(sub, key); err != nil {
-					return err
-				}
+				collect(sub, key)
 			}
 		case string:
 			if val == "" {
-				return nil
+				return
 			}
 			isRefKey := false
 			switch strings.ToLower(key) {
@@ -234,27 +227,30 @@ func InsertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID in
 				isRefKey = true
 			}
 			if !isRefKey && !strings.ContainsAny(val, `/\`) {
-				return nil
+				return
 			}
-			base := filepath.Base(strings.ReplaceAll(val, "\\", "/"))
-			if base == "" || base == "." || base == "/" {
-				return nil
-			}
-			dedupKey := base + "\x00" + val
-			if _, ok := seen[dedupKey]; ok {
-				return nil
-			}
-			seen[dedupKey] = struct{}{}
-			if err := q.InsertNodeReference(ctx, sqlcgen.InsertNodeReferenceParams{
-				NodeID:       nodeID,
-				RefBaseName:  base,
-				RawReference: val,
-				Role:         "evidence",
-			}); err != nil {
-				return err
-			}
+			rawRefs = append(rawRefs, projectfile.Reference{
+				RawPath: val,
+				Role:    "evidence",
+			})
 		}
-		return nil
 	}
-	return collect(parsed, "")
+	collect(parsed, "")
+	desired := normalizeNodeReferences(nodeID, rawRefs)
+	existing, err := q.ListNodeReferences(ctx, nodeID)
+	if err != nil {
+		return false, err
+	}
+	if equalNodeReferences(existing, desired) {
+		return false, nil
+	}
+	if err := q.DeleteNodeReferencesByNode(ctx, nodeID); err != nil {
+		return false, err
+	}
+	for _, ref := range desired {
+		if err := q.InsertNodeReference(ctx, ref); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }

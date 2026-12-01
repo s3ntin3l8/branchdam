@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const adoptResolveEdge = `-- name: AdoptResolveEdge :exec
+UPDATE media_edges
+SET resolver = 'resolve_project_db', evidence_json = ?2, is_active = 1, updated_at = unixepoch()
+WHERE id = ?1 AND resolver = 'evidence_reference'
+  AND review_state NOT IN ('CONFIRMED', 'REJECTED')
+`
+
+type AdoptResolveEdgeParams struct {
+	ID           int64
+	EvidenceJson string
+}
+
+func (q *Queries) AdoptResolveEdge(ctx context.Context, arg AdoptResolveEdgeParams) error {
+	_, err := q.db.ExecContext(ctx, adoptResolveEdge, arg.ID, arg.EvidenceJson)
+	return err
+}
+
 const agentCreatedVirtualNode = `-- name: AgentCreatedVirtualNode :one
 SELECT EXISTS(
     SELECT 1 FROM event_queue

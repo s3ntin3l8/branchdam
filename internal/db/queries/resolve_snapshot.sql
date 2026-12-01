@@ -18,6 +18,12 @@ SET evidence_json = ?2, is_active = 1, updated_at = unixepoch()
 WHERE id = ?1 AND resolver = 'resolve_project_db'
   AND review_state NOT IN ('CONFIRMED', 'REJECTED');
 
+-- name: AdoptResolveEdge :exec
+UPDATE media_edges
+SET resolver = 'resolve_project_db', evidence_json = ?2, is_active = 1, updated_at = unixepoch()
+WHERE id = ?1 AND resolver = 'evidence_reference'
+  AND review_state NOT IN ('CONFIRMED', 'REJECTED');
+
 -- name: InactivateResolveEdge :exec
 UPDATE media_edges
 SET is_active = 0, updated_at = unixepoch()

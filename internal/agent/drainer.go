@@ -1322,7 +1322,7 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 							d.log.Warn("agent: failed to upsert evidence on reuse",
 								"nodeID", existing.ID, "err", mdErr)
 						}
-						if refErr := graph.InsertEvidenceReferences(ctx, q, existing.ID, p.EvidenceJSON); refErr != nil {
+						if _, refErr := graph.InsertEvidenceReferences(ctx, q, existing.ID, p.EvidenceJSON); refErr != nil {
 							d.log.Warn("agent: failed to index evidence references on reuse",
 								"nodeID", existing.ID, "err", refErr)
 						}
@@ -1357,7 +1357,7 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 			d.log.Warn("agent: failed to persist virtual node evidence, continuing",
 				"nodeUUID", p.NodeUUID, "err", err)
 		}
-		if refErr := graph.InsertEvidenceReferences(ctx, q, inserted.ID, p.EvidenceJSON); refErr != nil {
+		if _, refErr := graph.InsertEvidenceReferences(ctx, q, inserted.ID, p.EvidenceJSON); refErr != nil {
 			d.log.Warn("agent: failed to index virtual node evidence references, continuing",
 				"nodeUUID", p.NodeUUID, "err", refErr)
 		}

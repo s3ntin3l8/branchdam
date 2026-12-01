@@ -14,6 +14,7 @@ type Querier interface {
 	// pairing_url is NULL (keyless server or pre-00034 legacy row). Last-4
 	// only -- never key material. No rows when every key is revoked/expired.
 	ActiveKeyPreviewForPairing(ctx context.Context, pairingID int64) (string, error)
+	AdoptResolveEdge(ctx context.Context, arg AdoptResolveEdgeParams) error
 	// The device authenticated with rotation-minted key ?1 for the first
 	// time (00043). Zero rows when another request already adopted it.
 	AdoptRotatedKey(ctx context.Context, arg AdoptRotatedKeyParams) (int64, error)

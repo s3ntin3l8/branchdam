@@ -2528,7 +2528,8 @@ func TestResolveDependentsEvidenceReferences(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return InsertEvidenceReferences(ctx, q, dep.ID, []byte(`{"mediaFilePaths":["/workstation/clips/A001_C001.mov"]}`))
+		_, err = InsertEvidenceReferences(ctx, q, dep.ID, []byte(`{"mediaFilePaths":["/workstation/clips/A001_C001.mov"]}`))
+		return err
 	}); err != nil {
 		t.Fatalf("seed virtual node + evidence refs: %v", err)
 	}
@@ -2598,7 +2599,8 @@ func TestResolveDependentsEvidenceReferences(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return InsertEvidenceReferences(ctx, q, ambigDep.ID, []byte(`{"mediaFilePaths":["/other/A001_C001.mov"]}`))
+		_, err = InsertEvidenceReferences(ctx, q, ambigDep.ID, []byte(`{"mediaFilePaths":["/other/A001_C001.mov"]}`))
+		return err
 	}); err != nil {
 		t.Fatalf("seed ambiguous virtual node: %v", err)
 	}
@@ -2644,7 +2646,8 @@ func TestResolveEvidenceReferences_AppliesPathRewrites(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return InsertEvidenceReferences(ctx, q, dep.ID, []byte(`{"mediaFilePaths":["D:\\Footage\\shoot2\\clip.mov"]}`))
+		_, err = InsertEvidenceReferences(ctx, q, dep.ID, []byte(`{"mediaFilePaths":["D:\\Footage\\shoot2\\clip.mov"]}`))
+		return err
 	}); err != nil {
 		t.Fatalf("seed virtual node: %v", err)
 	}

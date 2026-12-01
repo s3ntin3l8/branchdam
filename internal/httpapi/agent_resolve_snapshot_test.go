@@ -400,3 +400,98 @@ func TestResolveSnapshotLinksTimelineToExistingMasterViaEvidence(t *testing.T) {
 		t.Fatalf("expected second master %d to be linked on refreshed timeline, got %+v", secondMaster.ID, edges)
 	}
 }
+
+func TestResolveSnapshotMemberAlsoInTimelineEvidenceDoesNotCollide(t *testing.T) {
+	ctx := context.Background()
+	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
+	srv.engine = graph.NewEngine(database, nil,
+		graph.NewProjectSidecarResolver(nil),
+		graph.XMPOriginalDocumentIDResolver{},
+		graph.FilenameStemResolver{},
+		graph.HeuristicSpatialTemporalResolver{},
+	)
+
+	body := resolveSnapshotBody(targetUUID, sourceUUID, "/storage/media/a.mov", "clipA")
+	body["timelines"].([]map[string]any)[0]["evidenceJson"] = map[string]any{
+		"mediaFilePaths": []string{"/storage/media/a.mov"},
+	}
+
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"created":1`) {
+		t.Fatalf("snapshot 1 = %d %s", rr.Code, rr.Body.String())
+	}
+
+	target, err := database.Reader.GetMediaNodeByUUID(ctx, targetUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := database.Reader.ListResolveEdgesForTimeline(ctx, target.ID)
+	if err != nil || len(edges) != 1 {
+		t.Fatalf("edges after snapshot 1 = %+v (err=%v)", edges, err)
+	}
+	if edges[0].Resolver != "resolve_project_db" || edges[0].IsActive != 1 {
+		t.Fatalf("edge after snapshot 1 = %+v, want resolver=resolve_project_db active=1", edges[0])
+	}
+
+	// Re-posting the identical snapshot must succeed and keep resolve_project_db ownership.
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"unchanged":1`) {
+		t.Fatalf("snapshot 2 = %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Removing the membership while changing timeline evidenceJson to trigger forward
+	// resolution must leave the inactivated resolve_project_db edge inactive.
+	body["memberships"] = []map[string]any{}
+	body["timelines"].([]map[string]any)[0]["evidenceJson"] = map[string]any{
+		"mediaFilePaths": []string{"/storage/media/a.mov", "/storage/media/missing.mov"},
+	}
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"removed":1`) {
+		t.Fatalf("snapshot 3 = %d %s", rr.Code, rr.Body.String())
+	}
+	edges, err = database.Reader.ListResolveEdgesForTimeline(ctx, target.ID)
+	if err != nil || len(edges) != 1 {
+		t.Fatalf("edges after snapshot 3 = %+v (err=%v)", edges, err)
+	}
+	if edges[0].Resolver != "resolve_project_db" || edges[0].IsActive != 0 {
+		t.Fatalf("edge after snapshot 3 = %+v, want resolver=resolve_project_db active=0", edges[0])
+	}
+}
+
+func TestResolveSnapshotAdoptsExistingEvidenceReferenceEdge(t *testing.T) {
+	ctx := context.Background()
+	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
+	srv.engine = graph.NewEngine(database, nil,
+		graph.NewProjectSidecarResolver(nil),
+		graph.XMPOriginalDocumentIDResolver{},
+		graph.FilenameStemResolver{},
+		graph.HeuristicSpatialTemporalResolver{},
+	)
+
+	// Snapshot 1 has no memberships, so evidence_reference creates the edge.
+	body := resolveSnapshotBody(targetUUID, sourceUUID, "/storage/media/a.mov", "clipA")
+	savedMemberships := body["memberships"]
+	body["memberships"] = []map[string]any{}
+	body["timelines"].([]map[string]any)[0]["evidenceJson"] = map[string]any{
+		"mediaFilePaths": []string{"/storage/media/a.mov"},
+	}
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
+		t.Fatalf("snapshot 1 = %d %s", rr.Code, rr.Body.String())
+	}
+
+	target, err := database.Reader.GetMediaNodeByUUID(ctx, targetUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := database.Reader.ListResolveEdgesForTimeline(ctx, target.ID)
+	if err != nil || len(edges) != 1 || edges[0].Resolver != "evidence_reference" {
+		t.Fatalf("edges after snapshot 1 = %+v (err=%v), want evidence_reference", edges, err)
+	}
+
+	// Snapshot 2 introduces the membership; reconcile must adopt it cleanly.
+	body["memberships"] = savedMemberships
+	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"refreshed":1`) {
+		t.Fatalf("snapshot 2 = %d %s", rr.Code, rr.Body.String())
+	}
+	edges, err = database.Reader.ListResolveEdgesForTimeline(ctx, target.ID)
+	if err != nil || len(edges) != 1 || edges[0].Resolver != "resolve_project_db" || edges[0].IsActive != 1 {
+		t.Fatalf("edges after snapshot 2 = %+v (err=%v), want active resolve_project_db", edges, err)
+	}
+}
