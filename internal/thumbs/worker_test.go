@@ -654,3 +654,87 @@ func TestWorkerRunRetryableFailuresWaitForTick(t *testing.T) {
 		}
 	}
 }
+
+// TestWorkerRunMixedRetryableFailureWaitsForTick: a full batch that is
+// mostly healthy but holds one failure below the retry bound must still end
+// the drain. That node went back to PENDING with the lowest id, so the next
+// back-to-back pass would claim it again straight away and burn every
+// attempt within one drain.
+func TestWorkerRunMixedRetryableFailureWaitsForTick(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	// Seeded first, so it has the lowest id and sorts into every batch.
+	missing := seedTestNode(t, database, locationID, "00", filepath.Join(locDir, "missing.png"))
+	const healthy = 24
+	nodes := make([]sqlcgen.MediaNode, 0, healthy)
+	for i := 1; i <= healthy; i++ {
+		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%02d.png", i))
+		writeWorkerTestPNG(t, imgPath)
+		nodes = append(nodes, seedTestNode(t, database, locationID, fmt.Sprintf("%02d", i), imgPath))
+	}
+
+	const batch = 20
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	w := NewWorker(database, cache, nil, WithBatchSize(batch))
+	w.newTicker = neverTicker
+	var mu sync.Mutex
+	var passes []Stats
+	w.pass = func(ctx context.Context) (Stats, error) {
+		stats, err := w.ProcessPending(ctx)
+		mu.Lock()
+		passes = append(passes, stats)
+		mu.Unlock()
+		return stats, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w.Start(ctx, time.Hour)
+	t.Cleanup(func() { cancel(); w.Wait() })
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		mu.Lock()
+		got := len(passes)
+		mu.Unlock()
+		if got >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("startup pass did not run within 30s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Give a (wrong) back-to-back pass time to show up before stopping.
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	w.Wait()
+
+	if len(passes) != 1 {
+		t.Fatalf("passes = %d, want 1 (a retryable failure ends the drain)", len(passes))
+	}
+	if s := passes[0]; s.Claimed != batch || s.Generated != batch-1 || s.Retrying != 1 {
+		t.Errorf("stats = %+v, want Claimed %d, Generated %d, Retrying 1", s, batch, batch-1)
+	}
+	got, err := database.Reader.GetMediaNodeByID(context.Background(), missing.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID: %v", err)
+	}
+	if got.ThumbState != "PENDING" || got.ThumbAttempts != 1 {
+		t.Errorf("failing node = %s/%d attempts, want PENDING/1", got.ThumbState, got.ThumbAttempts)
+	}
+	ready := 0
+	for _, node := range nodes {
+		got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		if got.ThumbState == "READY" {
+			ready++
+		}
+	}
+	if ready != batch-1 {
+		t.Errorf("READY nodes = %d, want %d (only the first batch ran)", ready, batch-1)
+	}
+}
