@@ -15,25 +15,31 @@
 //
 // TOCTOU: the open handle's size and mtime must equal the node's recorded
 // size_bytes/mtime_unix before the read and again after it, and the path
-// must still name the file that was read (os.SameFile on a fresh Lstat).
+// must still name the file that was read (os.SameFile on a fresh os.Stat
+// of the path, which follows a symlink the way Guard.OpenRead does).
 // Any difference means the digest describes no stable bytes, or bytes the
 // row does not describe: nothing is stored, the attempt is recorded as
 // CHANGED and retried after RetryAfter -- or at once, when a scan records
-// a new size or mtime for the node. The store itself is conditional on the
+// a new size or mtime for the node. Repeated failures on unchanged bytes
+// back off: the wait doubles with every further attempt, up to
+// MaxRetryAfter. The store itself is conditional on the
 // row still having no hash, still being live and still recording the size
 // and mtime that were read against.
 //
 // A file that cannot be read is recorded as ERROR and retried after
 // RetryAfter. A computed hash another live node already holds cannot be
 // stored (ux_media_nodes_live_full_hash), so it is recorded as DUPLICATE
-// and read again only after DuplicateRetryAfter.
+// and read again only after DuplicateRetryAfter -- also should the unique
+// index itself refuse the update.
 //
 // Rate limited: one file at a time by default (ingest.hashBackfillConcurrency),
 // and it pauses -- submits no new file -- while a FULL_SCAN or INCREMENTAL
-// scan job is running, so it never competes with a scan for the archive's
-// I/O. Shuts down cleanly: an in-flight read is abandoned on ctx
-// cancellation without recording anything, and Wait joins the loop and
-// drains the pool before the database closes.
+// scan job is running. The pause is checked before each file is handed
+// out, so a scan that starts mid-batch still finds up to concurrency files
+// being read plus concurrency queued; beyond those it never competes with
+// a running scan for the archive's I/O. Shuts down cleanly: an in-flight
+// read is abandoned on ctx cancellation without recording anything, and
+// Wait joins the loop and drains the pool before the database closes.
 package hashbackfill
 
 import (
@@ -44,6 +50,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,6 +87,15 @@ const DefaultRetryAfter = time.Hour
 // bytes only repeats the outcome; the re-read exists for the case where
 // the other copy has since been trashed.
 const DefaultDuplicateRetryAfter = 7 * 24 * time.Hour
+
+// MaxRetryAfter caps the backoff of a node whose unchanged bytes keep
+// failing (attempts counted in hash_backfill_attempts.attempts): each
+// further attempt doubles the base wait up to this.
+const MaxRetryAfter = 7 * 24 * time.Hour
+
+// DefaultPolicy is workers.fullHashPolicy when nothing sets it; it must
+// match config.defaultConfig and pipeline.needsFullHash's default arm.
+const DefaultPolicy = "tier3_and_collision"
 
 // Attempt states recorded in hash_backfill_attempts (00064).
 const (
@@ -211,7 +227,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, policy string, concurrency
 		log:    log,
 		policy: policy,
 		// Queue depth equals the worker count, so a scan that starts finds
-		// at most that many files already handed out.
+		// at most concurrency files being read plus concurrency queued.
 		pool:                workers.New[int64](concurrency, concurrency),
 		batchSize:           DefaultBatchSize,
 		batchPause:          DefaultBatchPause,
@@ -469,6 +485,19 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 		n, err := q.SetBackfilledFullHash(ctx, sqlcgen.SetBackfilledFullHashParams{
 			ID: row.ID, FullHash: &hash, SizeBytes: row.SizeBytes, MtimeUnix: row.MtimeUnix,
 		})
+		if isLiveFullHashConflict(err) {
+			// The unique index refused a digest the check above did not
+			// find. The single writer connection runs the check and the
+			// update in one transaction, so today this needs the check
+			// and the index to disagree; should they ever, it is the same
+			// outcome as the check finding a holder, not a failed batch.
+			// SQLite rolls back only the failed statement, so the
+			// transaction can still record the attempt.
+			state = StateDuplicate
+			w.log.Info("hashbackfill: the live full_hash index refused this content; not storing the hash",
+				"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", w.duplicateRetryAfter)
+			return w.recordAttemptTx(ctx, q, row, StateDuplicate, w.duplicateRetryAfter)
+		}
 		if err != nil {
 			return fmt.Errorf("store full_hash: %w", err)
 		}
@@ -503,14 +532,53 @@ func (w *Worker) recordAttempt(ctx context.Context, row sqlcgen.ListHashBackfill
 	return nil
 }
 
-func (w *Worker) recordAttemptTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListHashBackfillCandidatesRow, state string, wait time.Duration) error {
+// recordAttemptTx records a read that stored nothing. base is the wait
+// after a first failure; it doubles for every earlier attempt on the same
+// size and mtime (a scan that records new bytes starts the count over),
+// capped at MaxRetryAfter.
+func (w *Worker) recordAttemptTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListHashBackfillCandidatesRow, state string, base time.Duration) error {
+	var prior int64
+	prev, err := q.GetHashBackfillAttempt(ctx, row.ID)
+	switch {
+	case err == nil:
+		if prev.SizeBytes == row.SizeBytes && prev.MtimeUnix == row.MtimeUnix {
+			prior = prev.Attempts
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("read hash backfill attempt: %w", err)
+	}
 	return q.RecordHashBackfillAttempt(ctx, sqlcgen.RecordHashBackfillAttemptParams{
 		NodeID:    row.ID,
 		State:     state,
 		SizeBytes: row.SizeBytes,
 		MtimeUnix: row.MtimeUnix,
-		RetryAt:   w.now().Add(wait).Unix(),
+		RetryAt:   w.now().Add(retryBackoff(base, prior)).Unix(),
 	})
+}
+
+// retryBackoff is how long a node waits after a failed attempt that
+// follows prior failed attempts on the same bytes: base, doubled per
+// prior attempt, capped at MaxRetryAfter. A base above the cap (a test or
+// an override) is returned as is, never shortened.
+func retryBackoff(base time.Duration, prior int64) time.Duration {
+	if base >= MaxRetryAfter {
+		return base
+	}
+	wait := base
+	for i := int64(0); i < prior && wait < MaxRetryAfter; i++ {
+		wait *= 2
+	}
+	if wait > MaxRetryAfter {
+		wait = MaxRetryAfter
+	}
+	return wait
+}
+
+// isLiveFullHashConflict reports whether err is ux_media_nodes_live_full_hash
+// refusing a full_hash another live node already holds (the same check as
+// httpapi's helper of that name).
+func isLiveFullHashConflict(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: media_nodes.full_hash")
 }
 
 // hashFile opens the node's path through the Guard's read path and hashes
@@ -546,9 +614,12 @@ func (w *Worker) hashFile(ctx context.Context, row sqlcgen.ListHashBackfillCandi
 		return "", errChanged
 	}
 	// The handle may still describe a file that was replaced at the path
-	// (rename over it) while it was read; the hash would then describe
-	// bytes no longer at the node's path.
-	current, err := os.Lstat(row.FilePath)
+	// (rename over it, a symlink re-pointed) while it was read; the hash
+	// would then describe bytes no longer at the node's path. os.Stat
+	// follows a symlink the way Guard.OpenRead did, so a node whose path
+	// is a link to a file inside a registered location compares the
+	// target it read against the target the path names now.
+	current, err := os.Stat(row.FilePath)
 	if err != nil || !os.SameFile(after, current) {
 		return "", errChanged
 	}

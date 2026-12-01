@@ -492,6 +492,7 @@ type Querier interface {
 	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
 	GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
+	// The worker's backoff reads the attempt count before recording the next.
 	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)
 	GetLatestJobByKind(ctx context.Context, kind string) (ScanJob, error)
 	// Retrieves the most recent media node at a given path, including archived rows.
@@ -1483,7 +1484,9 @@ type Querier interface {
 	RecordFullHashProvenance(ctx context.Context, arg RecordFullHashProvenanceParams) error
 	// Records a backfill read that stored no hash (CHANGED, ERROR or
 	// DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
-	// before ?5 (unix seconds) unless its size or mtime changes.
+	// before ?5 (unix seconds) unless its size or mtime changes. attempts
+	// counts consecutive failures on the same size/mtime (the worker's
+	// backoff reads it) and starts over at 1 when they differ.
 	RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file

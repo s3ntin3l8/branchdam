@@ -126,7 +126,8 @@ A Tier-1 node is eligible only if **all** of:
 - its `mtime_unix` is older than that location's `cacheTtlHours`,
 - it has a *live* ancestor (`ACTIVE` or `HIDDEN`) on a `TIER3_MASTER_ARCHIVE` location with a
   verified, non-`NULL`, 64-character `full_hash` that the server computed itself (a scan, an
-  upload, or the background re-hash of a hash a paired device asserted -- see below), reached only through `CONFIRMED` or
+  upload, the background backfill of a missing hash, or the background re-hash of a hash a
+  paired device asserted -- see below), reached only through `CONFIRMED` or
   `AUTO_ACCEPTED` cache edges (`PROXY_OF`, `DERIVED_FROM`, `DUPLICATE_OF`) whose every
   intermediate node is also `ACTIVE` or `HIDDEN`,
 - it is not a project file (`.drp`, `.fcpxml`, `.edl`, `.prproj`, `.dam.json`) or an `.xmp`

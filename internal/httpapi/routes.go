@@ -2421,7 +2421,7 @@ func (s *Server) handleStartScan(ctx context.Context, in *StartScanInput) (*Star
 		return nil, huma.Error422UnprocessableEntity("differential scan is only permitted against a TIER3_MASTER_ARCHIVE location (tier " + location.Tier + ")")
 	}
 
-	fullHashPolicy := "tier3_and_collision"
+	fullHashPolicy := hashbackfill.DefaultPolicy
 	disablePHash := false
 	if cfg := s.cfg(); cfg != nil {
 		fullHashPolicy = cfg.Workers.FullHashPolicy
@@ -3973,7 +3973,7 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	var runningJobs, hashBackfillBacklog int64
 	fullHashPolicy := s.hashPolicy
 	if fullHashPolicy == "" {
-		fullHashPolicy = "tier3_and_collision"
+		fullHashPolicy = hashbackfill.DefaultPolicy
 		if cfg := s.cfg(); cfg != nil {
 			fullHashPolicy = cfg.Workers.FullHashPolicy
 		}

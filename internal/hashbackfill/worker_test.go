@@ -84,11 +84,19 @@ func hashOf(t *testing.T, content string) string {
 // with the file's real size and mtime and a NULL full_hash.
 func (e *env) node(t *testing.T, locID int64, root, name, content string) int64 {
 	t.Helper()
-	ctx := context.Background()
 	path := filepath.Join(root, name)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return e.insert(t, locID, path)
+}
+
+// insert seeds a live node at path with the size and mtime os.Stat
+// reports (following a symlink) and a NULL full_hash.
+func (e *env) insert(t *testing.T, locID int64, path string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	name := filepath.Base(path)
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -514,5 +522,155 @@ func TestStartHashesAndWaitJoinsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Wait did not return after cancel")
+	}
+}
+
+// TestSymlinkedNodePathIsHashed: a node whose path is a symlink to a file
+// inside a registered location (an agent-created node keeps the device's
+// path verbatim) is hashed. Guard.OpenRead follows the link, so the
+// post-read identity check must too; comparing against the link itself
+// would record CHANGED on every pass, forever.
+func TestSymlinkedNodePathIsHashed(t *testing.T) {
+	e := newEnv(t)
+	target := filepath.Join(e.archive, "real.mov")
+	if err := os.WriteFile(target, []byte("linked bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(e.archive, "link.mov")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	id := e.insert(t, e.tier3ID, link)
+	if s := process(t, e.worker(DefaultPolicy)); s.Hashed != 1 {
+		t.Fatalf("stats = %+v, want one hashed", s)
+	}
+	if n := e.get(t, id); n.FullHash == nil || *n.FullHash != hashOf(t, "linked bytes") {
+		t.Fatalf("full_hash = %v, want the target's hash", n.FullHash)
+	}
+	if _, ok := e.attempt(t, id); ok {
+		t.Fatal("attempt row recorded for a symlinked node that hashed")
+	}
+}
+
+// TestRepointedSymlinkIsNotHashed: a symlink re-pointed at another file
+// (same size and mtime) while the old target was read stores nothing.
+func TestRepointedSymlinkIsNotHashed(t *testing.T) {
+	e := newEnv(t)
+	target := filepath.Join(e.archive, "real.mov")
+	if err := os.WriteFile(target, []byte("linked bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(e.archive, "link.mov")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	id := e.insert(t, e.tier3ID, link)
+	w := e.worker(DefaultPolicy)
+	w.afterHash = func(path string) {
+		fi, err := os.Stat(target)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		other := filepath.Join(e.archive, "other.mov")
+		if err := os.WriteFile(other, []byte("other  bytes"), 0o644); err != nil {
+			t.Error(err)
+		}
+		if err := os.Chtimes(other, fi.ModTime(), fi.ModTime()); err != nil {
+			t.Error(err)
+		}
+		tmp := filepath.Join(e.archive, "link.tmp")
+		if err := os.Symlink(other, tmp); err != nil {
+			t.Error(err)
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			t.Error(err)
+		}
+	}
+	if s := process(t, w); s.Changed != 1 || s.Hashed != 0 {
+		t.Fatalf("stats = %+v, want one changed", s)
+	}
+	if n := e.get(t, id); n.FullHash != nil {
+		t.Fatalf("full_hash = %s after the link was re-pointed, want NULL", *n.FullHash)
+	}
+}
+
+// TestRepeatedFailuresBackOff: each further failure on unchanged bytes
+// doubles the wait, capped at MaxRetryAfter; a scan that records new
+// bytes starts the count over.
+func TestRepeatedFailuresBackOff(t *testing.T) {
+	e := newEnv(t)
+	id := e.node(t, e.tier3ID, e.archive, "master.mov", "master bytes")
+	path := e.get(t, id).FilePath
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	w := e.worker(DefaultPolicy, WithClock(func() time.Time { return now }))
+
+	wantWaits := []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour}
+	for i, want := range wantWaits {
+		if s := process(t, w); s.Errored != 1 {
+			t.Fatalf("pass %d = %+v, want one errored", i, s)
+		}
+		a, ok := e.attempt(t, id)
+		if !ok || a.Attempts != int64(i+1) || a.RetryAt != now.Add(want).Unix() {
+			t.Fatalf("pass %d attempt = %+v (found %v), want attempts %d retry in %s", i, a, ok, i+1, want)
+		}
+		now = now.Add(want + time.Second)
+	}
+
+	// A scan records new bytes for the node: the count starts over.
+	if _, err := e.db.ExecInTx(context.Background(),
+		"UPDATE media_nodes SET size_bytes = size_bytes + 1 WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	if s := process(t, w); s.Errored != 1 {
+		t.Fatalf("pass after new bytes = %+v, want one errored", s)
+	}
+	if a, _ := e.attempt(t, id); a.Attempts != 1 || a.RetryAt != now.Add(time.Hour).Unix() {
+		t.Fatalf("attempt after new bytes = %+v, want attempts 1 retry in 1h", a)
+	}
+}
+
+func TestRetryBackoff(t *testing.T) {
+	for _, tc := range []struct {
+		base  time.Duration
+		prior int64
+		want  time.Duration
+	}{
+		{time.Hour, 0, time.Hour},
+		{time.Hour, 1, 2 * time.Hour},
+		{time.Hour, 7, 128 * time.Hour},
+		{time.Hour, 8, MaxRetryAfter},
+		{time.Hour, 1000, MaxRetryAfter},
+		{DefaultDuplicateRetryAfter, 5, DefaultDuplicateRetryAfter},
+		{2 * MaxRetryAfter, 3, 2 * MaxRetryAfter},
+		{0, 4, 0},
+	} {
+		if got := retryBackoff(tc.base, tc.prior); got != tc.want {
+			t.Errorf("retryBackoff(%s, %d) = %s, want %s", tc.base, tc.prior, got, tc.want)
+		}
+	}
+}
+
+// TestIsLiveFullHashConflict: the classifier matches the error the unique
+// index actually raises, so the store path records DUPLICATE rather than
+// failing the batch should the index refuse a digest.
+func TestIsLiveFullHashConflict(t *testing.T) {
+	e := newEnv(t)
+	a := e.node(t, e.tier3ID, e.archive, "a.mov", "a bytes")
+	b := e.node(t, e.tier3ID, e.archive, "b.mov", "b bytes")
+	ctx := context.Background()
+	h := hashOf(t, "a bytes")
+	if _, err := e.db.ExecInTx(ctx, "UPDATE media_nodes SET full_hash = ? WHERE id = ?", h, a); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.db.ExecInTx(ctx, "UPDATE media_nodes SET full_hash = ? WHERE id = ?", h, b)
+	if !isLiveFullHashConflict(err) {
+		t.Fatalf("isLiveFullHashConflict(%v) = false, want true", err)
+	}
+	if isLiveFullHashConflict(nil) || isLiveFullHashConflict(errors.New("disk I/O error")) {
+		t.Fatal("isLiveFullHashConflict matched an unrelated error")
 	}
 }

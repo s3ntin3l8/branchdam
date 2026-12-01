@@ -46,6 +46,7 @@ FROM hash_backfill_attempts
 WHERE node_id = ?1
 `
 
+// The worker's backoff reads the attempt count before recording the next.
 func (q *Queries) GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error) {
 	row := q.db.QueryRowContext(ctx, getHashBackfillAttempt, nodeID)
 	var i HashBackfillAttempt
@@ -149,7 +150,12 @@ ON CONFLICT (node_id) DO UPDATE SET
     mtime_unix = excluded.mtime_unix,
     retry_at = excluded.retry_at,
     checked_at = excluded.checked_at,
-    attempts = hash_backfill_attempts.attempts + 1
+    attempts = CASE
+        WHEN hash_backfill_attempts.size_bytes = excluded.size_bytes
+         AND hash_backfill_attempts.mtime_unix = excluded.mtime_unix
+        THEN hash_backfill_attempts.attempts + 1
+        ELSE 1
+    END
 `
 
 type RecordHashBackfillAttemptParams struct {
@@ -162,7 +168,9 @@ type RecordHashBackfillAttemptParams struct {
 
 // Records a backfill read that stored no hash (CHANGED, ERROR or
 // DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
-// before ?5 (unix seconds) unless its size or mtime changes.
+// before ?5 (unix seconds) unless its size or mtime changes. attempts
+// counts consecutive failures on the same size/mtime (the worker's
+// backoff reads it) and starts over at 1 when they differ.
 func (q *Queries) RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error {
 	_, err := q.db.ExecContext(ctx, recordHashBackfillAttempt,
 		arg.NodeID,

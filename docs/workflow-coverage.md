@@ -121,6 +121,8 @@ policy covers (every Tier-3 master; every node under `always`; none under `never
 and after the read (and the path must still name the file read), otherwise nothing is stored and
 the file is retried later. It reads one file at a time by default (`ingest.hashBackfillConcurrency`)
 and pauses while a scan runs. Storage health shows the remaining backlog (`hashBackfillBacklog`).
+A node whose bytes another live node already holds can never store the hash
+(`ux_media_nodes_live_full_hash`), so it stays in that count while the other copy is live.
 A full (non-differential) scan is still what re-verifies the hashes that already exist.
 
 ## 5. The DaVinci Resolve hook needs no dedicated `PROJECTS` tier
