@@ -367,21 +367,111 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 		mergeSidecarRow(row, sidecar)
 	}
 
+	return exifResultFromRow(row), nil
+}
+
+// exifResultFromRow maps one exiftool JSON row (already merged with its XMP
+// sidecar) onto an ExifResult. Pure, so the tag mapping is testable without
+// an exiftool binary.
+func exifResultFromRow(row map[string]any) *ExifResult {
 	result := &ExifResult{
 		OriginalDocumentID: valString(row, "XMP:OriginalDocumentID"),
 		DocumentID:         valString(row, "XMP:DocumentID"),
 		DerivedFromID:      valString(row, "XMP:DerivedFrom"),
-		Make:               valString(row, "EXIF:Make"),
-		Model:              valString(row, "EXIF:Model"),
 		LensModel:          valString(row, "EXIF:LensModel"),
-		SerialNumber:       valString(row, "EXIF:SerialNumber"),
 		GPSLatitude:        valFloatPtr(row, "Composite:GPSLatitude"),
 		GPSLongitude:       valFloatPtr(row, "Composite:GPSLongitude"),
 		Raw:                flattenToStrings(row),
 	}
 	result.CapturedAt, result.CapturedAtSource = capturedAt(row)
+	result.Make, result.Model = cameraMakeModel(row)
+	result.SerialNumber = cameraSerial(row)
+	return result
+}
 
-	return result, nil
+// cameraMakeModelSources are the (make, model) tag pairs cameraMakeModel
+// tries in order (#726). EXIF wins when it carries either half; phone and
+// action-camera videos have no EXIF block, so their identity lives in
+// container tags instead: Sony XAVC's XML metadata, Android's
+// QuickTime keys, then Apple's QuickTime/Keys atoms. The pair is taken
+// from one source as a unit, never mixed across these sources; only a
+// make-only pair whose make matches the DJI encoder's may take its model
+// from that encoder.
+var cameraMakeModelSources = [][2]string{
+	{"EXIF:Make", "EXIF:Model"},
+	{"XML:DeviceManufacturer", "XML:DeviceModelName"},
+	{"QuickTime:AndroidManufacturer", "QuickTime:AndroidModel"},
+	{"QuickTime:Make", "QuickTime:Model"},
+	// Under -G (family 0) exiftool reports Apple's Keys atoms as
+	// QuickTime:Make/Model, matched above; this pair only matters if the
+	// args ever switch to -G1.
+	{"Keys:Make", "Keys:Model"},
+}
+
+// djiEncoderPrefix marks a DJI clip's QuickTime:Encoder ("DJI NEO2",
+// "DJI OsmoPocket3"): the remainder is the model name.
+const djiEncoderPrefix = "DJI "
+
+// cameraMakeModel derives the camera make and model from row, falling back
+// through cameraMakeModelSources and finally a DJI QuickTime:Encoder. The
+// probe never writes them back to the probed file; like any EXIF make/model
+// they are persisted (EXIF:Make in node_metadata, camera_model) and so are
+// what inherit-metadata copies into a derived child.
+func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
+	encMake, encModel := djiEncoderMakeModel(row)
+	for _, src := range cameraMakeModelSources {
+		mk := strings.TrimSpace(valString(row, src[0]))
+		md := strings.TrimSpace(valString(row, src[1]))
+		if mk != "" || md != "" {
+			// A make-only pair ("DJI" with no model) may still take its
+			// model from the DJI encoder, but only when the makes agree:
+			// the encoder never lends a model to another vendor's make.
+			if md == "" && encModel != "" && strings.EqualFold(mk, encMake) {
+				md = encModel
+			}
+			return mk, md
+		}
+	}
+	return encMake, encModel
+}
+
+// djiEncoderMakeModel reads a DJI QuickTime:Encoder ("DJI NEO2") as make
+// "DJI" and the remainder as the model, or returns empty strings.
+func djiEncoderMakeModel(row map[string]any) (cameraMake, cameraModel string) {
+	enc := strings.TrimSpace(valString(row, "QuickTime:Encoder"))
+	if model, ok := strings.CutPrefix(enc, djiEncoderPrefix); ok {
+		if model = strings.TrimSpace(model); model != "" {
+			return "DJI", model
+		}
+	}
+	return "", ""
+}
+
+// cameraSerialSources are the serial-number tags cameraSerial tries in
+// order (#726): EXIF, then the maker notes (Canon video keeps its body
+// serial in InternalSerialNumber only), then Sony XAVC's XML.
+var cameraSerialSources = []string{
+	"EXIF:SerialNumber",
+	"MakerNotes:SerialNumber",
+	"MakerNotes:InternalSerialNumber",
+	"XML:DeviceSerialNo",
+}
+
+// cameraSerial returns the first real serial number in row. A placeholder
+// (all zeros, or 4294967295 -- 0xFFFFFFFF, which Sony XAVC writes when the
+// body has no serial to report) is skipped, so it never keys a per-camera
+// clock offset or matches two unrelated bodies as "the same camera".
+func cameraSerial(row map[string]any) string {
+	for _, key := range cameraSerialSources {
+		if s := strings.TrimSpace(valString(row, key)); !isPlaceholderSerial(s) {
+			return s
+		}
+	}
+	return ""
+}
+
+func isPlaceholderSerial(s string) bool {
+	return s == "" || s == "4294967295" || strings.Trim(s, "0") == ""
 }
 
 // readSidecarRow looks for a standalone XMP sidecar next to path (see
