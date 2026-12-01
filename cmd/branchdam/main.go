@@ -52,6 +52,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/sync"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+	"github.com/s3ntin3l8/branchdam/internal/tusupload"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 	"github.com/s3ntin3l8/branchdam/web"
@@ -231,6 +232,23 @@ func main() {
 		}
 	}
 	pipeline.CleanupStalePartFiles(ctx, guard, pipeline.DefaultStalePartMaxAge, log)
+
+	// Resumable uploads (tus): partial data lives on the /data volume beside
+	// the database, never inside a storage location, and the expiry sweep
+	// reclaims an abandoned upload after tusupload.DefaultPartialTTL. The
+	// maximum size is the single-request upload's, so a client cannot store
+	// more through either path. httpapi.New refuses to mount the routes if
+	// the root resolves into a storage location.
+	tusStore, err := tusupload.NewStore(tusupload.Config{
+		Root:    filepath.Join(filepath.Dir(cfg.Database.Path), "tus"),
+		MaxSize: httpapi.DefaultMaxUploadSizeBytes,
+		Log:     log,
+	})
+	if err != nil {
+		log.Error("tus: create staging store", "err", err)
+		os.Exit(1)
+	}
+	tusStore.Start(ctx, 0)
 
 	hashWorkers := cfg.IngestHashWorkers()
 	probeWorkers := cfg.IngestProbeWorkers()
@@ -680,6 +698,7 @@ func main() {
 		TagSuggestions:     smartWorker,
 		FaceCrops:          faceCrops,
 		ImmichPeople:       immichSupervisor,
+		TUS:                tusStore,
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -689,7 +708,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tusStore, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -737,7 +756,8 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tusStore *tusupload.Store,
+	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
 	// not run() is still around to receive it by the time it does.
@@ -863,6 +883,14 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// Same shape as the face worker: each in-flight embed ends with one
 		// short writer transaction.
 		if !waitBounded(joinCtx, log, "smartWorker.Wait()", smartWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if tusStore != nil {
+		// The expiry sweep stops on ctx.Done; Wait joins it before the
+		// process exits. It touches only the staging directory, never the
+		// database, so a slow pass cannot block the writer.
+		if !waitBounded(joinCtx, log, "tusStore.Wait()", tusStore.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

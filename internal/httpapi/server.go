@@ -45,6 +45,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+	"github.com/s3ntin3l8/branchdam/internal/tusupload"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
@@ -191,6 +192,14 @@ type Deps struct {
 	// TagSuggestions, if set, runs the tag-rule suggestion job (the
 	// smart-search worker).
 	TagSuggestions TagRuleSuggester
+
+	// TUS, if set, is the resumable-upload (tus) store the
+	// /api/v1/uploads/tus and /api/v1/agent/uploads/tus mounts write
+	// partials into. Its ingest hook is wired by New (completeTUSUpload),
+	// and cmd/branchdam runs its expiry sweep. Nil leaves the mounts
+	// answering 503, so the single-request upload stays the only working
+	// path.
+	TUS *tusupload.Store
 }
 
 // TagRuleSweeper re-applies the tag rules to every indexed asset in the
@@ -279,16 +288,21 @@ type Server struct {
 	// Settings page can compare against its own inlined __BRANCHDAM_BUILD__
 	// and flag a stale local embed (the binary rebuilt but the old
 	// web/dist got embedded again).
-	spaBuildId     string
-	tracker        *pipeline.ScanTracker
-	watcher        *pipeline.WatcherSupervisor
-	geotag         *geotag.Worker
-	immichPeople   peopleSyncer
-	faces          *faces.Worker
-	faceCrops      *faces.Crops
-	smartSearch    *smartsearch.Searcher
-	tagRules       TagRuleSweeper
-	tagSuggest     TagRuleSuggester
+	spaBuildId   string
+	tracker      *pipeline.ScanTracker
+	watcher      *pipeline.WatcherSupervisor
+	geotag       *geotag.Worker
+	immichPeople peopleSyncer
+	faces        *faces.Worker
+	faceCrops    *faces.Crops
+	smartSearch  *smartsearch.Searcher
+	tagRules     TagRuleSweeper
+	tagSuggest   TagRuleSuggester
+	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.
+	// Nil when Deps.TUS was not supplied (every test that doesn't exercise
+	// tus) or when its staging root turned out to be inside a storage
+	// location, in which case the mounts answer 503.
+	tus            *tusupload.Store
 	shutdown       <-chan struct{}
 	thumbs         *thumbs.Cache
 	hashPolicy     string
@@ -420,6 +434,23 @@ func New(d Deps) *Server {
 		spaBuildId:     readSPABuildID(d.SPA),
 		attribution:    d.Attribution,
 		audit:          d.Audit,
+		tus:            d.TUS,
+	}
+	// Resumable uploads: the store must never keep partial data inside a
+	// storage location (it would be indexed as an asset and could be pruned
+	// or exported), and it must have an ingest hook before any upload can
+	// complete. Both are startup wiring, not per-request checks.
+	if s.tus != nil {
+		if s.guard != nil {
+			if loc, err := s.guard.Resolve(s.tus.Root()); err == nil {
+				log.Error("tus: staging root resolves inside a storage location; resumable uploads disabled",
+					"root", s.tus.Root(), "location", loc.Name, "tier", loc.Tier)
+				s.tus = nil
+			}
+		}
+	}
+	if s.tus != nil {
+		s.tus.SetComplete(s.completeTUSUpload)
 	}
 	if cfg := cfgProvider.Effective(); cfg != nil && cfg.MCP.OAuthConfigured() {
 		v, err := auth.NewOAuthValidator(cfg.MCP.OAuth.Issuer, cfg.MCP.OAuth.Audience, cfg.MCP.OAuth.ScopeClaims)
@@ -540,6 +571,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/agent/upload", s.handleAgentUpload)
 	// Web browser multipart upload
 	mux.HandleFunc("POST /api/v1/upload", s.handleWebUpload)
+	// Resumable uploads (tus), mounted at /api/v1/uploads/tus for browsers
+	// and at /api/v1/agent/uploads/tus behind AgentChain. The single-request
+	// routes above stay the small-file path.
+	s.registerTUSRoutes(mux)
 	mux.Handle("GET /", s.spaHandler())
 	// /mcp is the in-process MCP server when mcp.enabled is set.
 	// Register every method the streamable transport uses. "GET /" is
@@ -880,6 +915,15 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 		// no-op without a cookie).
 		key := r.Method + " " + path
 		if _, ok := noAuthLocalAuthPaths[key]; ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// Resumable uploads authenticate in tusAuthGuard, not here: a tus
+		// client must get 401 (which it retries) rather than RequireAdmin's
+		// 403, and HEAD (offset discovery for a resume) is passed through for
+		// any authenticated principal while POST/PATCH/DELETE are gated on
+		// admin. Those routes also answer with tus's own error shape.
+		if isTUSUploadPath(path) {
 			next.ServeHTTP(w, r)
 			return
 		}

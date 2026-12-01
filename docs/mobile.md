@@ -67,6 +67,34 @@ graph TD
    - Once the server responds with `UPLOADED` (or `DEDUPLICATED`) and a matching BLAKE3 hash, the local file is marked `BACKED_UP`.
    - A successful upload alone never frees space. The Safe Space reclaim asks `POST /api/v1/agent/node-status` first and deletes a local file only when the server reports its node found, live (`ACTIVE`/`HIDDEN`), on `TIER3_MASTER_ARCHIVE` and `verified: true` -- a server-computed `full_hash`, never one the device merely asserted (#505).
 
+### 2.1. Resumable Uploads for Large Files
+
+Large clips should use the tus 1.0.0 mount at `/api/v1/agent/uploads/tus` instead of the
+single-request stream in step 3: a dropped connection, a backgrounded app or a flaky mobile link
+costs only the bytes that did not arrive, and the upload resumes from a `HEAD` offset rather than from
+zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
+
+- The upload metadata carries the same options as the header-based path: `filename` is required;
+  `cameraModel`, `capturedAt`, `blake3`, `storageLocationId` and `applyNamingTemplate`/`relativePath`
+  are optional. Ingest, naming, BLAKE3 verification, lineage and the Immich export therefore behave
+  identically on both paths.
+- The final `PATCH` ingests the file before it returns `204`; `X-Node-Uuid`, `X-Upload-Status` and
+  `X-Blake3-Hash` on that response carry the same answers the single-request upload's JSON body gives.
+  If the ingest fails, that `PATCH` (and a later `HEAD`) returns the mapped `4xx`/`503` with a stable
+  `ERR_*` code, no node is committed, and the staged bytes are kept so the upload can be resumed
+  rather than restarted. A `400` or `403` there is terminal for that upload -- every retry repeats the
+  same failing ingest and there is no offset to resume from -- so `DELETE` it and create a new one;
+  only a `503` is worth retrying, and a retry counts as activity so the upload does not expire while
+  the server operator fixes the cause. A `HEAD`/`PATCH` that recovers a failed ingest does not repeat
+  the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash` headers (tusd emits them only from the request
+  that finishes the upload), so query the node instead.
+- Partial data stays on the server's `/data` volume -- never inside a storage location -- and is
+  reclaimed after 24 hours of inactivity. Abandoning an upload explicitly (`DELETE`) frees it at once.
+  A device may keep at most 8 partial uploads open; a further create is `429 ERR_TOO_MANY_UPLOADS`
+  until one finishes, is deleted, or expires.
+- The single-request path is unchanged and remains the right choice for small files.
+- Full request/response contract: [`agent-api.md` §4.1](agent-api.md#41-resumable-uploads-apiv1agentuploadstus).
+
 ---
 
 ## 3. Deletion & 30-Day Trash Buffer

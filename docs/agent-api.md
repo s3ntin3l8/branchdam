@@ -518,7 +518,9 @@ refreshed for every read and suspended during storage/metadata processing. The
 ordinary write deadline is suspended until processing finishes. Reverse proxies
 can still enforce their own request deadlines; configure those for the largest
 clip and slowest supported link. The same policy applies to browser multipart
-uploads (`POST /api/v1/upload`).
+uploads (`POST /api/v1/upload`) and to the resumable (tus) mounts under
+`/api/v1/agent/uploads/tus` and `/api/v1/uploads/tus`: each body read has its own idle budget, and
+the total transfer has no deadline of its own.
 
 Mobile companion apps and modern workstation agents stream raw binary media directly to the
 server's Master Archive without intermediate staging mounts.
@@ -547,6 +549,94 @@ When the uploaded bytes match an existing node by content, the server stores not
 returns `200 OK` with `status: "DEDUPLICATED"` (and an `X-Dedup: true` header) pointing at the
 existing node; that node is not claimed by the uploader. The optional `X-Source-Path-Hash`
 header is also read.
+
+---
+
+## 4.1. Resumable Uploads (`/api/v1/agent/uploads/tus`)
+
+`POST /api/v1/agent/upload` above is one request: a dropped connection means starting a
+multi-gigabyte file over. The same install also speaks the open [tus 1.0.0](https://tus.io)
+resumable-upload protocol on `/api/v1/agent/uploads/tus`, for any mature tus client (iOS, Android,
+Flutter, browser). Both paths ingest identically: same target rules, same naming template, same
+BLAKE3 verification, same lineage and Immich export side effects.
+
+**Authentication:** the same paired-device key (`X-API-Key`) as every other agent route -- the mount
+is under `/api/v1/agent`, so `AgentChain` authenticates it. Signed requests (`agent.signedRequests`)
+do not apply to this path, exactly like `/api/v1/agent/upload`: the PATCH body is the media stream,
+which the signature contract was never defined for. Every method (`POST`, `HEAD`, `PATCH`,
+`DELETE`, `OPTIONS`) is authenticated; an unauthenticated request is `401`. The browser mount
+`/api/v1/uploads/tus` is identical except for the identity: forward-auth/session instead of the
+device key, with `POST`/`PATCH`/`DELETE` gated on admin (as the multipart upload is) and `HEAD`
+available to any authenticated principal (it only ever reveals that principal's own uploads).
+
+**Create an upload** -- `POST /api/v1/agent/uploads/tus`
+
+| Header | Required | Meaning |
+|---|---|---|
+| `Tus-Resumable` | yes | `1.0.0` |
+| `Upload-Length` | yes | total bytes; the same limit as the single-request upload (50 GiB), so `413` beyond it |
+| `Upload-Metadata` | yes | tus base64 pairs (see below); `filename` is required |
+| `Content-Type: application/offset+octet-stream` | optional | creation-with-upload: start sending bytes in the same request |
+
+branchDAM reads these `Upload-Metadata` keys (all tus base64-encoded values):
+
+| Key | Meaning |
+|---|---|
+| `filename` | **required.** Original filename (`PXL_20260829_120000.jpg`). Rejected with `400` if it contains a path separator or `..`. |
+| `storageLocationId` | target `storage_locations.id`. Omitted = the first writable `TIER3_MASTER_ARCHIVE`. A read-only or non-Tier-3 location is refused at creation, before a byte is transferred. |
+| `applyNamingTemplate` | `true` (default) renders `ingest.namingTemplate`; `false` stores under `relativePath` (or the location root). |
+| `relativePath` | subdirectory when `applyNamingTemplate=false`; `400` if it escapes the location root. |
+| `cameraModel` | device model, used by the naming template (`Pixel 9 Pro`). |
+| `capturedAt` | EXIF capture time as a Unix timestamp. |
+| `blake3` | pre-computed 64-character hex BLAKE3 of the whole file; the server verifies it at completion and responds `400` on a mismatch. A hash that already exists in the library still short-circuits to `DEDUPLICATED`. |
+| `sourcePathHash` | SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`. |
+
+The response is `201 Created` with a `Location` header pointing at the upload resource.
+
+**Resume** -- `HEAD <Location>` returns the current `Upload-Offset`; `PATCH <Location>` with
+`Upload-Offset` and `Content-Type: application/offset+octet-stream` appends from there. Any number of
+chunks, of any size, in any number of connections, is fine; a dropped connection costs only the
+bytes that did not arrive. `DELETE <Location>` abandons the upload and frees its partial data.
+
+The final `PATCH` ingests the file before it responds (`204 No Content`), so a `204` means the asset
+is committed. Its response carries the result in headers, which saves a follow-up query:
+
+| Response header | Meaning |
+|---|---|
+| `X-Node-Uuid` | the ingested (or deduplicated) media node |
+| `X-Upload-Status` | `UPLOADED` or `DEDUPLICATED` |
+| `X-Blake3-Hash` | the server-computed BLAKE3 of the bytes it stored |
+
+**Statuses:** `400` invalid metadata/filename/path/hash, `401` unauthenticated, `403` read-only target
+or non-admin browser principal, `404` unknown upload (including an upload that belongs to another
+device -- an upload ID is 128-bit random and only its creator may read, extend or delete it), `409`
+offset mismatch or already-complete upload, `413` the declared or sent length exceeds the limit,
+`429` too many partial uploads open for this principal, `503` no writable location configured or
+resumable uploads disabled.
+
+The ingest runs before the final `PATCH` responds, so a `204` always means the asset is committed.
+When it fails, that response carries the status above (`400`, `403` or `503`) and a stable `ERR_*`
+code, and nothing is committed: the bytes stay staged. A later `HEAD` on such an upload re-runs the
+ingest before it answers (so it never reports a finished upload that was not ingested), and a
+`PATCH` retried at the full upload length completes it; a retry like that counts as activity, so an
+upload the client keeps retrying does not expire. Treat the `400`/`403` codes as permanent and
+`503` as retryable, exactly as for the single-request upload.
+
+A `400` or `403` at completion is terminal for that upload: every retry runs the same failing ingest,
+and `HEAD` answers with the error instead of an offset, so there is nothing to resume from. `DELETE`
+it and create a new one. A recovered upload -- a `HEAD` or `PATCH` that ingests after a failed final
+`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash` headers, because tusd
+emits them only from the request that actually finishes the upload; a client that lost the original
+`204` should query the node instead.
+
+**Partial data** lives on the server's `/data` volume, never inside a storage location, and is
+reclaimed after 24 hours of inactivity (`DELETE` reclaims it immediately). A partial upload is not an
+asset: it is never listed, indexed or pruned until its final `PATCH` ingests it.
+
+**In-flight cap:** one principal (paired device or browser user) may hold at most 8 partial uploads at
+a time, so a client stuck in a create/retry loop cannot fill the volume. A further `POST` while 8 are
+open is `429 ERR_TOO_MANY_UPLOADS`; finishing (`PATCH` to the full length), `DELETE` or expiry frees
+the slot, and a retry after any of those succeeds.
 
 ---
 
