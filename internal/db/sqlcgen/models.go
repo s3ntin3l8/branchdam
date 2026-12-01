@@ -470,6 +470,10 @@ type ScanJob struct {
 	FilesDuplicate    int64
 }
 
+type SearchableMetadataKey struct {
+	Key string
+}
+
 type Session struct {
 	ID            int64
 	CookieID      string
