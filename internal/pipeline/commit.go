@@ -826,14 +826,6 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			log.Debug("pipeline: media_nodes promoted columns reconciled", "nodeID", node.ID)
 		}
 	}
-	if r.PHash != nil && (!node.Phash.Valid || node.Phash.Int64 != *r.PHash) {
-		if err := q.UpdateMediaNodePHash(ctx, sqlcgen.UpdateMediaNodePHashParams{
-			ID:    node.ID,
-			Phash: sql.NullInt64{Int64: *r.PHash, Valid: true},
-		}); err != nil {
-			return fmt.Errorf("update media_node phash: %w", err)
-		}
-	}
 	return nil
 }
 
