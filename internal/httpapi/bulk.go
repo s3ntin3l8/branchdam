@@ -534,10 +534,8 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 
 	if ops.inheritMetadata {
 		inheritAttempted := 0
+		// stoppedAtID is 0 on entry because the autoInherit loop above only runs when !ops.inheritMetadata.
 		for i, id := range inheritTargets {
-			if stoppedAtID > 0 && id > stoppedAtID {
-				break
-			}
 			if ctx.Err() != nil {
 				appliedTotal := committedNodes
 				if !ops.hasDBWrites() {
@@ -549,7 +547,9 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 			}
 			if i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
-				stoppedAtID = inheritTargets[i-1]
+				if stoppedAtID == 0 || inheritTargets[i-1] < stoppedAtID {
+					stoppedAtID = inheritTargets[i-1]
+				}
 				break
 			}
 			if _, err := pipeline.InheritMetadata(ctx, s.inheritDeps(), id); err != nil {

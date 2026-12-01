@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,8 +19,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 func TestBulkAssets_ByIDsAndFilter(t *testing.T) {
@@ -643,38 +650,108 @@ func TestBulkAssets_InheritTimeBudgetPagination(t *testing.T) {
 }
 
 func TestBulkAssets_CombinedLocationAndInheritTimeBudget(t *testing.T) {
+	binDir := t.TempDir()
+	writeLogPath := filepath.Join(binDir, "writes.log")
+	script := `#!/bin/sh
+mode=read
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$arg" = "-overwrite_original" ]; then
+    mode=write
+  fi
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ "$mode" = write ]; then
+  printf '%s\n' "$path" >> "$EXIFTOOL_WRITE_LOG"
+  sleep 0.25
+  printf 'updated\n' >> "$path"
+  echo "1 image files updated"
+  exit 0
+fi
+printf '[{"SourceFile":"%s"}]\n' "$path"
+exit 0
+`
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "exiftool"), []byte(script), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("EXIFTOOL_WRITE_LOG", writeLogPath)
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
 	srv, database, _, _ := newMCPReviewServer(t)
-	srv.bulkInheritTimeBudget = time.Nanosecond
+	srv.bulkInheritTimeBudget = 400 * time.Millisecond
 	ctx := context.Background()
 	handler := srv.Handler()
-	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
 
-	var locID int64
-	root := t.TempDir()
-	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "combo-budget", RootPath: root, Tier: "TIER2_EXPORTS"})
-		locID = loc.ID
-		return err
-	}))
+	parentPath := filepath.Join(root, "parent.jpg")
+	require.NoError(t, os.WriteFile(parentPath, []byte("parent\n"), 0o644))
 
 	const count = 3
-	results := make([]pipeline.Result, count)
+	childPaths := make([]string, count)
 	for i := range count {
-		name := fmt.Sprintf("combo_%03d.jpg", i)
-		results[i] = pipeline.Result{
-			Path: root + "/" + name, FileName: name, FileExt: "jpg",
-			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: fmt.Sprintf("%016x", i+1),
-		}
+		childPaths[i] = filepath.Join(root, fmt.Sprintf("combo_%03d.jpg", i))
+		require.NoError(t, os.WriteFile(childPaths[i], []byte("child\n"), 0o644))
 	}
-	_, err := pipeline.Commit(ctx, database, locID, results, 0)
-	require.NoError(t, err)
 
-	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
-	})
-	require.NoError(t, err)
-	require.Len(t, ids, count)
+	var locID int64
+	ids := make([]int64, count)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "combo-budget", RootPath: root, Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+
+		parent, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abab-0000-7000-8000-000000000100", StorageLocationID: locID,
+			FilePath: parentPath, FileName: "parent.jpg", FileExt: ".jpg",
+			SizeBytes: 7, CameraModel: sql.NullString{String: "ILCE-7M4", Valid: true},
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		// Warm up geotag's lazy reverse-geocoding index before the timed request.
+		if err := geotag.SetUserLocationTx(ctx, q, parent.ID, 48.1, 11.5, adminID); err != nil {
+			return err
+		}
+
+		for i := range count {
+			name := fmt.Sprintf("combo_%03d.jpg", i)
+			child, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198abab-0000-7000-8000-0000000001%02d", i+1), StorageLocationID: locID,
+				FilePath: childPaths[i], FileName: name, FileExt: ".jpg",
+				SizeBytes: 6, IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[i] = child.ID
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: parent.ID, TargetNodeID: child.ID, RelationshipType: "DERIVED_FROM",
+				Confidence: 0.95, Tier: 2, Resolver: "stem", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
 	slices.Sort(ids)
+
+	srv.guard = storage.NewGuard([]storage.Location{{ID: locID, Name: "combo-budget", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Auth:     config.Auth{Mode: "both"},
+		Metadata: config.Metadata{AutoInherit: true},
+	}}
 
 	type bulkResp struct {
 		Total       int   `json:"total"`
@@ -685,7 +762,8 @@ func TestBulkAssets_CombinedLocationAndInheritTimeBudget(t *testing.T) {
 	}
 
 	// Combining location + inheritMetadata must advance the cursor monotonically
-	// and never overwrite stoppedAtID backward.
+	// (stopping at ids[1], never overwriting stoppedAtID backward to ids[0]) and
+	// run inheritance once per node rather than both auto-inheriting and inheriting.
 	body1, _ := json.Marshal(map[string]any{
 		"nodeIds": ids,
 		"operations": map[string]any{
@@ -698,9 +776,16 @@ func TestBulkAssets_CombinedLocationAndInheritTimeBudget(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var res1 bulkResp
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res1))
-	assert.Equal(t, 1, res1.Total)
+	assert.Equal(t, 2, res1.Total)
+	assert.Equal(t, 2, res1.Succeeded)
+	assert.Equal(t, 0, res1.Failed)
 	assert.True(t, res1.HasMore)
-	assert.Equal(t, ids[0], res1.NextAfterID)
+	assert.Equal(t, ids[1], res1.NextAfterID)
+
+	rawLog, err := os.ReadFile(writeLogPath)
+	require.NoError(t, err)
+	writes := strings.Split(strings.TrimSpace(string(rawLog)), "\n")
+	assert.Equal(t, []string{childPaths[0], childPaths[1]}, writes)
 
 	body2, _ := json.Marshal(map[string]any{
 		"nodeIds": ids,
@@ -716,6 +801,13 @@ func TestBulkAssets_CombinedLocationAndInheritTimeBudget(t *testing.T) {
 	var res2 bulkResp
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res2))
 	assert.Equal(t, 1, res2.Total)
-	assert.True(t, res2.HasMore)
-	assert.Equal(t, ids[1], res2.NextAfterID)
+	assert.Equal(t, 1, res2.Succeeded)
+	assert.Equal(t, 0, res2.Failed)
+	assert.False(t, res2.HasMore)
+	assert.Equal(t, int64(0), res2.NextAfterID)
+
+	rawLog, err = os.ReadFile(writeLogPath)
+	require.NoError(t, err)
+	writes = strings.Split(strings.TrimSpace(string(rawLog)), "\n")
+	assert.Equal(t, childPaths, writes)
 }
