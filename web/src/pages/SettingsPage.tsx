@@ -770,7 +770,7 @@ function ThumbnailRetryCard() {
         {requeued !== undefined && (
           <p className="mt-3">
             {requeued === 0
-              ? "No failed or unsupported thumbnails to retry."
+              ? "No thumbnails eligible for retry."
               : `Queued ${requeued} ${requeued === 1 ? "thumbnail" : "thumbnails"} for retry.`}
           </p>
         )}

@@ -528,13 +528,18 @@ describe("SettingsPage", () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
-    vi.mocked(api.retryFailedThumbnails).mockResolvedValue({ requeued: 2 });
+    vi.mocked(api.retryFailedThumbnails)
+      .mockResolvedValueOnce({ requeued: 2 })
+      .mockResolvedValueOnce({ requeued: 0 });
 
     renderWithClient(<SettingsPage />);
 
-    await user.click(await screen.findByRole("button", { name: "Retry failed thumbnails" }));
+    const retry = await screen.findByRole("button", { name: "Retry failed thumbnails" });
+    await user.click(retry);
     expect(await screen.findByText("Queued 2 thumbnails for retry.")).toBeInTheDocument();
-    expect(api.retryFailedThumbnails).toHaveBeenCalledTimes(1);
+    await user.click(retry);
+    expect(await screen.findByText("No thumbnails eligible for retry.")).toBeInTheDocument();
+    expect(api.retryFailedThumbnails).toHaveBeenCalledTimes(2);
   });
 
   it("requires a confirm step before firing the restart request", async () => {

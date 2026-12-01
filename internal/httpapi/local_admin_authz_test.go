@@ -69,6 +69,7 @@ func TestLocalNonAdmin_DeniedAdminRoutes_EmptyAuthzGroups(t *testing.T) {
 	}{
 		{http.MethodPost, fmt.Sprintf("/api/v1/admin/users/%d/reset-password", adminID), `{}`},
 		{http.MethodPut, "/api/v1/settings", `{"set":{"thumbnails.maxDimension":256}}`},
+		{http.MethodPost, "/api/v1/settings/retry-failed-thumbnails", ``},
 		{http.MethodPost, "/api/v1/restart", ``},
 		{http.MethodPatch, fmt.Sprintf("/api/v1/admin/users/%d", userID), `{"isAdmin":true}`},
 		{http.MethodGet, "/api/v1/settings", ``},

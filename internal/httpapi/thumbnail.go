@@ -119,9 +119,14 @@ func (s *Server) handleRetryFailedThumbnails(ctx context.Context, _ *struct{}) (
 	}
 
 	out := &RetryFailedThumbnailsOutput{}
+	// Keep the eligibility count, reset and audit entry atomic. Dormant
+	// thumbnails are reset for later but only claimable work is reported.
 	if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		requeued, err := q.RequeueTerminalThumbnails(ctx)
+		requeued, err := q.CountClaimableTerminalThumbnails(ctx)
 		if err != nil {
+			return err
+		}
+		if err := q.RequeueTerminalThumbnails(ctx); err != nil {
 			return err
 		}
 		out.Body.Requeued = requeued

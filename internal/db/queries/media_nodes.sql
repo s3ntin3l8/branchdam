@@ -976,6 +976,7 @@ WHERE id = ?1;
 -- name: RequeueStaleTerminalThumbnails :many
 -- Bound each startup writer transaction and resume after the last id
 -- updated. The empty fingerprint on pre-migration rows is also stale.
+-- Reset dormant nodes too so the retry is ready when they become claimable.
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', updated_at = unixepoch()
@@ -989,8 +990,18 @@ WHERE id IN (
 )
 RETURNING media_nodes.id;
 
--- name: RequeueTerminalThumbnails :execrows
--- An administrator explicitly retries terminal rows with any fingerprint.
+-- name: CountClaimableTerminalThumbnails :one
+-- Count only nodes that ListPendingThumbnails can claim once reset.
+-- Run in the same writer transaction as RequeueTerminalThumbnails.
+SELECT count(*)
+FROM media_nodes n
+JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE n.thumb_state IN ('FAILED', 'UNSUPPORTED')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND s.tier <> 'TIER0_LOCAL_STAGING';
+
+-- name: RequeueTerminalThumbnails :exec
+-- Reset terminal rows with any fingerprint, including dormant nodes.
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', updated_at = unixepoch()

@@ -20,8 +20,9 @@ import (
 // partial index), the same shape as agent.Drainer's DefaultDrainInterval.
 const DefaultInterval = 5 * time.Second
 
-// DefaultMaxAttempts bounds how many times the worker retries generating a
-// thumbnail for one node before it becomes FAILED and needs to be requeued.
+// DefaultMaxAttempts includes the initial generation attempt. The four
+// scheduled retries wait 30 seconds, 1 minute, 2 minutes and 4 minutes.
+// A fifth failure marks the thumbnail FAILED until it is requeued.
 const DefaultMaxAttempts = 5
 
 // CapabilityVersion must change whenever thumbnail decoders or generation

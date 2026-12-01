@@ -277,25 +277,47 @@ func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
 	srv := newAuditWiredServer(t, true, true, nil)
 	ctx := context.Background()
 	failed := thumbnailTestNode(t, srv.db, "FAILED")
-	states := []string{"FAILED", "UNSUPPORTED", "READY", "PENDING"}
+	nodes := []struct {
+		state, lifecycle string
+		staging          bool
+	}{
+		{state: "FAILED", lifecycle: "ACTIVE"},
+		{state: "UNSUPPORTED", lifecycle: "HIDDEN"},
+		{state: "READY", lifecycle: "ACTIVE"},
+		{state: "PENDING", lifecycle: "ACTIVE"},
+		{state: "FAILED", lifecycle: "MISSING"},
+		{state: "UNSUPPORTED", lifecycle: "ACTIVE", staging: true},
+	}
 	ids := []int64{failed.ID}
+	stagingDir := t.TempDir()
 	if err := srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		for i, state := range states {
+		staging, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "thumb-test-staging", RootPath: stagingDir, Tier: "TIER0_LOCAL_STAGING",
+		})
+		if err != nil {
+			return err
+		}
+		for i, fixture := range nodes {
 			if i > 0 {
+				locID, dir := failed.StorageLocationID, filepath.Dir(failed.FilePath)
+				if fixture.staging {
+					locID, dir = staging.ID, stagingDir
+				}
+				name := fmt.Sprintf("thumbnail-%d.jpg", i)
 				node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 					NodeUuid:          fmt.Sprintf("0198abcd-0000-7000-8000-%012d", i+1),
-					StorageLocationID: failed.StorageLocationID,
-					FilePath:          filepath.Join(filepath.Dir(failed.FilePath), state+".jpg"),
-					FileName:          state + ".jpg", FileExt: "jpg", IndexingStatus: "INDEXED_SHALLOW",
-					GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+					StorageLocationID: locID,
+					FilePath:          filepath.Join(dir, name),
+					FileName:          name, FileExt: "jpg", IndexingStatus: "INDEXED_SHALLOW",
+					GraphStatus: "UNLINKED", LifecycleState: fixture.lifecycle,
 				})
 				if err != nil {
 					return err
 				}
 				ids = append(ids, node.ID)
 			}
-			params := sqlcgen.SetThumbStateParams{ID: ids[i], ThumbState: state}
-			switch state {
+			params := sqlcgen.SetThumbStateParams{ID: ids[i], ThumbState: fixture.state}
+			switch fixture.state {
 			case "FAILED", "UNSUPPORTED":
 				params.ThumbAttempts = 3
 				params.ThumbCapability = "current"
@@ -344,6 +366,8 @@ func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
 		{ThumbState: "PENDING"},
 		{ThumbState: "READY"},
 		{ThumbState: "PENDING", ThumbAttempts: 1, ThumbNextAttemptUnix: 1_900_000_000},
+		{ThumbState: "PENDING"}, // MISSING, reset for when the file returns.
+		{ThumbState: "PENDING"}, // Tier 0, reset for when the server can read it.
 	}
 	for i, id := range ids {
 		got, err := srv.db.Reader.GetMediaNodeByID(ctx, id)

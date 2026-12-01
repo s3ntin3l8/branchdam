@@ -80,6 +80,24 @@ func (q *Queries) ClearMediaNodeFullHash(ctx context.Context, id int64) error {
 	return err
 }
 
+const countClaimableTerminalThumbnails = `-- name: CountClaimableTerminalThumbnails :one
+SELECT count(*)
+FROM media_nodes n
+JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE n.thumb_state IN ('FAILED', 'UNSUPPORTED')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND s.tier <> 'TIER0_LOCAL_STAGING'
+`
+
+// Count only nodes that ListPendingThumbnails can claim once reset.
+// Run in the same writer transaction as RequeueTerminalThumbnails.
+func (q *Queries) CountClaimableTerminalThumbnails(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countClaimableTerminalThumbnails)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countMediaNodes = `-- name: CountMediaNodes :one
 SELECT COUNT(*)
 FROM media_nodes
@@ -2338,6 +2356,7 @@ type RequeueStaleTerminalThumbnailsParams struct {
 
 // Bound each startup writer transaction and resume after the last id
 // updated. The empty fingerprint on pre-migration rows is also stale.
+// Reset dormant nodes too so the retry is ready when they become claimable.
 func (q *Queries) RequeueStaleTerminalThumbnails(ctx context.Context, arg RequeueStaleTerminalThumbnailsParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, requeueStaleTerminalThumbnails, arg.AfterID, arg.Capability, arg.BatchSize)
 	if err != nil {
@@ -2361,20 +2380,17 @@ func (q *Queries) RequeueStaleTerminalThumbnails(ctx context.Context, arg Requeu
 	return items, nil
 }
 
-const requeueTerminalThumbnails = `-- name: RequeueTerminalThumbnails :execrows
+const requeueTerminalThumbnails = `-- name: RequeueTerminalThumbnails :exec
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', updated_at = unixepoch()
 WHERE thumb_state IN ('FAILED', 'UNSUPPORTED')
 `
 
-// An administrator explicitly retries terminal rows with any fingerprint.
-func (q *Queries) RequeueTerminalThumbnails(ctx context.Context) (int64, error) {
-	result, err := q.db.ExecContext(ctx, requeueTerminalThumbnails)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+// Reset terminal rows with any fingerprint, including dormant nodes.
+func (q *Queries) RequeueTerminalThumbnails(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, requeueTerminalThumbnails)
+	return err
 }
 
 const setSupersededBy = `-- name: SetSupersededBy :exec

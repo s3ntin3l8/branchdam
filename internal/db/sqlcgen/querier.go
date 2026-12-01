@@ -103,6 +103,9 @@ type Querier interface {
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
 	CountActorAudit(ctx context.Context, arg CountActorAuditParams) (int64, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
+	// Count only nodes that ListPendingThumbnails can claim once reset.
+	// Run in the same writer transaction as RequeueTerminalThumbnails.
+	CountClaimableTerminalThumbnails(ctx context.Context) (int64, error)
 	// How many nodes ListClipScanCandidates would still return (status).
 	CountClipScanBacklog(ctx context.Context, arg CountClipScanBacklogParams) (int64, error)
 	// Scan outcomes for one model (status: indexed and failed counts).
@@ -1555,9 +1558,10 @@ type Querier interface {
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
 	// Bound each startup writer transaction and resume after the last id
 	// updated. The empty fingerprint on pre-migration rows is also stale.
+	// Reset dormant nodes too so the retry is ready when they become claimable.
 	RequeueStaleTerminalThumbnails(ctx context.Context, arg RequeueStaleTerminalThumbnailsParams) ([]int64, error)
-	// An administrator explicitly retries terminal rows with any fingerprint.
-	RequeueTerminalThumbnails(ctx context.Context) (int64, error)
+	// Reset terminal rows with any fingerprint, including dormant nodes.
+	RequeueTerminalThumbnails(ctx context.Context) error
 	// Backs POST /api/v1/edges/{id}/reset-review: hands a human decision
 	// (CONFIRMED/REJECTED) back to the review queue as NEEDS_REVIEW. The
 	// review_state guard makes this a no-op (sql.ErrNoRows) for an edge that
