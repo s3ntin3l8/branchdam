@@ -110,6 +110,13 @@
       "settle": "text=Quality 93.8/100"
     },
     {
+      "name": "asset-quality-disabled",
+      "path": "/assets?sort=quality&minQuality=80",
+      "tags": ["check", "audit"],
+      "settle": "[aria-label=\"Remove minimum quality filter\"]",
+      "target": "div:has(> span > button[aria-label=\"Remove minimum quality filter\"])"
+    },
+    {
       "name": "asset-quality-detail",
       "path": "/assets",
       "tags": ["check", "audit"],

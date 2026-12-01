@@ -131,15 +131,35 @@ describe("AssetListPage quality", () => {
     expect(params().get("sort")).toBe("quality");
   });
 
-  it("hides the controls and leaves quality URL settings inactive while smart search is off", async () => {
+  it("keeps the active quality sort and removable filter when smart search is off", async () => {
     vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ ...ON, enabled: false, reachable: false });
-    renderAt("/assets?sort=quality&minQuality=80");
+    renderAt("/assets?sort=quality&minQuality=80&page=2");
     await screen.findByText("/scratch/photo1.jpg");
+    expect(screen.getByLabelText("Sort")).toHaveValue("quality");
+    expect(screen.queryByLabelText("Minimum quality")).not.toBeInTheDocument();
+    expect(screen.getByText("Quality ≥ 80")).toBeInTheDocument();
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "quality", minQuality: 80, offset: 50 }));
+    expect(api.getAssetMetadata).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove minimum quality filter" }));
+    expect(params().get("minQuality")).toBeNull();
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "quality", minQuality: undefined, offset: 0 }))
+    );
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "newest");
+    expect(screen.queryByRole("option", { name: "Best quality first" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { enabled: false, configured: true },
+    { enabled: true, configured: false },
+  ])("hides quality controls without an active URL when status is %o", async (status) => {
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ ...ON, ...status, reachable: false });
+    renderAt("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+    await act(async () => {});
     expect(screen.queryByRole("option", { name: "Best quality first" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Minimum quality")).not.toBeInTheDocument();
-    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: undefined, minQuality: undefined }));
-    expect(api.getAssetMetadata).not.toHaveBeenCalled();
-    expect(params().get("minQuality")).toBe("80");
   });
 
   it("shows a zero score and hides the badge on an unscored row", async () => {

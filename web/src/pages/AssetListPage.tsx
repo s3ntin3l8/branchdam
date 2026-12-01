@@ -107,16 +107,14 @@ export default function AssetListPage() {
   // ?smart= is a "Describe it" search (docs/smart-search.md): the server
   // scores footage by what it shows and orders it by relevance by default.
   const smart = searchParams.get("smart") || "";
-  const { data: smartStatus, isPending: smartStatusPending } = useSmartSearchStatus();
-  const qualityEnabled = smartStatus?.enabled === true;
-  const smartAvailable = qualityEnabled && smartStatus.configured;
-  const rawMinQuality = minQualityFromParams(searchParams);
-  const minQuality = qualityEnabled ? rawMinQuality : undefined;
+  const { data: smartStatus } = useSmartSearchStatus();
+  const smartAvailable = smartStatus?.enabled === true && smartStatus.configured;
+  // Stored scores can still filter and sort assets when the worker is off.
+  const minQuality = minQualityFromParams(searchParams);
   const defaultSort: AssetSort = smart ? "relevance" : "newest";
   const rawSort = searchParams.get("sort") || defaultSort;
-  const sortOptions = qualityEnabled ? SORT_OPTIONS : SORT_OPTIONS.filter((o) => o.value !== "quality");
+  const sortOptions = SORT_OPTIONS.filter((o) => o.value !== "quality" || smartAvailable || rawSort === "quality");
   const sort = sortOptions.find((o) => o.value === rawSort)?.value ?? defaultSort;
-  const waitingForQualityStatus = smartStatusPending && (rawSort === "quality" || rawMinQuality !== undefined);
   const parsedPage = Number(searchParams.get("page") || "1");
   const page = Number.isFinite(parsedPage) ? Math.max(1, Math.floor(parsedPage)) : 1;
 
@@ -153,7 +151,7 @@ export default function AssetListPage() {
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
-  }, { enabled: !waitingForQualityStatus });
+  });
   // A 503 is smart search being off, its engine unreachable or its index
   // still loading: an inline notice, not a broken page.
   const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
@@ -466,7 +464,6 @@ export default function AssetListPage() {
   // "My uploads" is saved as the caller's literal user id; until /me has
   // resolved it the saved query would be narrower than the list shown.
   const myUploadsPending = myUploads && myUserID <= 0;
-  const collectionFiltersPending = myUploadsPending || waitingForQualityStatus;
   const removeCollectionChip = () => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("collection");
@@ -490,7 +487,7 @@ export default function AssetListPage() {
             <button
               type="button"
               onClick={() => setSaving(true)}
-              disabled={collectionFiltersPending}
+              disabled={myUploadsPending}
               className="disabled:opacity-50 text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
             >
               Save as collection
@@ -525,8 +522,8 @@ export default function AssetListPage() {
 
       {saving && (
         <SaveCollectionDialog
-          query={{ ...collectionQueryFromParams(searchParams, myUserID), minQuality }}
-          filtersPending={collectionFiltersPending}
+          query={collectionQueryFromParams(searchParams, myUserID)}
+          filtersPending={myUploadsPending}
           onClose={() => setSaving(false)}
           onSaved={(id) => {
             setSaving(false);
@@ -835,7 +832,7 @@ export default function AssetListPage() {
             </select>
           </div>
 
-          {qualityEnabled && (
+          {smartAvailable && (
             <div>
               <label htmlFor="quality-filter" className="block text-neutral-400 mb-1">Minimum quality</label>
               <select
@@ -919,6 +916,21 @@ export default function AssetListPage() {
             </div>
           )}
 
+          {!smartAvailable && minQuality !== undefined && (
+            <div className="flex items-center pb-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+                Quality ≥ {minQuality}
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ minQuality: null })}
+                  aria-label="Remove minimum quality filter"
+                  className="text-neutral-400 hover:text-neutral-200"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -951,7 +963,7 @@ export default function AssetListPage() {
         </div>
       )}
 
-      {isLoading || waitingForQualityStatus ? (
+      {isLoading ? (
         <div className="p-6 text-neutral-400">Loading assets…</div>
       ) : smartUnavailable ? (
         <div role="alert" className="rounded-lg border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300">
@@ -1018,7 +1030,7 @@ export default function AssetListPage() {
                     <Link to={`/assets/${a.id}`} className="text-sky-400 hover:underline font-mono text-xs">
                       {a.filePath}
                     </Link>
-                    {qualityEnabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
+                    {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
                     {a.smartMatch && isVideo(a) && (
                       <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
                         match at {formatFrameTime(a.smartMatch.frameMs)}
