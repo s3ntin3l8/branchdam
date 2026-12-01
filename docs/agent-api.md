@@ -618,8 +618,16 @@ The ingest runs before the final `PATCH` responds, so a `204` always means the a
 When it fails, that response carries the status above (`400`, `403` or `503`) and a stable `ERR_*`
 code, and nothing is committed: the bytes stay staged. A later `HEAD` on such an upload re-runs the
 ingest before it answers (so it never reports a finished upload that was not ingested), and a
-`PATCH` retried at the reported offset completes it. Treat the `400`/`403` codes as permanent and
+`PATCH` retried at the full upload length completes it; a retry like that counts as activity, so an
+upload the client keeps retrying does not expire. Treat the `400`/`403` codes as permanent and
 `503` as retryable, exactly as for the single-request upload.
+
+A `400` or `403` at completion is terminal for that upload: every retry runs the same failing ingest,
+and `HEAD` answers with the error instead of an offset, so there is nothing to resume from. `DELETE`
+it and create a new one. A recovered upload -- a `HEAD` or `PATCH` that ingests after a failed final
+`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash` headers, because tusd
+emits them only from the request that actually finishes the upload; a client that lost the original
+`204` should query the node instead.
 
 **Partial data** lives on the server's `/data` volume, never inside a storage location, and is
 reclaimed after 24 hours of inactivity (`DELETE` reclaims it immediately). A partial upload is not an

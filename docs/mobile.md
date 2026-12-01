@@ -82,7 +82,12 @@ zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
   `X-Blake3-Hash` on that response carry the same answers the single-request upload's JSON body gives.
   If the ingest fails, that `PATCH` (and a later `HEAD`) returns the mapped `4xx`/`503` with a stable
   `ERR_*` code, no node is committed, and the staged bytes are kept so the upload can be resumed
-  rather than restarted.
+  rather than restarted. A `400` or `403` there is terminal for that upload -- every retry repeats the
+  same failing ingest and there is no offset to resume from -- so `DELETE` it and create a new one;
+  only a `503` is worth retrying, and a retry counts as activity so the upload does not expire while
+  the server operator fixes the cause. A `HEAD`/`PATCH` that recovers a failed ingest does not repeat
+  the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash` headers (tusd emits them only from the request
+  that finishes the upload), so query the node instead.
 - Partial data stays on the server's `/data` volume -- never inside a storage location -- and is
   reclaimed after 24 hours of inactivity. Abandoning an upload explicitly (`DELETE`) frees it at once.
   A device may keep at most 8 partial uploads open; a further create is `429 ERR_TOO_MANY_UPLOADS`

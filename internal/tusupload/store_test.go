@@ -210,6 +210,35 @@ func TestGetInfoReportsAFailingIngestInsteadOfACompleteOffset(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, tusErr.HTTPResponse.StatusCode)
 }
 
+// A failed ingest is activity. A client retrying a 503 (while the operator
+// fixes the target) must not have the staged bytes reclaimed under it by the
+// expiry sweep, or the retry starts the whole file over.
+func TestFailedIngestRefreshesActivityForExpirySweep(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir(), PartialTTL: time.Hour})
+	require.NoError(t, err)
+	ctx, u, id := newStagedUpload(t, store, 4)
+	store.SetComplete(func(context.Context, Params, string) (*Result, error) {
+		return nil, handler.NewError("ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured", http.StatusServiceUnavailable)
+	})
+
+	_, err = u.WriteChunk(ctx, 0, strings.NewReader("abcd"))
+	require.NoError(t, err)
+
+	// Without the refresh below, this upload already looks abandoned.
+	dir := filepath.Join(store.Root(), id)
+	st, err := readState(dir)
+	require.NoError(t, err)
+	st.UpdatedUnix = clock.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, writeState(dir, st))
+
+	require.Error(t, u.FinishUpload(ctx))
+
+	removed, err := store.CleanupExpired(clock.Now())
+	require.NoError(t, err)
+	assert.Zero(t, removed, "an upload the client is still retrying must not expire")
+	assert.DirExists(t, dir)
+}
+
 // FinishUpload is idempotent: a second call must not ingest twice.
 func TestFinishUploadIsIdempotent(t *testing.T) {
 	store, err := NewStore(Config{Root: t.TempDir()})

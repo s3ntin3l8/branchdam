@@ -596,6 +596,16 @@ func (u *upload) finish(ctx context.Context) error {
 		// stay incomplete: GetInfo retries the ingest before it reports the
 		// upload as finished, so a client neither sees a false 204 nor loses
 		// a multi-gigabyte file.
+		//
+		// Record the attempt as activity. The client is still retrying (it
+		// got a retryable 503, or it is probing with HEAD), and the expiry
+		// sweep must not reclaim a file the operator is about to make
+		// ingestible again -- for example by fixing a read-only target or
+		// configuring a writable location.
+		u.state.UpdatedUnix = clock.Now().Unix()
+		if stateErr := writeState(u.dir, &u.state); stateErr != nil {
+			u.store.log.Warn("tusupload: record failed ingest attempt", "id", u.id, "err", stateErr)
+		}
 		u.store.log.Warn("tusupload: ingest failed, upload left incomplete", "id", u.id, "err", err)
 		return err
 	}

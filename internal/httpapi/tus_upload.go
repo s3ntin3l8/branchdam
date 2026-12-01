@@ -338,6 +338,13 @@ func tusTargetError(err error) error {
 // directory) and turns a permanent failure -- a checksum mismatch, an invalid
 // path, a read-only target -- into a retryable-looking 5xx.
 func (s *Server) tusIngestError(err error) error {
+	// Every branch below answers with a fixed message, so the original error
+	// would otherwise be discarded here and nowhere else on the ingest path
+	// logs it. Log it once before the switch: an operator needs the location,
+	// tier and target path that the client is deliberately not told.
+	if s.log != nil {
+		s.log.Error("tus: upload ingest failed", "err", sanitizeForLog(err.Error()))
+	}
 	var readOnly *StorageLocationReadOnlyError
 	var readOnlyTier *storage.ErrReadOnlyTier
 	switch {
@@ -366,9 +373,6 @@ func (s *Server) tusIngestError(err error) error {
 		var tusErr handler.Error
 		if errors.As(err, &tusErr) {
 			return err
-		}
-		if s.log != nil {
-			s.log.Error("tus: upload ingest failed", "err", sanitizeForLog(err.Error()))
 		}
 		return tusError(http.StatusInternalServerError, "ERR_INTERNAL_SERVER_ERROR", "upload processing failed")
 	}
