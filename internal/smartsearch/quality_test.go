@@ -3,6 +3,7 @@ package smartsearch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -21,6 +22,7 @@ import (
 type countingFrames struct {
 	videoFrames atomic.Int64
 	stills      atomic.Int64
+	failStills  atomic.Bool
 }
 
 func testFrame() *image.RGBA {
@@ -50,6 +52,9 @@ func (c *countingFrames) VideoFrame(context.Context, string, float64) ([]byte, e
 
 func (c *countingFrames) Still(context.Context, string) (image.Image, error) {
 	c.stills.Add(1)
+	if c.failStills.Load() {
+		return nil, errors.New("read: input/output error")
+	}
 	return testFrame(), nil
 }
 
@@ -175,6 +180,31 @@ func TestWorkerStoresQualityWithoutExtraDecode(t *testing.T) {
 	}
 	if e.meta(stillID)["quality:face_score"] != "0.180000" {
 		t.Fatal("recompute lost the face score")
+	}
+
+	// A storage blip during a quality-only recompute does not stamp the
+	// node: it keeps its old scores and is retried on the next pass.
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: stillID, Source: "internal", Key: "quality:version", Value: "0",
+		})
+	})
+	frames.failStills.Store(true)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.meta(stillID)["quality:version"]; v != "0" {
+		t.Fatalf("failed recompute stamped version %q", v)
+	}
+	if e.states()[stillID].State != "DONE" || e.meta(stillID)["quality:score"] == "" {
+		t.Fatal("failed recompute touched the CLIP state or dropped the old score")
+	}
+	frames.failStills.Store(false)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.meta(stillID)["quality:version"]; v != quality.Version {
+		t.Fatalf("retry left version %q", v)
 	}
 
 	// Nothing stale: a further pass decodes nothing.

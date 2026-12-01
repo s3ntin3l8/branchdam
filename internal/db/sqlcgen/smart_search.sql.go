@@ -154,9 +154,11 @@ SELECT n.id, n.file_path, n.file_ext,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = ?1
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
                  THEN s.attempts ELSE 0 END AS INTEGER) AS attempts,
-       CAST(CASE WHEN s.state = 'DONE' AND s.model = ?1
-                      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-                 THEN 1 ELSE 0 END AS INTEGER) AS clip_current
+       CAST(CASE WHEN s.model <> ?1
+                      OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) THEN 0
+                 WHEN s.state = 'DONE' THEN 1
+                 WHEN s.state = 'SKIPPED' OR (s.state = 'FAILED' AND s.attempts >= 3) THEN 2
+                 ELSE 0 END AS INTEGER) AS clip_current
 FROM media_nodes n
 LEFT JOIN clip_scan_state s ON s.node_id = n.id
 WHERE n.id > ?2
@@ -208,8 +210,9 @@ type ListClipScanCandidatesRow struct {
 // FAILED scan is retried until it has failed 3 times for the same stamp and
 // model. .lrf is a DJI low-res proxy and is left out.
 // A node is also listed when its quality:version row (internal/quality)
-// is not quality_version; clip_current then says its CLIP vectors are
-// already current, so the worker recomputes only the quality scores.
+// is not quality_version. clip_current says its CLIP scan is already
+// settled for this stamp and model, so the worker recomputes only the
+// quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
 func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClipScanCandidates,
 		arg.Model,
@@ -633,18 +636,19 @@ func (q *Queries) ListQualityFaceBoxes(ctx context.Context, nodeID int64) ([]Lis
 }
 
 const listQualityFaceRefresh = `-- name: ListQualityFaceRefresh :many
-SELECT CAST(r.node_id AS INTEGER) AS node_id, CAST(coalesce(r.face, -1) AS REAL) AS face_score
-FROM (SELECT q.node_id AS node_id,
-             (SELECT MAX(a.best_score * max(a.x2 - a.x1, 0) * max(a.y2 - a.y1, 0))
-              FROM face_appearances a WHERE a.node_id = q.node_id) AS face,
+SELECT CAST(r.node_id AS INTEGER) AS node_id, CAST(r.face AS REAL) AS face_score
+FROM (SELECT a.node_id AS node_id,
+             MAX(a.best_score * max(a.x2 - a.x1, 0) * max(a.y2 - a.y1, 0)) AS face,
              (SELECT CAST(fs.value AS REAL) FROM node_metadata fs
-              WHERE fs.node_id = q.node_id AND fs.source = 'internal'
+              WHERE fs.node_id = a.node_id AND fs.source = 'internal'
                 AND fs.key = 'quality:face_score') AS stored_face
-      FROM node_metadata q
-      WHERE q.source = 'internal' AND q.key = 'quality:sharpness'
-        AND q.node_id > ?1) AS r
-WHERE (r.face IS NULL AND r.stored_face IS NOT NULL)
-   OR (r.face IS NOT NULL AND (r.stored_face IS NULL OR abs(r.face - r.stored_face) > 0.000001))
+      FROM face_appearances a
+      WHERE a.node_id > ?1
+        AND EXISTS (SELECT 1 FROM node_metadata q
+                    WHERE q.node_id = a.node_id AND q.source = 'internal'
+                      AND q.key = 'quality:sharpness')
+      GROUP BY a.node_id) AS r
+WHERE r.stored_face IS NULL OR abs(r.face - r.stored_face) > 0.000001
 ORDER BY r.node_id
 LIMIT ?2
 `
@@ -659,11 +663,13 @@ type ListQualityFaceRefreshRow struct {
 	FaceScore float64
 }
 
-// Nodes with stored quality metrics whose quality:face_score no longer
-// matches their face appearances (the face worker ran after the quality
+// Nodes with stored quality metrics whose quality:face_score does not
+// match their face appearances (the face worker ran after the quality
 // scan, or rescanned): face_score is MAX(best_score * box area) over the
-// node's appearances, -1 when it has none (drop the stored value). A
-// tolerance absorbs the text round-trip of the stored value.
+// node's appearances. Driven by face_appearances (indexed on node_id), not
+// a node_metadata scan; a node whose faces all went away keeps its score
+// until its next quality scan. A tolerance absorbs the text round-trip of
+// the stored value.
 func (q *Queries) ListQualityFaceRefresh(ctx context.Context, arg ListQualityFaceRefreshParams) ([]ListQualityFaceRefreshRow, error) {
 	rows, err := q.db.QueryContext(ctx, listQualityFaceRefresh, arg.AfterID, arg.Lim)
 	if err != nil {

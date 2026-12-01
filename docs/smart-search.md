@@ -90,14 +90,19 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
   counts as a full-weight face.
 - **Faces.** Face recognition runs on its own schedule. Each pass first brings
   `quality:face_score` and `quality:score` up to date for nodes whose face appearances
-  changed since their quality scan, from the stored metrics alone (no decode).
+  were added or changed since their quality scan, from the stored metrics alone (no
+  decode). A node whose faces all went away keeps its face score until its next quality
+  scan (a file change or a version bump).
 - **Backfill and versioning.** A node is a candidate while its `quality:version` row differs
   from `quality.Version`. Existing nodes are scored on the worker's next pass, and bumping the
   version (any change to the metrics or the formula) recomputes every score. When the node's
-  CLIP vectors are current, only the quality scores are recomputed: frames are sampled and
-  measured, nothing is re-encoded, and `node_clip_frames`, `clip_scan_state` and the index
-  stay as they are. These nodes count in the status `backlog`. A scan that decodes no frame
-  keeps any earlier scores but is still stamped, so it is not retried every pass.
+  CLIP scan is settled for its file and model (`DONE`, `SKIPPED`, or `FAILED` with no retries
+  left), only the quality scores are recomputed: frames are sampled and measured, nothing is
+  re-encoded, and `node_clip_frames`, `clip_scan_state` and the index stay as they are.
+  These nodes count in the status `backlog`. A scan that decodes no frame keeps any earlier
+  scores but is still stamped, so it is not retried every pass; the exception is a `DONE`
+  node that fails to read during a quality-only recompute (a storage blip), which stays
+  unstamped and is retried on the next pass.
 - **API.** `GET /api/v1/assets?sort=quality` lists the best score first, with unscored assets
   last (newest first among them). `minQuality` (1–100) keeps assets scoring at least that;
   unscored assets never match. Both combine with every other filter, work in smart

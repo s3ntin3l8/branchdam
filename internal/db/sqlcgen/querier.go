@@ -800,8 +800,9 @@ type Querier interface {
 	// FAILED scan is retried until it has failed 3 times for the same stamp and
 	// model. .lrf is a DJI low-res proxy and is left out.
 	// A node is also listed when its quality:version row (internal/quality)
-	// is not quality_version; clip_current then says its CLIP vectors are
-	// already current, so the worker recomputes only the quality scores.
+	// is not quality_version. clip_current says its CLIP scan is already
+	// settled for this stamp and model, so the worker recomputes only the
+	// quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
 	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
@@ -1174,11 +1175,13 @@ type Querier interface {
 	// A node's face appearances (detection score and box in 0..1 of the
 	// frame) for its quality:face_score (internal/quality FaceScore).
 	ListQualityFaceBoxes(ctx context.Context, nodeID int64) ([]ListQualityFaceBoxesRow, error)
-	// Nodes with stored quality metrics whose quality:face_score no longer
-	// matches their face appearances (the face worker ran after the quality
+	// Nodes with stored quality metrics whose quality:face_score does not
+	// match their face appearances (the face worker ran after the quality
 	// scan, or rescanned): face_score is MAX(best_score * box area) over the
-	// node's appearances, -1 when it has none (drop the stored value). A
-	// tolerance absorbs the text round-trip of the stored value.
+	// node's appearances. Driven by face_appearances (indexed on node_id), not
+	// a node_metadata scan; a node whose faces all went away keeps its score
+	// until its next quality scan. A tolerance absorbs the text round-trip of
+	// the stored value.
 	ListQualityFaceRefresh(ctx context.Context, arg ListQualityFaceRefreshParams) ([]ListQualityFaceRefreshRow, error)
 	ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJob, error)
 	// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in

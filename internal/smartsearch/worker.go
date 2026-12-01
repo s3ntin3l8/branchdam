@@ -386,15 +386,22 @@ type scanResult struct {
 // short transaction) the node's auto tags from rules. An unavailable
 // service returns ErrUnavailable and records nothing.
 func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model string, rules []rule, row sqlcgen.ListClipScanCandidatesRow) (string, error) {
-	// CLIP vectors already current: only the quality scores are stale
-	// (a new quality.Version). Sample and measure, encode nothing, and
-	// leave the frames, scan state and index alone.
-	qualityOnly := row.ClipCurrent == 1
+	// CLIP scan already settled for this stamp and model: only the
+	// quality scores are stale (a new quality.Version). Sample and
+	// measure, encode nothing, and leave the frames, scan state and index
+	// alone.
+	qualityOnly := row.ClipCurrent > 0
 	res, err := w.scan(ctx, enc, cfg, row, qualityOnly)
 	if err != nil {
 		return "", err
 	}
 	if qualityOnly {
+		// A node that scanned fine before and fails now (a storage blip,
+		// say) is not stamped, so the next pass retries it rather than
+		// leaving it unscored or with a stale formula's score.
+		if res.state == "FAILED" && row.ClipCurrent == 1 {
+			return "FAILED", nil
+		}
 		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			return writeQuality(ctx, q, row.ID, res)
 		}); err != nil {
@@ -613,8 +620,8 @@ func (w *Worker) refreshFaceScores(ctx context.Context) error {
 	}
 }
 
-// refreshFaceScore rewrites node's face score (face < 0: it has no faces
-// any more) and recomputes its combined score from the stored metrics.
+// refreshFaceScore rewrites node's face score (face < 0: it has no
+// faces) and recomputes its combined score from the stored metrics.
 func refreshFaceScore(ctx context.Context, q *sqlcgen.Queries, node int64, face float64) error {
 	rows, err := q.ListNodeMetadata(ctx, node)
 	if err != nil {
