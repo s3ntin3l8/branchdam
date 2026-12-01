@@ -249,6 +249,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	if strings.Contains(cleanFilename, "/") || strings.Contains(cleanFilename, "\\") || strings.Contains(cleanFilename, "..") {
 		return nil, ErrInvalidFilename
 	}
+	if strings.HasSuffix(strings.ToLower(cleanFilename), ".part") {
+		return nil, ErrInvalidFilename
+	}
 
 	cameraModel := strings.TrimSpace(params.CameraModel)
 	if cameraModel == "" {
@@ -397,14 +400,18 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, fmt.Errorf("failed to close staging file: %w", err)
 	}
 
+	// Atomically claim targetPath without overwriting a concurrent writer:
+	// Guard.Link uses os.Link, which fails with os.ErrExist if targetPath
+	// appeared between the staging CreateExcl and placement.
 	for {
-		exists, existsErr := s.guard.Exists(targetPath)
-		if existsErr != nil {
+		linkErr := s.guard.Link(partPath, targetPath)
+		if linkErr == nil {
 			_ = s.removeFile(partPath)
-			return nil, fmt.Errorf("failed to check target path before rename: %w", existsErr)
-		}
-		if !exists {
 			break
+		}
+		if !errors.Is(linkErr, os.ErrExist) {
+			_ = s.removeFile(partPath)
+			return nil, fmt.Errorf("failed to place staged file: %w", linkErr)
 		}
 		collisionCount++
 		var advErr error
@@ -413,11 +420,6 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			_ = s.removeFile(partPath)
 			return nil, advErr
 		}
-	}
-
-	if err := s.guard.Rename(partPath, targetPath); err != nil {
-		_ = s.removeFile(partPath)
-		return nil, fmt.Errorf("failed to rename staging file: %w", err)
 	}
 
 	info, err := os.Lstat(targetPath)
@@ -477,6 +479,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		}
 	}
 	procResult.CreatorAgentID = params.CreatorAgentID
+	procResult.IngestOverNonLive = true
 
 	stats, err := pipeline.Commit(ctx, s.db, targetLoc.ID, []pipeline.Result{*procResult}, params.UserID, s.log)
 	if err != nil {
@@ -697,22 +700,40 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 		return linkErr
 	}
 
-	// Fallback to safe non-truncating copy on cross-device link failure
+	// Fallback to staged non-truncating copy on cross-device link failure:
+	// stage as .part (ignored by indexer walkers), sync, then atomically link
+	// into place so a crash mid-copy never leaves a truncated asset under its
+	// final name.
 	srcFile, err := s.guard.OpenRead(cleanSrc)
 	if err != nil {
 		return fmt.Errorf("link error: %w, open src error: %v", linkErr, err)
 	}
 	defer func() { _ = srcFile.Close() }()
 
-	dstFile, err := s.guard.CreateExcl(cleanDst, 0o644)
+	partDst := cleanDst + ".part"
+	dstFile, err := s.guard.CreateExcl(partDst, 0o644)
 	if err != nil {
 		return fmt.Errorf("link error: %w, create dst error: %v", linkErr, err)
 	}
-	defer func() { _ = dstFile.Close() }()
 
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
-		_ = s.guard.Remove(cleanDst)
+		_ = dstFile.Close()
+		_ = s.guard.Remove(partDst)
 		return fmt.Errorf("link error: %w, copy error: %v", linkErr, err)
 	}
+	if err := dstFile.Sync(); err != nil {
+		_ = dstFile.Close()
+		_ = s.guard.Remove(partDst)
+		return fmt.Errorf("link error: %w, sync error: %v", linkErr, err)
+	}
+	if err := dstFile.Close(); err != nil {
+		_ = s.guard.Remove(partDst)
+		return fmt.Errorf("link error: %w, close error: %v", linkErr, err)
+	}
+	if err := s.guard.Link(partDst, cleanDst); err != nil {
+		_ = s.guard.Remove(partDst)
+		return fmt.Errorf("link error: %w, place dst error: %v", linkErr, err)
+	}
+	_ = s.guard.Remove(partDst)
 	return nil
 }

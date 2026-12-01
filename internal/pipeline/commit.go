@@ -340,48 +340,54 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 	// User soft-deleted this asset; if the file on disk was not modified (same fast_hash),
 	// keep it archived (skip re-inserting a duplicate node or rebasing a missing node over it).
 	// If the file was modified, insert the new node and link it via superseded_by.
-	latest, err := q.GetLatestNodeByPath(ctx, r.Path)
-	if err == nil && latest.LifecycleState == "ARCHIVED" {
-		if r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash) {
-			// Unchanged content (or no fast_hash available): respect user soft-delete, do not resurrect or create duplicate node.
+	//
+	// Explicit uploads (r.IngestOverNonLive) bypass this suppression: the bytes were
+	// just uploaded to a free path on disk, so re-ingesting over an ARCHIVED or
+	// TRASHED history row must create a fresh ACTIVE node rather than silently no-oping.
+	if !r.IngestOverNonLive {
+		latest, err := q.GetLatestNodeByPath(ctx, r.Path)
+		if err == nil && latest.LifecycleState == "ARCHIVED" {
+			if r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash) {
+				// Unchanged content (or no fast_hash available): respect user soft-delete, do not resurrect or create duplicate node.
+				return nil
+			}
+			// File content changed at this path: insert new successor and link superseded_by.
+			// Preserves archive delete intent on successor so file touch or tool metadata
+			// rewrites do not silently resurrect a user-deleted asset into active lineage.
+			if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
+				return err
+			}
+			newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
+			if err != nil {
+				return fmt.Errorf("insert successor node: %w", err)
+			}
+			if err := q.ArchiveMediaNode(ctx, newNode.ID); err != nil {
+				return fmt.Errorf("archive successor node: %w", err)
+			}
+			if err := q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{
+				ID:           latest.ID,
+				SupersededBy: sql.NullInt64{Int64: newNode.ID, Valid: true},
+			}); err != nil {
+				return fmt.Errorf("link superseded_by: %w", err)
+			}
+			stats.Inserted++
 			return nil
+		} else if err == nil && latest.LifecycleState == "TRASHED" &&
+			(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) {
+			// Logical-only trash (Tier 3 / read-only: the bytes were never moved)
+			// leaves the file where it was, so every later scan sees it again.
+			// Unchanged bytes at a TRASHED path are the user's trash, not new
+			// content: don't index them as a fresh node beside the TRASHED row
+			// (that undid the trash and made a later restore collide). Changed
+			// content still falls through and is indexed as a new ACTIVE node:
+			// unlike ARCHIVED (an explicit "keep this deleted" intent that the
+			// successor inherits), a trashed path whose bytes were replaced is
+			// new content the user did not delete, so it is deliberately not
+			// linked via superseded_by nor archived.
+			return nil
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("get latest node by path: %w", err)
 		}
-		// File content changed at this path: insert new successor and link superseded_by.
-		// Preserves archive delete intent on successor so file touch or tool metadata
-		// rewrites do not silently resurrect a user-deleted asset into active lineage.
-		if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
-			return err
-		}
-		newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
-		if err != nil {
-			return fmt.Errorf("insert successor node: %w", err)
-		}
-		if err := q.ArchiveMediaNode(ctx, newNode.ID); err != nil {
-			return fmt.Errorf("archive successor node: %w", err)
-		}
-		if err := q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{
-			ID:           latest.ID,
-			SupersededBy: sql.NullInt64{Int64: newNode.ID, Valid: true},
-		}); err != nil {
-			return fmt.Errorf("link superseded_by: %w", err)
-		}
-		stats.Inserted++
-		return nil
-	} else if err == nil && latest.LifecycleState == "TRASHED" &&
-		(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) {
-		// Logical-only trash (Tier 3 / read-only: the bytes were never moved)
-		// leaves the file where it was, so every later scan sees it again.
-		// Unchanged bytes at a TRASHED path are the user's trash, not new
-		// content: don't index them as a fresh node beside the TRASHED row
-		// (that undid the trash and made a later restore collide). Changed
-		// content still falls through and is indexed as a new ACTIVE node:
-		// unlike ARCHIVED (an explicit "keep this deleted" intent that the
-		// successor inherits), a trashed path whose bytes were replaced is
-		// new content the user did not delete, so it is deliberately not
-		// linked via superseded_by nor archived.
-		return nil
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("get latest node by path: %w", err)
 	}
 
 	if r.FastHash != "" {
@@ -424,6 +430,14 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 					return err
 				}
 			}
+			if r.CreatorAgentID != "" {
+				if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{
+					NodeUuid: missing.NodeUuid,
+					AgentID:  r.CreatorAgentID,
+				}); err != nil {
+					return fmt.Errorf("record node creator: %w", err)
+				}
+			}
 			// A rebased node backfills metadata the same way a touched one
 			// does -- see the touched branch above, #86, and #105.
 			return reconcileAllMetadata(ctx, q, missing, r, stats, log)
@@ -434,7 +448,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 		return err
 	}
 	stats.Inserted++
-	_, err = insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
+	_, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
 	return err
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -199,4 +200,201 @@ func TestUpload_ExportNextToIndexedRAWGetsSameStemEdge(t *testing.T) {
 		}
 	}
 	assert.True(t, found, "expected FINAL_EXPORT edge from RAW %d to uploaded export %d, got %+v", rawNode.ID, exportNode.ID, edges)
+}
+
+func TestUpload_ReuploadToArchivedAndTrashedPath_CreatesFreshActiveNode(t *testing.T) {
+	srv, loc, _ := setupUploadTestArchive(t)
+	ctx := context.Background()
+
+	uploadSamePath := func(filename string, payload []byte) AgentUploadResponse {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", filename)
+		req.Header.Set("X-Storage-Location-Id", fmt.Sprintf("%d", loc.ID))
+		req.Header.Set("X-Apply-Naming-Template", "false")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp
+	}
+
+	// 1. ARCHIVED at path with unchanged content.
+	archivedPayload := []byte("archived unchanged payload")
+	first := uploadSamePath("archived_same.jpg", archivedPayload)
+	firstNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, first.NodeUUID)
+	require.NoError(t, err)
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.ArchiveMediaNode(ctx, firstNode.ID)
+	}))
+	require.NoError(t, os.Remove(firstNode.FilePath))
+
+	reArchivedSame := uploadSamePath("archived_same.jpg", archivedPayload)
+	assert.NotEqual(t, first.NodeUUID, reArchivedSame.NodeUUID)
+	node1, err := srv.db.Reader.GetMediaNodeByUUID(ctx, reArchivedSame.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "ACTIVE", node1.LifecycleState)
+	assert.Equal(t, firstNode.FilePath, node1.FilePath)
+
+	// 2. ARCHIVED at path with changed content (must still be ACTIVE, not archived successor).
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.ArchiveMediaNode(ctx, node1.ID)
+	}))
+	require.NoError(t, os.Remove(node1.FilePath))
+
+	reArchivedChanged := uploadSamePath("archived_same.jpg", []byte("archived changed payload"))
+	assert.NotEqual(t, node1.NodeUuid, reArchivedChanged.NodeUUID)
+	node2, err := srv.db.Reader.GetMediaNodeByUUID(ctx, reArchivedChanged.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "ACTIVE", node2.LifecycleState)
+	assert.Equal(t, node1.FilePath, node2.FilePath)
+
+	// 3. TRASHED at path with unchanged content.
+	trashedPayload := []byte("trashed unchanged payload")
+	trashedFirst := uploadSamePath("trashed_same.jpg", trashedPayload)
+	trashedFirstNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, trashedFirst.NodeUUID)
+	require.NoError(t, err)
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.MarkNodeTrashed(ctx, trashedFirstNode.ID)
+	}))
+	require.NoError(t, os.Remove(trashedFirstNode.FilePath))
+
+	reTrashed := uploadSamePath("trashed_same.jpg", trashedPayload)
+	assert.NotEqual(t, trashedFirst.NodeUUID, reTrashed.NodeUUID)
+	node3, err := srv.db.Reader.GetMediaNodeByUUID(ctx, reTrashed.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "ACTIVE", node3.LifecycleState)
+	assert.Equal(t, trashedFirstNode.FilePath, node3.FilePath)
+}
+
+func TestUpload_RejectsPartFilename(t *testing.T) {
+	srv, _, archiveDir := setupUploadTestArchive(t)
+
+	for _, name := range []string{"photo.jpg.part", "PHOTO.PART"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader([]byte("part payload")))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", name)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "filename %q must be rejected with 400", name)
+	}
+
+	var files []string
+	require.NoError(t, filepath.WalkDir(archiveDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !d.IsDir() {
+			files = append(files, path)
+		}
+		return nil
+	}))
+	assert.Empty(t, files)
+}
+
+func TestUpload_AgentRebaseMissingNodeRecordsCreator(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+	ctx := context.Background()
+
+	payload := []byte("scan-then-missing-then-agent-upload")
+	origPath := filepath.Join(archiveDir, "scanned.jpg")
+	require.NoError(t, os.WriteFile(origPath, payload, 0o644))
+	info, err := os.Lstat(origPath)
+	require.NoError(t, err)
+
+	storageLoc := storage.Location{
+		ID:       loc.ID,
+		Name:     loc.Name,
+		RootPath: archiveDir,
+		Tier:     loc.Tier,
+	}
+	scanDeps := pipeline.ScanDeps{DB: srv.db, Guard: srv.guard}
+	res, err := pipeline.ProcessFile(ctx, scanDeps, storageLoc, indexer.Record{
+		Path:    origPath,
+		Size:    info.Size(),
+		ModTime: info.ModTime(),
+	})
+	require.NoError(t, err)
+	_, err = pipeline.Commit(ctx, srv.db, loc.ID, []pipeline.Result{*res}, 0)
+	require.NoError(t, err)
+
+	scannedNode, err := srv.db.Reader.GetLiveNodeByPath(ctx, origPath)
+	require.NoError(t, err)
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.MarkNodeMissing(ctx, scannedNode.ID)
+	}))
+	require.NoError(t, os.Remove(origPath))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "rebased_by_agent.jpg")
+	req.Header.Set("X-Storage-Location-Id", fmt.Sprintf("%d", loc.ID))
+	req.Header.Set("X-Apply-Naming-Template", "false")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, scannedNode.NodeUuid, resp.NodeUUID)
+
+	creator, err := srv.db.Reader.GetNodeCreator(ctx, resp.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "test-device", creator)
+}
+
+func TestUpload_ConcurrentDestinationDoesNotOverwrite(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+
+	targetPath := filepath.Join(archiveDir, "race.jpg")
+	concurrentBytes := []byte("concurrent winner bytes")
+	uploadBytes := []byte("new upload bytes")
+
+	// Trigger concurrent creation of targetPath after staging begins (while Body is read).
+	r := &racingReader{
+		data: uploadBytes,
+		onFirstRead: func() {
+			_ = os.WriteFile(targetPath, concurrentBytes, 0o644)
+		},
+	}
+
+	res, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "race.jpg",
+		Body:                r,
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: false,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "race_1.jpg", res.FileName)
+
+	gotWinner, err := os.ReadFile(targetPath)
+	require.NoError(t, err)
+	assert.Equal(t, concurrentBytes, gotWinner, "concurrent file at targetPath must not be overwritten")
+
+	gotUpload, err := os.ReadFile(res.FilePath)
+	require.NoError(t, err)
+	assert.Equal(t, uploadBytes, gotUpload)
+}
+
+type racingReader struct {
+	data        []byte
+	offset      int
+	onFirstRead func()
+	triggered   bool
+}
+
+func (r *racingReader) Read(p []byte) (int, error) {
+	if !r.triggered {
+		r.triggered = true
+		if r.onFirstRead != nil {
+			r.onFirstRead()
+		}
+	}
+	if r.offset >= len(r.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[r.offset:])
+	r.offset += n
+	return n, nil
 }
