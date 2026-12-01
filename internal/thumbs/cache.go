@@ -119,8 +119,11 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 
 	// Scale before rotating: 90-degree rotations and flips commute with
 	// scaleToMaxEdge, so rotating the thumbnail-sized image avoids allocating
-	// a full-resolution rotated buffer and never hits MaxOrientationPixels.
-	scaled := probe.ApplyOrientation(scaleToMaxEdge(img, c.maxEdgePx), orientation)
+	// a full-resolution rotated buffer. Clamping to sqrt(MaxOrientationPixels)
+	// guarantees w*h <= MaxOrientationPixels even if maxEdgePx is configured
+	// higher, so ApplyOrientation never skips rotation.
+	targetEdge := min(c.maxEdgePx, int(math.Sqrt(float64(probe.MaxOrientationPixels))))
+	scaled := probe.ApplyOrientation(scaleToMaxEdge(img, targetEdge), orientation)
 
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: jpegQuality}); err != nil {
@@ -149,7 +152,9 @@ func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error)
 		if w > 0 && h > 0 && int64(w) > probe.MaxOrientationPixels/int64(h) {
 			scale := math.Sqrt(float64(probe.MaxOrientationPixels) / float64(int64(w)*int64(h)))
 			maxEdge := max(1, int(math.Floor(float64(max(w, h))*scale)))
-			if min(w, h) == 1 || int64(float64(min(w, h))*scale) < 1 {
+			// For a 1-px-tall/wide strip the short edge clamps to 1, so keep the
+			// long edge within MaxOrientationPixels too.
+			if float64(min(w, h))*scale < 1 {
 				maxEdge = min(maxEdge, int(probe.MaxOrientationPixels))
 			}
 			img = scaleToMaxEdge(img, maxEdge)
