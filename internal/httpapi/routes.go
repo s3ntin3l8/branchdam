@@ -765,10 +765,9 @@ type assetFilters struct {
 	meta metadataFilters
 }
 
-// hasFilters picks the query: without a structured filter the unfiltered
-// path keeps its ARCHIVED/TRASHED exclusion; q and sort apply on both
-// paths, so a search alone doesn't switch to the filtered path's "every
-// lifecycle state" semantics.
+// hasFilters picks the query. Both paths hide ARCHIVED and TRASHED rows
+// unless lifecycleState names one, so adding a structured filter never
+// widens the lifecycle states listed; q and sort apply on both paths.
 func (f assetFilters) hasFilters() bool {
 	return f.lifecycleState.Valid || f.graphStatus.Valid || f.cameraModel.Valid || f.storageLocationID.Valid || f.uploadedByUserID.Valid
 }

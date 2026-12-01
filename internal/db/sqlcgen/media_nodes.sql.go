@@ -143,7 +143,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?12 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?13 OR ?13 IS NULL)
+WHERE (lifecycle_state = ?13
+       OR (?13 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   AND (camera_model = ?14 OR ?14 IS NULL)
   AND (graph_status = ?15 OR ?15 IS NULL)
   AND (storage_location_id = ?16 OR ?16 IS NULL)
@@ -224,6 +225,8 @@ type CountMediaNodesFilteredParams struct {
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 // makes it fall back to interface{} for every param.
+// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+// unfiltered path; those two are listed only when asked for by name.
 func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaNodesFiltered,
 		arg.NameQuery,
@@ -1606,7 +1609,8 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?15 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?16 OR ?16 IS NULL)
+WHERE (lifecycle_state = ?16
+       OR (?16 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   AND (camera_model = ?17 OR ?17 IS NULL)
   AND (graph_status = ?18 OR ?18 IS NULL)
   AND (storage_location_id = ?19 OR ?19 IS NULL)
@@ -1717,6 +1721,8 @@ type ListMediaNodesFilteredParams struct {
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
 // makes it fall back to interface{} for every param.
+// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+// unfiltered path; those two are listed only when asked for by name.
 func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
 		arg.Limit,

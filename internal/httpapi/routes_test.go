@@ -4657,6 +4657,66 @@ func TestListAssetsExcludesArchivedFromTotalCount(t *testing.T) {
 	}
 }
 
+// TestListAssetsStructuredFilterHidesTrashedAndArchived pins that a
+// structured filter (unlinkedOnly here, which also backs the nav badge)
+// lists the same lifecycle states as the unfiltered path: ARCHIVED and
+// TRASHED only when lifecycleState names them.
+func TestListAssetsStructuredFilterHidesTrashedAndArchived(t *testing.T) {
+	srv, database := fullTestServer(t)
+	ctx := context.Background()
+
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "test-loc", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS", ReadOnly: 0, Prunable: 0,
+		})
+		if err != nil {
+			return err
+		}
+		for i, state := range []string{"ACTIVE", "MISSING", "ARCHIVED", "TRASHED", "TRASHED"} {
+			hash := fmt.Sprintf("%016d", i+1)
+			name := fmt.Sprintf("n%d.jpg", i)
+			if _, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("uuid-%d", i), StorageLocationID: loc.ID, FilePath: "/media/" + name,
+				FileName: name, FileExt: ".jpg", SizeBytes: 100, MtimeUnix: 1000, FastHash: &hash,
+				IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: state,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	for _, tc := range []struct {
+		query string
+		want  int64
+	}{
+		{"/api/v1/assets", 2},
+		{"/api/v1/assets?unlinkedOnly=true&limit=1", 2},
+		{"/api/v1/assets?graphStatus=UNLINKED", 2},
+		{"/api/v1/assets?lifecycleState=TRASHED", 2},
+		{"/api/v1/assets?lifecycleState=TRASHED&unlinkedOnly=true", 2},
+		{"/api/v1/assets?lifecycleState=ARCHIVED", 1},
+		{"/api/v1/assets?lifecycleState=MISSING", 1},
+	} {
+		rr := doJSON(t, srv.Handler(), http.MethodGet, tc.query, nil)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, body = %s", tc.query, rr.Code, rr.Body.String())
+		}
+		var res struct {
+			Total int64 `json:"total"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.query, err)
+		}
+		if res.Total != tc.want {
+			t.Errorf("GET %s total = %d, want %d", tc.query, res.Total, tc.want)
+		}
+	}
+}
+
 func TestListJobsFiltered(t *testing.T) {
 	srv, database := fullTestServer(t)
 	ctx := context.Background()
