@@ -560,11 +560,11 @@ func TestScanSweepTriggersMoveDetectionRebase(t *testing.T) {
 // vanished. Unlike TestScanAbortedPartwayLeavesAllNodesActive (a walk
 // *error*, which the pre-existing guard already handled), this is a walk
 // that succeeds cleanly with filesSeen == 0 -- the case #225 reports nothing
-// ever guarded against. Both nodes previously indexed must stay ACTIVE, and
-// the job must land COMPLETED (not FAILED) with a distinguishing last_error
-// so an operator can tell "swept nothing because the location looked
-// genuinely empty" apart from "swept nothing because the walk itself
-// errored."
+// ever guarded against. Both nodes previously indexed must stay ACTIVE, the
+// duplicate copy must stay present, and the job must land COMPLETED with a
+// distinguishing last_error so an operator can tell "swept nothing because
+// the location looked genuinely empty" apart from "swept nothing because the
+// walk itself errored."
 func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -572,12 +572,14 @@ func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.txt"), "alpha content")
 	writeFile(t, filepath.Join(root, "b.txt"), "bravo content")
+	writeFile(t, filepath.Join(root, "c.txt"), "alpha content")
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatalf("resolve root: %v", err)
 	}
 	locationID := seedPipelineLocation(t, database, resolvedRoot)
-	deps := scanTestDeps(t, database, resolvedRoot, locationID)
+	deps := scanTestDepsN(t, database, resolvedRoot, locationID, 1, 16)
+	deps.FullHashPolicy = "always"
 	loc := storage.Location{ID: locationID, Name: "test-export", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
 
 	jobID, err := RunScan(ctx, deps, loc)
@@ -591,6 +593,15 @@ func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
 	if job1.LastError.Valid {
 		t.Errorf("pass 1 last_error = %q, want unset on an ordinary clean scan", job1.LastError.String)
 	}
+	copyPath := filepath.Join(resolvedRoot, "c.txt")
+	assertCopyPresent := func() {
+		t.Helper()
+		copies, err := database.Reader.ListPresentDuplicateCopiesForLocation(ctx, locationID)
+		if err != nil || len(copies) != 1 || copies[0].FilePath != copyPath {
+			t.Fatalf("present copies = %+v, err = %v, want the copy at %s", copies, err, copyPath)
+		}
+	}
+	assertCopyPresent()
 
 	// Simulate a vanished/stale mount recovered as an empty directory: the
 	// files are gone but the root itself still exists and walks
@@ -601,6 +612,9 @@ func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
 	}
 	if err := os.Remove(filepath.Join(resolvedRoot, "b.txt")); err != nil {
 		t.Fatalf("remove b.txt: %v", err)
+	}
+	if err := os.Remove(copyPath); err != nil {
+		t.Fatalf("remove c.txt: %v", err)
 	}
 	waitForNextSecond(t)
 
@@ -641,6 +655,7 @@ func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
 	if b.LifecycleState != "ACTIVE" {
 		t.Errorf("b.txt lifecycle_state = %q, want ACTIVE (zero-files walk must not sweep)", b.LifecycleState)
 	}
+	assertCopyPresent()
 }
 
 // TestScanEmptyFirstScanOfNewLocationHasNoSweepWarning is #225's

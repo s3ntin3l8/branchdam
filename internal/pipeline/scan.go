@@ -566,14 +566,6 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 		return
 	}
 
-	if !interrupted.Load() && ctx.Err() == nil {
-		if marked, err := copySweep.markMissing(ctx, deps.DB); err != nil {
-			log.Error("pipeline: mark unseen duplicate copies missing", "jobID", jobID, "err", err)
-		} else if marked > 0 && deps.Nudge != nil {
-			deps.Nudge()
-		}
-	}
-
 	// #169: retry every project-sidecar node once more now that every batch
 	// in the whole scan has committed. A sidecar processed in an earlier
 	// batch than the media node(s) it references can't resolve that
@@ -665,6 +657,14 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 			log.Info("pipeline: skipping MISSING sweep -- scan saw zero files, but the location has no prior ACTIVE nodes to lose (first scan of a genuinely empty location)", "jobID", jobID, "locationID", location.ID, "locationRoot", location.RootPath)
 		}
 	} else {
+		if !interrupted.Load() && ctx.Err() == nil {
+			if marked, err := copySweep.markMissing(ctx, deps.DB); err != nil {
+				log.Error("pipeline: mark unseen duplicate copies missing", "jobID", jobID, "err", err)
+			} else if marked > 0 && deps.Nudge != nil {
+				deps.Nudge()
+			}
+		}
+
 		// The sweep runs on every successful, non-empty walk, excluding this
 		// pass's seen-but-uncertain paths. A file the walk saw but failed to
 		// commit never had last_seen_at bumped -- sweeping it would flip a

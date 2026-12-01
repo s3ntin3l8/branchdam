@@ -155,8 +155,10 @@ Full and differential scans reuse an unchanged copy's size and mtime while its h
 still has the same live hash. An existing shallow node still gets its usual metadata
 and liveness updates. `scan_jobs.files_duplicate` counts newly detected and unchanged copies observed in a pass.
 
-A clean walk marks unseen copy rows with `missing = 1`. An observation revision prevents
-an overlapping scan from marking a copy missing after another scan has seen it again.
+A clean walk that sees at least one file marks unseen copy rows with `missing = 1`.
+A zero-file walk preserves the copy inventory because a storage mount may be unavailable
+(#225). An observation revision prevents an overlapping scan from marking a copy missing
+after another scan has seen it again.
 Rechecking a file whose content
 changed also clears the old copy from the present inventory. If a copy returns, a new hash
 match can reactivate the same row. The asset detail API returns present copies for the holder's
