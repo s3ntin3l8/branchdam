@@ -403,3 +403,35 @@ func TestWorkerShutdownJoin(t *testing.T) {
 	w3.Start(ctx, time.Hour)
 	w3.Wait()
 }
+
+// TestWorkerIndexedHook: the WithIndexed callback runs once per node whose
+// fresh vectors reached the index (CLIP lineage proposals hang off it), and
+// not for a node already current.
+func TestWorkerIndexedHook(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	export := filepath.Join(e.root, "exports", "still.png")
+	writePNG(t, export)
+	exportID := e.node(export, e.expID)
+	prober := probe.New()
+	guard := storage.NewGuard([]storage.Location{
+		{ID: e.expID, Name: "exports", RootPath: filepath.Join(e.root, "exports"), Tier: "TIER2_EXPORTS"},
+	})
+	var got []int64
+	w := NewWorker(e.db, guard, prober, thumbs.New(t.TempDir(), guard, prober, 0), e.idx, e.config, 1, nil,
+		WithIndexed(func(_ context.Context, id int64) {
+			if !e.idx.Has(id) {
+				t.Errorf("hook ran for node %d before it was indexed", id)
+			}
+			got = append(got, id)
+		}))
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != exportID {
+		t.Fatalf("hook calls = %v, want [%d]", got, exportID)
+	}
+	if _, err := w.Run(ctx); err != nil || len(got) != 1 {
+		t.Fatalf("second pass: calls %v, err %v", got, err)
+	}
+}

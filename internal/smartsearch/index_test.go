@@ -186,6 +186,14 @@ func TestSimilarMaxOverFramePairs(t *testing.T) {
 	if math.Abs(got[0].Score-1) > quantTolerance || math.Abs(got[2].Score-0.6) > quantTolerance || math.Abs(got[3].Score) > quantTolerance {
 		t.Fatalf("scores = %+v", got)
 	}
+	// SourceMs is the source's frame of the best pair: d (1000) for node 3,
+	// a (0) for node 2.
+	if got[0].SourceMs != 1000 || got[2].SourceMs != 0 {
+		t.Fatalf("source frames = %+v", got)
+	}
+	if !x.Has(1) || x.Has(99) {
+		t.Fatal("Has disagrees with the indexed nodes")
+	}
 	// Max caps after ordering; IDs restricts the candidates.
 	if got, _ := x.Similar(SimilarQuery{Model: "m", Source: 1, Exclude: map[int64]bool{1: true}, Max: 1}); len(got) != 1 || got[0].NodeID != 3 {
 		t.Fatalf("capped = %+v", got)

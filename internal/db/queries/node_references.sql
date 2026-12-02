@@ -28,6 +28,12 @@ FROM node_references r
 JOIN media_nodes m ON m.id = r.node_id
 WHERE r.ref_base_name = ?1
   AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-  AND m.graph_status = 'UNLINKED'
+  AND (m.graph_status = 'UNLINKED'
+       OR (m.graph_status = 'NEEDS_REVIEW' AND NOT EXISTS (
+           -- only CLIP proposals (internal/graph/clip.go) in review: they
+           -- must not hide the node from the reverse-lineage pass.
+           SELECT 1 FROM media_edges e
+           WHERE e.target_node_id = m.id AND e.is_active = 1
+             AND e.review_state <> 'REJECTED' AND e.resolver <> 'clip_similarity')))
 ORDER BY m.id
 LIMIT ?2;

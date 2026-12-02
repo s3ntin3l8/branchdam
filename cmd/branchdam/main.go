@@ -304,6 +304,12 @@ func main() {
 		sidecarResolver.SetRewrites(newCfg.PathRewrites)
 	})
 	engine := graph.NewEngine(database, log, sidecarResolver, graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{}, graph.HeuristicSpatialTemporalResolver{})
+	// CLIP-assisted lineage proposals (graph.clipLineage, off by default)
+	// score against smart search's in-memory index, so it exists from here.
+	smartIndex := smartsearch.NewIndex()
+	engine.SetClipResolver(graph.NewClipSimilarityResolver(clipIndex{idx: smartIndex}, func() graph.ClipLineageConfig {
+		return clipLineageConfig(settingsStore.Effective())
+	}))
 	hub := sse.New()
 	scanTracker := &pipeline.ScanTracker{}
 
@@ -507,10 +513,19 @@ func main() {
 	// Smart search (docs/smart-search.md): opt-in (smartSearch.enabled), CLIP
 	// in the same immich-machine-learning service as faces (faces.mlUrl).
 	// The worker owns the in-memory index; the searcher only reads it.
-	smartIndex := smartsearch.NewIndex()
 	smartCfg := func() smartsearch.Config { return smartSearchConfig(settingsStore.Effective()) }
 	smartWorker := smartsearch.NewWorker(database, guard, prober, faceDecoder, smartIndex,
-		smartCfg, cfg.SmartSearch.Concurrency, log, smartsearch.WithNotify(hub.Broadcast))
+		smartCfg, cfg.SmartSearch.Concurrency, log, smartsearch.WithNotify(hub.Broadcast),
+		smartsearch.WithIndexed(func(ctx context.Context, nodeID int64) {
+			n, err := engine.ProposeClipLineage(ctx, nodeID)
+			if err != nil {
+				log.Warn("graph: clip lineage proposal failed", "node", nodeID, "err", err)
+				return
+			}
+			if n > 0 {
+				hub.Broadcast()
+			}
+		}))
 	settingsStore.Subscribe(func(_ *config.Config) { smartWorker.Kick() })
 	smartWorker.Start(ctx, 0)
 	smartSearcher := smartsearch.NewSearcher(smartIndex, smartCfg, nil)
@@ -1071,6 +1086,47 @@ func smartSearchConfig(c *config.Config) smartsearch.Config {
 		MinScore: float64(minScore) / 100, MaxResults: maxResults,
 		FrameIntervalSec: frameInterval, MaxFramesPerClip: maxFrames,
 	}
+}
+
+// clipLineageConfig converts the settings view into the CLIP lineage
+// resolver's config. config.yaml values bypass the registry validators, so
+// an out-of-range minScore or maxCandidates falls back to its default.
+func clipLineageConfig(c *config.Config) graph.ClipLineageConfig {
+	minScore, maxCand := c.Graph.ClipLineage.MinScore, c.Graph.ClipLineage.MaxCandidates
+	if minScore < 1 || minScore > 99 {
+		minScore = graph.DefaultClipLineageMinScorePercent
+	}
+	if maxCand < 1 || maxCand > 20 {
+		maxCand = graph.DefaultClipLineageMaxCandidates
+	}
+	return graph.ClipLineageConfig{
+		Enabled:           c.Graph.ClipLineage.Enabled,
+		SmartSearchUsable: smartSearchConfig(c).Usable(),
+		MinScore:          float64(minScore) / 100,
+		MaxCandidates:     maxCand,
+	}
+}
+
+// clipIndex adapts smart search's index to graph.ClipIndex.
+type clipIndex struct{ idx *smartsearch.Index }
+
+func (c clipIndex) Has(nodeID int64) bool { return c.idx.Has(nodeID) }
+
+func (c clipIndex) SimilarTo(source int64, candidates []int64, k int) ([]graph.ClipMatch, error) {
+	matches, err := c.idx.Similar(smartsearch.SimilarQuery{
+		Model: c.idx.Model(), Source: source, IDs: candidates, Max: k,
+	})
+	if errors.Is(err, smartsearch.ErrNoVectors) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]graph.ClipMatch, len(matches))
+	for i, m := range matches {
+		out[i] = graph.ClipMatch{NodeID: m.NodeID, Score: m.Score, FrameMs: m.SourceMs, CandFrameMs: m.FrameMs}
+	}
+	return out, nil
 }
 
 // startThumbWorker builds the thumbnail cache and, if thumbnails.enabled,

@@ -27,6 +27,9 @@ type Match struct {
 	NodeID  int64
 	Score   float64
 	FrameMs int64
+	// SourceMs is, for Similar, the source's frame of the best pair (0
+	// for a text query).
+	SourceMs int64
 }
 
 // qframe is an int8-quantised frame vector: v[i] ~= scale * q[i].
@@ -68,6 +71,13 @@ func (x *Index) Len() int {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
 	return len(x.nodes)
+}
+
+// Has reports whether node has frame vectors in the index.
+func (x *Index) Has(nodeID int64) bool {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return len(x.nodes[nodeID]) > 0
 }
 
 // NodeIDs lists the nodes with vectors, ascending.
@@ -283,7 +293,7 @@ func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
 		for _, f := range fs {
 			for _, s := range src {
 				if v := f.dotQ(s); v > m.Score {
-					m.Score, m.FrameMs = v, f.ms
+					m.Score, m.FrameMs, m.SourceMs = v, f.ms, s.ms
 				}
 			}
 		}

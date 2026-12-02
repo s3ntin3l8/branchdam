@@ -139,6 +139,30 @@ type Config struct {
 	// SmartSearch configures semantic search over footage (docs/smart-search.md).
 	SmartSearch SmartSearch `yaml:"smartSearch"`
 	MCP         MCP         `yaml:"mcp"`
+	// Graph configures lineage resolution beyond the deterministic tiers.
+	Graph Graph `yaml:"graph"`
+}
+
+// Graph configures lineage resolution (internal/graph).
+type Graph struct {
+	// ClipLineage proposes lineage edges from smart search's CLIP vectors.
+	ClipLineage ClipLineage `yaml:"clipLineage"`
+}
+
+// ClipLineage configures CLIP-assisted lineage proposals
+// (graph.ClipSimilarityResolver, docs/smart-search.md). Off by default.
+// Proposals always land in the review queue: their confidence is capped
+// below auto-accept, so none ever authorises a prune unconfirmed.
+type ClipLineage struct {
+	// Enabled turns the proposals on (default false). They also need
+	// smart search on, which produces the vectors.
+	Enabled bool `yaml:"enabled"`
+	// MinScore is the minimum best frame-to-frame cosine similarity, in
+	// percent (1-99, default 90), for a master to be proposed.
+	MinScore int `yaml:"minScore"`
+	// MaxCandidates is the most masters proposed for one export (1-20,
+	// default 5).
+	MaxCandidates int `yaml:"maxCandidates"`
 }
 
 // SmartSearch configures semantic ("smart") search (internal/smartsearch,
@@ -765,6 +789,7 @@ func defaultConfig() Config {
 			MaxFramesPerClip: 8,
 			Concurrency:      1,
 		},
+		Graph: Graph{ClipLineage: ClipLineage{MinScore: 90, MaxCandidates: 5}},
 		Map: Map{
 			Enabled:     true,
 			TileURL:     "https://tile.openstreetmap.org/{z}/{x}/{y}.png",

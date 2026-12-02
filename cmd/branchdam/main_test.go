@@ -21,6 +21,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
@@ -1054,5 +1055,44 @@ func TestSmartSearchConfigClampsYAMLValues(t *testing.T) {
 	c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults = 25, 10
 	if got := smartSearchConfig(c); got.MinScore != 0.25 || got.MaxResults != 10 {
 		t.Fatalf("kept = %+v", got)
+	}
+}
+
+func TestClipLineageConfigClampsYAMLValues(t *testing.T) {
+	c := &config.Config{}
+	c.Graph.ClipLineage.Enabled = true
+	c.Graph.ClipLineage.MinScore, c.Graph.ClipLineage.MaxCandidates = 0, 99
+	got := clipLineageConfig(c)
+	if got.MinScore != 0.90 || got.MaxCandidates != 5 || !got.Enabled || got.SmartSearchUsable {
+		t.Fatalf("clamped = %+v", got)
+	}
+	c.SmartSearch.Enabled, c.SmartSearch.Model, c.Faces.MLURL = true, "ViT-B-32__openai", "http://ml:3003"
+	c.Graph.ClipLineage.MinScore, c.Graph.ClipLineage.MaxCandidates = 80, 3
+	if got := clipLineageConfig(c); got.MinScore != 0.80 || got.MaxCandidates != 3 || !got.SmartSearchUsable {
+		t.Fatalf("kept = %+v", got)
+	}
+}
+
+// The adapter maps the index's source frame to FrameMs and the candidate's
+// to CandFrameMs, and treats a source without vectors as no match.
+func TestClipIndexAdapter(t *testing.T) {
+	idx := smartsearch.NewIndex()
+	idx.Reset("m")
+	if err := idx.Set("m", 1, []smartsearch.Frame{{Ms: 0, Vec: []float32{0, 1}}, {Ms: 3000, Vec: []float32{1, 0}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.Set("m", 2, []smartsearch.Frame{{Ms: 5000, Vec: []float32{1, 0}}}); err != nil {
+		t.Fatal(err)
+	}
+	a := clipIndex{idx: idx}
+	got, err := a.SimilarTo(1, []int64{2}, 5)
+	if err != nil || len(got) != 1 || got[0].NodeID != 2 || got[0].FrameMs != 3000 || got[0].CandFrameMs != 5000 || got[0].Score < 0.99 {
+		t.Fatalf("SimilarTo = %+v, %v", got, err)
+	}
+	if got, err := a.SimilarTo(7, []int64{2}, 5); err != nil || len(got) != 0 {
+		t.Fatalf("source without vectors = %+v, %v", got, err)
+	}
+	if !a.Has(1) || a.Has(7) {
+		t.Fatal("Has")
 	}
 }

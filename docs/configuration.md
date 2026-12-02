@@ -244,6 +244,16 @@ Semantic search over footage; see [smart-search.md](smart-search.md). Off by def
 | `maxFramesPerClip` | int | `8` | Most frames sampled from one video; longer clips are sampled evenly. |
 | `concurrency` | int | `1` | Assets sampled and encoded at once. Applies on restart. |
 
+## `graph`
+
+Lineage resolution beyond the deterministic tiers. All fields are live-editable via the settings API (they show under Smart search in Settings).
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `clipLineage.enabled` | bool | `false` | Propose a master for an export that is still `UNLINKED` after Tiers 1–3, by visual similarity of its smart-search CLIP vectors ([smart-search.md](smart-search.md#lineage-proposals)). Needs `smartSearch.enabled`. Proposals are always `NEEDS_REVIEW`, never auto-accepted. |
+| `clipLineage.minScore` | int | `90` | Minimum best frame-to-frame cosine similarity, 1–99 percent, for a master to be proposed. |
+| `clipLineage.maxCandidates` | int | `5` | Most masters proposed for one export (1–20), best match first. |
+
 ## `admin`
 
 | Key | Type | Default | Effect |

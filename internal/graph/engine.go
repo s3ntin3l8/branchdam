@@ -56,6 +56,9 @@ type Engine struct {
 	db        *db.DB
 	lookup    Lookup
 	log       *slog.Logger
+	// clip, when set (SetClipResolver), proposes CLIP-assisted lineage for
+	// a node still UNLINKED after every other resolver (clip.go).
+	clip *ClipSimilarityResolver
 }
 
 // NewEngine builds an Engine. resolvers are tried in the order given;
@@ -169,7 +172,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 	}
 
 	if !eligible && !refsChanged {
-		return nil, 0, nil
+		return e.withClipProposals(ctx, child, nil, 0)
 	}
 
 	var committed []sqlcgen.MediaEdge
@@ -185,146 +188,158 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 				}
 			}
 		}
-		for _, c := range merged {
-			if c.Confidence < NeedsReviewFloor {
-				continue
-			}
-
-			if c.checkCaptureTimes {
-				aligned, err := q.CaptureTimesStillAligned(ctx, sqlcgen.CaptureTimesStillAlignedParams{
-					ChildID: c.ChildID, ParentID: c.ParentID,
-				})
-				if err != nil {
-					return fmt.Errorf("recheck corrected capture times: %w", err)
-				}
-				if !aligned {
-					continue
-				}
-			}
-
-			wouldCycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
-				ChildNodeID:  c.ChildID,
-				ParentNodeID: c.ParentID,
-			})
-			if err != nil {
-				return fmt.Errorf("cycle check %d->%d: %w", c.ParentID, c.ChildID, err)
-			}
-			if wouldCycle {
-				e.log.Warn("graph: candidate edge would close a cycle, skipping",
-					"parent", c.ParentID, "child", c.ChildID, "rel", c.Rel, "resolver", c.Resolver)
-				continue
-			}
-
-			// Evidence references are a fallback for virtual/agent nodes when no
-			// authoritative edge exists yet. Never overwrite or resurrect an
-			// existing edge (e.g. an active or inactivated resolve_project_db
-			// membership edge) on the same (parent, child, rel) key.
-			if c.Resolver == "evidence_reference" {
-				if _, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
-					SourceNodeID:     c.ParentID,
-					TargetNodeID:     c.ChildID,
-					RelationshipType: c.Rel,
-				}); getErr == nil {
-					continue
-				} else if !errors.Is(getErr, sql.ErrNoRows) {
-					return fmt.Errorf("check existing evidence edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
-				}
-			}
-
-			// Exact, not approximate: media_edges' UNIQUE (source_node_id,
-			// target_node_id, relationship_type) constraint -- the same one
-			// UpsertMediaEdge's ON CONFLICT target relies on -- guarantees at
-			// most one row per key, so this check and the upsert can never
-			// disagree about whether the row already existed. A future
-			// schema change dropping that constraint would silently bias
-			// this count without breaking either query.
-			existed, err := q.MediaEdgeExists(ctx, sqlcgen.MediaEdgeExistsParams{
-				SourceNodeID:     c.ParentID,
-				TargetNodeID:     c.ChildID,
-				RelationshipType: c.Rel,
-			})
-			if err != nil {
-				return fmt.Errorf("check edge exists %d->%d: %w", c.ParentID, c.ChildID, err)
-			}
-
-			evidenceJSON, err := json.Marshal(c.Evidence)
-			if err != nil {
-				return fmt.Errorf("marshal evidence: %w", err)
-			}
-
-			reviewState := "NEEDS_REVIEW"
-			if c.Confidence >= AutoAcceptThresholdForTier(c.Tier) {
-				reviewState = "AUTO_ACCEPTED"
-			}
-
-			edge, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
-				SourceNodeID:     c.ParentID,
-				TargetNodeID:     c.ChildID,
-				RelationshipType: c.Rel,
-				Confidence:       c.Confidence,
-				Tier:             int64(c.Tier),
-				Resolver:         c.Resolver,
-				EvidenceJson:     string(evidenceJSON),
-				ReviewState:      reviewState,
-			})
-			if err != nil {
-				if !errors.Is(err, sql.ErrNoRows) {
-					return fmt.Errorf("upsert edge %d->%d: %w", c.ParentID, c.ChildID, err)
-				}
-				// Human-locked (CONFIRMED/REJECTED): the WHERE-gated DO
-				// UPDATE emitted no row. Re-fetch the edge as it stands so
-				// it's still counted toward graph_status below, and move on
-				// to the next candidate instead of aborting the batch --
-				// see ResolveAndCommit's doc comment and
-				// media_edges_resolve.sql.
-				locked, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
-					SourceNodeID:     c.ParentID,
-					TargetNodeID:     c.ChildID,
-					RelationshipType: c.Rel,
-				})
-				if getErr != nil {
-					return fmt.Errorf("get human-locked edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
-				}
-				committed = append(committed, locked)
-				continue
-			}
-			committed = append(committed, edge)
-			if !existed {
-				created++
-			}
-		}
-
-		if len(committed) > 0 {
-			// Update graph_status on each edge's actual target (child) node.
-			// Swapped candidate pairs (proxy extensions, still RAW, SuffixRole) can emit
-			// edges where TargetNodeID != child.ID, so keying on TargetNodeID
-			// ensures the true child gets updated and a parent node with only
-			// outbound edges isn't incorrectly marked NEEDS_REVIEW.
-			//
-			// The status is derived from ALL of the target's persisted edges
-			// (the upserts above are already visible in this tx), not from the
-			// subset this pass emitted: a node already LINKED through a strong
-			// or human-confirmed edge must not be knocked back to
-			// NEEDS_REVIEW by an additional weak candidate -- and every full
-			// scan re-resolves every node. Only targets that had a non-REJECTED
-			// edge in this pass are touched, so a REJECTED-only pass still
-			// leaves graph_status alone.
-			touched := make(map[int64]struct{})
-			for _, edge := range committed {
-				if edge.ReviewState != "REJECTED" {
-					touched[edge.TargetNodeID] = struct{}{}
-				}
-			}
-			for targetID := range touched {
-				if err := RecomputeStatusFromPersistedEdges(ctx, q, targetID); err != nil {
-					return fmt.Errorf("update graph_status: %w", err)
-				}
-			}
-		}
-		return nil
+		var err error
+		committed, created, err = e.upsertCandidates(ctx, q, merged)
+		return err
 	})
 	if err != nil {
 		return nil, 0, err
+	}
+	return e.withClipProposals(ctx, child, committed, created)
+}
+
+// upsertCandidates writes merged's survivors inside the caller's writer
+// transaction -- the capture-time recheck, cycle check, human-lock-aware
+// upsert and graph_status recompute ResolveAndCommit's doc comment
+// describes -- and returns the edges committed and how many were new.
+func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merged []Candidate) ([]sqlcgen.MediaEdge, int, error) {
+	var committed []sqlcgen.MediaEdge
+	var created int
+	for _, c := range merged {
+		if c.Confidence < NeedsReviewFloor {
+			continue
+		}
+
+		if c.checkCaptureTimes {
+			aligned, err := q.CaptureTimesStillAligned(ctx, sqlcgen.CaptureTimesStillAlignedParams{
+				ChildID: c.ChildID, ParentID: c.ParentID,
+			})
+			if err != nil {
+				return nil, 0, fmt.Errorf("recheck corrected capture times: %w", err)
+			}
+			if !aligned {
+				continue
+			}
+		}
+
+		wouldCycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
+			ChildNodeID:  c.ChildID,
+			ParentNodeID: c.ParentID,
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("cycle check %d->%d: %w", c.ParentID, c.ChildID, err)
+		}
+		if wouldCycle {
+			e.log.Warn("graph: candidate edge would close a cycle, skipping",
+				"parent", c.ParentID, "child", c.ChildID, "rel", c.Rel, "resolver", c.Resolver)
+			continue
+		}
+
+		// Evidence references are a fallback for virtual/agent nodes when no
+		// authoritative edge exists yet. Never overwrite or resurrect an
+		// existing edge (e.g. an active or inactivated resolve_project_db
+		// membership edge) on the same (parent, child, rel) key.
+		if c.Resolver == "evidence_reference" {
+			if _, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+				SourceNodeID:     c.ParentID,
+				TargetNodeID:     c.ChildID,
+				RelationshipType: c.Rel,
+			}); getErr == nil {
+				continue
+			} else if !errors.Is(getErr, sql.ErrNoRows) {
+				return nil, 0, fmt.Errorf("check existing evidence edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
+			}
+		}
+
+		// Exact, not approximate: media_edges' UNIQUE (source_node_id,
+		// target_node_id, relationship_type) constraint -- the same one
+		// UpsertMediaEdge's ON CONFLICT target relies on -- guarantees at
+		// most one row per key, so this check and the upsert can never
+		// disagree about whether the row already existed. A future
+		// schema change dropping that constraint would silently bias
+		// this count without breaking either query.
+		existed, err := q.MediaEdgeExists(ctx, sqlcgen.MediaEdgeExistsParams{
+			SourceNodeID:     c.ParentID,
+			TargetNodeID:     c.ChildID,
+			RelationshipType: c.Rel,
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("check edge exists %d->%d: %w", c.ParentID, c.ChildID, err)
+		}
+
+		evidenceJSON, err := json.Marshal(c.Evidence)
+		if err != nil {
+			return nil, 0, fmt.Errorf("marshal evidence: %w", err)
+		}
+
+		reviewState := "NEEDS_REVIEW"
+		if c.Confidence >= AutoAcceptThresholdForTier(c.Tier) {
+			reviewState = "AUTO_ACCEPTED"
+		}
+
+		edge, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID:     c.ParentID,
+			TargetNodeID:     c.ChildID,
+			RelationshipType: c.Rel,
+			Confidence:       c.Confidence,
+			Tier:             int64(c.Tier),
+			Resolver:         c.Resolver,
+			EvidenceJson:     string(evidenceJSON),
+			ReviewState:      reviewState,
+		})
+		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				return nil, 0, fmt.Errorf("upsert edge %d->%d: %w", c.ParentID, c.ChildID, err)
+			}
+			// Human-locked (CONFIRMED/REJECTED): the WHERE-gated DO
+			// UPDATE emitted no row. Re-fetch the edge as it stands so
+			// it's still counted toward graph_status below, and move on
+			// to the next candidate instead of aborting the batch --
+			// see ResolveAndCommit's doc comment and
+			// media_edges_resolve.sql.
+			locked, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+				SourceNodeID:     c.ParentID,
+				TargetNodeID:     c.ChildID,
+				RelationshipType: c.Rel,
+			})
+			if getErr != nil {
+				return nil, 0, fmt.Errorf("get human-locked edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
+			}
+			committed = append(committed, locked)
+			continue
+		}
+		committed = append(committed, edge)
+		if !existed {
+			created++
+		}
+	}
+
+	if len(committed) > 0 {
+		// Update graph_status on each edge's actual target (child) node.
+		// Swapped candidate pairs (proxy extensions, still RAW, SuffixRole) can emit
+		// edges where TargetNodeID != child.ID, so keying on TargetNodeID
+		// ensures the true child gets updated and a parent node with only
+		// outbound edges isn't incorrectly marked NEEDS_REVIEW.
+		//
+		// The status is derived from ALL of the target's persisted edges
+		// (the upserts above are already visible in this tx), not from the
+		// subset this pass emitted: a node already LINKED through a strong
+		// or human-confirmed edge must not be knocked back to
+		// NEEDS_REVIEW by an additional weak candidate -- and every full
+		// scan re-resolves every node. Only targets that had a non-REJECTED
+		// edge in this pass are touched, so a REJECTED-only pass still
+		// leaves graph_status alone.
+		touched := make(map[int64]struct{})
+		for _, edge := range committed {
+			if edge.ReviewState != "REJECTED" {
+				touched[edge.TargetNodeID] = struct{}{}
+			}
+		}
+		for targetID := range touched {
+			if err := RecomputeStatusFromPersistedEdges(ctx, q, targetID); err != nil {
+				return nil, 0, fmt.Errorf("update graph_status: %w", err)
+			}
+		}
 	}
 	return committed, created, nil
 }

@@ -262,6 +262,9 @@ function AuditRow({
           {entry.reviewSource === "assistant" && (
             <span className="rounded bg-violet-900 px-2 py-0.5 text-xs text-violet-200">AI</span>
           )}
+          {entry.resolver === "clip_similarity" && (
+            <span className="rounded bg-sky-900 px-2 py-0.5 text-xs text-sky-200">visually similar</span>
+          )}
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             Tier {entry.tier}
           </span>

@@ -21,7 +21,8 @@ import (
 // fan out unboundedly.
 const ReferenceCandidateCap = 200
 
-// ResolveDependents looks up live UNLINKED nodes that could resolve against
+// ResolveDependents looks up live UNLINKED nodes (or NEEDS_REVIEW only
+// through CLIP proposals, reverseCandidate) that could resolve against
 // a newly committed parent node (stored references naming parent.FileName,
 // same-stem siblings, or children whose OriginalDocumentID matches
 // parent.DocumentID) and re-runs ResolveAndCommit for each.
@@ -38,7 +39,7 @@ func (e *Engine) ResolveDependents(ctx context.Context, parent Node, revisited m
 	var dependents []sqlcgen.MediaNode
 	seen := make(map[int64]struct{})
 	add := func(n sqlcgen.MediaNode) {
-		if n.ID == parent.ID || n.GraphStatus != "UNLINKED" {
+		if n.ID == parent.ID || !e.reverseCandidate(ctx, n) {
 			return
 		}
 		if revisited != nil {
@@ -292,4 +293,19 @@ func (e *Engine) ResolveCaptureTimeChange(ctx context.Context, id int64) error {
 		}
 	}
 	return nil
+}
+
+// reverseCandidate reports whether n is still open to a later-arriving
+// parent: UNLINKED, or NEEDS_REVIEW only through CLIP proposals (clip.go),
+// which are review-only guesses that must not hide a node from the
+// deterministic match its real master brings.
+func (e *Engine) reverseCandidate(ctx context.Context, n sqlcgen.MediaNode) bool {
+	switch n.GraphStatus {
+	case "UNLINKED":
+		return true
+	case "NEEDS_REVIEW":
+		only, err := e.db.Reader.NodeOnlyHasClipProposals(ctx, n.ID)
+		return err == nil && only
+	}
+	return false
 }

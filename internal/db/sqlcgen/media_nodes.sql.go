@@ -2395,7 +2395,13 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
 FROM media_nodes
 WHERE original_document_id = ?1
   AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-  AND graph_status = 'UNLINKED'
+  AND (graph_status = 'UNLINKED'
+       OR (graph_status = 'NEEDS_REVIEW' AND NOT EXISTS (
+           -- only CLIP proposals (internal/graph/clip.go) in review: they
+           -- must not hide the node from the reverse-lineage pass.
+           SELECT 1 FROM media_edges e
+           WHERE e.target_node_id = media_nodes.id AND e.is_active = 1
+             AND e.review_state <> 'REJECTED' AND e.resolver <> 'clip_similarity')))
 ORDER BY id
 LIMIT ?2
 `

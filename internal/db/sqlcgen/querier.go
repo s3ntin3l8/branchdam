@@ -77,6 +77,9 @@ type Querier interface {
 	// dropped. The flag stays: a device that already received that key may
 	// still adopt it.
 	ClearSupersededRotationSecrets(ctx context.Context, arg ClearSupersededRotationSecretsParams) error
+	// Whether any media_edges row joins the pair, in either direction: the
+	// writer-side re-check before a scored CLIP proposal is upserted.
+	ClipLineagePairRelated(ctx context.Context, arg ClipLineagePairRelatedParams) (bool, error)
 	// Marks every open cascade row for export ?1 restored. Called whenever the
 	// export leaves TRASHED (restored with its master, or restored on its own),
 	// so a stale row can never resurrect a later, independent trash of it.
@@ -490,6 +493,15 @@ type Querier interface {
 	// "SQL Syntax Traps" note.
 	GetAttributionUserByExternalUID(ctx context.Context, arg GetAttributionUserByExternalUIDParams) (GetAttributionUserByExternalUIDRow, error)
 	GetAttributionUserByID(ctx context.Context, id int64) (GetAttributionUserByIDRow, error)
+	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
+	// facts the ClipSimilarityResolver filters on, its candidate masters, and
+	// the writer-side re-check of a scored pair. All proposals land in review.
+	// A live node's graph_status and the reference time and duration the
+	// candidate filters compare against. ref_unix is the corrected capture
+	// time, or the file mtime when the node has none (an export with stripped
+	// metadata: its mtime is when it was rendered, never before its master was
+	// shot). duration_seconds is ffprobe's, 0 when unknown (a still).
+	GetClipLineageChild(ctx context.Context, id int64) (GetClipLineageChildRow, error)
 	// Used by the handshake's pendingRotation hint to load the pairing by
 	// the agent_id attached to the request's Principal.
 	GetDevicePairingByAgentID(ctx context.Context, agentID string) (DevicePairing, error)
@@ -543,6 +555,8 @@ type Querier interface {
 	// Excludes ARCHIVED and MISSING nodes so re-ingesting removed content creates a fresh node.
 	GetMediaNodeBySourcePathHash(ctx context.Context, sourcePathHash *string) (GetMediaNodeBySourcePathHashRow, error)
 	GetMediaNodeByUUID(ctx context.Context, nodeUuid string) (MediaNode, error)
+	// A node's graph_status, read on the writer before CLIP proposals commit.
+	GetMediaNodeGraphStatus(ctx context.Context, id int64) (string, error)
 	// Batches the per-membership source-node lookup that reconcileResolveTimeline
 	// previously issued one row at a time (issue #448). node_uuid is still the
 	// only key -- the client's sourceNodeUuid is never trusted as an internal id,
@@ -853,6 +867,14 @@ type Querier interface {
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Every stored frame vector of one model, for loading the in-memory index.
 	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
+	// Live masters (a still or camera RAW, or anything on a Tier-3 master
+	// archive) that could be child_id's source: captured no later than
+	// child_unix (a master with no capture time passes), at least 90 percent
+	// of the child's duration (either duration unknown passes), and with no
+	// media_edges row at all between the pair, in either direction, of any
+	// relationship type or review state -- so a REJECTED pair is never
+	// proposed again, not even under another relationship type.
+	ListClipLineageMasters(ctx context.Context, arg ListClipLineageMastersParams) ([]ListClipLineageMastersRow, error)
 	// Nodes the smart-search worker still has to embed, in node-id order after
 	// after_id (keyset): live images and videos on any tier (masters and
 	// exports alike) that are not the target of an active, accepted PROXY_OF
@@ -1512,6 +1534,11 @@ type Querier interface {
 	// newest active key.
 	NewestActiveKeyForPairing(ctx context.Context, arg NewestActiveKeyForPairingParams) (DevicePairingKey, error)
 	NextPendingCameraClockOffset(ctx context.Context) (PendingCameraClockOffset, error)
+	// Whether every live non-REJECTED edge into the node is a CLIP proposal
+	// still in review: such a NEEDS_REVIEW node is as good as UNLINKED to the
+	// reverse-lineage pass (graph.Engine.ResolveDependents), so a master that
+	// arrives later still gets its deterministic match.
+	NodeOnlyHasClipProposals(ctx context.Context, id int64) (bool, error)
 	// Bootstrap-specific variant of PromoteUserToAdmin: sets is_admin = 1
 	// AND clears disabled_at for the ansible-bootstrap service account.
 	// Reactivation is correct HERE and only here: the operator re-running

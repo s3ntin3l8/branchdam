@@ -977,6 +977,52 @@ var smartSearchFields = []Field{
 	},
 }
 
+var graphFields = []Field{
+	{
+		Key:      "graph.clipLineage.enabled",
+		Type:     KindBool,
+		Label:    "Propose Lineage from Visual Similarity",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Graph.ClipLineage.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.Graph.ClipLineage.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "For an export no filename, XMP or camera-time rule could link, propose the visually most similar earlier masters by their smart-search CLIP vectors. Needs smart search on. Off by default; every proposal lands in the review queue and is never auto-accepted.",
+	},
+	{
+		Key:      "graph.clipLineage.minScore",
+		Type:     KindInt,
+		Label:    "Minimum Visual Similarity",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Graph.ClipLineage.MinScore },
+		Set:      func(cfg *config.Config, v any) error { cfg.Graph.ClipLineage.MinScore = v.(int); return nil },
+		Validate: percentInt,
+		Editable: true,
+		Doc:      "Minimum best frame-to-frame similarity in percent (1-99, default 90) for a master to be proposed. Lower values propose more, weaker matches.",
+	},
+	{
+		Key:      "graph.clipLineage.maxCandidates",
+		Type:     KindInt,
+		Label:    "Max Proposed Masters",
+		Group:    "Smart search",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Graph.ClipLineage.MaxCandidates },
+		Set:      func(cfg *config.Config, v any) error { cfg.Graph.ClipLineage.MaxCandidates = v.(int); return nil },
+		Validate: clipCandidatesInt,
+		Editable: true,
+		Doc:      "Most masters proposed for one export (1-20, default 5), best match first.",
+	},
+}
+
+func clipCandidatesInt(v any) error {
+	n, ok := v.(int)
+	if !ok || n < 1 || n > 20 {
+		return fmt.Errorf("must be between 1 and 20")
+	}
+	return nil
+}
+
 func validateFacesMLURL(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -1092,7 +1138,7 @@ func validateMapTileURL(v any) error {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)
