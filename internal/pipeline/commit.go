@@ -947,7 +947,8 @@ func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID 
 		return nil
 	}
 	for row := range prior {
-		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix)) {
+		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix) &&
+			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey) {
 			continue
 		}
 		if _, ok := internal[row.key]; !ok {
@@ -1174,6 +1175,10 @@ func internalMetadata(r Result) map[string]string {
 	}
 	if r.CapturedAtSource != "" {
 		kv[probe.CaptureTimeSourceMetadataKey] = r.CapturedAtSource
+	}
+	if r.CaptureTZ != "" {
+		kv[CaptureTZMetadataKey] = r.CaptureTZ
+		kv[CaptureTZSourceMetadataKey] = r.CaptureTZSource
 	}
 	if r.PHashSource != "" {
 		kv[probe.PHashSourceMetadataKey] = r.PHashSource

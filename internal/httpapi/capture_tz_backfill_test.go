@@ -1,0 +1,150 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/tzbackfill"
+)
+
+func ptrF(v float64) *float64 { return &v }
+
+// TestCaptureTZBackfillRoute starts the backfill through its route and checks
+// that zone-less capture times move by their zone (GPS, camera, default), that
+// times with an explicit offset are left alone, that a second run changes
+// nothing, and that only an admin may start it.
+func TestCaptureTZBackfillRoute(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "tzadmin", true, "local")
+	userCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "tzuser", false, "local")
+
+	var locID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "tz", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		locID = loc.ID
+		return err
+	}))
+
+	wall := time.Date(2017, 7, 22, 15, 23, 29, 0, time.UTC)
+	mk := func(path, hash, serial, source string, lat, lon *float64) pipeline.Result {
+		w := wall
+		return pipeline.Result{
+			Path: path, FileName: path[1:], FileExt: "mov", Size: 1, ModTime: wall, FastHash: hash,
+			CapturedAt: &w, CapturedAtSource: source, SerialNumber: serial, CameraModel: "Canon EOS 600D",
+			GPSLatitude: lat, GPSLongitude: lon,
+		}
+	}
+	results := []pipeline.Result{
+		mk("/bali.mov", "aaaaaaaaaaaaaaa1", "1", probe.CaptureSourceExifLocal, ptrF(-8.65), ptrF(115.2167)),
+		mk("/camera.mov", "aaaaaaaaaaaaaaa2", "TOKYO", probe.CaptureSourceExifLocal, nil, nil),
+		mk("/default.mov", "aaaaaaaaaaaaaaa3", "2", probe.CaptureSourceExifLocal, nil, nil),
+		mk("/offset.mov", "aaaaaaaaaaaaaaa4", "3", probe.CaptureSourceExifOffset, ptrF(-8.65), ptrF(115.2167)),
+	}
+	// Committed WITHOUT zone resolution: what a library indexed before the
+	// feature holds (the wall time read as UTC).
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	zs := pipeline.ZoneSettings{
+		Cameras: []config.CameraTimezone{{Camera: "TOKYO", Timezone: "Asia/Tokyo"}},
+		Default: "Europe/Berlin",
+	}
+	worker := tzbackfill.New(database, nil, func() pipeline.ZoneSettings { return zs }, nil, tzbackfill.WithBatchSize(2))
+	worker.Start(ctx)
+	t.Cleanup(worker.Wait)
+	srv.captureTZ = worker
+
+	handler := srv.Handler()
+	post := func(cookie string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/metadata/capture-timezone/backfill", cookie, nil))
+		return rr
+	}
+	require.Equal(t, http.StatusForbidden, post(userCookie).Code)
+
+	runAndWait := func() int64 {
+		t.Helper()
+		rr := post(adminCookie)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var body struct {
+			JobID int64 `json:"jobId"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		require.Eventually(t, func() bool {
+			job, err := database.Reader.GetScanJob(ctx, body.JobID)
+			require.NoError(t, err)
+			return job.State == "COMPLETED"
+		}, 10*time.Second, 20*time.Millisecond)
+		return body.JobID
+	}
+
+	jobID := runAndWait()
+	job, err := database.Reader.GetScanJob(ctx, jobID)
+	require.NoError(t, err)
+	require.Equal(t, tzbackfill.JobKind, job.Kind)
+	require.EqualValues(t, 3, job.FilesSeen)
+	require.EqualValues(t, 3, job.FilesHashed) // times moved
+	entries, _, err := srv.audit.ListActivity(ctx, audit.Filter{}, 1, 0)
+	require.NoError(t, err)
+	require.Equal(t, audit.EventCaptureTZBackfillRun, entries[0].Event)
+	require.EqualValues(t, adminID, job.StartedByUserID.Int64)
+
+	check := func(path string, shiftSec int64, zone, source string) {
+		t.Helper()
+		node, err := database.Reader.GetLiveNodeByPath(ctx, path)
+		require.NoError(t, err)
+		require.Equal(t, wall.Unix()+shiftSec, node.CapturedAtUnix.Int64, path)
+		tz, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: pipeline.CaptureTZMetadataKey})
+		if zone == "" {
+			require.Error(t, err, path)
+			return
+		}
+		require.NoError(t, err, path)
+		require.Equal(t, zone, tz, path)
+		src, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: pipeline.CaptureTZSourceMetadataKey})
+		require.NoError(t, err)
+		require.Equal(t, source, src, path)
+	}
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
+	check("/camera.mov", -9*3600, "Asia/Tokyo", "camera")
+	check("/default.mov", -2*3600, "Europe/Berlin", "default")
+	check("/offset.mov", 0, "", "")
+
+	// Idempotent: a second run must not shift anything again.
+	jobID = runAndWait()
+	job, err = database.Reader.GetScanJob(ctx, jobID)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, job.FilesSeen)
+	require.EqualValues(t, 0, job.FilesHashed)
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
+	check("/camera.mov", -9*3600, "Asia/Tokyo", "camera")
+	check("/default.mov", -2*3600, "Europe/Berlin", "default")
+
+	// Changing the default zone and re-running re-reads from the wall time,
+	// not from the already corrected instant.
+	zs.Default = "Asia/Tokyo"
+	runAndWait()
+	check("/default.mov", -9*3600, "Asia/Tokyo", "default")
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
+
+	// One job at a time.
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.CreateScanJob(ctx, sqlcgen.CreateScanJobParams{Kind: tzbackfill.JobKind})
+		return err
+	}))
+	require.Equal(t, http.StatusConflict, post(adminCookie).Code)
+}

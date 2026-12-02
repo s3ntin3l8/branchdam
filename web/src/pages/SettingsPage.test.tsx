@@ -19,6 +19,7 @@ vi.mock("../api/client", async (importOriginal) => {
       putSettings: vi.fn(),
       postRestart: vi.fn(),
       retryFailedThumbnails: vi.fn(),
+      runCaptureTimezoneBackfill: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
       revertAssistantTags: vi.fn(),
       listPlaces: vi.fn().mockResolvedValue({ places: [] }),
@@ -956,5 +957,47 @@ describe("SettingsPage: list editing, saved state and links", () => {
     expect(vi.mocked(api.putSettings).mock.calls[0][0]).toEqual({
       set: { cameraClockOffsets: [{ camera: "X100V", offsetSeconds: -3600 }] },
     });
+  });
+  it("edits and saves camera time zones", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getSettings).mockResolvedValue({
+      ...settingsResponse(),
+      fields: [
+        ...settingsResponse().fields,
+        {
+          key: "cameraTimezones",
+          type: "cameraTimezoneList",
+          label: "Camera Time Zones",
+          group: "Metadata",
+          value: [],
+          source: "config",
+          applyMode: "live",
+          secret: false,
+          editable: true,
+        },
+      ],
+    });
+    vi.mocked(api.putSettings).mockResolvedValue({ ...settingsResponse(), fields: [] });
+    renderWithClient(<SettingsPage />);
+
+    await user.type(await screen.findByLabelText("New camera serial or model for time zone"), "EOS 600D");
+    await user.type(screen.getByLabelText("New camera time zone"), "Europe/Berlin");
+    await user.click(screen.getByRole("button", { name: "Add Time Zone" }));
+    await user.click(screen.getByRole("button", { name: "Save Time Zones" }));
+
+    await waitFor(() => expect(api.putSettings).toHaveBeenCalled());
+    expect(vi.mocked(api.putSettings).mock.calls[0][0]).toEqual({
+      set: { cameraTimezones: [{ camera: "EOS 600D", timezone: "Europe/Berlin" }] },
+    });
+  });
+
+  it("starts the capture-time zone backfill and links to the jobs list", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.runCaptureTimezoneBackfill).mockResolvedValue({ jobId: 17 });
+    renderWithClient(<SettingsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Run capture-time backfill" }));
+    expect(await screen.findByText(/Started job #17/)).toBeInTheDocument();
+    expect(api.runCaptureTimezoneBackfill).toHaveBeenCalledTimes(1);
   });
 });

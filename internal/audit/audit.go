@@ -149,6 +149,9 @@ const (
 	// suggestion job (docs/smart-search.md "Tag rule suggestions"); an
 	// accepted suggestion is a tag_rule.created with "suggested": true.
 	EventTagRuleSuggestionsRun = "tag_rule.suggestions_run"
+	// EventCaptureTZBackfillRun is an admin starting the capture-time zone
+	// backfill job (docs/configuration.md "Capture-time zones").
+	EventCaptureTZBackfillRun = "metadata.capture_tz_backfill_run"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

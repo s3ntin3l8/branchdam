@@ -237,6 +237,7 @@ Every migration after `00001_init.sql`, in order:
 | `00067_asset_fields.sql` | `asset_fields` (`node_id` FK RESTRICT, `field` CHECK rating/label/title/caption/creator/copyright, `value` 1-2000 characters, `source` CHECK user/assistant/embedded, `user_id` FK RESTRICT, NULL only for `embedded`, `updated_at`, UNIQUE `(node_id, field, source)`), index `(field, node_id)`, view `v_asset_fields_effective`, three `asset_fields_fts_*` triggers; search view recreated; `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` removed from `searchable_metadata_keys`; FTS rebuilt | Editable descriptive fields, see "Asset fields" below. Backfills one `embedded` row per field from the stored `exiftool` `node_metadata` (first present key wins, value trimmed and cut to 2000 characters, blanks skipped; no range check, so a file rating of `-1` is kept). Auxiliary table: clearing a user value deletes its row. Down restores the 00066 view and keys, drops the view and table, and rebuilds the index |
 | `00068_node_purges.sql` | `node_purges(node_id PK -> media_nodes RESTRICT, purged_at, purged_by_user_id -> users RESTRICT, NULL = system)` | Marks a `TRASHED` node permanently deleted: its bytes were unlinked by `POST /api/v1/trash/purge` (the uploader or an admin; a Tier-3 master's logical-only trash unlinks the original, only if no live node owns the path and its size and mtime still match) or by the retention purge, whose reconcile pass marks expired trashed nodes whose bytes are verifiably gone (never on a read-only, virtual, missing or empty location root). A purged node stays `TRASHED`, is hidden from every asset list including the `TRASHED` filter, and restore refuses it. Rows are never deleted. Down drops the table |
 | `00069_node_tracks.sql` | `node_tracks` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `t_ms`, `lat`, `lon`, `alt_rel`, `alt_abs`, PK `(node_id, t_ms)`) | Downsampled DJI flight track (at most one point per second) written by `internal/geotag` for the video node a `.srt` pairs with. Summary metadata (`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`, `DJISRT:ISO`, `DJISRT:Shutter`, `DJISRT:FNum`) is stored on the paired video node in `node_metadata` (source `internal`). Down drops the table |
+| `00070_capture_tz_backfill_job.sql` | `scan_jobs` rebuilt (00032 recipe, `NO TRANSACTION`, `files_duplicate` kept) to allow `kind` `CAPTURE_TZ_BACKFILL`, `ix_scan_jobs_active` recreated | The capture-time zone backfill is recorded in the jobs list ([configuration.md](configuration.md) "Capture-time zones"). Down drops the `CAPTURE_TZ_BACKFILL` job rows before restoring the narrower CHECK |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -412,7 +413,8 @@ precedence list (first hit wins) and records which tag class produced it in
    `QuickTime:CreationDate` / `Keys:CreationDate` with an offset (Apple, `keys`).
 4. `XMP:DateTimeOriginal` / `XMP-exif:DateTimeOriginal` (`xmp` when an offset
    is present; `exif_local` when zone-less, parsed as UTC).
-5. `EXIF:DateTimeOriginal` without an offset, parsed as UTC (`exif_local`).
+5. `EXIF:DateTimeOriginal` without an offset, parsed as UTC (`exif_local`), then
+   corrected to the zone it was taken in (see below).
 6. `QuickTime:CreateDate`, falling back to `QuickTime:MediaCreateDate`, parsed
    as UTC, skipping `0000:00:00 00:00:00` and pre-1990 dates (`quicktime_utc`).
    When `QuickTime:AndroidVersion` or `QuickTime:AndroidModel` is present and
@@ -433,6 +435,15 @@ capture time and GPS as pairs of `node_metadata` rows with `source = 'internal'`
 whenever a freshly probed value differs ("overwrite-on-differ"), so existing
 rows with a `NULL` or stale `captured_at_unix` are repaired on the next full
 scan without a backfill migration.
+
+A zone-less time (`exif_local`) is then read in a zone chosen by the node's own
+GPS, the camera's `cameraTimezones` entry or `metadata.defaultTimezone`, in that
+order, and `captured_at_unix` holds the real instant. Two more `internal`
+`node_metadata` rows record the choice: `internal:capture_tz` (an IANA name,
+`UTC` when nothing else applies) and `internal:capture_tz_source` (`gps`,
+`camera` or `default`). A node that has no `capture_tz` row still holds the
+wall time read as UTC; the `CAPTURE_TZ_BACKFILL` job fixes those. Details:
+[configuration.md](configuration.md) "Capture-time zones".
 
 ### Video perceptual hash extraction and source
 

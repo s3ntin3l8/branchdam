@@ -293,6 +293,28 @@ func normalizeSettingValue(f settings.Field, v any) (any, error) {
 			}
 		}
 		return out, nil
+	case settings.KindCameraTimezoneList:
+		arr, ok := v.([]any)
+		if !ok {
+			return nil, fmt.Errorf("must be a list of camera time zones")
+		}
+		out := make([]config.CameraTimezone, len(arr))
+		for i, item := range arr {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("item %d must be an object with 'camera' and 'timezone'", i)
+			}
+			camStr, ok := m["camera"].(string)
+			if !ok {
+				return nil, fmt.Errorf("item %d: 'camera' must be a string", i)
+			}
+			tzStr, ok := m["timezone"].(string)
+			if !ok {
+				return nil, fmt.Errorf("item %d: 'timezone' must be a string", i)
+			}
+			out[i] = config.CameraTimezone{Camera: strings.TrimSpace(camStr), Timezone: strings.TrimSpace(tzStr)}
+		}
+		return out, nil
 	default:
 		return v, nil
 	}

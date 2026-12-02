@@ -192,6 +192,9 @@ type Deps struct {
 	// TagSuggestions, if set, runs the tag-rule suggestion job (the
 	// smart-search worker).
 	TagSuggestions TagRuleSuggester
+	// CaptureTZBackfill, if set, runs the capture-time zone backfill job
+	// (internal/tzbackfill).
+	CaptureTZBackfill CaptureTZBackfiller
 
 	// TUS, if set, is the resumable-upload (tus) store the
 	// /api/v1/uploads/tus and /api/v1/agent/uploads/tus mounts write
@@ -212,6 +215,12 @@ type TagRuleSweeper interface {
 // scan_jobs id (smartsearch.Worker.StartSuggestions).
 type TagRuleSuggester interface {
 	StartSuggestions(ctx context.Context, userID int64) (int64, error)
+}
+
+// CaptureTZBackfiller starts the capture-time zone backfill job and returns
+// its scan_jobs id (tzbackfill.Worker.StartBackfill).
+type CaptureTZBackfiller interface {
+	StartBackfill(ctx context.Context, userID int64) (int64, error)
 }
 
 // LocalAuthDeps is the dependency bundle for local-auth endpoints.
@@ -300,6 +309,7 @@ type Server struct {
 	smartSearch  *smartsearch.Searcher
 	tagRules     TagRuleSweeper
 	tagSuggest   TagRuleSuggester
+	captureTZ    CaptureTZBackfiller
 	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.
 	// Nil when Deps.TUS was not supplied (every test that doesn't exercise
 	// tus) or when its staging root turned out to be inside a storage
@@ -428,6 +438,7 @@ func New(d Deps) *Server {
 		smartSearch:    d.SmartSearch,
 		tagRules:       d.TagRules,
 		tagSuggest:     d.TagSuggestions,
+		captureTZ:      d.CaptureTZBackfill,
 		faceCrops:      d.FaceCrops,
 		shutdown:       d.Shutdown,
 		thumbs:         d.ThumbCache,

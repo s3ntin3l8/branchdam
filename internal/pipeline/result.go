@@ -39,7 +39,12 @@ type Result struct {
 	DerivedFromID      string
 	CapturedAt         *time.Time
 	CapturedAtSource   string
-	CameraModel        string
+	// CaptureTZ and CaptureTZSource record the zone a zone-less capture time
+	// was read in and the step that chose it (CaptureTZ* constants); empty
+	// unless CapturedAtSource is exif_local. See ResolveCaptureZone.
+	CaptureTZ       string
+	CaptureTZSource string
+	CameraModel     string
 
 	// New in #33. Typed fields mirror probe.ExifResult; persisted as
 	// node_metadata rows with source='exiftool' (keyed by the same grouped tag

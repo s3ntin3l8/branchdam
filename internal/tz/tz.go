@@ -17,6 +17,8 @@ import (
 	"compress/gzip"
 	_ "embed"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 	_ "time/tzdata" // zone rules for LoadLocation on minimal images
@@ -51,7 +53,15 @@ func load() ([]poly.Country, error) {
 		}
 		if len(zones) == 0 {
 			loadErr = fmt.Errorf("tz: empty dataset")
+			return
 		}
+		// Contains answers with the first match, and the encoder orders
+		// zones by name. Where simplification leaves a sliver of overlap
+		// along a coast, a named land zone must beat the open-water
+		// Etc/GMT±N zone, so those go last (stable: the rest keep order).
+		sort.SliceStable(zones, func(i, j int) bool {
+			return !strings.HasPrefix(zones[i].Code, "Etc/") && strings.HasPrefix(zones[j].Code, "Etc/")
+		})
 	})
 	return zones, loadErr
 }
