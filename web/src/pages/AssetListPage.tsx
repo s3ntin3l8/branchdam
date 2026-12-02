@@ -408,6 +408,7 @@ export default function AssetListPage() {
     minRating: minRating || undefined,
     minQuality,
     label: label || undefined,
+    hasMetadataConflicts: hasMetadataConflicts || undefined,
     smart: smart || undefined,
   };
 
@@ -1085,7 +1086,10 @@ export default function AssetListPage() {
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
             batchError={batchError}
-            onSelectAllMatching={() => setSelectAllMatching(true)}
+            onSelectAllMatching={() => {
+              setSelectAllMatching(true);
+              setSelectedIds(new Set());
+            }}
             onClearSelection={clearSelection}
             onTrashSelected={() => setBatchDialogOpen(true)}
           />

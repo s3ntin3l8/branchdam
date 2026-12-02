@@ -33,23 +33,24 @@ const (
 // BulkAssetFilter mirrors ListAssetsInput's filter parameters (without
 // paging or sort) for targeting assets by filter in POST /api/v1/assets/bulk.
 type BulkAssetFilter struct {
-	CameraModel       string `json:"cameraModel,omitempty"`
-	GraphStatus       string `json:"graphStatus,omitempty"`
-	StorageLocationID int64  `json:"storageLocationId,omitempty"`
-	LifecycleState    string `json:"lifecycleState,omitempty"`
-	UnlinkedOnly      bool   `json:"unlinkedOnly,omitempty"`
-	UploadedByUserID  int64  `json:"uploadedByUserId,omitempty"`
-	Q                 string `json:"q,omitempty" maxLength:"256"`
-	Tag               string `json:"tag,omitempty" maxLength:"64"`
-	Location          string `json:"location,omitempty" maxLength:"128"`
-	Person            string `json:"person,omitempty" maxLength:"128"`
-	CapturedFrom      string `json:"capturedFrom,omitempty" maxLength:"64"`
-	CapturedTo        string `json:"capturedTo,omitempty" maxLength:"64"`
-	MinRating         int64  `json:"minRating,omitempty" minimum:"0" maximum:"5"`
-	Label             string `json:"label,omitempty" maxLength:"64"`
-	Undescribed       bool   `json:"undescribed,omitempty"`
-	MinQuality        int64  `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
-	Smart             string `json:"smart,omitempty" maxLength:"256"`
+	CameraModel          string `json:"cameraModel,omitempty"`
+	GraphStatus          string `json:"graphStatus,omitempty"`
+	StorageLocationID    int64  `json:"storageLocationId,omitempty"`
+	LifecycleState       string `json:"lifecycleState,omitempty"`
+	UnlinkedOnly         bool   `json:"unlinkedOnly,omitempty"`
+	UploadedByUserID     int64  `json:"uploadedByUserId,omitempty"`
+	Q                    string `json:"q,omitempty" maxLength:"256"`
+	Tag                  string `json:"tag,omitempty" maxLength:"64"`
+	Location             string `json:"location,omitempty" maxLength:"128"`
+	Person               string `json:"person,omitempty" maxLength:"128"`
+	CapturedFrom         string `json:"capturedFrom,omitempty" maxLength:"64"`
+	CapturedTo           string `json:"capturedTo,omitempty" maxLength:"64"`
+	MinRating            int64  `json:"minRating,omitempty" minimum:"0" maximum:"5"`
+	Label                string `json:"label,omitempty" maxLength:"64"`
+	Undescribed          bool   `json:"undescribed,omitempty"`
+	HasMetadataConflicts bool   `json:"hasMetadataConflicts,omitempty"`
+	MinQuality           int64  `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
+	Smart                string `json:"smart,omitempty" maxLength:"256"`
 }
 
 type BulkLocationOp struct {
@@ -239,23 +240,24 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	}
 
 	listIn := ListAssetsInput{
-		CameraModel:       filter.CameraModel,
-		GraphStatus:       filter.GraphStatus,
-		StorageLocationID: filter.StorageLocationID,
-		LifecycleState:    filter.LifecycleState,
-		UnlinkedOnly:      filter.UnlinkedOnly,
-		UploadedByUserID:  filter.UploadedByUserID,
-		Q:                 filter.Q,
-		Tag:               filter.Tag,
-		Location:          filter.Location,
-		Person:            filter.Person,
-		CapturedFrom:      filter.CapturedFrom,
-		CapturedTo:        filter.CapturedTo,
-		MinRating:         filter.MinRating,
-		Label:             filter.Label,
-		Undescribed:       filter.Undescribed,
-		MinQuality:        filter.MinQuality,
-		Smart:             filter.Smart,
+		CameraModel:          filter.CameraModel,
+		GraphStatus:          filter.GraphStatus,
+		StorageLocationID:    filter.StorageLocationID,
+		LifecycleState:       filter.LifecycleState,
+		UnlinkedOnly:         filter.UnlinkedOnly,
+		UploadedByUserID:     filter.UploadedByUserID,
+		Q:                    filter.Q,
+		Tag:                  filter.Tag,
+		Location:             filter.Location,
+		Person:               filter.Person,
+		CapturedFrom:         filter.CapturedFrom,
+		CapturedTo:           filter.CapturedTo,
+		MinRating:            filter.MinRating,
+		Label:                filter.Label,
+		Undescribed:          filter.Undescribed,
+		HasMetadataConflicts: filter.HasMetadataConflicts,
+		MinQuality:           filter.MinQuality,
+		Smart:                filter.Smart,
 	}
 	f, err := buildAssetFilters(&listIn)
 	if err != nil {
@@ -266,14 +268,14 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	if !f.hasFilters() {
 		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
 		})
 	}
 	if err != nil {

@@ -811,3 +811,101 @@ exit 0
 	writes = strings.Split(strings.TrimSpace(string(rawLog)), "\n")
 	assert.Equal(t, childPaths, writes)
 }
+
+func TestBulkAssets_HasMetadataConflictsFilter(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var conflictedID, cleanID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "archive", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		if err != nil {
+			return err
+		}
+		for name, dst := range map[string]*int64{"conflicted.jpg": &conflictedID, "clean.jpg": &cleanID} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          name,
+				StorageLocationID: loc.ID,
+				FilePath:          loc.RootPath + "/" + name,
+				FileName:          name,
+				FileExt:           "jpg",
+				IndexingStatus:    "INDEXED_FULL",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			*dst = node.ID
+		}
+		return nil
+	}))
+
+	require.NoError(t, pipeline.PersistExifMetadata(ctx, database, conflictedID, &probe.ExifResult{
+		Raw:               map[string]string{"XMP:Rating": "1"},
+		MetadataConflicts: map[string]probe.MetadataConflict{"rating": {Embedded: "5", Sidecar: "1"}},
+	}, srv.log))
+
+	type bulkResp struct {
+		Total     int `json:"total"`
+		Succeeded int `json:"succeeded"`
+		Failed    int `json:"failed"`
+	}
+
+	// Both the search path (no lifecycle/location filter) and the filtered path
+	// (with lifecycleState) must honor hasMetadataConflicts and leave clean.jpg untouched.
+	for _, tc := range []struct {
+		name   string
+		filter map[string]any
+		ops    map[string]any
+	}{
+		{
+			name:   "search path",
+			filter: map[string]any{"hasMetadataConflicts": true},
+			ops:    map[string]any{"label": "Red"},
+		},
+		{
+			name:   "filtered path",
+			filter: map[string]any{"hasMetadataConflicts": true, "lifecycleState": "ACTIVE"},
+			ops:    map[string]any{"rating": "4"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := json.Marshal(map[string]any{
+				"filter":     tc.filter,
+				"operations": tc.ops,
+			})
+			require.NoError(t, err)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, body))
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+			var res bulkResp
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
+			assert.Equal(t, 1, res.Total)
+			assert.Equal(t, 1, res.Succeeded)
+			assert.Equal(t, 0, res.Failed)
+		})
+	}
+
+	userFields := func(nodeID int64) map[string]string {
+		t.Helper()
+		rows, err := database.Reader.ListAssetFields(ctx, nodeID)
+		require.NoError(t, err)
+		out := make(map[string]string)
+		for _, r := range rows {
+			if r.Source == "user" {
+				out[r.Field] = r.Value
+			}
+		}
+		return out
+	}
+
+	assert.Equal(t, map[string]string{"label": "Red", "rating": "4"}, userFields(conflictedID))
+	assert.Empty(t, userFields(cleanID))
+}

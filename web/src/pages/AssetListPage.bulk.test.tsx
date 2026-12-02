@@ -307,4 +307,46 @@ describe("AssetListPage bulk metadata edit", () => {
     expect(await screen.findByText(/Bulk edit failed: page 2 network failure/)).toBeInTheDocument();
     expect(screen.getByText(/Updated/)).toHaveTextContent("Updated 50 of 50 assets.");
   });
+
+  it("forwards hasMetadataConflicts in bulk filter and clears selectedIds on select-all-matching", async () => {
+    vi.mocked(api.bulkAssets).mockResolvedValue({
+      total: 120,
+      succeeded: 120,
+      failed: 0,
+      errors: [],
+      hasMore: false,
+    });
+
+    renderPage("/assets?hasMetadataConflicts=true");
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
+
+    // Export menu shows selected (1) before select-all-matching.
+    await userEvent.click(screen.getByRole("button", { name: /Export/ }));
+    expect(screen.getByRole("menuitem", { name: /CSV — selected \(1\)/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Export/ }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+
+    // Entering select-all-matching clears selectedIds so ExportMetadataMenu no longer offers selected (1).
+    await userEvent.click(screen.getByRole("button", { name: /Export/ }));
+    expect(screen.queryByRole("menuitem", { name: /selected \(1\)/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Export/ }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Label" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Label"), "Red");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm (120)" }));
+
+    await waitFor(() =>
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        {
+          filter: expect.objectContaining({ hasMetadataConflicts: true }),
+          operations: { label: "Red" },
+        },
+        expect.any(AbortSignal)
+      )
+    );
+  });
 });
