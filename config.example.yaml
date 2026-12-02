@@ -227,3 +227,8 @@ storageLocations:
     # it. 0 (the default) means unlimited. Probes are bounded separately by
     # ingest.probeWorkers.
     maxConcurrentReads: 2
+    # writeSidecars writes curated metadata (ratings, labels, captions, tags
+    # set in branchDAM) to "<file>.xmp" next to the originals: off (default),
+    # create (only where no sidecar exists) or merge (also update another
+    # tool's sidecar, keeping its other fields). Originals are never written.
+    # writeSidecars: create

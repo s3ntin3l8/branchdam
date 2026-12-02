@@ -717,11 +717,13 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	}
 	params := sqlcgen.DeleteAssistantTagsParams{PatID: patID, SinceUnix: since}
 	var tagsRemoved, notesRemoved int64
+	var revertedNodes []int64
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		nodeIDs, err := q.DeleteAssistantTags(ctx, params)
 		if err != nil {
 			return err
 		}
+		revertedNodes = slices.Clone(nodeIDs)
 		tagsRemoved = int64(len(nodeIDs))
 		// A reverted tag that is also a file keyword or a parent's tag
 		// comes back as that lower source.
@@ -737,6 +739,7 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	if err != nil {
 		return nil, huma.Error500InternalServerError("revert assistant tags", err)
 	}
+	s.markSidecars(revertedNodes...)
 	// A reverted tag an enabled tag rule assigns comes back as auto with
 	// the next rule sweep (the refresh above only re-derives embedded and
 	// lineage rows).
@@ -764,6 +767,11 @@ func (s *Server) writeEnrichmentAudit(ctx context.Context, event string, nodeID 
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "asset", resourceID, details); err != nil {
 			return huma.Error500InternalServerError("write audit", err)
 		}
+	}
+	switch event {
+	case audit.EventFieldSet, audit.EventFieldCleared, audit.EventTagAdded, audit.EventTagRemoved:
+		// A person changed a value the sidecar write-back carries.
+		s.markSidecars(nodeID)
 	}
 	if s.hub != nil {
 		s.hub.Broadcast()
