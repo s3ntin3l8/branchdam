@@ -31,6 +31,7 @@ func TestListAssetsQualitySortAndFilter(t *testing.T) {
 		{"unscored.jpg", ""},
 		{"ok.jpg", "64.0"},
 		{"decoy.jpg", ""},
+		{"zero.jpg", "0"},
 	}
 	ids := map[string]int64{}
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -74,7 +75,7 @@ func TestListAssetsQualitySortAndFilter(t *testing.T) {
 	}
 
 	// Best first; unscored nodes last, newest (id DESC) among them.
-	want := []string{"sharp.jpg", "ok.jpg", "soft.jpg", "decoy.jpg", "unscored.jpg"}
+	want := []string{"sharp.jpg", "ok.jpg", "soft.jpg", "zero.jpg", "decoy.jpg", "unscored.jpg"}
 	assert.Equal(t, want, names(list(url.Values{"sort": {"quality"}})))
 	assert.Equal(t, want, names(list(url.Values{"sort": {"quality"}, "lifecycleState": {"ACTIVE"}})))
 	// Paging stays in quality order.
@@ -97,8 +98,8 @@ func TestListAssetsQualitySortAndFilter(t *testing.T) {
 
 	// The list and the detail carry qualityScore for a scored node and omit
 	// it (not null, not 0) for an unscored one; the exiftool decoy's row does
-	// not count.
-	wantScores := map[string]any{"soft.jpg": 41.5, "sharp.jpg": 88.2, "ok.jpg": 64.0}
+	// not count. A legitimate score of 0 is still emitted.
+	wantScores := map[string]any{"soft.jpg": 41.5, "sharp.jpg": 88.2, "ok.jpg": 64.0, "zero.jpg": 0.0}
 	listed := getJSON[struct {
 		Assets []map[string]any `json:"assets"`
 	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets", adminCookie, nil))
