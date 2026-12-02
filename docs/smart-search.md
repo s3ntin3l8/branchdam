@@ -109,6 +109,9 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
   last (newest first among them). `minQuality` (1–100) keeps assets scoring at least that;
   unscored assets never match. Both combine with every other filter, work in smart
   collections (`minQuality` is stored, the sort is not) and in MCP `search_assets`.
+  `GET /api/v1/assets` and `GET /api/v1/assets/{id}` (so also MCP `search_assets` and
+  `get_asset`) carry each asset's `qualityScore` (0–100, the `quality:score` row); it is
+  omitted for an unscored asset.
   Proxies are not scanned, so they have no score of their own.
 
 ## Tag rules

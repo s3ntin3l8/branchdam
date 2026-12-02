@@ -48,3 +48,12 @@ WHERE node_id IN (
     SELECT id FROM media_nodes
     WHERE lifecycle_state = 'ARCHIVED' AND superseded_by IS NOT NULL
 );
+
+-- name: ListQualityScores :many
+-- The combined quality score (internal quality:score, 0-100, written by the
+-- smart-search worker) of the given nodes; node_ids is a JSON array. Backs
+-- the qualityScore field of the asset list and detail DTOs.
+SELECT node_id, value
+FROM node_metadata
+WHERE source = 'internal' AND key = 'quality:score'
+  AND node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
