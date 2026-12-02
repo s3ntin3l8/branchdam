@@ -1001,7 +1001,7 @@ export default function AssetListPage() {
           </div>
 
           {/* Undescribed Only Checkbox: assets with no description from
-              any source (user, assistant or file). */}
+              any source (user or assistant). */}
           <div className="flex items-center pb-2 space-x-2">
             <input
               type="checkbox"
