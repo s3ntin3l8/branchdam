@@ -395,6 +395,12 @@ type NodePlace struct {
 	PlaceID int64
 }
 
+type NodePurge struct {
+	NodeID         int64
+	PurgedAt       int64
+	PurgedByUserID sql.NullInt64
+}
+
 type NodeReference struct {
 	NodeID       int64
 	RefBaseName  string

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -167,6 +168,54 @@ func TestSweepSidecarEditRefreshesMediaRating(t *testing.T) {
 				t.Errorf("media node id changed %d -> %d, want the same node refreshed in place", before.ID, after.ID)
 			}
 		})
+	}
+}
+
+func TestSweepSidecarConflictsClearWhenValuesAgree(t *testing.T) {
+	database, deps, loc, media, sidecar := sidecarRefreshFixture(t, "fixture.jpg.xmp", "1")
+	exiftool := requireTool(t, "exiftool")
+	ctx := context.Background()
+	sweep := func() {
+		t.Helper()
+		jobID, err := RunSweep(ctx, deps, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" || job.FilesFailed != 0 {
+			t.Fatalf("sweep failed: %+v", job)
+		}
+	}
+	waitForNextSecond(t)
+	if out, err := exec.Command(exiftool, "-overwrite_original", "-XMP:Rating=5", media).CombinedOutput(); err != nil {
+		t.Fatalf("write embedded rating: %v\n%s", err, out)
+	}
+	sweep()
+	node := mustGetLiveNode(t, database, media)
+	conflicts, err := database.Reader.ListNodeMetadataConflicts(ctx, node.ID)
+	if err != nil || len(conflicts) != 1 {
+		t.Fatalf("initial conflicts = %v, err %v, want one rating conflict", conflicts, err)
+	}
+	if got := conflicts[0]; got.Key != "internal:conflict:rating" || got.EmbeddedValue != "5" || got.SidecarValue != "1" {
+		t.Fatalf("rating conflict = %+v, want embedded 5 and sidecar 1", got)
+	}
+	if got := mediaRating(t, database, media); got != "1" {
+		t.Errorf("effective rating = %q, want sidecar rating 1", got)
+	}
+
+	waitForNextSecond(t)
+	writeRatingSidecar(t, exiftool, sidecar, "5")
+	sweep()
+	rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.Source == "internal" && strings.HasPrefix(row.Key, "internal:conflict") {
+			t.Errorf("stale conflict row: %+v", row)
+		}
+	}
+	if got := mediaRating(t, database, media); got != "5" {
+		t.Errorf("effective rating = %q, want sidecar rating 5", got)
 	}
 }
 

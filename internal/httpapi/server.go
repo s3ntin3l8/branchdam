@@ -328,6 +328,9 @@ type Server struct {
 	// them without re-resolving through Deps.
 	attribution *attributionusers.Service
 	audit       *audit.Service
+
+	// bulkInheritTimeBudget overrides maxBulkInheritDuration in tests.
+	bulkInheritTimeBudget time.Duration
 }
 
 // cfg returns the current effective config -- config.yaml/.env as loaded,
@@ -849,12 +852,14 @@ func isOwnPATManagement(r *http.Request) bool {
 // handlers still refuse assistants (locationEditor, handlePutAssetField),
 // and their PAT writes stay in the admin group, so only a person gets
 // through for those. Collection handlers
-// likewise refuse assistants (collectionEditor).
+// likewise refuse assistants (collectionEditor). POST /api/v1/trash/purge
+// refuses assistants and lets a non-admin delete only assets they
+// uploaded (handlePurgeTrash).
 // GET already bypasses RequireAdmin; the skip matters for POST, PUT
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path) && !isCollectionsAPI(r.URL.Path) && !isFieldsAPI(r.URL.Path)) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path) && !isCollectionsAPI(r.URL.Path) && !isFieldsAPI(r.URL.Path) && r.URL.Path != trashPurgePath) {
 		return false
 	}
 	p, ok := auth.From(r.Context())

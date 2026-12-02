@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import type { Collection } from "../api/types";
 import { ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS, TAG_RULE_QUERY_KEYS } from "./queries";
 
 const EVENTS_URL = "/api/v1/events";
@@ -64,6 +65,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
       debounceTimer = setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: ["progress"] });
         void queryClient.invalidateQueries({ queryKey: ["assets"] });
+        void queryClient.invalidateQueries({ queryKey: ["asset-metadata"] });
         void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });
         // The ingest jobs page (#52) and storage-health page (#51) were both
         // added after this hook and never wired in -- they previously only
@@ -125,10 +127,12 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         for (const key of TAG_RULE_QUERY_KEYS) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
-        // Smart collections: another user sharing, renaming or deleting
-        // one. Per-card counts are deliberately left out (see
-        // COLLECTION_QUERY_KEYS): one count query per card per ingest batch
-        // is what would make the collections page slow.
+        // A re-probe can move an asset in or out of a conflict collection.
+        // Refresh those cards without re-counting every saved search.
+        const saved = queryClient.getQueryData<{ collections: Collection[] }>(["collections"]);
+        for (const { id, query } of saved?.collections ?? []) {
+          if (query.hasMetadataConflicts) void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
+        }
         void queryClient.invalidateQueries({ queryKey: ["collections"] });
         // Smart search status (Settings card, the asset list's search mode):
         // a settings write or an index change elsewhere.

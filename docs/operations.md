@@ -179,6 +179,83 @@ A scan or watch event that finds a file whose size/mtime changed *while it was b
 copy still in flight) skips it without counting a failure; the next scan, or the writer's next
 filesystem event, indexes it once it has settled.
 
+## Exporting curated metadata
+
+The metadata you curate in branchDAM (effective rating and label, title, caption, creator,
+copyright, tags, people, place, lineage) leaves the DAM on demand, without touching the
+originals. The asset list's **Export metadata** menu offers both formats for the **current
+filter** or the **current page selection**; both endpoints are also usable directly:
+
+| Route | Returns |
+|---|---|
+| `GET /api/v1/export/metadata.csv` | one CSV row per asset, streamed |
+| `GET /api/v1/export/metadata.zip` | one standalone `<filename>.xmp` sidecar per asset |
+
+Both take **exactly the asset list's filter params** (`q`, `tag`, `person`, `location`,
+`capturedFrom`/`capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`, `smart`,
+`cameraModel`, `graphStatus`, `storageLocationId`, `lifecycleState`, `unlinkedOnly`,
+`uploadedByUserId`, `sort`), so "export what I am looking at" needs no second query language.
+`limit`/`offset` are ignored: an export covers every matching asset, not one page, and the
+response is written out as it is read rather than buffered in memory. `ids=<comma-separated
+node ids>` instead selects explicit assets (the page selection) and replaces the filter params;
+ids that are archived, trashed, superseded, or unknown are skipped. Pass filters or `ids`, not
+both. Row order is the list's order.
+
+Both routes are for a **person**: an authenticated browser/local session. Assistants (OAuth MCP
+sessions, `mcp:*` tokens) are refused, and paired devices cannot reach them at all. Every
+export is recorded in the actor audit as `metadata.exported`, with the format and the number of
+assets, before any bytes are sent.
+
+**CSV columns** (`internal/httpapi/metadata_export.go`'s `exportCSVHeader`, and the route test's
+golden file):
+
+| Column | Value |
+|---|---|
+| `path` | the asset's path on its storage location |
+| `storage_location` | the storage location's display name |
+| `captured_at_utc` | capture time as RFC 3339 in UTC (`2025-06-01T08:00:00Z`); empty if unknown |
+| `captured_at_local` | the same instant in the file's own zone offset (EXIF `OffsetTimeOriginal`) when the file names one, e.g. `2025-06-01T10:00:00+02:00`; empty otherwise |
+| `camera` | the promoted camera model |
+| `rating`, `label`, `title`, `caption` | the **effective** values: a person's edit outranks the file's embedded value |
+| `tags` | projected tags, `;`-joined |
+| `people` | recognised/named people, `;`-joined |
+| `place` | resolved `City, Region, Country`, with named places appended after `; ` |
+| `gps` | the effective point as `lat,lon` (six decimals), from `node_locations` |
+| `master_path` | path of the nearest `TIER3_MASTER_ARCHIVE` ancestor through active, non-rejected lineage edges (a master reports its own path); empty when the asset has none |
+
+Creator and copyright are not CSV columns (the column set above is the format); they leave the DAM
+in the XMP packet as `dc:creator` and `dc:rights`.
+
+A complete CSV ends with a comment line, `# branchdam export complete: assets=<n>`, naming the
+number of assets the export planned to write. It is not an asset row, and it is written only when
+the stream finished, so a download that stops short (a dropped connection, a reader error
+mid-export) is missing the marker and can be told apart from a complete one.
+
+**XMP ZIP entries.** An entry is named after the asset's path relative to its storage-location
+root with `.xmp` appended (`2026/07/IMG_1.CR2.xmp`), which is the `<filename>.xmp` naming the
+graph already treats as a sidecar and keeps same-named assets in different folders distinct. The
+document is a standard XMP packet: `dc:subject` and `lr:hierarchicalSubject` (the tags),
+`xmp:Rating`, `xmp:Label`, `dc:title`, `dc:description`, `dc:creator`, `dc:rights`,
+`Iptc4xmpExt:PersonInImage`, `photoshop:City`/`State`/`Country`. Empty fields are omitted, and a
+file value that is not an integer is left out of `xmp:Rating` rather than making the packet
+invalid. If the export fails partway the archive is deliberately left unterminated (no central
+directory), so a partial download opens as a corrupt zip instead of a smaller but valid one.
+
+**The branchDAM namespace and write marker** (`internal/metadata/xmp.go`) are the provenance
+contract:
+
+- namespace: `https://branchdam.local/ns/1.0/`, prefix `branchdam:`
+- `branchdam:nodeId` -- the media node id; `branchdam:nodeUuid` -- its stable UUID identity
+  (what a re-scan or an editor round-trip can match on)
+- `branchdam:marker="branchdam/metadata-v1"` -- **this document was written by branchDAM**. The
+  value is versioned; a future format bump changes it so a writer can recognise a marker it does
+  not understand.
+- `branchdam:writtenAt` -- when the document was produced (RFC 3339, UTC)
+
+The opt-in sidecar write-back (issue #745) reuses this namespace and marker. Nothing in the
+export writes next to the originals -- writing the same XMP beside the files is that later,
+opt-in step, not part of the download.
+
 ## Storage location safe-field overrides
 
 The Storage Health page's inline **Edit** control lets an operator override six fields per

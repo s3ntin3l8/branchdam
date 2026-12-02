@@ -414,6 +414,37 @@ export function useTrashAsset() {
   });
 }
 
+// usePurgeTrash permanently deletes trashed assets (by id, or all the
+// caller may delete). The server answers in bounded batches; this follows
+// hasMore/nextAfterId until done and returns the merged result: what was
+// purged and what was skipped and why (a skip is not an error).
+export function usePurgeTrash() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: import("../api/types").PurgeTrashRequest) => {
+      const merged: import("../api/types").PurgeTrashResponse = { purged: [], skipped: [], hasMore: false, nextAfterId: 0 };
+      let afterId = body.afterId ?? 0;
+      for (;;) {
+        const res = await api.purgeTrash({ ...body, afterId });
+        merged.purged.push(...res.purged);
+        merged.skipped.push(...res.skipped);
+        merged.nextAfterId = res.nextAfterId;
+        merged.hasMore = res.hasMore;
+        // Stop on no progress too, so a misbehaving server can't loop us
+        // (hasMore then stays true: the purge did not finish).
+        if (!res.hasMore || res.nextAfterId <= afterId) return merged;
+        afterId = res.nextAfterId;
+      }
+    },
+    onSettled: (data) => {
+      // Also after a failure part-way: earlier batches did delete.
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+      void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
+      for (const id of data?.purged ?? []) invalidateAssetLifecycleQueries(queryClient, id);
+    },
+  });
+}
+
 export function useRestoreAsset() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -863,10 +894,10 @@ export function useLocationFacets() {
 }
 
 // COLLECTION_QUERY_KEYS are the smart-collection queries a collection
-// write makes stale. The SSE nudge (useEventStream) only refreshes the
-// list: the hub has no topics, so refetching every card's count on each
-// ingest broadcast would cost one count query per card per batch. Counts
-// refresh on mount, window focus and this session's own writes.
+// write makes stale. SSE (useEventStream) refreshes the list and counts
+// for metadata conflict collections. Other counts refresh on mount,
+// window focus and this session's own writes to avoid a count query for
+// every card on each ingest broadcast.
 const COLLECTION_QUERY_KEYS = ["collections", "collection-count"] as const;
 
 function invalidateCollectionQueries(queryClient: QueryClient) {

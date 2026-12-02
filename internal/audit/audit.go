@@ -73,6 +73,7 @@ const (
 	EventAssetArchived       = "asset.archived"
 	EventAssetRestored       = "asset.restored"
 	EventAssetTrashed        = "asset.trashed"
+	EventAssetPurged         = "asset.purged"
 	EventUserCreated         = "user.created"
 	EventUserDisabled        = "user.disabled"
 	EventUserUpdated         = "user.updated"
@@ -96,6 +97,11 @@ const (
 	// asset field (PUT /api/v1/assets/{id}/fields/{field}).
 	EventFieldSet     = "field.set"
 	EventFieldCleared = "field.cleared"
+	// A person's on-demand metadata export (GET
+	// /api/v1/export/metadata.csv and .zip, issue #744). The details name the
+	// format and how many assets the export selected.
+	EventMetadataExported = "metadata.exported"
+	EventAssetsBulkEdited = "assets.bulk_edited"
 	// A person setting or clearing an asset's manual location, and the
 	// named-place lifecycle (PUT/DELETE /api/v1/assets/{id}/location,
 	// /api/v1/places).

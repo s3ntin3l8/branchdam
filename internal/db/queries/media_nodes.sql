@@ -45,6 +45,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
@@ -87,6 +88,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -175,6 +180,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -216,6 +222,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -284,6 +294,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
@@ -297,6 +308,8 @@ LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 -- unfiltered path; those two are listed only when asked for by name.
 WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        OR (sqlc.narg('lifecycle_state') IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  -- Purged trash (migration 00068) is gone for good and never listed.
+  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
   AND (graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
@@ -337,6 +350,10 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -413,6 +430,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -425,6 +443,8 @@ LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 -- unfiltered path; those two are listed only when asked for by name.
 WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        OR (sqlc.narg('lifecycle_state') IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  -- Purged trash (migration 00068) is gone for good and never listed.
+  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
   AND (graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
@@ -465,6 +485,10 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa

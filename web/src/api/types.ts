@@ -176,9 +176,19 @@ export interface Asset {
   // smartMatch is set on a smart (semantic) search result: cosine
   // similarity of the query to the best frame, and that frame's offset.
   smartMatch?: SmartMatch;
+  // purged: set by GET /api/v1/assets/{id} on a TRASHED asset that was
+  // permanently deleted; it cannot be restored. Lists never contain one.
+  purged?: boolean;
+}
+
+export interface MetadataConflict {
+  key: string;
+  embedded: string;
+  sidecar: string;
 }
 
 export interface AssetDetail extends Asset {
+  metadataConflicts: MetadataConflict[];
   duplicateCopies: {
     storageLocation: string;
     path: string;
@@ -778,6 +788,7 @@ export interface AssetQueryParams {
   label?: string;
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
+  hasMetadataConflicts?: boolean;
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
   minQuality?: number;
@@ -804,6 +815,44 @@ export type AssetSort =
   | "captured_desc"
   // quality: best quality score first, unscored assets last.
   | "quality";
+
+export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort">;
+
+export interface BulkLocationOp {
+  lat: number;
+  lon: number;
+}
+
+export interface BulkOperations {
+  addTags?: string[];
+  removeTags?: string[];
+  rating?: string;
+  label?: string;
+  caption?: string;
+  location?: BulkLocationOp;
+  inheritMetadata?: boolean;
+}
+
+export interface BulkAssetsRequest {
+  nodeIds?: number[];
+  filter?: BulkAssetFilter;
+  afterId?: number;
+  operations: BulkOperations;
+}
+
+export interface BulkAssetError {
+  nodeId: number;
+  error: string;
+}
+
+export interface BulkAssetsResponse {
+  total: number;
+  succeeded: number;
+  failed: number;
+  errors: BulkAssetError[];
+  hasMore: boolean;
+  nextAfterId?: number;
+}
 
 // Who wrote a tag. Precedence on the one row per (asset, tag):
 // user > assistant > embedded (a keyword in the file) > auto (a machine
@@ -940,6 +989,7 @@ export interface CollectionQuery {
   minRating?: number;
   label?: string;
   minQuality?: number;
+  hasMetadataConflicts?: boolean;
   minAltitude?: string;
   maxAltitude?: string;
 }
@@ -1418,4 +1468,26 @@ export interface FaceClusterQuery {
   minAppearances?: number;
   limit?: number;
   offset?: number;
+}
+
+// POST /api/v1/trash/purge (internal/httpapi/trash_purge.go): permanently
+// deletes trashed assets. A purged asset's bytes are unlinked and it drops
+// out of every asset list, the TRASHED filter included; restore refuses it.
+export interface PurgeTrashRequest {
+  assetIds?: number[];
+  // all deletes every trashed asset the caller may delete (their own
+  // uploads; an admin: every one).
+  all?: boolean;
+  // afterId resumes a batched purge (the previous response's nextAfterId).
+  afterId?: number;
+}
+
+// The server works in bounded batches (so a request answers inside its
+// write timeout): while hasMore, send the request again with
+// afterId = nextAfterId.
+export interface PurgeTrashResponse {
+  purged: number[];
+  skipped: { assetId: number; reason: string }[];
+  hasMore: boolean;
+  nextAfterId: number;
 }

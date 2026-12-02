@@ -20,6 +20,26 @@
       "baseline": true
     },
     {
+      "name": "assets-export-menu",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=Export metadata" }],
+      "settle": "[role=\"menu\"][aria-label=\"Export metadata\"]",
+      "target": "[role=\"menu\"][aria-label=\"Export metadata\"]",
+      "padding": 16
+    },
+    {
+      "name": "assets-bulk-selection",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[aria-label=\"Select all on this page\"]" }
+      ],
+      "settle": "[aria-label=\"Bulk selection actions\"]",
+      "target": "[aria-label=\"Bulk selection actions\"]",
+      "padding": 24
+    },
+    {
       "name": "asset-detail",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],
@@ -72,6 +92,21 @@
       "settle": "[aria-label=\"Video production\"]",
       "target": "[aria-label=\"Video production\"]",
       "padding": 24
+    },
+    {
+      "name": "asset-metadata-conflicts",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "settle": "[aria-label=\"Filter tags\"]",
+      "target": "section:has(input[aria-label=\"Filter tags\"])",
+      "padding": 24
+    },
+    {
+      "name": "assets-with-metadata-conflicts",
+      "path": "/assets?hasMetadataConflicts=true",
+      "tags": ["check", "audit"],
+      "settle": "text=DSC01101.ARW"
     },
     {
       "name": "asset-graph",

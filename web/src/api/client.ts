@@ -25,6 +25,8 @@ import type {
   AuditQueryParams,
   AuditQueueParams,
   AuditQueueResponse,
+  BulkAssetsRequest,
+  BulkAssetsResponse,
   CheckContentResult,
   CompanionPairingDetail,
   Config,
@@ -52,6 +54,8 @@ import type {
   LocationSuggestionListParams,
   LocationSuggestionListResponse,
   SimilarAssetsResponse,
+  PurgeTrashRequest,
+  PurgeTrashResponse,
   LoginInput,
   LoginResponse,
   Me,
@@ -106,6 +110,7 @@ import type {
   UploadProgressEvent,
   WebUploadResponse,
 } from "./types";
+import { assetFilterQuery } from "../lib/assetQuery";
 
 export class ApiError extends Error {
   status: number;
@@ -297,37 +302,17 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/users/me/pats/${id}/revoke`, { method: "POST" }),
 
   listAssets: (params: AssetQueryParams = {}) => {
-    const qs = new URLSearchParams();
+    const qs = assetFilterQuery(params);
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
-    if (params.cameraModel) qs.set("cameraModel", params.cameraModel);
-    if (params.graphStatus) qs.set("graphStatus", params.graphStatus);
-    if (params.storageLocationId) qs.set("storageLocationId", String(params.storageLocationId));
-    if (params.lifecycleState) qs.set("lifecycleState", params.lifecycleState);
-    if (params.unlinkedOnly) qs.set("unlinkedOnly", "true");
-    if (params.uploadedByUserId) qs.set("uploadedByUserId", String(params.uploadedByUserId));
-    if (params.q?.trim()) qs.set("q", params.q.trim());
-    if (params.tag?.trim()) qs.set("tag", params.tag.trim());
-    if (params.person?.trim()) qs.set("person", params.person.trim());
-    if (params.location?.trim()) qs.set("location", params.location.trim());
-    if (params.capturedFrom) qs.set("capturedFrom", params.capturedFrom);
-    if (params.capturedTo) qs.set("capturedTo", params.capturedTo);
-    if (params.minRating) qs.set("minRating", String(params.minRating));
-    if (params.label?.trim()) qs.set("label", params.label.trim());
-    if (params.undescribed) qs.set("undescribed", "true");
-    if (params.minQuality) qs.set("minQuality", String(params.minQuality));
-    if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
-      qs.set("minAltitude", String(params.minAltitude));
-    }
-    if (params.maxAltitude !== undefined && Number.isFinite(params.maxAltitude)) {
-      qs.set("maxAltitude", String(params.maxAltitude));
-    }
-    if (params.smart?.trim()) qs.set("smart", params.smart.trim());
-    // With smart the server defaults to relevance, so an explicit "newest"
-    // must be sent; without it "newest" is the default and stays implicit.
-    if (params.sort && (params.sort !== "newest" || params.smart?.trim())) qs.set("sort", params.sort);
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
+  bulkAssets: (body: BulkAssetsRequest, signal?: AbortSignal) =>
+    request<BulkAssetsResponse>("/api/v1/assets/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    }),
   listAssetTags: (id: number) => request<{ tags: AssetTag[] }>(`/api/v1/assets/${id}/tags`),
   addAssetTag: (id: number, tag: string) =>
     request<AssetTag>(`/api/v1/assets/${id}/tags`, {
@@ -444,6 +429,8 @@ export const api = {
   trashAsset: (id: number, body: { keepExports: boolean }) =>
     request<{ ok: boolean }>(`/api/v1/assets/${id}/trash`, { method: "POST", body: JSON.stringify(body) }),
   restoreAsset: (id: number) => request<{ ok: boolean }>(`/api/v1/assets/${id}/restore`, { method: "POST" }),
+  purgeTrash: (body: PurgeTrashRequest) =>
+    request<PurgeTrashResponse>("/api/v1/trash/purge", { method: "POST", body: JSON.stringify(body) }),
   getAssetMetadata: (id: number) => request<{ metadata: NodeMetadatum[] }>(`/api/v1/assets/${id}/metadata`),
   getAssetGraph: (id: number) => request<AssetGraph>(`/api/v1/assets/${id}/graph`),
   getAssetLineage: (id: number | string, depth = 2) => request<LineageResponse>(`/api/v1/assets/${id}/lineage?depth=${depth}`),

@@ -307,14 +307,17 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?10 AS REAL) AS min_altitude,
                    CAST(?11 AS REAL) AS max_altitude,
                    CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS INTEGER) AS undescribed) AS p
+                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?14 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?14
-       OR (?14 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (camera_model = ?15 OR ?15 IS NULL)
-  AND (graph_status = ?16 OR ?16 IS NULL)
-  AND (storage_location_id = ?17 OR ?17 IS NULL)
-  AND (uploaded_by_user_id = ?18 OR ?18 IS NULL)
+WHERE (lifecycle_state = ?15
+       OR (?15 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  -- Purged trash (migration 00068) is gone for good and never listed.
+  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
+  AND (camera_model = ?16 OR ?16 IS NULL)
+  AND (graph_status = ?17 OR ?17 IS NULL)
+  AND (storage_location_id = ?18 OR ?18 IS NULL)
+  AND (uploaded_by_user_id = ?19 OR ?19 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
@@ -348,6 +351,10 @@ WHERE (lifecycle_state = ?14
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -373,24 +380,25 @@ ORDER BY media_nodes.id
 `
 
 type ListMediaNodeIDsFilteredParams struct {
-	NameQuery         sql.NullString
-	FtsQuery          sql.NullString
-	Tag               sql.NullString
-	Person            sql.NullString
-	Location          sql.NullString
-	CapturedFrom      sql.NullInt64
-	CapturedTo        sql.NullInt64
-	MinRating         sql.NullInt64
-	MinQuality        sql.NullFloat64
-	MinAltitude       sql.NullFloat64
-	MaxAltitude       sql.NullFloat64
-	Label             sql.NullString
-	Undescribed       sql.NullInt64
-	LifecycleState    sql.NullString
-	CameraModel       sql.NullString
-	GraphStatus       sql.NullString
-	StorageLocationID sql.NullInt64
-	UploadedByUserID  sql.NullInt64
+	NameQuery            sql.NullString
+	FtsQuery             sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	MinAltitude          sql.NullFloat64
+	MaxAltitude          sql.NullFloat64
+	Label                sql.NullString
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
+	LifecycleState       sql.NullString
+	CameraModel          sql.NullString
+	GraphStatus          sql.NullString
+	StorageLocationID    sql.NullInt64
+	UploadedByUserID     sql.NullInt64
 }
 
 // Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
@@ -416,6 +424,7 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.MinAltitude,
 		arg.MaxAltitude,
 		arg.Label,
+		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.LifecycleState,
 		arg.CameraModel,
@@ -466,7 +475,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?10 AS REAL) AS min_altitude,
                    CAST(?11 AS REAL) AS max_altitude,
                    CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS INTEGER) AS undescribed) AS p
+                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?14 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -502,6 +512,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -527,19 +541,20 @@ ORDER BY media_nodes.id
 `
 
 type ListMediaNodeIDsSearchParams struct {
-	NameQuery    sql.NullString
-	FtsQuery     sql.NullString
-	Tag          sql.NullString
-	Person       sql.NullString
-	Location     sql.NullString
-	CapturedFrom sql.NullInt64
-	CapturedTo   sql.NullInt64
-	MinRating    sql.NullInt64
-	MinQuality   sql.NullFloat64
-	MinAltitude  sql.NullFloat64
-	MaxAltitude  sql.NullFloat64
-	Label        sql.NullString
-	Undescribed  sql.NullInt64
+	NameQuery            sql.NullString
+	FtsQuery             sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	MinAltitude          sql.NullFloat64
+	MaxAltitude          sql.NullFloat64
+	Label                sql.NullString
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
 }
 
 // Smart (CLIP) search: the id-only variants of the asset list filters
@@ -564,6 +579,7 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.MinAltitude,
 		arg.MaxAltitude,
 		arg.Label,
+		arg.HasMetadataConflicts,
 		arg.Undescribed,
 	)
 	if err != nil {

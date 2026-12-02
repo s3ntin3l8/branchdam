@@ -235,7 +235,8 @@ Every migration after `00001_init.sql`, in order:
 | `00065_node_references.sql` | `node_references` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `ref_base_name`, `raw_reference`, `role`, PK `(node_id, ref_base_name, raw_reference)`), plus `ix_node_references_base_name (ref_base_name, node_id)` | Reverse-lookup index of project-file references and agent `evidence_json` base names so `graph.Engine.ResolveDependents` can find live `UNLINKED` dependents when a late-arriving master is inserted. Down drops the index then the table |
 | `00066_searchable_metadata_keys.sql` | `searchable_metadata_keys` (`key` TEXT PK), read by the search view and the three metadata FTS triggers. Rebuilds the FTS index | Preserves the 00059 keyword list and adds EXIF image descriptions, artist and copyright. Down restores the 00059 definitions and rebuilds the index |
 | `00067_asset_fields.sql` | `asset_fields` (`node_id` FK RESTRICT, `field` CHECK rating/label/title/caption/creator/copyright, `value` 1-2000 characters, `source` CHECK user/assistant/embedded, `user_id` FK RESTRICT, NULL only for `embedded`, `updated_at`, UNIQUE `(node_id, field, source)`), index `(field, node_id)`, view `v_asset_fields_effective`, three `asset_fields_fts_*` triggers; search view recreated; `EXIF:ImageDescription`, `EXIF:Artist`, `EXIF:Copyright` removed from `searchable_metadata_keys`; FTS rebuilt | Editable descriptive fields, see "Asset fields" below. Backfills one `embedded` row per field from the stored `exiftool` `node_metadata` (first present key wins, value trimmed and cut to 2000 characters, blanks skipped; no range check, so a file rating of `-1` is kept). Auxiliary table: clearing a user value deletes its row. Down restores the 00066 view and keys, drops the view and table, and rebuilds the index |
-| `00068_node_tracks.sql` | `node_tracks` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `t_ms`, `lat`, `lon`, `alt_rel`, `alt_abs`, PK `(node_id, t_ms)`) | Downsampled DJI flight track (at most one point per second) written by `internal/geotag` for the video node a `.srt` pairs with. Summary metadata (`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`, `DJISRT:ISO`, `DJISRT:Shutter`, `DJISRT:FNum`) is stored on the paired video node in `node_metadata` (source `internal`). Down drops the table |
+| `00068_node_purges.sql` | `node_purges(node_id PK -> media_nodes RESTRICT, purged_at, purged_by_user_id -> users RESTRICT, NULL = system)` | Marks a `TRASHED` node permanently deleted: its bytes were unlinked by `POST /api/v1/trash/purge` (the uploader or an admin; a Tier-3 master's logical-only trash unlinks the original, only if no live node owns the path and its size and mtime still match) or by the retention purge, whose reconcile pass marks expired trashed nodes whose bytes are verifiably gone (never on a read-only, virtual, missing or empty location root). A purged node stays `TRASHED`, is hidden from every asset list including the `TRASHED` filter, and restore refuses it. Rows are never deleted. Down drops the table |
+| `00069_node_tracks.sql` | `node_tracks` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `t_ms`, `lat`, `lon`, `alt_rel`, `alt_abs`, PK `(node_id, t_ms)`) | Downsampled DJI flight track (at most one point per second) written by `internal/geotag` for the video node a `.srt` pairs with. Summary metadata (`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`, `DJISRT:ISO`, `DJISRT:Shutter`, `DJISRT:FNum`) is stored on the paired video node in `node_metadata` (source `internal`). Down drops the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -390,6 +391,10 @@ the tag, person and location filters, so rating and label are not copied onto
 `description` from any source (a note does not count); it is a `NOT EXISTS`
 check on the same table, applied on every list path.
 
+`hasMetadataConflicts=true` keeps assets with at least one recorded difference
+between embedded and sidecar metadata. Run a full scan of each storage location
+after upgrading to populate conflicts for previously indexed assets.
+
 `minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
 row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
 through the same `EXISTS` shape on `node_metadata`; an unscored node never
@@ -414,6 +419,15 @@ precedence list (first hit wins) and records which tag class produced it in
    `QuickTime:Duration` is positive, the duration rounded to whole seconds is
    subtracted to correct end-of-recording container timestamps
    (`quicktime_utc_end`).
+
+A sidecar capture time takes precedence when it supplies an offset or the
+embedded time has no known offset. When either timestamp lacks an offset,
+the probe compares their recorded wall times to detect a conflict.
+
+The probe records differences in rating, label, keywords, title, description,
+capture time and GPS as pairs of `node_metadata` rows with `source = 'internal'`.
+`internal:conflict:<key>` holds the embedded value and
+`internal:conflict-sidecar:<key>` holds the sidecar value.
 
 `pipeline/commit.go` (`reconcilePromotedColumns`) overwrites `captured_at_unix`
 whenever a freshly probed value differs ("overwrite-on-differ"), so existing
@@ -651,7 +665,7 @@ outranks all three. The worker only refreshes its names after a
 
 For paired DJI `.srt` videos, `internal/geotag` also records the
 downsampled flight track (at most one point per second) in `node_tracks`
-(migration 00067) keyed by `(node_id, t_ms)`, and caches summary
+(migration 00069) keyed by `(node_id, t_ms)`, and caches summary
 metadata on the video node in `node_metadata` (`source` `internal`,
 `DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`,
 plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
@@ -955,7 +969,8 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`, `minAltitude`, `maxAltitude`).
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
   capture-range check (`metadataFilterParams`); the capture range is stored as the instants the

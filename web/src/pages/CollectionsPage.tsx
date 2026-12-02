@@ -60,6 +60,7 @@ function describeQuery(query: CollectionQuery): string {
   if (query.storageLocationId) parts.push(`location #${query.storageLocationId}`);
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);
+  if (query.hasMetadataConflicts) parts.push("has metadata conflicts");
   if (query.minQuality) parts.push(`quality ≥ ${query.minQuality}`);
   if (query.minAltitude) parts.push(`alt ≥ ${query.minAltitude} m`);
   if (query.maxAltitude) parts.push(`alt ≤ ${query.maxAltitude} m`);

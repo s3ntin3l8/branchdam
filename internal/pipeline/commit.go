@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
@@ -379,7 +380,8 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			stats.Inserted++
 			return nil
 		} else if err == nil && latest.LifecycleState == "TRASHED" &&
-			(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) {
+			(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) &&
+			!nodePurged(ctx, q, latest.ID) {
 			// Logical-only trash (Tier 3 / read-only: the bytes were never moved)
 			// leaves the file where it was, so every later scan sees it again.
 			// Unchanged bytes at a TRASHED path are the user's trash, not new
@@ -389,7 +391,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			// unlike ARCHIVED (an explicit "keep this deleted" intent that the
 			// successor inherits), a trashed path whose bytes were replaced is
 			// new content the user did not delete, so it is deliberately not
-			// linked via superseded_by nor archived.
+			// linked via superseded_by nor archived. A permanently deleted
+			// (purged) row is not the user's trash any more: a file put back
+			// at its path is indexed as a new node (nodePurged above).
 			return nil
 		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("get latest node by path: %w", err)
@@ -868,13 +872,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		// existing rows untouched. A pass where exiftool ran but reported
 		// nothing allowlisted (r.ExifProbed) still reads: a file whose only
 		// allowlisted tags were its keywords must lose them once removed.
-		existing, err := q.ListNodeMetadata(ctx, node.ID)
+		prior, err := metadataByKey(ctx, q, node.ID)
 		if err != nil {
-			return fmt.Errorf("list node_metadata for reconcile: %w", err)
-		}
-		prior := make(map[metadataRowKey]string, len(existing))
-		for _, row := range existing {
-			prior[metadataRowKey{row.Source, row.Key}] = row.Value
+			return err
 		}
 
 		written, err := reconcileMetadata(ctx, q, node.ID, "exiftool", exif, metadataCap, prior, log)
@@ -891,6 +891,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			return err
 		}
 		written += m
+		if r.ExifProbed {
+			if err := clearStaleConflictMetadata(ctx, q, node.ID, internal, prior); err != nil {
+				return err
+			}
+		}
 		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
@@ -916,6 +921,39 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			stats.PromotedColumnsRefreshed++
 		} else {
 			log.Debug("pipeline: media_nodes promoted columns reconciled", "nodeID", node.ID)
+		}
+	}
+	return nil
+}
+
+func metadataByKey(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (map[metadataRowKey]string, error) {
+	rows, err := q.ListNodeMetadata(ctx, nodeID)
+	if err != nil {
+		return nil, fmt.Errorf("list node_metadata for reconcile: %w", err)
+	}
+	byKey := make(map[metadataRowKey]string, len(rows))
+	for _, row := range rows {
+		byKey[metadataRowKey{row.Source, row.Key}] = row.Value
+	}
+	return byKey, nil
+}
+
+// Remove old warnings that the latest probe no longer reports.
+func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, internal map[string]string, prior map[metadataRowKey]string) error {
+	deleteRow := func(row metadataRowKey) error {
+		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: row.source, Key: row.key}); err != nil {
+			return fmt.Errorf("delete stale node_metadata %s: %w", row.key, err)
+		}
+		return nil
+	}
+	for row := range prior {
+		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix)) {
+			continue
+		}
+		if _, ok := internal[row.key]; !ok {
+			if err := deleteRow(row); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -1129,7 +1167,11 @@ func ffprobeMetadata(r Result) map[string]string {
 // fields (such as which tag produced captured_at_unix or where a video pHash
 // frame was sampled).
 func internalMetadata(r Result) map[string]string {
-	kv := make(map[string]string, 2)
+	kv := make(map[string]string, 2+2*len(r.MetadataConflicts))
+	for key, conflict := range r.MetadataConflicts {
+		kv[probe.ConflictMetadataPrefix+key] = conflict.Embedded
+		kv[probe.ConflictSidecarPrefix+key] = conflict.Sidecar
+	}
 	if r.CapturedAtSource != "" {
 		kv[probe.CaptureTimeSourceMetadataKey] = r.CapturedAtSource
 	}
@@ -1179,26 +1221,43 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		return nil
 	}
 	r := Result{
-		Make:             exif.Make,
-		LensModel:        exif.LensModel,
-		SerialNumber:     exif.SerialNumber,
-		GPSLatitude:      exif.GPSLatitude,
-		GPSLongitude:     exif.GPSLongitude,
-		CapturedAtSource: exif.CapturedAtSource,
-		ExifRaw:          selectExifRaw(exif.Raw),
-		ExifProbed:       true,
+		Make:              exif.Make,
+		LensModel:         exif.LensModel,
+		SerialNumber:      exif.SerialNumber,
+		GPSLatitude:       exif.GPSLatitude,
+		GPSLongitude:      exif.GPSLongitude,
+		CapturedAtSource:  exif.CapturedAtSource,
+		ExifRaw:           selectExifRaw(exif.Raw),
+		MetadataConflicts: exif.MetadataConflicts,
+		ExifProbed:        true,
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		prior, err := metadataByKey(ctx, q, nodeID)
+		if err != nil {
+			return err
+		}
 		kv := exifMetadata(r)
 		if err := persistMetadata(ctx, q, nodeID, "exiftool", kv, metadataCap, log); err != nil {
 			return err
 		}
-		if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
+		internal := internalMetadata(r)
+		if err := persistMetadata(ctx, q, nodeID, "internal", internal, metadataCap, log); err != nil {
 			return err
 		}
-		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, nil, true); err != nil {
+		if err := clearStaleConflictMetadata(ctx, q, nodeID, internal, prior); err != nil {
 			return err
 		}
-		return refreshEmbeddedTags(ctx, q, nodeID, kv, nil, true)
+		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, prior, true); err != nil {
+			return err
+		}
+		return refreshEmbeddedTags(ctx, q, nodeID, kv, prior, true)
 	})
+}
+
+// nodePurged reports whether nodeID was permanently deleted (node_purges).
+// A lookup error counts as not purged, which keeps the scan's older,
+// conservative "unchanged bytes at a trashed path are the user's trash".
+func nodePurged(ctx context.Context, q *sqlcgen.Queries, nodeID int64) bool {
+	purged, err := q.IsNodePurged(ctx, nodeID)
+	return err == nil && purged
 }

@@ -399,3 +399,54 @@ describe("AssetListPage batch trash", () => {
     expect(screen.getByRole("checkbox", { name: "Select a.jpg" })).not.toBeChecked();
   });
 });
+
+describe("AssetListPage metadata export menu", () => {
+  function renderAt(url: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[url]}>
+          <AssetListPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+
+  it("links the current filter, without paging and with the filter's params", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({ id: 1 })], total: 1 });
+
+    renderAt("/?minRating=4&tag=seagull");
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Export metadata" }));
+    const link = screen.getByRole("menuitem", { name: "CSV — current filter" });
+    const href = link.getAttribute("href") ?? "";
+    expect(href.startsWith("/api/v1/export/metadata.csv?")).toBe(true);
+    expect(href).toContain("minRating=4");
+    expect(href).toContain("tag=seagull");
+    expect(href).not.toContain("offset=");
+    expect(href).not.toContain("limit=");
+  });
+
+  it("exports exactly the rows selected on the page", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [baseAsset({ id: 1 }), baseAsset({ id: 2, filePath: "/scratch/photo2.jpg", fileName: "photo2.jpg" })],
+      total: 2,
+    });
+
+    renderAt("/");
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select photo2.jpg" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export metadata" }));
+
+    expect(screen.getByRole("menuitem", { name: "CSV — selected (1)" })).toHaveAttribute(
+      "href",
+      "/api/v1/export/metadata.csv?ids=2",
+    );
+  });
+});

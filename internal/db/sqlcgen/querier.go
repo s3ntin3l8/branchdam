@@ -369,8 +369,7 @@ type Querier interface {
 	DeleteImmichNodePeople(ctx context.Context, nodeID int64) error
 	DeleteLineageTag(ctx context.Context, arg DeleteLineageTagParams) error
 	DeleteMFACredentials(ctx context.Context, userID int64) error
-	// A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
-	// reports: the keywords were removed from the file, so its tags must go.
+	// A keyword list or sidecar conflict a fresh probe no longer reports.
 	DeleteNodeMetadataKey(ctx context.Context, arg DeleteNodeMetadataKeyParams) error
 	DeleteNodePerson(ctx context.Context, arg DeleteNodePersonParams) error
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
@@ -724,6 +723,7 @@ type Querier interface {
 	InvalidateThumbnail(ctx context.Context, id int64) error
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
+	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)
@@ -891,6 +891,37 @@ type Querier interface {
 	// (internal/sync), which refreshes them in batches.
 	ListEmbeddedTagCandidates(ctx context.Context) ([]int64, error)
 	ListEnabledTagRules(ctx context.Context) ([]TagRule, error)
+	// The retention purge's reconcile pass: TRASHED, not purged nodes whose
+	// recorded trash time is before the cutoff. The worker marks one purged
+	// only when its bytes are verifiably gone (see prune.ReconcilePurged).
+	ListExpiredUnpurgedTrashedNodes(ctx context.Context, cutoff sql.NullInt64) ([]ListExpiredUnpurgedTrashedNodesRow, error)
+	// The capture-time zone offset a file itself carries (EXIF:OffsetTimeOriginal,
+	// e.g. "+02:00"), the only zone marker a scan persists today. A node without
+	// one has no known local capture time.
+	ListExportCaptureOffsets(ctx context.Context, nodeIds string) ([]ListExportCaptureOffsetsRow, error)
+	// The effective (user > assistant > embedded) value of every asset field
+	// for a page of nodes, for GET /api/v1/export/metadata.*. node_ids is a JSON
+	// array; the view is migration 00067's single definition of "effective".
+	ListExportEffectiveFields(ctx context.Context, nodeIds string) ([]ListExportEffectiveFieldsRow, error)
+	// The effective resolved place and point of a page of nodes (node_locations
+	// holds one row per node: own GPS, DJI telemetry, lineage or a person's
+	// manual override).
+	ListExportLocations(ctx context.Context, nodeIds string) ([]ListExportLocationsRow, error)
+	// The nearest TIER3_MASTER_ARCHIVE ancestor of each node in a page, walking
+	// target->source over active, non-REJECTED edges through live nodes (the same
+	// walk ListAncestors does). depth 0 is the node itself, so a master on the
+	// archive location reports its own path. The caller takes the first row per
+	// node (lowest depth, then lowest id).
+	// The depth cap bounds a cyclic graph; resolution refuses to create cycles,
+	// but old agent data is untrusted.
+	// Anchor aliases every column for sqlc's SQLite parser.
+	ListExportMasterPaths(ctx context.Context, nodeIds string) ([]ListExportMasterPathsRow, error)
+	ListExportPeople(ctx context.Context, nodeIds string) ([]ListExportPeopleRow, error)
+	// Named places whose radius contains a page of nodes.
+	ListExportPlaces(ctx context.Context, nodeIds string) ([]ListExportPlacesRow, error)
+	// Every projected tag of a page of nodes; same -joined export order as the
+	// asset detail page (asset_tags.tag ASC).
+	ListExportTags(ctx context.Context, nodeIds string) ([]ListExportTagsRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
@@ -1125,6 +1156,7 @@ type Querier interface {
 	ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]ListNodeFaceAppearancesRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
+	ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)
@@ -1227,6 +1259,11 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
+	// One page of TRASHED, not yet purged nodes after after_id, by id: the
+	// candidates of "empty trash", which runs in bounded batches (a request
+	// must finish inside the server's write timeout). The handler filters them
+	// by who may purge each one.
+	ListPurgeableTrashedNodes(ctx context.Context, arg ListPurgeableTrashedNodesParams) ([]ListPurgeableTrashedNodesRow, error)
 	// A node's face appearances (detection score and box in 0..1 of the
 	// frame) for its quality:face_score (internal/quality FaceScore).
 	ListQualityFaceBoxes(ctx context.Context, nodeID int64) ([]ListQualityFaceBoxesRow, error)
@@ -1523,6 +1560,13 @@ type Querier interface {
 	// (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
 	// when any of them differs.
 	RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error
+	// node_purges: trashed nodes whose bytes are gone for good (migration
+	// 00068). Purged nodes stay TRASHED, drop out of every asset list and
+	// cannot be restored.
+	// pipeline.PurgeTrashedAsset and the retention purge's reconcile pass call
+	// this in the writer transaction that re-checked the node is TRASHED.
+	// A second purge of the same node keeps the first record.
+	RecordNodePurged(ctx context.Context, arg RecordNodePurgedParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file
 	// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the

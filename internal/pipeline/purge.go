@@ -1,0 +1,355 @@
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+)
+
+// Sentinel errors of PurgeTrashedAsset.
+var (
+	// ErrAssetPurged: the node was permanently deleted; it cannot be
+	// restored (restoreTrashedAssetTx) or purged again.
+	ErrAssetPurged = errors.New("pipeline: asset was permanently deleted")
+	// ErrPurgeReadOnly: the node's storage location is read-only, so its
+	// bytes cannot be unlinked.
+	ErrPurgeReadOnly = errors.New("pipeline: asset is on a read-only location; cannot delete permanently")
+	// ErrPurgeFileChanged: the trashed node's bytes are still at its
+	// original path (a Tier-3 trash is logical-only) but the file there is
+	// not the one the node recorded, or a live node now owns that path.
+	ErrPurgeFileChanged = errors.New("pipeline: the file at the asset's path changed since it was trashed; not deleting it")
+)
+
+// PurgeResult reports what PurgeTrashedAsset removed.
+type PurgeResult struct {
+	Node sqlcgen.MediaNode
+	// Removed lists the paths unlinked from disk (empty when the bytes were
+	// already gone or the location is virtual).
+	Removed []string
+	// Leftover lists .trash/ copies still on disk after the node was
+	// recorded purged: ones whose unlink failed, and a legacy-named copy
+	// (never unlinked by a purge). The node stays purged (it can no longer
+	// be restored); the files are logged for an operator or retention.
+	Leftover []string
+}
+
+// PurgeTrashedAsset permanently deletes a TRASHED node: it unlinks the
+// node's bytes and records the node in node_purges, which hides it from
+// every asset list and makes restore refuse it. The row itself stays
+// (invariant 1). Only this node is purged; exports its trash cascaded over
+// stay trashed and restorable on their own.
+//
+// The bytes are the node's .trash/ copy (a legacy-named copy is left to
+// the retention purge, see planPurge). A Tier-3
+// master's trash is logical-only (trashAssetTx never moves it), so its
+// bytes are still at the original path: that file is unlinked only when no
+// live node owns the path and its size and mtime still match the node, so
+// a file re-ingested or replaced there is never deleted
+// (ErrPurgeFileChanged). A read-only location is refused before any disk
+// access; a virtual one has no bytes. Every unlink goes through guard.
+//
+// Order (skill section 1: no file I/O held on the writer if avoidable):
+// the .trash/ copies are found outside any transaction; a short writer
+// transaction re-checks the node and records the purge (the claim); then
+// the copies are unlinked. Once claimed no restore can bring a copy back
+// (restore refuses purged nodes) and the scanner never walks .trash/, so
+// unlinking after the commit is safe. The one exception is a Tier-3
+// original: it sits at a live path the scanner and a restore both act on,
+// so its re-check (live owner, size, mtime) and unlink run inside the
+// claim, like trashAssetTx's own moves.
+func PurgeTrashedAsset(
+	ctx context.Context,
+	database *db.DB,
+	guard *storage.Guard,
+	log *slog.Logger,
+	nodeID int64,
+	purgedBy sql.NullInt64,
+) (PurgeResult, error) {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	var res PurgeResult
+	node, err := database.Reader.GetMediaNodeByID(ctx, nodeID)
+	if err != nil {
+		return res, fmt.Errorf("load node %d: %w", nodeID, err)
+	}
+	res.Node = node
+	if node.LifecycleState != "TRASHED" {
+		return res, fmt.Errorf("%w (id=%d, state=%s)", ErrAssetNotTrashed, nodeID, node.LifecycleState)
+	}
+	plan, err := planPurge(guard, node)
+	if err != nil {
+		return res, err
+	}
+
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		res.Removed = nil
+		cur, err := q.GetMediaNodeByID(ctx, nodeID)
+		if err != nil {
+			return fmt.Errorf("reload node %d: %w", nodeID, err)
+		}
+		if cur.LifecycleState != "TRASHED" {
+			return fmt.Errorf("%w (id=%d, state=%s)", ErrAssetNotTrashed, nodeID, cur.LifecycleState)
+		}
+		if cur.FilePath != node.FilePath {
+			return fmt.Errorf("%w: node %d moved to %s", ErrPurgeFileChanged, nodeID, cur.FilePath)
+		}
+		purged, err := q.IsNodePurged(ctx, nodeID)
+		if err != nil {
+			return fmt.Errorf("check purge record: %w", err)
+		}
+		if purged {
+			return fmt.Errorf("%w (id=%d)", ErrAssetPurged, nodeID)
+		}
+		if plan.original {
+			removed, err := unlinkTier3Original(ctx, q, guard, cur)
+			if err != nil {
+				return err
+			}
+			if removed {
+				res.Removed = append(res.Removed, cur.FilePath)
+			}
+		}
+		return q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: nodeID, PurgedByUserID: purgedBy})
+	})
+	if err != nil {
+		return res, err
+	}
+
+	for _, p := range plan.trashCopies {
+		if err := guard.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Error("trash: node purged but its .trash/ copy could not be removed; delete it by hand",
+				"nodeID", nodeID, "path", p, "err", err)
+			res.Leftover = append(res.Leftover, p)
+			continue
+		}
+		res.Removed = append(res.Removed, p)
+	}
+	if plan.legacy != "" {
+		log.Warn("trash: node purged; its legacy-named .trash/ copy is left for the retention purge (the name may be another node's)",
+			"nodeID", nodeID, "path", plan.legacy)
+		res.Leftover = append(res.Leftover, plan.legacy)
+	}
+	for _, p := range res.Removed {
+		log.Info("trash: permanently deleted", "nodeID", nodeID, "path", p)
+	}
+	return res, nil
+}
+
+// purgePlan is what PurgeTrashedAsset will unlink for one node.
+type purgePlan struct {
+	// trashCopies are the node's existing .trash/ copies, unlinked after
+	// the claim commits.
+	trashCopies []string
+	// original: a Tier-3 logical-only trash; node.FilePath is unlinked
+	// inside the claim.
+	original bool
+	// legacy is a legacy-named .trash/ copy that is never unlinked here
+	// (see planPurge); it is reported in PurgeResult.Leftover.
+	legacy string
+}
+
+// planPurge finds node's bytes on disk. No database access.
+func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) {
+	var plan purgePlan
+	if guard == nil || node.FilePath == "" {
+		return plan, nil
+	}
+	loc, err := guard.Resolve(node.FilePath)
+	if err != nil {
+		return plan, fmt.Errorf("resolve storage location for %s: %w", node.FilePath, err)
+	}
+	if loc.IsVirtual {
+		return plan, nil
+	}
+	if loc.ReadOnly {
+		return plan, fmt.Errorf("%w (%s)", ErrPurgeReadOnly, loc.Name)
+	}
+	rel, err := filepath.Rel(loc.RootPath, node.FilePath)
+	if err != nil || !filepath.IsLocal(rel) {
+		return plan, fmt.Errorf("compute rel path for %s under %s: %w", node.FilePath, loc.RootPath, err)
+	}
+
+	current := trashPathFor(loc.RootPath, rel, node.NodeUuid)
+	if info, err := os.Lstat(current); err == nil && info.Mode().IsRegular() {
+		plan.trashCopies = append(plan.trashCopies, current)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return plan, fmt.Errorf("stat %s: %w", current, err)
+	}
+	// A copy under the legacy 8-char name (trashed before the full-uuid
+	// naming) is never unlinked here: two nodes trashed in the same ~65s
+	// window share that name, and nothing on disk tells whose it is (the
+	// trash stamped its mtime). Restore may guess, because a wrong guess
+	// only moves a file back; a purge would destroy another node's only
+	// copy. The retention purge still ages such a copy by its mtime.
+	legacy := legacyTrashPathFor(loc.RootPath, rel, node.NodeUuid)
+	legacyExists := false
+	if legacy != current {
+		if _, err := os.Lstat(legacy); err == nil {
+			legacyExists = true
+			plan.legacy = legacy
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return plan, fmt.Errorf("stat %s: %w", legacy, err)
+		}
+	}
+	// Only a Tier-3 trash leaves the bytes at the original path. On any
+	// other tier the trash moved them, so a file there now is someone
+	// else's (put back by hand, not yet scanned) and is never touched.
+	if len(plan.trashCopies) == 0 && !legacyExists && loc.Tier == "TIER3_MASTER_ARCHIVE" {
+		if _, err := os.Lstat(node.FilePath); err == nil {
+			plan.original = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return plan, fmt.Errorf("stat %s: %w", node.FilePath, err)
+		}
+	}
+	return plan, nil
+}
+
+// unlinkTier3Original removes a Tier-3 logical-only trash's original file,
+// on the writer (see PurgeTrashedAsset), after checking it is still the
+// node's: a regular file with the node's size and mtime that no live node
+// owns. Already gone is fine (removed=false).
+func unlinkTier3Original(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, node sqlcgen.MediaNode) (removed bool, err error) {
+	if _, err := q.GetLiveNodeByPath(ctx, node.FilePath); err == nil {
+		return false, fmt.Errorf("%w: a live asset owns %s", ErrPurgeFileChanged, node.FilePath)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("check live owner of %s: %w", node.FilePath, err)
+	}
+	info, err := os.Lstat(node.FilePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stat %s: %w", node.FilePath, err)
+	}
+	if !info.Mode().IsRegular() || info.Size() != node.SizeBytes || info.ModTime().Unix() != node.MtimeUnix {
+		return false, fmt.Errorf("%w: %s", ErrPurgeFileChanged, node.FilePath)
+	}
+	if err := guard.Remove(node.FilePath); err != nil {
+		return false, fmt.Errorf("remove %s: %w", node.FilePath, err)
+	}
+	return true, nil
+}
+
+// TrashCopyGone reports whether a TRASHED node's bytes are verifiably gone:
+// no .trash/ copy under either name and nothing at the original path, on a
+// writable, non-virtual location whose root is present (an unmounted
+// location reads as empty and must not count). The retention purge's
+// reconcile pass (prune.TrashWorker) marks such nodes purged.
+func TrashCopyGone(guard *storage.Guard, filePath, nodeUUID string) bool {
+	return trashCopyGone(guard, filePath, nodeUUID, rootPresent)
+}
+
+// rootPresent reports whether a location root exists and holds something:
+// an unmounted location is often an empty mountpoint.
+func rootPresent(root string) bool {
+	entries, err := os.ReadDir(root)
+	return err == nil && len(entries) > 0
+}
+
+func trashCopyGone(guard *storage.Guard, filePath, nodeUUID string, present func(root string) bool) bool {
+	if guard == nil || filePath == "" || nodeUUID == "" {
+		return false
+	}
+	loc, err := guard.Resolve(filePath)
+	if err != nil || loc.IsVirtual || loc.ReadOnly || !present(loc.RootPath) {
+		return false
+	}
+	rel, err := filepath.Rel(loc.RootPath, filePath)
+	if err != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, ".trash") {
+		return false
+	}
+	for _, p := range []string{filePath, trashPathFor(loc.RootPath, rel, nodeUUID), legacyTrashPathFor(loc.RootPath, rel, nodeUUID)} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
+}
+
+// ReconciledPurge is one node ReconcilePurgedTrash marked purged.
+type ReconciledPurge struct {
+	ID       int64
+	NodeUUID string
+	FilePath string
+}
+
+// ReconcilePurgedTrash marks purged every TRASHED, not yet purged node
+// trashed before cutoff whose bytes are verifiably gone (TrashCopyGone):
+// the retention purge unlinked its .trash/ copy, or the file was removed
+// by hand. Each node is re-checked on the writer (still TRASHED at the same
+// path, not purged, trash time still before cutoff) before it is recorded,
+// by the system (no user). onPurged, if set, gets the nodes marked in a
+// pass (once, when any were) -- main uses it to audit them, drop their
+// thumbnails and broadcast the change. Returns how many it marked.
+func ReconcilePurgedTrash(database *db.DB, guard *storage.Guard, onPurged func(ctx context.Context, nodes []ReconciledPurge)) func(ctx context.Context, cutoff time.Time) (int, error) {
+	return func(ctx context.Context, cutoff time.Time) (int, error) {
+		cutoffUnix := sql.NullInt64{Int64: cutoff.Unix(), Valid: true}
+		rows, err := database.Reader.ListExpiredUnpurgedTrashedNodes(ctx, cutoffUnix)
+		if err != nil {
+			return 0, fmt.Errorf("list expired trashed nodes: %w", err)
+		}
+		roots := map[string]bool{}
+		present := func(root string) bool {
+			ok, seen := roots[root]
+			if !seen {
+				ok = rootPresent(root)
+				roots[root] = ok
+			}
+			return ok
+		}
+		var marked []ReconciledPurge
+		defer func() {
+			if len(marked) > 0 && onPurged != nil {
+				onPurged(ctx, marked)
+			}
+		}()
+		for _, r := range rows {
+			if ctx.Err() != nil {
+				return len(marked), ctx.Err()
+			}
+			if !trashCopyGone(guard, r.FilePath, r.NodeUuid, present) {
+				continue
+			}
+			recorded := false
+			err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				node, err := q.GetMediaNodeByID(ctx, r.ID)
+				if err != nil {
+					return err
+				}
+				if node.LifecycleState != "TRASHED" || node.FilePath != r.FilePath {
+					return nil
+				}
+				if purged, err := q.IsNodePurged(ctx, r.ID); err != nil || purged {
+					return err
+				}
+				tt, err := q.GetNodeTrashTime(ctx, r.ID)
+				if err != nil {
+					return err
+				}
+				if !tt.TrashedAt.Valid || tt.TrashedAt.Int64 >= cutoffUnix.Int64 {
+					return nil // restored and trashed again since the listing
+				}
+				recorded = true
+				return q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: r.ID})
+			})
+			if err != nil {
+				return len(marked), fmt.Errorf("record purge of node %d: %w", r.ID, err)
+			}
+			if recorded {
+				marked = append(marked, ReconciledPurge{ID: r.ID, NodeUUID: r.NodeUuid, FilePath: r.FilePath})
+			}
+		}
+		return len(marked), nil
+	}
+}
