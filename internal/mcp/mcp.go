@@ -106,6 +106,15 @@ type SetNoteInput struct {
 	Model string `json:"model,omitempty" jsonschema:"client model name, optional"`
 }
 
+// SuggestFaceNameInput targets one appearance on an asset.
+type SuggestFaceNameInput struct {
+	AssetID      int64  `json:"assetId" jsonschema:"asset id"`
+	FaceIndex    *int64 `json:"faceIndex,omitempty" jsonschema:"zero-based index in get_asset faces; omit if using appearanceId"`
+	AppearanceID *int64 `json:"appearanceId,omitempty" jsonschema:"appearance id from get_asset faces; omit if using faceIndex"`
+	Name         string `json:"name" jsonschema:"proposed name, 1 to 128 characters"`
+	Rationale    string `json:"rationale,omitempty" jsonschema:"context supporting the suggestion, up to 500 characters"`
+}
+
 // CollectionAssetsInput is get_collection_assets. Zero Limit and Offset
 // mean 50 and 0. Blank Sort uses semantic relevance for a saved smart
 // prompt, full-text ranking when available for a saved q, or newest.
@@ -145,6 +154,7 @@ type Backend interface {
 	UntagAssets(ctx context.Context, in TagAssetsInput) (any, error)
 	SetDescription(ctx context.Context, in SetDescriptionInput) (any, error)
 	SetNote(ctx context.Context, in SetNoteInput) (any, error)
+	SuggestFaceName(ctx context.Context, in SuggestFaceNameInput) error
 	ListCollections(ctx context.Context) (any, error)
 	GetCollectionAssets(ctx context.Context, in CollectionAssetsInput) (any, error)
 }

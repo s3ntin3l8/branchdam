@@ -292,7 +292,7 @@ ORDER BY a.first_ms, a.id;
 -- name: ListFaceReviewQueue :many
 -- Open proposals, highest similarity first, for live nodes only.
 SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.cluster_id, c.person_name,
-       a.similarity, a.best_frame_ms
+       a.similarity, a.best_frame_ms, c.hidden
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
 JOIN media_nodes n ON n.id = a.node_id
@@ -380,3 +380,42 @@ SELECT r.appearance_id, r.cluster_id
 FROM face_rejections r JOIN face_appearances a ON a.id = r.appearance_id
 WHERE a.node_id = ?1
 ORDER BY r.appearance_id, r.cluster_id;
+
+-- name: GetFaceNameSuggestionTarget :one
+SELECT cluster_id FROM v_face_name_suggestion_targets WHERE appearance_id = ?1 AND node_id = ?2;
+
+-- name: InsertFaceNameSuggestion :exec
+INSERT INTO face_name_suggestions (appearance_id, cluster_id, name, rationale, source_user_id, source_pat_id)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT (appearance_id, cluster_id, name) DO NOTHING;
+
+-- name: ListPendingFaceNameSuggestions :many
+SELECT s.id, s.appearance_id, t.node_id, t.file_name, s.name, s.rationale
+FROM face_name_suggestions s
+JOIN v_face_name_suggestion_targets t ON t.appearance_id = s.appearance_id AND t.cluster_id = s.cluster_id
+WHERE s.state = 'NEEDS_REVIEW'
+ORDER BY s.id DESC
+LIMIT ?1 OFFSET ?2;
+
+-- name: GetPendingFaceNameSuggestion :one
+SELECT s.*
+FROM face_name_suggestions s
+JOIN v_face_name_suggestion_targets t ON t.appearance_id = s.appearance_id AND t.cluster_id = s.cluster_id
+WHERE s.id = ?1 AND s.state = 'NEEDS_REVIEW';
+
+-- name: ReviewFaceNameSuggestion :exec
+UPDATE face_name_suggestions SET state = ?2 WHERE id = ?1;
+
+-- name: DeleteFaceNameSuggestionsForAppearance :exec
+DELETE FROM face_name_suggestions WHERE appearance_id = ?1;
+
+-- name: DeleteFaceNameSuggestionsForClusterMembers :exec
+DELETE FROM face_name_suggestions
+WHERE appearance_id IN (SELECT a.id FROM face_appearances a WHERE a.cluster_id = sqlc.arg('cluster_id'));
+
+-- name: DeleteAllFaceNameSuggestions :exec
+DELETE FROM face_name_suggestions;
+
+-- name: ListNodeFaceAppearanceIDs :many
+-- Match ListNodeFaceAppearances order for the public zero-based index.
+SELECT id FROM face_appearances WHERE node_id = ?1 ORDER BY first_ms, id;

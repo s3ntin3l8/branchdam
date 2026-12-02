@@ -1108,7 +1108,7 @@ export function useDeleteAssetPerson(id: number) {
 // nudge in useEventStream) can change. A face write also moves the
 // face-derived people tags, so the people chips, the people facet and the
 // asset list's person filter refresh with it.
-export const FACE_QUERY_KEYS = ["face-status", "face-clusters", "face-cluster", "face-review", "asset-faces"] as const;
+export const FACE_QUERY_KEYS = ["face-status", "face-clusters", "face-cluster", "face-review", "face-name-suggestions", "asset-faces"] as const;
 
 function invalidateFaceQueries(queryClient: QueryClient) {
   for (const key of [...FACE_QUERY_KEYS, "people", "asset-people", "assets"]) {
@@ -1176,6 +1176,14 @@ export function useFaceReview(limit: number, offset: number) {
   });
 }
 
+export function useFaceNameSuggestions(limit: number, offset: number) {
+  return useQuery({
+    queryKey: ["face-name-suggestions", { limit, offset }],
+    queryFn: () => api.listFaceNameSuggestions(limit, offset),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useAssetFaces(id: number) {
   return useQuery({ queryKey: ["asset-faces", id], queryFn: () => api.getAssetFaces(id), enabled: id > 0 });
 }
@@ -1199,5 +1207,7 @@ export const useMoveFace = () =>
   useFaceMutation(({ id, clusterId }: { id: number; clusterId: number }) => api.moveFace(id, clusterId));
 export const useReviewFacesBulk = () =>
   useFaceMutation(({ ids, action }: { ids: number[]; action: "confirm" | "reject" }) => api.reviewFacesBulk(ids, action));
+export const useReviewFaceNameSuggestion = () =>
+  useFaceMutation(({ id, action }: { id: number; action: "accept" | "dismiss" }) => api.reviewFaceNameSuggestion(id, action));
 export const useRescanFaces = () => useFaceMutation(() => api.rescanFaces());
 export const useWipeFaces = () => useFaceMutation(() => api.wipeFaces());

@@ -125,6 +125,12 @@ export async function seedFaces({ dbPath, thumbsDir }) {
       `INSERT OR IGNORE INTO face_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
        VALUES (?, 'DONE', '', 1, ?, '', ?, ?)`,
     );
+    // Visual checks reuse this demo harness with the merge base's schema.
+    const hasSuggestions = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'face_name_suggestions'").get();
+    const insertSuggestion = hasSuggestions && db.prepare(
+      `INSERT INTO face_name_suggestions (appearance_id, cluster_id, name, rationale, source_user_id, created_at)
+       SELECT ?, ?, ?, ?, id, ? FROM users WHERE auth_provider = 'system' AND external_uid = 'system'`,
+    );
     DEMO_PEOPLE.forEach((person, index) => {
       // n and the sum count members only (ASSIGNED/UNNAMED), not proposals.
       const members = person.faces.filter((f) => f.state !== "NEEDS_REVIEW").length;
@@ -154,6 +160,9 @@ export async function seedFaces({ dbPath, thumbsDir }) {
           DEMO_FACE_MODEL,
           SEEDED_AT,
         ).lastInsertRowid;
+        if (face.file === "DSC01202.RAF") {
+          insertSuggestion?.run(id, cluster, "Mara", "Named in the event caption.", SEEDED_AT);
+        }
         appearances++;
         crops.push({ id: Number(id), colour: person.colour });
         scanned.run(node, DEMO_FACE_MODEL, face.frames, SEEDED_AT);

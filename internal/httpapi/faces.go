@@ -14,13 +14,14 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 )
 
 // Face recognition routes (docs/people.md). Reads are open to any signed-in
 // person and to MCP read tokens (PAT group tags-read). Writes need a person:
-// assistants and devices are refused (locationEditor), and non-admins may
+// bearer tokens and devices are refused, and non-admins may
 // make them like tag and location writes (isUserEnrichment). Rescan and wipe
 // are admin-only. Embeddings never appear in any response.
 
@@ -29,8 +30,8 @@ func isFacesReadAPI(method, path string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
 	}
-	// Face crops are images of people: not for assistant tokens.
-	if strings.HasSuffix(path, "/crop") {
+	// Face crops and name suggestions are person-only.
+	if strings.HasSuffix(path, "/crop") || path == "/api/v1/faces/name-suggestions" {
 		return false
 	}
 	if strings.HasPrefix(path, "/api/v1/faces/") && path != "/api/v1/faces/" {
@@ -56,15 +57,40 @@ func isFacesWriteAPI(path string) bool {
 		return true // PUT name, DELETE forget
 	case len(parts) == 3 && parts[0] == "clusters" && parts[1] != "":
 		return parts[2] == "merge" || parts[2] == "hide" || parts[2] == "unhide"
+	case len(parts) == 3 && parts[0] == "name-suggestions" && parts[1] != "":
+		return parts[2] == "accept" || parts[2] == "dismiss"
 	case len(parts) == 3 && parts[0] == "appearances" && parts[1] != "":
 		return parts[2] == "confirm" || parts[2] == "reject" || parts[2] == "move"
 	}
 	return false
 }
 
+func faceBearer(ctx context.Context) bool {
+	p, _ := auth.From(ctx)
+	return p.AuthProvider == auth.AuthProviderPAT || p.AuthProvider == auth.AuthProviderOAuth
+}
+
+func requireFacePerson(ctx context.Context) error {
+	p, ok := auth.From(ctx)
+	if !ok || !p.Authenticated || p.Kind != auth.KindUser {
+		return huma.Error401Unauthorized("authentication required")
+	}
+	if faceBearer(ctx) {
+		return huma.Error403Forbidden("face review requires a person")
+	}
+	return nil
+}
+
+func faceNameForReader(name string, hidden int64, bearer bool) string {
+	if hidden == 1 && bearer {
+		return ""
+	}
+	return name
+}
+
 func faceError(err error, what string) error {
 	var se huma.StatusError
-	if errors.As(err, &se) { // 401/403 from locationEditor, already shaped
+	if errors.As(err, &se) { // Auth errors are already shaped.
 		return err
 	}
 	switch {
@@ -214,9 +240,10 @@ func (s *Server) handleListFaceClusters(ctx context.Context, in *ListFaceCluster
 	}
 	out := &ListFaceClustersOutput{}
 	out.Body.Clusters = make([]faceClusterDTO, len(rows))
+	bearer := faceBearer(ctx)
 	for i, r := range rows {
 		out.Body.Clusters[i] = faceClusterDTO{
-			ID: r.ID, Name: r.PersonName.String, Hidden: r.Hidden == 1,
+			ID: r.ID, Name: faceNameForReader(r.PersonName.String, r.Hidden, bearer), Hidden: r.Hidden == 1,
 			Count: r.Count, Review: r.Review, CoverID: r.CoverID,
 		}
 	}
@@ -252,7 +279,7 @@ func (s *Server) handleFaceClusterAppearances(ctx context.Context, in *ListFaceC
 		return nil, huma.Error500InternalServerError("list appearances", err)
 	}
 	out := &FaceClusterDetailOutput{}
-	out.Body.Cluster = faceClusterDTO{ID: c.ID, Name: c.PersonName.String, Hidden: c.Hidden == 1,
+	out.Body.Cluster = faceClusterDTO{ID: c.ID, Name: faceNameForReader(c.PersonName.String, c.Hidden, faceBearer(ctx)), Hidden: c.Hidden == 1,
 		Count: c.Count, Review: c.Review, CoverID: c.CoverID}
 	out.Body.Appearances = make([]faceAppearanceDTO, len(rows))
 	for i, r := range rows {
@@ -318,10 +345,12 @@ func (s *Server) handleFaceReview(ctx context.Context, in *FaceReviewInput) (*Fa
 		return nil, huma.Error500InternalServerError("face review", err)
 	}
 	out.Body.Items = make([]faceReviewDTO, len(rows))
+	bearer := faceBearer(ctx)
 	for i, r := range rows {
 		out.Body.Items[i] = faceReviewDTO{
 			AppearanceID: r.ID, AssetID: r.NodeID, AssetUUID: r.NodeUuid, FileName: r.FileName,
-			ClusterID: r.ClusterID.Int64, Name: r.PersonName.String, Similarity: r.Similarity, BestFrameMs: r.BestFrameMs,
+			ClusterID: r.ClusterID.Int64, Name: faceNameForReader(r.PersonName.String, r.Hidden, bearer),
+			Similarity: r.Similarity, BestFrameMs: r.BestFrameMs,
 		}
 	}
 	return out, nil
@@ -331,7 +360,7 @@ func (s *Server) handleFaceReview(ctx context.Context, in *FaceReviewInput) (*Fa
 // JSON-only), like thumbnails. No side effects.
 func (s *Server) handleFaceCrop(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || s.faceCrops == nil {
+	if err != nil || s.faceCrops == nil || faceBearer(r.Context()) {
 		http.NotFound(w, r)
 		return
 	}
@@ -376,6 +405,9 @@ func nullInt(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true
 // faceWrite runs fn in a writer transaction for a person, then audits and
 // broadcasts. Crops of deleted appearances are removed after the commit.
 func (s *Server) faceWrite(ctx context.Context, event, resourceID string, details map[string]any, fn func(q *sqlcgen.Queries) ([]int64, error)) error {
+	if faceBearer(ctx) {
+		return huma.Error403Forbidden("face review requires a person")
+	}
 	if _, err := s.locationEditor(ctx); err != nil {
 		return err
 	}
@@ -433,17 +465,22 @@ func (s *Server) handleNameFaceCluster(ctx context.Context, in *NameFaceClusterI
 	if err != nil {
 		return nil, faceError(err, "person")
 	}
-	// Naming a person with a name someone already has merges the two.
-	event, details := audit.EventFaceNamed, map[string]any{"name": strings.TrimSpace(in.Body.Name)}
-	if kept != in.ID {
-		event, details["into"] = audit.EventFaceMerged, kept
-	}
+	event, details := faceNamingAudit(in.ID, kept, in.Body.Name)
 	if err := s.writeFaceAudit(ctx, event, strconv.FormatInt(in.ID, 10), details); err != nil {
 		return nil, err
 	}
 	out := &FaceClusterIDOutput{}
 	out.Body.ID = kept
 	return out, nil
+}
+
+func faceNamingAudit(id, kept int64, name string) (string, map[string]any) {
+	// Naming a person with a name someone already has merges the two.
+	event, details := audit.EventFaceNamed, map[string]any{"name": strings.TrimSpace(name)}
+	if kept != id {
+		event, details["into"] = audit.EventFaceMerged, kept
+	}
+	return event, details
 }
 
 type MergeFaceClusterInput struct {

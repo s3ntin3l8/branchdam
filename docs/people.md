@@ -90,6 +90,20 @@ into a person you had ruled out ("move", "confirm") clears that earlier rejectio
 Counts and covers on the people page include live assets only (not archived, trashed or
 superseded). Crops of a trashed asset's faces are not served until it is restored.
 
+## Assistant name suggestions
+
+An assistant with `mcp:review` can propose a name for an unnamed face group. In
+**Audit queue → Faces**, each suggestion shows the proposed name, the appearance
+and any rationale the assistant supplied.
+
+- **Accept** names the group using the same operation as naming it on the People page.
+  All appearances in that group are affected. If the name already exists, the groups merge.
+- **Dismiss** hides the suggestion and remembers the dismissal for that name and appearance.
+
+A suggestion stops appearing if the group is named or hidden, the face moves to another
+group, or the asset leaves the live library. A rescan that replaces the appearance,
+forgetting the face, or wiping face data removes its suggestions.
+
 ## Privacy
 
 - **Off by default.** Nothing is scanned or stored until `faces.enabled` is on.
@@ -105,7 +119,8 @@ superseded). Crops of a trashed asset's faces are not served until it is restore
   - `DELETE /api/v1/faces` (admin) wipes all face data: appearances, clusters, rejections,
     scan state, face tags and crops. Turn `faces.enabled` off first, or scanning starts over.
 - **Writes need a person.** Assistants (MCP tokens, OAuth sessions) can read names and times
-  but cannot name, merge, hide, forget, confirm or reject. Every write is in the activity log
+  and queue name suggestions. Naming, merging, hiding, forgetting, confirming, rejecting
+  and deciding suggestions require a person. Those decisions are in the activity log
   (`face.*` events).
 - **What assistants see.** They don't get face crops or the names of hidden people.
 - **Crop cleanup.** A crop is served only while its face exists, and crop files without a

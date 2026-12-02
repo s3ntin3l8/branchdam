@@ -199,6 +199,18 @@ type FaceCluster struct {
 	UpdatedAt    int64
 }
 
+type FaceNameSuggestion struct {
+	ID           int64
+	AppearanceID int64
+	ClusterID    int64
+	Name         string
+	Rationale    string
+	SourceUserID int64
+	SourcePatID  sql.NullInt64
+	State        string
+	CreatedAt    int64
+}
+
 type FaceRejection struct {
 	AppearanceID int64
 	ClusterID    int64
@@ -602,6 +614,13 @@ type VAssetFieldsEffective struct {
 	Field  string
 	Value  string
 	Source string
+}
+
+type VFaceNameSuggestionTarget struct {
+	AppearanceID int64
+	ClusterID    int64
+	NodeID       int64
+	FileName     string
 }
 
 type VMediaEdgesResolved struct {

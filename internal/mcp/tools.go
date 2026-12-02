@@ -396,6 +396,17 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult("description set"), body, nil
 		})
 
+	sdkmcp.AddTool(s, writeTool("suggest_face_name", "Suggest a name for an unnamed face group for human review. Use appearanceId or faceIndex for assets with multiple faces. If both are omitted, the asset must have exactly one face."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SuggestFaceNameInput) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireReview(ctx); err != nil {
+				return nil, nil, err
+			}
+			if err := b.SuggestFaceName(ctx, in); err != nil {
+				return nil, nil, err
+			}
+			return textResult("suggestion recorded"), nil, nil
+		})
+
 	sdkmcp.AddTool(s, writeTool("set_note", "Set the assistant note on one asset, e.g. a remark on quality or content that is not a description. Replaces the previous assistant note. A user note is left unchanged."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SetNoteInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireEnrich(ctx); err != nil {

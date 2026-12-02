@@ -18,6 +18,8 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listLocationSuggestions: vi.fn().mockResolvedValue({ suggestions: [], total: 0 }),
     listFaceReview: vi.fn(),
+    listFaceNameSuggestions: vi.fn(),
+    reviewFaceNameSuggestion: vi.fn(),
     confirmFace: vi.fn(),
     rejectFace: vi.fn(),
     reviewFacesBulk: vi.fn(),
@@ -66,10 +68,40 @@ async function openFacesTab() {
 describe("AuditQueuePage Faces tab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.listFaceNameSuggestions).mockResolvedValue({ items: [], hasMore: false });
     vi.mocked(api.listFaceReview).mockResolvedValue({
       items: [item(), item({ appearanceId: 8, assetId: 9, fileName: "DSC01101.ARW", clusterId: 2, name: "Ben", similarity: 0.48 })],
       total: 2,
     });
+  });
+
+  it("shows assistant suggestions and reviews each with an explicit action", async () => {
+    let items = [
+      { id: 11, appearanceId: 7, assetId: 27, fileName: "DSC01401.RAF", name: "Mara", rationale: "Named in the event caption." },
+      { id: 12, appearanceId: 8, assetId: 9, fileName: "DSC01101.ARW", name: "Nina", rationale: "" },
+    ];
+    vi.mocked(api.listFaceNameSuggestions).mockImplementation(async () => ({ items, hasMore: false }));
+    vi.mocked(api.reviewFaceNameSuggestion).mockImplementation(async (id) => {
+      items = items.filter((item) => item.id !== id);
+      return { ok: true };
+    });
+
+    await openFacesTab();
+    const mara = await screen.findByTestId("face-name-suggestion-row-11");
+    expect(mara).toHaveTextContent("Suggested by assistant: Mara");
+    expect(mara).toHaveTextContent("Named in the event caption.");
+    expect(within(mara).getByRole("link", { name: "DSC01401.RAF" })).toHaveAttribute("href", "/assets/27");
+    expect(api.reviewFaceNameSuggestion).not.toHaveBeenCalled();
+
+    await userEvent.click(within(mara).getByRole("button", { name: /^Accept Mara/ }));
+    await waitFor(() => expect(mara).not.toBeInTheDocument());
+    expect(api.reviewFaceNameSuggestion).toHaveBeenNthCalledWith(1, 11, "accept");
+
+    const nina = screen.getByTestId("face-name-suggestion-row-12");
+    await userEvent.click(within(nina).getByRole("button", { name: /^Dismiss Nina/ }));
+    await waitFor(() => expect(nina).not.toBeInTheDocument());
+    expect(api.reviewFaceNameSuggestion).toHaveBeenNthCalledWith(2, 12, "dismiss");
+    expect(screen.getByTestId("face-review-row-5")).toBeInTheDocument();
   });
 
   it("asks whether each face is the proposed person, with similarity, file and crop", async () => {
@@ -81,7 +113,7 @@ describe("AuditQueuePage Faces tab", () => {
     expect(within(row).getByRole("link", { name: "DSC01401.RAF" })).toHaveAttribute("href", "/assets/27");
     expect(within(row).getByRole("link", { name: "Anna" })).toHaveAttribute("href", "/people/1");
     expect(row.querySelector("img")).toHaveAttribute("src", "/api/v1/faces/appearances/5/crop");
-    expect(screen.getByText(/2 faces awaiting review/)).toBeInTheDocument();
+    expect(screen.getByText(/2 face matches awaiting review/)).toBeInTheDocument();
   });
 
   it("opens on the Faces tab from ?tab=faces and keeps the selected tab in the URL", async () => {
@@ -136,7 +168,7 @@ describe("AuditQueuePage Faces tab", () => {
   it("shows the empty state", async () => {
     vi.mocked(api.listFaceReview).mockResolvedValue({ items: [], total: 0 });
     await openFacesTab();
-    expect(await screen.findByText("No faces awaiting review.")).toBeInTheDocument();
+    expect(await screen.findByText("No face matches awaiting review.")).toBeInTheDocument();
   });
 
   it("steps back a page when deciding empties the last one", async () => {
@@ -156,6 +188,6 @@ describe("AuditQueuePage Faces tab", () => {
     const last = await screen.findByTestId("face-review-row-150");
     await userEvent.click(within(last).getByRole("button", { name: /^Confirm/ }));
     expect(await screen.findByTestId("face-review-row-100")).toBeInTheDocument();
-    expect(screen.queryByText("No faces awaiting review.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No face matches awaiting review.")).not.toBeInTheDocument();
   });
 });

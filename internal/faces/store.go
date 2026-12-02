@@ -106,6 +106,9 @@ func removeAppearanceTx(ctx context.Context, q *sqlcgen.Queries, id int64, clust
 	if err := q.DeleteFaceRejectionsForAppearance(ctx, id); err != nil {
 		return err
 	}
+	if err := q.DeleteFaceNameSuggestionsForAppearance(ctx, id); err != nil {
+		return err
+	}
 	return q.DeleteFaceAppearance(ctx, id)
 }
 
@@ -457,6 +460,9 @@ func ForgetClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64) ([]int64
 	if err := q.DeleteFaceRejectionsForCluster(ctx, id); err != nil {
 		return nil, err
 	}
+	if err := q.DeleteFaceNameSuggestionsForClusterMembers(ctx, cid); err != nil {
+		return nil, err
+	}
 	ids, err := q.DeleteFaceAppearancesForCluster(ctx, cid)
 	if err != nil {
 		return nil, err
@@ -602,6 +608,9 @@ func moveTx(ctx context.Context, q *sqlcgen.Queries, a sqlcgen.FaceAppearance, t
 // cleanup (the caller may also just remove the whole crop directory).
 func WipeTx(ctx context.Context, q *sqlcgen.Queries) ([]int64, error) {
 	if err := q.DeleteAllFaceRejections(ctx); err != nil {
+		return nil, err
+	}
+	if err := q.DeleteAllFaceNameSuggestions(ctx); err != nil {
 		return nil, err
 	}
 	ids, err := q.DeleteAllFaceAppearances(ctx)
