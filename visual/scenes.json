@@ -279,7 +279,7 @@
           "click": "[role=tab]:has-text(\"Faces\")"
         }
       ],
-      "settle": "[data-testid^=\"face-review-row-\"], p:has-text(\"No faces awaiting review.\")"
+      "settle": "[data-testid^=\"face-review-row-\"], p:has-text(\"No face matches awaiting review.\")"
     },
     {
       "name": "people",

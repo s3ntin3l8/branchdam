@@ -125,6 +125,7 @@ describe("useEventStream", () => {
       ["face-clusters"],
       ["face-cluster"],
       ["face-review"],
+      ["face-name-suggestions"],
       ["asset-faces"],
       ["tag-rules"],
       ["tag-rule-count"],
@@ -167,7 +168,7 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges.
-    expect(spy).toHaveBeenCalledTimes(40);
+    expect(spy).toHaveBeenCalledTimes(41);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

@@ -1490,6 +1490,15 @@ export interface FaceReviewItem {
   bestFrameMs: number;
 }
 
+export interface FaceNameSuggestion {
+  id: number;
+  appearanceId: number;
+  assetId: number;
+  fileName: string;
+  name: string;
+  rationale: string;
+}
+
 export interface FaceStatus {
   enabled: boolean;
   configured: boolean;

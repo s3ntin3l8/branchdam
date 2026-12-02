@@ -325,6 +325,7 @@ type Querier interface {
 	DeleteAgentScratchTelemetry(ctx context.Context, agentID string) error
 	DeleteAllFaceAppearances(ctx context.Context) ([]int64, error)
 	DeleteAllFaceClusters(ctx context.Context) (int64, error)
+	DeleteAllFaceNameSuggestions(ctx context.Context) error
 	DeleteAllFacePeople(ctx context.Context) (int64, error)
 	DeleteAllFaceRejections(ctx context.Context) error
 	DeleteAllFaceScanStates(ctx context.Context) (int64, error)
@@ -352,6 +353,8 @@ type Querier interface {
 	// it (named or not, since an empty cluster can never match again) and
 	// return its name for the audit log.
 	DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (DeleteFaceClusterIfEmptyRow, error)
+	DeleteFaceNameSuggestionsForAppearance(ctx context.Context, appearanceID int64) error
+	DeleteFaceNameSuggestionsForClusterMembers(ctx context.Context, clusterID sql.NullInt64) error
 	// A person put the face back into a cluster they once ruled out.
 	DeleteFaceRejection(ctx context.Context, arg DeleteFaceRejectionParams) error
 	DeleteFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) error
@@ -509,6 +512,7 @@ type Querier interface {
 	GetFaceCluster(ctx context.Context, id int64) (FaceCluster, error)
 	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
 	GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error)
+	GetFaceNameSuggestionTarget(ctx context.Context, arg GetFaceNameSuggestionTargetParams) (int64, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
 	// The worker's backoff reads the attempt count before recording the next.
 	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)
@@ -567,6 +571,7 @@ type Querier interface {
 	// in-flight tokens, not the entire history.
 	GetPasswordResetTokenByHash(ctx context.Context, arg GetPasswordResetTokenByHashParams) (PasswordResetToken, error)
 	GetPendingCameraClockOffset(ctx context.Context, camera string) (int64, error)
+	GetPendingFaceNameSuggestion(ctx context.Context, id int64) (FaceNameSuggestion, error)
 	GetPlace(ctx context.Context, id int64) (Place, error)
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
@@ -677,6 +682,7 @@ type Querier interface {
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
+	InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
 	// Lineage is the lowest source: it never replaces a row, and a node already
 	// holding the tag keeps its own row.
@@ -1174,6 +1180,8 @@ type Querier interface {
 	// hash alone must not steal a node from an unrelated location.
 	ListMissingNodesByFastHash(ctx context.Context, fastHash *string) ([]MediaNode, error)
 	ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCountsByLocationRow, error)
+	// Match ListNodeFaceAppearances order for the public zero-based index.
+	ListNodeFaceAppearanceIDs(ctx context.Context, nodeID int64) ([]int64, error)
 	ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]ListNodeFaceAppearancesRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
@@ -1216,6 +1224,7 @@ type Querier interface {
 	// neither blocks the queue head nor burns its retry budget in seconds.
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
 	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
+	ListPendingFaceNameSuggestions(ctx context.Context, arg ListPendingFaceNameSuggestionsParams) ([]ListPendingFaceNameSuggestionsRow, error)
 	// Claim eligible PENDING thumbnails oldest-first by id, using 00007's
 	// partial pending index. Skip rows in backoff, rows at the retry limit,
 	// and lifecycle states without live media to read.
@@ -1741,6 +1750,7 @@ type Querier interface {
 	// skipped, matching RevokeAllKeysForPairing and the table's
 	// revoked_at <= expires_at CHECK.
 	RetireKeysOlderThan(ctx context.Context, arg RetireKeysOlderThanParams) (int64, error)
+	ReviewFaceNameSuggestion(ctx context.Context, arg ReviewFaceNameSuggestionParams) error
 	// Also drops any sealed rotation copy (00043): a revoked pairing's keys
 	// must never be delivered.
 	RevokeAllKeysForPairing(ctx context.Context, arg RevokeAllKeysForPairingParams) error

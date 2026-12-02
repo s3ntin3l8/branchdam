@@ -1,7 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import type { FaceReviewItem } from "../api/types";
-import { useConfirmFace, useFaceReview, useRejectFace, useReviewFacesBulk } from "../hooks/queries";
+import type { FaceNameSuggestion, FaceReviewItem } from "../api/types";
+import {
+  useConfirmFace,
+  useFaceNameSuggestions,
+  useFaceReview,
+  useRejectFace,
+  useReviewFaceNameSuggestion,
+  useReviewFacesBulk,
+} from "../hooks/queries";
 import { FaceCrop } from "./faces";
 
 const PAGE_SIZE = 50;
@@ -10,6 +17,15 @@ const PAGE_SIZE = 50;
 // person with too little certainty to tag the asset on its own. Confirming
 // tags the asset; rejecting returns the face to the unnamed faces.
 export default function FaceReviewPanel() {
+  return (
+    <div className="space-y-6">
+      <FaceNameSuggestions />
+      <FaceMatchReview />
+    </div>
+  );
+}
+
+function FaceMatchReview() {
   const [offset, setOffset] = useState(0);
   const { data, isLoading, isError, isFetching } = useFaceReview(PAGE_SIZE, offset);
   const bulk = useReviewFacesBulk();
@@ -115,7 +131,7 @@ export default function FaceReviewPanel() {
       {bulk.isError && <p className="text-xs text-red-400">Bulk action failed: {String(bulk.error)}</p>}
 
       {items.length === 0 ? (
-        <p className="text-neutral-500">No faces awaiting review.</p>
+        <p className="text-neutral-500">No face matches awaiting review.</p>
       ) : (
         <ul className={`space-y-3 ${isFetching ? "opacity-70" : ""}`}>
           {items.map((item) => (
@@ -131,7 +147,7 @@ export default function FaceReviewPanel() {
 
       <div className="mt-4 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
         <div>
-          {total} face{total === 1 ? "" : "s"} awaiting review
+          {total} face {total === 1 ? "match" : "matches"} awaiting review
           {items.length > 0 && ` · showing ${offset + 1}–${offset + items.length}`}
         </div>
         <div className="flex items-center space-x-2">
@@ -215,6 +231,92 @@ function FaceReviewRow({ item, selected, onToggle }: { item: FaceReviewItem; sel
           className="rounded border border-red-900/60 bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 disabled:opacity-50"
         >
           Reject
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function FaceNameSuggestions() {
+  const [offset, setOffset] = useState(0);
+  const { data, isFetching, isError } = useFaceNameSuggestions(PAGE_SIZE, offset);
+  if (!isFetching && data?.items.length === 0 && offset > 0) {
+    setOffset(offset - PAGE_SIZE);
+  }
+  if (isError) return <p role="alert" className="text-sm text-red-400">Could not load face name suggestions.</p>;
+  if (!data?.items.length) return null;
+
+  return (
+    <section aria-labelledby="face-name-suggestions-heading" className="space-y-3" aria-busy={isFetching}>
+      <h2 id="face-name-suggestions-heading" className="text-sm font-semibold text-neutral-100">
+        Face name suggestions
+      </h2>
+      <ul className="space-y-3">
+        {data.items.map((suggestion) => (
+          <FaceNameSuggestionRow key={suggestion.id} suggestion={suggestion} />
+        ))}
+      </ul>
+      {(offset > 0 || data.hasMore) && (
+        <div className="flex justify-end gap-2 text-xs">
+          <button
+            type="button"
+            aria-label="Previous page of face name suggestions"
+            disabled={offset === 0 || isFetching}
+            onClick={() => setOffset(offset - PAGE_SIZE)}
+            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            aria-label="Next page of face name suggestions"
+            disabled={!data.hasMore || isFetching}
+            onClick={() => setOffset(offset + PAGE_SIZE)}
+            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FaceNameSuggestionRow({ suggestion }: { suggestion: FaceNameSuggestion }) {
+  const review = useReviewFaceNameSuggestion();
+  const { id, appearanceId, name, assetId, fileName, rationale } = suggestion;
+  return (
+    <li
+      data-testid={`face-name-suggestion-row-${id}`}
+      className="flex flex-wrap items-center gap-4 rounded-lg border border-neutral-800 bg-neutral-900 p-3"
+    >
+      <FaceCrop appearanceId={appearanceId} className="h-16 w-16" />
+      <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+        <p className="text-sm font-medium text-neutral-100">Suggested by assistant: {name}</p>
+        <Link to={`/assets/${assetId}`} className="text-xs text-neutral-400 underline">
+          {fileName}
+        </Link>
+        {rationale && <p className="text-xs text-neutral-300">{rationale}</p>}
+        {review.isError && <p role="alert" className="text-xs text-red-400">{String(review.error)}</p>}
+      </div>
+      <div className="flex w-full justify-end gap-2 sm:w-auto">
+        <button
+          type="button"
+          disabled={review.isPending}
+          onClick={() => review.mutate({ id, action: "accept" })}
+          aria-label={`Accept ${name} for the face in ${fileName}`}
+          className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+        >
+          Accept
+        </button>
+        <button
+          type="button"
+          disabled={review.isPending}
+          onClick={() => review.mutate({ id, action: "dismiss" })}
+          aria-label={`Dismiss ${name} for the face in ${fileName}`}
+          className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+        >
+          Dismiss
         </button>
       </div>
     </li>

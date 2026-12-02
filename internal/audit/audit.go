@@ -139,6 +139,8 @@ const (
 	EventFaceMoved     = "face.moved"
 	EventFaceRescan    = "face.rescan"
 	EventFaceWiped     = "face.wiped"
+
+	EventFaceNameSuggestionDismissed = "face.name_suggestion_dismissed"
 	// Tag rule lifecycle (docs/smart-search.md "Tag rules"): a person
 	// creating, changing or deleting a rule that auto-tags footage
 	// (/api/v1/tag-rules).

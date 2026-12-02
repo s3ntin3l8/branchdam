@@ -118,6 +118,15 @@ func (q *Queries) DeleteAllFaceClusters(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteAllFaceNameSuggestions = `-- name: DeleteAllFaceNameSuggestions :exec
+DELETE FROM face_name_suggestions
+`
+
+func (q *Queries) DeleteAllFaceNameSuggestions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteAllFaceNameSuggestions)
+	return err
+}
+
 const deleteAllFacePeople = `-- name: DeleteAllFacePeople :execrows
 DELETE FROM node_people WHERE source IN ('faces', 'faces_proxy')
 `
@@ -235,6 +244,25 @@ func (q *Queries) DeleteFaceClusterIfEmpty(ctx context.Context, cluster int64) (
 	var i DeleteFaceClusterIfEmptyRow
 	err := row.Scan(&i.ID, &i.PersonName)
 	return i, err
+}
+
+const deleteFaceNameSuggestionsForAppearance = `-- name: DeleteFaceNameSuggestionsForAppearance :exec
+DELETE FROM face_name_suggestions WHERE appearance_id = ?1
+`
+
+func (q *Queries) DeleteFaceNameSuggestionsForAppearance(ctx context.Context, appearanceID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteFaceNameSuggestionsForAppearance, appearanceID)
+	return err
+}
+
+const deleteFaceNameSuggestionsForClusterMembers = `-- name: DeleteFaceNameSuggestionsForClusterMembers :exec
+DELETE FROM face_name_suggestions
+WHERE appearance_id IN (SELECT a.id FROM face_appearances a WHERE a.cluster_id = ?1)
+`
+
+func (q *Queries) DeleteFaceNameSuggestionsForClusterMembers(ctx context.Context, clusterID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, deleteFaceNameSuggestionsForClusterMembers, clusterID)
+	return err
 }
 
 const deleteFaceRejection = `-- name: DeleteFaceRejection :exec
@@ -509,6 +537,46 @@ func (q *Queries) GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceC
 	return i, err
 }
 
+const getFaceNameSuggestionTarget = `-- name: GetFaceNameSuggestionTarget :one
+SELECT cluster_id FROM v_face_name_suggestion_targets WHERE appearance_id = ?1 AND node_id = ?2
+`
+
+type GetFaceNameSuggestionTargetParams struct {
+	AppearanceID int64
+	NodeID       int64
+}
+
+func (q *Queries) GetFaceNameSuggestionTarget(ctx context.Context, arg GetFaceNameSuggestionTargetParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getFaceNameSuggestionTarget, arg.AppearanceID, arg.NodeID)
+	var cluster_id int64
+	err := row.Scan(&cluster_id)
+	return cluster_id, err
+}
+
+const getPendingFaceNameSuggestion = `-- name: GetPendingFaceNameSuggestion :one
+SELECT s.id, s.appearance_id, s.cluster_id, s.name, s.rationale, s.source_user_id, s.source_pat_id, s.state, s.created_at
+FROM face_name_suggestions s
+JOIN v_face_name_suggestion_targets t ON t.appearance_id = s.appearance_id AND t.cluster_id = s.cluster_id
+WHERE s.id = ?1 AND s.state = 'NEEDS_REVIEW'
+`
+
+func (q *Queries) GetPendingFaceNameSuggestion(ctx context.Context, id int64) (FaceNameSuggestion, error) {
+	row := q.db.QueryRowContext(ctx, getPendingFaceNameSuggestion, id)
+	var i FaceNameSuggestion
+	err := row.Scan(
+		&i.ID,
+		&i.AppearanceID,
+		&i.ClusterID,
+		&i.Name,
+		&i.Rationale,
+		&i.SourceUserID,
+		&i.SourcePatID,
+		&i.State,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertFaceAppearance = `-- name: InsertFaceAppearance :one
 INSERT INTO face_appearances (node_id, cluster_id, embedding, best_score, best_frame_ms,
                               x1, y1, x2, y2, first_ms, last_ms, frames,
@@ -576,6 +644,33 @@ func (q *Queries) InsertFaceCluster(ctx context.Context, arg InsertFaceClusterPa
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertFaceNameSuggestion = `-- name: InsertFaceNameSuggestion :exec
+INSERT INTO face_name_suggestions (appearance_id, cluster_id, name, rationale, source_user_id, source_pat_id)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT (appearance_id, cluster_id, name) DO NOTHING
+`
+
+type InsertFaceNameSuggestionParams struct {
+	AppearanceID int64
+	ClusterID    int64
+	Name         string
+	Rationale    string
+	SourceUserID int64
+	SourcePatID  sql.NullInt64
+}
+
+func (q *Queries) InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error {
+	_, err := q.db.ExecContext(ctx, insertFaceNameSuggestion,
+		arg.AppearanceID,
+		arg.ClusterID,
+		arg.Name,
+		arg.Rationale,
+		arg.SourceUserID,
+		arg.SourcePatID,
+	)
+	return err
 }
 
 const insertFaceRejection = `-- name: InsertFaceRejection :exec
@@ -1037,7 +1132,7 @@ func (q *Queries) ListFaceRejectionsForNode(ctx context.Context, nodeID int64) (
 
 const listFaceReviewQueue = `-- name: ListFaceReviewQueue :many
 SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.cluster_id, c.person_name,
-       a.similarity, a.best_frame_ms
+       a.similarity, a.best_frame_ms, c.hidden
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
 JOIN media_nodes n ON n.id = a.node_id
@@ -1061,6 +1156,7 @@ type ListFaceReviewQueueRow struct {
 	PersonName  sql.NullString
 	Similarity  float64
 	BestFrameMs int64
+	Hidden      int64
 }
 
 // Open proposals, highest similarity first, for live nodes only.
@@ -1082,6 +1178,7 @@ func (q *Queries) ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQue
 			&i.PersonName,
 			&i.Similarity,
 			&i.BestFrameMs,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -1180,6 +1277,34 @@ func (q *Queries) ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCa
 	return items, nil
 }
 
+const listNodeFaceAppearanceIDs = `-- name: ListNodeFaceAppearanceIDs :many
+SELECT id FROM face_appearances WHERE node_id = ?1 ORDER BY first_ms, id
+`
+
+// Match ListNodeFaceAppearances order for the public zero-based index.
+func (q *Queries) ListNodeFaceAppearanceIDs(ctx context.Context, nodeID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeFaceAppearanceIDs, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeFaceAppearances = `-- name: ListNodeFaceAppearances :many
 SELECT a.id, a.cluster_id, c.person_name, CAST(coalesce(c.hidden, 0) AS INTEGER) AS hidden,
        a.best_frame_ms, a.first_ms, a.last_ms, a.frames, a.state, a.assigned_by, a.similarity,
@@ -1246,6 +1371,59 @@ func (q *Queries) ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]
 	return items, nil
 }
 
+const listPendingFaceNameSuggestions = `-- name: ListPendingFaceNameSuggestions :many
+SELECT s.id, s.appearance_id, t.node_id, t.file_name, s.name, s.rationale
+FROM face_name_suggestions s
+JOIN v_face_name_suggestion_targets t ON t.appearance_id = s.appearance_id AND t.cluster_id = s.cluster_id
+WHERE s.state = 'NEEDS_REVIEW'
+ORDER BY s.id DESC
+LIMIT ?1 OFFSET ?2
+`
+
+type ListPendingFaceNameSuggestionsParams struct {
+	Limit  int64
+	Offset int64
+}
+
+type ListPendingFaceNameSuggestionsRow struct {
+	ID           int64
+	AppearanceID int64
+	NodeID       int64
+	FileName     string
+	Name         string
+	Rationale    string
+}
+
+func (q *Queries) ListPendingFaceNameSuggestions(ctx context.Context, arg ListPendingFaceNameSuggestionsParams) ([]ListPendingFaceNameSuggestionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingFaceNameSuggestions, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingFaceNameSuggestionsRow{}
+	for rows.Next() {
+		var i ListPendingFaceNameSuggestionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppearanceID,
+			&i.NodeID,
+			&i.FileName,
+			&i.Name,
+			&i.Rationale,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveFaceAppearancesToCluster = `-- name: MoveFaceAppearancesToCluster :exec
 UPDATE face_appearances
 SET cluster_id = CAST(?1 AS INTEGER),
@@ -1266,6 +1444,20 @@ type MoveFaceAppearancesToClusterParams struct {
 // into's state; proposals (NEEDS_REVIEW) follow along as proposals.
 func (q *Queries) MoveFaceAppearancesToCluster(ctx context.Context, arg MoveFaceAppearancesToClusterParams) error {
 	_, err := q.db.ExecContext(ctx, moveFaceAppearancesToCluster, arg.IntoID, arg.IntoNamed, arg.FromID)
+	return err
+}
+
+const reviewFaceNameSuggestion = `-- name: ReviewFaceNameSuggestion :exec
+UPDATE face_name_suggestions SET state = ?2 WHERE id = ?1
+`
+
+type ReviewFaceNameSuggestionParams struct {
+	ID    int64
+	State string
+}
+
+func (q *Queries) ReviewFaceNameSuggestion(ctx context.Context, arg ReviewFaceNameSuggestionParams) error {
+	_, err := q.db.ExecContext(ctx, reviewFaceNameSuggestion, arg.ID, arg.State)
 	return err
 }
 

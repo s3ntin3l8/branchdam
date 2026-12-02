@@ -110,7 +110,8 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
   presented on any other path gets a 403, except the tag and annotation
   routes: `GET` admits `mcp:read` and `mcp:enrich`, and writes admit
   `mcp:enrich`. `GET` on the location, people, face and collection routes
-  admits the same two scopes; their writes stay person-only. Those routes still do not accept `mcp:review` alone.
+  admits the same two scopes for ordinary reads. Face crops, face naming and
+  face review require a signed-in person.
 - **Scope check helper:** `auth.PATScopesFrom(ctx)` already exposes
   the token's scopes to handlers. The MCP layer uses it (via
   `scopeSatisfied`, exported as `auth.HasScope`) for per-tool checks.
@@ -183,7 +184,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 ### Review tools (`mcp:review`)
 
-`mcp:read` does not satisfy these. Each takes explicit ids, calls the same function as its REST route, and writes the same `actor_audit` event (so an MCP confirm's row carries `pat_id`). Confirm, reject and manual-create set `review_source` to `assistant`. The REST routes set `human`. Reset clears `review_source` together with `reviewed_at` and `reviewed_by`. The REST reset route stays human-only (no PAT); `reset_edge_review` is the MCP caller and does not pass that gate. An assistant confirm, reject, manual create, or reset refuses a human decision: `review_source` is `human`, or the row is `CONFIRMED` or `REJECTED` with no source (a review written before the column existed). Resetting an assistant decision is allowed. A person on the REST routes can still overturn an assistant decision.
+`mcp:read` does not satisfy these. The edge and lifecycle tools take explicit ids, call the same function as their REST routes, and write the same `actor_audit` events (so an MCP confirm's row carries `pat_id`). Confirm, reject and manual-create set `review_source` to `assistant`. The REST routes set `human`. Reset clears `review_source` together with `reviewed_at` and `reviewed_by`. The REST reset route stays human-only (no PAT); `reset_edge_review` is the MCP caller and does not pass that gate. An assistant confirm, reject, manual create, or reset refuses a human decision: `review_source` is `human`, or the row is `CONFIRMED` or `REJECTED` with no source (a review written before the column existed). Resetting an assistant decision is allowed. A person on the REST routes can still overturn an assistant decision.
 
 | Tool | Arguments | Effect |
 |---|---|---|
@@ -194,6 +195,15 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `trash_asset` | `id` | trash the asset and its linked exports |
 | `restore_asset` | `id` | restore a trashed or archived asset |
 | `retry_sync` | `id` | requeue failed sync rows for the asset |
+| `suggest_face_name` | `assetId`, `name`, `faceIndex?` or `appearanceId?`, `rationale?` | queue a name for a person to review |
+
+`suggest_face_name` uses the existing `mcp:review` scope. It records a proposal for a
+visible, unnamed face group. Use an appearance ID from `get_asset.faces` or the zero-based
+index in that array. Omit both selectors only when the asset has exactly one face.
+The optional rationale may be up to 500 characters. The proposal records the authenticated
+user and, for PATs, the token ID. The tool replies with `suggestion recorded`. Reviewers
+can accept or dismiss it in the Faces tab of the audit queue. Face names, assignments
+and tags change only when a person accepts the proposal.
 
 ### Enrichment tools (`mcp:enrich`)
 
@@ -210,8 +220,8 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 `set_description` and `set_note` each keep one assistant row per asset and replace it on the next call. A user description or note is never changed; a caller whose `source` derives as `user` (a PAT that is not MCP-only) adds a note of its own. Both write `actor_audit` (`annotation.description_set`, `annotation.note_set`) with the token's `pat_id`. Text is 1 to 4000 characters. Notes are kept with descriptions in `asset_annotations` (`kind` `note`), so `q` matches them and `POST /api/v1/tags/revert` removes assistant notes too. There is no REST route for notes yet.
 
 `get_asset` also returns `tags` and `annotations`, each with `source`, and `faces`: the
-recognised people with the time range they appear in. Face fingerprints are never returned.
-MCP has no face write tools; naming and reviewing people needs a person
+recognised people with the time range they appear in. Face crops, fingerprints and hidden
+names are private. Naming, merging and deciding face reviews require a person
 ([people.md](people.md)).
 
 `GET /api/v1/edges/audit?reviewSource=assistant` lists assistant-reviewed edges (they are not `NEEDS_REVIEW`, so this replaces the queue predicate rather than adding to it). Lineage and graph edges include `reviewSource`. The web queue has an assistant-reviewed filter, and an assistant decision is marked `AI` on the graph and in the queue.

@@ -14,6 +14,7 @@ import type {
   FaceCluster,
   FaceClusterQuery,
   FaceReviewItem,
+  FaceNameSuggestion,
   FaceStatus,
   SmartSearchStatus,
   PersonCount,
@@ -381,6 +382,10 @@ export const api = {
   forgetFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}`, { method: "DELETE" }),
   listFaceReview: (limit = 50, offset = 0) =>
     request<{ items: FaceReviewItem[]; total: number }>(`/api/v1/faces/review?limit=${limit}&offset=${offset}`),
+  listFaceNameSuggestions: (limit = 50, offset = 0) =>
+    request<{ items: FaceNameSuggestion[]; hasMore: boolean }>(`/api/v1/faces/name-suggestions?limit=${limit}&offset=${offset}`),
+  reviewFaceNameSuggestion: (id: number, action: "accept" | "dismiss") =>
+    request<{ ok: boolean }>(`/api/v1/faces/name-suggestions/${id}/${action}`, { method: "POST" }),
   reviewFacesBulk: (ids: number[], action: "confirm" | "reject") =>
     request<{ done: number; skipped: number[] }>("/api/v1/faces/review/bulk", {
       method: "POST",
