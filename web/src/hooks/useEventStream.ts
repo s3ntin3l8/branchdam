@@ -127,11 +127,10 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         for (const key of TAG_RULE_QUERY_KEYS) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
-        // A re-probe can move an asset in or out of a conflict collection.
-        // Refresh those cards without re-counting every saved search.
+        // Re-probes and smart-search updates can change these collection totals.
         const saved = queryClient.getQueryData<{ collections: Collection[] }>(["collections"]);
         for (const { id, query } of saved?.collections ?? []) {
-          if (query.hasMetadataConflicts) void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
+          if (query.hasMetadataConflicts || query.smart) void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
         }
         void queryClient.invalidateQueries({ queryKey: ["collections"] });
         // Smart search status (Settings card, the asset list's search mode):

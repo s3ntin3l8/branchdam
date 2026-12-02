@@ -574,9 +574,7 @@ export default function AssetListPage() {
             </button>
           )}
           <ExportMetadataMenu filterQuery={filterQuery} selectedIds={Array.from(selectedIds)} />
-          {/* A collection stores no describe-it query (CollectionQuery has no
-              smart), so saving one would silently drop it. */}
-          {hasActiveFilters && !smart && (
+          {hasActiveFilters && (
             <button
               type="button"
               onClick={() => setSaving(true)}

@@ -967,7 +967,7 @@ stores the filter params of `GET /api/v1/assets` as a JSON object in `query_json
 matching assets, so opening one runs the live list query and new matching footage appears
 without anyone adding it.
 
-- **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
+- **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
   `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`).
@@ -993,3 +993,7 @@ without anyone adding it.
   `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
   collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list
   with the stored filters plus the request's `limit`, `offset` and `sort`.
+- **Semantic search:** with a saved `smart` prompt, both the count and assets endpoints rank
+  the assets that pass the other filters and use the same capped match set. The assets default
+  to relevance order. Both endpoints return 503 when smart search is unavailable, including
+  when it is disabled. The collections list can still show the saved queries.

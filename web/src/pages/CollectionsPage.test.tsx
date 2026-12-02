@@ -120,6 +120,19 @@ describe("CollectionsPage", () => {
     );
   });
 
+  it("summarizes a saved semantic search and carries it into the asset list link", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [{ ...MINE, query: { smart: "sunset at sea" } }],
+    });
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+    expect(mine).toHaveTextContent("“sunset at sea”");
+    expect(within(mine).getByRole("link", { name: MINE.name })).toHaveAttribute(
+      "href",
+      "/assets?smart=sunset+at+sea&collection=1",
+    );
+  });
+
   it("flags a stored query that no longer validates instead of summarising it", async () => {
     vi.mocked(api.listCollections).mockResolvedValue({
       collections: [{ ...MINE, query: {}, queryValid: false }],

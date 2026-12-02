@@ -709,9 +709,8 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 // prepareAssetSearch builds the list filters and, when in.Smart is set,
 // ranks the assets the other filters let through and folds the ranking into
 // the filters as an encoded match list. It returns the match map for
-// annotating results (nil without a smart search). The asset list and the
-// metadata export share it, so both honour exactly the same filters and
-// order.
+// annotating results (nil without a smart search). The asset list,
+// collection count and metadata export share it.
 func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (assetFilters, map[int64]smartsearch.Match, error) {
 	f, err := buildAssetFilters(in)
 	if err != nil {

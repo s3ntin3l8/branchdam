@@ -329,7 +329,7 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			}
 			return textResult(countSummary(body, "collections", "collection", "collections", "list_collections")), body, nil
 		})
-	sdkmcp.AddTool(s, tool("get_collection_assets", "Run a smart collection's saved search now and return its assets and total, like search_assets. Inputs: id (see list_collections), sort, limit, offset. Offset pagination, no cursor."),
+	sdkmcp.AddTool(s, tool("get_collection_assets", "Run a smart collection's saved search now and return its assets and total, like search_assets. Inputs: id (see list_collections), sort, limit, offset. A saved smart prompt defaults to relevance order and requires smart search to be available. Offset pagination, no cursor."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in CollectionAssetsInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err

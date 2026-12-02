@@ -164,6 +164,13 @@
       "settle": "[data-testid^=\"smart-match-\"]"
     },
     {
+      "name": "smart-search-save-collection",
+      "path": "/assets?smart=mountains",
+      "tags": ["check"],
+      "steps": [{ "click": "button:has-text(\"Save as collection\")" }],
+      "settle": "[role=\"dialog\"]"
+    },
+    {
       "name": "asset-quality",
       "path": "/assets?sort=quality&minQuality=80",
       "tags": ["check", "audit"],

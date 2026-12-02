@@ -974,6 +974,7 @@ export interface AssetTrackGeoJSON {
 // limit, offset and sort are never stored; the server strips them.
 export interface CollectionQuery {
   q?: string;
+  smart?: string;
   tag?: string;
   person?: string;
   location?: string;

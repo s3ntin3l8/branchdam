@@ -70,6 +70,7 @@ describe("useEventStream", () => {
     queryClient.setQueryData(["collections"], { collections: [
       { id: 1, query: { hasMetadataConflicts: true } },
       { id: 2, query: {} },
+      { id: 3, query: { smart: "sunset" } },
     ] });
 
     renderHook(() => useEventStream({ enabled: true }), { wrapper: wrapper(queryClient) });
@@ -128,6 +129,7 @@ describe("useEventStream", () => {
       ["tag-rule-count"],
       ["tag-rule-suggestions"],
       ["collection-count", 1],
+      ["collection-count", 3],
       ["collections"],
       ["smart-search-status"],
     ]);
