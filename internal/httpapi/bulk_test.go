@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -908,4 +909,38 @@ func TestBulkAssets_HasMetadataConflictsFilter(t *testing.T) {
 
 	assert.Equal(t, map[string]string{"label": "Red", "rating": "4"}, userFields(conflictedID))
 	assert.Empty(t, userFields(cleanID))
+}
+
+func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
+	listOnly := map[string]bool{
+		"limit":  true,
+		"offset": true,
+		"sort":   true,
+	}
+
+	listTags := make(map[string]bool)
+	listType := reflect.TypeOf(ListAssetsInput{})
+	for i := 0; i < listType.NumField(); i++ {
+		tag := listType.Field(i).Tag.Get("query")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		name := strings.Split(tag, ",")[0]
+		if !listOnly[name] {
+			listTags[name] = true
+		}
+	}
+
+	bulkTags := make(map[string]bool)
+	bulkType := reflect.TypeOf(BulkAssetFilter{})
+	for i := 0; i < bulkType.NumField(); i++ {
+		tag := bulkType.Field(i).Tag.Get("json")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		name := strings.Split(tag, ",")[0]
+		bulkTags[name] = true
+	}
+
+	assert.Equal(t, listTags, bulkTags, "BulkAssetFilter json tags must match ListAssetsInput query tags (excluding limit/offset/sort)")
 }

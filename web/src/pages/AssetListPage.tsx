@@ -138,10 +138,11 @@ export default function AssetListPage() {
   // would silently show an empty list, which is misleading -- treat
   // the toggle as off in that case.
   const effectiveMyUploads = myUploads && myUserID > 0;
-  // The list's filters, in the shape the server's ListAssetsInput takes.
+  // The list's filters, in the shape the server's ListAssetsInput takes
+  // (also sent directly as BulkAssetFilter when select-all-matching is active).
   // The metadata export links to the same object without paging, so the
   // export always covers exactly what the list shows.
-  const filterQuery: AssetQueryParams = {
+  const currentBulkFilter: BulkAssetFilter = {
     cameraModel: cameraModel || undefined,
     graphStatus: graphStatus || undefined,
     storageLocationId,
@@ -159,6 +160,9 @@ export default function AssetListPage() {
     label: label || undefined,
     hasMetadataConflicts: hasMetadataConflicts || undefined,
     smart: smart || undefined,
+  };
+  const filterQuery: AssetQueryParams = {
+    ...currentBulkFilter,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
@@ -390,26 +394,6 @@ export default function AssetListPage() {
   const clearSelection = () => {
     setSelectAllMatching(false);
     setSelectedIds(new Set());
-  };
-
-  const currentBulkFilter: BulkAssetFilter = {
-    cameraModel: cameraModel || undefined,
-    graphStatus: graphStatus || undefined,
-    storageLocationId,
-    lifecycleState: lifecycleState || undefined,
-    unlinkedOnly: unlinkedOnly || undefined,
-    uploadedByUserId: effectiveMyUploads ? myUserID : urlUploadedBy,
-    q: q || undefined,
-    tag: tag || undefined,
-    location: location || undefined,
-    person: person || undefined,
-    capturedFrom: capturedFrom ? localDayStart(capturedFrom) : undefined,
-    capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
-    minRating: minRating || undefined,
-    minQuality,
-    label: label || undefined,
-    hasMetadataConflicts: hasMetadataConflicts || undefined,
-    smart: smart || undefined,
   };
 
   const openArchiveDialog = (a: Asset) => {
