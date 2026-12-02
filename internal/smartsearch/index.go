@@ -236,6 +236,121 @@ func (x *Index) Search(q Query) ([]Match, error) {
 	return out, nil
 }
 
+// ErrNoVectors is returned by Similar when the source node (and, for a
+// proxy, every one of its masters) has no frame vectors in the index.
+var ErrNoVectors = errors.New("smartsearch: source has no frame vectors")
+
+// SimilarQuery scores a node already in the index against the index:
+// image-to-image similarity, where Query is text-to-image.
+type SimilarQuery struct {
+	Model string
+	// Source is the node to compare against. Its own frames are used when
+	// it has any; otherwise (a proxy) the frames of its masters.
+	Source int64
+	// IDs are the candidates; nil scores every indexed node and every
+	// proxy of one.
+	IDs []int64
+	// Masters maps a proxy to its masters, as in Query: a candidate proxy
+	// scores as its best master.
+	Masters map[int64][]int64
+	// Exclude drops these candidates (the source and its proxy family).
+	Exclude map[int64]bool
+	// Max caps the result (0 = no cap).
+	Max int
+}
+
+// Similar returns the candidates most like q.Source, best first (ties by
+// id ascending). A candidate's score is the best cosine over every pair of
+// a source frame and one of its frames; FrameMs is the candidate's frame of
+// that pair. It returns ErrNoVectors when the source has no frames.
+func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	if q.Model != x.model {
+		return nil, fmt.Errorf("%w: index %q, query %q", ErrModel, x.model, q.Model)
+	}
+	src := x.nodes[q.Source]
+	if len(src) == 0 {
+		for _, master := range q.Masters[q.Source] {
+			src = append(src, x.nodes[master]...)
+		}
+	}
+	if len(src) == 0 {
+		return nil, ErrNoVectors
+	}
+	bestOf := func(id int64) (Match, bool) {
+		frames := x.nodes[id]
+		if len(frames) == 0 {
+			return Match{}, false
+		}
+		m := Match{NodeID: id, Score: math.Inf(-1)}
+		for _, f := range frames {
+			for _, s := range src {
+				if v := f.dotQ(s); v > m.Score {
+					m.Score, m.FrameMs = v, f.ms
+				}
+			}
+		}
+		return m, true
+	}
+	score := func(id int64) (Match, bool) {
+		if m, ok := bestOf(id); ok {
+			return m, true
+		}
+		var out Match
+		found := false
+		for _, master := range q.Masters[id] {
+			if m, ok := bestOf(master); ok && (!found || m.Score > out.Score) {
+				out, found = m, true
+			}
+		}
+		out.NodeID = id
+		return out, found
+	}
+	var out []Match
+	keep := func(id int64) {
+		if q.Exclude[id] {
+			return
+		}
+		if m, ok := score(id); ok {
+			out = append(out, m)
+		}
+	}
+	if q.IDs != nil {
+		for _, id := range q.IDs {
+			keep(id)
+		}
+	} else {
+		for id := range x.nodes {
+			keep(id)
+		}
+		for id := range q.Masters {
+			if _, indexed := x.nodes[id]; !indexed {
+				keep(id)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].NodeID < out[j].NodeID
+	})
+	if q.Max > 0 && len(out) > q.Max {
+		out = out[:q.Max]
+	}
+	return out, nil
+}
+
+// dotQ is the dot product of two quantised frames of the same dimension.
+func (f qframe) dotQ(o qframe) float64 {
+	var sum int32
+	for i, v := range f.q {
+		sum += int32(v) * int32(o.q[i])
+	}
+	return float64(sum) * float64(f.scale) * float64(o.scale)
+}
+
 // EncodeVec packs v as little-endian float32, the node_clip_frames BLOB.
 func EncodeVec(v []float32) []byte {
 	b := make([]byte, 4*len(v))

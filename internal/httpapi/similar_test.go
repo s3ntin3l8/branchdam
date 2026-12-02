@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 func TestListSimilarOrdersByHammingDistance(t *testing.T) {
@@ -44,7 +46,7 @@ func TestListSimilarOrdersByHammingDistance(t *testing.T) {
 	exactOnly := getSimilar(t, handler, cookie, ids.source, "?maxDistance=0")
 	require.Len(t, exactOnly.Assets, 1)
 	assert.Equal(t, ids.exact, exactOnly.Assets[0].ID)
-	assert.Equal(t, 0, exactOnly.Assets[0].Distance)
+	assert.Equal(t, 0, *exactOnly.Assets[0].Distance)
 
 	none := getSimilar(t, handler, cookie, ids.unhashed, "")
 	assert.Empty(t, none.Assets)
@@ -163,7 +165,7 @@ func similarIDs(assets []similarAssetDTO) []int64 {
 func similarDistances(assets []similarAssetDTO) []int {
 	out := make([]int, len(assets))
 	for i, a := range assets {
-		out[i] = a.Distance
+		out[i] = *a.Distance
 	}
 	return out
 }
@@ -254,5 +256,165 @@ func TestListSimilarVideoReencodedCopy(t *testing.T) {
 	require.Empty(t, body.Reason)
 	require.Len(t, body.Assets, 1)
 	assert.Equal(t, reencID, body.Assets[0].ID)
-	assert.LessOrEqual(t, body.Assets[0].Distance, 10)
+	assert.LessOrEqual(t, *body.Assets[0].Distance, 10)
+}
+
+// TestListSimilarPerceptualWireUnchanged pins the perceptual body: the
+// semantic mode made distance a pointer, and 0 must still be on the wire.
+func TestListSimilarPerceptualWireUnchanged(t *testing.T) {
+	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
+	cookie, _ := mintSessionForUser(t, database, userSvc, "similar-wire", true, "local")
+	ids := seedSimilarNodes(t, database)
+	handler := srv.Handler()
+	raw := func(query string) string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets/"+strconv.FormatInt(ids.source, 10)+"/similar"+query, cookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+		return rr.Body.String()
+	}
+	omitted := raw("?maxDistance=0")
+	node, err := database.Reader.GetMediaNodeByID(context.Background(), ids.exact)
+	require.NoError(t, err)
+	want := `{"$schema":"https://example.com/schemas/SimilarAssetsOutputBody.json","assets":[{"id":` + strconv.FormatInt(ids.exact, 10) + `,"nodeUuid":"` + node.NodeUuid +
+		`","filePath":"/exact.jpg","fileName":"exact.jpg","thumbState":"` + node.ThumbState + `","distance":0}]}`
+	assert.Equal(t, want, strings.TrimSpace(omitted))
+	assert.Contains(t, omitted, `"distance":0`)
+	assert.NotContains(t, omitted, "smartMatch")
+	assert.Equal(t, omitted, raw("?maxDistance=0&mode=perceptual"))
+}
+
+func TestListSimilarSemantic(t *testing.T) {
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
+	ctx := context.Background()
+	cookie, adminID := mintSessionForUser(t, database, userSvc, "semantic-admin", true, "local")
+	readToken, _, err := patSvc.Mint(ctx, adminID, "reader", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.9, MaxResults: 1}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder { return &fakeCLIP{} })
+
+	ids := map[string]int64{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "semantic", RootPath: "/semantic", Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		for _, n := range []struct{ name, life string }{
+			{"master", "ACTIVE"}, {"proxy", "ACTIVE"}, {"proxy2", "ACTIVE"},
+			{"best", "ACTIVE"}, {"bestproxy", "ACTIVE"}, {"hidden", "HIDDEN"}, {"mid", "ACTIVE"}, {"low", "ACTIVE"},
+			{"trashed", "TRASHED"}, {"missing", "MISSING"}, {"novec", "ACTIVE"},
+		} {
+			row, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "semantic-" + n.name, StorageLocationID: loc.ID, FilePath: "/semantic/" + n.name + ".mp4", FileName: n.name + ".mp4",
+				FileExt: ".mp4", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: n.life,
+			})
+			if err != nil {
+				return err
+			}
+			ids[n.name] = row.ID
+		}
+		for _, e := range [][2]string{{"master", "proxy"}, {"master", "proxy2"}, {"best", "bestproxy"}} {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: ids[e[0]], TargetNodeID: ids[e[1]], RelationshipType: "PROXY_OF",
+				Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	set := func(name string, frames ...smartsearch.Frame) {
+		require.NoError(t, idx.Set(model, ids[name], frames))
+	}
+	// The source's frames are e0 and e1; scoreVec(s) scores s against e0.
+	set("master", smartsearch.Frame{Ms: 0, Vec: []float32{1, 0}}, smartsearch.Frame{Ms: 9000, Vec: []float32{0, 1}})
+	set("best", smartsearch.Frame{Ms: 0, Vec: scoreVec(0.3)}, smartsearch.Frame{Ms: 3000, Vec: []float32{1, 0}})
+	set("hidden", smartsearch.Frame{Vec: scoreVec(0.97)})
+	// mid scores 0.6 against e0 but 0.8 against the source's other frame.
+	set("mid", smartsearch.Frame{Ms: 1500, Vec: scoreVec(0.6)})
+	set("low", smartsearch.Frame{Vec: []float32{-1, 0}})
+	set("trashed", smartsearch.Frame{Vec: []float32{1, 0}})
+	set("missing", smartsearch.Frame{Vec: []float32{1, 0}})
+
+	handler := srv.Handler()
+	semantic := func(name, query string) similarBody {
+		t.Helper()
+		return getSimilar(t, handler, cookie, ids[name], "?mode=semantic"+query)
+	}
+	names := func(b similarBody) []string {
+		out := make([]string, len(b.Assets))
+		for i, a := range b.Assets {
+			out[i] = a.FileName
+		}
+		return out
+	}
+
+	// Ranked by best frame pair; trashed/missing never listed; the source's
+	// proxies excluded; another master's proxy scores as that master (tie:
+	// id ascending). No text threshold or result cap applies.
+	body := semantic("master", "")
+	require.Empty(t, body.Reason)
+	want := []string{"best.mp4", "bestproxy.mp4", "hidden.mp4", "mid.mp4", "low.mp4"}
+	require.Equal(t, want, names(body))
+	require.NotNil(t, body.Assets[0].SmartMatch)
+	assert.InDelta(t, 1, body.Assets[0].SmartMatch.Score, 0.01)
+	assert.EqualValues(t, 3000, body.Assets[0].SmartMatch.FrameMs)
+	assert.EqualValues(t, 3000, body.Assets[1].SmartMatch.FrameMs)
+	assert.InDelta(t, 0.97, body.Assets[2].SmartMatch.Score, 0.01)
+	assert.InDelta(t, 0.8, body.Assets[3].SmartMatch.Score, 0.01)
+	assert.EqualValues(t, 1500, body.Assets[3].SmartMatch.FrameMs)
+	for _, a := range body.Assets {
+		assert.Nil(t, a.Distance, a.FileName)
+	}
+
+	// limit is taken after the lifecycle filter: the trashed 1.0 does not
+	// take a slot.
+	require.Equal(t, []string{"best.mp4", "bestproxy.mp4"}, names(semantic("master", "&limit=2")))
+
+	// A proxy source uses its master's vectors and excludes the master and
+	// every proxy of it.
+	require.Equal(t, want, names(semantic("proxy", "")))
+
+	// No vectors: empty list and a reason.
+	none := semantic("novec", "")
+	assert.Empty(t, none.Assets)
+	assert.Equal(t, noSmartVectorsReason, none.Reason)
+
+	status := func(path string) int {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, path, cookie, nil))
+		return rr.Code
+	}
+	base := "/api/v1/assets/" + strconv.FormatInt(ids["master"], 10) + "/similar"
+	assert.Equal(t, http.StatusUnprocessableEntity, status(base+"?mode=nearest"))
+
+	// MCP passthrough.
+	session := dialMCP(t, handler, readToken)
+	res := callMCP(t, session, "find_similar", map[string]any{"id": ids["proxy"], "mode": "semantic"})
+	require.False(t, res.IsError, "find_similar: %s", mcpText(res))
+	assets := structuredSlice(t, res, "assets")
+	require.Len(t, assets, len(want))
+	assert.Equal(t, float64(ids["best"]), assets[0]["id"])
+	match, ok := assets[0]["smartMatch"].(map[string]any)
+	require.True(t, ok, "smartMatch: %v", assets[0])
+	assert.Equal(t, float64(3000), match["frameMs"])
+	assert.NotContains(t, assets[0], "distance")
+	bad := callMCP(t, session, "find_similar", map[string]any{"id": ids["master"], "mode": "nearest"})
+	require.True(t, bad.IsError)
+
+	// Index still loading another model: 503.
+	idx.Reset("other-model")
+	assert.Equal(t, http.StatusServiceUnavailable, status(base+"?mode=semantic"))
+	// Smart search off, or not wired: 503; perceptual mode is unaffected.
+	cfg.Enabled = false
+	assert.Equal(t, http.StatusServiceUnavailable, status(base+"?mode=semantic"))
+	off := callMCP(t, session, "find_similar", map[string]any{"id": ids["master"], "mode": "semantic"})
+	require.True(t, off.IsError)
+	srv.smartSearch = nil
+	assert.Equal(t, http.StatusServiceUnavailable, status(base+"?mode=semantic"))
+	assert.Equal(t, http.StatusOK, status(base))
 }

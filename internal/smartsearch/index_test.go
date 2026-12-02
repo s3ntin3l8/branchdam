@@ -155,3 +155,64 @@ func TestVecRoundTrip(t *testing.T) {
 		t.Fatal("malformed blob accepted")
 	}
 }
+
+func TestSimilarMaxOverFramePairs(t *testing.T) {
+	x := NewIndex()
+	x.Reset("m")
+	a := []float32{1, 0, 0}
+	b := []float32{0, 1, 0}
+	c := []float32{0.6, 0.8, 0}
+	d := []float32{0, 0, 1}
+	set := func(id int64, frames ...Frame) {
+		t.Helper()
+		if err := x.Set("m", id, frames); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(1, Frame{Ms: 0, Vec: a}, Frame{Ms: 1000, Vec: d}) // source
+	set(2, Frame{Ms: 0, Vec: b}, Frame{Ms: 7000, Vec: c}) // best pair a.c = 0.6 at 7000
+	set(3, Frame{Ms: 4000, Vec: d})                       // d.d = 1
+	set(4, Frame{Ms: 0, Vec: b})                          // 0
+	set(5, Frame{Ms: 0, Vec: a})                          // 1, ties with 3: id ascending
+
+	got, err := x.Similar(SimilarQuery{Model: "m", Source: 1, Exclude: map[int64]bool{1: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got[0].NodeID != 3 || got[0].FrameMs != 4000 || got[1].NodeID != 5 ||
+		got[2].NodeID != 2 || got[2].FrameMs != 7000 || got[3].NodeID != 4 {
+		t.Fatalf("matches = %+v", got)
+	}
+	if math.Abs(got[0].Score-1) > quantTolerance || math.Abs(got[2].Score-0.6) > quantTolerance || math.Abs(got[3].Score) > quantTolerance {
+		t.Fatalf("scores = %+v", got)
+	}
+	// Max caps after ordering; IDs restricts the candidates.
+	if got, _ := x.Similar(SimilarQuery{Model: "m", Source: 1, Exclude: map[int64]bool{1: true}, Max: 1}); len(got) != 1 || got[0].NodeID != 3 {
+		t.Fatalf("capped = %+v", got)
+	}
+	if got, _ := x.Similar(SimilarQuery{Model: "m", Source: 1, IDs: []int64{2, 4, 77}}); len(got) != 2 || got[0].NodeID != 2 {
+		t.Fatalf("restricted = %+v", got)
+	}
+	// A proxy source (no vectors) uses its masters' frames; a proxy
+	// candidate scores as its master.
+	masters := map[int64][]int64{9: {2}, 10: {5}}
+	got, err = x.Similar(SimilarQuery{Model: "m", Source: 9, Masters: masters, Exclude: map[int64]bool{9: true, 2: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 || got[0].NodeID != 4 || math.Abs(got[0].Score-1) > quantTolerance {
+		t.Fatalf("proxy source = %+v", got)
+	}
+	for _, m := range got {
+		if m.NodeID == 10 && math.Abs(m.Score-0.6) > quantTolerance {
+			t.Fatalf("proxy candidate = %+v", m)
+		}
+	}
+	// No vectors at all: ErrNoVectors. Wrong model: ErrModel.
+	if _, err := x.Similar(SimilarQuery{Model: "m", Source: 42, Masters: masters}); !errors.Is(err, ErrNoVectors) {
+		t.Fatalf("no vectors: %v", err)
+	}
+	if _, err := x.Similar(SimilarQuery{Model: "other", Source: 1}); !errors.Is(err, ErrModel) {
+		t.Fatalf("model: %v", err)
+	}
+}

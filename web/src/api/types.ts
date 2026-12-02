@@ -219,13 +219,21 @@ export interface SmartSearchStatus {
   skipped: number;
 }
 
+// GET /api/v1/assets/{id}/similar?mode=: perceptual (the default) ranks by
+// perceptual-hash distance, semantic by smart-search frame vectors.
+export type SimilarMode = "perceptual" | "semantic";
+
 export interface SimilarAsset {
   id: number;
   nodeUuid: string;
   filePath: string;
   fileName: string;
   thumbState: ThumbState;
-  distance: number;
+  // Hamming distance; perceptual mode only.
+  distance?: number;
+  // Best frame-to-frame cosine similarity and this asset's frame of that
+  // pair; semantic mode only.
+  smartMatch?: SmartMatch;
 }
 
 export interface SimilarAssetsResponse {

@@ -883,8 +883,10 @@ source hash, then by id. Defaults are `limit=20` (maximum 100) and
 `maxDistance=12` (0 through 64). The source node is excluded.
 `TRASHED`, `MISSING` and `ARCHIVED` nodes are not candidates. A source
 with no perceptual hash returns an empty `assets` list and
-`reason` `no_perceptual_hash`. The MCP `find_similar` tool calls the
-same handler.
+`reason` `no_perceptual_hash`. `mode=semantic` ranks by smart-search
+frame vectors instead (`docs/smart-search.md` "Similar assets"); the
+default `mode=perceptual` is what this section describes. The MCP
+`find_similar` tool calls the same handler.
 
 ### People
 

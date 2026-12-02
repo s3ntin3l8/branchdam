@@ -91,6 +91,20 @@ describe("api client", () => {
     expect(fetchMock.mock.calls[1][0] as string).not.toContain("undescribed");
   });
 
+  it("getSimilarAssets sends mode only when given", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ assets: [] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.getSimilarAssets(7);
+    expect(fetchMock.mock.calls[0][0] as string).toBe("/api/v1/assets/7/similar");
+    await api.getSimilarAssets(7, "semantic");
+    expect(fetchMock.mock.calls[1][0] as string).toBe("/api/v1/assets/7/similar?mode=semantic");
+  });
+
   it("startScan sends the storageLocationId as a JSON body", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

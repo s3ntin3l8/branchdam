@@ -47,3 +47,32 @@ func (d *DB) ForEachLivePhash(ctx context.Context, fn func(LivePhash) error) err
 	}
 	return nil
 }
+
+// liveNodeIDsSQL is the candidate set for the semantic similar-asset
+// lookup: the same lifecycle states as livePhashesSQL, without the hash.
+const liveNodeIDsSQL = `
+SELECT id FROM media_nodes
+WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN')
+ORDER BY id
+`
+
+// LiveNodeIDs lists every live (ACTIVE or HIDDEN) node id, ascending.
+func (d *DB) LiveNodeIDs(ctx context.Context) ([]int64, error) {
+	rows, err := d.reader.QueryContext(ctx, liveNodeIDsSQL)
+	if err != nil {
+		return nil, fmt.Errorf("list live node ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan live node id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list live node ids: %w", err)
+	}
+	return ids, nil
+}

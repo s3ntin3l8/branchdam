@@ -164,10 +164,18 @@ func (b mcpBackend) FindSimilar(ctx context.Context, in mcp.FindSimilarInput) (a
 	if dist < 0 || dist > SimilarMaxDistance {
 		return nil, fmt.Errorf("maxDistance must be between 0 and 64")
 	}
+	mode := in.Mode
+	if mode == "" {
+		mode = similarModePerceptual
+	}
+	if mode != similarModePerceptual && mode != similarModeSemantic {
+		return nil, fmt.Errorf("mode must be perceptual or semantic")
+	}
 	out, err := b.s.handleListSimilar(ctx, &SimilarAssetsInput{
 		ID:          in.ID,
 		Limit:       limit,
 		MaxDistance: dist,
+		Mode:        mode,
 	})
 	if err != nil {
 		return nil, err

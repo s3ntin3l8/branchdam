@@ -75,11 +75,12 @@ type SearchAssetsInput struct {
 }
 
 // FindSimilarInput is the find_similar tool. A nil MaxDistance means
-// 12. Limit 0 means 20.
+// 12. Limit 0 means 20. A blank Mode means perceptual.
 type FindSimilarInput struct {
 	ID          int64  `json:"id" jsonschema:"asset id"`
 	Limit       int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 100; omitted means 20"`
-	MaxDistance *int64 `json:"maxDistance,omitempty" jsonschema:"maximum Hamming distance from 0 to 64; omitted means 12"`
+	MaxDistance *int64 `json:"maxDistance,omitempty" jsonschema:"maximum Hamming distance from 0 to 64, perceptual mode only; omitted means 12"`
+	Mode        string `json:"mode,omitempty" jsonschema:"perceptual (perceptual-hash distance) or semantic (smart-search frame vectors); omitted means perceptual"`
 }
 
 // TagAssetsInput is tag_assets and untag_assets. At most TagBatchLimit
