@@ -119,9 +119,54 @@ func TestListAssetsVideoProductionFilters(t *testing.T) {
 		assert.Equal(t, int64(len(tc.want)), total, tc.qs+" total")
 	}
 
-	for _, bad := range []string{"hdr=dolby", "hdr=HLG", "fps=abc", "fps=0", "fps=-24", "fps=NaN"} {
+	for _, bad := range []string{"hdr=dolby", "hdr=HLG", "fps=abc", "fps=0", "fps=-24", "fps=NaN", "fps=1e1", "fps=%2B30", "fps=0x1p-2", "fps=Inf", "fps=1001", "fps=30."} {
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?"+bad, cookie, nil))
+		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
+	}
+
+	// A bulk edit narrowed by hdr/fps touches only the matching nodes, on
+	// both the search path and the structured-filter path (lifecycleState).
+	all := []int64{hlg2997, pq2398, none30, hlg30}
+	for _, tc := range []struct {
+		filter map[string]any
+		rating string
+		want   []int64
+	}{
+		{map[string]any{"hdr": "hlg"}, "1", []int64{hlg2997, hlg30}},
+		{map[string]any{"fps": "29.97"}, "2", []int64{hlg2997}},
+		{map[string]any{"hdr": "pq", "lifecycleState": "ACTIVE"}, "3", []int64{pq2398}},
+		{map[string]any{"fps": "30", "lifecycleState": "ACTIVE"}, "4", []int64{none30, hlg30}},
+	} {
+		body, err := json.Marshal(map[string]any{"filter": tc.filter, "operations": map[string]any{"rating": tc.rating}})
+		require.NoError(t, err)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", cookie, body))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var res struct {
+			Total     int `json:"total"`
+			Succeeded int `json:"succeeded"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
+		assert.Equal(t, len(tc.want), res.Total, tc.filter)
+		assert.Equal(t, len(tc.want), res.Succeeded, tc.filter)
+		var rated []int64
+		for _, id := range all {
+			fields, err := database.Reader.ListAssetFields(ctx, id)
+			require.NoError(t, err)
+			for _, fl := range fields {
+				if fl.Source == "user" && fl.Field == "rating" && fl.Value == tc.rating {
+					rated = append(rated, id)
+				}
+			}
+		}
+		assert.ElementsMatch(t, tc.want, rated, tc.filter)
+	}
+	for _, bad := range []map[string]any{{"hdr": "dolby"}, {"fps": "1e1"}} {
+		body, err := json.Marshal(map[string]any{"filter": bad, "operations": map[string]any{"rating": "5"}})
+		require.NoError(t, err)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", cookie, body))
 		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
 	}
 

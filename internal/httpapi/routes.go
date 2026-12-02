@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -720,14 +721,25 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 		return f, huma.Error422UnprocessableEntity("hdr must be one of pq, hlg, none")
 	}
 	if raw := strings.TrimSpace(in.FPS); raw != "" {
+		// A plain decimal only: ParseFloat alone would also take 1e1, +30
+		// and 0x1p-2, which the SPA's fpsFromParams rejects.
+		if !fpsDecimalRe.MatchString(raw) {
+			return f, huma.Error422UnprocessableEntity(fpsInvalidMsg)
+		}
 		v, err := strconv.ParseFloat(raw, 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > 1000 {
-			return f, huma.Error422UnprocessableEntity("fps must be a frame rate between 0 and 1000, e.g. 29.97")
+		if err != nil || v <= 0 || v > 1000 {
+			return f, huma.Error422UnprocessableEntity(fpsInvalidMsg)
 		}
 		f.fps = sql.NullFloat64{Float64: v, Valid: true}
 	}
 	return f, nil
 }
+
+// fpsDecimalRe is the fps filter's accepted spelling: digits with an
+// optional fractional part, no sign, exponent or hex.
+var fpsDecimalRe = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+const fpsInvalidMsg = "fps must be a decimal greater than 0 and at most 1000, e.g. 29.97"
 
 type ListAssetsOutput struct {
 	Body struct {
