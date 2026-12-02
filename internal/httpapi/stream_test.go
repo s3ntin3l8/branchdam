@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -383,4 +385,144 @@ func TestStreamAssetMediaStaysInlineAndFilenameCannotInjectHeaders(t *testing.T)
 	if got := dispositionFilename("evil\"\r\nX-Injected: 1.svg"); strings.ContainsAny(got, "\"\r\n\\") {
 		t.Errorf("dispositionFilename left unsafe characters: %q", got)
 	}
+}
+
+// seedStreamAsset inserts the media-node row for a file the caller already
+// wrote into its storage location.
+func seedStreamAsset(t *testing.T, database *db.DB, locID int64, uuid, filePath, fileName, ext string) sqlcgen.MediaNode {
+	t.Helper()
+	var node sqlcgen.MediaNode
+	err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		var err error
+		node, err = q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          uuid,
+			StorageLocationID: locID,
+			FilePath:          filePath,
+			FileName:          fileName,
+			FileExt:           ext,
+			IndexingStatus:    "INDEXED_FULL",
+			GraphStatus:       "LINKED",
+			LifecycleState:    "ACTIVE",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("InsertMediaNode: %v", err)
+	}
+	return node
+}
+
+// TestStreamAssetStreamsOutliveWriteTimeout pins the fix for downloads being
+// cut off at http.Server.WriteTimeout (15s by default: one absolute deadline
+// for the whole response that flushing does not extend). A large original on a
+// slow link runs longer than that, so the handler must clear the connection's
+// write deadline before its first body write. Uses the same deadline-recording
+// writer as the streamed-export test, which proves the deadline was cleared
+// without waiting for a real connection to time out.
+func TestStreamAssetStreamsOutliveWriteTimeout(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "large.mp4")
+	if err := os.WriteFile(filePath, []byte("fake-mp4-video-content"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	srv, database, locID := streamTestServer(t, dir)
+	node := seedStreamAsset(t, database, locID, "0198abcd-0000-7000-8000-0000000000c1", filePath, "large.mp4", "mp4")
+
+	w := &deadlineRecordingWriter{ResponseWriter: httptest.NewRecorder()}
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/stream", node.ID), nil))
+
+	if len(w.deadlines) == 0 {
+		t.Fatal("the stream handler did not touch the write deadline")
+	}
+	if d := w.deadlines[len(w.deadlines)-1]; !d.IsZero() {
+		t.Errorf("write deadline = %v, want it cleared", d)
+	}
+}
+
+// shutdownAfterFirstWriteWriter closes the server's shutdown channel during the
+// first body write, so the handler is genuinely mid-download when the restart
+// begins.
+type shutdownAfterFirstWriteWriter struct {
+	http.ResponseWriter
+	shutdown chan struct{}
+	wrote    bool
+}
+
+func (w *shutdownAfterFirstWriteWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	if !w.wrote {
+		w.wrote = true
+		close(w.shutdown)
+	}
+	return n, err
+}
+
+// TestStreamAssetStopsOnShutdown backs the same hazard handleEvents and the
+// streamed metadata exports cover: http.Server.Shutdown does not cancel
+// in-flight request contexts, so a large download would keep copying until the
+// shutdown budget expired and then read from a closing pool. The stream must
+// end when s.shutdown closes, leaving an ordinary truncated response (the
+// Content-Length no longer matches) rather than holding the restart open.
+func TestStreamAssetStopsOnShutdown(t *testing.T) {
+	t.Run("before the body starts", func(t *testing.T) {
+		dir := t.TempDir()
+		filePath := filepath.Join(dir, "large.mp4")
+		content := bytes.Repeat([]byte("0123456789abcdef"), 1024)
+		if err := os.WriteFile(filePath, content, 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		srv, database, locID := streamTestServer(t, dir)
+		node := seedStreamAsset(t, database, locID, "0198abcd-0000-7000-8000-0000000000c2", filePath, "large.mp4", "mp4")
+
+		shutdown := make(chan struct{})
+		close(shutdown)
+		srv.shutdown = shutdown
+
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/stream", node.ID), nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rr.Code)
+		}
+		if got := rr.Body.Len(); got != 0 {
+			t.Errorf("body = %d bytes after shutdown closed, want none", got)
+		}
+	})
+
+	t.Run("mid-body", func(t *testing.T) {
+		dir := t.TempDir()
+		content := bytes.Repeat([]byte("0123456789abcdef"), 16*1024) // larger than one copy buffer
+		filePath := filepath.Join(dir, "huge.mp4")
+		if err := os.WriteFile(filePath, content, 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		srv, database, locID := streamTestServer(t, dir)
+		node := seedStreamAsset(t, database, locID, "0198abcd-0000-7000-8000-0000000000c3", filePath, "huge.mp4", "mp4")
+
+		shutdown := make(chan struct{})
+		srv.shutdown = shutdown
+
+		rr := httptest.NewRecorder()
+		w := &shutdownAfterFirstWriteWriter{ResponseWriter: rr, shutdown: shutdown}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/stream", node.ID), nil))
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the stream did not end within 2s of the shutdown channel closing")
+		}
+
+		if rr.Body.Len() == 0 {
+			t.Fatal("no bytes were streamed before shutdown, so this proves nothing")
+		}
+		if rr.Body.Len() >= len(content) {
+			t.Errorf("streamed the whole %d-byte body after shutdown closed", len(content))
+		}
+		if got, want := rr.Body.Bytes(), content[:rr.Body.Len()]; !bytes.Equal(got, want) {
+			t.Error("streamed bytes are not a prefix of the original")
+		}
+	})
 }
