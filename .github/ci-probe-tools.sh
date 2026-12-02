@@ -28,14 +28,17 @@ if [ -z "${GITHUB_ACTIONS:-}" ]; then
   # green run for real coverage. compose-dev.yaml's backend calls the same
   # pre-build hook but only to stub web/dist before `go run`; its
   # golang:bookworm image has none of the binaries, and no test runs there, so
-  # the notice would be noise about coverage that does not exist. That command
-  # is the only caller exporting BRANCHDAM_CONFIG, so that variable suppresses
-  # the notice.
+  # the notice would be noise about coverage that does not exist. That one
+  # container sets BRANCHDAM_PROBE_TOOLS_NOTICE=off to silence it. A dedicated
+  # opt-out is used instead of a general variable such as BRANCHDAM_CONFIG,
+  # which the docs describe and the demo also sets: keying on that would hide
+  # the notice for a developer who exported it on their own host, exactly the
+  # silent skip this scan exists to surface.
   #
   # All three binaries are checked, matching the CI-side loop below:
   # requireTool(t, "ffprobe") gates several internal/probe round trips, so a
   # host with ffmpeg but no ffprobe would otherwise skip them silently.
-  if [ -z "${BRANCHDAM_CONFIG:-}" ]; then
+  if [ "${BRANCHDAM_PROBE_TOOLS_NOTICE:-}" != "off" ]; then
     missing=()
     for tool in exiftool ffmpeg ffprobe; do
       command -v "$tool" >/dev/null || missing+=("$tool")
