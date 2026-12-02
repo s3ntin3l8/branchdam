@@ -3,10 +3,10 @@ package metadata
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"html"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -154,12 +154,13 @@ func (s Sidecar) description(hash string) string {
 	b.WriteString("\n" + `    branchdam:marker="` + WriteMarker + `"`)
 	if s.Owned {
 		b.WriteString("\n" + `    branchdam:ownedFields="` + strings.Join(s.ownedFieldNames(), ",") + `"`)
-		tags := cleanList(s.Tags)
-		if tags == nil {
-			tags = []string{}
+		// Each tag is path-escaped, so the list carries no quote or comma of its own
+		// and can sit in an attribute value without further quoting.
+		var encoded []string
+		for _, tag := range cleanList(s.Tags) {
+			encoded = append(encoded, url.PathEscape(tag))
 		}
-		encoded, _ := json.Marshal(tags)
-		b.WriteString("\n" + `    branchdam:ownedTags="` + escape(string(encoded)) + `"`)
+		b.WriteString("\n" + `    branchdam:ownedTags="` + strings.Join(encoded, ",") + `"`)
 	}
 	b.WriteString(hash)
 	if !s.WrittenAt.IsZero() {
@@ -262,9 +263,14 @@ func declaredOwnership(doc []byte) Ownership {
 		}
 	}
 	if m := ownedTagsRE.FindSubmatch(doc); m != nil {
-		var tags []string
-		if json.Unmarshal([]byte(html.UnescapeString(string(m[1]))), &tags) == nil {
-			own.Tags = tags
+		own.Tags = []string{}
+		for _, part := range strings.Split(string(m[1]), ",") {
+			if part == "" {
+				continue
+			}
+			if tag, err := url.PathUnescape(part); err == nil {
+				own.Tags = append(own.Tags, tag)
+			}
 		}
 	}
 	return own
