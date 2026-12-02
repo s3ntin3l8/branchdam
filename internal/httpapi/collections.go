@@ -34,11 +34,6 @@ const collectionNameMaxRunes = 80
 // collection, so validateListParams strips them.
 var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true}
 
-// listParamsUnsupported are asset-list filters a collection does not
-// store yet, rejected like an unknown key. smart (semantic search) is
-// outside issue #699; its count route has no smart ranking step.
-var listParamsUnsupported = map[string]bool{"smart": true}
-
 // listFilterField is one ListAssetsInput query param, with the rules
 // Huma enforces from its struct tags.
 type listFilterField struct {
@@ -154,7 +149,7 @@ func validateListParams(params map[string]any) (ListAssetsInput, error) {
 			continue
 		}
 		f, ok := listFilterFields[name]
-		if !ok || listParamsUnsupported[name] {
+		if !ok {
 			return ListAssetsInput{}, huma.Error422UnprocessableEntity(fmt.Sprintf("unknown filter %q", name))
 		}
 		field := rv.Field(f.index)
@@ -378,7 +373,7 @@ func (s *Server) handleCollectionCount(ctx context.Context, in *CollectionPathIn
 	if err != nil {
 		return nil, err
 	}
-	f, err := buildAssetFilters(&listIn)
+	f, _, err := s.prepareAssetSearch(ctx, &listIn)
 	if err != nil {
 		return nil, err
 	}

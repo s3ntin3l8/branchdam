@@ -17,6 +17,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 type collectionsOut struct {
@@ -323,11 +324,67 @@ func TestMCPCollections(t *testing.T) {
 	assert.Contains(t, mcpText(denied), "mcp:read")
 }
 
+func TestCollectionSmartSearch(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "smartuser", false, "local")
+	ids := seedCollectionNodes(t, database, "coast-best.jpg", "coast-good.jpg", "coast-unscored.jpg", "inland.jpg")
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.18, MaxResults: 2}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder {
+		return &fakeCLIP{}
+	})
+	for i, score := range map[int]float64{0: 0.9, 1: 0.8, 3: 0.99} {
+		require.NoError(t, idx.Set(model, ids[i], []smartsearch.Frame{{Vec: scoreVec(score)}}))
+	}
+
+	handler := srv.Handler()
+	const path = "/api/v1/collections"
+	get := func(suffix string) *http.Request {
+		return withSessionCookie(http.MethodGet, path+suffix, cookie, nil)
+	}
+	for _, body := range []string{
+		`{"name":"Coast","query":{"smart":"beach","q":"coast"}}`,
+		`{"name":"Unlinked coast","query":{"smart":"beach","q":"coast","graphStatus":"UNLINKED"}}`,
+	} {
+		rr := doCollection(t, handler, withSessionCookie(http.MethodPost, path, cookie, []byte(body)))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var saved collectionDTO
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &saved))
+		assert.Equal(t, "beach", saved.Query["smart"])
+		assert.True(t, saved.QueryValid)
+
+		prefix := fmt.Sprintf("/%d", saved.ID)
+		out := getJSON[collectionAssetsOut](t, handler, get(prefix+"/assets"))
+		require.Len(t, out.Assets, 2)
+		assert.Equal(t, ids[0], out.Assets[0].ID)
+		assert.Equal(t, ids[1], out.Assets[1].ID)
+		require.NotNil(t, out.Assets[0].SmartMatch)
+
+		page := getJSON[collectionAssetsOut](t, handler, get(prefix+"/assets?sort=name_desc&limit=1"))
+		require.Len(t, page.Assets, 1)
+		assert.Equal(t, ids[1], page.Assets[0].ID)
+		count := getJSON[collectionCountOut](t, handler, get(prefix+"/count"))
+		assert.EqualValues(t, 2, count.Total)
+		assert.Equal(t, count.Total, out.Total)
+		assert.Equal(t, count.Total, page.Total)
+
+		cfg.Enabled = false
+		for _, suffix := range []string{"/assets", "/count"} {
+			rr := doCollection(t, handler, get(prefix+suffix))
+			require.Equal(t, http.StatusServiceUnavailable, rr.Code, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), "smartSearch.enabled")
+		}
+		listed := getJSON[collectionsOut](t, handler, get(""))
+		assert.Contains(t, listed.Collections, saved)
+		cfg.Enabled = true
+	}
+}
+
 func TestValidateListParams(t *testing.T) {
-	// Every ListAssetsInput query param except paging and sort is a
-	// collection filter, except the ones listed as unsupported. When the
-	// asset list grows a filter, this fails until validateListParams can
-	// store it.
+	// Every ListAssetsInput query param except paging and sort is a collection
+	// filter. When the list grows a filter, this checks that it can be stored.
 	// Filters whose rules reject an arbitrary "x" get a valid sample.
 	samples := map[string]any{
 		"capturedFrom": "2025-06-01T00:00:00Z",
@@ -338,7 +395,7 @@ func TestValidateListParams(t *testing.T) {
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {
 		name := rt.Field(i).Tag.Get("query")
-		if name == "" || listParamsUnstored[name] || listParamsUnsupported[name] {
+		if name == "" || listParamsUnstored[name] {
 			continue
 		}
 		var v any
@@ -358,7 +415,12 @@ func TestValidateListParams(t *testing.T) {
 		assert.Equal(t, map[string]any{name: reflect.ValueOf(in).Field(i).Interface()}, listParamsMap(in), name)
 	}
 
-	in, err := validateListParams(map[string]any{"limit": float64(9), "offset": float64(2), "sort": "bogus", "person": "Anna"})
+	smart := strings.Repeat("é", 256)
+	in, err := validateListParams(map[string]any{"smart": smart})
+	require.NoError(t, err)
+	assert.Equal(t, smart, in.Smart)
+
+	in, err = validateListParams(map[string]any{"limit": float64(9), "offset": float64(2), "sort": "bogus", "person": "Anna"})
 	require.NoError(t, err)
 	assert.Zero(t, in.Limit)
 	assert.Zero(t, in.Offset)
@@ -374,7 +436,7 @@ func TestValidateListParams(t *testing.T) {
 		{"tag": strings.Repeat("t", 65)},
 		{"uploadedByUserId": "1"},
 		{"unlinkedOnly": float64(1)},
-		{"smart": "beach"},
+		{"smart": strings.Repeat("é", 257)},
 	} {
 		_, err := validateListParams(params)
 		assert.Error(t, err, "%v", params)

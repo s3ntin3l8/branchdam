@@ -24,7 +24,7 @@ describe("collectionQueryFromParams", () => {
 
 describe("collectionHref", () => {
   it("round-trips through the list page URL", () => {
-    const query = { location: "Lisbon", uploadedByUserId: 2, unlinkedOnly: true };
+    const query = { smart: "sunset over the sea", location: "Lisbon", uploadedByUserId: 2, unlinkedOnly: true };
     const href = collectionHref(12, query);
     expect(href.startsWith("/assets?")).toBe(true);
     const params = new URLSearchParams(href.slice("/assets?".length));

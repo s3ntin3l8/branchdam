@@ -50,6 +50,7 @@ export default function CollectionsPage() {
 function describeQuery(query: CollectionQuery): string {
   const parts: string[] = [];
   if (query.q) parts.push(`“${query.q}”`);
+  if (query.smart) parts.push(`“${query.smart}”`);
   if (query.person) parts.push(query.person);
   if (query.location) parts.push(query.location);
   if (query.tag) parts.push(`#${query.tag}`);

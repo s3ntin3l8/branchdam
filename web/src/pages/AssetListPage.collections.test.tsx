@@ -110,11 +110,17 @@ describe("AssetListPage smart collections", () => {
     expect(api.listCollections).not.toHaveBeenCalled();
   });
 
-  it("offers no save button on a describe-it search, which a collection cannot store", async () => {
+  it("saves a describe-it search and its other filters as a collection", async () => {
+    vi.mocked(api.createCollection).mockResolvedValue({ ...LISBON, id: 9, name: "Sunsets", shared: false, ownerUserId: 7 });
     renderAt("/assets?smart=sunset&location=Lisbon");
-    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ smart: "sunset" })));
-    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save as collection" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Save as collection" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Sunsets");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.createCollection).toHaveBeenCalledWith({
+        name: "Sunsets", shared: false, query: { smart: "sunset", location: "Lisbon" },
+      }),
+    );
   });
 
   it("holds the save while my user id is unknown on a my-uploads list", async () => {
