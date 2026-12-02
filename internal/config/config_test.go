@@ -633,3 +633,23 @@ func TestLoadExampleConfigIngestStages(t *testing.T) {
 		}
 	}
 }
+
+func TestStorageLocationWriteSidecarsValidation(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		ok      bool
+		wantMod string
+	}{
+		{"", true, "off"}, {"off", true, "off"}, {"create", true, "create"}, {"merge", true, "merge"},
+		{"overwrite", false, ""}, {"Create", false, ""},
+	} {
+		cfg := Config{StorageLocations: []StorageLocation{{Name: "a", RootPath: "/data/a", WriteSidecars: tc.value}}}
+		err := validateStorageLocations(cfg)
+		if (err == nil) != tc.ok {
+			t.Errorf("writeSidecars %q: err = %v, want ok=%v", tc.value, err, tc.ok)
+		}
+		if tc.ok && cfg.StorageLocations[0].SidecarMode() != tc.wantMod {
+			t.Errorf("writeSidecars %q: mode = %q, want %q", tc.value, cfg.StorageLocations[0].SidecarMode(), tc.wantMod)
+		}
+	}
+}

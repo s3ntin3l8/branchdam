@@ -1300,6 +1300,14 @@ type Querier interface {
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
+	// The values a person (or the assistant) set on a page of nodes: the asset
+	// fields the sidecar write-back owns. Embedded rows are the file's own and
+	// are never written back. node_ids is a JSON array.
+	ListSidecarOwnedFields(ctx context.Context, nodeIds string) ([]ListSidecarOwnedFieldsRow, error)
+	// The tags a person (or the assistant) put on a page of nodes. Embedded,
+	// lineage and auto tags are derived from files and edges and stay out of the
+	// sidecar. node_ids is a JSON array.
+	ListSidecarOwnedTags(ctx context.Context, nodeIds string) ([]ListSidecarOwnedTagsRow, error)
 	ListStorageLocations(ctx context.Context) ([]StorageLocation, error)
 	// Same live-node predicate as ListMediaNodes: not archived, not
 	// trashed, not superseded.

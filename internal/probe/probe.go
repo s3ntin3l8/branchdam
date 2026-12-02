@@ -48,6 +48,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,6 +60,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/metadata"
 )
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
@@ -223,6 +225,80 @@ func SidecarPath(path string) string {
 		return candidate
 	}
 	return ""
+}
+
+// NameSidecarPath is the "<name>.<ext>.xmp" path the sidecar write-back
+// creates next to the media file at path: the unambiguous form (see
+// SidecarPath), never shared with a sibling that has the same stem.
+func NameSidecarPath(path string) string { return nameSidecarPath(path) }
+
+// maxOwnedSidecarBytes bounds how much of a sidecar is read to look for the
+// branchDAM write marker. A larger file is not one branchDAM wrote.
+const maxOwnedSidecarBytes = 4 << 20
+
+// OwnedSidecar reports whether the sidecar at path is a document the sidecar
+// write-back wrote and nobody has changed since (metadata.ParseOwnership), and
+// what it says it owns. Reads only.
+func OwnedSidecar(path string) (metadata.Ownership, bool) { return ownedSidecar(path) }
+
+func ownedSidecar(path string) (metadata.Ownership, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return metadata.Ownership{}, false
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxOwnedSidecarBytes+1))
+	if err != nil || len(data) > maxOwnedSidecarBytes {
+		return metadata.Ownership{}, false
+	}
+	return metadata.ParseOwnership(data)
+}
+
+// ownedFieldKeys are the exiftool keys a sidecar's owned field is read back
+// under (the same keys internal/fields projects its embedded rows from).
+var ownedFieldKeys = map[string]string{
+	"rating": "XMP:Rating", "label": "XMP:Label", "title": "XMP:Title",
+	"caption": "XMP:Description", "creator": "XMP:Creator", "copyright": "XMP:Rights",
+}
+
+// branchdamSidecarKeys are the provenance attributes of branchDAM's own
+// namespace, which exiftool reports under generic XMP names.
+var branchdamSidecarKeys = []string{
+	"XMP:NodeId", "XMP:NodeUuid", "XMP:Marker", "XMP:WrittenAt",
+	"XMP:OwnedFields", "XMP:OwnedTags", "XMP:ContentHash",
+}
+
+// dropOwnedValues removes from a verified branchDAM sidecar's row the values
+// branchDAM itself put there -- the fields and keywords it owns -- so reading
+// its own write back does not project them as embedded metadata (the
+// feedback loop of issue #745). Anything else the document carries, such as a
+// keyword or rating another tool merged in, stays and is ingested as usual.
+func dropOwnedValues(row map[string]any, own metadata.Ownership) {
+	for _, field := range own.Fields {
+		if key := ownedFieldKeys[field]; key != "" {
+			delete(row, key)
+		}
+	}
+	for _, key := range []string{"XMP:Subject", "XMP:HierarchicalSubject"} {
+		value, ok := row[key]
+		if !ok {
+			continue
+		}
+		var kept []any
+		for _, word := range ParseKeywords(keywordsJSON(value)) {
+			if !slices.Contains(own.Tags, word) {
+				kept = append(kept, word)
+			}
+		}
+		if len(kept) == 0 {
+			delete(row, key)
+		} else {
+			row[key] = kept
+		}
+	}
+	for _, key := range branchdamSidecarKeys {
+		delete(row, key)
+	}
 }
 
 // IsSidecarPath reports whether path names a standalone XMP sidecar file --
@@ -713,6 +789,9 @@ func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]an
 	var rows []map[string]any
 	if err := json.Unmarshal(response.stdout, &rows); err != nil || len(rows) == 0 {
 		return nil, nil
+	}
+	if own, ok := ownedSidecar(sidecar); ok {
+		dropOwnedValues(rows[0], own)
 	}
 	return rows[0], nil
 }

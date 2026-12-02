@@ -101,6 +101,10 @@ const (
 	// /api/v1/export/metadata.csv and .zip, issue #744). The details name the
 	// format and how many assets the export selected.
 	EventMetadataExported = "metadata.exported"
+	// The sidecar write-back (issue #745) writing or updating an XMP sidecar
+	// beside an original. Written by the system actor; the details carry the
+	// path, the location's mode and whether the file was created.
+	EventSidecarWritten   = "sidecar.written"
 	EventAssetsBulkEdited = "assets.bulk_edited"
 	// A person setting or clearing an asset's manual location, and the
 	// named-place lifecycle (PUT/DELETE /api/v1/assets/{id}/location,

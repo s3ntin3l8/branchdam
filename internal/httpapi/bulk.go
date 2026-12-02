@@ -522,6 +522,9 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				return nil, huma.Error500InternalServerError("bulk edit assets", err)
 			}
 			committedNodes += len(chunk)
+			if len(ops.addTags)+len(ops.removeTags) > 0 || ops.rating != nil || ops.label != nil || ops.caption != nil {
+				s.markSidecars(chunk...)
+			}
 			errs = append(errs, chunkErrs...)
 			inheritTargets = append(inheritTargets, chunkInherit...)
 

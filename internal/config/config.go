@@ -30,6 +30,11 @@ func validateStorageLocations(cfg Config) error {
 		if !filepath.IsAbs(loc.RootPath) {
 			return fmt.Errorf("storage location %q: rootPath %q must be an absolute path", loc.Name, loc.RootPath)
 		}
+		switch loc.WriteSidecars {
+		case "", WriteSidecarsOff, WriteSidecarsCreate, WriteSidecarsMerge:
+		default:
+			return fmt.Errorf("storage location %q: writeSidecars %q must be one of off, create, merge", loc.Name, loc.WriteSidecars)
+		}
 		if loc.MaxConcurrentReads < 0 {
 			return fmt.Errorf("storage location %q: maxConcurrentReads %d must not be negative (0 means unlimited)", loc.Name, loc.MaxConcurrentReads)
 		}
@@ -646,6 +651,31 @@ type StorageLocation struct {
 	// local SSD waits behind it. Probes are bounded separately by
 	// ingest.probeWorkers.
 	MaxConcurrentReads int `yaml:"maxConcurrentReads"`
+
+	// WriteSidecars opts this location into writing the curated metadata
+	// (ratings, labels, captions, tags a person set in branchDAM) to an XMP
+	// sidecar next to each original: "off" (the default), "create" (write a
+	// sidecar where none exists, and keep refreshing the ones branchDAM wrote)
+	// or "merge" (additionally update the branchDAM-owned properties of a
+	// sidecar another tool wrote, leaving every other property alone).
+	// Original files are never written. config.yaml only; see
+	// docs/configuration.md.
+	WriteSidecars string `yaml:"writeSidecars"`
+}
+
+// WriteSidecars values.
+const (
+	WriteSidecarsOff    = "off"
+	WriteSidecarsCreate = "create"
+	WriteSidecarsMerge  = "merge"
+)
+
+// SidecarMode returns the location's write-back mode, "off" when unset.
+func (s StorageLocation) SidecarMode() string {
+	if s.WriteSidecars == "" {
+		return WriteSidecarsOff
+	}
+	return s.WriteSidecars
 }
 
 // IsVirtual returns whether the storage location is virtual. If Virtual is

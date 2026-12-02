@@ -14,6 +14,7 @@ is no separate scheduler or sidecar to operate.
 | HTTP server (SPA + REST + SSE) | always on | — | `listening addr=...` |
 | Watcher supervisor (`internal/pipeline.WatcherSupervisor`) | continuous, per location | `storageLocations[].watch: true` | started only if any location opts in; per-location fsnotify events aren't logged individually |
 | Sweeper supervisor (`internal/pipeline.SweeperSupervisor`) | periodic, per location (`sweepIntervalSecs`, default 10 min) | `storageLocations[].sweep: true` | same as above |
+| Sidecar write-back (`httpapi` `sidecarWriter`) | debounced, about 5s after a curated-metadata edit | `storageLocations[].writeSidecars: create` or `merge` | `sidecar write-back failed ...` on errors; every write is a `sidecar.written` audit row |
 | Immich sync worker (`internal/sync.Worker`) | polls `remote_sync_state` every 10s, batches of 16 | `immich.apiUrl` + `immich.libraryId` both set and resolved | `sync: immich worker started libraryID=... exportPath=...`; absent entirely if not configured |
 | Agent `event_queue` drainer (`internal/agent.Drainer`) | always on, one query per tick even when idle | none — one global queue, no per-location toggle | — |
 | Thumbnail worker (`internal/thumbs.Worker`) | polls `media_nodes` for `PENDING` every `thumbnails.intervalSecs` (default 5s), batched | `thumbnails.enabled` (default `true`) | `thumbs: worker started cacheDir=...`; absent entirely if disabled or the cache dir couldn't be created |
@@ -252,9 +253,51 @@ contract:
   not understand.
 - `branchdam:writtenAt` -- when the document was produced (RFC 3339, UTC)
 
-The opt-in sidecar write-back (issue #745) reuses this namespace and marker. Nothing in the
-export writes next to the originals -- writing the same XMP beside the files is that later,
-opt-in step, not part of the download.
+- `branchdam:contentHash` -- the SHA-256 of the document with that one attribute line removed.
+  It is what tells a document branchDAM wrote and nobody changed from one another tool edited.
+
+The sidecar write-back (next section) reuses this namespace and marker. Nothing in the export
+writes next to the originals.
+
+## Writing sidecars beside the originals
+
+`storageLocations[].writeSidecars` (`off` by default; see [`configuration.md`](configuration.md))
+opts a location into writing the curated metadata to an XMP sidecar next to each original, so
+other tools see it. Only values a person (or the assistant) set in branchDAM are written:
+`xmp:Rating`, `xmp:Label`, `dc:title`, `dc:description`, `dc:creator`, `dc:rights` and the
+user and assistant tags (`dc:subject`, `lr:hierarchicalSubject`). What the file itself already
+carries, lineage and auto tags, people and the resolved place stay out of it.
+
+- **When:** about five seconds after an edit (field set or cleared, tag added or removed,
+  bulk edit, assistant-tag revert), batched. The pending set lives in memory: edits made in the
+  last seconds before a restart are written on the next edit of that asset, not on startup. A
+  tag that only reaches an asset through lineage does not trigger a write; the edited asset does.
+- **Where:** `<file name>.xmp` (`IMG_1.CR2.xmp`), the unambiguous naming. An existing sidecar is
+  updated under whichever name the scanner reads for that file, except a `<stem>.xmp` that a
+  second media file with the same stem shares (a RAW+JPEG pair), which is left alone.
+  Sidecars, project files, trashed or archived nodes and virtual locations are skipped, and the
+  original is never opened for writing. A node with nothing curated gets no sidecar.
+- **`create`:** writes a sidecar only where none exists, and keeps refreshing the sidecars
+  branchDAM wrote while they are unchanged. A sidecar written by another tool, or one branchDAM
+  wrote that another tool has since changed, is left alone.
+- **`merge`:** additionally updates the branchDAM-owned properties of an existing sidecar and
+  preserves every other one (develop settings, other namespaces and `rdf:Description` blocks,
+  comments, keywords branchDAM did not put there). Keywords are merged item by item. A document
+  that is not a well-formed XMP packet is left unchanged and logged.
+- **Safety:** every write goes through `storage.Guard` (a read-only location is refused before
+  any syscall), to a temporary file that is then linked or renamed into place, so the watcher
+  never sees a half-written sidecar. A new sidecar never replaces one that appeared
+  meanwhile. Each write is recorded in the audit log as `sidecar.written` by the system actor.
+- **No feedback loop:** a scan reads sidecars over the file's own tags, so a sidecar branchDAM
+  wrote would otherwise come back as `embedded` tags and fields. The document therefore carries
+  `branchdam:marker`, `branchdam:contentHash` and the lists of the fields and tags it owns
+  (`branchdam:ownedFields`, `branchdam:ownedTags`). While the hash matches, the scan leaves
+  exactly those values out. Once another tool changes the file the hash no longer matches and
+  everything in it, rating included, is ingested as `embedded` like any third-party sidecar's;
+  a value a person set in branchDAM still wins over it. Keywords or values another tool merged
+  into a branchDAM-written sidecar are not owned, so they are still ingested.
+- The watcher sees the sidecar being written and re-probes the original, which now reads
+  nothing new from it. This costs one probe per write.
 
 ## Storage location safe-field overrides
 

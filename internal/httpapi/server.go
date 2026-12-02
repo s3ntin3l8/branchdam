@@ -288,10 +288,12 @@ type Server struct {
 	// Settings page can compare against its own inlined __BRANCHDAM_BUILD__
 	// and flag a stale local embed (the binary rebuilt but the old
 	// web/dist got embedded again).
-	spaBuildId   string
-	tracker      *pipeline.ScanTracker
-	watcher      *pipeline.WatcherSupervisor
-	geotag       *geotag.Worker
+	spaBuildId string
+	tracker    *pipeline.ScanTracker
+	watcher    *pipeline.WatcherSupervisor
+	geotag     *geotag.Worker
+	// sidecars is the opt-in sidecar write-back (issue #745).
+	sidecars     *sidecarWriter
 	immichPeople peopleSyncer
 	faces        *faces.Worker
 	faceCrops    *faces.Crops
@@ -480,6 +482,7 @@ func New(d Deps) *Server {
 			resetSlots:          make(chan struct{}, resetJobSlots),
 		}
 	}
+	s.sidecars = newSidecarWriter(s)
 	return s
 }
 

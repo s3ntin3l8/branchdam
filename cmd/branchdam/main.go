@@ -730,7 +730,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tusStore, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -779,6 +779,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
 	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tusStore *tusupload.Store,
+	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
 	// Buffered so the goroutine never blocks sending its result, whether or
@@ -912,6 +913,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// Same shape as the face worker: each in-flight embed ends with one
 		// short writer transaction.
 		if !waitBounded(joinCtx, log, "smartWorker.Wait()", smartWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if waitSidecars != nil {
+		// The sidecar write-back's debounce timer and an in-flight flush
+		// (file writes, then one actor_audit write each) end before db.Close.
+		if !waitBounded(joinCtx, log, "sidecar write-back", waitSidecars) {
 			*dbUnsafeToClose = true
 		}
 	}
