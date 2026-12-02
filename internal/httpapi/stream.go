@@ -2,12 +2,15 @@ package httpapi
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 )
 
 var mediaMIMETypes = map[string]string{
@@ -86,6 +89,21 @@ func dispositionFilename(name string) string {
 // of holding a restart open.
 var errStreamShuttingDown = errors.New("asset stream: server shutting down")
 
+const (
+	// streamShutdownWindow bounds how much of the file one ReadFrom window
+	// copies. The copy checks s.shutdown between windows, so a restart is
+	// noticed after at most one window instead of after the whole file.
+	streamShutdownWindow = 256 << 10 // 256 KiB
+
+	// streamWriteIdleTimeout is the rolling write deadline re-armed before
+	// every window. The handler clears http.Server.WriteTimeout so a slow
+	// link can finish a large original, but a write that makes no progress
+	// at all (a peer that stopped reading: TCP zero-window) still has to be
+	// cut off rather than pinning the goroutine, the connection and the open
+	// file until TCP keepalive gives up.
+	streamWriteIdleTimeout = 2 * time.Minute
+)
+
 // shutdownStreamWriter aborts the body once the server begins shutting down.
 // Clearing the write deadline below lets a download outlive
 // http.Server.WriteTimeout, and http.Server.Shutdown does not cancel in-flight
@@ -98,6 +116,10 @@ var errStreamShuttingDown = errors.New("asset stream: server shutting down")
 type shutdownStreamWriter struct {
 	http.ResponseWriter
 	shutdown <-chan struct{}
+	// rc re-arms the rolling write deadline on the underlying connection.
+	// Set by the handler from the unwrapped writer; nil in tests that build
+	// the wrapper directly.
+	rc *http.ResponseController
 }
 
 func (w *shutdownStreamWriter) Write(p []byte) (int, error) {
@@ -105,7 +127,75 @@ func (w *shutdownStreamWriter) Write(p []byte) (int, error) {
 	case <-w.shutdown:
 		return 0, errStreamShuttingDown
 	default:
-		return w.ResponseWriter.Write(p)
+	}
+	w.armWriteDeadline()
+	return w.ResponseWriter.Write(p)
+}
+
+// ReadFrom keeps the copy on the inner writer's ReadFrom path. net/http's
+// ResponseWriter implements it (and forwards to the connection's ReadFrom, the
+// sendfile fast path for an *os.File source); embedding only the
+// http.ResponseWriter interface hides it, which would silently turn every
+// asset download into a 32 KiB Write loop. Copying in bounded windows still
+// lets the shutdown channel be checked between them.
+func (w *shutdownStreamWriter) ReadFrom(r io.Reader) (int64, error) {
+	var total int64
+	for {
+		select {
+		case <-w.shutdown:
+			return total, errStreamShuttingDown
+		default:
+		}
+		w.armWriteDeadline()
+		n, err := w.copyWindow(r)
+		total += n
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return total, nil
+			}
+			return total, err
+		}
+		if n == 0 {
+			return total, nil
+		}
+	}
+}
+
+// copyWindow copies at most streamShutdownWindow bytes from r. http.ServeContent
+// hands io.CopyN its own *io.LimitedReader, so shrinking that window as a nested
+// LimitedReader over the same source preserves the inner ReadFrom/sendfile path;
+// a double-wrapped reader would not be recognised as an *os.File.
+func (w *shutdownStreamWriter) copyWindow(r io.Reader) (int64, error) {
+	rf, ok := w.ResponseWriter.(io.ReaderFrom)
+	if !ok {
+		// No ReadFrom on the inner writer (tests, unusual wrappers): copy
+		// through Write, which checks shutdown and re-arms the deadline on
+		// every chunk.
+		return io.CopyN(writeOnly{w}, r, streamShutdownWindow)
+	}
+	lr, ok := r.(*io.LimitedReader)
+	if !ok {
+		return io.CopyN(writeOnly{w}, r, streamShutdownWindow)
+	}
+	if lr.N <= streamShutdownWindow {
+		return rf.ReadFrom(lr)
+	}
+	sub := &io.LimitedReader{R: lr.R, N: streamShutdownWindow}
+	n, err := rf.ReadFrom(sub)
+	lr.N -= n
+	return n, err
+}
+
+// writeOnly exposes just Write, so io.Copy cannot pick up ReadFrom again and
+// recurse back into the wrapper.
+type writeOnly struct{ io.Writer }
+
+// armWriteDeadline reinstates a generous rolling deadline so a stalled write is
+// eventually aborted. Ignored when the writer has no deadline support (a test
+// recorder) -- there is nothing to arm in that case.
+func (w *shutdownStreamWriter) armWriteDeadline() {
+	if w.rc != nil {
+		_ = w.rc.SetWriteDeadline(clock.Real().Add(streamWriteIdleTimeout))
 	}
 }
 
@@ -172,11 +262,41 @@ func (s *Server) handleAssetStream(w http.ResponseWriter, r *http.Request) {
 	// same fix as the SSE handler (events.go) and the streamed exports
 	// (clearExportWriteDeadline, metadata_export.go). Unlike those, this
 	// response is a plain file copy, so the client going away (a failed
-	// write) and s.shutdown (shutdownStreamWriter) are what bound it.
+	// write), a stalled write (shutdownStreamWriter's rolling deadline) and
+	// s.shutdown (shutdownStreamWriter) are what bound it.
 	// Tolerate a writer without deadline support (e.g. httptest's recorder):
 	// there is nothing to clear in that case.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 
-	http.ServeContent(&shutdownStreamWriter{ResponseWriter: w, shutdown: s.shutdown},
-		r, node.FileName, time.Unix(node.UpdatedAt, 0), f)
+	stream := &shutdownStreamWriter{ResponseWriter: w, shutdown: s.shutdown, rc: rc}
+	// The copy loop notices shutdown between windows, but http.Server.Shutdown
+	// does not interrupt a write that is already blocked on a peer that stopped
+	// reading. Expire that write as soon as shutdown begins so the restart is
+	// not held open for the response's remaining life (or the rolling write
+	// deadline). It stays armed until the handler returns: the copy loop can
+	// re-arm a future deadline in the instant after shutdown closes.
+	if s.shutdown != nil {
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			select {
+			case <-s.shutdown:
+			case <-done:
+				return
+			}
+			ticker := time.NewTicker(50 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				_ = rc.SetWriteDeadline(clock.Real())
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+
+	http.ServeContent(stream, r, node.FileName, time.Unix(node.UpdatedAt, 0), f)
 }

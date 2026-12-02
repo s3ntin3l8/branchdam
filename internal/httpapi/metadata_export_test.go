@@ -385,17 +385,27 @@ func TestExportMetadataStopsOnShutdown(t *testing.T) {
 }
 
 // deadlineRecordingWriter is an http.ResponseWriter that records the write
-// deadlines a handler sets on it. It lets a test prove a streamed handler
-// opted out of the server's absolute http.Server.WriteTimeout without waiting
-// for a real connection to time out.
+// deadlines a handler sets on it, along with how many body bytes had been
+// written at each point. It lets a test prove a streamed handler opted out of
+// the server's absolute http.Server.WriteTimeout without waiting for a real
+// connection to time out, and that it did so before the first byte.
 type deadlineRecordingWriter struct {
 	http.ResponseWriter
-	deadlines []time.Time
+	deadlines     []time.Time
+	deadlineBytes []int64
+	bytesWritten  int64
 }
 
 func (d *deadlineRecordingWriter) SetWriteDeadline(deadline time.Time) error {
 	d.deadlines = append(d.deadlines, deadline)
+	d.deadlineBytes = append(d.deadlineBytes, d.bytesWritten)
 	return nil
+}
+
+func (d *deadlineRecordingWriter) Write(p []byte) (int, error) {
+	n, err := d.ResponseWriter.Write(p)
+	d.bytesWritten += int64(n)
+	return n, err
 }
 
 // TestExportMetadataStreamsOutliveWriteTimeout pins the fix for exports being

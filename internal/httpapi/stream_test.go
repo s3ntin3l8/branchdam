@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -434,8 +435,54 @@ func TestStreamAssetStreamsOutliveWriteTimeout(t *testing.T) {
 	if len(w.deadlines) == 0 {
 		t.Fatal("the stream handler did not touch the write deadline")
 	}
-	if d := w.deadlines[len(w.deadlines)-1]; !d.IsZero() {
-		t.Errorf("write deadline = %v, want it cleared", d)
+	// The window copy re-arms a rolling deadline afterwards, so check the first
+	// entry: it must be the cleared one, and it must be cleared before the first
+	// body byte. ServeContent writes the headers and only then copies the file,
+	// so a clear issued after the copy is too late to save a large download.
+	if !w.deadlines[0].IsZero() {
+		t.Fatalf("first write deadline = %v, want it cleared", w.deadlines[0])
+	}
+	if w.deadlineBytes[0] != 0 {
+		t.Errorf("write deadline cleared after %d body bytes, want before the first", w.deadlineBytes[0])
+	}
+}
+
+// readerFromRecorder is a ResponseWriter that also implements io.ReaderFrom,
+// like net/http's own writer, and records which path the copy took.
+type readerFromRecorder struct {
+	http.ResponseWriter
+	readFromCalls int
+	readFromBytes int64
+}
+
+func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
+	r.readFromCalls++
+	n, err := io.Copy(r.ResponseWriter, src)
+	r.readFromBytes += n
+	return n, err
+}
+
+// TestShutdownStreamWriterReadFromKeepsZeroCopyPath guards the performance half
+// of the shutdown bound: the wrapper must forward to the inner writer's
+// ReadFrom (the sendfile fast path on a real connection) and still check the
+// shutdown channel between bounded windows.
+func TestShutdownStreamWriterReadFromKeepsZeroCopyPath(t *testing.T) {
+	content := bytes.Repeat([]byte("0123456789abcdef"), streamShutdownWindow/8+8)
+	inner := &readerFromRecorder{ResponseWriter: httptest.NewRecorder()}
+	w := &shutdownStreamWriter{ResponseWriter: inner}
+
+	n, err := w.ReadFrom(&io.LimitedReader{R: bytes.NewReader(content), N: int64(len(content))})
+	if err != nil {
+		t.Fatalf("ReadFrom: %v", err)
+	}
+	if n != int64(len(content)) {
+		t.Errorf("ReadFrom copied %d bytes, want %d", n, len(content))
+	}
+	if inner.readFromCalls < 2 {
+		t.Errorf("inner ReadFrom called %d times, want the copy split into windows", inner.readFromCalls)
+	}
+	if inner.readFromBytes != int64(len(content)) {
+		t.Errorf("inner ReadFrom copied %d bytes, want %d", inner.readFromBytes, len(content))
 	}
 }
 
