@@ -180,6 +180,8 @@ func TestCaptureTZBackfillRoute(t *testing.T) {
 	}
 	require.Equal(t, "Asia/Makassar", got[pipeline.CaptureTZMetadataKey])
 	require.Equal(t, "gps", got[pipeline.CaptureTZSourceMetadataKey])
+	runAndWait()
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
 
 	// One job at a time.
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
