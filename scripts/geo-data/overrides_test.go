@@ -41,7 +41,7 @@ func TestWriteCorrections(t *testing.T) {
 	}
 	writeGzip(countriesPath, packed.Bytes())
 	writeGzip(placesPath, []byte("#places\nCorrection\t1\t1\tDE\tRegion\t1000\nSame\t1\t1\tCH\tRegion\t1000\nSea\t10\t10\tDE\tRegion\t1000\nTerritorial\t1.5\t1.5\tUA\tRegion\t1000\n#countries\nDE\tGermany\n"))
-	curated := []byte("#curated subset\nCorrection\t1\t1\tDE\n")
+	curated := []byte("#curated subset\nCorrection\t1\t1\tDE\t1.25\n")
 	if err := os.WriteFile(curatedPath, curated, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +71,17 @@ func TestWriteCorrections(t *testing.T) {
 		}
 		previous = compressed
 	}
-	if err := os.WriteFile(curatedPath, []byte("Stale\t1\t1\tDE\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeCorrections(placesPath, countriesPath, curatedPath, out, reportPath); err == nil || !strings.Contains(err.Error(), "not a foreign-polygon place") {
-		t.Fatalf("stale curated row: %v", err)
+	for _, tc := range []struct {
+		row, wantErr string
+	}{
+		{"Stale\t1\t1\tDE\t1.25\n", "not a foreign-polygon place"},
+		{"Correction\t1\t1\tDE\t1,25\n", "invalid override radius"},
+	} {
+		if err := os.WriteFile(curatedPath, []byte(tc.row), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeCorrections(placesPath, countriesPath, curatedPath, out, reportPath); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+			t.Errorf("curated row %q: error = %v, want %q", tc.row, err, tc.wantErr)
+		}
 	}
 }

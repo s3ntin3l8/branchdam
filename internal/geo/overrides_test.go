@@ -3,6 +3,7 @@ package geo
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -28,8 +29,10 @@ func TestParseOverrides(t *testing.T) {
 		name, row, wantErr string
 	}{
 		{"valid", "#header\n\nKonstanz\t47.6603\t9.1758\tDE\n", ""},
+		{"custom radius", "Konstanz\t47.6603\t9.1758\tDE\t1.25", ""},
 		{"empty curated list", "#header\n", ""},
 		{"bad columns", "Konstanz\t47.6603\t9.1758", "malformed override"},
+		{"extra column", "Konstanz\t47.6603\t9.1758\tDE\t1.25\textra", "malformed override"},
 		{"bad latitude", "Konstanz\tno\t9.1758\tDE", "invalid override"},
 		{"NaN", "Konstanz\tNaN\t9.1758\tDE", "invalid override"},
 		{"infinite longitude", "Konstanz\t47.6603\tInf\tDE", "invalid override"},
@@ -37,6 +40,11 @@ func TestParseOverrides(t *testing.T) {
 		{"unknown country", "Konstanz\t47.6603\t9.1758\tZZ", "invalid override"},
 		{"stale place", "Konstanz\t47.6604\t9.1758\tDE", "no matching place"},
 		{"wrong country", "Konstanz\t47.6603\t9.1758\tCH", "no matching place"},
+		{"empty radius", "Konstanz\t47.6603\t9.1758\tDE\t", "invalid override radius"},
+		{"zero radius", "Konstanz\t47.6603\t9.1758\tDE\t0", "invalid override radius"},
+		{"negative radius", "Konstanz\t47.6603\t9.1758\tDE\t-1", "invalid override radius"},
+		{"NaN radius", "Konstanz\t47.6603\t9.1758\tDE\tNaN", "invalid override radius"},
+		{"infinite radius", "Konstanz\t47.6603\t9.1758\tDE\tInf", "invalid override radius"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := parse(placesGz, countriesGz, gzipOverride(t, tc.row))
@@ -75,24 +83,66 @@ func TestLookupOverrideRadiusAndTerritorialStance(t *testing.T) {
 	}
 }
 
+func TestLookupDeepBorderOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, cc string
+		lat, lon float64
+	}{
+		{"Liubcova", "RO", 44.6589, 21.8956},
+		{"Corabia", "RO", 43.7751, 24.5015},
+		{"Islaz", "RO", 43.7201, 24.7644},
+		{"Büsingen", "DE", 47.6964, 8.6876},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := func(t *testing.T, lat, lon float64) {
+				t.Helper()
+				p, ok := Lookup(lat, lon)
+				if !ok || p.CountryCode != tc.cc || p.City != tc.name {
+					t.Errorf("Lookup(%v, %v) = %+v, %v; want %s/%s", lat, lon, p, ok, tc.cc, tc.name)
+				}
+			}
+			t.Run("centre", func(t *testing.T) {
+				check(t, tc.lat, tc.lon)
+			})
+			for bearing := 0; bearing < 360; bearing += 45 {
+				t.Run(fmt.Sprintf("1 km at %d degrees", bearing), func(t *testing.T) {
+					lat, lon := destination(tc.lat, tc.lon, float64(bearing), 1000)
+					check(t, lat, lon)
+				})
+			}
+		})
+	}
+}
+
 func TestOverrideNearestAndRadius(t *testing.T) {
 	makeEntry := func(lon float64, cc string) entry {
 		return entry{lat: 10, lon: lon, cc: cc, latRads: 10 * math.Pi / 180,
 			cosLat: math.Cos(10 * math.Pi / 180), lonRads: lon * math.Pi / 180}
 	}
-	idx := &index{overrides: []entry{makeEntry(20, "DE"), makeEntry(20.005, "CH")}}
+	idx := &index{overrides: []override{
+		{entry: makeEntry(20, "DE"), radiusKm: defaultOverrideRadiusKm},
+		{entry: makeEntry(20.005, "CH"), radiusKm: 1.25},
+	}}
 	if cc := idx.overrideCountry(10, 20.004, "PL"); cc != "CH" {
 		t.Fatalf("overlapping overrides = %q, want nearest CH", cc)
 	}
-	idx.overrides[1] = makeEntry(20, "CH")
+	idx.overrides[1].entry = makeEntry(20, "CH")
 	if cc := idx.overrideCountry(10, 20, "PL"); cc != "DE" {
 		t.Fatalf("tie = %q, want first DE", cc)
 	}
-	for _, metres := range []float64{999, 1001} {
-		lat, lon := destination(10, 20, 90, metres)
+	for _, tc := range []struct {
+		metres float64
+		wantCC string
+	}{
+		{999, "DE"},
+		{1001, "CH"},
+		{1249, "CH"},
+		{1251, ""},
+	} {
+		lat, lon := destination(10, 20, 90, tc.metres)
 		cc := idx.overrideCountry(lat, lon, "PL")
-		if (cc == "DE") != (metres < 1000) {
-			t.Fatalf("%v m: country = %q", metres, cc)
+		if cc != tc.wantCC {
+			t.Errorf("%v m: country = %q, want %q", tc.metres, cc, tc.wantCC)
 		}
 	}
 }
@@ -142,7 +192,7 @@ func TestOverrideDoesNotRelabelNeighbourPlace(t *testing.T) {
 			if e.cc == o.cc {
 				continue
 			}
-			if DistanceKm(o.lat, o.lon, e.lat, e.lon) > overrideRadiusKm {
+			if DistanceKm(o.lat, o.lon, e.lat, e.lon) > o.radiusKm {
 				continue
 			}
 			polyCC, _ := poly.Contains(idx.boundaries, e.lon, e.lat)

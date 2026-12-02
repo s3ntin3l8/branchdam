@@ -703,7 +703,9 @@ polygon, not from the place, so near a border it follows the polygon
 rather than the nearest town; the city is then picked among the places of
 that country only. The 1:10m boundary is simplified to about a kilometre.
 A curated `internal/geo/data/overrides.tsv.gz` corrects confirmed simplification
-errors: within 1 km of a listed place, its country wins and city selection
+errors within a circle around each listed place. The optional fifth TSV column,
+`radius_km`, sets a positive finite radius in kilometres and defaults to 1 km
+when omitted. Inside the circle, the listed country wins and city selection
 still uses the existing coverage rule. If overrides overlap, the nearest wins
 (table order breaks ties). A correction stands down where the polygon country
 has a place of its own within 250 m, so the twin town across the border keeps
@@ -718,7 +720,7 @@ a foreign polygon with both codes. This report is for manual curation, not an
 automatic override list: every candidate is checked against the place's country
 and administrative unit, the confirmed ones are added to
 `scripts/geo-data/overrides.tsv`, and the rows left out are recorded there with
-their reason. Geo version 4 refreshes previously stored names.
+their reason. Geo version 5 refreshes previously stored names.
 
 `places` are named areas a person defines (centre and `radius_m`).
 `node_places` lists which located nodes fall inside each one. It is

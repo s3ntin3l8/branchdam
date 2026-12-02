@@ -11,9 +11,8 @@ import (
 	"strings"
 )
 
-// A fixed, small radius corrects polygon simplification without extending a
-// large city's population-based coverage across the border.
-const overrideRadiusKm = 1.0
+// Most corrections need only a small circle around the place centre.
+const defaultOverrideRadiusKm = 1.0
 
 // overrideSkipKm is how close a place of the country the polygon gives a
 // point must be for a curated override to stand down. An override names the
@@ -26,6 +25,11 @@ const overrideSkipKm = 0.25
 
 //go:embed data/overrides.tsv.gz
 var overridesGz []byte
+
+type override struct {
+	entry
+	radiusKm float64
+}
 
 func (idx *index) parseOverrides(data []byte) error {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
@@ -40,7 +44,7 @@ func (idx *index) parseOverrides(data []byte) error {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != 4 {
+		if len(f) != 4 && len(f) != 5 {
 			return fmt.Errorf("geo: malformed override %q", line)
 		}
 		lat, err1 := strconv.ParseFloat(f[1], 64)
@@ -48,13 +52,20 @@ func (idx *index) parseOverrides(data []byte) error {
 		if err1 != nil || err2 != nil || !Valid(lat, lon) || idx.countries[f[3]] == "" {
 			return fmt.Errorf("geo: invalid override %q", line)
 		}
+		radiusKm := defaultOverrideRadiusKm
+		if len(f) == 5 {
+			radiusKm, err = strconv.ParseFloat(f[4], 64)
+			if err != nil || radiusKm <= 0 || math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) {
+				return fmt.Errorf("geo: invalid override radius %q", line)
+			}
+		}
 		// Curated rows must still identify a place in this dataset after
 		// a rebuild; a stale coordinate should fail Ready, not move a border.
 		found := false
 		for _, i := range idx.cells[cellOf(lat, lon)] {
 			e := idx.entries[i]
 			if e.name == f[0] && e.lat == lat && e.lon == lon && e.cc == f[3] {
-				idx.overrides = append(idx.overrides, e)
+				idx.overrides = append(idx.overrides, override{entry: e, radiusKm: radiusKm})
 				found = true
 				break
 			}
@@ -70,8 +81,8 @@ func (idx *index) parseOverrides(data []byte) error {
 }
 
 // overrideCountry returns the curated country code for a point, or "" to keep
-// the country the polygon gives it. The nearest override within the radius
-// wins; equal distances retain the curated table order.
+// the country the polygon gives it. The nearest override whose circle
+// contains the point wins; equal distances retain the curated table order.
 //
 // An override stands down where the polygon country has a place of its own
 // within overrideSkipKm: the curated correction names the place it lists and
@@ -84,7 +95,7 @@ func (idx *index) overrideCountry(lat, lon float64, polyCC string) string {
 	for _, e := range idx.overrides {
 		km := haversineRad(latR, cosLat, lonR, e.latRads, e.cosLat, e.lonRads)
 		// Equal distances retain curated table order, deterministically.
-		if km <= overrideRadiusKm && km < nearest {
+		if km <= e.radiusKm && km < nearest {
 			cc, nearest = e.cc, km
 		}
 	}
