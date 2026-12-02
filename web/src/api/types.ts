@@ -435,7 +435,7 @@ export interface ScanJob {
   id: number;
   // TAG_SUGGESTIONS is a tag-rule suggestion job: no storage location;
   // filesSeen counts prompts scored, filesFailed prompts not encoded.
-  kind: "FULL_SCAN" | "INCREMENTAL" | "WATCH" | "TAG_SUGGESTIONS";
+  kind: "FULL_SCAN" | "INCREMENTAL" | "WATCH" | "TAG_SUGGESTIONS" | "CAPTURE_TZ_BACKFILL";
   state: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
   filesSeen: number;
   filesHashed: number;
@@ -1151,11 +1151,16 @@ export type SettingsFieldType =
   | "bool"
   | "stringList"
   | "pathRewriteList"
-  | "cameraClockOffsetList";
+  | "cameraClockOffsetList"
+  | "cameraTimezoneList";
 
 export interface CameraClockOffset {
   camera: string;
   offsetSeconds: number;
+}
+export interface CameraTimezone {
+  camera: string;
+  timezone: string;
 }
 export type SettingsApplyMode = "live" | "restart" | "never";
 export type SettingsFieldSource = "override" | "config";

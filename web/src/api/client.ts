@@ -413,6 +413,8 @@ export const api = {
     request<TagRulePreview>(`/api/v1/tag-rules/${id}/preview`, { method: "POST" }),
   listTagRuleSuggestions: () => request<TagRuleSuggestions>("/api/v1/tag-rules/suggestions"),
   runTagRuleSuggestions: () => request<{ jobId: number }>("/api/v1/tag-rules/suggestions/run", { method: "POST" }),
+  runCaptureTimezoneBackfill: () =>
+    request<{ jobId: number }>("/api/v1/metadata/capture-timezone/backfill", { method: "POST" }),
   acceptTagRuleSuggestion: (prompt: string) =>
     request<TagRule>(`/api/v1/tag-rules/suggestions/${encodeURIComponent(prompt)}/accept`, { method: "POST" }),
   listCollections: () => request<{ collections: Collection[] }>("/api/v1/collections"),

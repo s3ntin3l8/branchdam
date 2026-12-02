@@ -138,6 +138,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/tag-rules/{id}/preview", s.handlePreviewSavedTagRule)
 	huma.Get(api, "/api/v1/tag-rules/suggestions", s.handleListTagRuleSuggestions)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/run", s.handleRunTagRuleSuggestions)
+	huma.Post(api, "/api/v1/metadata/capture-timezone/backfill", s.handleRunCaptureTZBackfill)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/{prompt}/accept", s.handleAcceptTagRuleSuggestion)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
@@ -2579,7 +2580,8 @@ func (s *Server) handleStartScan(ctx context.Context, in *StartScanInput) (*Star
 			}
 			return true
 		},
-		Tracker: s.tracker, Shutdown: s.shutdown,
+		CaptureZones: s.captureZones,
+		Tracker:      s.tracker, Shutdown: s.shutdown,
 		Nudge: func() {
 			if s.hub != nil {
 				s.hub.Broadcast()
@@ -4854,4 +4856,13 @@ func (s *Server) handleListUsers(ctx context.Context, in *ListUsersInput) (*List
 	}
 	out.Body.Total = total
 	return out, nil
+}
+
+// captureZones is the live zone-less capture time configuration
+// (cameraTimezones, metadata.defaultTimezone) handed to pipeline.ScanDeps.
+func (s *Server) captureZones() pipeline.ZoneSettings {
+	if cfg := s.cfg(); cfg != nil {
+		return pipeline.ZoneSettingsFromConfig(*cfg)
+	}
+	return pipeline.ZoneSettings{}
 }

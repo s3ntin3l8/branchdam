@@ -539,6 +539,7 @@ type Querier interface {
 	// many. See docs/schema.md's sqlc risk note for the json_each(CAST(...))
 	// spelling this needs to stay within SQLite's bound-parameter limit.
 	GetMediaNodesByUUIDs(ctx context.Context, nodeUuids string) ([]GetMediaNodesByUUIDsRow, error)
+	GetNodeCapturedAt(ctx context.Context, id int64) (sql.NullInt64, error)
 	GetNodeCreator(ctx context.Context, nodeUuid string) (string, error)
 	GetNodeLocation(ctx context.Context, nodeID int64) (NodeLocation, error)
 	// Reads a single internal metadata value (e.g. internal:phash_source) for
@@ -827,6 +828,14 @@ type Querier interface {
 	// sqlc's SQLite type inference can't see that this query's own WHERE makes
 	// the result always non-NULL.
 	ListCameraModelFacets(ctx context.Context) ([]string, error)
+	// Capture-time zone backfill: live nodes whose capture time was read from a
+	// zone-less tag (internal:capture_time_source = exif_local), after the cursor
+	// id, with the evidence the zone order may use: the node's OWN GPS (exiftool
+	// Composite:GPS* rows, never node_locations, which can be inherited or
+	// suggested) and the zone (and the step that chose it) a previous run
+	// already applied. Keyset-paged so no
+	// statement holds the reader longer than one batch.
+	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Every stored frame vector of one model, for loading the in-memory index.
 	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
@@ -1773,6 +1782,9 @@ type Querier interface {
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
+	// Backfill write: only the capture time, so a concurrent scan's promoted
+	// columns are not rewritten from a stale read.
+	SetNodeCapturedAt(ctx context.Context, arg SetNodeCapturedAtParams) error
 	// Records the paired device that created a node through the agent API.
 	// First writer wins: a node's creator never changes.
 	SetNodeCreator(ctx context.Context, arg SetNodeCreatorParams) error

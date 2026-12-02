@@ -26,6 +26,7 @@ const kindBadge: Record<ScanJob["kind"], string> = {
   INCREMENTAL: "bg-amber-950 text-amber-300 border-amber-800",
   WATCH: "bg-purple-950 text-purple-300 border-purple-800",
   TAG_SUGGESTIONS: "bg-teal-950 text-teal-300 border-teal-800",
+  CAPTURE_TZ_BACKFILL: "bg-cyan-950 text-cyan-300 border-cyan-800",
 };
 
 function getJobStateDisplay(job: Pick<ScanJob, "kind" | "state">): {
@@ -57,7 +58,12 @@ function getJobStateDisplay(job: Pick<ScanJob, "kind" | "state">): {
     CANCELLED: "bg-neutral-800 text-neutral-400 border-neutral-700",
   };
 
-  const what = job.kind === "TAG_SUGGESTIONS" ? "Tag suggestion job" : "Scan";
+  const what =
+    job.kind === "TAG_SUGGESTIONS"
+      ? "Tag suggestion job"
+      : job.kind === "CAPTURE_TZ_BACKFILL"
+        ? "Capture-time zone backfill"
+        : "Scan";
   const titleMap: Partial<Record<ScanJob["state"], string>> = {
     RUNNING: `${what} in progress`,
     COMPLETED: `${what} completed successfully`,
@@ -241,6 +247,7 @@ export default function IngestJobsPage() {
               <option value="INCREMENTAL">INCREMENTAL</option>
               <option value="WATCH">WATCH</option>
               <option value="TAG_SUGGESTIONS">SUGGESTIONS</option>
+              <option value="CAPTURE_TZ_BACKFILL">CAPTURE_TZ_BACKFILL</option>
             </select>
           </div>
 
@@ -337,8 +344,8 @@ export default function IngestJobsPage() {
                         {j.lastError || "—"}
                       </td>
                       <td className="py-2.5 px-4 text-right">
-                        {/* A tag suggestion job is not a scan: it cannot be cancelled here. */}
-                        {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" ? (
+                        {/* A tag suggestion or capture-time backfill job is not a scan: it cannot be cancelled here. */}
+                        {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" && j.kind !== "CAPTURE_TZ_BACKFILL" ? (
                           <button
                             type="button"
                             disabled={cancelMutation.isPending}

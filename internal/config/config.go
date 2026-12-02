@@ -17,6 +17,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
+	"github.com/s3ntin3l8/branchdam/internal/tz"
 )
 
 var envVarRe = regexp.MustCompile(`\$\{([^}]+)\}`)
@@ -123,6 +124,11 @@ type Config struct {
 	// matching (keyed by camera_serial, falling back to camera_model).
 	CameraClockOffsets []CameraClockOffset `yaml:"cameraClockOffsets"`
 
+	// CameraTimezones names the IANA zone a camera's zone-less capture times
+	// are in (keyed by camera_serial, falling back to camera_model). It is
+	// the second step of the capture-zone order, after the node's own GPS.
+	CameraTimezones []CameraTimezone `yaml:"cameraTimezones"`
+
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Pruning    Pruning    `yaml:"pruning"`
 	Ingest     Ingest     `yaml:"ingest"`
@@ -213,6 +219,10 @@ type Metadata struct {
 	// telemetry proxy, or its winning parent) to a city, region and
 	// country offline, and matches it against named places (default true).
 	AutoLocation bool `yaml:"autoLocation"`
+	// DefaultTimezone is the IANA zone a zone-less capture time falls back
+	// to when neither the node's own GPS nor cameraTimezones names one.
+	// Empty means UTC, which is how such a time was always read.
+	DefaultTimezone string `yaml:"defaultTimezone"`
 }
 
 // MCP configures the in-process Model Context Protocol server.
@@ -382,6 +392,14 @@ const MaxCameraClockOffsetSeconds = 7 * 24 * 3600
 type CameraClockOffset struct {
 	Camera        string `json:"camera" yaml:"camera"`
 	OffsetSeconds int    `json:"offsetSeconds" yaml:"offsetSeconds"`
+}
+
+// CameraTimezone records the IANA time zone a camera's clock shows when a
+// capture time carries no zone of its own. Camera is keyed by
+// media_nodes.camera_serial, falling back to media_nodes.camera_model.
+type CameraTimezone struct {
+	Camera   string `json:"camera" yaml:"camera"`
+	Timezone string `json:"timezone" yaml:"timezone"`
 }
 
 // Authz configures group-based authorization (internal/auth, PR 2 / issue 37).
@@ -833,7 +851,45 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 
+	if err := validateCaptureTimezones(cfg); err != nil {
+		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
 	return cfg, nil
+}
+
+// ValidateTimezoneName reports why name is not usable as a capture time
+// zone: it must be an IANA name this build can load. Empty is allowed by the
+// callers that treat it as "unset"; "Local" is refused because it would make
+// the stored time depend on the server's own zone.
+func ValidateTimezoneName(name string) error {
+	if !tz.Valid(name) {
+		return fmt.Errorf("%q is not an IANA time zone name (e.g. Europe/Berlin)", name)
+	}
+	return nil
+}
+
+func validateCaptureTimezones(cfg Config) error {
+	if d := strings.TrimSpace(cfg.Metadata.DefaultTimezone); d != "" {
+		if err := ValidateTimezoneName(d); err != nil {
+			return fmt.Errorf("metadata.defaultTimezone: %w", err)
+		}
+	}
+	seen := make(map[string]struct{}, len(cfg.CameraTimezones))
+	for i, entry := range cfg.CameraTimezones {
+		cam := strings.TrimSpace(entry.Camera)
+		if cam == "" {
+			return fmt.Errorf("cameraTimezones[%d]: camera cannot be empty", i)
+		}
+		if _, dup := seen[cam]; dup {
+			return fmt.Errorf("cameraTimezones[%d]: duplicate camera %q", i, cam)
+		}
+		if err := ValidateTimezoneName(strings.TrimSpace(entry.Timezone)); err != nil {
+			return fmt.Errorf("cameraTimezones[%d]: %w", i, err)
+		}
+		seen[cam] = struct{}{}
+	}
+	return nil
 }
 
 func validateCameraClockOffsets(cfg Config) error {

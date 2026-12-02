@@ -452,6 +452,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		DisablePerceptualHash: !perceptualHashEnabled,
 		Log:                   s.log,
 		AutoInheritMetadata:   autoInheritEnabled,
+		CaptureZones:          s.captureZones,
 		StartedByUserID:       params.UserID,
 	}
 	targetStorageLoc := storage.Location{

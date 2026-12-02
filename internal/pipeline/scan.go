@@ -61,8 +61,12 @@ type ScanDeps struct {
 	Dedup *workers.Deduper[string]
 	// ReadLimiter bounds per-location hash-stage concurrency
 	// (storageLocations[].maxConcurrentReads). nil means unlimited.
-	ReadLimiter           *ReadLimiter
-	Engine                *graph.Engine
+	ReadLimiter *ReadLimiter
+	Engine      *graph.Engine
+	// CaptureZones returns the live zone settings (config cameraTimezones and
+	// metadata.defaultTimezone) a zone-less capture time is resolved with
+	// (ResolveCaptureZone). nil resolves every such time in UTC, as before.
+	CaptureZones          func() ZoneSettings
 	FullHashPolicy        string // "always" | "tier3_and_collision" (default) | "never"
 	DisablePerceptualHash bool   // when true, disables pHash extraction for images
 	Log                   *slog.Logger
@@ -1394,6 +1398,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.MetadataConflicts = exif.MetadataConflicts
 			result.ExifProbed = true
 			phashOrientation = max(1, exif.Orientation)
+			deps.resolveCaptureZone(result)
 		}
 	}
 
@@ -1494,4 +1499,25 @@ func (d ScanDeps) logOrDiscard() *slog.Logger {
 		return d.Log
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+// resolveCaptureZone reads a zone-less capture time in its zone (see
+// ResolveCaptureZone). The node's own GPS is its EXIF position, or for a DJI
+// clip the position in its own .srt sidecar (read here, outside any
+// transaction, through the Guard). Nothing inherited or suggested is used.
+func (d ScanDeps) resolveCaptureZone(result *Result) {
+	if result.CapturedAtSource != probe.CaptureSourceExifLocal {
+		return
+	}
+	var zs ZoneSettings
+	if d.CaptureZones != nil {
+		zs = d.CaptureZones()
+	}
+	var in ZoneInput
+	if result.GPSLatitude == nil || result.GPSLongitude == nil {
+		if lat, lon, ok := SidecarGPS(d.Guard, result.Path); ok {
+			in.Lat, in.Lon = &lat, &lon
+		}
+	}
+	ResolveCaptureZone(result, zs, in)
 }

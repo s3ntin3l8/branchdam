@@ -30,6 +30,7 @@ const (
 	KindStringList
 	KindPathRewriteList
 	KindCameraClockOffsetList
+	KindCameraTimezoneList
 )
 
 func (k Kind) String() string {
@@ -46,6 +47,8 @@ func (k Kind) String() string {
 		return "pathRewriteList"
 	case KindCameraClockOffsetList:
 		return "cameraClockOffsetList"
+	case KindCameraTimezoneList:
+		return "cameraTimezoneList"
 	default:
 		return "unknown"
 	}
@@ -720,6 +723,62 @@ var metadataFields = []Field{
 		Editable: true,
 		Doc:      "Per-camera clock offsets (in seconds) added to capture time when matching location suggestions. Keyed by camera serial, falling back to camera model.",
 	},
+	{
+		Key:      "metadata.defaultTimezone",
+		Type:     KindString,
+		Label:    "Default Time Zone",
+		Group:    "Metadata",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Metadata.DefaultTimezone },
+		Set:      func(cfg *config.Config, v any) error { cfg.Metadata.DefaultTimezone = v.(string); return nil },
+		Validate: validTimezoneOrEmpty,
+		Editable: true,
+		Doc:      "IANA time zone (e.g. Europe/Berlin) a capture time with no zone of its own is read in, when neither the asset's own GPS position nor a per-camera time zone names one. Empty means UTC. Applies to files indexed from now on; use the capture-time backfill to fix existing ones.",
+	},
+	{
+		Key:   "cameraTimezones",
+		Type:  KindCameraTimezoneList,
+		Label: "Camera Time Zones",
+		Group: "Metadata",
+		Apply: ApplyLive,
+		Get: func(cfg *config.Config) any {
+			if cfg.CameraTimezones == nil {
+				return []config.CameraTimezone{}
+			}
+			return cfg.CameraTimezones
+		},
+		Set: func(cfg *config.Config, v any) error {
+			list, ok := v.([]config.CameraTimezone)
+			if !ok {
+				return fmt.Errorf("must be a list of camera time zones")
+			}
+			cfg.CameraTimezones = list
+			return nil
+		},
+		Validate: func(v any) error {
+			list, ok := v.([]config.CameraTimezone)
+			if !ok {
+				return fmt.Errorf("must be a list of camera time zones")
+			}
+			seen := make(map[string]struct{}, len(list))
+			for i, item := range list {
+				cam := strings.TrimSpace(item.Camera)
+				if cam == "" {
+					return fmt.Errorf("item %d: 'camera' cannot be empty", i)
+				}
+				if _, dup := seen[cam]; dup {
+					return fmt.Errorf("item %d: duplicate camera %q", i, cam)
+				}
+				if err := config.ValidateTimezoneName(strings.TrimSpace(item.Timezone)); err != nil {
+					return fmt.Errorf("item %d: 'timezone': %w", i, err)
+				}
+				seen[cam] = struct{}{}
+			}
+			return nil
+		},
+		Editable: true,
+		Doc:      "IANA time zone each camera's clock shows, for capture times with no zone of their own and no GPS position. Keyed by camera serial, falling back to camera model.",
+	},
 }
 
 var facesFields = []Field{
@@ -1053,4 +1112,17 @@ func Lookup(key string) (Field, bool) {
 		}
 	}
 	return Field{}, false
+}
+
+// validTimezoneOrEmpty accepts "" (unset) or an IANA zone name this build can
+// load.
+func validTimezoneOrEmpty(v any) error {
+	name, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil
+	}
+	return config.ValidateTimezoneName(strings.TrimSpace(name))
 }

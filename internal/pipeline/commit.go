@@ -947,7 +947,8 @@ func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID 
 		return nil
 	}
 	for row := range prior {
-		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix)) {
+		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix) &&
+			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey) {
 			continue
 		}
 		if _, ok := internal[row.key]; !ok {
@@ -1175,6 +1176,10 @@ func internalMetadata(r Result) map[string]string {
 	if r.CapturedAtSource != "" {
 		kv[probe.CaptureTimeSourceMetadataKey] = r.CapturedAtSource
 	}
+	if r.CaptureTZ != "" {
+		kv[CaptureTZMetadataKey] = r.CaptureTZ
+		kv[CaptureTZSourceMetadataKey] = r.CaptureTZSource
+	}
 	if r.PHashSource != "" {
 		kv[probe.PHashSourceMetadataKey] = r.PHashSource
 	}
@@ -1241,6 +1246,18 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 			return err
 		}
 		internal := internalMetadata(r)
+		if internal == nil {
+			internal = make(map[string]string, 2)
+		}
+		// This path re-reads tags only; it never resolves the capture zone,
+		// so the zone a scan or the backfill recorded must survive it. Its
+		// stored instant is already corrected, and without these rows the
+		// backfill would read it as a wall time and shift it again.
+		for _, key := range []string{CaptureTZMetadataKey, CaptureTZSourceMetadataKey} {
+			if v, ok := prior[metadataRowKey{"internal", key}]; ok {
+				internal[key] = v
+			}
+		}
 		if err := persistMetadata(ctx, q, nodeID, "internal", internal, metadataCap, log); err != nil {
 			return err
 		}

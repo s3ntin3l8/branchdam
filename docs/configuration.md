@@ -53,7 +53,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`,
-  `metadata.autoInherit`, `cameraClockOffsets`.
+  `metadata.autoInherit`, `metadata.defaultTimezone`, `cameraClockOffsets`, `cameraTimezones`.
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
   `agent.replayWindowSecs`, `agent.signedMaxBodyBytes`, `agent.skipSignaturePaths`.
@@ -201,6 +201,7 @@ reported per stage by `GET /api/v1/progress` and `GET /api/v1/jobs` under `queue
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `autoInherit` | bool | `true` | Automated EXIF/XMP identity-metadata inheritance from the winning parent edge to the child on edge confirmation or auto-acceptance. **On by default, and it rewrites the child file in place** (`exiftool -overwrite_original`, allow-listed identity tags only -- the EXIF camera fields, GPS, and the resolved place names (city, region, country, ISO country code) written as IPTC/XMP location tags -- through `storage.Guard`, so never on a read-only tier). A field the child's file already carries is never overwritten -- the plan reads the child's file to find out, so a city an editor or the user wrote into it survives even on assets indexed before the place names were recorded. Turn it off to keep every file byte-for-byte as ingested. Live-editable via the settings API. |
+| `defaultTimezone` | string | `""` | IANA time zone (e.g. `Europe/Berlin`) a capture time with **no zone of its own** is read in when neither the asset's own GPS position nor a `cameraTimezones` entry names one. Empty means UTC, which is how such a time was always read. An unknown name is refused by the settings API and by `config.yaml` validation. See [Capture-time zones](#capture-time-zones). Live-editable via the settings API. |
 | `autoLocation` | bool | `true` | Resolve each asset's GPS point (its own EXIF, a DJI `.srt` telemetry proxy, or its winning parent) to city, region and country, and match it against named places. Fully offline: an embedded GeoNames extract and Natural Earth country boundaries, no network calls. Manual locations are never changed. Writes only database rows, except that when `autoInherit` is on, resolving a node's location re-runs inheritance for that node so the newly resolved place reaches an inheritance child's file without waiting for another scan. Live-editable via the settings API. |
 
 ## `map`
@@ -326,6 +327,59 @@ cameraClockOffsets:
 `cameraClockOffsets` is registered with `applyMode: "live"` and `editable: true` — UI overrides
 via the Settings page or `PUT /api/v1/settings` take effect on the next location-suggestion pass
 without a restart. Reverting the override restores the list from `config.yaml`.
+
+## `cameraTimezones`
+
+The IANA time zone a camera's clock shows, for capture times that carry no zone. Keyed by
+`media_nodes.camera_serial`, falling back to `media_nodes.camera_model` (the serial is tried first).
+Names are validated against the IANA database (`Local` is refused). Editable in Settings.
+
+```yaml
+cameraTimezones:
+  - camera: "Canon EOS 600D"
+    timezone: "Europe/Berlin"
+```
+
+`cameraTimezones` is `applyMode: "live"` and `editable: true`; it applies to files indexed from then
+on, and to existing ones when the backfill below runs. Reverting the override restores the list from
+`config.yaml`.
+
+### Capture-time zones
+
+A capture time with no zone (`internal:capture_time_source = exif_local`, e.g. a Canon EOS 600D clip
+with `EXIF:DateTimeOriginal` and no `OffsetTimeOriginal`) is the camera's wall clock. It is read in
+the first zone this order yields, and `media_nodes.captured_at_unix` stores the resulting instant:
+
+1. **The zone at the node's own GPS position**: its own EXIF position, or for a DJI MP4/MOV the first
+   fix of its own `.srt` sidecar (same directory and stem, read through `storage.Guard`; DJI Neo 2
+   clips carry no GPS in the MP4). An inherited or suggested location is never used: it is derived
+   from capture times and edges, so it would be circular. The zone comes from an embedded,
+   offline timezone-boundary dataset (`internal/tz`), including the `Etc/GMT±N` zones over open water.
+2. **`cameraTimezones`** for the camera (serial, then model).
+3. **`metadata.defaultTimezone`**, UTC when empty.
+
+The zone and the step that chose it are recorded as `node_metadata` rows (`source = internal`):
+`internal:capture_tz` (IANA name, `UTC` included) and `internal:capture_tz_source` (`gps`, `camera` or
+`default`). `capture_time_source` stays `exif_local`. Times that carry an offset, `quicktime_utc` and
+the other sources are never touched.
+
+A scan applies the order to every file it probes. For files indexed earlier, **Settings → Capture-time
+zone backfill** (`POST /api/v1/metadata/capture-timezone/backfill`, admin only) starts a one-off job of
+kind `CAPTURE_TZ_BACKFILL`, listed under Ingest Jobs. It pages through the `exif_local` nodes in small
+writer transactions (50 rows at most, no file I/O inside; a row a scan changed in between is
+skipped), recovers the wall time through the zone already recorded so running it twice never shifts a
+time twice, and re-runs edge resolution for the nodes whose time moved. A node placed by its own GPS
+whose position is unreadable on a later run (its `.srt` sidecar gone, the file offline) keeps its
+recorded zone instead of falling back to the camera or default zone. Re-resolution goes through the
+same engine as a scan: with `metadata.autoInherit` on, a newly linked child can have its identity tags
+written in place, exactly as after a scan. A human-confirmed or rejected edge still outranks any automated one;
+because edges are never deleted, an automatic edge that no longer fits the new time stays until a
+person rejects it. Its jobs-list counters are the nodes examined and the nodes whose time moved; a
+batch that fails ends the job `FAILED` rather than counting per-file failures. Only one backfill
+runs at a time (`409` otherwise). Starting it is audited as
+`metadata.capture_tz_backfill_run`. The zone dataset's licence (ODbL 1.0) is in the README.
+
+Clock offsets are a separate concern and are not applied to the stored time.
 
 ## `storageLocations`
 

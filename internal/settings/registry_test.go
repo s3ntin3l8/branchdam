@@ -44,6 +44,8 @@ func TestFieldsWellFormed(t *testing.T) {
 			sample = []config.PathRewrite{{From: "x", To: "y"}}
 		case KindCameraClockOffsetList:
 			sample = []config.CameraClockOffset{{Camera: "X100V", OffsetSeconds: 3600}}
+		case KindCameraTimezoneList:
+			sample = []config.CameraTimezone{{Camera: "EOS 600D", Timezone: "Europe/Berlin"}}
 		default:
 			t.Fatalf("field %q has unhandled Kind %v", f.Key, f.Type)
 		}
@@ -95,6 +97,19 @@ func equalAny(a, b any) bool {
 		}
 		for i := range ac {
 			if ac[i] != bc[i] {
+				return false
+			}
+		}
+		return true
+	}
+	at, atok := a.([]config.CameraTimezone)
+	bt, btok := b.([]config.CameraTimezone)
+	if atok || btok {
+		if !atok || !btok || len(at) != len(bt) {
+			return false
+		}
+		for i := range at {
+			if at[i] != bt[i] {
 				return false
 			}
 		}

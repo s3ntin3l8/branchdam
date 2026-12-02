@@ -54,6 +54,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/sync"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/tusupload"
+	"github.com/s3ntin3l8/branchdam/internal/tzbackfill"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 	"github.com/s3ntin3l8/branchdam/web"
@@ -347,6 +348,9 @@ func main() {
 		os.Exit(1)
 	}
 
+	captureZones := func() pipeline.ZoneSettings {
+		return pipeline.ZoneSettingsFromConfig(*settingsStore.Effective())
+	}
 	var supervisor *pipeline.WatcherSupervisor
 	if len(watched) > 0 {
 		watchedLocs, err := resolveWatchedLocations(ctx, database, watched)
@@ -362,6 +366,7 @@ func main() {
 			ProbePool: probePool, Dedup: ingestDedup, ReadLimiter: readLimiter,
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+			CaptureZones:  captureZones,
 			// The watcher's self-heal sweeps are background scans like the
 			// sweeper's passes: they nudge the SSE hub when they change
 			// something, terminalize as CANCELLED once the shutdown begins,
@@ -385,6 +390,7 @@ func main() {
 			Dedup: ingestDedup, ReadLimiter: readLimiter, Engine: engine,
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn:   func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+			CaptureZones:    captureZones,
 			Nudge:           func() { hub.Broadcast() },
 			Shutdown:        ctx.Done(),
 			StartedByUserID: attributionSvc.SystemUserID(),
@@ -500,6 +506,20 @@ func main() {
 	settingsStore.Subscribe(func(_ *config.Config) { smartWorker.Kick() })
 	smartWorker.Start(ctx, 0)
 	smartSearcher := smartsearch.NewSearcher(smartIndex, smartCfg, nil)
+
+	// The one-off capture-time zone backfill (docs/configuration.md): started
+	// from Settings, joined before the database closes. Its edge
+	// re-resolution is the scan's own, so human edge reviews still win.
+	tzBackfillDeps := pipeline.ScanDeps{
+		DB: database, Guard: guard, Prober: prober, Engine: engine, Log: log,
+		AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+	}
+	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
+		tzbackfill.WithNotify(hub.Broadcast),
+		tzbackfill.WithReresolve(func(ctx context.Context, path string) int {
+			return pipeline.ResolveNodeEdges(ctx, tzBackfillDeps, path, nil)
+		}))
+	tzBackfillWorker.Start(ctx)
 
 	spa, err := web.Dist()
 	if err != nil {
@@ -718,6 +738,7 @@ func main() {
 		SmartSearch:        smartSearcher,
 		TagRules:           smartWorker,
 		TagSuggestions:     smartWorker,
+		CaptureTZBackfill:  tzBackfillWorker,
 		FaceCrops:          faceCrops,
 		ImmichPeople:       immichSupervisor,
 		TUS:                tusStore,
@@ -730,7 +751,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tzBackfillWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -778,7 +799,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tzBackfillWorker *tzbackfill.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -913,6 +934,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// Same shape as the face worker: each in-flight embed ends with one
 		// short writer transaction.
 		if !waitBounded(joinCtx, log, "smartWorker.Wait()", smartWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if tzBackfillWorker != nil {
+		// Each page of the capture-time backfill ends with one short writer
+		// transaction; Wait also refuses new jobs.
+		if !waitBounded(joinCtx, log, "tzBackfillWorker.Wait()", tzBackfillWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

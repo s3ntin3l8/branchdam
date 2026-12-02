@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data dev dev-api dev-web dev-all dev-config \
+.PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data tz-data dev dev-api dev-web dev-all dev-config \
 	demo screenshots screenshots-landing screenshots-audit visual-check visual-baseline test-demo \
 	test test-coverage lint fmt vet tidy vulncheck build build-embed golangci-lint \
 	web-lint web-typecheck web-build web-test check check-web sqlc-generate sqlc-diff clean
@@ -186,6 +186,10 @@ geo-data: ## Regenerate geo places, countries, curated overrides and disagreemen
 	@test -n "$(NATURALEARTH_DIR)" || { echo "set NATURALEARTH_DIR to a directory with ne_10m_admin_0_countries.shp and .dbf (https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)"; exit 2; }
 	go run ./scripts/geo-data -dir "$(GEONAMES_DIR)" -out internal/geo/data/places.tsv.gz \
 		-ne-dir "$(NATURALEARTH_DIR)" -countries-out internal/geo/data/countries.bin.gz
+
+tz-data: ## Regenerate internal/tz/data/timezones.bin.gz from the timezone-boundary-builder combined-with-oceans.json (TZ_GEOJSON); bump tz.Version after
+	@test -n "$(TZ_GEOJSON)" || { echo "set TZ_GEOJSON to combined-with-oceans.json from timezones-with-oceans.geojson.zip (https://github.com/evansiroky/timezone-boundary-builder/releases)"; exit 2; }
+	go run ./scripts/tz-data -in "$(TZ_GEOJSON)" -out internal/tz/data/timezones.bin.gz
 
 sqlc-generate: ## Regenerate internal/db/sqlcgen from internal/db/queries
 	sqlc generate

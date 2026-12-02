@@ -526,3 +526,40 @@ func TestStoreApplyRequiresApiKeyWhenImmichUrlChanges(t *testing.T) {
 		t.Fatalf("unchanged url: %v", err)
 	}
 }
+
+func TestStoreApplyCaptureTimezones(t *testing.T) {
+	ctx := context.Background()
+	store, err := NewStore(ctx, testDB(t), config.Config{}, testBox(t), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	bad := []map[string]any{
+		{"metadata.defaultTimezone": "Mars/Olympus"},
+		{"metadata.defaultTimezone": "Local"},
+		{"cameraTimezones": []config.CameraTimezone{{Camera: " ", Timezone: "Europe/Berlin"}}},
+		{"cameraTimezones": []config.CameraTimezone{{Camera: "A", Timezone: "Nowhere/Land"}}},
+		{"cameraTimezones": []config.CameraTimezone{{Camera: "A", Timezone: "UTC"}, {Camera: "A", Timezone: "Asia/Tokyo"}}},
+	}
+	for _, set := range bad {
+		if err := store.Apply(ctx, set, nil, "tester"); err == nil {
+			t.Errorf("Apply(%v) = nil, want a validation error", set)
+		}
+	}
+	if err := store.Apply(ctx, map[string]any{
+		"metadata.defaultTimezone": "Europe/Berlin",
+		"cameraTimezones":          []config.CameraTimezone{{Camera: "EOS 600D", Timezone: "Asia/Tokyo"}},
+	}, nil, "tester"); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	eff := store.Effective()
+	if eff.Metadata.DefaultTimezone != "Europe/Berlin" || len(eff.CameraTimezones) != 1 || eff.CameraTimezones[0].Timezone != "Asia/Tokyo" {
+		t.Errorf("effective = %q %+v", eff.Metadata.DefaultTimezone, eff.CameraTimezones)
+	}
+	// An empty default means UTC and is allowed (blanking an override).
+	if err := store.Apply(ctx, map[string]any{"metadata.defaultTimezone": ""}, nil, "tester"); err != nil {
+		t.Fatalf("Apply empty default: %v", err)
+	}
+	if store.Effective().Metadata.DefaultTimezone != "" {
+		t.Error("empty default override not applied")
+	}
+}
