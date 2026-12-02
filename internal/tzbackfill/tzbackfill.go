@@ -31,6 +31,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/tz"
 )
 
 // JobKind is the scan_jobs.kind of a backfill job.
@@ -103,6 +104,9 @@ func (w *Worker) Start(ctx context.Context) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.ctx = ctx
+	// The dataset version goes to the log so a zone resolved before a
+	// boundary update can be told apart from one resolved after it.
+	w.log.Info("tzbackfill: ready", "tzDatasetVersion", tz.Version)
 }
 
 // Wait refuses new jobs and blocks until a running one has finished. Call it
@@ -198,12 +202,14 @@ func (w *Worker) finish(ctx context.Context, id int64, p progress, runErr error,
 	})
 }
 
-// change is one planned node update, decided with no transaction open.
+// change is one planned node update, decided with no transaction open. keep
+// marks a row left exactly as it is.
 type change struct {
 	row     sqlcgen.ListCaptureTZBackfillCandidatesRow
 	newUnix int64
 	zone    string
 	source  string
+	keep    bool
 }
 
 func (w *Worker) process(ctx context.Context, jobID int64, p *progress) error {
@@ -231,8 +237,12 @@ func (w *Worker) process(ctx context.Context, jobID int64, p *progress) error {
 		if err != nil {
 			return err
 		}
+		if skipped > 0 {
+			// Not failures: a scan re-read those rows in between, and the
+			// scan resolves the zone itself.
+			w.log.Debug("tzbackfill: rows changed by a scan, skipped", "job", jobID, "rows", skipped)
+		}
 		p.seen += int64(len(rows))
-		p.failed += skipped
 		p.changed += int64(len(moved))
 		// Edge re-resolution after the transaction: a changed capture time
 		// can move a Tier-3 spatio-temporal match. It goes through the same
@@ -268,6 +278,12 @@ func (w *Worker) plan(zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfil
 		in.Lat, in.Lon = &lat, &lon
 	} else if sl, so, ok := pipeline.SidecarGPS(w.guard, row.FilePath); ok {
 		in.Lat, in.Lon = &sl, &so
+	} else if row.AppliedTz != "" && row.AppliedTzSource == pipeline.CaptureTZGPS {
+		// A previous run placed this node by its own position, and that
+		// evidence is unreadable now (a .srt on an offline drive, a MISSING
+		// file). The recorded zone is still the best answer: falling through
+		// to camera/default would rewrite a correct instant with a wrong one.
+		return change{row: row, keep: true}
 	}
 	zone, source := pipeline.ChooseCaptureZone(zs, in)
 	return change{row: row, newUnix: pipeline.WallToInstant(wall, zone).Unix(), zone: zone, source: source}
@@ -286,6 +302,9 @@ func (w *Worker) apply(ctx context.Context, plan []change) (moved []string, skip
 			}
 			if !cur.Valid || cur.Int64 != c.row.CapturedAtUnix.Int64 {
 				skipped++
+				continue
+			}
+			if c.keep {
 				continue
 			}
 			if c.newUnix != cur.Int64 {

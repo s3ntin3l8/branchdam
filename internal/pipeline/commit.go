@@ -1246,6 +1246,15 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 			return err
 		}
 		internal := internalMetadata(r)
+		// This path re-reads tags only; it never resolves the capture zone,
+		// so the zone a scan or the backfill recorded must survive it. Its
+		// stored instant is already corrected, and without these rows the
+		// backfill would read it as a wall time and shift it again.
+		for _, key := range []string{CaptureTZMetadataKey, CaptureTZSourceMetadataKey} {
+			if v, ok := prior[metadataRowKey{"internal", key}]; ok {
+				internal[key] = v
+			}
+		}
 		if err := persistMetadata(ctx, q, nodeID, "internal", internal, metadataCap, log); err != nil {
 			return err
 		}

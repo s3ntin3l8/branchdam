@@ -368,8 +368,11 @@ zone backfill** (`POST /api/v1/metadata/capture-timezone/backfill`, admin only) 
 kind `CAPTURE_TZ_BACKFILL`, listed under Ingest Jobs. It pages through the `exif_local` nodes in small
 writer transactions (50 rows at most, no file I/O inside; a row a scan changed in between is
 skipped), recovers the wall time through the zone already recorded so running it twice never shifts a
-time twice, and re-runs edge resolution for the nodes whose time moved. Re-resolution goes through
-the same engine as a scan, so a human-confirmed or rejected edge still outranks any automated one;
+time twice, and re-runs edge resolution for the nodes whose time moved. A node placed by its own GPS
+whose position is unreadable on a later run (its `.srt` sidecar gone, the file offline) keeps its
+recorded zone instead of falling back to the camera or default zone. Re-resolution goes through the
+same engine as a scan: with `metadata.autoInherit` on, a newly linked child can have its identity tags
+written in place, exactly as after a scan. A human-confirmed or rejected edge still outranks any automated one;
 because edges are never deleted, an automatic edge that no longer fits the new time stays until a
 person rejects it. Only one backfill runs at a time (`409` otherwise). Starting it is audited as
 `metadata.capture_tz_backfill_run`. The zone dataset's licence (ODbL 1.0) is in the README.

@@ -141,6 +141,32 @@ func TestCaptureTZBackfillRoute(t *testing.T) {
 	check("/default.mov", -9*3600, "Asia/Tokyo", "default")
 	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
 
+	// A node placed by its own GPS keeps its zone when that evidence is
+	// unreadable on a later run (here: the position rows are gone, as when a
+	// .srt sidecar is offline), rather than falling through to the default.
+	bali, err := database.Reader.GetLiveNodeByPath(ctx, "/bali.mov")
+	require.NoError(t, err)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, key := range []string{"Composite:GPSLatitude", "Composite:GPSLongitude"} {
+			if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: bali.ID, Source: "exiftool", Key: key}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	runAndWait()
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
+
+	// Re-reading tags (the inherit-metadata path) must not drop the recorded
+	// zone, or the next run would read the corrected instant as a wall time
+	// and shift it again.
+	require.NoError(t, pipeline.PersistExifMetadata(ctx, database, bali.ID, &probe.ExifResult{
+		CapturedAtSource: probe.CaptureSourceExifLocal,
+	}, nil))
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
+	runAndWait()
+	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
+
 	// One job at a time.
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		_, err := q.CreateScanJob(ctx, sqlcgen.CreateScanJobParams{Kind: tzbackfill.JobKind})

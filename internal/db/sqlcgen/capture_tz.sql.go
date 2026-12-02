@@ -28,7 +28,9 @@ SELECT n.id, n.file_path, n.file_ext, n.captured_at_unix, n.camera_serial, n.cam
        CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
-                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz'), '') AS TEXT) AS applied_tz
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz'), '') AS TEXT) AS applied_tz,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz_source'), '') AS TEXT) AS applied_tz_source
 FROM media_nodes n
 JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
     AND src.key = 'internal:capture_time_source' AND src.value = 'exif_local'
@@ -45,22 +47,24 @@ type ListCaptureTZBackfillCandidatesParams struct {
 }
 
 type ListCaptureTZBackfillCandidatesRow struct {
-	ID             int64
-	FilePath       string
-	FileExt        string
-	CapturedAtUnix sql.NullInt64
-	CameraSerial   sql.NullString
-	CameraModel    sql.NullString
-	OwnLat         string
-	OwnLon         string
-	AppliedTz      string
+	ID              int64
+	FilePath        string
+	FileExt         string
+	CapturedAtUnix  sql.NullInt64
+	CameraSerial    sql.NullString
+	CameraModel     sql.NullString
+	OwnLat          string
+	OwnLon          string
+	AppliedTz       string
+	AppliedTzSource string
 }
 
 // Capture-time zone backfill: live nodes whose capture time was read from a
 // zone-less tag (internal:capture_time_source = exif_local), after the cursor
 // id, with the evidence the zone order may use: the node's OWN GPS (exiftool
 // Composite:GPS* rows, never node_locations, which can be inherited or
-// suggested) and the zone a previous run already applied. Keyset-paged so no
+// suggested) and the zone (and the step that chose it) a previous run
+// already applied. Keyset-paged so no
 // statement holds the reader longer than one batch.
 func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCaptureTZBackfillCandidates, arg.AfterID, arg.PageSize)
@@ -81,6 +85,7 @@ func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListC
 			&i.OwnLat,
 			&i.OwnLon,
 			&i.AppliedTz,
+			&i.AppliedTzSource,
 		); err != nil {
 			return nil, err
 		}
@@ -96,7 +101,7 @@ func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListC
 }
 
 const setNodeCapturedAt = `-- name: SetNodeCapturedAt :exec
-UPDATE media_nodes SET captured_at_unix = ?2 WHERE id = ?1
+UPDATE media_nodes SET captured_at_unix = ?2, updated_at = unixepoch() WHERE id = ?1
 `
 
 type SetNodeCapturedAtParams struct {

@@ -832,7 +832,8 @@ type Querier interface {
 	// zone-less tag (internal:capture_time_source = exif_local), after the cursor
 	// id, with the evidence the zone order may use: the node's OWN GPS (exiftool
 	// Composite:GPS* rows, never node_locations, which can be inherited or
-	// suggested) and the zone a previous run already applied. Keyset-paged so no
+	// suggested) and the zone (and the step that chose it) a previous run
+	// already applied. Keyset-paged so no
 	// statement holds the reader longer than one batch.
 	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
