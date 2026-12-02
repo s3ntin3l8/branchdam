@@ -38,6 +38,7 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   const storageLocationId = positiveInt(params.get("storageLocationId"));
   if (storageLocationId) query.storageLocationId = storageLocationId;
   if (params.get("unlinkedOnly") === "true") query.unlinkedOnly = true;
+  if (params.get("undescribed") === "true") query.undescribed = true;
   if (params.get("hasMetadataConflicts") === "true") query.hasMetadataConflicts = true;
   const uploadedBy = params.get("myUploads") === "true" && myUserId > 0 ? myUserId : positiveInt(params.get("uploadedByUserId"));
   if (uploadedBy) query.uploadedByUserId = uploadedBy;
@@ -69,6 +70,7 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   }
   if (query.storageLocationId) params.set("storageLocationId", String(query.storageLocationId));
   if (query.unlinkedOnly) params.set("unlinkedOnly", "true");
+  if (query.undescribed) params.set("undescribed", "true");
   if (query.hasMetadataConflicts) params.set("hasMetadataConflicts", "true");
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
   const from = query.capturedFrom ? localDay(query.capturedFrom) : undefined;

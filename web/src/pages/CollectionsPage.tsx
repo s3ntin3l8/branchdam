@@ -58,6 +58,7 @@ function describeQuery(query: CollectionQuery): string {
   if (query.graphStatus) parts.push(query.graphStatus.toLowerCase().replace("_", " "));
   if (query.lifecycleState) parts.push(query.lifecycleState.toLowerCase());
   if (query.unlinkedOnly) parts.push("unlinked");
+  if (query.undescribed) parts.push("undescribed");
   if (query.storageLocationId) parts.push(`location #${query.storageLocationId}`);
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);

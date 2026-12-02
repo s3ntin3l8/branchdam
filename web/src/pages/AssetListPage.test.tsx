@@ -74,6 +74,32 @@ describe("AssetListPage", () => {
   });
 });
 
+describe("AssetListPage undescribed filter", () => {
+  it("toggles ?undescribed=true, sends it to the API, shows a removable chip and counts as a filter", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
+    renderWithClient(<AssetListPage />);
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: undefined }));
+    expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: true })));
+    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove undescribed filter" }));
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: undefined })));
+    expect(screen.getByLabelText("Undescribed Only")).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Remove undescribed filter" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear Filters" }));
+    expect(screen.getByLabelText("Undescribed Only")).not.toBeChecked();
+  });
+});
+
 describe("AssetListPage per-row trash", () => {
   it("does not mutate until confirmed, and Cancel dismisses the dialog", async () => {
     vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: [] });
