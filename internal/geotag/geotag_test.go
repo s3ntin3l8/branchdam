@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -268,6 +269,194 @@ func TestDJITelemetryProxyLocatesTheVideo(t *testing.T) {
 	}
 	if _, ok := e.loc(video); ok {
 		t.Fatal("location survived a rejected DJI edge")
+	}
+}
+
+func TestDJITelemetryStoresTrackAndSummaryOnVideo(t *testing.T) {
+	e := newEnv(t)
+	video := e.nodeNamed("DJI_0010", ".mp4")
+	srt := e.nodeNamed("DJI_0010", ".srt")
+	b, err := os.ReadFile("../djisrt/testdata/sample_track.srt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.writeFile("DJI_0010.srt", b)
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	e.run()
+
+	track, err := e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track) != 3 {
+		t.Fatalf("len(track) = %d, want 3 downsampled points", len(track))
+	}
+	if track[0].TMs != 500 || track[len(track)-1].TMs != 2350 {
+		t.Fatalf("track t_ms endpoints = [%d, %d], want [500, 2350]", track[0].TMs, track[len(track)-1].TMs)
+	}
+
+	meta, err := e.db.Reader.ListNodeMetadata(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, m := range meta {
+		if m.Source == "internal" {
+			got[m.Key] = m.Value
+		}
+	}
+	if got[djiMaxAltRelKey] != "25.500" {
+		t.Errorf("DJISRT:MaxAltRel = %q, want 25.500", got[djiMaxAltRelKey])
+	}
+	if got[djiMaxAltAbsKey] != "-13.300" {
+		t.Errorf("DJISRT:MaxAltAbs = %q, want -13.300", got[djiMaxAltAbsKey])
+	}
+	if got[djiDistanceMKey] == "" || got[djiDistanceMKey] == "0.00" {
+		t.Errorf("DJISRT:DistanceM = %q, want > 0", got[djiDistanceMKey])
+	}
+	if got[djiBBoxKey] == "" {
+		t.Errorf("DJISRT:BBox missing")
+	}
+	if got[djiISOKey] != "800" {
+		t.Errorf("DJISRT:ISO = %q, want 800", got[djiISOKey])
+	}
+	if got[djiShutterKey] != "1/250.0" {
+		t.Errorf("DJISRT:Shutter = %q, want 1/250.0", got[djiShutterKey])
+	}
+	if got[djiFNumKey] != "1.7" {
+		t.Errorf("DJISRT:FNum = %q, want 1.7", got[djiFNumKey])
+	}
+
+	// Re-reading an updated .srt without exposure fields must delete stale
+	// exposure keys via writeOptionalMetaTx.
+	e.writeFile("DJI_0010.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 12.000 abs_alt: -26.800]\n",
+	))
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+			NodeID: srt, Source: "internal", Key: djiStampKey, Value: "stale",
+		})
+	})
+	e.run()
+
+	meta, err = e.db.Reader.ListNodeMetadata(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = map[string]string{}
+	for _, m := range meta {
+		if m.Source == "internal" {
+			got[m.Key] = m.Value
+		}
+	}
+	if got[djiMaxAltRelKey] != "12.000" {
+		t.Errorf("DJISRT:MaxAltRel after re-read = %q, want 12.000", got[djiMaxAltRelKey])
+	}
+	for _, k := range []string{djiISOKey, djiShutterKey, djiFNumKey} {
+		if v, ok := got[k]; ok {
+			t.Errorf("%s survived re-read without exposure fields: %q", k, v)
+		}
+	}
+
+	// Replacing the .srt with an ordinary non-telemetry subtitle must remove
+	// previously derived node_tracks rows and DJISRT:* summary keys.
+	e.writeFile("DJI_0010.srt", []byte("1\n00:00:00,000 --> 00:00:01,000\njust a subtitle\n"))
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+			NodeID: srt, Source: "internal", Key: djiStampKey, Value: "stale-again",
+		})
+	})
+	e.run()
+
+	track, err = e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track) != 0 {
+		t.Errorf("len(track) after non-telemetry re-read = %d, want 0", len(track))
+	}
+	meta, err = e.db.Reader.ListNodeMetadata(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range meta {
+		if m.Source != "internal" {
+			continue
+		}
+		switch m.Key {
+		case djiMaxAltRelKey, djiMaxAltAbsKey, djiDistanceMKey, djiBBoxKey, djiISOKey, djiShutterKey, djiFNumKey:
+			t.Errorf("%s survived non-telemetry re-read: %q", m.Key, m.Value)
+		}
+	}
+	srtMeta, err := e.db.Reader.ListNodeMetadata(context.Background(), srt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range srtMeta {
+		if m.Source == "internal" && (m.Key == djiLatKey || m.Key == djiLonKey) {
+			t.Errorf("%s on srt survived non-telemetry re-read: %q", m.Key, m.Value)
+		}
+	}
+}
+
+func TestDJITelemetryDuplicateTimestampDoesNotAbortWorker(t *testing.T) {
+	e := newEnv(t)
+	video := e.nodeNamed("DJI_0011", ".mp4")
+	srt := e.nodeNamed("DJI_0011", ".srt")
+	e.writeFile("DJI_0011.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,600\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 5.000]\n\n"+
+			"2\n00:00:01,500 --> 00:00:01,600\n[latitude: 30.335200] [longitude: -81.655400] [rel_alt: 10.000]\n\n"+
+			"3\n00:00:01,500 --> 00:00:01,700\n[latitude: 30.335300] [longitude: -81.655300] [rel_alt: 12.000]\n",
+	))
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	e.run()
+
+	track, err := e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track) != 2 {
+		t.Fatalf("len(track) = %d, want 2", len(track))
+	}
+	if track[0].TMs != 500 || track[1].TMs != 1500 || track[0].TMs >= track[1].TMs {
+		t.Fatalf("track t_ms = [%d, %d], want strictly increasing [500, 1500]", track[0].TMs, track[1].TMs)
+	}
+	if track[1].Lat != 30.3353 || track[1].Lon != -81.6553 {
+		t.Fatalf("surviving duplicate-t_ms point = (%v, %v), want last cue (30.3353, -81.6553)", track[1].Lat, track[1].Lon)
+	}
+	if _, ok := e.loc(video); !ok {
+		t.Fatal("video has no node_locations row after duplicate-t_ms .srt")
+	}
+	if s := e.run(); s.Written+s.Removed != 0 || s.Rounds != 1 {
+		t.Fatalf("second run = %+v, want idle", s)
+	}
+}
+
+func TestRecordTrackForPairedVideosTx_DuplicateTimestampUpserts(t *testing.T) {
+	e := newEnv(t)
+	video := e.nodeNamed("DJI_0012", ".mp4")
+	srt := e.nodeNamed("DJI_0012", ".srt")
+	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	track := []djisrt.Frame{
+		{TimeOffsetMs: 1500, Latitude: 30.3352, Longitude: -81.6554},
+		{TimeOffsetMs: 1500, Latitude: 30.3353, Longitude: -81.6553},
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		return recordTrackForPairedVideosTx(context.Background(), q, srt, track)
+	})
+
+	rows, err := e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("len(rows) = %d, want 1", len(rows))
+	}
+	if rows[0].Lat != 30.3353 || rows[0].Lon != -81.6553 {
+		t.Fatalf("upserted row = (%v, %v), want (30.3353, -81.6553)", rows[0].Lat, rows[0].Lon)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,24 +34,26 @@ const (
 // BulkAssetFilter mirrors ListAssetsInput's filter parameters (without
 // paging or sort) for targeting assets by filter in POST /api/v1/assets/bulk.
 type BulkAssetFilter struct {
-	CameraModel          string `json:"cameraModel,omitempty"`
-	GraphStatus          string `json:"graphStatus,omitempty"`
-	StorageLocationID    int64  `json:"storageLocationId,omitempty"`
-	LifecycleState       string `json:"lifecycleState,omitempty"`
-	UnlinkedOnly         bool   `json:"unlinkedOnly,omitempty"`
-	UploadedByUserID     int64  `json:"uploadedByUserId,omitempty"`
-	Q                    string `json:"q,omitempty" maxLength:"256"`
-	Tag                  string `json:"tag,omitempty" maxLength:"64"`
-	Location             string `json:"location,omitempty" maxLength:"128"`
-	Person               string `json:"person,omitempty" maxLength:"128"`
-	CapturedFrom         string `json:"capturedFrom,omitempty" maxLength:"64"`
-	CapturedTo           string `json:"capturedTo,omitempty" maxLength:"64"`
-	MinRating            int64  `json:"minRating,omitempty" minimum:"0" maximum:"5"`
-	Label                string `json:"label,omitempty" maxLength:"64"`
-	Undescribed          bool   `json:"undescribed,omitempty"`
-	HasMetadataConflicts bool   `json:"hasMetadataConflicts,omitempty"`
-	MinQuality           int64  `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
-	Smart                string `json:"smart,omitempty" maxLength:"256"`
+	CameraModel          string   `json:"cameraModel,omitempty"`
+	GraphStatus          string   `json:"graphStatus,omitempty"`
+	StorageLocationID    int64    `json:"storageLocationId,omitempty"`
+	LifecycleState       string   `json:"lifecycleState,omitempty"`
+	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty"`
+	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty"`
+	Q                    string   `json:"q,omitempty" maxLength:"256"`
+	Tag                  string   `json:"tag,omitempty" maxLength:"64"`
+	Location             string   `json:"location,omitempty" maxLength:"128"`
+	Person               string   `json:"person,omitempty" maxLength:"128"`
+	CapturedFrom         string   `json:"capturedFrom,omitempty" maxLength:"64"`
+	CapturedTo           string   `json:"capturedTo,omitempty" maxLength:"64"`
+	MinRating            int64    `json:"minRating,omitempty" minimum:"0" maximum:"5"`
+	Label                string   `json:"label,omitempty" maxLength:"64"`
+	Undescribed          bool     `json:"undescribed,omitempty"`
+	HasMetadataConflicts bool     `json:"hasMetadataConflicts,omitempty"`
+	MinQuality           int64    `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
+	MinAltitude          *float64 `json:"minAltitude,omitempty"`
+	MaxAltitude          *float64 `json:"maxAltitude,omitempty"`
+	Smart                string   `json:"smart,omitempty" maxLength:"256"`
 }
 
 type BulkLocationOp struct {
@@ -259,6 +262,14 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		MinQuality:           filter.MinQuality,
 		Smart:                filter.Smart,
 	}
+	// ListAssetsInput carries the altitude bounds as query strings; format them
+	// the way the MCP backend does so a bulk filter reads them identically.
+	if filter.MinAltitude != nil {
+		listIn.MinAltitude = strconv.FormatFloat(*filter.MinAltitude, 'f', -1, 64)
+	}
+	if filter.MaxAltitude != nil {
+		listIn.MaxAltitude = strconv.FormatFloat(*filter.MaxAltitude, 'f', -1, 64)
+	}
 	f, err := buildAssetFilters(&listIn)
 	if err != nil {
 		return nil, "", false, 0, err
@@ -268,14 +279,14 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	if !f.hasFilters() {
 		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
 		})
 	}
 	if err != nil {

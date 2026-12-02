@@ -375,6 +375,7 @@ type Querier interface {
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
 	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
 	DeleteNodeReferencesByNode(ctx context.Context, nodeID int64) error
+	DeleteNodeTrack(ctx context.Context, nodeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
@@ -695,6 +696,7 @@ type Querier interface {
 	InsertNodePerson(ctx context.Context, arg InsertNodePersonParams) error
 	InsertNodePlace(ctx context.Context, arg InsertNodePlaceParams) error
 	InsertNodeReference(ctx context.Context, arg InsertNodeReferenceParams) error
+	InsertNodeTrackPoint(ctx context.Context, arg InsertNodeTrackPointParams) error
 	// Records that a device's node_uuid was content-deduplicated onto an
 	// existing node (see migration 00038). First writer wins: an alias never
 	// changes target once recorded.
@@ -1160,6 +1162,7 @@ type Querier interface {
 	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)
 	// Every tag row of the given nodes (a JSON array of ids) with its source.
 	ListNodeTagSources(ctx context.Context, nodeIds string) ([]ListNodeTagSourcesRow, error)
+	ListNodeTrack(ctx context.Context, nodeID int64) ([]ListNodeTrackRow, error)
 	// Backs POST /api/v1/agent/node-status: batch alias lookup for the UUIDs
 	// that matched no media_nodes row directly.
 	ListNodeUUIDAliases(ctx context.Context, aliasUuids string) ([]ListNodeUUIDAliasesRow, error)
@@ -1171,6 +1174,10 @@ type Querier interface {
 	// pipeline.RestoreTrashedAsset restores only these, so an export the user
 	// trashed on its own stays in the trash when its master comes back.
 	ListOpenTrashCascadeExports(ctx context.Context, parentNodeID int64) ([]int64, error)
+	// Video nodes paired to a DJI .srt node by the same rule as ListUnreadDJITelemetry:
+	// active, non-rejected PROXY_OF from an mp4/mov in the same directory with the
+	// same stem.
+	ListPairedDJIVideos(ctx context.Context, targetNodeID int64) ([]int64, error)
 	// Offset pagination. Audit log for a single pairing is bounded (a few
 	// hundred events over the lifetime of a device, never tens of thousands),
 	// so offset drift isn't a concern the way it is for the unbounded

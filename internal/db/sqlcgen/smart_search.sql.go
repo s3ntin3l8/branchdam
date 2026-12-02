@@ -304,18 +304,20 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS REAL) AS min_quality,
-                   CAST(?10 AS TEXT) AS label_query,
-                   CAST(?11 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?12 AS INTEGER) AS undescribed) AS p
+                   CAST(?10 AS REAL) AS min_altitude,
+                   CAST(?11 AS REAL) AS max_altitude,
+                   CAST(?12 AS TEXT) AS label_query,
+                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?14 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?13
-       OR (?13 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (lifecycle_state = ?15
+       OR (?15 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?14 OR ?14 IS NULL)
-  AND (graph_status = ?15 OR ?15 IS NULL)
-  AND (storage_location_id = ?16 OR ?16 IS NULL)
-  AND (uploaded_by_user_id = ?17 OR ?17 IS NULL)
+  AND (camera_model = ?16 OR ?16 IS NULL)
+  AND (graph_status = ?17 OR ?17 IS NULL)
+  AND (storage_location_id = ?18 OR ?18 IS NULL)
+  AND (uploaded_by_user_id = ?19 OR ?19 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL)
@@ -364,6 +366,16 @@ WHERE (lifecycle_state = ?13
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY media_nodes.id
 `
 
@@ -377,6 +389,8 @@ type ListMediaNodeIDsFilteredParams struct {
 	CapturedTo           sql.NullInt64
 	MinRating            sql.NullInt64
 	MinQuality           sql.NullFloat64
+	MinAltitude          sql.NullFloat64
+	MaxAltitude          sql.NullFloat64
 	Label                sql.NullString
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
@@ -407,6 +421,8 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
 		arg.Label,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
@@ -456,9 +472,11 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?7 AS INTEGER) AS captured_to,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS REAL) AS min_quality,
-                   CAST(?10 AS TEXT) AS label_query,
-                   CAST(?11 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?12 AS INTEGER) AS undescribed) AS p
+                   CAST(?10 AS REAL) AS min_altitude,
+                   CAST(?11 AS REAL) AS max_altitude,
+                   CAST(?12 AS TEXT) AS label_query,
+                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?14 AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -509,6 +527,16 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY media_nodes.id
 `
 
@@ -522,6 +550,8 @@ type ListMediaNodeIDsSearchParams struct {
 	CapturedTo           sql.NullInt64
 	MinRating            sql.NullInt64
 	MinQuality           sql.NullFloat64
+	MinAltitude          sql.NullFloat64
+	MaxAltitude          sql.NullFloat64
 	Label                sql.NullString
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
@@ -546,6 +576,8 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.CapturedTo,
 		arg.MinRating,
 		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
 		arg.Label,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,

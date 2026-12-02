@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -27,7 +27,11 @@ function formatBoundsBBox(bounds: L.LatLngBounds): string {
 }
 
 export default function MapPage() {
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawAssetId = searchParams.get("assetId");
+  const parsedAssetId = rawAssetId ? Number(rawAssetId) : NaN;
+  const selectedAssetId = Number.isInteger(parsedAssetId) && parsedAssetId > 0 ? parsedAssetId : null;
+
   const {
     data: config,
     isLoading: configLoading,
@@ -40,6 +44,7 @@ export default function MapPage() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const trackLayerRef = useRef<L.LayerGroup | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
 
   const {
@@ -51,6 +56,17 @@ export default function MapPage() {
     queryKey: ["location-points", viewport?.bbox, viewport?.zoom],
     queryFn: () => api.getLocationPoints(viewport!.bbox, viewport!.zoom),
     enabled: mapEnabled && viewport !== null,
+  });
+
+  const {
+    data: trackData,
+    isFetching: trackLoading,
+    isError: trackIsError,
+    error: trackError,
+  } = useQuery({
+    queryKey: ["asset-track", selectedAssetId],
+    queryFn: () => api.getAssetTrack(selectedAssetId!),
+    enabled: mapEnabled && selectedAssetId !== null,
   });
 
   useEffect(() => {
@@ -68,9 +84,11 @@ export default function MapPage() {
       maxZoom: 19,
     }).addTo(map);
     const layerGroup = L.layerGroup().addTo(map);
+    const trackLayer = L.layerGroup().addTo(map);
 
     mapRef.current = map;
     layerGroupRef.current = layerGroup;
+    trackLayerRef.current = trackLayer;
 
     const syncViewport = () => {
       setViewport({
@@ -96,12 +114,13 @@ export default function MapPage() {
       map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
+      trackLayerRef.current = null;
     };
   }, [mapEnabled, mapConfig?.tileUrl, mapConfig?.attribution]);
 
   useEffect(() => {
     mapRef.current?.invalidateSize();
-  }, [configIsError, isError]);
+  }, [configIsError, isError, trackIsError, selectedAssetId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -113,16 +132,17 @@ export default function MapPage() {
     for (const pt of points) {
       if (pt.count === 1 && pt.assetId != null) {
         const assetId = pt.assetId;
+        const isSelected = assetId === selectedAssetId;
         const marker = L.circleMarker([pt.lat, pt.lon], {
-          radius: 7,
-          color: "#0284c7",
-          fillColor: "#38bdf8",
+          radius: isSelected ? 9 : 7,
+          color: isSelected ? "#ea580c" : "#0284c7",
+          fillColor: isSelected ? "#fb923c" : "#38bdf8",
           fillOpacity: 0.9,
           weight: 2,
         });
-        marker.bindTooltip("View asset", { direction: "top" });
+        marker.bindTooltip(isSelected ? `Asset #${assetId}` : "Select asset", { direction: "top" });
         marker.on("click", () => {
-          void navigate(`/assets/${assetId}`);
+          setSearchParams({ assetId: String(assetId) });
         });
         marker.addTo(layerGroup);
       } else {
@@ -143,7 +163,48 @@ export default function MapPage() {
         marker.addTo(layerGroup);
       }
     }
-  }, [points, navigate]);
+  }, [points, selectedAssetId, setSearchParams]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const trackLayer = trackLayerRef.current;
+    if (!map || !trackLayer) {
+      return;
+    }
+    trackLayer.clearLayers();
+    if (selectedAssetId === null || !trackData?.features?.length) {
+      return;
+    }
+    for (const feat of trackData.features) {
+      if (feat.geometry.type === "LineString") {
+        const latLngs = feat.geometry.coordinates.map(([lon, lat]) => [lat, lon] as [number, number]);
+        L.polyline(latLngs, {
+          color: "#f97316",
+          weight: 3,
+          opacity: 0.9,
+        }).addTo(trackLayer);
+      } else if (feat.geometry.type === "Point") {
+        const [lon, lat] = feat.geometry.coordinates;
+        L.circleMarker([lat, lon], {
+          radius: 8,
+          color: "#ea580c",
+          fillColor: "#fb923c",
+          fillOpacity: 0.9,
+          weight: 2,
+        }).addTo(trackLayer);
+      }
+    }
+    if (trackData.bbox && trackData.bbox.length === 4) {
+      const [minLon, minLat, maxLon, maxLat] = trackData.bbox;
+      map.fitBounds(
+        [
+          [minLat, minLon],
+          [maxLat, maxLon],
+        ],
+        { padding: [32, 32], maxZoom: 17 },
+      );
+    }
+  }, [selectedAssetId, trackData]);
 
   if (configLoading) {
     return <div className="p-6 text-neutral-400">Loading map configuration…</div>;
@@ -170,6 +231,7 @@ export default function MapPage() {
   }
 
   const totalAssets = points?.reduce((sum, p) => sum + p.count, 0) ?? 0;
+  const trackFeature = trackData?.features?.[0];
 
   return (
     <div className="flex h-full flex-col gap-4 p-6">
@@ -183,6 +245,38 @@ export default function MapPage() {
               : null}
         </span>
       </div>
+      {selectedAssetId !== null && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs text-neutral-300">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-medium text-neutral-100">Asset #{selectedAssetId}</span>
+            {trackLoading && <span className="text-neutral-400">Loading flight track…</span>}
+            {!trackLoading && trackFeature && (
+              <span>
+                {trackFeature.properties.pointCount} track pts
+                {trackFeature.properties.maxAltRel != null
+                  ? ` · Max alt ${trackFeature.properties.maxAltRel.toFixed(1)} m`
+                  : ""}
+                {` · ${trackFeature.properties.distanceM.toFixed(0)} m`}
+              </span>
+            )}
+            {!trackLoading && trackData && trackData.features.length === 0 && (
+              <span className="text-neutral-400">No flight track</span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <Link to={`/assets/${selectedAssetId}`} className="text-sky-400 hover:underline">
+              View asset
+            </Link>
+            <button
+              type="button"
+              onClick={() => setSearchParams({})}
+              className="text-neutral-400 hover:text-neutral-200"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
       {configIsError && (
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
           Failed to refresh map configuration: {String(configError)}
@@ -191,6 +285,11 @@ export default function MapPage() {
       {isError && (
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
           Failed to load map points: {String(error)}
+        </div>
+      )}
+      {trackIsError && (
+        <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
+          Failed to load flight track: {String(trackError)}
         </div>
       )}
       <div

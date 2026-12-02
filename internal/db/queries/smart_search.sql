@@ -25,6 +25,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
@@ -78,6 +80,16 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY media_nodes.id;
 
 -- name: ListMediaNodeIDsFiltered :many
@@ -101,6 +113,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
@@ -167,6 +181,16 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY media_nodes.id;
 
 -- name: ListClipScanCandidates :many

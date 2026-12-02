@@ -177,5 +177,27 @@ export function generateMedia(roots) {
     rmSync(still, { force: true });
     counts.proxy++;
   }
+
+  // A DJI drone clip + .srt flight telemetry sidecar at an isolated coordinate
+  // so it renders as a single-asset marker on /map and carries a full flight track.
+  const djiDir = path.join(roots.archive, "2026", "dolomites");
+  const djiStill = path.join(djiDir, ".dji-frame.jpg");
+  landscape(djiStill, "alpine", 1099);
+  execFileSync("ffmpeg", [
+    "-loglevel", "error", "-y", "-loop", "1", "-t", "5", "-i", djiStill,
+    "-vf", "scale=640:-2,format=yuv420p", "-c:v", "libx264", "-r", "24",
+    path.join(djiDir, "DJI_0001.mp4"),
+  ]);
+  rmSync(djiStill, { force: true });
+  writeFileSync(
+    path.join(djiDir, "DJI_0001.srt"),
+    [
+      "1\n00:00:00,000 --> 00:00:01,000\n[iso: 100] [shutter: 1/500.0] [fnum: 2.8] [latitude: 64.146600] [longitude: -21.942600] [rel_alt: 18.000 abs_alt: 45.000]",
+      "2\n00:00:01,000 --> 00:00:02,000\n[iso: 100] [shutter: 1/500.0] [fnum: 2.8] [latitude: 64.146900] [longitude: -21.942000] [rel_alt: 28.500 abs_alt: 55.500]",
+      "3\n00:00:02,000 --> 00:00:03,000\n[iso: 100] [shutter: 1/500.0] [fnum: 2.8] [latitude: 64.147200] [longitude: -21.941400] [rel_alt: 42.000 abs_alt: 69.000]",
+      "4\n00:00:03,000 --> 00:00:04,000\n[iso: 100] [shutter: 1/500.0] [fnum: 2.8] [latitude: 64.147500] [longitude: -21.940800] [rel_alt: 36.000 abs_alt: 63.000]",
+      "5\n00:00:04,000 --> 00:00:05,000\n[iso: 100] [shutter: 1/500.0] [fnum: 2.8] [latitude: 64.147800] [longitude: -21.940200] [rel_alt: 22.000 abs_alt: 49.000]",
+    ].join("\n\n") + "\n",
+  );
   return counts;
 }

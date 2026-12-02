@@ -527,3 +527,205 @@ func TestLocationPoints(t *testing.T) {
 	capped := clusterPointsByGrid(rows, 14, maxLocationClusters)
 	assert.Len(t, capped, maxLocationClusters)
 }
+
+func TestAssetTrackRoute(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+
+	cookie, adminID := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+	readToken, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	var droneID, photoID, archivedID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "tracks", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		mkNode := func(uuid, name, ext, state string) (int64, error) {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: uuid, StorageLocationID: loc.ID, FilePath: "/archive/" + name,
+				FileName: name, FileExt: ext, IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: state,
+			})
+			return n.ID, err
+		}
+		if droneID, err = mkNode("0198eeee-1000-7000-8000-000000000001", "DJI_0001.mp4", "mp4", "ACTIVE"); err != nil {
+			return err
+		}
+		if photoID, err = mkNode("0198eeee-1000-7000-8000-000000000002", "plain.jpg", "jpg", "ACTIVE"); err != nil {
+			return err
+		}
+		if archivedID, err = mkNode("0198eeee-1000-7000-8000-000000000003", "old.mp4", "mp4", "ARCHIVED"); err != nil {
+			return err
+		}
+		pts := []sqlcgen.InsertNodeTrackPointParams{
+			{NodeID: droneID, TMs: 0, Lat: 30.335100, Lon: -81.655500, AltRel: sql.NullFloat64{Float64: 5.0, Valid: true}, AltAbs: sql.NullFloat64{Float64: -33.8, Valid: true}},
+			{NodeID: droneID, TMs: 1000, Lat: 30.335200, Lon: -81.655400, AltRel: sql.NullFloat64{Float64: 25.5, Valid: true}, AltAbs: sql.NullFloat64{Float64: -13.3, Valid: true}},
+		}
+		for _, pt := range pts {
+			if err := q.InsertNodeTrackPoint(ctx, pt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	// 1. Drone asset returns GeoJSON FeatureCollection with LineString + properties.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", droneID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	var fc struct {
+		Type     string    `json:"type"`
+		BBox     []float64 `json:"bbox"`
+		Features []struct {
+			Type     string `json:"type"`
+			Geometry struct {
+				Type        string      `json:"type"`
+				Coordinates [][]float64 `json:"coordinates"`
+			} `json:"geometry"`
+			Properties struct {
+				NodeID     int64    `json:"nodeId"`
+				PointCount int      `json:"pointCount"`
+				MaxAltRel  *float64 `json:"maxAltRel"`
+				MaxAltAbs  *float64 `json:"maxAltAbs"`
+				DistanceM  float64  `json:"distanceM"`
+				Points     []struct {
+					TMs    int64    `json:"tMs"`
+					Lat    float64  `json:"lat"`
+					Lon    float64  `json:"lon"`
+					AltRel *float64 `json:"altRel"`
+					AltAbs *float64 `json:"altAbs"`
+				} `json:"points"`
+			} `json:"properties"`
+		} `json:"features"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &fc))
+	assert.Equal(t, "FeatureCollection", fc.Type)
+	require.Len(t, fc.BBox, 4)
+	assert.InDelta(t, -81.6555, fc.BBox[0], 1e-6)
+	assert.InDelta(t, 30.3351, fc.BBox[1], 1e-6)
+	require.Len(t, fc.Features, 1)
+	feat := fc.Features[0]
+	assert.Equal(t, "Feature", feat.Type)
+	assert.Equal(t, "LineString", feat.Geometry.Type)
+	require.Len(t, feat.Geometry.Coordinates, 2)
+	assert.Equal(t, []float64{-81.6555, 30.3351, 5.0}, feat.Geometry.Coordinates[0])
+	assert.Equal(t, droneID, feat.Properties.NodeID)
+	assert.Equal(t, 2, feat.Properties.PointCount)
+	require.NotNil(t, feat.Properties.MaxAltRel)
+	assert.Equal(t, 25.5, *feat.Properties.MaxAltRel)
+	require.NotNil(t, feat.Properties.MaxAltAbs)
+	assert.Equal(t, -13.3, *feat.Properties.MaxAltAbs)
+	assert.Greater(t, feat.Properties.DistanceM, 0.0)
+	require.Len(t, feat.Properties.Points, 2)
+
+	// 2. PAT with mcp:read may GET /track.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, bearerJSON(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", droneID), readToken, ""))
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	// 3. Asset without a track returns an empty FeatureCollection.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", photoID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	var emptyFC struct {
+		Type     string `json:"type"`
+		Features []any  `json:"features"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &emptyFC))
+	assert.Equal(t, "FeatureCollection", emptyFC.Type)
+	assert.Empty(t, emptyFC.Features)
+
+	// 4. Missing or archived asset returns 404.
+	for _, id := range []int64{archivedID, 999999} {
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", id), cookie, nil))
+		assert.Equal(t, http.StatusNotFound, rr.Code)
+	}
+}
+
+func TestListAssetsAltitudeFilters(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	var lowID, midID, highID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "alt", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		mk := func(uuid, name string, alt *string) (int64, error) {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: uuid, StorageLocationID: loc.ID, FilePath: "/archive/" + name,
+				FileName: name, FileExt: "mp4", IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return 0, err
+			}
+			if alt != nil {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: n.ID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: *alt,
+				}); err != nil {
+					return 0, err
+				}
+			}
+			return n.ID, nil
+		}
+		s10, s50, s120 := "10.000", "50.000", "120.000"
+		if lowID, err = mk("0198eeee-2000-7000-8000-000000000001", "low.mp4", &s10); err != nil {
+			return err
+		}
+		if midID, err = mk("0198eeee-2000-7000-8000-000000000002", "mid.mp4", &s50); err != nil {
+			return err
+		}
+		if highID, err = mk("0198eeee-2000-7000-8000-000000000003", "high.mp4", &s120); err != nil {
+			return err
+		}
+		if _, err = mk("0198eeee-2000-7000-8000-000000000004", "plain.mp4", nil); err != nil {
+			return err
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	listIDs := func(qs string) []int64 {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?"+qs, cookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var out struct {
+			Assets []struct {
+				ID int64 `json:"id"`
+			} `json:"assets"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+		ids := make([]int64, len(out.Assets))
+		for i, a := range out.Assets {
+			ids[i] = a.ID
+		}
+		return ids
+	}
+
+	assert.ElementsMatch(t, []int64{lowID, midID, highID}, listIDs("minAltitude=0"))
+	assert.ElementsMatch(t, []int64{midID, highID}, listIDs("minAltitude=40"))
+	assert.ElementsMatch(t, []int64{lowID, midID}, listIDs("maxAltitude=60"))
+	assert.ElementsMatch(t, []int64{midID}, listIDs("minAltitude=20&maxAltitude=100"))
+	assert.ElementsMatch(t, []int64{midID}, listIDs("minAltitude=20&maxAltitude=100&lifecycleState=ACTIVE"))
+
+	for _, bad := range []string{"minAltitude=abc", "maxAltitude=NaN", "minAltitude=100&maxAltitude=50"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?"+bad, cookie, nil))
+		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
+	}
+}

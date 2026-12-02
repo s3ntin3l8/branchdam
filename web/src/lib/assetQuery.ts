@@ -23,6 +23,12 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.undescribed) qs.set("undescribed", "true");
   if (params.hasMetadataConflicts) qs.set("hasMetadataConflicts", "true");
   if (params.minQuality) qs.set("minQuality", String(params.minQuality));
+  if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
+    qs.set("minAltitude", String(params.minAltitude));
+  }
+  if (params.maxAltitude !== undefined && Number.isFinite(params.maxAltitude)) {
+    qs.set("maxAltitude", String(params.maxAltitude));
+  }
   if (params.smart?.trim()) qs.set("smart", params.smart.trim());
   // With smart the server defaults to relevance, so an explicit "newest"
   // must be sent; without it "newest" is the default and stays implicit.

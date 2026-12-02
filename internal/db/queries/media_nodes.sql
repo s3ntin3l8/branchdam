@@ -42,6 +42,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -101,6 +103,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -163,6 +177,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -220,7 +236,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.min_quality IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
-         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality));
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude);
 
 -- name: ListMediaNodesFiltered :many
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -263,6 +291,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -335,6 +365,18 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
          AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -385,6 +427,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -455,7 +499,19 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND (p.min_quality IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nq
        WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
-         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality));
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude);
 
 -- name: ListCameraModelFacets :many
 -- COALESCE is not a null-guard here -- the WHERE clause already excludes

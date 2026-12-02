@@ -408,6 +408,15 @@ type NodeReference struct {
 	Role         string
 }
 
+type NodeTrack struct {
+	NodeID int64
+	TMs    int64
+	Lat    float64
+	Lon    float64
+	AltRel sql.NullFloat64
+	AltAbs sql.NullFloat64
+}
+
 type NodeTrashTime struct {
 	NodeID    int64
 	TrashedAt sql.NullInt64

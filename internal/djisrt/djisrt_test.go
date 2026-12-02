@@ -174,3 +174,150 @@ func TestIsValidFix(t *testing.T) {
 		})
 	}
 }
+
+func TestParseFrames_MultiFrameFixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "sample_track.srt"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	frames, err := ParseFrames(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatalf("ParseFrames: %v", err)
+	}
+	// Cue 1 is pre-lock (0,0) and must be skipped; cues 2..6 are valid.
+	if len(frames) != 5 {
+		t.Fatalf("len(frames) = %d, want 5", len(frames))
+	}
+	first := frames[0]
+	if first.TimeOffsetMs != 500 {
+		t.Errorf("first.TimeOffsetMs = %d, want 500", first.TimeOffsetMs)
+	}
+	if first.Latitude != 30.335100 || first.Longitude != -81.655500 {
+		t.Errorf("first coords = (%v, %v), want (30.335100, -81.655500)", first.Latitude, first.Longitude)
+	}
+	if first.RelAlt == nil || *first.RelAlt != 5.0 {
+		t.Errorf("first.RelAlt = %v, want 5.0", first.RelAlt)
+	}
+	if first.AbsAlt == nil || *first.AbsAlt != -33.8 {
+		t.Errorf("first.AbsAlt = %v, want -33.8", first.AbsAlt)
+	}
+	if first.ISO == nil || *first.ISO != 200 {
+		t.Errorf("first.ISO = %v, want 200", first.ISO)
+	}
+	if first.Shutter != "1/400.0" {
+		t.Errorf("first.Shutter = %q, want %q", first.Shutter, "1/400.0")
+	}
+	if first.FNum == nil || *first.FNum != 2.8 {
+		t.Errorf("first.FNum = %v, want 2.8", first.FNum)
+	}
+
+	last := frames[len(frames)-1]
+	if last.TimeOffsetMs != 2350 {
+		t.Errorf("last.TimeOffsetMs = %d, want 2350", last.TimeOffsetMs)
+	}
+	if last.ISO == nil || *last.ISO != 800 {
+		t.Errorf("last.ISO = %v, want 800", last.ISO)
+	}
+	if last.RelAlt == nil || *last.RelAlt != 25.5 {
+		t.Errorf("last.RelAlt = %v, want 25.5", last.RelAlt)
+	}
+}
+
+func TestParseTrack_DownsampleKeepsFirstAndLast(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "sample_track.srt"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	track, err := ParseTrack(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatalf("ParseTrack: %v", err)
+	}
+	// Valid cues are at 500, 1000, 1500, 2000, 2350 ms.
+	// Downsampling keeps: 500 (first), 1500 (>= 500+1000), 2350 (last).
+	if len(track) != 3 {
+		t.Fatalf("len(track) = %d, want 3 (got %+v)", len(track), track)
+	}
+	if track[0].TimeOffsetMs != 500 {
+		t.Errorf("track[0].TimeOffsetMs = %d, want 500 (first)", track[0].TimeOffsetMs)
+	}
+	if track[1].TimeOffsetMs != 1500 {
+		t.Errorf("track[1].TimeOffsetMs = %d, want 1500", track[1].TimeOffsetMs)
+	}
+	if track[2].TimeOffsetMs != 2350 {
+		t.Errorf("track[2].TimeOffsetMs = %d, want 2350 (last)", track[2].TimeOffsetMs)
+	}
+}
+
+func TestDownsample_SubSecondShortClipKeepsFirstAndLast(t *testing.T) {
+	frames := []Frame{
+		{TimeOffsetMs: 0, Latitude: 30.0, Longitude: -81.0},
+		{TimeOffsetMs: 200, Latitude: 30.1, Longitude: -81.1},
+		{TimeOffsetMs: 400, Latitude: 30.2, Longitude: -81.2},
+	}
+	got := Downsample(frames, TrackIntervalMs)
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2", len(got))
+	}
+	if got[0].TimeOffsetMs != 0 || got[1].TimeOffsetMs != 400 {
+		t.Errorf("got offsets = [%d, %d], want [0, 400]", got[0].TimeOffsetMs, got[1].TimeOffsetMs)
+	}
+}
+
+func TestParseFrames_LegacyGPSParenAlt(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "sample_legacy_gps_paren.srt"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	frames, err := ParseFrames(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatalf("ParseFrames: %v", err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("len(frames) = %d, want 2", len(frames))
+	}
+	if frames[0].RelAlt == nil || *frames[0].RelAlt != 50.0 {
+		t.Errorf("frames[0].RelAlt = %v, want 50.0", frames[0].RelAlt)
+	}
+	if frames[1].TimeOffsetMs != 33 {
+		t.Errorf("frames[1].TimeOffsetMs = %d, want 33", frames[1].TimeOffsetMs)
+	}
+}
+
+func TestDownsample_DuplicateTrailingTimestamp(t *testing.T) {
+	// 3-cue input whose last two cues share t_ms=1500: Downsample must replace
+	// the 1500 point with the final frame rather than emitting a duplicate t_ms.
+	text := `1
+00:00:00,000 --> 00:00:00,500
+[latitude: 30.0] [longitude: -81.0] [rel_alt: 5.0]
+
+2
+00:00:01,500 --> 00:00:02,000
+[latitude: 30.1] [longitude: -81.1] [rel_alt: 10.0]
+
+3
+00:00:01,500 --> 00:00:02,000
+[latitude: 30.2] [longitude: -81.2] [rel_alt: 15.0]
+`
+	track, err := ParseTrack(strings.NewReader(text))
+	if err != nil {
+		t.Fatalf("ParseTrack: %v", err)
+	}
+	if len(track) != 2 {
+		t.Fatalf("len(track) = %d, want 2 (got %+v)", len(track), track)
+	}
+	if track[0].TimeOffsetMs != 0 || track[1].TimeOffsetMs != 1500 {
+		t.Errorf("got offsets = [%d, %d], want [0, 1500]", track[0].TimeOffsetMs, track[1].TimeOffsetMs)
+	}
+	if track[1].Latitude != 30.2 || track[1].Longitude != -81.2 {
+		t.Errorf("last point = (%v, %v), want (30.2, -81.2)", track[1].Latitude, track[1].Longitude)
+	}
+
+	// 2-frame input with identical timestamps collapses to the final frame.
+	twoSame := Downsample([]Frame{
+		{TimeOffsetMs: 500, Latitude: 30.0, Longitude: -81.0},
+		{TimeOffsetMs: 500, Latitude: 30.1, Longitude: -81.1},
+	}, TrackIntervalMs)
+	if len(twoSame) != 1 || twoSame[0].Latitude != 30.1 {
+		t.Errorf("2-frame duplicate = %+v, want single frame with Lat 30.1", twoSame)
+	}
+}

@@ -32,8 +32,8 @@ describe("collectionHref", () => {
     expect(collectionQueryFromParams(params, 99)).toEqual(query);
   });
 
-  it("round-trips capture days, rating, label and minimum quality", () => {
-    const params = new URLSearchParams("capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red&minQuality=73");
+  it("round-trips capture days, rating, label, minimum quality and altitude", () => {
+    const params = new URLSearchParams("capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red&minQuality=73&minAltitude=15.5&maxAltitude=120");
     const query = collectionQueryFromParams(params, 0);
     expect(query).toEqual({
       capturedFrom: new Date(2025, 5, 1).toISOString(),
@@ -41,6 +41,8 @@ describe("collectionHref", () => {
       minRating: 4,
       label: "Red",
       minQuality: 73,
+      minAltitude: "15.5",
+      maxAltitude: "120",
     });
     const back = new URLSearchParams(collectionHref(3, query).slice("/assets?".length));
     expect(back.get("capturedFrom")).toBe("2025-06-01");
@@ -48,9 +50,11 @@ describe("collectionHref", () => {
     expect(back.get("minRating")).toBe("4");
     expect(back.get("label")).toBe("Red");
     expect(back.get("minQuality")).toBe("73");
+    expect(back.get("minAltitude")).toBe("15.5");
+    expect(back.get("maxAltitude")).toBe("120");
   });
 
-  it("drops malformed capture days and out-of-range ratings", () => {
-    expect(collectionQueryFromParams(new URLSearchParams("capturedFrom=2025-13-01&minRating=9"), 0)).toEqual({});
+  it("drops malformed capture days, out-of-range ratings and non-numeric altitudes", () => {
+    expect(collectionQueryFromParams(new URLSearchParams("capturedFrom=2025-13-01&minRating=9&minAltitude=abc&maxAltitude=NaN"), 0)).toEqual({});
   });
 });

@@ -20,6 +20,7 @@ import type {
   AssetQueryParams,
   AssetSyncStatus,
   AssetTag,
+  AssetTrackGeoJSON,
   AuditEntry,
   AuditQueryParams,
   AuditQueueParams,
@@ -393,6 +394,7 @@ export const api = {
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
   getLocationPoints: (bbox: string, zoom: number) =>
     request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),
+  getAssetTrack: (id: number) => request<AssetTrackGeoJSON>(`/api/v1/assets/${id}/track`),
   listPlaces: () => request<{ places: Place[] }>("/api/v1/places"),
   createPlace: (body: PlaceInput) =>
     request<Place>("/api/v1/places", { method: "POST", body: JSON.stringify(body) }),

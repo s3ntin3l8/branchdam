@@ -660,10 +660,19 @@ WHERE e.relationship_type = 'PROXY_OF'
   AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
       = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
   AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
+  AND v.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND srt.id > ?1
-  AND NOT EXISTS (SELECT 1 FROM node_metadata m
-                  WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
-                    AND m.value = CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT))
+  AND NOT (
+      EXISTS (SELECT 1 FROM node_metadata m
+              WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
+                AND m.value = CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT))
+      AND (
+          EXISTS (SELECT 1 FROM node_metadata st
+                  WHERE st.node_id = srt.id AND st.source = 'internal'
+                    AND st.key = 'DJISRT:Status' AND st.value = 'none')
+          OR EXISTS (SELECT 1 FROM node_tracks nt WHERE nt.node_id = v.id)
+      )
+  )
 ORDER BY srt.id
 LIMIT ?2
 `
