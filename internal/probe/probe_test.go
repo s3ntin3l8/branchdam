@@ -17,13 +17,21 @@ import (
 
 // requireTool skips the test with a clear message when the named binary
 // isn't installed, rather than failing -- neither exiftool nor ffprobe/
-// ffmpeg is present on every machine that runs `go test ./...` (notably,
-// the CI Go job doesn't install them), matching the graceful-degradation
+// ffmpeg is present on every machine that runs `go test ./...` (CI installs
+// them through .github/ci-probe-tools.sh), matching the graceful-degradation
 // requirement this whole package exists to satisfy.
+//
+// When BRANCHDAM_REQUIRE_PROBE_TOOLS is set (the CI Go job exports it after
+// the install), a missing binary fails the test instead: otherwise a tool that
+// disappears between install and `go test` would quietly restore the SKIP that
+// install exists to remove.
 func requireTool(t *testing.T, name string) string {
 	t.Helper()
 	path, err := exec.LookPath(name)
 	if err != nil {
+		if os.Getenv("BRANCHDAM_REQUIRE_PROBE_TOOLS") != "" {
+			t.Fatalf("%s not installed but BRANCHDAM_REQUIRE_PROBE_TOOLS is set (installed by .github/ci-probe-tools.sh in CI)", name)
+		}
 		t.Skipf("%s not installed, skipping (this package must still build and its pure-function tests must still pass without it)", name)
 	}
 	return path

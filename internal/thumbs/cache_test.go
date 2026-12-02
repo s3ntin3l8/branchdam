@@ -20,12 +20,19 @@ import (
 // requireFFmpeg skips the test with a clear message when ffmpeg isn't
 // installed, rather than failing -- mirrors internal/probe's requireTool:
 // neither exiftool nor ffprobe/ffmpeg is present on every machine that runs
-// `go test ./...` (notably, the CI Go job doesn't install them), and this
-// package must still build and its non-ffmpeg tests must still pass without
-// it.
+// `go test ./...` (CI installs them through .github/ci-probe-tools.sh), and
+// this package must still build and its non-ffmpeg tests must still pass
+// without it.
+//
+// When BRANCHDAM_REQUIRE_PROBE_TOOLS is set (the CI Go job exports it after
+// the install), a missing binary fails the test instead of skipping, so a tool
+// that vanishes between install and `go test` cannot silently restore the SKIP.
 func requireFFmpeg(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		if os.Getenv("BRANCHDAM_REQUIRE_PROBE_TOOLS") != "" {
+			t.Fatalf("ffmpeg not installed but BRANCHDAM_REQUIRE_PROBE_TOOLS is set (installed by .github/ci-probe-tools.sh in CI)")
+		}
 		t.Skip("ffmpeg not installed, skipping")
 	}
 }

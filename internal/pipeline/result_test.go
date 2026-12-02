@@ -20,8 +20,8 @@ import (
 // The mapping itself is pinned by internal/metadata's TestLocationReadKeys
 // (pure, no exiftool). This test is the other half: the pipeline side of
 // the same contract, also pure and always run -- the exiftool round trip in
-// internal/probe needs exiftool and ffmpeg, which the CI Go job does not
-// install, so it silently skips there.
+// internal/probe needs exiftool and ffmpeg, so it depends on the host having
+// them (CI installs both through .github/ci-probe-tools.sh).
 func TestExifRawAllowlistCarriesTheLocationReadKeys(t *testing.T) {
 	for _, tag := range metadata.LocationTags {
 		readKey, ok := metadata.LocationReadKey(tag)

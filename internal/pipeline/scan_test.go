@@ -967,12 +967,20 @@ func TestSamePathRecreationReactivates(t *testing.T) {
 
 // requireTool skips the test when the named binary isn't installed, mirroring
 // internal/probe's own helper -- neither ffmpeg nor exiftool is present on
-// every machine that runs `go test ./...` (notably, the CI Go job doesn't
-// install them), matching the graceful-degradation requirement of the spec.
+// every machine that runs `go test ./...` (CI installs both through
+// .github/ci-probe-tools.sh), matching the graceful-degradation requirement of
+// the spec.
+//
+// When BRANCHDAM_REQUIRE_PROBE_TOOLS is set (the CI Go job exports it after
+// the install), a missing binary fails the test instead of skipping, so a tool
+// that vanishes between install and `go test` cannot silently restore the SKIP.
 func requireTool(t *testing.T, name string) string {
 	t.Helper()
 	path, err := exec.LookPath(name)
 	if err != nil {
+		if os.Getenv("BRANCHDAM_REQUIRE_PROBE_TOOLS") != "" {
+			t.Fatalf("%s not installed but BRANCHDAM_REQUIRE_PROBE_TOOLS is set (installed by .github/ci-probe-tools.sh in CI)", name)
+		}
 		t.Skipf("%s not installed, skipping (the e2e EXIF test needs it)", name)
 	}
 	return path

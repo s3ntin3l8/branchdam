@@ -72,6 +72,11 @@ jobs:
       # golangci-lint type-checks the package graph -- same stub ci-go.yml's
       # reusable workflow runs, kept in sync via the shared script.
       - run: bash .github/ci-prebuild.sh
+        env:
+          # Lint type-checks the package graph, it never runs `go test`, so it
+          # has no use for the exiftool/ffmpeg the same hook installs for the
+          # Go test job.
+          BRANCHDAM_CI_SKIP_PROBE_TOOLS: '1'
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           # .golangci.yml declares `version: "2"`, which requires a v2.x

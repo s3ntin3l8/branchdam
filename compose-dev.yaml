@@ -14,6 +14,12 @@ services:
     env_file: .env
     environment:
       - BRANCHDAM_CONFIG=/config/config.yaml
+      # This container calls .github/ci-prebuild.sh only to stub web/dist
+      # before `go run`; no test runs here, and golang:bookworm has no
+      # exiftool/ffmpeg, so the probe-tools notice would be noise. Explicit
+      # opt-out, not inferred from BRANCHDAM_CONFIG, which any developer may
+      # export on their host too.
+      - BRANCHDAM_PROBE_TOOLS_NOTICE=off
     volumes:
       - ./:/src
       - ./config.yaml:/config/config.yaml:ro

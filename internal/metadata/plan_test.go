@@ -401,8 +401,8 @@ func TestPlaceFromRaw(t *testing.T) {
 //
 // The round trip against a real exiftool is proven by
 // internal/probe's TestWriteTagsLocationRoundTrip, but that test needs
-// exiftool and ffmpeg installed -- and the CI Go job installs neither, so it
-// silently skips there. This test is pure and always runs.
+// exiftool and ffmpeg installed (CI installs both through
+// .github/ci-probe-tools.sh). This test is pure and always runs.
 func TestLocationReadKeys(t *testing.T) {
 	// The mapping, written out: the tag the plan writes, the family-0 key
 	// exiftool reports the same field under, and the part of the place that
