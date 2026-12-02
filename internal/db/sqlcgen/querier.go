@@ -369,8 +369,7 @@ type Querier interface {
 	DeleteImmichNodePeople(ctx context.Context, nodeID int64) error
 	DeleteLineageTag(ctx context.Context, arg DeleteLineageTagParams) error
 	DeleteMFACredentials(ctx context.Context, userID int64) error
-	// A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
-	// reports: the keywords were removed from the file, so its tags must go.
+	// A keyword list or sidecar conflict a fresh probe no longer reports.
 	DeleteNodeMetadataKey(ctx context.Context, arg DeleteNodeMetadataKeyParams) error
 	DeleteNodePerson(ctx context.Context, arg DeleteNodePersonParams) error
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
@@ -1155,6 +1154,7 @@ type Querier interface {
 	ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]ListNodeFaceAppearancesRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
+	ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)

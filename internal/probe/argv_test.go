@@ -2,11 +2,13 @@ package probe
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 )
 
 // tagAssignmentRe matches exiftool's -TAG=VALUE write syntax, e.g.
@@ -253,6 +255,131 @@ func TestMergeSidecarRow(t *testing.T) {
 	}
 	if row["File:FileSize"] != float64(123) {
 		t.Errorf("File:FileSize = %v, want 123 (RAW's own file bookkeeping must survive)", row["File:FileSize"])
+	}
+}
+
+func TestSidecarCaptureTime(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		fileTime    string
+		fileOffset  string
+		sidecarTime string
+		wantTime    string
+		wantSource  string
+		conflict    MetadataConflict
+	}{
+		{
+			name: "same wall time with zone-less sidecar", fileTime: "2025:01:02 11:30:00", fileOffset: "+01:00",
+			sidecarTime: "2025:01:02 11:30:00", wantTime: "2025-01-02T10:30:00Z", wantSource: CaptureSourceExifOffset,
+		},
+		{
+			name: "different wall time with zone-less sidecar", fileTime: "2025:01:02 11:30:00", fileOffset: "+01:00",
+			sidecarTime: "2025:01:02 11:45:00", wantTime: "2025-01-02T10:30:00Z", wantSource: CaptureSourceExifOffset,
+			conflict: MetadataConflict{Embedded: "2025-01-02T11:30:00", Sidecar: "2025-01-02T11:45:00"},
+		},
+		{
+			name: "same instant with different offsets", fileTime: "2025:01:02 11:30:00", fileOffset: "+01:00",
+			sidecarTime: "2025:01:02 10:30:00Z", wantTime: "2025-01-02T10:30:00Z", wantSource: CaptureSourceXMP,
+		},
+		{
+			name: "different instant with same wall time", fileTime: "2025:01:02 11:30:00", fileOffset: "+01:00",
+			sidecarTime: "2025:01:02 11:30:00Z", wantTime: "2025-01-02T11:30:00Z", wantSource: CaptureSourceXMP,
+			conflict: MetadataConflict{Embedded: "2025-01-02T10:30:00Z", Sidecar: "2025-01-02T11:30:00Z"},
+		},
+		{
+			name: "same wall time with zone-less embedded time", fileTime: "2025:01:02 11:30:00",
+			sidecarTime: "2025:01:02 11:30:00+01:00", wantTime: "2025-01-02T10:30:00Z", wantSource: CaptureSourceXMP,
+		},
+		{
+			name: "different wall times without offsets", fileTime: "2025:01:02 11:30:00",
+			sidecarTime: "2025:01:02 11:45:00", wantTime: "2025-01-02T11:45:00Z", wantSource: CaptureSourceExifLocal,
+			conflict: MetadataConflict{Embedded: "2025-01-02T11:30:00", Sidecar: "2025-01-02T11:45:00"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			embedded := map[string]any{"EXIF:DateTimeOriginal": tc.fileTime, "EXIF:OffsetTimeOriginal": tc.fileOffset}
+			sidecar := map[string]any{"XMP:DateTimeOriginal": tc.sidecarTime}
+			got := exifResultWithSidecar(embedded, sidecar)
+			if got.CapturedAt == nil || got.CapturedAt.UTC().Format(time.RFC3339) != tc.wantTime || got.CapturedAtSource != tc.wantSource {
+				t.Errorf("capture time = %v (%s), want %s (%s)", got.CapturedAt, got.CapturedAtSource, tc.wantTime, tc.wantSource)
+			}
+			if conflict, ok := got.MetadataConflicts["captureTime"]; conflict != tc.conflict || ok != (tc.conflict != (MetadataConflict{})) {
+				t.Errorf("capture time conflict = %+v (present: %t), want %+v", conflict, ok, tc.conflict)
+			}
+		})
+	}
+}
+
+func TestMergeSidecarMetadataConflicts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		embedded  map[string]any
+		sidecar   map[string]any
+		conflicts map[string]MetadataConflict
+	}{
+		{
+			name:      "different ratings",
+			embedded:  map[string]any{"XMP:Rating": float64(5)},
+			sidecar:   map[string]any{"XMP:Rating": float64(1)},
+			conflicts: map[string]MetadataConflict{"rating": {Embedded: "5", Sidecar: "1"}},
+		},
+		{
+			name:     "equal ratings and different unsupported tags",
+			embedded: map[string]any{"EXIF:Rating": float64(5), "XMP:DocumentID": "raw"},
+			sidecar:  map[string]any{"XMP:Rating": float64(5), "XMP:DocumentID": "sidecar", "XMP:Label": "Red"},
+		},
+		{
+			name:     "same keyword set in a different order",
+			embedded: map[string]any{"IPTC:Keywords": []any{"beach", "rocks"}},
+			sidecar:  map[string]any{"XMP:Subject": []any{"rocks", "beach"}},
+		},
+		{
+			name:     "independent flat and hierarchical keyword lists",
+			embedded: map[string]any{"XMP:Subject": "approved"},
+			sidecar:  map[string]any{"XMP:HierarchicalSubject": "Places|Coast"},
+		},
+		{
+			name: "different tags for the same fields",
+			embedded: map[string]any{
+				"IPTC:ObjectName": "Original title", "EXIF:ImageDescription": "Original caption",
+				"XMP:Label": "Red", "IPTC:Keywords": "Beach",
+				"EXIF:DateTimeOriginal": "2025:01:02 11:30:00", "EXIF:OffsetTimeOriginal": "+01:00",
+				"Composite:GPSLatitude": 40.1, "Composite:GPSLongitude": 3.2,
+			},
+			sidecar: map[string]any{
+				"XMP:Title": "Edited title", "XMP:Description": "Edited caption",
+				"XMP:Label": "Green", "XMP:Subject": "Cliffs",
+				"XMP:DateTimeOriginal": "2025:01:02 10:00:00Z",
+				"XMP:GPSLatitude":      41.1, "XMP:GPSLongitude": -3.2,
+			},
+			conflicts: map[string]MetadataConflict{
+				"title":       {Embedded: "Original title", Sidecar: "Edited title"},
+				"description": {Embedded: "Original caption", Sidecar: "Edited caption"},
+				"label":       {Embedded: "Red", Sidecar: "Green"},
+				"keywords":    {Embedded: `["Beach"]`, Sidecar: `["Cliffs"]`},
+				"captureTime": {Embedded: "2025-01-02T10:30:00Z", Sidecar: "2025-01-02T10:00:00Z"},
+				"gps":         {Embedded: "40.1, 3.2", Sidecar: "41.1, -3.2"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergeSidecarRow(tc.embedded, tc.sidecar)
+			if !maps.Equal(got, tc.conflicts) {
+				t.Errorf("merge conflicts = %v, want %v", got, tc.conflicts)
+			}
+			if rating, ok := tc.sidecar["XMP:Rating"]; ok && tc.embedded["XMP:Rating"] != rating {
+				t.Errorf("merged XMP:Rating = %v, want sidecar rating %v", tc.embedded["XMP:Rating"], rating)
+			}
+			if _, conflict := got["keywords"]; conflict && tc.embedded["IPTC:Keywords"] != nil {
+				t.Error("overridden embedded keywords survived the merge")
+			}
+			if tc.name == "independent flat and hierarchical keyword lists" && tc.embedded["XMP:Subject"] != "approved" {
+				t.Error("embedded flat keywords were removed by a hierarchical list")
+			}
+		})
 	}
 }
 

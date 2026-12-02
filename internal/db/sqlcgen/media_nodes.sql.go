@@ -124,7 +124,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?12, '[]')) AS j
+    FROM json_each(coalesce(?13, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -139,18 +139,19 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS REAL) AS min_quality,
                    CAST(?10 AS TEXT) AS label_query,
-                   CAST(?11 AS INTEGER) AS undescribed,
-                   CAST(?12 AS TEXT) AS smart_query) AS p
+                   CAST(?11 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?12 AS INTEGER) AS undescribed,
+                   CAST(?13 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?13
-       OR (?13 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (lifecycle_state = ?14
+       OR (?14 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?14 OR ?14 IS NULL)
-  AND (graph_status = ?15 OR ?15 IS NULL)
-  AND (storage_location_id = ?16 OR ?16 IS NULL)
-  AND (uploaded_by_user_id = ?17 OR ?17 IS NULL)
+  AND (camera_model = ?15 OR ?15 IS NULL)
+  AND (graph_status = ?16 OR ?16 IS NULL)
+  AND (storage_location_id = ?17 OR ?17 IS NULL)
+  AND (uploaded_by_user_id = ?18 OR ?18 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -187,6 +188,10 @@ WHERE (lifecycle_state = ?13
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -201,23 +206,24 @@ WHERE (lifecycle_state = ?13
 `
 
 type CountMediaNodesFilteredParams struct {
-	NameQuery         sql.NullString
-	FtsQuery          sql.NullString
-	Tag               sql.NullString
-	Person            sql.NullString
-	Location          sql.NullString
-	CapturedFrom      sql.NullInt64
-	CapturedTo        sql.NullInt64
-	MinRating         sql.NullInt64
-	MinQuality        sql.NullFloat64
-	Label             sql.NullString
-	Undescribed       sql.NullInt64
-	Smart             sql.NullString
-	LifecycleState    sql.NullString
-	CameraModel       sql.NullString
-	GraphStatus       sql.NullString
-	StorageLocationID sql.NullInt64
-	UploadedByUserID  sql.NullInt64
+	NameQuery            sql.NullString
+	FtsQuery             sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	Label                sql.NullString
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
+	Smart                sql.NullString
+	LifecycleState       sql.NullString
+	CameraModel          sql.NullString
+	GraphStatus          sql.NullString
+	StorageLocationID    sql.NullInt64
+	UploadedByUserID     sql.NullInt64
 }
 
 // Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -242,6 +248,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.MinRating,
 		arg.MinQuality,
 		arg.Label,
+		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
 		arg.LifecycleState,
@@ -265,7 +272,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?12, '[]')) AS j
+    FROM json_each(coalesce(?13, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -280,8 +287,9 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?8 AS INTEGER) AS min_rating,
                    CAST(?9 AS REAL) AS min_quality,
                    CAST(?10 AS TEXT) AS label_query,
-                   CAST(?11 AS INTEGER) AS undescribed,
-                   CAST(?12 AS TEXT) AS smart_query) AS p
+                   CAST(?11 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?12 AS INTEGER) AS undescribed,
+                   CAST(?13 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -321,6 +329,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -335,18 +347,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
 
 type CountMediaNodesSearchParams struct {
-	NameQuery    sql.NullString
-	FtsQuery     sql.NullString
-	Tag          sql.NullString
-	Person       sql.NullString
-	Location     sql.NullString
-	CapturedFrom sql.NullInt64
-	CapturedTo   sql.NullInt64
-	MinRating    sql.NullInt64
-	MinQuality   sql.NullFloat64
-	Label        sql.NullString
-	Undescribed  sql.NullInt64
-	Smart        sql.NullString
+	NameQuery            sql.NullString
+	FtsQuery             sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	Label                sql.NullString
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
+	Smart                sql.NullString
 }
 
 // Backs GET /api/v1/assets' search-aware total (q, no structural filter;
@@ -369,6 +382,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.MinRating,
 		arg.MinQuality,
 		arg.Label,
+		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
 	)
@@ -1375,7 +1389,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?14, '[]')) AS j
+    FROM json_each(coalesce(?15, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1397,9 +1411,10 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS REAL) AS min_quality,
                    CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS INTEGER) AS undescribed,
-                   CAST(?14 AS TEXT) AS smart_query,
-                   CAST(?15 AS TEXT) AS sort_key) AS p
+                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?14 AS INTEGER) AS undescribed,
+                   CAST(?15 AS TEXT) AS smart_query,
+                   CAST(?16 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -1439,6 +1454,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -1474,21 +1493,22 @@ LIMIT ?1 OFFSET ?2
 `
 
 type ListMediaNodesParams struct {
-	Limit        int64
-	Offset       int64
-	NameQuery    sql.NullString
-	FtsQuery     sql.NullString
-	Tag          sql.NullString
-	Person       sql.NullString
-	Location     sql.NullString
-	CapturedFrom sql.NullInt64
-	CapturedTo   sql.NullInt64
-	MinRating    sql.NullInt64
-	MinQuality   sql.NullFloat64
-	Label        sql.NullString
-	Undescribed  sql.NullInt64
-	Smart        sql.NullString
-	Sort         string
+	Limit                int64
+	Offset               int64
+	NameQuery            sql.NullString
+	FtsQuery             sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	Label                sql.NullString
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
+	Smart                sql.NullString
+	Sort                 string
 }
 
 // Backs GET /api/v1/assets. Excludes archived rows by default -- an
@@ -1518,6 +1538,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.MinRating,
 		arg.MinQuality,
 		arg.Label,
+		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
 		arg.Sort,
@@ -1587,7 +1608,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?14, '[]')) AS j
+    FROM json_each(coalesce(?15, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1609,19 +1630,20 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?10 AS INTEGER) AS min_rating,
                    CAST(?11 AS REAL) AS min_quality,
                    CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS INTEGER) AS undescribed,
-                   CAST(?14 AS TEXT) AS smart_query,
-                   CAST(?15 AS TEXT) AS sort_key) AS p
+                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?14 AS INTEGER) AS undescribed,
+                   CAST(?15 AS TEXT) AS smart_query,
+                   CAST(?16 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?16
-       OR (?16 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (lifecycle_state = ?17
+       OR (?17 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?17 OR ?17 IS NULL)
-  AND (graph_status = ?18 OR ?18 IS NULL)
-  AND (storage_location_id = ?19 OR ?19 IS NULL)
-  AND (uploaded_by_user_id = ?20 OR ?20 IS NULL)
+  AND (camera_model = ?18 OR ?18 IS NULL)
+  AND (graph_status = ?19 OR ?19 IS NULL)
+  AND (storage_location_id = ?20 OR ?20 IS NULL)
+  AND (uploaded_by_user_id = ?21 OR ?21 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -1658,6 +1680,10 @@ WHERE (lifecycle_state = ?16
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
          AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -1693,26 +1719,27 @@ LIMIT ?1 OFFSET ?2
 `
 
 type ListMediaNodesFilteredParams struct {
-	Limit             int64
-	Offset            int64
-	NameQuery         sql.NullString
-	FtsQuery          sql.NullString
-	Tag               sql.NullString
-	Person            sql.NullString
-	Location          sql.NullString
-	CapturedFrom      sql.NullInt64
-	CapturedTo        sql.NullInt64
-	MinRating         sql.NullInt64
-	MinQuality        sql.NullFloat64
-	Label             sql.NullString
-	Undescribed       sql.NullInt64
-	Smart             sql.NullString
-	Sort              string
-	LifecycleState    sql.NullString
-	CameraModel       sql.NullString
-	GraphStatus       sql.NullString
-	StorageLocationID sql.NullInt64
-	UploadedByUserID  sql.NullInt64
+	Limit                int64
+	Offset               int64
+	NameQuery            sql.NullString
+	FtsQuery             sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	Label                sql.NullString
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
+	Smart                sql.NullString
+	Sort                 string
+	LifecycleState       sql.NullString
+	CameraModel          sql.NullString
+	GraphStatus          sql.NullString
+	StorageLocationID    sql.NullInt64
+	UploadedByUserID     sql.NullInt64
 }
 
 // Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -1745,6 +1772,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.MinRating,
 		arg.MinQuality,
 		arg.Label,
+		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
 		arg.Sort,

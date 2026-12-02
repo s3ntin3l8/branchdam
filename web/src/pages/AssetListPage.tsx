@@ -105,6 +105,7 @@ export default function AssetListPage() {
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const label = searchParams.get("label") || "";
+  const hasMetadataConflicts = searchParams.get("hasMetadataConflicts") === "true";
   // ?smart= is a "Describe it" search (docs/smart-search.md): the server
   // scores footage by what it shows and orders it by relevance by default.
   const smart = searchParams.get("smart") || "";
@@ -149,6 +150,7 @@ export default function AssetListPage() {
     minRating: minRating || undefined,
     minQuality,
     label: label || undefined,
+    hasMetadataConflicts: hasMetadataConflicts || undefined,
     smart: smart || undefined,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
@@ -489,7 +491,7 @@ export default function AssetListPage() {
   };
 
   const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || label || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || label || hasMetadataConflicts || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy
   );
   const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
   // "Empty trash" deletes every trashed asset the caller may delete, with
@@ -908,6 +910,16 @@ export default function AssetListPage() {
               </select>
             </div>
           )}
+
+          <label className="flex items-center gap-2 pb-2 font-medium text-neutral-300 select-none cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hasMetadataConflicts}
+              onChange={(e) => updateFilters({ hasMetadataConflicts: e.target.checked ? "true" : null })}
+              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+            />
+            Has metadata conflicts
+          </label>
 
           {/* Unlinked Only Checkbox */}
           <div className="flex items-center pb-2 space-x-2">

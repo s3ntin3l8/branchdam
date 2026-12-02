@@ -390,6 +390,10 @@ the tag, person and location filters, so rating and label are not copied onto
 `description` from any source (a note does not count); it is a `NOT EXISTS`
 check on the same table, applied on every list path.
 
+`hasMetadataConflicts=true` keeps assets with at least one recorded difference
+between embedded and sidecar metadata. Run a full scan of each storage location
+after upgrading to populate conflicts for previously indexed assets.
+
 `minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
 row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
 through the same `EXISTS` shape on `node_metadata`; an unscored node never
@@ -414,6 +418,15 @@ precedence list (first hit wins) and records which tag class produced it in
    `QuickTime:Duration` is positive, the duration rounded to whole seconds is
    subtracted to correct end-of-recording container timestamps
    (`quicktime_utc_end`).
+
+A sidecar capture time takes precedence when it supplies an offset or the
+embedded time has no known offset. When either timestamp lacks an offset,
+the probe compares their recorded wall times to detect a conflict.
+
+The probe records differences in rating, label, keywords, title, description,
+capture time and GPS as pairs of `node_metadata` rows with `source = 'internal'`.
+`internal:conflict:<key>` holds the embedded value and
+`internal:conflict-sidecar:<key>` holds the sidecar value.
 
 `pipeline/commit.go` (`reconcilePromotedColumns`) overwrites `captured_at_unix`
 whenever a freshly probed value differs ("overwrite-on-differ"), so existing
@@ -944,7 +957,8 @@ without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`).
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
+  `hasMetadataConflicts`, `minQuality`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
   capture-range check (`metadataFilterParams`); the capture range is stored as the instants the

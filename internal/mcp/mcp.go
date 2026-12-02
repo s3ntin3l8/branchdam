@@ -49,26 +49,27 @@ const (
 // mean the HTTP defaults (50 and 0). Zero UploadedByUserID and
 // StorageLocationID mean "no filter".
 type SearchAssetsInput struct {
-	Q                 string `json:"q,omitempty" jsonschema:"filename and metadata search; blank lists recent assets"`
-	Smart             string `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, e.g. red car on a bridge, written in a language the active model supports (see the tool description); ranks by relevance and combines with the other filters; needs smart search enabled"`
-	CameraModel       string `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
-	GraphStatus       string `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
-	LifecycleState    string `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
-	StorageLocationID int64  `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
-	UnlinkedOnly      bool   `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
-	UploadedByUserID  int64  `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
-	Sort              string `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality (best quality score first, for culling; unscored assets last)"`
-	Tag               string `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
-	Person            string `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
-	Location          string `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
-	CapturedFrom      string `json:"capturedFrom,omitempty" jsonschema:"RFC 3339 date-time; only assets captured at or after it"`
-	CapturedTo        string `json:"capturedTo,omitempty" jsonschema:"RFC 3339 date-time; only assets captured before it"`
-	MinRating         int64  `json:"minRating,omitempty" jsonschema:"1 to 5; only files whose own star rating is at least this"`
-	Label             string `json:"label,omitempty" jsonschema:"the file's colour label, e.g. Red, case-insensitive"`
-	Undescribed       bool   `json:"undescribed,omitempty" jsonschema:"when true, only assets with no description from any source"`
-	MinQuality        int64  `json:"minQuality,omitempty" jsonschema:"1 to 100; only assets whose quality score (sharpness, exposure, faces) is at least this; needs smart search"`
-	Limit             int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
-	Offset            int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
+	Q                    string `json:"q,omitempty" jsonschema:"filename and metadata search; blank lists recent assets"`
+	Smart                string `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, e.g. red car on a bridge, written in a language the active model supports (see the tool description); ranks by relevance and combines with the other filters; needs smart search enabled"`
+	CameraModel          string `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
+	GraphStatus          string `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
+	LifecycleState       string `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
+	StorageLocationID    int64  `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
+	UnlinkedOnly         bool   `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
+	UploadedByUserID     int64  `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
+	Sort                 string `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality (best quality score first, for culling; unscored assets last)"`
+	Tag                  string `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
+	Person               string `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
+	Location             string `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
+	CapturedFrom         string `json:"capturedFrom,omitempty" jsonschema:"RFC 3339 date-time; only assets captured at or after it"`
+	CapturedTo           string `json:"capturedTo,omitempty" jsonschema:"RFC 3339 date-time; only assets captured before it"`
+	MinRating            int64  `json:"minRating,omitempty" jsonschema:"1 to 5; only files whose own star rating is at least this"`
+	Label                string `json:"label,omitempty" jsonschema:"the file's colour label, e.g. Red, case-insensitive"`
+	Undescribed          bool   `json:"undescribed,omitempty" jsonschema:"when true, only assets with no description from any source"`
+	HasMetadataConflicts bool   `json:"hasMetadataConflicts,omitempty" jsonschema:"when true, only assets with conflicts between embedded and sidecar metadata"`
+	MinQuality           int64  `json:"minQuality,omitempty" jsonschema:"1 to 100; only assets whose quality score (sharpness, exposure, faces) is at least this; needs smart search"`
+	Limit                int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
+	Offset               int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }
 
 // FindSimilarInput is the find_similar tool. A nil MaxDistance means

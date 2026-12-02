@@ -533,7 +533,8 @@ type ListAssetsInput struct {
 	Label string `query:"label" maxLength:"64"`
 	// Undescribed keeps assets with no description from any source
 	// (user or assistant). false disables it.
-	Undescribed bool `query:"undescribed"`
+	Undescribed          bool `query:"undescribed"`
+	HasMetadataConflicts bool `query:"hasMetadataConflicts" doc:"Only assets whose sidecar and embedded metadata disagree"`
 	// MinQuality keeps assets whose quality score (0-100, computed by the
 	// smart-search worker; docs/smart-search.md "Quality scores") is at
 	// least this. Unscored assets never match. 0 disables it.
@@ -591,6 +592,7 @@ type metadataFilters struct {
 	minRating                sql.NullInt64
 	label                    sql.NullString
 	undescribed              sql.NullInt64
+	hasMetadataConflicts     bool
 	minQuality               sql.NullFloat64
 }
 
@@ -598,7 +600,7 @@ type metadataFilters struct {
 // and label inputs. It runs in the handler, not only through Huma's tags,
 // because the MCP backend calls handleListAssets directly.
 func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
-	var f metadataFilters
+	f := metadataFilters{hasMetadataConflicts: in.HasMetadataConflicts}
 	parse := func(name, v string) (sql.NullInt64, error) {
 		v = strings.TrimSpace(v)
 		if v == "" {
@@ -699,14 +701,14 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
 			})
 		}
 		if err != nil {
@@ -743,7 +745,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
@@ -751,26 +753,27 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		return rows, nil
 	}
 	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
-		Limit:             limit,
-		Offset:            offset,
-		NameQuery:         f.nameQuery,
-		FtsQuery:          f.ftsQuery,
-		Tag:               f.tag,
-		Location:          f.location,
-		Person:            f.person,
-		Smart:             f.smart,
-		Sort:              f.sortKey,
-		CapturedFrom:      f.meta.capturedFrom,
-		CapturedTo:        f.meta.capturedTo,
-		MinRating:         f.meta.minRating,
-		Label:             f.meta.label,
-		Undescribed:       f.meta.undescribed,
-		MinQuality:        f.meta.minQuality,
-		LifecycleState:    f.lifecycleState,
-		CameraModel:       f.cameraModel,
-		GraphStatus:       f.graphStatus,
-		StorageLocationID: f.storageLocationID,
-		UploadedByUserID:  f.uploadedByUserID,
+		Limit:                limit,
+		Offset:               offset,
+		NameQuery:            f.nameQuery,
+		FtsQuery:             f.ftsQuery,
+		Tag:                  f.tag,
+		Location:             f.location,
+		Person:               f.person,
+		Smart:                f.smart,
+		Sort:                 f.sortKey,
+		CapturedFrom:         f.meta.capturedFrom,
+		CapturedTo:           f.meta.capturedTo,
+		MinRating:            f.meta.minRating,
+		Label:                f.meta.label,
+		Undescribed:          f.meta.undescribed,
+		HasMetadataConflicts: f.meta.hasMetadataConflicts,
+		MinQuality:           f.meta.minQuality,
+		LifecycleState:       f.lifecycleState,
+		CameraModel:          f.cameraModel,
+		GraphStatus:          f.graphStatus,
+		StorageLocationID:    f.storageLocationID,
+		UploadedByUserID:     f.uploadedByUserID,
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list filtered assets", err)
@@ -848,27 +851,28 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, MinQuality: f.meta.minQuality,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality,
 		})
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
-		NameQuery:         f.nameQuery,
-		FtsQuery:          f.ftsQuery,
-		Tag:               f.tag,
-		Location:          f.location,
-		Person:            f.person,
-		Smart:             f.smart,
-		CapturedFrom:      f.meta.capturedFrom,
-		CapturedTo:        f.meta.capturedTo,
-		MinRating:         f.meta.minRating,
-		Label:             f.meta.label,
-		Undescribed:       f.meta.undescribed,
-		MinQuality:        f.meta.minQuality,
-		LifecycleState:    f.lifecycleState,
-		CameraModel:       f.cameraModel,
-		GraphStatus:       f.graphStatus,
-		StorageLocationID: f.storageLocationID,
-		UploadedByUserID:  f.uploadedByUserID,
+		NameQuery:            f.nameQuery,
+		FtsQuery:             f.ftsQuery,
+		Tag:                  f.tag,
+		Location:             f.location,
+		Person:               f.person,
+		Smart:                f.smart,
+		CapturedFrom:         f.meta.capturedFrom,
+		CapturedTo:           f.meta.capturedTo,
+		MinRating:            f.meta.minRating,
+		Label:                f.meta.label,
+		Undescribed:          f.meta.undescribed,
+		HasMetadataConflicts: f.meta.hasMetadataConflicts,
+		MinQuality:           f.meta.minQuality,
+		LifecycleState:       f.lifecycleState,
+		CameraModel:          f.cameraModel,
+		GraphStatus:          f.graphStatus,
+		StorageLocationID:    f.storageLocationID,
+		UploadedByUserID:     f.uploadedByUserID,
 	})
 }
 
@@ -905,10 +909,17 @@ type duplicateCopyDTO struct {
 // AssetDTO is embedded under an exported name so Huma includes its fields.
 type AssetDTO = assetDTO
 
+type metadataConflictDTO struct {
+	Key      string `json:"key"`
+	Embedded string `json:"embedded"`
+	Sidecar  string `json:"sidecar"`
+}
+
 type GetAssetOutput struct {
 	Body struct {
 		AssetDTO
-		DuplicateCopies []duplicateCopyDTO `json:"duplicateCopies"`
+		DuplicateCopies   []duplicateCopyDTO    `json:"duplicateCopies"`
+		MetadataConflicts []metadataConflictDTO `json:"metadataConflicts"`
 	}
 }
 
@@ -925,6 +936,18 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 		copies, err := q.ListAssetDuplicateCopies(ctx, node.ID)
 		if err != nil {
 			return huma.Error500InternalServerError("list duplicate copies", err)
+		}
+		conflicts, err := q.ListNodeMetadataConflicts(ctx, node.ID)
+		if err != nil {
+			return huma.Error500InternalServerError("list metadata conflicts", err)
+		}
+		out.Body.MetadataConflicts = make([]metadataConflictDTO, 0, len(conflicts))
+		for _, conflict := range conflicts {
+			out.Body.MetadataConflicts = append(out.Body.MetadataConflicts, metadataConflictDTO{
+				Key:      strings.TrimPrefix(conflict.Key, probe.ConflictMetadataPrefix),
+				Embedded: conflict.EmbeddedValue,
+				Sidecar:  conflict.SidecarValue,
+			})
 		}
 		out.Body.AssetDTO = toAssetDTO(node)
 		if node.LifecycleState == "TRASHED" {

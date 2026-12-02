@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
@@ -85,6 +86,14 @@ func TestListAssetsSmart(t *testing.T) {
 		// The rating filter reads the projected (effective) rating.
 		if _, err := fields.RefreshEmbeddedTx(ctx, q, []int64{ids["anna"]}); err != nil {
 			return err
+		}
+		for key, value := range map[string]string{
+			probe.ConflictMetadataPrefix + "rating": "1",
+			probe.ConflictSidecarPrefix + "rating":  "5",
+		} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: ids["anna"], Source: "internal", Key: key, Value: value}); err != nil {
+				return err
+			}
 		}
 		if _, err := q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: ids["sea"], Tag: "sea", Source: "user", CreatedByUserID: userID}); err != nil {
 			return err
@@ -158,12 +167,15 @@ func TestListAssetsSmart(t *testing.T) {
 		require.EqualValues(t, 1, out.Total, q)
 		require.EqualValues(t, 5000, out.Assets[0].SmartMatch.FrameMs, q)
 	}
-	// The metadata filters narrow the scored set too: a rating filter
-	// finds Anna's 5-star clip outside the global top 3, on both paths.
-	for _, q := range []string{"smart=beach&minRating=5", "smart=beach&minRating=5&graphStatus=UNLINKED"} {
-		out = get(q)
-		require.Equal(t, []string{"anna.mp4"}, names(out), q)
-		require.EqualValues(t, 1, out.Total, q)
+	// Rating and metadata conflicts both find Anna's clip outside the
+	// global top 3, on either list path.
+	for _, filter := range []string{"minRating=5", "hasMetadataConflicts=true"} {
+		for _, suffix := range []string{"", "&graphStatus=UNLINKED"} {
+			q := "smart=beach&" + filter + suffix
+			out = get(q)
+			require.Equal(t, []string{"anna.mp4"}, names(out), q)
+			require.EqualValues(t, 1, out.Total, q)
+		}
 	}
 	out = get("smart=beach&tag=sea")
 	require.Equal(t, []string{"sea.mp4"}, names(out))

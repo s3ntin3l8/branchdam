@@ -83,6 +83,21 @@
       "padding": 24
     },
     {
+      "name": "asset-metadata-conflicts",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "settle": "[aria-label=\"Filter tags\"]",
+      "target": "section:has(input[aria-label=\"Filter tags\"])",
+      "padding": 24
+    },
+    {
+      "name": "assets-with-metadata-conflicts",
+      "path": "/assets?hasMetadataConflicts=true",
+      "tags": ["check", "audit"],
+      "settle": "text=DSC01101.ARW"
+    },
+    {
       "name": "asset-graph",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],

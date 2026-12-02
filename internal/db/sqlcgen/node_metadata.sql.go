@@ -19,8 +19,7 @@ type DeleteNodeMetadataKeyParams struct {
 	Key    string
 }
 
-// A keyword list (probe.KeywordKeys) a fresh probe of the file no longer
-// reports: the keywords were removed from the file, so its tags must go.
+// A keyword list or sidecar conflict a fresh probe no longer reports.
 func (q *Queries) DeleteNodeMetadataKey(ctx context.Context, arg DeleteNodeMetadataKeyParams) error {
 	_, err := q.db.ExecContext(ctx, deleteNodeMetadataKey, arg.NodeID, arg.Source, arg.Key)
 	return err
@@ -95,6 +94,46 @@ func (q *Queries) ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMet
 			&i.Key,
 			&i.Value,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeMetadataConflicts = `-- name: ListNodeMetadataConflicts :many
+SELECT embedded.key, embedded.value AS embedded_value, sidecar.value AS sidecar_value
+FROM node_metadata AS embedded
+JOIN node_metadata AS sidecar ON sidecar.node_id = embedded.node_id
+    AND sidecar.source = 'internal'
+    AND sidecar.key = replace(embedded.key, 'internal:conflict:', 'internal:conflict-sidecar:')
+WHERE embedded.node_id = ?1 AND embedded.source = 'internal'
+    AND embedded.key GLOB 'internal:conflict:*'
+ORDER BY embedded.key
+`
+
+type ListNodeMetadataConflictsRow struct {
+	Key           string
+	EmbeddedValue string
+	SidecarValue  string
+}
+
+func (q *Queries) ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeMetadataConflicts, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeMetadataConflictsRow{}
+	for rows.Next() {
+		var i ListNodeMetadataConflictsRow
+		if err := rows.Scan(&i.Key, &i.EmbeddedValue, &i.SidecarValue); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

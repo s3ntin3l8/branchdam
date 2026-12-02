@@ -16,6 +16,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
 // TestListAssetsMetadataFilters covers the capture-range, rating, label
@@ -139,4 +141,75 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 	assert.Equal(t, ids["morning.jpg"], got.Assets[0].ID)
 	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{CapturedFrom: "yesterday"})
 	assert.Error(t, err)
+}
+
+func TestAssetMetadataConflicts(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "reviewer", false, "local")
+	var conflicted, clean int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "archive", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		for name, id := range map[string]*int64{"conflicted.jpg": &conflicted, "clean.jpg": &clean} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: name, StorageLocationID: loc.ID, FilePath: loc.RootPath + "/" + name,
+				FileName: name, FileExt: "jpg", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			*id = node.ID
+		}
+		return nil
+	}))
+	require.NoError(t, pipeline.PersistExifMetadata(ctx, database, conflicted, &probe.ExifResult{
+		Raw:               map[string]string{"XMP:Rating": "1"},
+		MetadataConflicts: map[string]probe.MetadataConflict{"rating": {Embedded: "5", Sidecar: "1"}},
+	}, srv.log))
+	handler := srv.Handler()
+	detail := func(id int64) []metadataConflictDTO {
+		t.Helper()
+		return getJSON[struct {
+			MetadataConflicts []metadataConflictDTO `json:"metadataConflicts"`
+		}](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d", id), cookie, nil)).MetadataConflicts
+	}
+	list := func(query string) []assetDTO {
+		t.Helper()
+		out := getJSON[struct {
+			Assets []assetDTO `json:"assets"`
+			Total  int64      `json:"total"`
+		}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?"+query, cookie, nil))
+		assert.Equal(t, int64(1), out.Total, query)
+		return out.Assets
+	}
+
+	assert.Equal(t, []metadataConflictDTO{{Key: "rating", Embedded: "5", Sidecar: "1"}}, detail(conflicted))
+	assert.Equal(t, []metadataConflictDTO{}, detail(clean))
+	for _, q := range []string{"", "&lifecycleState=ACTIVE"} {
+		// The clean asset sorts first and must be excluded before paging.
+		assets := list("hasMetadataConflicts=true&sort=name_asc&limit=1" + q)
+		require.Len(t, assets, 1)
+		assert.Equal(t, conflicted, assets[0].ID)
+		assert.Empty(t, list("hasMetadataConflicts=true&limit=1&offset=1"+q))
+	}
+	token, _, err := patSvc.Mint(ctx, userID, "metadata search", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	session := dialMCP(t, handler, token)
+	mcpResult := callMCP(t, session, "search_assets", map[string]any{"hasMetadataConflicts": true})
+	require.False(t, mcpResult.IsError, "%s", mcpText(mcpResult))
+	assets := structuredSlice(t, mcpResult, "assets")
+	require.Len(t, assets, 1)
+	assert.Equal(t, "conflicted.jpg", assets[0]["fileName"])
+
+	require.NoError(t, pipeline.PersistExifMetadata(ctx, database, conflicted, &probe.ExifResult{
+		Raw: map[string]string{"EXIF:Rating": "5"},
+	}, srv.log))
+	assert.Equal(t, []metadataConflictDTO{}, detail(conflicted))
+	_, err = database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+		NodeID: conflicted, Source: "exiftool", Key: "XMP:Rating",
+	})
+	assert.ErrorIs(t, err, sql.ErrNoRows, "the old sidecar rating should disappear when absent on re-probe")
 }

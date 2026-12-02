@@ -181,7 +181,14 @@ export interface Asset {
   purged?: boolean;
 }
 
+export interface MetadataConflict {
+  key: string;
+  embedded: string;
+  sidecar: string;
+}
+
 export interface AssetDetail extends Asset {
+  metadataConflicts: MetadataConflict[];
   duplicateCopies: {
     storageLocation: string;
     path: string;
@@ -781,6 +788,7 @@ export interface AssetQueryParams {
   label?: string;
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
+  hasMetadataConflicts?: boolean;
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
   minQuality?: number;
@@ -910,6 +918,7 @@ export interface CollectionQuery {
   minRating?: number;
   label?: string;
   minQuality?: number;
+  hasMetadataConflicts?: boolean;
 }
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card
