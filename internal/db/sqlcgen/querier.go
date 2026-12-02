@@ -142,6 +142,9 @@ type Querier interface {
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 	// smart is the smart (CLIP) search result, a JSON array of [id, score]
 	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
 	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -157,6 +160,9 @@ type Querier interface {
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 	// smart is the smart (CLIP) search result, a JSON array of [id, score]
 	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
 	// Last-admin guard for DisableUser / SetAdmin(false): the number of
 	// enabled source='local' admins other than ?1. Only source='local' rows
@@ -199,6 +205,8 @@ type Querier interface {
 	CountRunningScansForLocationByKind(ctx context.Context, arg CountRunningScansForLocationByKindParams) (int64, error)
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
+	// How many nodes ListTranscribeScanCandidates would still return (status).
+	CountTranscribeScanBacklog(ctx context.Context, model string) (int64, error)
 	CountUserPATs(ctx context.Context, userID int64) (int64, error)
 	// Local auth queries. The handlers in internal/httpapi/local_auth.go
 	// and the middleware in internal/auth/session.go both go through these --
@@ -414,6 +422,7 @@ type Querier interface {
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
+	DeleteTranscriptSegments(ctx context.Context, nodeID int64) error
 	// Clears the user override; a lower source becomes effective again.
 	DeleteUserAssetField(ctx context.Context, arg DeleteUserAssetFieldParams) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
@@ -587,6 +596,10 @@ type Querier interface {
 	GetPendingCameraClockOffset(ctx context.Context, camera string) (int64, error)
 	GetPendingFaceNameSuggestion(ctx context.Context, id int64) (FaceNameSuggestion, error)
 	GetPlace(ctx context.Context, id int64) (Place, error)
+	// The master of a proxy: the source of its active, accepted PROXY_OF edge.
+	// The transcript route and list hits read it when the proxy itself has no
+	// transcript, the same way CLIP scores a proxy as its master.
+	GetProxyMasterNodeID(ctx context.Context, proxyID int64) (int64, error)
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
@@ -615,6 +628,7 @@ type Querier interface {
 	GetSystemUserID(ctx context.Context) (int64, error)
 	GetTagRule(ctx context.Context, id int64) (TagRule, error)
 	GetTagRuleSuggestion(ctx context.Context, prompt string) (TagRuleSuggestion, error)
+	GetTranscript(ctx context.Context, nodeID int64) (Transcript, error)
 	// Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
 	// in its file name. Only a node that is TRASHED right now and has a
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
@@ -742,6 +756,7 @@ type Querier interface {
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
+	InsertTranscriptSegment(ctx context.Context, arg InsertTranscriptSegmentParams) error
 	InvalidateChangedDuplicateCopy(ctx context.Context, arg InvalidateChangedDuplicateCopyParams) error
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
@@ -1145,6 +1160,8 @@ type Querier interface {
 	// Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// transcript is the spoken-word FTS hits of the same q=, as [id, score]
+	// pairs (a proxy already resolved to its master); NULL when q is blank.
 	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 	// sqlc's SQLite type inference only picks up the column's own (nullable)
 	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -1160,6 +1177,8 @@ type Querier interface {
 	// search scores only these when q, tag, person or location is set.
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// transcript is the spoken-word FTS hits of the same q=, as [id, score]
+	// pairs (a proxy already resolved to its master); NULL when q is blank.
 	ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error)
 	// Backs POST /api/v1/agent/node-status: bulk status check for a batch of UUIDs.
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
@@ -1174,6 +1193,9 @@ type Querier interface {
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 	// smart is the smart (CLIP) search result, a JSON array of [id, score]
 	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1185,6 +1207,9 @@ type Querier interface {
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 	// smart is the smart (CLIP) search result, a JSON array of [id, score]
 	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1389,6 +1414,28 @@ type Querier interface {
 	// a camera serial, or a model when one serial is missing, within the
 	// corrected capture-time window. Model lookup is enabled only for video.
 	ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error)
+	// Spoken-word transcription (internal/transcribe, docs/transcription.md):
+	// the worker's candidates and bookkeeping, the transcript rows, and the
+	// full-text index over the spoken words. ASCII only.
+	// Nodes the transcription worker still has to transcribe, in node-id order
+	// after after_id (keyset): live video and standalone audio on any tier
+	// (masters and exports alike) that are not the target of an active,
+	// accepted PROXY_OF edge (a proxy is transcribed through its master).
+	// Rescanned when the file changed (stamp is mtime_unix:size_bytes) or the
+	// model changed; a FAILED scan is retried until it has failed 3 times for
+	// the same stamp and model.
+	ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error)
+	// Nodes whose spoken words match an FTS query (the asset list's q=), with
+	// the FTS5 rank. A proxy is not listed: the handler maps a hit to its
+	// proxies, like CLIP search does.
+	ListTranscriptFTSHits(ctx context.Context, ftsQuery string) ([]ListTranscriptFTSHitsRow, error)
+	ListTranscriptSegments(ctx context.Context, nodeID int64) ([]ListTranscriptSegmentsRow, error)
+	// Segments of the given nodes, for annotating one asset-list page.
+	ListTranscriptSegmentsForNodes(ctx context.Context, nodeIds string) ([]ListTranscriptSegmentsForNodesRow, error)
+	// Scan outcomes for one model (status: transcribed and failed counts).
+	ListTranscriptStates(ctx context.Context, model string) ([]ListTranscriptStatesRow, error)
+	// Every transcript row (tests and diagnostics).
+	ListTranscriptsForTest(ctx context.Context) ([]Transcript, error)
 	// Reverse lookup when a master with document_id arrives: find live UNLINKED
 	// children whose XMP:OriginalDocumentID matches it, capped at ?2 rows.
 	ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg ListUnlinkedNodesByOriginalDocumentIDParams) ([]MediaNode, error)
@@ -2072,6 +2119,7 @@ type Querier interface {
 	// new row (a different root_path) never matched the old config entry
 	// until the strings lined up again.
 	UpsertStorageLocation(ctx context.Context, arg UpsertStorageLocationParams) (StorageLocation, error)
+	UpsertTranscript(ctx context.Context, arg UpsertTranscriptParams) error
 	UpsertUserAssetField(ctx context.Context, arg UpsertUserAssetFieldParams) (AssetField, error)
 	// Walk the proposed child's descendants; if the proposed PARENT is already a
 	// descendant of the proposed CHILD, the new edge would close a cycle. Used

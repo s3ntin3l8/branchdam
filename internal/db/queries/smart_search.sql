@@ -13,6 +13,14 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+-- transcript is the spoken-word FTS hits of the same q=, as [id, score]
+-- pairs (a proxy already resolved to its master); NULL when q is blank.
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1
 )
 SELECT media_nodes.id
 FROM media_nodes
@@ -31,12 +39,14 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -115,6 +125,14 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+-- transcript is the spoken-word FTS hits of the same q=, as [id, score]
+-- pairs (a proxy already resolved to its master); NULL when q is blank.
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1
 )
 SELECT media_nodes.id
 FROM media_nodes
@@ -133,8 +151,10 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
 -- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -151,7 +171,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))

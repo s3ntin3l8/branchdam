@@ -572,6 +572,29 @@ type TagRuleSuggestion struct {
 	CreatedAt     int64
 }
 
+type Transcript struct {
+	NodeID    int64
+	Language  string
+	Model     string
+	Stamp     string
+	State     string
+	Error     string
+	Attempts  int64
+	UpdatedAt int64
+}
+
+type TranscriptFt struct {
+	Text string
+}
+
+type TranscriptSegment struct {
+	ID      int64
+	NodeID  int64
+	StartMs int64
+	EndMs   int64
+	Text    string
+}
+
 type TrashCascade struct {
 	ID           int64
 	ParentNodeID int64

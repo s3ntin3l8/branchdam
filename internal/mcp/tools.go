@@ -81,7 +81,7 @@ func smartLanguages(model string) string {
 // registerTools adds every tool. model is the active smart search model,
 // named in search_assets' description with its languages.
 func registerTools(s *sdkmcp.Server, b Backend, model string) {
-	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, smart, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, capturedFrom, capturedTo, minRating, label, undescribed, hasMetadataConflicts, minQuality, minAltitude, maxAltitude, hdr, fps, limit, offset. undescribed keeps assets with no description from any source. hasMetadataConflicts keeps assets with conflicts between embedded and sidecar metadata. Archived and trashed assets are listed only when lifecycleState names ARCHIVED or TRASHED. q also matches keywords embedded in the files. smart is a semantic search by what the footage shows ("+smartLanguages(model)+", e.g. \"sunset at the beach\"); its results carry smartMatch {score, frameMs} and sort by relevance. sort=quality orders by quality score (0-100 from sharpness, exposure and faces; best first, unscored last) for culling a shoot; minQuality keeps assets scoring at least that. minAltitude and maxAltitude filter by DJI flight track max altitude in meters. hdr (pq, hlg or none) and fps (e.g. 29.97, matched at 2 decimals) filter videos by dynamic range and frame rate. Offset pagination, no cursor."),
+	sdkmcp.AddTool(s, tool("search_assets", "Search assets. Inputs match the asset list: q, smart, cameraModel, graphStatus, lifecycleState, storageLocationId, unlinkedOnly, uploadedByUserId, sort, tag, location, person, capturedFrom, capturedTo, minRating, label, undescribed, hasMetadataConflicts, minQuality, minAltitude, maxAltitude, hdr, fps, limit, offset. undescribed keeps assets with no description from any source. hasMetadataConflicts keeps assets with conflicts between embedded and sidecar metadata. Archived and trashed assets are listed only when lifecycleState names ARCHIVED or TRASHED. q also matches keywords embedded in the files, and spoken words once transcription has run (results carry transcriptMatch {startMs, text}; get_transcript has the whole transcript). smart is a semantic search by what the footage shows ("+smartLanguages(model)+", e.g. \"sunset at the beach\"); its results carry smartMatch {score, frameMs} and sort by relevance. sort=quality orders by quality score (0-100 from sharpness, exposure and faces; best first, unscored last) for culling a shoot; minQuality keeps assets scoring at least that. minAltitude and maxAltitude filter by DJI flight track max altitude in meters. hdr (pq, hlg or none) and fps (e.g. 29.97, matched at 2 decimals) filter videos by dynamic range and frame rate. Offset pagination, no cursor."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SearchAssetsInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
@@ -105,7 +105,7 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(countSummary(body, "cameraModels", "camera model", "camera models", "list_facets")), body, nil
 		})
 
-	sdkmcp.AddTool(s, tool("get_asset", "Fetch one asset: detail, extracted metadata, sync status, tags, annotations and location. Tags and annotations include source (user or assistant). location is null when unknown; its source is exif, dji_srt, lineage or user. faces lists recognised people with the time range they appear in (milliseconds), when face recognition is on. fields lists rating, label, title, caption, creator and copyright: the effective value (user over assistant over the file's embedded value) and each source's value."),
+	sdkmcp.AddTool(s, tool("get_asset", "Fetch one asset: detail, extracted metadata, sync status, tags, annotations and location. Tags and annotations include source (user or assistant). location is null when unknown; its source is exif, dji_srt, lineage or user. faces lists recognised people with the time range they appear in (milliseconds), when face recognition is on. fields lists rating, label, title, caption, creator and copyright: the effective value (user over assistant over the file's embedded value) and each source's value. transcript is an excerpt of the spoken words with its language and segment count (get_transcript has the whole transcript), or null when the asset has none."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
@@ -115,6 +115,19 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 				return nil, nil, err
 			}
 			return textResult(fmt.Sprintf("asset %d", in.ID)), body, nil
+		})
+
+	sdkmcp.AddTool(s, tool("get_transcript", "Fetch one asset's spoken-word transcript: language, model, state (DONE, FAILED or SKIPPED) and time-coded segments (startMs, endMs, text). A proxy returns its master's transcript and names it in sourceNodeId. An asset that has not been transcribed yet is an error; when transcription is off nothing has been. See search_assets' q, which also matches spoken words, and the transcriptMatch on its results."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.GetTranscript(ctx, in.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			n, _ := sliceLen(body, "segments")
+			return textResult(counted(n, "segment", "segments")), body, nil
 		})
 
 	sdkmcp.AddTool(s, tool("find_similar", "Find live assets that look like this one. mode perceptual (the default) ranks by perceptual-hash Hamming distance, nearest first; maxDistance is 0 to 64 (omitted means 12) and a source with no hash returns an empty list and reason no_perceptual_hash. mode semantic ranks by smart-search (CLIP) frame vectors, best frame-to-frame cosine first, with smartMatch {score, frameMs} on each asset; it skips the source's proxies and masters, fails while smart search is off, and a source with no vectors returns an empty list and reason no_smart_vectors. limit is 1 to 100 (omitted means 20)."),

@@ -126,6 +126,12 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(?17, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?18, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -145,21 +151,23 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?14 AS REAL) AS fps_query,
                    CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?16 AS INTEGER) AS undescribed,
-                   CAST(?17 AS TEXT) AS smart_query) AS p
+                   CAST(?17 AS TEXT) AS smart_query,
+                   CAST(?18 AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?18
-       OR (?18 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
+WHERE (lifecycle_state = ?19
+       OR (?19 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?19 OR ?19 IS NULL)
-  AND (graph_status = ?20 OR ?20 IS NULL)
-  AND (storage_location_id = ?21 OR ?21 IS NULL)
-  AND (uploaded_by_user_id = ?22 OR ?22 IS NULL)
+  AND (camera_model = ?20 OR ?20 IS NULL)
+  AND (graph_status = ?21 OR ?21 IS NULL)
+  AND (storage_location_id = ?22 OR ?22 IS NULL)
+  AND (uploaded_by_user_id = ?23 OR ?23 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -251,6 +259,7 @@ type CountMediaNodesFilteredParams struct {
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
+	Transcript           sql.NullString
 	LifecycleState       sql.NullString
 	CameraModel          sql.NullString
 	GraphStatus          sql.NullString
@@ -262,6 +271,9 @@ type CountMediaNodesFilteredParams struct {
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // smart is the smart (CLIP) search result, a JSON array of [id, score]
 // pairs scored in Go (internal/smartsearch); NULL when smart is off.
+// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+// [id, score] pairs from the transcript index, with a proxy already
+// resolved to its master's hit); NULL when q is blank.
 // Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -287,6 +299,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
+		arg.Transcript,
 		arg.LifecycleState,
 		arg.CameraModel,
 		arg.GraphStatus,
@@ -310,6 +323,12 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(?17, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?18, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -329,14 +348,16 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?14 AS REAL) AS fps_query,
                    CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?16 AS INTEGER) AS undescribed,
-                   CAST(?17 AS TEXT) AS smart_query) AS p
+                   CAST(?17 AS TEXT) AS smart_query,
+                   CAST(?18 AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -428,6 +449,7 @@ type CountMediaNodesSearchParams struct {
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
+	Transcript           sql.NullString
 }
 
 // Backs GET /api/v1/assets' search-aware total (q, no structural filter;
@@ -438,6 +460,9 @@ type CountMediaNodesSearchParams struct {
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // smart is the smart (CLIP) search result, a JSON array of [id, score]
 // pairs scored in Go (internal/smartsearch); NULL when smart is off.
+// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+// [id, score] pairs from the transcript index, with a proxy already
+// resolved to its master's hit); NULL when q is blank.
 func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaNodesSearch,
 		arg.NameQuery,
@@ -457,6 +482,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
+		arg.Transcript,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -1484,6 +1510,12 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(?19, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?20, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -1511,14 +1543,16 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?18 AS INTEGER) AS undescribed,
                    CAST(?19 AS TEXT) AS smart_query,
-                   CAST(?20 AS TEXT) AS sort_key) AS p
+                   CAST(?20 AS TEXT) AS transcript_matches,
+                   CAST(?21 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -1593,7 +1627,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
-    coalesce(h.score, 0.0) END ASC,
+    coalesce(h.score, th.tscore, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
   -- Capture time NULLs sort last in both directions.
   CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
@@ -1633,6 +1667,7 @@ type ListMediaNodesParams struct {
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
+	Transcript           sql.NullString
 	Sort                 string
 }
 
@@ -1643,6 +1678,9 @@ type ListMediaNodesParams struct {
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // smart is the smart (CLIP) search result, a JSON array of [id, score]
 // pairs scored in Go (internal/smartsearch); NULL when smart is off.
+// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+// [id, score] pairs from the transcript index, with a proxy already
+// resolved to its master's hit); NULL when q is blank.
 // p carries the search/sort params as a one-row derived table: sqlc's
 // SQLite engine neither rewrites a param inside ORDER BY nor survives a
 // LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1670,6 +1708,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
+		arg.Transcript,
 		arg.Sort,
 	)
 	if err != nil {
@@ -1741,6 +1780,12 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(?19, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?20, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -1768,21 +1813,23 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?18 AS INTEGER) AS undescribed,
                    CAST(?19 AS TEXT) AS smart_query,
-                   CAST(?20 AS TEXT) AS sort_key) AS p
+                   CAST(?20 AS TEXT) AS transcript_matches,
+                   CAST(?21 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?21
-       OR (?21 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
+WHERE (lifecycle_state = ?22
+       OR (?22 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?22 OR ?22 IS NULL)
-  AND (graph_status = ?23 OR ?23 IS NULL)
-  AND (storage_location_id = ?24 OR ?24 IS NULL)
-  AND (uploaded_by_user_id = ?25 OR ?25 IS NULL)
+  AND (camera_model = ?23 OR ?23 IS NULL)
+  AND (graph_status = ?24 OR ?24 IS NULL)
+  AND (storage_location_id = ?25 OR ?25 IS NULL)
+  AND (uploaded_by_user_id = ?26 OR ?26 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -1857,7 +1904,7 @@ WHERE (lifecycle_state = ?21
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
-    coalesce(h.score, 0.0) END ASC,
+    coalesce(h.score, th.tscore, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
   -- Capture time NULLs sort last in both directions.
   CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
@@ -1897,6 +1944,7 @@ type ListMediaNodesFilteredParams struct {
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
+	Transcript           sql.NullString
 	Sort                 string
 	LifecycleState       sql.NullString
 	CameraModel          sql.NullString
@@ -1909,6 +1957,9 @@ type ListMediaNodesFilteredParams struct {
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // smart is the smart (CLIP) search result, a JSON array of [id, score]
 // pairs scored in Go (internal/smartsearch); NULL when smart is off.
+// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+// [id, score] pairs from the transcript index, with a proxy already
+// resolved to its master's hit); NULL when q is blank.
 // p carries the search/sort params as a one-row derived table: sqlc's
 // SQLite engine neither rewrites a param inside ORDER BY nor survives a
 // LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1942,6 +1993,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
+		arg.Transcript,
 		arg.Sort,
 		arg.LifecycleState,
 		arg.CameraModel,

@@ -1,0 +1,32 @@
+{
+  "task": "transcribe",
+  "language": "german",
+  "duration": 8.42,
+  "text": " Guten Tag, heute sprechen wir über das Wetter. Morgen soll es regnen.",
+  "segments": [
+    {
+      "id": 0,
+      "seek": 0,
+      "start": 0.0,
+      "end": 4.12,
+      "text": " Guten Tag, heute sprechen wir über das Wetter.",
+      "tokens": [50364, 7802, 5240, 11, 1538, 2530, 504, 862, 11, 5125, 1047, 4808, 13, 50570],
+      "temperature": 0.0,
+      "avg_logprob": -0.271,
+      "compression_ratio": 1.42,
+      "no_speech_prob": 0.008
+    },
+    {
+      "id": 1,
+      "seek": 0,
+      "start": 4.3,
+      "end": 8.42,
+      "text": " Morgen soll es regnen.",
+      "tokens": [50579, 3886, 3349, 504, 1359, 1382, 13, 50785],
+      "temperature": 0.0,
+      "avg_logprob": -0.244,
+      "compression_ratio": 1.18,
+      "no_speech_prob": 0.011
+    }
+  ]
+}

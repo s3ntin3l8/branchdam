@@ -100,8 +100,10 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Delete(api, "/api/v1/assets/{id}/people/{name}", s.handleDeleteAssetPerson)
 	huma.Get(api, "/api/v1/people", s.handleListPeople)
 	huma.Get(api, "/api/v1/assets/{id}/faces", s.handleAssetFaces)
+	huma.Get(api, "/api/v1/assets/{id}/transcript", s.handleAssetTranscript)
 	huma.Get(api, "/api/v1/faces/status", s.handleFaceStatus)
 	huma.Get(api, "/api/v1/smart-search/status", s.handleSmartSearchStatus)
+	huma.Get(api, "/api/v1/transcribe/status", s.handleTranscribeStatus)
 	huma.Get(api, "/api/v1/faces/clusters", s.handleListFaceClusters)
 	huma.Get(api, "/api/v1/faces/clusters/{id}", s.handleFaceClusterAppearances)
 	huma.Put(api, "/api/v1/faces/clusters/{id}", s.handleNameFaceCluster)
@@ -471,6 +473,10 @@ type assetDTO struct {
 	// GET /api/v1/assets and GET /api/v1/assets/{id}; omitted when the node
 	// is unscored.
 	QualityScore *float64 `json:"qualityScore,omitempty"`
+	// TranscriptMatch is set on a list result the spoken-word search found:
+	// the earliest matching segment's offset in milliseconds and its text
+	// (docs/transcription.md).
+	TranscriptMatch *transcriptMatchDTO `json:"transcriptMatch,omitempty"`
 }
 
 // qualityScores reads the quality:score of the given nodes in one query.
@@ -786,12 +792,20 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		return nil, huma.Error500InternalServerError("list quality scores", err)
 	}
 
+	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, in.Q)
+	if err != nil {
+		return nil, err
+	}
+
 	out := &ListAssetsOutput{}
 	out.Body.Assets = make([]assetDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Assets[i] = toAssetDTO(r)
 		if m, ok := smartBy[r.ID]; ok {
 			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
+		}
+		if m, ok := transcriptMatches[r.ID]; ok {
+			out.Body.Assets[i].TranscriptMatch = &m
 		}
 		if v, ok := scores[r.ID]; ok {
 			out.Body.Assets[i].QualityScore = &v
@@ -812,6 +826,19 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		return f, nil, err
 	}
 
+	// Spoken words are part of q=: a transcript FTS hit joins the list's
+	// hits as its own match list, so a word only said in a clip finds it.
+	if strings.TrimSpace(in.Q) != "" {
+		hits, sources, err := s.transcriptHits(ctx, f.ftsQuery.String)
+		if err != nil {
+			return f, nil, err
+		}
+		if f.transcript, err = encodeTranscriptMatches(hits); err != nil {
+			return f, nil, huma.Error500InternalServerError("encode transcript matches", err)
+		}
+		f.transcriptSources = sources
+	}
+
 	var smartBy map[int64]smartsearch.Match
 	if text := strings.TrimSpace(in.Smart); text != "" {
 		// Score only the assets the list's other filters let through, so
@@ -823,11 +850,13 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+				Transcript:   f.transcript,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+				Transcript:     f.transcript,
 				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
@@ -866,7 +895,7 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, error) {
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
+			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, Sort: f.sortKey,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 		if err != nil {
@@ -883,6 +912,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Location:             f.location,
 		Person:               f.person,
 		Smart:                f.smart,
+		Transcript:           f.transcript,
 		Sort:                 f.sortKey,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
@@ -916,8 +946,14 @@ type assetFilters struct {
 	person                                   sql.NullString
 	// smart is the encoded [[nodeID, score], ...] matches of a smart
 	// search, set by prepareAssetSearch after ranking; NULL otherwise.
-	smart   sql.NullString
-	sortKey string
+	smart sql.NullString
+	// transcript is the same encoding of the spoken-word FTS hits of q=
+	// (a proxy already resolved to its master), NULL when q is blank or
+	// nothing matched. transcriptSources maps a hit to the node whose
+	// transcript matched it, for the page annotation.
+	transcript        sql.NullString
+	transcriptSources map[int64]int64
+	sortKey           string
 	// meta is the capture-range, rating and label filters; they apply on
 	// both paths, like q.
 	meta metadataFilters
@@ -976,7 +1012,7 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error) {
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
-			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	}
@@ -987,6 +1023,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Location:             f.location,
 		Person:               f.person,
 		Smart:                f.smart,
+		Transcript:           f.transcript,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
 		MinRating:            f.meta.minRating,

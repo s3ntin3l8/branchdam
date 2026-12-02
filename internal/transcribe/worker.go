@@ -1,0 +1,472 @@
+package transcribe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/workers"
+)
+
+// DefaultInterval is the idle wait between passes (and the retry wait
+// while the engine is down).
+const DefaultInterval = 5 * time.Minute
+
+// DefaultBatchSize is how many candidates one pass claims at a time.
+const DefaultBatchSize = 8
+
+// DefaultMaxDurationMin is the longest clip transcribed unless
+// transcribe.maxDurationMin says otherwise.
+const DefaultMaxDurationMin = 120
+
+// maxAttempts matches ListTranscribeScanCandidates' retry bound for FAILED
+// scans.
+const maxAttempts = 3
+
+// Config is the live configuration, re-read before every pass and asset.
+type Config struct {
+	Enabled bool
+	URL     string
+	Model   string
+	// Language hints the engine ("de", "en", ...); empty or "auto" lets it
+	// detect the language of each clip.
+	Language string
+	// MaxDurationMin skips longer clips; 0 means DefaultMaxDurationMin.
+	MaxDurationMin int
+}
+
+// Usable reports whether transcription is on and has an engine URL.
+func (c Config) Usable() bool {
+	return c.Enabled && strings.TrimSpace(c.URL) != "" && strings.TrimSpace(c.Model) != ""
+}
+
+func (c Config) languageHint() string {
+	if l := strings.TrimSpace(c.Language); l != "" && !strings.EqualFold(l, "auto") {
+		return l
+	}
+	return ""
+}
+
+func (c Config) maxDuration() time.Duration {
+	minutes := c.MaxDurationMin
+	if minutes <= 0 {
+		minutes = DefaultMaxDurationMin
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+// Transcriber is the engine as the worker uses it.
+type Transcriber interface {
+	Ping(ctx context.Context) error
+	Transcribe(ctx context.Context, audio io.Reader, filename, model, language string) (Result, error)
+}
+
+// MediaInfo is what a probe learns about one file before transcription.
+type MediaInfo struct {
+	// DurationSeconds is the clip's length; 0 when ffprobe could not tell.
+	DurationSeconds float64
+	// HasAudio is whether the file carries an audio stream.
+	HasAudio bool
+}
+
+// MediaProbe reads duration and audio-stream presence (ffprobe in
+// production). It runs outside any transaction.
+type MediaProbe interface {
+	Probe(ctx context.Context, path string) (MediaInfo, error)
+}
+
+// AudioExtractor decodes one media file to a mono 16 kHz WAV and returns
+// the temporary file's path. The caller removes it.
+type AudioExtractor interface {
+	ExtractAudio(ctx context.Context, path string) (string, error)
+}
+
+// Worker transcribes masters and exports in the background. Create with
+// NewWorker, then Start; Wait joins it on shutdown.
+type Worker struct {
+	db        *db.DB
+	guard     *storage.Guard
+	media     MediaProbe
+	audio     AudioExtractor
+	cfg       func() Config
+	engine    func(Config) Transcriber
+	log       *slog.Logger
+	notify    func()
+	batchSize int
+	pool      *workers.Pool[int64]
+	pooled    bool // pool running (Start); otherwise Run processes inline
+
+	kick      chan struct{}
+	startOnce sync.Once
+	wg        sync.WaitGroup
+}
+
+// Option configures a Worker.
+type Option func(*Worker)
+
+// WithNotify sets the callback run after a node's transcript changed
+// (normally sse.Hub.Broadcast).
+func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
+
+// WithTranscriber overrides how a Transcriber is built from the config
+// (tests).
+func WithTranscriber(fn func(Config) Transcriber) Option {
+	return func(w *Worker) { w.engine = fn }
+}
+
+// WithMediaProbe overrides duration/audio-stream probing (tests).
+func WithMediaProbe(p MediaProbe) Option { return func(w *Worker) { w.media = p } }
+
+// WithAudioExtractor overrides audio extraction (tests).
+func WithAudioExtractor(a AudioExtractor) Option { return func(w *Worker) { w.audio = a } }
+
+// WithBatchSize overrides DefaultBatchSize.
+func WithBatchSize(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.batchSize = n
+		}
+	}
+}
+
+// NewWorker creates the worker. concurrency is how many assets are decoded
+// and transcribed at once (transcribe.concurrency, applied at restart).
+func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober,
+	cfg func() Config, concurrency int, log *slog.Logger, opts ...Option,
+) *Worker {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	w := &Worker{
+		db:        database,
+		guard:     guard,
+		media:     probeMedia{prober: prober},
+		audio:     probeAudio{prober: prober, dir: probe.DefaultAudioTempDir},
+		cfg:       cfg,
+		engine:    func(c Config) Transcriber { return New(c.URL) },
+		log:       log,
+		notify:    func() {},
+		batchSize: DefaultBatchSize,
+		pool:      workers.New[int64](concurrency, 2*concurrency),
+		kick:      make(chan struct{}, 1),
+	}
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w
+}
+
+// Start runs the pool and the pass loop; a second call is a no-op. A ctx
+// already cancelled (shutdown under way) starts nothing.
+func (w *Worker) Start(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = DefaultInterval
+	}
+	w.startOnce.Do(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		w.pool.Run(ctx)
+		w.pooled = true
+		w.wg.Add(1)
+		go func() {
+			defer w.wg.Done()
+			w.loop(ctx, interval)
+		}()
+	})
+}
+
+// Wait joins the pass loop and drains the pool. Call after cancelling the
+// Start context, before the database closes.
+func (w *Worker) Wait() {
+	w.wg.Wait()
+	w.pool.Drain()
+}
+
+// Kick asks for a pass soon (a setting changed). Never blocks; safe on a
+// nil Worker.
+func (w *Worker) Kick() {
+	if w == nil {
+		return
+	}
+	select {
+	case w.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) loop(ctx context.Context, interval time.Duration) {
+	for {
+		if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			if errors.Is(err, ErrUnavailable) {
+				w.log.Debug("transcribe: engine unavailable", "err", err)
+			} else {
+				w.log.Warn("transcribe: pass failed", "err", err)
+			}
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-w.kick:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+// Stats summarises a Run.
+type Stats struct {
+	Done, Skipped, Failed int
+}
+
+// Run transcribes every current candidate once. It returns ErrUnavailable
+// (and records nothing for the affected node) when the engine is down.
+func (w *Worker) Run(ctx context.Context) (Stats, error) {
+	var stats Stats
+	cfg := w.cfg()
+	if !cfg.Usable() || w.db == nil {
+		return stats, nil
+	}
+	eng := w.engine(cfg)
+	if err := eng.Ping(ctx); err != nil {
+		return stats, err
+	}
+	var after int64
+	for {
+		rows, err := w.db.Reader.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
+			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
+		})
+		if err != nil {
+			return stats, fmt.Errorf("list transcription candidates: %w", err)
+		}
+		if len(rows) == 0 {
+			return stats, nil
+		}
+		var (
+			mu       sync.Mutex
+			wg       sync.WaitGroup
+			firstErr error
+		)
+		record := func(outcome string, err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err != nil:
+				if firstErr == nil {
+					firstErr = err
+				}
+			case outcome == "DONE":
+				stats.Done++
+			case outcome == "SKIPPED":
+				stats.Skipped++
+			case outcome == "FAILED":
+				stats.Failed++
+			}
+		}
+		for _, row := range rows {
+			row := row
+			// Config is live: a change stops the pass before the next asset.
+			if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model {
+				break
+			}
+			if !w.pooled {
+				record(w.process(ctx, eng, cfg, row))
+				continue
+			}
+			wg.Add(1)
+			ok := w.pool.SubmitWait(ctx, workers.Job[int64]{
+				Key: row.ID,
+				Run: func(jctx context.Context) error {
+					defer wg.Done()
+					outcome, err := w.process(jctx, eng, cfg, row)
+					record(outcome, err)
+					return err
+				},
+				OnAbandon: wg.Done,
+			})
+			if !ok {
+				wg.Done()
+			}
+		}
+		wg.Wait()
+		if firstErr != nil {
+			return stats, firstErr
+		}
+		if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model {
+			return stats, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return stats, err
+		}
+		after = rows[len(rows)-1].ID
+		if len(rows) < w.batchSize {
+			return stats, nil
+		}
+	}
+}
+
+type scanResult struct {
+	state    string
+	reason   string
+	language string
+	segments []Segment
+}
+
+// process transcribes one node: probing, ffmpeg and the HTTP call run with
+// no transaction open (all three can block for a long time), then one short
+// writer transaction records the outcome. An unavailable engine returns
+// ErrUnavailable and records nothing, so the node is retried once the
+// engine is back.
+func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row sqlcgen.ListTranscribeScanCandidatesRow) (string, error) {
+	res, err := w.scan(ctx, eng, cfg, row)
+	if err != nil {
+		return "", err
+	}
+	attempts := int64(0)
+	if res.state == "FAILED" {
+		attempts = row.Attempts + 1
+	}
+	err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// Only a completed scan replaces the node's segments: a FAILED or
+		// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
+		// audio) must not erase what an earlier transcript found.
+		if res.state == "DONE" {
+			if err := q.DeleteTranscriptSegments(ctx, row.ID); err != nil {
+				return err
+			}
+			for _, seg := range res.segments {
+				if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+					NodeID: row.ID, StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: row.ID, Language: res.language, Model: cfg.Model, Stamp: row.Stamp,
+			State: res.state, Error: res.reason, Attempts: attempts,
+		})
+	})
+	if err != nil {
+		return "", fmt.Errorf("node %d: save transcript: %w", row.ID, err)
+	}
+	if res.state == "DONE" {
+		w.notify()
+	}
+	return res.state, nil
+}
+
+// scan probes, extracts and transcribes one node with no transaction open.
+func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlcgen.ListTranscribeScanCandidatesRow) (scanResult, error) {
+	// The source must resolve inside a configured storage location; ffmpeg
+	// only ever reads it.
+	if w.guard != nil {
+		f, err := w.guard.OpenRead(row.FilePath)
+		if err != nil {
+			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil
+		}
+		_ = f.Close()
+	}
+	info, err := w.media.Probe(ctx, row.FilePath)
+	if err != nil {
+		if ctx.Err() != nil {
+			return scanResult{}, ctx.Err()
+		}
+		if errors.Is(err, probe.ErrToolUnavailable) {
+			return scanResult{state: "FAILED", reason: "ffprobe is not installed"}, nil
+		}
+		return scanResult{state: "FAILED", reason: "probe: " + err.Error()}, nil
+	}
+	if !info.HasAudio {
+		return scanResult{state: "SKIPPED", reason: "no audio stream"}, nil
+	}
+	if d := cfg.maxDuration(); info.DurationSeconds > d.Seconds() {
+		return scanResult{state: "SKIPPED", reason: fmt.Sprintf("longer than %d minutes", int(d.Minutes()))}, nil
+	}
+	audioPath, err := w.audio.ExtractAudio(ctx, row.FilePath)
+	if err != nil {
+		if ctx.Err() != nil {
+			return scanResult{}, ctx.Err()
+		}
+		if errors.Is(err, probe.ErrToolUnavailable) {
+			return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
+		}
+		return scanResult{state: "FAILED", reason: "extract audio: " + err.Error()}, nil
+	}
+	defer func() {
+		if err := os.Remove(audioPath); err != nil && !os.IsNotExist(err) {
+			w.log.Warn("transcribe: remove temporary audio", "path", audioPath, "err", err)
+		}
+	}()
+
+	f, err := os.Open(audioPath)
+	if err != nil {
+		return scanResult{state: "FAILED", reason: "open audio: " + err.Error()}, nil
+	}
+	defer func() { _ = f.Close() }()
+	res, err := eng.Transcribe(ctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint())
+	if err != nil {
+		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+			return scanResult{}, err
+		}
+		return scanResult{state: "FAILED", reason: "transcribe: " + err.Error()}, nil
+	}
+	language := res.Language
+	if language == "" {
+		language = cfg.languageHint()
+	}
+	if len(res.Segments) == 0 {
+		return scanResult{state: "SKIPPED", reason: "no speech detected", language: language}, nil
+	}
+	return scanResult{state: "DONE", language: language, segments: res.Segments}, nil
+}
+
+// probeMedia is the production MediaProbe.
+type probeMedia struct {
+	prober *probe.Prober
+}
+
+func (p probeMedia) Probe(ctx context.Context, path string) (MediaInfo, error) {
+	if p.prober == nil {
+		return MediaInfo{}, fmt.Errorf("%w: ffprobe", probe.ErrToolUnavailable)
+	}
+	res, err := p.prober.FFProbe(ctx, path)
+	if err != nil {
+		return MediaInfo{}, err
+	}
+	info := MediaInfo{HasAudio: res.AudioCodec != ""}
+	if res.DurationSeconds != nil {
+		info.DurationSeconds = *res.DurationSeconds
+	}
+	return info, nil
+}
+
+// probeAudio is the production AudioExtractor: ffmpeg through probe, into
+// the /data volume's temp directory.
+type probeAudio struct {
+	prober *probe.Prober
+	dir    string
+}
+
+func (p probeAudio) ExtractAudio(ctx context.Context, path string) (string, error) {
+	if p.prober == nil {
+		return "", fmt.Errorf("%w: ffmpeg", probe.ErrToolUnavailable)
+	}
+	return p.prober.ExtractAudio(ctx, path, p.dir)
+}

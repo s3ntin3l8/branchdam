@@ -133,6 +133,7 @@ type Backend interface {
 	SearchAssets(ctx context.Context, in SearchAssetsInput) (any, error)
 	ListFacets(ctx context.Context) (any, error)
 	GetAsset(ctx context.Context, id int64) (any, error)
+	GetTranscript(ctx context.Context, id int64) (any, error)
 	FindSimilar(ctx context.Context, in FindSimilarInput) (any, error)
 	GetLineage(ctx context.Context, id int64, depth int) (any, error)
 	ViewAsset(ctx context.Context, id int64) (jpeg []byte, ready bool, err error)

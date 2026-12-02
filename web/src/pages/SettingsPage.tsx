@@ -65,6 +65,7 @@ export const GROUP_TO_CATEGORY: Record<string, string> = {
   Map: "appearance",
   Faces: "integrations",
   "Smart search": "integrations",
+  Transcription: "integrations",
 };
 
 function ReadOnlyValue({ field }: { field: SettingsField }) {

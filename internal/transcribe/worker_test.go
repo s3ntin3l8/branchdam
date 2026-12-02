@@ -1,0 +1,529 @@
+package transcribe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+)
+
+// fakeEngine records the requests and answers with a fixed German
+// transcript. down makes Ping and Transcribe report ErrUnavailable;
+// transcribeErr is a plain per-file failure; pingOnly lets a test fail
+// mid-pass.
+type fakeEngine struct {
+	mu            sync.Mutex
+	down          bool
+	pingOnly      bool
+	transcribeErr error
+	calls         int
+	models        []string
+	languages     []string
+	filenames     []string
+}
+
+func (f *fakeEngine) Ping(context.Context) error {
+	if f.down {
+		return fmt.Errorf("ping: %w", ErrUnavailable)
+	}
+	return nil
+}
+
+func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, model, language string) (Result, error) {
+	f.mu.Lock()
+	f.calls++
+	f.models = append(f.models, model)
+	f.languages = append(f.languages, language)
+	f.filenames = append(f.filenames, filename)
+	down, transcribeErr := f.down || f.pingOnly, f.transcribeErr
+	f.mu.Unlock()
+	if down {
+		return Result{}, fmt.Errorf("engine: %w", ErrUnavailable)
+	}
+	if transcribeErr != nil {
+		return Result{}, transcribeErr
+	}
+	if _, err := io.Copy(io.Discard, audio); err != nil {
+		return Result{}, err
+	}
+	return Result{
+		Language: "german",
+		Text:     "Guten Tag. Morgen regnet es.",
+		Segments: []Segment{
+			{StartMs: 0, EndMs: 3200, Text: "Guten Tag."},
+			{StartMs: 3400, EndMs: 6100, Text: "Morgen regnet es."},
+		},
+	}, nil
+}
+
+func (f *fakeEngine) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+type fakeProbe struct {
+	infos map[string]MediaInfo
+	errs  map[string]error
+}
+
+func (p fakeProbe) Probe(_ context.Context, path string) (MediaInfo, error) {
+	if err := p.errs[path]; err != nil {
+		return MediaInfo{}, err
+	}
+	return p.infos[path], nil
+}
+
+// fakeAudio writes a "wav" next to the test's temp dir and returns it, so a
+// test can assert the worker removed it again.
+type fakeAudio struct {
+	dir   string
+	calls int
+	err   error
+}
+
+func (a *fakeAudio) ExtractAudio(_ context.Context, path string) (string, error) {
+	a.calls++
+	if a.err != nil {
+		return "", a.err
+	}
+	f, err := os.CreateTemp(a.dir, "audio-*.wav")
+	if err != nil {
+		return "", err
+	}
+	_, _ = f.WriteString("RIFF....WAVEfmt ")
+	_ = f.Close()
+	return f.Name(), nil
+}
+
+type env struct {
+	t        *testing.T
+	db       *db.DB
+	root     string
+	locID    int64
+	cfg      Config
+	cfgMu    sync.Mutex
+	engine   *fakeEngine
+	probe    fakeProbe
+	audio    *fakeAudio
+	n        int
+	notified int
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "transcribe.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	e := &env{
+		t: t, db: database, root: root,
+		engine: &fakeEngine{},
+		probe:  fakeProbe{infos: map[string]MediaInfo{}, errs: map[string]error{}},
+		audio:  &fakeAudio{dir: t.TempDir()},
+	}
+	e.cfg = Config{Enabled: true, URL: "http://whisper.invalid:8000", Model: DefaultModel, MaxDurationMin: 120}
+	e.tx(func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "archive", RootPath: filepath.Join(root, "archive"), Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		e.locID = loc.ID
+		return err
+	})
+	return e
+}
+
+func (e *env) config() Config {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	return e.cfg
+}
+
+func (e *env) setConfig(fn func(*Config)) {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	fn(&e.cfg)
+}
+
+func (e *env) tx(fn func(q *sqlcgen.Queries) error) {
+	e.t.Helper()
+	if err := e.db.InTx(context.Background(), fn); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// node registers path as a live media node and gives it a media probe
+// answer (a video with audio unless the test overrides it).
+func (e *env) node(path string, info MediaInfo) int64 {
+	e.t.Helper()
+	e.n++
+	var id int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: fmt.Sprintf("n-%d", e.n), StorageLocationID: e.locID, FilePath: path,
+			FileName: filepath.Base(path), FileExt: filepath.Ext(path), SizeBytes: 100, MtimeUnix: 1000,
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		id = n.ID
+		return err
+	})
+	e.probe.infos[path] = info
+	return id
+}
+
+func (e *env) worker() *Worker {
+	guard := storage.NewGuard([]storage.Location{
+		{ID: e.locID, Name: "archive", RootPath: filepath.Join(e.root, "archive"), Tier: "TIER3_MASTER_ARCHIVE"},
+	})
+	return NewWorker(e.db, guard, nil, e.config, 1, nil,
+		WithTranscriber(func(Config) Transcriber { return e.engine }),
+		WithMediaProbe(e.probe),
+		WithAudioExtractor(e.audio),
+		WithNotify(func() { e.notified++ }))
+}
+
+func (e *env) transcripts() map[int64]sqlcgen.Transcript {
+	e.t.Helper()
+	rows, err := e.db.Reader.ListTranscriptsForTest(context.Background())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	out := map[int64]sqlcgen.Transcript{}
+	for _, r := range rows {
+		out[r.NodeID] = r
+	}
+	return out
+}
+
+func (e *env) segments(id int64) []sqlcgen.ListTranscriptSegmentsRow {
+	e.t.Helper()
+	rows, err := e.db.Reader.ListTranscriptSegments(context.Background(), id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return rows
+}
+
+func TestWorkerTranscribesVideoWithAudio(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	clip := filepath.Join(e.root, "archive", "talk.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+	e.setConfig(func(c *Config) { c.Language = "de" })
+
+	s, err := e.worker().Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Done != 1 {
+		t.Fatalf("stats %+v", s)
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "DONE" || tr.Language != "german" || tr.Model != DefaultModel || tr.Stamp != "1000:100" {
+		t.Fatalf("transcript %+v", tr)
+	}
+	segs := e.segments(id)
+	if len(segs) != 2 || segs[0].StartMs != 0 || segs[0].EndMs != 3200 || segs[1].Text != "Morgen regnet es." {
+		t.Fatalf("segments %+v", segs)
+	}
+	e.engine.mu.Lock()
+	gotLanguage, gotModel := e.engine.languages[0], e.engine.models[0]
+	e.engine.mu.Unlock()
+	if gotLanguage != "de" || gotModel != DefaultModel {
+		t.Fatalf("engine got language %q model %q", gotLanguage, gotModel)
+	}
+	// The spoken words are searchable through the transcript FTS index.
+	hits, err := e.db.Reader.ListTranscriptFTSHits(ctx, `"Guten"*`)
+	if err != nil || len(hits) != 1 || hits[0].NodeID != id {
+		t.Fatalf("FTS hits = %+v %v", hits, err)
+	}
+	if e.notified == 0 {
+		t.Error("no SSE notify after a transcript")
+	}
+
+	// Nothing left: a second pass does no work.
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 0 || e.engine.callCount() != 1 {
+		t.Fatalf("second pass %+v %v calls %d", s, err, e.engine.callCount())
+	}
+}
+
+func TestWorkerSkipsVideoWithoutAudio(t *testing.T) {
+	e := newEnv(t)
+	silent := filepath.Join(e.root, "archive", "silent.mp4")
+	if err := os.MkdirAll(filepath.Dir(silent), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(silent, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(silent, MediaInfo{DurationSeconds: 5, HasAudio: false})
+
+	s, err := e.worker().Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Skipped != 1 || s.Done != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "SKIPPED" || tr.Error != "no audio stream" {
+		t.Fatalf("transcript %+v", tr)
+	}
+	if e.engine.callCount() != 0 || e.audio.calls != 0 {
+		t.Fatalf("engine calls %d, extractor calls %d", e.engine.callCount(), e.audio.calls)
+	}
+	if len(e.segments(id)) != 0 {
+		t.Fatal("skipped clip has segments")
+	}
+}
+
+func TestWorkerSkipsLongClip(t *testing.T) {
+	e := newEnv(t)
+	long := filepath.Join(e.root, "archive", "long.mp4")
+	if err := os.MkdirAll(filepath.Dir(long), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(long, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(long, MediaInfo{DurationSeconds: 3 * 3600, HasAudio: true})
+
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Skipped != 1 {
+		t.Fatalf("stats %+v %v", s, err)
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "SKIPPED" || tr.Error != "longer than 120 minutes" {
+		t.Fatalf("transcript %+v", tr)
+	}
+	if e.audio.calls != 0 || e.engine.callCount() != 0 {
+		t.Fatal("long clip was extracted or transcribed")
+	}
+}
+
+func TestWorkerRerunsOnModelChange(t *testing.T) {
+	e := newEnv(t)
+	clip := filepath.Join(e.root, "archive", "talk.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+	if _, err := e.worker().Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.setConfig(func(c *Config) { c.Model = "Systran/faster-whisper-small" })
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Done != 1 {
+		t.Fatalf("model-change pass %+v %v", s, err)
+	}
+	if got := e.transcripts()[id].Model; got != "Systran/faster-whisper-small" {
+		t.Fatalf("model after rescan = %q", got)
+	}
+	if e.engine.callCount() != 2 {
+		t.Fatalf("engine calls = %d, want 2", e.engine.callCount())
+	}
+}
+
+func TestWorkerEngineUnavailableWritesNothing(t *testing.T) {
+	e := newEnv(t)
+	clip := filepath.Join(e.root, "archive", "talk.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+
+	e.engine.down = true
+	if _, err := e.worker().Run(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+	if len(e.transcripts()) != 0 {
+		t.Fatalf("engine down wrote %v", e.transcripts())
+	}
+
+	// The same holds when only the upload fails: the ping succeeded.
+	e.engine.down = false
+	e.engine.pingOnly = true
+	if _, err := e.worker().Run(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("upload-down err = %v, want ErrUnavailable", err)
+	}
+	if len(e.transcripts()) != 0 {
+		t.Fatalf("upload down wrote %v", e.transcripts())
+	}
+}
+
+func TestWorkerRemovesTempAudio(t *testing.T) {
+	e := newEnv(t)
+	clip := filepath.Join(e.root, "archive", "talk.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+
+	// Success: the extractor's file is gone afterwards.
+	if _, err := e.worker().Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyDir(t, e.audio.dir)
+
+	// Failure: a plain engine error is a FAILED scan, still cleaned up.
+	e.engine.mu.Lock()
+	e.engine.transcribeErr = errors.New("unsupported audio")
+	e.engine.mu.Unlock()
+	// Force the node to be retried by changing the model.
+	e.setConfig(func(c *Config) { c.Model = "Systran/faster-whisper-small" })
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Failed != 1 {
+		t.Fatalf("failure pass %+v %v", s, err)
+	}
+	assertEmptyDir(t, e.audio.dir)
+}
+
+func TestWorkerFailedIsRetriedThenStops(t *testing.T) {
+	e := newEnv(t)
+	clip := filepath.Join(e.root, "archive", "stray.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+	e.engine.mu.Lock()
+	e.engine.transcribeErr = errors.New("unsupported audio")
+	e.engine.mu.Unlock()
+	w := e.worker()
+	for i := 1; i <= 4; i++ {
+		if _, err := w.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		tr := e.transcripts()[id]
+		want := int64(i)
+		if want > maxAttempts {
+			want = maxAttempts
+		}
+		if tr.State != "FAILED" || tr.Attempts != want {
+			t.Fatalf("pass %d: %+v, want FAILED attempts %d", i, tr, want)
+		}
+	}
+	if e.engine.callCount() != maxAttempts {
+		t.Fatalf("engine called %d times, want %d", e.engine.callCount(), maxAttempts)
+	}
+}
+
+func TestWorkerSkipsProxy(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	master := filepath.Join(e.root, "archive", "master.mp4")
+	proxy := filepath.Join(e.root, "archive", "master_proxy.mp4")
+	for _, p := range []string{master, proxy} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("video"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	masterID := e.node(master, MediaInfo{DurationSeconds: 8, HasAudio: true})
+	proxyID := e.node(proxy, MediaInfo{DurationSeconds: 2, HasAudio: true})
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: masterID, TargetNodeID: proxyID, RelationshipType: "PROXY_OF",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 1 {
+		t.Fatalf("stats %+v %v", s, err)
+	}
+	tr := e.transcripts()
+	if _, ok := tr[proxyID]; ok {
+		t.Fatal("proxy transcribed on its own")
+	}
+	if tr[masterID].State != "DONE" {
+		t.Fatalf("master %+v", tr[masterID])
+	}
+}
+
+func assertEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("%s still holds %d temp files", dir, len(entries))
+	}
+}
+
+// TestTranscriptFTSIsIndependentOfMetadata is the regression test for the
+// separate transcript index: an EXIF/tag write rewrites media_nodes_fts, and
+// must never carry the spoken words off with it.
+func TestTranscriptFTSIsIndependentOfMetadata(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	clip := filepath.Join(e.root, "archive", "talk.mp4")
+	id := e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+	e.tx(func(q *sqlcgen.Queries) error {
+		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: id, Language: "german", Model: DefaultModel, Stamp: "1000:100", State: "DONE",
+		}); err != nil {
+			return err
+		}
+		return q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+			NodeID: id, StartMs: 0, EndMs: 1000, Text: "Morgen regnet es im Hafen.",
+		})
+	})
+	hits := func(query string) int64 {
+		t.Helper()
+		rows, err := e.db.Reader.ListTranscriptFTSHits(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int64
+		for _, r := range rows {
+			if r.NodeID == id {
+				n++
+			}
+		}
+		return n
+	}
+	if hits(`"Hafen"*`) != 1 {
+		t.Fatal("transcript not searchable after insert")
+	}
+	// A metadata write fires the media_nodes_fts triggers.
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: id, Source: "exiftool", Key: "EXIF:Make", Value: "SONY",
+		})
+	})
+	if hits(`"Hafen"*`) != 1 {
+		t.Fatal("metadata write dropped the transcript from its index")
+	}
+	e.tx(func(q *sqlcgen.Queries) error { return q.DeleteTranscriptSegments(ctx, id) })
+	if hits(`"Hafen"*`) != 0 {
+		t.Fatal("deleted segments still match")
+	}
+}

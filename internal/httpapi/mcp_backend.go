@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -129,19 +130,24 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 	if tags != nil {
 		tagRows = tags.Body.Tags
 	}
+	excerpt, err := b.s.transcriptExcerpt(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	noteRows := []annotationDTO{}
 	if notes != nil {
 		noteRows = notes.Body.Annotations
 	}
 	return struct {
-		Asset       assetDTO           `json:"asset"`
-		Metadata    []nodeMetadatumDTO `json:"metadata"`
-		Sync        []syncStateDTO     `json:"sync"`
-		Tags        []tagDTO           `json:"tags"`
-		Annotations []annotationDTO    `json:"annotations"`
-		Location    *locationDTO       `json:"location"`
-		Faces       []assetFaceDTO     `json:"faces"`
-		Fields      []assetFieldDTO    `json:"fields"`
+		Asset       assetDTO              `json:"asset"`
+		Metadata    []nodeMetadatumDTO    `json:"metadata"`
+		Sync        []syncStateDTO        `json:"sync"`
+		Tags        []tagDTO              `json:"tags"`
+		Annotations []annotationDTO       `json:"annotations"`
+		Location    *locationDTO          `json:"location"`
+		Faces       []assetFaceDTO        `json:"faces"`
+		Fields      []assetFieldDTO       `json:"fields"`
+		Transcript  *transcriptExcerptDTO `json:"transcript"`
 	}{
 		Asset:       asset.Body.AssetDTO,
 		Metadata:    meta.Body.Metadata,
@@ -151,7 +157,60 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 		Location:    loc,
 		Faces:       faceRows,
 		Fields:      fieldRows,
+		Transcript:  excerpt,
 	}, nil
+}
+
+// transcriptExcerptDTO is get_asset's short view of an asset's transcript:
+// the spoken words up to excerptChars, never the whole transcript.
+type transcriptExcerptDTO struct {
+	Language string `json:"language,omitempty"`
+	Model    string `json:"model"`
+	State    string `json:"state"`
+	Segments int    `json:"segments"`
+	Excerpt  string `json:"excerpt"`
+}
+
+// excerptChars bounds get_asset's transcript excerpt (get_transcript has
+// the whole transcript).
+const excerptChars = 500
+
+// transcriptExcerpt returns nil when the asset has no transcript (not
+// transcribed yet, or transcription off).
+func (s *Server) transcriptExcerpt(ctx context.Context, id int64) (*transcriptExcerptDTO, error) {
+	out, err := s.handleAssetTranscript(ctx, &AssetPathInput{ID: id})
+	if err != nil {
+		if humaNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var sb strings.Builder
+	for _, seg := range out.Body.Segments {
+		if sb.Len() > 0 {
+			sb.WriteByte(' ')
+		}
+		sb.WriteString(seg.Text)
+		if sb.Len() >= excerptChars {
+			break
+		}
+	}
+	excerpt := sb.String()
+	if runes := []rune(excerpt); len(runes) > excerptChars {
+		excerpt = string(runes[:excerptChars]) + "..."
+	}
+	return &transcriptExcerptDTO{
+		Language: out.Body.Language, Model: out.Body.Model, State: out.Body.State,
+		Segments: len(out.Body.Segments), Excerpt: excerpt,
+	}, nil
+}
+
+func (b mcpBackend) GetTranscript(ctx context.Context, id int64) (any, error) {
+	out, err := b.s.handleAssetTranscript(ctx, &AssetPathInput{ID: id})
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
 }
 
 func (b mcpBackend) FindSimilar(ctx context.Context, in mcp.FindSimilarInput) (any, error) {

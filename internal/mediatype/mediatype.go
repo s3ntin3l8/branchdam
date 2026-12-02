@@ -14,6 +14,16 @@ var cameraRawVideoExts = map[string]bool{
 	"braw": true, "r3d": true, "crm": true, "ari": true, "mxf": true,
 }
 
+// audioExts are standalone audio files: camera voice notes, recorder
+// output and extracted soundtrack files. The transcription worker
+// (internal/transcribe) reads them; they carry no picture, so the image
+// and frame pipelines leave them alone.
+var audioExts = map[string]bool{
+	"mp3": true, "wav": true, "flac": true, "m4a": true, "aac": true,
+	"ogg": true, "oga": true, "opus": true, "wma": true, "aif": true,
+	"aiff": true, "alac": true,
+}
+
 var imageExts = map[string]bool{
 	"jpg": true, "jpeg": true, "png": true, "gif": true, "webp": true,
 	"tif": true, "tiff": true, "bmp": true, "heic": true, "heif": true,
@@ -41,6 +51,11 @@ func IsVideo(ext string) bool {
 func IsImage(ext string) bool {
 	ext = normalize(ext)
 	return imageExts[ext] || rawExts[ext]
+}
+
+// IsAudio reports whether ext is a recognised standalone audio extension.
+func IsAudio(ext string) bool {
+	return audioExts[normalize(ext)]
 }
 
 // IsRaw reports whether ext is a still camera RAW extension.

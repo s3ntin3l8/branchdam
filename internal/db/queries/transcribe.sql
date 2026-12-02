@@ -1,0 +1,119 @@
+-- Spoken-word transcription (internal/transcribe, docs/transcription.md):
+-- the worker's candidates and bookkeeping, the transcript rows, and the
+-- full-text index over the spoken words. ASCII only.
+
+-- name: ListTranscribeScanCandidates :many
+-- Nodes the transcription worker still has to transcribe, in node-id order
+-- after after_id (keyset): live video and standalone audio on any tier
+-- (masters and exports alike) that are not the target of an active,
+-- accepted PROXY_OF edge (a proxy is transcribed through its master).
+-- Rescanned when the file changed (stamp is mtime_unix:size_bytes) or the
+-- model changed; a FAILED scan is retried until it has failed 3 times for
+-- the same stamp and model.
+SELECT n.id, n.file_path, n.file_ext,
+       CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
+       CAST(CASE WHEN t.state = 'FAILED' AND t.model = sqlc.arg('model')
+                      AND t.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                 THEN t.attempts ELSE 0 END AS INTEGER) AS attempts
+FROM media_nodes n
+LEFT JOIN transcripts t ON t.node_id = n.id
+WHERE n.id > sqlc.arg('after_id')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf',
+      'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aif',
+      'aiff', 'alac')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type = 'PROXY_OF')
+  AND (t.node_id IS NULL
+       OR t.model <> sqlc.arg('model')
+       OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (t.state = 'FAILED' AND t.attempts < 3))
+ORDER BY n.id
+LIMIT sqlc.arg('lim');
+
+-- name: CountTranscribeScanBacklog :one
+-- How many nodes ListTranscribeScanCandidates would still return (status).
+SELECT COUNT(*)
+FROM media_nodes n
+LEFT JOIN transcripts t ON t.node_id = n.id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf',
+      'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aif',
+      'aiff', 'alac')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type = 'PROXY_OF')
+  AND (t.node_id IS NULL
+       OR t.model <> sqlc.arg('model')
+       OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (t.state = 'FAILED' AND t.attempts < 3));
+
+-- name: UpsertTranscript :exec
+INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+ON CONFLICT (node_id) DO UPDATE SET
+    language = excluded.language, model = excluded.model, stamp = excluded.stamp,
+    state = excluded.state, error = excluded.error, attempts = excluded.attempts,
+    updated_at = unixepoch();
+
+-- name: GetTranscript :one
+SELECT node_id, language, model, stamp, state, error, attempts, updated_at
+FROM transcripts WHERE node_id = ?1;
+
+-- name: ListTranscriptStates :many
+-- Scan outcomes for one model (status: transcribed and failed counts).
+SELECT state, COUNT(*) AS count FROM transcripts
+WHERE model = sqlc.arg('model') GROUP BY state ORDER BY state;
+
+-- name: ListTranscriptsForTest :many
+-- Every transcript row (tests and diagnostics).
+SELECT node_id, language, model, stamp, state, error, attempts, updated_at
+FROM transcripts ORDER BY node_id;
+
+-- name: DeleteTranscriptSegments :exec
+DELETE FROM transcript_segments WHERE node_id = ?1;
+
+-- name: InsertTranscriptSegment :exec
+INSERT INTO transcript_segments (node_id, start_ms, end_ms, text)
+VALUES (?1, ?2, ?3, ?4);
+
+-- name: ListTranscriptSegments :many
+SELECT node_id, start_ms, end_ms, text FROM transcript_segments
+WHERE node_id = ?1 ORDER BY start_ms, id;
+
+-- name: ListTranscriptSegmentsForNodes :many
+-- Segments of the given nodes, for annotating one asset-list page.
+SELECT node_id, start_ms, end_ms, text FROM transcript_segments
+WHERE node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
+ORDER BY node_id, start_ms, id;
+
+-- name: ListTranscriptFTSHits :many
+-- Nodes whose spoken words match an FTS query (the asset list's q=), with
+-- the FTS5 rank. A proxy is not listed: the handler maps a hit to its
+-- proxies, like CLIP search does.
+SELECT CAST(rowid AS INTEGER) AS node_id, CAST(rank AS REAL) AS score
+FROM transcript_fts WHERE transcript_fts MATCH CAST(sqlc.arg('fts_query') AS TEXT);
+
+-- name: GetProxyMasterNodeID :one
+-- The master of a proxy: the source of its active, accepted PROXY_OF edge.
+-- The transcript route and list hits read it when the proxy itself has no
+-- transcript, the same way CLIP scores a proxy as its master.
+SELECT e.source_node_id
+FROM media_edges e
+WHERE e.target_node_id = sqlc.arg('proxy_id')
+  AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type = 'PROXY_OF'
+ORDER BY e.source_node_id
+LIMIT 1;

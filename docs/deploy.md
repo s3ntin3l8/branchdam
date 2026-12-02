@@ -226,6 +226,15 @@ Face recognition itself can stay off. The first request downloads the CLIP model
 (`ViT-B-32__openai`) into the container's model cache. See
 [smart-search.md](smart-search.md).
 
+### Optional: spoken-word transcription
+
+`docker compose --profile transcribe up -d` starts a pinned
+speaches/faster-whisper engine on a private network (no published port). Then
+set `transcribe.enabled: true` and
+`transcribe.url: http://branchdam-whisper:8000`. See
+[transcription.md](transcription.md) for the model choice, resources, privacy
+model and GPU image tags.
+
 ## 9. Multi-machine topology
 
 Setup: ingest and editing on a Windows workstation and a MacBook; a Tier-3 master archive on a

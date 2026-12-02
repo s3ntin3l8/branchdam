@@ -292,6 +292,12 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?17, '[]')) AS j
+    LIMIT -1
 )
 SELECT media_nodes.id
 FROM media_nodes
@@ -310,19 +316,21 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?13 AS TEXT) AS hdr_query,
                    CAST(?14 AS REAL) AS fps_query,
                    CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?16 AS INTEGER) AS undescribed) AS p
+                   CAST(?16 AS INTEGER) AS undescribed,
+                   CAST(?17 AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
-WHERE (lifecycle_state = ?17
-       OR (?17 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
+WHERE (lifecycle_state = ?18
+       OR (?18 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?18 OR ?18 IS NULL)
-  AND (graph_status = ?19 OR ?19 IS NULL)
-  AND (storage_location_id = ?20 OR ?20 IS NULL)
-  AND (uploaded_by_user_id = ?21 OR ?21 IS NULL)
+  AND (camera_model = ?19 OR ?19 IS NULL)
+  AND (graph_status = ?20 OR ?20 IS NULL)
+  AND (storage_location_id = ?21 OR ?21 IS NULL)
+  AND (uploaded_by_user_id = ?22 OR ?22 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -410,6 +418,7 @@ type ListMediaNodeIDsFilteredParams struct {
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
+	Transcript           sql.NullString
 	LifecycleState       sql.NullString
 	CameraModel          sql.NullString
 	GraphStatus          sql.NullString
@@ -420,6 +429,8 @@ type ListMediaNodeIDsFilteredParams struct {
 // Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// transcript is the spoken-word FTS hits of the same q=, as [id, score]
+// pairs (a proxy already resolved to its master); NULL when q is blank.
 // Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -444,6 +455,7 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
+		arg.Transcript,
 		arg.LifecycleState,
 		arg.CameraModel,
 		arg.GraphStatus,
@@ -478,6 +490,12 @@ WITH hits AS (
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?17, '[]')) AS j
+    LIMIT -1
 )
 SELECT media_nodes.id
 FROM media_nodes
@@ -496,12 +514,14 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?13 AS TEXT) AS hdr_query,
                    CAST(?14 AS REAL) AS fps_query,
                    CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?16 AS INTEGER) AS undescribed) AS p
+                   CAST(?16 AS INTEGER) AS undescribed,
+                   CAST(?17 AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -589,6 +609,7 @@ type ListMediaNodeIDsSearchParams struct {
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
+	Transcript           sql.NullString
 }
 
 // Smart (CLIP) search: the id-only variants of the asset list filters
@@ -599,6 +620,8 @@ type ListMediaNodeIDsSearchParams struct {
 // search scores only these when q, tag, person or location is set.
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// transcript is the spoken-word FTS hits of the same q=, as [id, score]
+// pairs (a proxy already resolved to its master); NULL when q is blank.
 func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeIDsSearch,
 		arg.NameQuery,
@@ -617,6 +640,7 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
+		arg.Transcript,
 	)
 	if err != nil {
 		return nil, err
