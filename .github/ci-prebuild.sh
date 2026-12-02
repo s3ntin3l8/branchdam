@@ -39,6 +39,16 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # but never executes `go test` (the golangci-lint job does).
 if [ -z "${BRANCHDAM_CI_SKIP_PROBE_TOOLS:-}" ]; then
   bash "$SCRIPT_DIR/ci-probe-tools.sh"
+  # The installer fails the job when a binary is still missing, but that check
+  # dies with this step: ci-go.yml runs `go test` through gotestsum later, with
+  # --format pkgname, so a test that silently goes back to SKIP is invisible in
+  # the log (and the JUnit report goes to Codecov behind continue-on-error).
+  # Export the requirement so the probe helpers in the tests fail instead. Set
+  # only in GitHub Actions, where the installer actually ran; locally the
+  # tools remain optional.
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    echo "BRANCHDAM_REQUIRE_PROBE_TOOLS=1" >> "$GITHUB_ENV"
+  fi
 fi
 
 INDEX="$REPO_ROOT/web/dist/index.html"

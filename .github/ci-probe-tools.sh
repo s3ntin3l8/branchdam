@@ -19,6 +19,19 @@
 set -euo pipefail
 
 if [ -z "${GITHUB_ACTIONS:-}" ]; then
+  # Nothing is installed outside CI: the tools are the host's (or the dev
+  # container image's) business, and nothing here may reach for sudo. Say so
+  # rather than returning silently -- `make check`/`make test` run `go test`
+  # without -v, and the pre-commit go-test hook does the same, so a developer
+  # missing a binary would otherwise never see the SKIP lines and could take a
+  # green run for real coverage.
+  missing=()
+  for tool in exiftool ffmpeg; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "probe tools missing (${missing[*]}): the probe-backed tests will SKIP; CI installs them via .github/ci-probe-tools.sh" >&2
+  fi
   exit 0
 fi
 
