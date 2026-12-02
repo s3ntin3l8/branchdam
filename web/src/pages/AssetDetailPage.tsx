@@ -524,7 +524,15 @@ function AssetMetadataInspector({ assetId, conflicts }: { assetId: number; confl
           {production.map((f) => (
             <div key={f.label} className="contents">
               <dt className="text-neutral-500">{f.label}</dt>
-              <dd className="font-mono text-neutral-200">{f.value}</dd>
+              <dd className="font-mono text-neutral-200">
+                {f.href ? (
+                  <Link to={f.href} className="underline decoration-neutral-600 underline-offset-2 hover:decoration-neutral-300">
+                    {f.value}
+                  </Link>
+                ) : (
+                  f.value
+                )}
+              </dd>
             </div>
           ))}
         </dl>

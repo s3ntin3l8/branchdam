@@ -807,6 +807,11 @@ export interface AssetQueryParams {
   // altitude in meters (DJISRT:MaxAltRel, falling back to MaxAltAbs).
   minAltitude?: number;
   maxAltitude?: number;
+  // hdr keeps videos whose dynamic range (node_metadata ffprobe:hdr) is
+  // this; fps keeps videos whose frame rate (ffprobe:fps) equals this at
+  // 2 decimals ("29.97", "23.976", "30").
+  hdr?: VideoHDR;
+  fps?: string;
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
   smart?: string;
@@ -980,6 +985,9 @@ export interface AssetTrackGeoJSON {
   features: AssetTrackFeature[];
 }
 
+// VideoHDR is the ffprobe:hdr classification the asset list filters by.
+export type VideoHDR = "pq" | "hlg" | "none";
+
 // CollectionQuery is a smart collection's stored filter set: the filter
 // params of GET /api/v1/assets (internal/httpapi validateListParams).
 // limit, offset and sort are never stored; the server strips them.
@@ -1006,6 +1014,8 @@ export interface CollectionQuery {
   hasMetadataConflicts?: boolean;
   minAltitude?: string;
   maxAltitude?: string;
+  hdr?: VideoHDR;
+  fps?: string;
 }
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card

@@ -53,6 +53,8 @@ type BulkAssetFilter struct {
 	MinQuality           int64    `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
 	MinAltitude          *float64 `json:"minAltitude,omitempty"`
 	MaxAltitude          *float64 `json:"maxAltitude,omitempty"`
+	HDR                  string   `json:"hdr,omitempty" enum:"pq,hlg,none"`
+	FPS                  string   `json:"fps,omitempty" maxLength:"16"`
 	Smart                string   `json:"smart,omitempty" maxLength:"256"`
 }
 
@@ -260,6 +262,8 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		Undescribed:          filter.Undescribed,
 		HasMetadataConflicts: filter.HasMetadataConflicts,
 		MinQuality:           filter.MinQuality,
+		HDR:                  filter.HDR,
+		FPS:                  filter.FPS,
 		Smart:                filter.Smart,
 	}
 	// ListAssetsInput carries the altitude bounds as query strings; format them
@@ -279,14 +283,14 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	if !f.hasFilters() {
 		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	}
 	if err != nil {

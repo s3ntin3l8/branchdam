@@ -1,4 +1,4 @@
-import type { CollectionQuery } from "../api/types";
+import type { CollectionQuery, VideoHDR } from "../api/types";
 import { localDayStart } from "./fileMetadata";
 
 // The asset list page keeps its filters in the URL as strings; a smart
@@ -23,6 +23,25 @@ export function altitudeFromParams(params: URLSearchParams, key: "minAltitude" |
   if (!raw) return undefined;
   const n = Number(raw);
   return Number.isFinite(n) ? raw : undefined;
+}
+
+const HDR_VALUES: readonly VideoHDR[] = ["pq", "hlg", "none"];
+
+// hdrFromParams is ?hdr= when it is a value the server accepts; anything
+// else is ignored (not sent, not counted as a filter), like a bad ?minRating=.
+export function hdrFromParams(params: URLSearchParams): VideoHDR | undefined {
+  const raw = params.get("hdr");
+  return HDR_VALUES.find((v) => v === raw);
+}
+
+// fpsFromParams is ?fps= when it is a plain positive decimal the server
+// accepts (at most 16 characters, above 0 and at most 1000); it keeps the
+// URL's own spelling ("29.97"). Hex, exponents and the like are ignored.
+export function fpsFromParams(params: URLSearchParams): string | undefined {
+  const raw = params.get("fps")?.trim();
+  if (!raw || raw.length > 16 || !/^\d+(\.\d+)?$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return n > 0 && n <= 1000 ? raw : undefined;
 }
 
 // collectionQueryFromParams builds the query to save from the list page's
@@ -57,6 +76,10 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (minAltitude !== undefined) query.minAltitude = minAltitude;
   const maxAltitude = altitudeFromParams(params, "maxAltitude");
   if (maxAltitude !== undefined) query.maxAltitude = maxAltitude;
+  const hdr = hdrFromParams(params);
+  if (hdr) query.hdr = hdr;
+  const fps = fpsFromParams(params);
+  if (fps) query.fps = fps;
   return query;
 }
 
@@ -83,6 +106,8 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (query.minQuality) params.set("minQuality", String(query.minQuality));
   if (query.minAltitude) params.set("minAltitude", query.minAltitude);
   if (query.maxAltitude) params.set("maxAltitude", query.maxAltitude);
+  if (query.hdr) params.set("hdr", query.hdr);
+  if (query.fps) params.set("fps", query.fps);
   params.set("collection", String(id));
   return `/assets?${params.toString()}`;
 }

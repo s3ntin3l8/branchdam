@@ -51,6 +51,8 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		Undescribed:          in.Undescribed,
 		HasMetadataConflicts: in.HasMetadataConflicts,
 		MinQuality:           in.MinQuality,
+		HDR:                  in.HDR,
+		FPS:                  in.FPS,
 		Smart:                in.Smart,
 		Sort:                 in.Sort,
 	}

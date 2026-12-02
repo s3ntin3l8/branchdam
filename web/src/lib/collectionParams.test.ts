@@ -66,4 +66,16 @@ describe("collectionHref", () => {
   it("drops malformed capture days, out-of-range ratings and non-numeric altitudes", () => {
     expect(collectionQueryFromParams(new URLSearchParams("capturedFrom=2025-13-01&minRating=9&minAltitude=abc&maxAltitude=NaN"), 0)).toEqual({});
   });
+
+  it("round-trips the hdr and fps filters and drops values the server rejects", () => {
+    const query = collectionQueryFromParams(new URLSearchParams("hdr=hlg&fps=29.97"), 0);
+    expect(query).toEqual({ hdr: "hlg", fps: "29.97" });
+    const back = new URLSearchParams(collectionHref(4, query).slice("/assets?".length));
+    expect(back.get("hdr")).toBe("hlg");
+    expect(back.get("fps")).toBe("29.97");
+    expect(collectionQueryFromParams(new URLSearchParams("hdr=dolby&fps=0"), 0)).toEqual({});
+    expect(collectionQueryFromParams(new URLSearchParams("hdr=HLG&fps=abc"), 0)).toEqual({});
+    expect(collectionQueryFromParams(new URLSearchParams("fps=0x18"), 0)).toEqual({});
+    expect(collectionQueryFromParams(new URLSearchParams("fps=29.97000000000000000"), 0)).toEqual({});
+  });
 });

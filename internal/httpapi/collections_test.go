@@ -391,6 +391,8 @@ func TestValidateListParams(t *testing.T) {
 		"capturedTo":   "2025-07-01T00:00:00Z",
 		"minAltitude":  "10",
 		"maxAltitude":  "100",
+		"hdr":          "hlg",
+		"fps":          "29.97",
 	}
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {

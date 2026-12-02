@@ -577,6 +577,14 @@ type ListAssetsInput struct {
 	// max altitude in meters (DJISRT:MaxAltRel, falling back to MaxAltAbs).
 	MinAltitude string `query:"minAltitude" maxLength:"32"`
 	MaxAltitude string `query:"maxAltitude" maxLength:"32"`
+	// HDR keeps videos whose dynamic range (node_metadata ffprobe:hdr,
+	// docs/schema.md "Video production fields") is pq, hlg or none. Blank
+	// disables it.
+	HDR string `query:"hdr" enum:"pq,hlg,none"`
+	// FPS keeps videos whose frame rate (ffprobe:fps) equals this at 2
+	// decimals, so 29.97 matches a stored 29.97 and 23.976 a stored 23.976
+	// but 30 never matches 29.97. Blank disables it.
+	FPS string `query:"fps" maxLength:"16"`
 	// Smart is a semantic search (docs/smart-search.md): assets whose
 	// frames look like the text, e.g. "red car on a bridge". It combines
 	// with every other filter (only the filtered assets are ranked) and is
@@ -633,6 +641,8 @@ type metadataFilters struct {
 	hasMetadataConflicts     bool
 	minQuality               sql.NullFloat64
 	minAltitude, maxAltitude sql.NullFloat64
+	hdr                      sql.NullString
+	fps                      sql.NullFloat64
 }
 
 // metadataFilterParams validates and converts the capture-range, rating
@@ -699,6 +709,22 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	}
 	if f.minAltitude.Valid && f.maxAltitude.Valid && f.maxAltitude.Float64 < f.minAltitude.Float64 {
 		return f, huma.Error422UnprocessableEntity("maxAltitude must be at least minAltitude")
+	}
+	// hdr and fps are checked here as well as by Huma's tags: the bulk
+	// filter and the MCP backend reach this without query validation.
+	switch in.HDR {
+	case "":
+	case "pq", "hlg", "none":
+		f.hdr = sql.NullString{String: in.HDR, Valid: true}
+	default:
+		return f, huma.Error422UnprocessableEntity("hdr must be one of pq, hlg, none")
+	}
+	if raw := strings.TrimSpace(in.FPS); raw != "" {
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > 1000 {
+			return f, huma.Error422UnprocessableEntity("fps must be a frame rate between 0 and 1000, e.g. 29.97")
+		}
+		f.fps = sql.NullFloat64{Float64: v, Valid: true}
 	}
 	return f, nil
 }
@@ -771,14 +797,14 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
 		}
 		if err != nil {
@@ -815,7 +841,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Sort: f.sortKey,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list assets", err)
@@ -841,6 +867,8 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		MinQuality:           f.meta.minQuality,
 		MinAltitude:          f.meta.minAltitude,
 		MaxAltitude:          f.meta.maxAltitude,
+		Hdr:                  f.meta.hdr,
+		Fps:                  f.meta.fps,
 		LifecycleState:       f.lifecycleState,
 		CameraModel:          f.cameraModel,
 		GraphStatus:          f.graphStatus,
@@ -923,7 +951,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
@@ -942,6 +970,8 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		MinQuality:           f.meta.minQuality,
 		MinAltitude:          f.meta.minAltitude,
 		MaxAltitude:          f.meta.maxAltitude,
+		Hdr:                  f.meta.hdr,
+		Fps:                  f.meta.fps,
 		LifecycleState:       f.lifecycleState,
 		CameraModel:          f.cameraModel,
 		GraphStatus:          f.graphStatus,

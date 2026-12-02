@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
@@ -40,6 +40,28 @@ function renderAt(path: string) {
       </MemoryRouter>
     </QueryClientProvider>
   );
+}
+
+// LocationProbe shows the page's current query string, for URL round trips.
+function LocationProbe() {
+  const { search } = useLocation();
+  return <output data-testid="location-search">{search}</output>;
+}
+
+function renderWithLocation(path: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <AssetListPage />
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+function currentParams(): URLSearchParams {
+  return new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
 }
 
 function asset(overrides: Partial<Asset>): Asset {
@@ -98,6 +120,53 @@ describe("AssetListPage search and sort", () => {
     expect(params.capturedTo).toBeUndefined();
     expect(params.minRating).toBeUndefined();
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+  });
+
+  it("restores the fps and hdr filters from the URL", async () => {
+    renderAt("/assets?fps=29.97&hdr=hlg");
+    await screen.findByText("/scratch/photo1.jpg");
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "29.97", hdr: "hlg" }));
+    expect(screen.getByLabelText("Frame rate")).toHaveValue("29.97");
+    expect(screen.getByLabelText("Dynamic range")).toHaveValue("hlg");
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
+  });
+
+  it("keeps an fps outside the common rates as an extra option", async () => {
+    renderAt("/assets?fps=29.983");
+    await screen.findByText("/scratch/photo1.jpg");
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "29.983" }));
+    expect(screen.getByLabelText("Frame rate")).toHaveValue("29.983");
+  });
+
+  it("ignores an hdr or fps the server would reject, without offering Clear Filters", async () => {
+    renderAt("/assets?hdr=dolby&fps=fast");
+    await screen.findByText("/scratch/photo1.jpg");
+    const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
+    expect(params.hdr).toBeUndefined();
+    expect(params.fps).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+  });
+
+  it("writes picked fps and hdr filters to the URL and sends them, then clears them", async () => {
+    renderWithLocation("/assets?page=2");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "23.976");
+    await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "pq");
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "23.976", hdr: "pq", offset: 0 }))
+    );
+    expect(currentParams().get("fps")).toBe("23.976");
+    expect(currentParams().get("hdr")).toBe("pq");
+    expect(currentParams().get("page")).toBe("1");
+
+    await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "");
+    await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "");
+    await waitFor(() => expect(currentParams().has("fps")).toBe(false));
+    expect(currentParams().has("hdr")).toBe(false);
+    const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
+    expect(params.fps).toBeUndefined();
+    expect(params.hdr).toBeUndefined();
   });
 
   it("sends the search box to the server as q (debounced) and resets to page 1", async () => {

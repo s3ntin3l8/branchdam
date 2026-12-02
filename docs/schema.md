@@ -515,6 +515,16 @@ stored with only `format_name`, `video_codec` and `audio_codec` from ffprobe;
 it gains the other `ffprobe` rows, including the production fields, the next
 time its location is fully scanned.
 
+The asset list (`GET /api/v1/assets`, and the bulk filter, metadata export, smart
+collections and MCP `search_assets` that share its filters) filters on two of these rows (#785):
+`hdr=pq|hlg|none` keeps nodes whose `ffprobe:hdr` row has that value (anything
+else is a 422), and `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
+2 decimals (`round(value, 2)` on both sides), so `fps=29.97` matches `29.97`,
+`fps=23.98` matches `23.976` and `fps=30` matches `30` but never `29.97`. Both
+are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
+without the row (a still, or a clip not yet fully scanned) never matches. The
+asset detail page's frame rate and dynamic range rows link to the filtered list.
+
 ### Tags and annotations
 
 `asset_tags` and `asset_annotations` (migration 00048) hold text a
@@ -983,7 +993,7 @@ without anyone adding it.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`).
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata
   checks (`metadataFilterParams`). The capture bounds are RFC 3339 strings. The collection

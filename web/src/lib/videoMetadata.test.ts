@@ -19,11 +19,11 @@ describe("summarizeVideoProduction", () => {
       row("exiftool", "XMP:TakeNumber", "3"),
     ]);
     expect(fields).toEqual([
-      { label: "Frame rate", value: "29.97 fps" },
+      { label: "Frame rate", value: "29.97 fps", href: "/assets?fps=29.97" },
       { label: "Capture rate", value: "120 fps" },
       { label: "Start timecode", value: "01:02:03;04" },
       { label: "Rotation", value: "90°" },
-      { label: "Dynamic range", value: "HDR (HLG)" },
+      { label: "Dynamic range", value: "HDR (HLG)", href: "/assets?hdr=hlg" },
       { label: "Transfer", value: "arib-std-b67" },
       { label: "Bit depth", value: "10-bit" },
       { label: "Audio", value: "2 ch · 48 kHz" },
@@ -40,8 +40,8 @@ describe("summarizeVideoProduction", () => {
       row("ffprobe", "ffprobe:hdr", "none"),
     ]);
     expect(fields).toEqual([
-      { label: "Frame rate", value: "30 fps" },
-      { label: "Dynamic range", value: "SDR" },
+      { label: "Frame rate", value: "30 fps", href: "/assets?fps=30" },
+      { label: "Dynamic range", value: "SDR", href: "/assets?hdr=none" },
     ]);
   });
 
@@ -51,7 +51,16 @@ describe("summarizeVideoProduction", () => {
         row("ffprobe", "ffprobe:fps", "23.976"),
         row("exiftool", "XML:VideoFormatVideoFrameCaptureFps", "23.98p"),
       ]),
-    ).toEqual([{ label: "Frame rate", value: "23.976 fps" }]);
+    ).toEqual([{ label: "Frame rate", value: "23.976 fps", href: "/assets?fps=23.976" }]);
+  });
+
+  it("links only values the asset list can filter by", () => {
+    expect(
+      summarizeVideoProduction([row("ffprobe", "ffprobe:fps", "n/a"), row("ffprobe", "ffprobe:hdr", "dolby")]),
+    ).toEqual([
+      { label: "Frame rate", value: "n/a fps" },
+      { label: "Dynamic range", value: "dolby" },
+    ]);
   });
 
   it("falls back to the camera's start timecode", () => {

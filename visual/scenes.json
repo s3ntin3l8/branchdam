@@ -115,6 +115,12 @@
       "settle": "[aria-label=\"Remove undescribed filter\"]"
     },
     {
+      "name": "assets-video-filters",
+      "path": "/assets?fps=24&hdr=none",
+      "tags": ["check", "audit"],
+      "settle": "text=DSC01101_proxy.mp4"
+    },
+    {
       "name": "asset-graph",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],

@@ -7,6 +7,9 @@
 export interface VideoProductionField {
   label: string;
   value: string;
+  // href, when set, is the asset list filtered by this value (the frame
+  // rate and dynamic range rows; GET /api/v1/assets fps / hdr).
+  href?: string;
 }
 
 type Row = { source: string; key: string; value: string };
@@ -43,12 +46,17 @@ export function summarizeVideoProduction(rows: Row[]): VideoProductionField[] {
     if (v && !byKey.has(r.key)) byKey.set(r.key, v);
   }
   const out: VideoProductionField[] = [];
-  const push = (label: string, value: string | undefined) => {
-    if (value) out.push({ label, value });
+  const push = (label: string, value: string | undefined, href?: string) => {
+    if (value) out.push(href ? { label, value, href } : { label, value });
   };
 
   const fps = byKey.get("ffprobe:fps");
-  push("Frame rate", fps ? `${fps} fps` : undefined);
+  const fpsNumber = Number(fps);
+  push(
+    "Frame rate",
+    fps ? `${fps} fps` : undefined,
+    fps && Number.isFinite(fpsNumber) && fpsNumber > 0 ? `/assets?fps=${encodeURIComponent(fps)}` : undefined,
+  );
   for (const key of CAPTURE_FPS_KEYS) {
     const capture = byKey.get(key);
     // Compared as numbers with a tolerance: a camera labels 24000/1001 as
@@ -64,7 +72,7 @@ export function summarizeVideoProduction(rows: Row[]): VideoProductionField[] {
   if (rotation && rotation !== "0") push("Rotation", `${rotation}°`);
 
   const hdr = byKey.get("ffprobe:hdr");
-  push("Dynamic range", hdr ? (HDR_LABELS[hdr] ?? hdr) : undefined);
+  push("Dynamic range", hdr ? (HDR_LABELS[hdr] ?? hdr) : undefined, hdr && Object.hasOwn(HDR_LABELS, hdr) ? `/assets?hdr=${hdr}` : undefined);
   push("Transfer", byKey.get("ffprobe:color_transfer"));
   push("Primaries", byKey.get("ffprobe:color_primaries"));
   const depth = byKey.get("ffprobe:bit_depth");

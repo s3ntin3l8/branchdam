@@ -66,6 +66,8 @@ function describeQuery(query: CollectionQuery): string {
   if (query.minQuality) parts.push(`quality ≥ ${query.minQuality}`);
   if (query.minAltitude) parts.push(`alt ≥ ${query.minAltitude} m`);
   if (query.maxAltitude) parts.push(`alt ≤ ${query.maxAltitude} m`);
+  if (query.hdr) parts.push(query.hdr === "none" ? "SDR" : query.hdr.toUpperCase());
+  if (query.fps) parts.push(`${query.fps} fps`);
   return parts.length > 0 ? parts.join(" · ") : "All assets";
 }
 

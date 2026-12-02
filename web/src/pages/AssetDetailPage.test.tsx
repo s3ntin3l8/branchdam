@@ -174,9 +174,9 @@ describe("AssetDetailPage video production fields", () => {
     renderWithClient();
 
     const production = within(await screen.findByLabelText("Video production"));
-    expect(production.getByText("29.97 fps")).toBeInTheDocument();
+    expect(production.getByRole("link", { name: "29.97 fps" })).toHaveAttribute("href", "/assets?fps=29.97");
     expect(production.getByText("01:02:03;04")).toBeInTheDocument();
-    expect(production.getByText("HDR (PQ)")).toBeInTheDocument();
+    expect(production.getByRole("link", { name: "HDR (PQ)" })).toHaveAttribute("href", "/assets?hdr=pq");
     expect(production.getByText("Reel")).toBeInTheDocument();
     expect(production.getByText("A001")).toBeInTheDocument();
   });
