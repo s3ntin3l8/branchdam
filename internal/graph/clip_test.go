@@ -14,8 +14,12 @@ import (
 )
 
 // fakeClipIndex scores a fixed cosine per (source, candidate); nodes absent
-// from has have no vectors.
+// from has have no vectors. set also stores a node_clip_frames row for each
+// node it gives vectors, as the smart-search worker would, since
+// ListClipLineageMasters only lists masters with stored frames.
 type fakeClipIndex struct {
+	t      *testing.T
+	db     *db.DB
 	has    map[int64]bool
 	scores map[int64]map[int64]ClipMatch // source -> candidate -> match
 	calls  int
@@ -45,15 +49,28 @@ func (f *fakeClipIndex) SimilarTo(source int64, candidates []int64, k int) ([]Cl
 }
 
 func (f *fakeClipIndex) set(source, cand int64, score float64, frameMs, candMs int64) {
-	f.has[source], f.has[cand] = true, true
+	f.t.Helper()
+	for _, id := range []int64{source, cand} {
+		if f.has[id] {
+			continue
+		}
+		f.has[id] = true
+		if err := f.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			return q.InsertClipFrame(context.Background(), sqlcgen.InsertClipFrameParams{
+				NodeID: id, FrameMs: 0, Embedding: make([]byte, 4), Model: "fake-clip",
+			})
+		}); err != nil {
+			f.t.Fatalf("seed clip frame for node %d: %v", id, err)
+		}
+	}
 	if f.scores[source] == nil {
 		f.scores[source] = map[int64]ClipMatch{}
 	}
 	f.scores[source][cand] = ClipMatch{Score: score, FrameMs: frameMs, CandFrameMs: candMs}
 }
 
-func newFakeClipIndex() *fakeClipIndex {
-	return &fakeClipIndex{has: map[int64]bool{}, scores: map[int64]map[int64]ClipMatch{}}
+func newFakeClipIndex(t *testing.T, database *db.DB) *fakeClipIndex {
+	return &fakeClipIndex{t: t, db: database, has: map[int64]bool{}, scores: map[int64]map[int64]ClipMatch{}}
 }
 
 func clipOn() ClipLineageConfig {
@@ -101,7 +118,7 @@ func seedClipLibrary(t *testing.T) clipFixture {
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	before, after := at.Add(-time.Hour), at.Add(time.Hour)
 
-	f := clipFixture{database: database, idx: newFakeClipIndex()}
+	f := clipFixture{database: database, idx: newFakeClipIndex(t, database)}
 	f.child = seedNode(t, database, loc, nodeFixture{Path: "/exports/final cut v3.mp4", FileName: "final cut v3.mp4", FileExt: "mp4", CapturedAt: &at, CameraModel: "FX3"})
 	f.inWindow = seedNode(t, database, loc, nodeFixture{Path: "/masters/A001.mxf", FileName: "A001.mxf", FileExt: "mxf", CapturedAt: &before, CameraModel: "FX3"})
 	f.later = seedNode(t, database, loc, nodeFixture{Path: "/masters/A002.mxf", FileName: "A002.mxf", FileExt: "mxf", CapturedAt: &after, CameraModel: "FX3"})
@@ -352,7 +369,7 @@ func TestClipLineageSyntheticEvaluation(t *testing.T) {
 	ctx := context.Background()
 	database := openTestDB(t)
 	loc := seedLocation(t, database)
-	idx := newFakeClipIndex()
+	idx := newFakeClipIndex(t, database)
 	day := time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC)
 	at := func(h int) *time.Time { v := day.Add(time.Duration(h) * time.Hour); return &v }
 
@@ -429,7 +446,7 @@ func TestClipProposalDoesNotBlockReverseLineage(t *testing.T) {
 	ctx := context.Background()
 	database := openTestDB(t)
 	loc := seedLocation(t, database)
-	idx := newFakeClipIndex()
+	idx := newFakeClipIndex(t, database)
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	before := at.Add(-time.Hour)
 	child := seedNode(t, database, loc, nodeFixture{Path: "/exports/graded.mp4", FileName: "graded.mp4", FileExt: "mp4", CapturedAt: &at, OriginalDocumentID: "xmp.did:real"})
@@ -451,5 +468,97 @@ func TestClipProposalDoesNotBlockReverseLineage(t *testing.T) {
 	}
 	if got.GraphStatus != "LINKED" {
 		t.Errorf("child graph_status = %s, want LINKED by the real master", got.GraphStatus)
+	}
+}
+
+// The reference-based reverse lookup (ListUnlinkedNodesByReferenceBaseName)
+// treats a NEEDS_REVIEW node whose only open edges are CLIP proposals as
+// unlinked, like its original_document_id twin above; once the node carries
+// any other open edge it drops out.
+func TestClipProposalDoesNotHideNodeFromReferenceLookup(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	loc := seedLocation(t, database)
+	idx := newFakeClipIndex(t, database)
+	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	before := at.Add(-time.Hour)
+	child := seedNode(t, database, loc, nodeFixture{Path: "/exports/graded.mp4", FileName: "graded.mp4", FileExt: "mp4", CapturedAt: &at})
+	lookalike := seedNode(t, database, loc, nodeFixture{Path: "/masters/B001.mxf", FileName: "B001.mxf", FileExt: "mxf", CapturedAt: &before})
+	idx.set(child.ID, lookalike.ID, 0.95, 0, 0)
+	engine := clipEngine(database, idx, clipOn)
+	if _, created, err := engine.ResolveAndCommit(ctx, asGraphNode(child)); err != nil || created != 1 {
+		t.Fatalf("CLIP proposal: created %d, err %v", created, err)
+	}
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeReference(ctx, sqlcgen.InsertNodeReferenceParams{
+			NodeID: child.ID, RefBaseName: "real.mxf", RawReference: "/masters/real.mxf", Role: "media",
+		})
+	}); err != nil {
+		t.Fatalf("seed reference: %v", err)
+	}
+	lookup := func() []int64 {
+		t.Helper()
+		rows, err := database.Reader.ListUnlinkedNodesByReferenceBaseName(ctx, sqlcgen.ListUnlinkedNodesByReferenceBaseNameParams{
+			RefBaseName: "real.mxf", Limit: ReferenceCandidateCap,
+		})
+		if err != nil {
+			t.Fatalf("ListUnlinkedNodesByReferenceBaseName: %v", err)
+		}
+		ids := make([]int64, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		return ids
+	}
+	got, err := database.Reader.GetMediaNodeByID(ctx, child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GraphStatus != "NEEDS_REVIEW" {
+		t.Fatalf("child graph_status = %s, want NEEDS_REVIEW after the CLIP proposal", got.GraphStatus)
+	}
+	if ids := lookup(); len(ids) != 1 || ids[0] != child.ID {
+		t.Fatalf("reference lookup = %v, want [%d]: a CLIP-only NEEDS_REVIEW node must stay visible", ids, child.ID)
+	}
+
+	// A deterministic match (here a filename-stem edge from another master)
+	// is not a CLIP proposal: the node is no longer open to the reverse pass.
+	other := seedNode(t, database, loc, nodeFixture{Path: "/masters/graded.mxf", FileName: "graded.mxf", FileExt: "mxf", CapturedAt: &before})
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: other.ID, TargetNodeID: child.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.7, ReviewState: "NEEDS_REVIEW", Resolver: "filename_stem", Tier: 2, EvidenceJson: "{}",
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("seed non-CLIP edge: %v", err)
+	}
+	if ids := lookup(); len(ids) != 0 {
+		t.Fatalf("reference lookup = %v, want none once a non-CLIP edge is open", ids)
+	}
+}
+
+// ListClipLineageMasters only lists masters with stored CLIP frames, so an
+// unembedded master never crosses the wire just to be dropped in Go.
+func TestClipLineageMastersNeedStoredFrames(t *testing.T) {
+	ctx := context.Background()
+	f := seedClipLibrary(t)
+	bare := seedNode(t, f.database, seedLocation(t, f.database), nodeFixture{Path: "/masters/A009.mxf", FileName: "A009.mxf", FileExt: "mxf"})
+	rows, err := f.database.Reader.ListClipLineageMasters(ctx, sqlcgen.ListClipLineageMastersParams{
+		ChildID: f.child.ID, ChildUnix: sql.NullInt64{Int64: f.child.CapturedAtUnix.Int64, Valid: true},
+		ChildDuration: 60, Limit: ClipMasterCandidateCap,
+	})
+	if err != nil {
+		t.Fatalf("ListClipLineageMasters: %v", err)
+	}
+	var ids []int64
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+		if r.ID == bare.ID {
+			t.Errorf("master %d without stored frames was listed", bare.ID)
+		}
+	}
+	if len(ids) != 1 || ids[0] != f.inWindow.ID {
+		t.Errorf("masters = %v, want only the in-window master %d", ids, f.inWindow.ID)
 	}
 }

@@ -338,6 +338,13 @@ func (e *Engine) proposeClip(ctx context.Context, child Node) ([]sqlcgen.MediaEd
 	return committed, created, nil
 }
 
+// ClipMasterCandidateCap bounds ListClipLineageMasters' result set per
+// resolved export, like ReferenceCandidateCap and FilenameStemCandidateCap:
+// only masters with stored CLIP frames are listed, closest capture before
+// the child first, so a large library cannot make every UNLINKED export
+// materialise every master.
+const ClipMasterCandidateCap = 1000
+
 // dbClipLookup implements ClipLookup against db.Reader.
 type dbClipLookup struct {
 	q interface {
@@ -360,6 +367,7 @@ func (l dbClipLookup) ClipChild(ctx context.Context, id int64) (ClipChild, bool,
 func (l dbClipLookup) ClipMasters(ctx context.Context, childID, childUnix int64, childDuration float64) ([]ClipCandidate, error) {
 	rows, err := l.q.ListClipLineageMasters(ctx, sqlcgen.ListClipLineageMastersParams{
 		ChildID: childID, ChildUnix: sql.NullInt64{Int64: childUnix, Valid: true}, ChildDuration: childDuration,
+		Limit: ClipMasterCandidateCap,
 	})
 	if err != nil {
 		return nil, err

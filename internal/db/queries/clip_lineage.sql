@@ -27,7 +27,10 @@ WHERE n.id = sqlc.arg('id')
 -- of the child's duration (either duration unknown passes), and with no
 -- media_edges row at all between the pair, in either direction, of any
 -- relationship type or review state -- so a REJECTED pair is never
--- proposed again, not even under another relationship type.
+-- proposed again, not even under another relationship type. Only nodes
+-- with stored CLIP frames qualify (the in-memory index trims the rest by
+-- model in Go), and the result is capped at sqlc.arg('limit') rows, the
+-- masters captured closest before the child first (ClipMasterCandidateCap).
 SELECT n.id, n.file_ext, n.camera_model, n.phash,
        CAST(COALESCE((SELECT CAST(m.value AS REAL) FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'ffprobe'
@@ -42,6 +45,7 @@ WHERE n.id <> sqlc.arg('child_id')
           'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
           'braw', 'r3d', 'crm', 'ari', 'mxf'))
   AND lower(ltrim(n.file_ext, '.')) <> 'lrf'
+  AND EXISTS (SELECT 1 FROM node_clip_frames f WHERE f.node_id = n.id)
   AND (n.captured_at_corrected_unix IS NULL
        OR n.captured_at_corrected_unix <= sqlc.arg('child_unix'))
   AND (CAST(sqlc.arg('child_duration') AS REAL) <= 0
@@ -57,7 +61,8 @@ WHERE n.id <> sqlc.arg('child_id')
       SELECT 1 FROM media_edges e
       WHERE (e.source_node_id = n.id AND e.target_node_id = sqlc.arg('child_id'))
          OR (e.source_node_id = sqlc.arg('child_id') AND e.target_node_id = n.id))
-ORDER BY n.id;
+ORDER BY n.captured_at_corrected_unix IS NULL, n.captured_at_corrected_unix DESC, n.id
+LIMIT sqlc.arg('limit');
 
 -- name: ClipLineagePairRelated :one
 -- Whether any media_edges row joins the pair, in either direction: the

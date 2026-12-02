@@ -873,7 +873,10 @@ type Querier interface {
 	// of the child's duration (either duration unknown passes), and with no
 	// media_edges row at all between the pair, in either direction, of any
 	// relationship type or review state -- so a REJECTED pair is never
-	// proposed again, not even under another relationship type.
+	// proposed again, not even under another relationship type. Only nodes
+	// with stored CLIP frames qualify (the in-memory index trims the rest by
+	// model in Go), and the result is capped at sqlc.arg('limit') rows, the
+	// masters captured closest before the child first (ClipMasterCandidateCap).
 	ListClipLineageMasters(ctx context.Context, arg ListClipLineageMastersParams) ([]ListClipLineageMastersRow, error)
 	// Nodes the smart-search worker still has to embed, in node-id order after
 	// after_id (keyset): live images and videos on any tier (masters and
