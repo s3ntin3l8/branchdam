@@ -51,6 +51,23 @@
       "settle": "text=Multi-hop Lineage Graph"
     },
     {
+      "name": "asset-capture-clock",
+      "path": "/assets?q=DSC01101_proxy",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=DSC01101_proxy.mp4" }],
+      "settle": "text=Multi-hop Lineage Graph",
+      "target": "section[aria-labelledby=\"asset-capture-time-heading\"], section:has(> h2:text-is(\"Media Preview\")):not(:has(> section[aria-labelledby=\"asset-capture-time-heading\"]))",
+      "padding": 24
+    },
+    {
+      "name": "settings-camera-clock",
+      "path": "/settings#workers",
+      "tags": ["check"],
+      "settle": "[aria-label=\"New camera offset in seconds\"]",
+      "target": "div:has(> div > div > h3:text-matches(\"^Camera Clock Offsets\"))",
+      "padding": 24
+    },
+    {
       "name": "asset-duplicate-copies",
       "path": "/assets",
       "tags": ["check", "audit"],

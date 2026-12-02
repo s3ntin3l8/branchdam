@@ -127,10 +127,12 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         for (const key of TAG_RULE_QUERY_KEYS) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
-        // Re-probes and smart-search updates can change these collection totals.
+        // Re-probes, smart-search updates and clock offsets can change these totals.
         const saved = queryClient.getQueryData<{ collections: Collection[] }>(["collections"]);
         for (const { id, query } of saved?.collections ?? []) {
-          if (query.hasMetadataConflicts || query.smart) void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
+          if (query.hasMetadataConflicts || query.smart || query.capturedFrom || query.capturedTo) {
+            void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
+          }
         }
         void queryClient.invalidateQueries({ queryKey: ["collections"] });
         // Smart search status (Settings card, the asset list's search mode):

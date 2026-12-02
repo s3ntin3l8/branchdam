@@ -311,10 +311,9 @@ pathRewrites:
 
 ## `cameraClockOffsets`
 
-Per-camera clock offsets (in seconds, bounded to ±7 days / `±604800`) added to `captured_at_unix`
-on both sides of the +/-30-minute location-suggestion window so a camera whose clock has no
-timezone still matches phone clips shot alongside it. Keyed by `media_nodes.camera_serial`,
-falling back to `media_nodes.camera_model` when the serial is empty.
+An offset corrects a camera clock by a constant number of seconds, bounded to ±7 days.
+The catalogue adds it to the recorded capture time after resolving the time zone.
+Use the camera serial as the key. For assets without a serial, use the camera model.
 
 ```yaml
 cameraClockOffsets:
@@ -324,9 +323,15 @@ cameraClockOffsets:
     offsetSeconds: -3600
 ```
 
-`cameraClockOffsets` is registered with `applyMode: "live"` and `editable: true` — UI overrides
-via the Settings page or `PUT /api/v1/settings` take effect on the next location-suggestion pass
-without a restart. Reverting the override restores the list from `config.yaml`.
+Edit offsets in Settings or run `PUT /api/v1/settings`. The update applies live.
+Existing assets for the affected cameras update in batches, and reverting the override
+restores the list from `config.yaml`. The asset detail shows the corrected and recorded
+times when they differ.
+
+From an asset's **Capture time** section, an admin can choose **Set offset from a reference**.
+Select the same moment in a clip from a different camera, or enter the true UTC time of
+the selected frame. The server uses the reference clip's corrected time when available,
+rounds the result to the nearest second, and saves an audited settings override.
 
 ## `cameraTimezones`
 

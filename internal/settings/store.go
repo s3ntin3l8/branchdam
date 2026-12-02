@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,6 +92,11 @@ func NewStore(ctx context.Context, database *db.DB, base config.Config, box *sec
 		return nil, err
 	}
 	s.bootEffective = s.Effective()
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return syncCameraClockOffsetsTx(ctx, q, s.bootEffective.CameraClockOffsets)
+	}); err != nil {
+		return nil, fmt.Errorf("settings: sync camera clock offsets: %w", err)
+	}
 	if locs, err := LoadStorageLocationOverrides(ctx, database.Reader); err != nil {
 		log.Warn("settings: could not snapshot storage location overrides at boot; their pending-restart state will be approximate", "err", err)
 	} else {
@@ -300,7 +306,6 @@ func (s *Store) decodeRow(field Field, row sqlcgen.AppSetting) (any, error) {
 func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, actor string) error {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
-
 	// Re-pointing Immich at a different host must not silently ship the
 	// stored API key there: require the key to be re-entered in the same
 	// request whenever apiUrl changes while a key is configured.
@@ -364,6 +369,11 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 		}
 	}
 
+	offsets, offsetsChanged := set[cameraClockOffsetsKey].([]config.CameraClockOffset)
+	if slices.Contains(unset, cameraClockOffsetsKey) {
+		offsets, offsetsChanged = s.base.CameraClockOffsets, true
+	}
+
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, w := range writes {
 			isSecret := int64(0)
@@ -384,12 +394,21 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 				return fmt.Errorf("delete %q: %w", key, err)
 			}
 		}
+		if offsetsChanged {
+			if err := syncCameraClockOffsetsTx(ctx, q, offsets); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 
+	return s.reloadAndNotify(context.WithoutCancel(ctx))
+}
+
+func (s *Store) reloadAndNotify(ctx context.Context) error {
 	if err := s.reload(ctx); err != nil {
 		return err
 	}

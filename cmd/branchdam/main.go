@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/captureclock"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
@@ -470,13 +471,20 @@ func main() {
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
-		geotag.WithCameraClockOffsets(func() []config.CameraClockOffset { return settingsStore.Effective().CameraClockOffsets }),
+
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
 	settingsStore.Subscribe(func(_ *config.Config) {
 		geotagWorker.Kick()
 	})
 	geotagWorker.Start(ctx, 0)
+	captureClockWorker := captureclock.Start(ctx, database, engine, log, func() {
+		geotagWorker.RewindSuggestions()
+		hub.Broadcast()
+	})
+	settingsStore.Subscribe(func(_ *config.Config) {
+		captureClockWorker.Kick()
+	})
 
 	// Face recognition (docs/people.md): opt-in (faces.enabled), detection in
 	// an immich-machine-learning service. Frames and stills are read like
@@ -751,7 +759,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tzBackfillWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -799,7 +807,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tzBackfillWorker *tzbackfill.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -941,6 +949,11 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// Each page of the capture-time backfill ends with one short writer
 		// transaction; Wait also refuses new jobs.
 		if !waitBounded(joinCtx, log, "tzBackfillWorker.Wait()", tzBackfillWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if captureClockWorker != nil {
+		if !waitBounded(joinCtx, log, "captureClockWorker.Wait()", captureClockWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

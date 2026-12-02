@@ -591,7 +591,7 @@ function CameraClockOffsetsEditor({
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-300">
-            Camera Clock Offsets (Location Suggestions)
+            Camera Clock Offsets
           </h3>
           {field && (
             <span
@@ -657,7 +657,7 @@ function CameraClockOffsetsEditor({
         </div>
       </div>
       <p className="mb-4 text-xs text-neutral-400">
-        Seconds added to a camera&apos;s capture time during location-suggestion matching. Keyed by camera serial, falling back to camera model when serial is empty. Applies live without a restart.
+        Seconds added to a camera&apos;s recorded capture time. Keyed by camera serial, or by model for assets without a serial. Existing assets update in batches.
       </p>
       <SaveStatusText status={status} />
 

@@ -34,9 +34,9 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -106,12 +106,12 @@ type pendingInheritItem struct {
 
 // Worker is the background geotagger. Create with NewWorker.
 type Worker struct {
-	db            *db.DB
-	guard         *storage.Guard
-	log           *slog.Logger
-	enabled       func() bool
-	autoInherit   func() bool
-	cameraOffsets func() []config.CameraClockOffset
+	db          *db.DB
+	guard       *storage.Guard
+	log         *slog.Logger
+	enabled     func() bool
+	autoInherit func() bool
+
 	prober        *probe.Prober
 	notify        func()
 	batchSize     int
@@ -128,6 +128,7 @@ type Worker struct {
 	// passes instead of restarting at the first id every time.
 	suggestMu     sync.Mutex
 	suggestCursor int64
+	rewindSuggest atomic.Bool
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -140,12 +141,6 @@ type Option func(*Worker)
 // WithEnabled sets the live on/off switch (metadata.autoLocation). Nil
 // means always on.
 func WithEnabled(fn func() bool) Option { return func(w *Worker) { w.enabled = fn } }
-
-// WithCameraClockOffsets supplies the live per-camera clock offsets
-// (cameraClockOffsets). Nil means no offsets are configured.
-func WithCameraClockOffsets(fn func() []config.CameraClockOffset) Option {
-	return func(w *Worker) { w.cameraOffsets = fn }
-}
 
 // WithAutoInherit re-runs metadata inheritance for each node whose
 // node_locations row the worker just wrote, when enabled() is true and

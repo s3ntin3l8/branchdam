@@ -343,8 +343,8 @@ WHERE (lifecycle_state = ?17
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   -- The capture-range, rating and label filters, as in the list queries
   -- (media_nodes.sql).
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
   AND (p.min_rating IS NULL OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
@@ -522,8 +522,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   -- The capture-range, rating and label filters, as in the list queries
   -- (media_nodes.sql).
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
   AND (p.min_rating IS NULL OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'

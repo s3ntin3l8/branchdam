@@ -30,6 +30,8 @@ import type {
   CheckContentResult,
   CompanionPairingDetail,
   Config,
+  CameraClockOffset,
+  CaptureClockReference,
   CreateCompanionPairingRequest,
   CreateCompanionPairingResponse,
   CreateEdgeInput,
@@ -436,6 +438,8 @@ export const api = {
   restoreAsset: (id: number) => request<{ ok: boolean }>(`/api/v1/assets/${id}/restore`, { method: "POST" }),
   purgeTrash: (body: PurgeTrashRequest) =>
     request<PurgeTrashResponse>("/api/v1/trash/purge", { method: "POST", body: JSON.stringify(body) }),
+  setCaptureClockOffset: (id: number, body: CaptureClockReference) =>
+    request<CameraClockOffset>(`/api/v1/assets/${id}/capture-clock-offset`, { method: "POST", body: JSON.stringify(body) }),
   getAssetMetadata: (id: number) => request<{ metadata: NodeMetadatum[] }>(`/api/v1/assets/${id}/metadata`),
   getAssetGraph: (id: number) => request<AssetGraph>(`/api/v1/assets/${id}/graph`),
   getAssetLineage: (id: number | string, depth = 2) => request<LineageResponse>(`/api/v1/assets/${id}/lineage?depth=${depth}`),

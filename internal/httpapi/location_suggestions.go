@@ -208,6 +208,13 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64)
 		if row.State != "NEEDS_REVIEW" {
 			return huma.Error409Conflict("suggestion was already reviewed")
 		}
+		current, err := q.LocationSuggestionOffsetsCurrent(ctx, id)
+		if err != nil {
+			return err
+		}
+		if row.ExpiredAt.Valid || !current {
+			return huma.Error409Conflict("capture clock changed since the location was suggested")
+		}
 		// A proposal whose asset has been located since is stale: a scan
 		// found GPS in the file, or a person set the place by hand.
 		// Confirming it would silently replace that point, so the
@@ -279,6 +286,13 @@ func (s *Server) rejectLocationSuggestion(ctx context.Context, id, userID int64)
 		suggestion = row
 		if row.State != "NEEDS_REVIEW" {
 			return huma.Error409Conflict("suggestion was already reviewed")
+		}
+		current, err := q.LocationSuggestionOffsetsCurrent(ctx, id)
+		if err != nil {
+			return err
+		}
+		if row.ExpiredAt.Valid || !current {
+			return huma.Error409Conflict("capture clock changed since the location was suggested")
 		}
 		_, err = q.RejectLocationSuggestion(ctx, sqlcgen.RejectLocationSuggestionParams{
 			ID: id, ReviewedByUserID: sql.NullInt64{Int64: userID, Valid: true},

@@ -139,6 +139,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/tag-rules/{id}/preview", s.handlePreviewSavedTagRule)
 	huma.Get(api, "/api/v1/tag-rules/suggestions", s.handleListTagRuleSuggestions)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/run", s.handleRunTagRuleSuggestions)
+	huma.Post(api, "/api/v1/assets/{id}/capture-clock-offset", s.handleSetCaptureClockOffset)
 	huma.Post(api, "/api/v1/metadata/capture-timezone/backfill", s.handleRunCaptureTZBackfill)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/{prompt}/accept", s.handleAcceptTagRuleSuggestion)
 
@@ -442,6 +443,9 @@ type assetDTO struct {
 	StorageLocationID  int64   `json:"storageLocationId"`
 	OriginalDocumentID string  `json:"originalDocumentId,omitempty"`
 	CameraModel        string  `json:"cameraModel,omitempty"`
+	CameraSerial       string  `json:"cameraSerial,omitempty"`
+	CapturedAtUnix     *int64  `json:"capturedAtUnix,omitempty"`
+	CapturedAtRawUnix  *int64  `json:"capturedAtRawUnix,omitempty"`
 	ThumbState         string  `json:"thumbState"`
 	// UploadedByUserID is the nullable attribution FK
 	// (media_nodes.uploaded_by_user_id, migration 00020). NULL = no
@@ -525,6 +529,13 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 	}
 	if n.CameraModel.Valid {
 		dto.CameraModel = n.CameraModel.String
+	}
+	dto.CameraSerial = n.CameraSerial.String
+	if n.CapturedAtCorrectedUnix.Valid {
+		dto.CapturedAtUnix = &n.CapturedAtCorrectedUnix.Int64
+		if n.CapturedAtUnix.Int64 != n.CapturedAtCorrectedUnix.Int64 {
+			dto.CapturedAtRawUnix = &n.CapturedAtUnix.Int64
+		}
 	}
 	return dto
 }
@@ -2335,6 +2346,17 @@ func (s *Server) confirmEdge(ctx context.Context, id int64, source string) error
 		}
 		if source == reviewSourceAssistant && assistantBlocked(edge) {
 			return huma.Error409Conflict("a human review cannot be overwritten by an assistant")
+		}
+		if edge.ReviewState == "NEEDS_REVIEW" && edge.Tier == 3 && edge.Resolver == (graph.HeuristicSpatialTemporalResolver{}).Name() {
+			aligned, err := q.CaptureTimesStillAligned(ctx, sqlcgen.CaptureTimesStillAlignedParams{
+				ParentID: edge.SourceNodeID, ChildID: edge.TargetNodeID,
+			})
+			if err != nil {
+				return err
+			}
+			if edge.IsActive == 0 || !aligned {
+				return huma.Error409Conflict("capture times changed since this edge was proposed")
+			}
 		}
 		targetNodeID, err = q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
 			ID: id, ReviewedBy: reviewerName(ctx), ReviewSource: reviewSourceValue(source),

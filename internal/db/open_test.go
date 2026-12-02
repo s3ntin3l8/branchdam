@@ -600,10 +600,10 @@ func TestListTier3Candidates(t *testing.T) {
 		}
 
 		candidates, err := q.ListTier3Candidates(ctx, sqlcgen.ListTier3CandidatesParams{
-			CameraSerial:     sql.NullString{String: "SER123", Valid: true},
-			CapturedAtUnix:   sql.NullInt64{Int64: 999, Valid: true},
-			CapturedAtUnix_2: sql.NullInt64{Int64: 1003, Valid: true},
-			ID:               node1.ID,
+			Serial:    sql.NullString{String: "SER123", Valid: true},
+			FromUnix:  sql.NullInt64{Int64: 999, Valid: true},
+			ToUnix:    sql.NullInt64{Int64: 1003, Valid: true},
+			ExcludeID: node1.ID,
 		})
 		if err != nil {
 			return err

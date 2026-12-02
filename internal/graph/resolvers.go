@@ -402,11 +402,11 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 	return candidates, nil
 }
 
-// HeuristicSpatialTemporalResolver matches a candidate parent sharing camera
-// serial number within a ±2s capture timestamp window (Tier 3, confidence band
-// 0.70–0.89). Score starts at 0.70 (serial + time match), +0.10 for lens model
-// match, +0.09 for pHash Hamming distance <= 10. Hamming distance > 10 emits no
-// candidate. A node with NULL phash on either side caps confidence below 0.80 (0.79).
+// HeuristicSpatialTemporalResolver matches a candidate parent from the same
+// camera within a ±2s corrected capture-time window. The score starts at 0.70,
+// with boosts for a shared lens and close perceptual hashes. A camera-original
+// video can parent a video export or proxy. If one side lacks a serial, the
+// video pair needs a shared model and a close pHash and stays in review.
 //
 // #162: the underlying signals (serial + ±2s window + Hamming <= 10) can't
 // distinguish direction on their own -- a continuous-drive burst produces
@@ -440,15 +440,27 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 // stable choice, not a claim that an older node ID is a more likely parent.
 type HeuristicSpatialTemporalResolver struct{}
 
+func tier3FilePair(parentExt, childExt string) bool {
+	if mediatype.IsRaw(parentExt) {
+		return isExportExt(childExt)
+	}
+	return mediatype.IsCameraRawVideo(parentExt) && mediatype.IsVideo(childExt) &&
+		(isExportExt(childExt) || isProxyExt(childExt))
+}
+
 func (HeuristicSpatialTemporalResolver) Name() string { return "heuristic_spatial_temporal" }
 func (HeuristicSpatialTemporalResolver) Tier() int    { return 3 }
 
 func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
-	if child.CameraSerial == "" || child.CapturedAt == nil {
+	if child.CapturedAt == nil {
 		return nil, nil
 	}
 
-	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, *child.CapturedAt, 2*time.Second, child.ID)
+	model := ""
+	if mediatype.IsVideo(child.FileExt) {
+		model = child.CameraModel
+	}
+	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, model, *child.CapturedAt, 2*time.Second, child.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -460,15 +472,30 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 		if parent.ID == child.ID || parent.CapturedAt == nil {
 			continue
 		}
-		if !mediatype.IsRaw(parent.FileExt) || !isExportExt(child.FileExt) {
+		if !tier3FilePair(parent.FileExt, child.FileExt) {
+			continue
+		}
+
+		sameSerial := child.CameraSerial != "" && child.CameraSerial == parent.CameraSerial
+		// Some proxies omit the camera serial. For video only, a shared
+		// model can substitute when one serial is missing, with a matching
+		// pHash required to corroborate it.
+		if !sameSerial && (!mediatype.IsCameraRawVideo(parent.FileExt) ||
+			child.PHash == nil || parent.PHash == nil ||
+			hashing.HammingDistance(*child.PHash, *parent.PHash) > 10) {
 			continue
 		}
 
 		confidence := 0.70
 		deltaSec := math.Abs(child.CapturedAt.Sub(*parent.CapturedAt).Seconds())
 		evidence := map[string]any{
-			"camera_serial":         child.CameraSerial,
 			"capture_delta_seconds": deltaSec,
+		}
+
+		if sameSerial {
+			evidence["camera_serial"] = child.CameraSerial
+		} else {
+			evidence["camera_model"] = model
 		}
 
 		if child.LensModel != "" && child.LensModel == parent.LensModel {
@@ -502,19 +529,24 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 			}
 		}
 
+		// A model can identify many cameras. Keep the fallback in review.
+		if !sameSerial {
+			confidence = min(confidence, 0.84)
+		}
 		confidence = math.Round(confidence*100) / 100
 		if confidence > 0.89 {
 			confidence = 0.89
 		}
 
 		candidate := Candidate{
-			ParentID:   parent.ID,
-			ChildID:    child.ID,
-			Rel:        inferRelationship(child.FileName, child.FileExt, parent.FileExt),
-			Confidence: confidence,
-			Tier:       3,
-			Resolver:   "heuristic_spatial_temporal",
-			Evidence:   evidence,
+			ParentID:          parent.ID,
+			ChildID:           child.ID,
+			Rel:               inferRelationship(child.FileName, child.FileExt, parent.FileExt),
+			Confidence:        confidence,
+			Tier:              3,
+			Resolver:          "heuristic_spatial_temporal",
+			Evidence:          evidence,
+			checkCaptureTimes: true,
 		}
 
 		betterThanBest := best == nil ||

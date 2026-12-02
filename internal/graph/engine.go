@@ -190,6 +190,18 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 				continue
 			}
 
+			if c.checkCaptureTimes {
+				aligned, err := q.CaptureTimesStillAligned(ctx, sqlcgen.CaptureTimesStillAlignedParams{
+					ChildID: c.ChildID, ParentID: c.ParentID,
+				})
+				if err != nil {
+					return fmt.Errorf("recheck corrected capture times: %w", err)
+				}
+				if !aligned {
+					continue
+				}
+			}
+
 			wouldCycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
 				ChildNodeID:  c.ChildID,
 				ParentNodeID: c.ParentID,
@@ -344,6 +356,7 @@ func mergeCandidates(candidates []Candidate) []Candidate {
 			existing.Confidence = c.Confidence
 			existing.Resolver = c.Resolver // the winning resolver's name is what's stored in the resolver column
 			existing.Tier = c.Tier
+			existing.checkCaptureTimes = c.checkCaptureTimes
 		}
 	}
 

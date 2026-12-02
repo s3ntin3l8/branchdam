@@ -38,8 +38,8 @@ func extractNamedQuery(t *testing.T, relPath, queryName string) string {
 }
 
 // TestLocationSuggestionQueriesUseCapturedAtIndex enforces that both
-// location-suggestion queries keep using idx_media_nodes_captured_at as a
-// range scan on captured_at_unix rather than falling back to a full table or
+// location-suggestion queries keep using ix_media_nodes_corrected_time as a
+// range scan on captured_at_corrected_unix rather than falling back to a full table or
 // index scan over media_nodes when per-camera clock offsets are applied.
 func TestLocationSuggestionQueriesUseCapturedAtIndex(t *testing.T) {
 	database := openTestDB(t)
@@ -106,7 +106,6 @@ func TestLocationSuggestionQueriesUseCapturedAtIndex(t *testing.T) {
 			args: []any{
 				sql.Named("after_id", 0),
 				sql.Named("window_seconds", 1800),
-				sql.Named("max_offset_seconds", 3600),
 				sql.Named("lim", 100),
 			},
 		},
@@ -117,7 +116,6 @@ func TestLocationSuggestionQueriesUseCapturedAtIndex(t *testing.T) {
 				sql.Named("after_id", 0),
 				sql.Named("max_id", 100),
 				sql.Named("window_seconds", 1800),
-				sql.Named("max_offset_seconds", 3600),
 			},
 		},
 	}
@@ -146,11 +144,11 @@ func TestLocationSuggestionQueriesUseCapturedAtIndex(t *testing.T) {
 			}
 
 			got := plan.String()
-			if !strings.Contains(got, "idx_media_nodes_captured_at") {
-				t.Errorf("query plan does not use idx_media_nodes_captured_at:\n%s", got)
+			if !strings.Contains(got, "ix_media_nodes_corrected_time") {
+				t.Errorf("query plan does not use ix_media_nodes_corrected_time:\n%s", got)
 			}
-			if !strings.Contains(got, "captured_at_unix>") || !strings.Contains(got, "captured_at_unix<") {
-				t.Errorf("query plan does not range-scan captured_at_unix:\n%s", got)
+			if !strings.Contains(got, "captured_at_corrected_unix>") || !strings.Contains(got, "captured_at_corrected_unix<") {
+				t.Errorf("query plan does not range-scan captured_at_corrected_unix:\n%s", got)
 			}
 			if strings.Contains(got, "SCAN media_nodes") {
 				t.Errorf("query plan falls back to full table scan of media_nodes:\n%s", got)
