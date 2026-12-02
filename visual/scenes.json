@@ -40,6 +40,19 @@
       "padding": 24
     },
     {
+      "name": "assets-trash",
+      "path": "/assets?lifecycleState=TRASHED",
+      "tags": ["check", "audit"],
+      "settle": "text=Empty trash"
+    },
+    {
+      "name": "assets-trash-empty-dialog",
+      "path": "/assets?lifecycleState=TRASHED",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=Empty trash" }],
+      "settle": "[role=dialog]"
+    },
+    {
       "name": "asset-detail",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],

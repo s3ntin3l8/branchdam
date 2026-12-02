@@ -325,6 +325,21 @@ export async function startDemo({ keep = false } = {}) {
       // Ignore 404/405 when running against a server build that predates /api/v1/tag-rules.
       if (err.status !== 404 && err.status !== 405) throw err;
     }
+    // One trashed asset, so the trash view (/assets?lifecycleState=TRASHED) has a row to select and
+    // its Empty trash / Delete permanently controls render. DSC01305.ARW is a leaf original: no camera
+    // JPEG, export, review copy, project reference, GPS, face or smart-search seed, so no other scene
+    // or screenshot depends on it. Trashed before the faces and smart search seeding, so their worker
+    // counts settle without it.
+    try {
+      const [trashed] = assetsOf(await api("/api/v1/assets?q=DSC01305&limit=5")).filter(
+        (a) => a.fileName === "DSC01305.ARW",
+      );
+      if (!trashed) throw new Error("the demo asset DSC01305.ARW to trash was not indexed");
+      await api(`/api/v1/assets/${trashed.id}/trash`, { method: "POST", body: JSON.stringify({ keepExports: true }) });
+    } catch (err) {
+      // Ignore 404/405 when running against a server build that predates POST /api/v1/assets/{id}/trash.
+      if (err.status !== 404 && err.status !== 405) throw err;
+    }
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
     const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
