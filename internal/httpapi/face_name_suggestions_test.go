@@ -136,6 +136,8 @@ func TestFaceNameSuggestionReviewRoutes(t *testing.T) {
 	allToken, _, err := patSvc.Mint(ctx, adminID, "all", []string{"*"}, 0)
 	require.NoError(t, err)
 	loc := seedAuditLocation(t, database)
+	// Advance the cluster ID so a suggestion ID cannot pass the audit filter.
+	seedFaceSuggestionAsset(t, database, loc, 2, faceTrack(2))
 	asset, ids := seedFaceSuggestionAsset(t, database, loc, 1, faceTrack(1))
 	const queue = "/api/v1/faces/name-suggestions"
 	list := func() []faceNameSuggestionDTO {
@@ -201,10 +203,15 @@ func TestFaceNameSuggestionReviewRoutes(t *testing.T) {
 	assert.Equal(t, "Lena", people[0].PersonName)
 
 	for _, event := range []string{audit.EventFaceNamed, audit.EventFaceNameSuggestionDismissed} {
-		entries, _, err := auditSvc.ListActivity(ctx, audit.Filter{Event: event}, 10, 0)
+		entries, _, err := auditSvc.ListActivity(ctx, audit.Filter{
+			Event: event, ResourceType: "face", ResourceID: fmt.Sprint(a.ClusterID.Int64),
+		}, 10, 0)
 		require.NoError(t, err)
 		require.Len(t, entries, 1)
 		assert.Equal(t, nullInt(bobID), entries[0].ActorUserID)
+		if event == audit.EventFaceNameSuggestionDismissed {
+			assert.JSONEq(t, fmt.Sprintf(`{"name":"Mara","appearanceId":%d}`, item.AppearanceID), entries[0].DetailsJSON)
+		}
 	}
 
 	// A decided suggestion never blocks forgetting its face.

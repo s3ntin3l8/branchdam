@@ -239,6 +239,7 @@ Every migration after `00001_init.sql`, in order:
 | `00069_node_tracks.sql` | `node_tracks` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `t_ms`, `lat`, `lon`, `alt_rel`, `alt_abs`, PK `(node_id, t_ms)`) | Downsampled DJI flight track (at most one point per second) written by `internal/geotag` for the video node a `.srt` pairs with. Summary metadata (`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`, `DJISRT:ISO`, `DJISRT:Shutter`, `DJISRT:FNum`) is stored on the paired video node in `node_metadata` (source `internal`). Down drops the table |
 | `00070_capture_tz_backfill_job.sql` | `scan_jobs` rebuilt (00032 recipe, `NO TRANSACTION`, `files_duplicate` kept) to allow `kind` `CAPTURE_TZ_BACKFILL`, `ix_scan_jobs_active` recreated | The capture-time zone backfill is recorded in the jobs list ([configuration.md](configuration.md) "Capture-time zones"). Down drops the `CAPTURE_TZ_BACKFILL` job rows before restoring the narrower CHECK |
 | `00071_corrected_capture_time.sql` | Indexed `media_nodes.captured_at_corrected_unix`, per-node applied offset, and durable camera backfill and lineage queues | The corrected time is generated from the recorded time and the applied offset. Settings changes enqueue the affected camera keys. Down removes the indexes, queues and correction columns |
+| `00072_face_name_suggestions.sql` | Auxiliary `face_name_suggestions` (RESTRICT FKs on `appearance_id`, `source_user_id` and optional `source_pat_id`, `cluster_id` snapshot without an FK, case-insensitive UNIQUE `(appearance_id, cluster_id, name)`, `state` CHECK for `NEEDS_REVIEW`/`ACCEPTED`/`DISMISSED`) and `v_face_name_suggestion_targets` | Queues assistant names for human review and preserves dismissals across case variants. The view selects `UNNAMED` appearances in visible, unnamed clusters on nodes that are neither archived, trashed nor superseded. Down drops the view and table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -906,7 +907,7 @@ the same person on a source use the smallest export id as deterministic provenan
 
 ### Faces
 
-Face recognition is described in [people.md](people.md). Its tables (00054) are auxiliary;
+Face recognition is described in [people.md](people.md). Its tables (00054 and 00072) are auxiliary;
 all FKs are `RESTRICT`.
 
 - **`face_clusters`**: one row per person, named (`person_name`, unique case-insensitively)
@@ -932,6 +933,15 @@ all FKs are `RESTRICT`.
   `model`, and `stamp` (`mtime_unix:size_bytes`).
   - `ListFaceScanCandidates` rescans a node when its stamp or model differs.
   - It retries `FAILED` until 3 attempts.
+- **`face_name_suggestions`** stores the proposed name, rationale (up to 500 characters),
+  source user and optional PAT, and review state. The appearance FK is `RESTRICT`.
+  The `cluster_id` snapshot has no FK because the original cluster can be deleted while
+  the suggestion waits. The unique `(appearance_id, cluster_id, name)` key uses
+  `COLLATE NOCASE` on the name so a dismissed name cannot reappear in another case.
+- **`v_face_name_suggestion_targets`** selects `UNNAMED` appearances in visible clusters
+  with no person name, on live nodes (`lifecycle_state` other than `ARCHIVED` or `TRASHED`)
+  with `superseded_by IS NULL`. Pending suggestions are reviewable only while the
+  appearance still belongs to the snapshotted cluster and qualifies for this view.
 
 ### Smart search
 

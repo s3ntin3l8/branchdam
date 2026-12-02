@@ -138,7 +138,7 @@ func (s *Server) reviewFaceNameSuggestion(ctx context.Context, id int64, accept 
 	if s.audit != nil {
 		var err error
 		entry, err = s.audit.PrepareActorAudit(ctx, principalFromCtx(ctx), audit.EventFaceNameSuggestionDismissed,
-			"face", strconv.FormatInt(id, 10), nil)
+			"face", "", nil)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("prepare face name suggestion audit", err)
 		}
@@ -149,25 +149,25 @@ func (s *Server) reviewFaceNameSuggestion(ctx context.Context, id int64, accept 
 			return notFoundIfNoRows(err)
 		}
 		state := "DISMISSED"
+		details := map[string]any{"name": suggestion.Name, "appearanceId": suggestion.AppearanceID}
 		if accept {
 			state = "ACCEPTED"
 			kept, err := faces.NameClusterTx(ctx, q, suggestion.ClusterID, suggestion.Name)
 			if err != nil {
 				return err
 			}
-			event, details := faceNamingAudit(suggestion.ClusterID, kept, suggestion.Name)
-			raw, err := json.Marshal(details)
-			if err != nil {
-				return err
-			}
-			entry.Event = event
-			entry.ResourceID = sql.NullString{String: strconv.FormatInt(suggestion.ClusterID, 10), Valid: true}
-			entry.DetailsJson = string(raw)
+			entry.Event, details = faceNamingAudit(suggestion.ClusterID, kept, suggestion.Name)
 		}
 		if err := q.ReviewFaceNameSuggestion(ctx, sqlcgen.ReviewFaceNameSuggestionParams{ID: id, State: state}); err != nil {
 			return err
 		}
 		if s.audit != nil {
+			raw, err := json.Marshal(details)
+			if err != nil {
+				return err
+			}
+			entry.ResourceID = sql.NullString{String: strconv.FormatInt(suggestion.ClusterID, 10), Valid: true}
+			entry.DetailsJson = string(raw)
 			return q.InsertActorAudit(ctx, entry)
 		}
 		return nil
