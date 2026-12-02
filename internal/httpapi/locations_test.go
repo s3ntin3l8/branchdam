@@ -657,7 +657,7 @@ func TestListAssetsAltitudeFilters(t *testing.T) {
 	handler := srv.Handler()
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
 
-	var lowID, midID, highID, plainID int64
+	var lowID, midID, highID int64
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
 			Name: "alt", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
@@ -693,13 +693,12 @@ func TestListAssetsAltitudeFilters(t *testing.T) {
 		if highID, err = mk("0198eeee-2000-7000-8000-000000000003", "high.mp4", &s120); err != nil {
 			return err
 		}
-		if plainID, err = mk("0198eeee-2000-7000-8000-000000000004", "plain.mp4", nil); err != nil {
+		if _, err = mk("0198eeee-2000-7000-8000-000000000004", "plain.mp4", nil); err != nil {
 			return err
 		}
 		return nil
 	})
 	require.NoError(t, err)
-	_ = plainID
 
 	listIDs := func(qs string) []int64 {
 		rr := httptest.NewRecorder()
@@ -718,6 +717,7 @@ func TestListAssetsAltitudeFilters(t *testing.T) {
 		return ids
 	}
 
+	assert.ElementsMatch(t, []int64{lowID, midID, highID}, listIDs("minAltitude=0"))
 	assert.ElementsMatch(t, []int64{midID, highID}, listIDs("minAltitude=40"))
 	assert.ElementsMatch(t, []int64{lowID, midID}, listIDs("maxAltitude=60"))
 	assert.ElementsMatch(t, []int64{midID}, listIDs("minAltitude=20&maxAltitude=100"))

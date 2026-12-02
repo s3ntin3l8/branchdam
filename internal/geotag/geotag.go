@@ -467,6 +467,15 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 					if err := recordTrackForPairedVideosTx(ctx, q, r.nodeID, r.track); err != nil {
 						return err
 					}
+				} else {
+					for _, k := range []string{djiLatKey, djiLonKey} {
+						if err := writeOptionalMetaTx(ctx, q, r.nodeID, k, nil); err != nil {
+							return err
+						}
+					}
+					if err := clearTrackForPairedVideosTx(ctx, q, r.nodeID); err != nil {
+						return err
+					}
 				}
 				for k, v := range map[string]string{djiStatusKey: status, djiStampKey: r.stamp} {
 					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
@@ -530,6 +539,27 @@ func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNo
 		}
 		if err := writeTrackSummaryTx(ctx, q, vid, summary); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func clearTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64) error {
+	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
+	if err != nil {
+		return fmt.Errorf("list paired dji videos: %w", err)
+	}
+	for _, vid := range videos {
+		if err := q.DeleteNodeTrack(ctx, vid); err != nil {
+			return fmt.Errorf("delete node track %d: %w", vid, err)
+		}
+		for _, k := range []string{
+			djiMaxAltRelKey, djiMaxAltAbsKey, djiDistanceMKey, djiBBoxKey,
+			djiISOKey, djiShutterKey, djiFNumKey,
+		} {
+			if err := writeOptionalMetaTx(ctx, q, vid, k, nil); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

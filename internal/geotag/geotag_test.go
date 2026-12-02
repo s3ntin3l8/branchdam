@@ -358,6 +358,46 @@ func TestDJITelemetryStoresTrackAndSummaryOnVideo(t *testing.T) {
 			t.Errorf("%s survived re-read without exposure fields: %q", k, v)
 		}
 	}
+
+	// Replacing the .srt with an ordinary non-telemetry subtitle must remove
+	// previously derived node_tracks rows and DJISRT:* summary keys.
+	e.writeFile("DJI_0010.srt", []byte("1\n00:00:00,000 --> 00:00:01,000\njust a subtitle\n"))
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+			NodeID: srt, Source: "internal", Key: djiStampKey, Value: "stale-again",
+		})
+	})
+	e.run()
+
+	track, err = e.db.Reader.ListNodeTrack(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track) != 0 {
+		t.Errorf("len(track) after non-telemetry re-read = %d, want 0", len(track))
+	}
+	meta, err = e.db.Reader.ListNodeMetadata(context.Background(), video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range meta {
+		if m.Source != "internal" {
+			continue
+		}
+		switch m.Key {
+		case djiMaxAltRelKey, djiMaxAltAbsKey, djiDistanceMKey, djiBBoxKey, djiISOKey, djiShutterKey, djiFNumKey:
+			t.Errorf("%s survived non-telemetry re-read: %q", m.Key, m.Value)
+		}
+	}
+	srtMeta, err := e.db.Reader.ListNodeMetadata(context.Background(), srt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range srtMeta {
+		if m.Source == "internal" && (m.Key == djiLatKey || m.Key == djiLonKey) {
+			t.Errorf("%s on srt survived non-telemetry re-read: %q", m.Key, m.Value)
+		}
+	}
 }
 
 func TestDJITelemetryDuplicateTimestampDoesNotAbortWorker(t *testing.T) {
