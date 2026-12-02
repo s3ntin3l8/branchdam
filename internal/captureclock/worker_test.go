@@ -83,7 +83,10 @@ func TestCaptureClockReconcilesBatchesAndReresolvesTier3(t *testing.T) {
 	got, err := database.Reader.GetMediaNodeByID(ctx, last.ID)
 	require.NoError(t, err)
 	require.Zero(t, got.CaptureClockOffsetSeconds)
-	require.NoError(t, Process(ctx, database, engine, func() {}))
+	notifications := 0
+	notify := func() { notifications++ }
+	require.NoError(t, Process(ctx, database, engine, notify))
+	require.Equal(t, 1, notifications, "projection and re-resolution share one notification")
 	got, err = database.Reader.GetMediaNodeByID(ctx, last.ID)
 	require.NoError(t, err)
 	require.EqualValues(t, 3600, got.CaptureClockOffsetSeconds)
@@ -100,7 +103,28 @@ func TestCaptureClockReconcilesBatchesAndReresolvesTier3(t *testing.T) {
 	require.EqualValues(t, 3, edges[0].Tier)
 	require.Equal(t, "NEEDS_REVIEW", edges[0].ReviewState)
 
-	// A second correction still matches, but the human rejection stays.
+	edgeID := edges[0].ID
+	save(7200)
+	require.NoError(t, Process(ctx, database, engine, notify))
+	require.Equal(t, 2, notifications)
+	edges, err = database.Reader.ListEdgesByTarget(ctx, proxy.ID)
+	require.NoError(t, err)
+	require.Empty(t, edges, "misaligned machine proposal leaves the review queue")
+	got, err = database.Reader.GetMediaNodeByID(ctx, proxy.ID)
+	require.NoError(t, err)
+	require.Equal(t, "UNLINKED", got.GraphStatus)
+
+	save(3600)
+	require.NoError(t, Process(ctx, database, engine, notify))
+	require.Equal(t, 3, notifications)
+	require.NoError(t, Process(ctx, database, engine, notify))
+	require.Equal(t, 3, notifications, "an idle drain is silent")
+	edges, err = database.Reader.ListEdgesByTarget(ctx, proxy.ID)
+	require.NoError(t, err)
+	require.Len(t, edges, 1)
+	require.Equal(t, edgeID, edges[0].ID, "a valid match reactivates the existing edge")
+
+	// A matching correction and then removal both preserve the human rejection.
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		_, err := q.RejectMediaEdge(ctx, sqlcgen.RejectMediaEdgeParams{
 			ID: edges[0].ID, ReviewedBy: sql.NullString{String: "reviewer", Valid: true},
@@ -118,6 +142,9 @@ func TestCaptureClockReconcilesBatchesAndReresolvesTier3(t *testing.T) {
 
 	require.NoError(t, store.Apply(ctx, nil, []string{"cameraClockOffsets"}, "test"))
 	require.NoError(t, Process(ctx, database, engine, func() {}))
+	reviewed, err = database.Reader.GetMediaEdge(ctx, rejected.ID)
+	require.NoError(t, err)
+	require.Equal(t, rejected, reviewed)
 	for _, before := range []sqlcgen.MediaNode{original, proxy, unrelated} {
 		got, err := database.Reader.GetMediaNodeByID(ctx, before.ID)
 		require.NoError(t, err)

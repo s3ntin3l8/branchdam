@@ -34,6 +34,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -127,6 +128,7 @@ type Worker struct {
 	// passes instead of restarting at the first id every time.
 	suggestMu     sync.Mutex
 	suggestCursor int64
+	rewindSuggest atomic.Bool
 
 	kick      chan struct{}
 	startOnce sync.Once

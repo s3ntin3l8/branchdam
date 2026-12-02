@@ -478,7 +478,10 @@ func main() {
 		geotagWorker.Kick()
 	})
 	geotagWorker.Start(ctx, 0)
-	captureClockWorker := captureclock.Start(ctx, database, engine, log, hub.Broadcast)
+	captureClockWorker := captureclock.Start(ctx, database, engine, log, func() {
+		geotagWorker.RewindSuggestions()
+		hub.Broadcast()
+	})
 	settingsStore.Subscribe(func(_ *config.Config) {
 		captureClockWorker.Kick()
 	})

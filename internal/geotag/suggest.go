@@ -120,6 +120,9 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
 	window := int64(SuggestionWindow / time.Second)
+	if w.rewindSuggest.Swap(false) {
+		w.setSuggestResumePoint(0)
+	}
 	after := w.suggestResumePoint()
 	budget := w.suggestBudget
 	if budget <= 0 {
@@ -216,6 +219,13 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	// passes.
 	w.setSuggestResumePoint(after)
 	return stats, nil
+}
+
+// RewindSuggestions asks the next pass to revisit candidates under the
+// projected capture times, even if an earlier pass swept past them.
+func (w *Worker) RewindSuggestions() {
+	w.rewindSuggest.Store(true)
+	w.Kick()
 }
 
 // suggestResumePoint is the node id the next suggestion pass resumes

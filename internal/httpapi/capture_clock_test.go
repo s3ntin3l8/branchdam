@@ -43,6 +43,16 @@ func TestCaptureClockReferenceRoute(t *testing.T) {
 	target := seed("target", "A", start)
 	sibling := seed("sibling", "A", start.Add(-time.Hour))
 	basis := seed("reference", "B", start.Add(3*time.Minute))
+	aligned := seed("aligned", "C", start)
+	var edge sqlcgen.MediaEdge
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		edge, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: aligned.ID, TargetNodeID: target.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.79, Tier: 3, Resolver: "heuristic_spatial_temporal", ReviewState: "NEEDS_REVIEW",
+		})
+		return err
+	}))
 	proposal := seedLocationSuggestion(t, srv.db, target.ID, basis.ID, 48, 11)
 	require.NoError(t, srv.settingsStore.Apply(ctx, map[string]any{
 		"cameraClockOffsets": []config.CameraClockOffset{{Camera: "B", OffsetSeconds: 15}},
@@ -76,7 +86,12 @@ func TestCaptureClockReferenceRoute(t *testing.T) {
 	confirm := fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", proposal)
 	require.Equal(t, http.StatusConflict, call(adminReq(http.MethodPost, confirm, nil)).Code,
 		"a pending correction invalidates the old proposal immediately")
+	confirmEdge := fmt.Sprintf("/api/v1/edges/%d/confirm", edge.ID)
+	require.Equal(t, http.StatusConflict, call(adminReq(http.MethodPost, confirmEdge, nil)).Code,
+		"a pending correction prevents confirmation against the old projected times")
 	require.NoError(t, captureclock.Process(ctx, srv.db, nil, func() {}))
+	require.Equal(t, http.StatusConflict, call(adminReq(http.MethodPost, confirmEdge, nil)).Code,
+		"a retired edge cannot be confirmed from an old review queue")
 	expired, err := srv.db.Reader.GetLocationSuggestion(ctx, proposal)
 	require.NoError(t, err)
 	require.True(t, expired.ExpiredAt.Valid)

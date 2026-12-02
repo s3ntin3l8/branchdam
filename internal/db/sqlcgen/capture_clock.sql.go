@@ -46,8 +46,7 @@ SELECT EXISTS (
     JOIN v_node_clock_offsets po ON po.id = p.id AND po.offset_seconds = p.capture_clock_offset_seconds
     JOIN v_node_clock_offsets co ON co.id = c.id AND co.offset_seconds = c.capture_clock_offset_seconds
     WHERE p.id = ?2
-      AND c.captured_at_corrected_unix >= p.captured_at_corrected_unix - 2
-      AND c.captured_at_corrected_unix <= p.captured_at_corrected_unix + 2
+      AND c.captured_at_corrected_unix - p.captured_at_corrected_unix BETWEEN -2 AND 2
 )
 `
 
@@ -72,6 +71,53 @@ DELETE FROM camera_clock_offsets WHERE camera = ?
 func (q *Queries) DeleteCameraClockOffset(ctx context.Context, camera string) error {
 	_, err := q.db.ExecContext(ctx, deleteCameraClockOffset, camera)
 	return err
+}
+
+const expireMisalignedCaptureEdges = `-- name: ExpireMisalignedCaptureEdges :many
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id IN (
+    SELECT e.id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    JOIN v_node_clock_offsets po ON po.id = p.id AND po.offset_seconds = p.capture_clock_offset_seconds
+    JOIN v_node_clock_offsets co ON co.id = c.id AND co.offset_seconds = c.capture_clock_offset_seconds
+    WHERE e.id IN (
+        SELECT outgoing.id FROM media_edges outgoing WHERE outgoing.source_node_id = ?1
+        UNION
+        SELECT incoming.id FROM media_edges incoming WHERE incoming.target_node_id = ?1
+    )
+      AND e.is_active = 1 AND e.review_state = 'NEEDS_REVIEW'
+      AND e.tier = 3 AND e.resolver = 'heuristic_spatial_temporal'
+      AND (c.captured_at_corrected_unix - p.captured_at_corrected_unix BETWEEN -2 AND 2) IS NOT TRUE
+)
+RETURNING target_node_id
+`
+
+// Wait until both endpoints reflect their desired offsets. A later batch
+// will visit the other endpoint if it has yet to be projected.
+func (q *Queries) ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, expireMisalignedCaptureEdges, affectedNodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var target_node_id int64
+		if err := rows.Scan(&target_node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, target_node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const finishCameraClockOffset = `-- name: FinishCameraClockOffset :exec

@@ -468,6 +468,9 @@ type Querier interface {
 	// actor_audit and scan_jobs.started_by_user_id. The DO UPDATE SET trick
 	// (see CreateAttributionUser) keeps RETURNING returning a row on conflict.
 	EnsureSystemUser(ctx context.Context) (int64, error)
+	// Wait until both endpoints reflect their desired offsets. A later batch
+	// will visit the other endpoint if it has yet to be projected.
+	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error)
 	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)

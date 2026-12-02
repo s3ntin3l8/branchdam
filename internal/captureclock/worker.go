@@ -61,7 +61,14 @@ func (w *Worker) run(ctx context.Context) {
 
 // Process drains pending batches. Their cursor and edge work survive crashes,
 // so a failed batch can be retried without replaying the entire camera.
+// Notify once per drain, including when a later batch fails after a commit.
 func Process(ctx context.Context, database *db.DB, engine *graph.Engine, notify func()) error {
+	progressed := false
+	defer func() {
+		if progressed {
+			notify()
+		}
+	}()
 	for {
 		camera, err := database.Reader.NextPendingCameraClockOffset(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -75,7 +82,7 @@ func Process(ctx context.Context, database *db.DB, engine *graph.Engine, notify 
 		}); err != nil {
 			return fmt.Errorf("project clock offset: %w", err)
 		}
-		notify()
+		progressed = true
 	}
 
 	for {
@@ -94,8 +101,8 @@ func Process(ctx context.Context, database *db.DB, engine *graph.Engine, notify 
 			}); err != nil {
 				return err
 			}
+			progressed = true
 		}
-		notify()
 	}
 }
 
@@ -132,6 +139,15 @@ func applyBatch(ctx context.Context, q *sqlcgen.Queries, camera string) error {
 			AffectedNodeID: row.ID, AppliedOffset: row.OffsetSeconds,
 		}); err != nil {
 			return err
+		}
+		targets, err := q.ExpireMisalignedCaptureEdges(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		for _, target := range targets {
+			if err := graph.RecomputeStatusFromPersistedEdges(ctx, q, target); err != nil {
+				return err
+			}
 		}
 	}
 	if len(rows) < batchSize {

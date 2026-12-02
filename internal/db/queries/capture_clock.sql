@@ -64,6 +64,28 @@ SELECT EXISTS (
     JOIN v_node_clock_offsets po ON po.id = p.id AND po.offset_seconds = p.capture_clock_offset_seconds
     JOIN v_node_clock_offsets co ON co.id = c.id AND co.offset_seconds = c.capture_clock_offset_seconds
     WHERE p.id = sqlc.arg(parent_id)
-      AND c.captured_at_corrected_unix >= p.captured_at_corrected_unix - 2
-      AND c.captured_at_corrected_unix <= p.captured_at_corrected_unix + 2
+      AND c.captured_at_corrected_unix - p.captured_at_corrected_unix BETWEEN -2 AND 2
 );
+
+-- name: ExpireMisalignedCaptureEdges :many
+-- Wait until both endpoints reflect their desired offsets. A later batch
+-- will visit the other endpoint if it has yet to be projected.
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id IN (
+    SELECT e.id
+    FROM media_edges e
+    JOIN media_nodes p ON p.id = e.source_node_id
+    JOIN media_nodes c ON c.id = e.target_node_id
+    JOIN v_node_clock_offsets po ON po.id = p.id AND po.offset_seconds = p.capture_clock_offset_seconds
+    JOIN v_node_clock_offsets co ON co.id = c.id AND co.offset_seconds = c.capture_clock_offset_seconds
+    WHERE e.id IN (
+        SELECT outgoing.id FROM media_edges outgoing WHERE outgoing.source_node_id = sqlc.arg(affected_node_id)
+        UNION
+        SELECT incoming.id FROM media_edges incoming WHERE incoming.target_node_id = sqlc.arg(affected_node_id)
+    )
+      AND e.is_active = 1 AND e.review_state = 'NEEDS_REVIEW'
+      AND e.tier = 3 AND e.resolver = 'heuristic_spatial_temporal'
+      AND (c.captured_at_corrected_unix - p.captured_at_corrected_unix BETWEEN -2 AND 2) IS NOT TRUE
+)
+RETURNING target_node_id;

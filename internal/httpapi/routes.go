@@ -2305,6 +2305,17 @@ func (s *Server) confirmEdge(ctx context.Context, id int64, source string) error
 		if source == reviewSourceAssistant && assistantBlocked(edge) {
 			return huma.Error409Conflict("a human review cannot be overwritten by an assistant")
 		}
+		if edge.ReviewState == "NEEDS_REVIEW" && edge.Tier == 3 && edge.Resolver == (graph.HeuristicSpatialTemporalResolver{}).Name() {
+			aligned, err := q.CaptureTimesStillAligned(ctx, sqlcgen.CaptureTimesStillAlignedParams{
+				ParentID: edge.SourceNodeID, ChildID: edge.TargetNodeID,
+			})
+			if err != nil {
+				return err
+			}
+			if edge.IsActive == 0 || !aligned {
+				return huma.Error409Conflict("capture times changed since this edge was proposed")
+			}
+		}
 		targetNodeID, err = q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
 			ID: id, ReviewedBy: reviewerName(ctx), ReviewSource: reviewSourceValue(source),
 		})

@@ -452,15 +452,20 @@ func (e *env) capturedCameraNode(folder, ext string, captureShiftSeconds int, up
 
 func (e *env) applyCameraClockOffsets(offsets []config.CameraClockOffset) {
 	e.t.Helper()
+	e.setCameraClockOffsets(offsets)
+	if err := captureclock.Process(context.Background(), e.db, nil, func() {}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) setCameraClockOffsets(offsets []config.CameraClockOffset) {
+	e.t.Helper()
 	ctx := context.Background()
 	store, err := settings.NewStore(ctx, e.db, config.Config{}, nil, nil)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	if err := store.Apply(ctx, map[string]any{"cameraClockOffsets": offsets}, nil, "test"); err != nil {
-		e.t.Fatal(err)
-	}
-	if err := captureclock.Process(ctx, e.db, nil, func() {}); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -601,9 +606,12 @@ func TestSuggestionCameraClockOffsetTooSmallYieldsNoProposal(t *testing.T) {
 		t.Fatalf("expected no proposal when offset is too small, got %+v", s)
 	}
 
-	// Updating the offset live (same Worker, new offset value) brings it
-	// inside the window on the next Run.
-	e.applyCameraClockOffsets([]config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 7200}})
+	// A sweep already past the camera can propose it on the next pass.
+	w.setSuggestResumePoint(camera)
+	e.setCameraClockOffsets([]config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 7200}})
+	if err := captureclock.Process(context.Background(), e.db, nil, w.RewindSuggestions); err != nil {
+		t.Fatal(err)
+	}
 	s, err = w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run after live offset update: %v", err)
