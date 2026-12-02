@@ -457,6 +457,36 @@ type assetDTO struct {
 	// permanently deleted (node_purges): its bytes are gone and restore
 	// refuses it. Lists never contain purged assets.
 	Purged bool `json:"purged,omitempty"`
+	// QualityScore is the node's combined culling score (0-100, the internal
+	// quality:score metadata row written by the smart-search worker), set by
+	// GET /api/v1/assets and GET /api/v1/assets/{id}; omitted when the node
+	// is unscored.
+	QualityScore *float64 `json:"qualityScore,omitempty"`
+}
+
+// qualityScores reads the quality:score of the given nodes in one query.
+// Unscored nodes (and an unparseable value) are absent from the map.
+func qualityScores(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]float64, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListQualityScores(ctx, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]float64, len(rows))
+	for _, r := range rows {
+		v, err := strconv.ParseFloat(r.Value, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			continue
+		}
+		out[r.NodeID] = v
+	}
+	return out, nil
 }
 
 type smartMatchDTO struct {
@@ -694,12 +724,24 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		total = int64(len(rows))
 	}
 
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	scores, err := qualityScores(ctx, s.db.Reader, ids)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list quality scores", err)
+	}
+
 	out := &ListAssetsOutput{}
 	out.Body.Assets = make([]assetDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Assets[i] = toAssetDTO(r)
 		if m, ok := smartBy[r.ID]; ok {
 			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
+		}
+		if v, ok := scores[r.ID]; ok {
+			out.Body.Assets[i].QualityScore = &v
 		}
 	}
 	out.Body.Total = total
@@ -982,6 +1024,13 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			})
 		}
 		out.Body.AssetDTO = toAssetDTO(node)
+		scores, err := qualityScores(ctx, q, []int64{node.ID})
+		if err != nil {
+			return huma.Error500InternalServerError("get quality score", err)
+		}
+		if v, ok := scores[node.ID]; ok {
+			out.Body.QualityScore = &v
+		}
 		if node.LifecycleState == "TRASHED" {
 			purged, err := q.IsNodePurged(ctx, node.ID)
 			if err != nil {

@@ -1275,6 +1275,10 @@ type Querier interface {
 	// until its next quality scan. A tolerance absorbs the text round-trip of
 	// the stored value.
 	ListQualityFaceRefresh(ctx context.Context, arg ListQualityFaceRefreshParams) ([]ListQualityFaceRefreshRow, error)
+	// The combined quality score (internal quality:score, 0-100, written by the
+	// smart-search worker) of the given nodes; node_ids is a JSON array. Backs
+	// the qualityScore field of the asset list and detail DTOs.
+	ListQualityScores(ctx context.Context, nodeIds string) ([]ListQualityScoresRow, error)
 	ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJob, error)
 	// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
 	// node id order after after_id, whose current full_hash is only

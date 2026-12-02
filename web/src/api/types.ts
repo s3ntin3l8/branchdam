@@ -179,6 +179,9 @@ export interface Asset {
   // purged: set by GET /api/v1/assets/{id} on a TRASHED asset that was
   // permanently deleted; it cannot be restored. Lists never contain one.
   purged?: boolean;
+  // qualityScore: the combined culling score (0-100) from the smart-search
+  // worker, set by the asset list and detail; absent while unscored.
+  qualityScore?: number;
 }
 
 export interface MetadataConflict {

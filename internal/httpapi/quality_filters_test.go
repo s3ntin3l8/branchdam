@@ -95,6 +95,33 @@ func TestListAssetsQualitySortAndFilter(t *testing.T) {
 		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, "%v: %s", bad, rr.Body.String())
 	}
 
+	// The list and the detail carry qualityScore for a scored node and omit
+	// it (not null, not 0) for an unscored one; the exiftool decoy's row does
+	// not count.
+	wantScores := map[string]any{"soft.jpg": 41.5, "sharp.jpg": 88.2, "ok.jpg": 64.0}
+	listed := getJSON[struct {
+		Assets []map[string]any `json:"assets"`
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets", adminCookie, nil))
+	require.Len(t, listed.Assets, len(fixtures))
+	for _, a := range listed.Assets {
+		name := a["fileName"].(string)
+		score, ok := a["qualityScore"]
+		if want, scored := wantScores[name]; scored {
+			assert.Equal(t, want, score, name)
+		} else {
+			assert.False(t, ok, "%s: qualityScore = %v, want omitted", name, score)
+		}
+	}
+	for _, f := range fixtures {
+		detail := getJSON[map[string]any](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d", ids[f.name]), adminCookie, nil))
+		score, ok := detail["qualityScore"]
+		if want, scored := wantScores[f.name]; scored {
+			assert.Equal(t, want, score, f.name)
+		} else {
+			assert.False(t, ok, "%s: qualityScore = %v, want omitted", f.name, score)
+		}
+	}
+
 	// MCP search_assets takes the sort and the filter too.
 	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{Sort: "quality", MinQuality: 40})
 	require.NoError(t, err)
