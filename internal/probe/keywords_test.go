@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/s3ntin3l8/branchdam/internal/metadata"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -77,4 +79,14 @@ func TestFlattenLtcChangeKeepsFirstEntry(t *testing.T) {
 	assert.Equal(t, "0", got["XML:LtcChangeTableLtcChangeFrameCount"])
 	assert.Equal(t, "increment", got["XML:LtcChangeTableLtcChangeStatus"])
 	assert.Equal(t, "25", got["XML:LtcChangeTableTcFps"])
+}
+
+func TestOwnedSidecarKeywordsDoNotShadowTheFilesOwn(t *testing.T) {
+	row := map[string]any{"XMP:Subject": []any{"cat"}}
+	sidecar := map[string]any{"XMP:Subject": []any{"river", "lake"}, "XMP:Rating": 3.0}
+	dropOwnedValues(sidecar, metadata.Ownership{Fields: []string{"rating"}, Tags: []string{"river"}})
+	mergeSidecarRow(row, sidecar)
+	assert.Equal(t, []string{"cat", "lake"}, ParseKeywords(keywordsJSON(row["XMP:Subject"])))
+	assert.NotContains(t, row, "XMP:Rating")
+	assert.NotContains(t, row, ownedRowKey)
 }

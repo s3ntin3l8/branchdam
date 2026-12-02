@@ -242,6 +242,9 @@ const maxOwnedSidecarBytes = 4 << 20
 func OwnedSidecar(path string) (metadata.Ownership, bool) { return ownedSidecar(path) }
 
 func ownedSidecar(path string) (metadata.Ownership, bool) {
+	// A deliberate os.Open, not storage.Guard.OpenRead: probe cannot import
+	// storage (import cycle), and this is a bounded read-only look at a
+	// sidecar, like the exiftool read of the same file.
 	f, err := os.Open(path)
 	if err != nil {
 		return metadata.Ownership{}, false
@@ -261,6 +264,13 @@ var ownedFieldKeys = map[string]string{
 	"caption": "XMP:Description", "creator": "XMP:Creator", "copyright": "XMP:Rights",
 }
 
+// ownedRowKey flags a sidecar row that went through dropOwnedValues. It never
+// reaches a result: mergeSidecarRow consumes it.
+const ownedRowKey = "\x00branchdam:owned"
+
+// ownedKeywordKeys are the keyword lists dropOwnedValues filters.
+var ownedKeywordKeys = []string{"XMP:Subject", "XMP:HierarchicalSubject"}
+
 // branchdamSidecarKeys are the provenance attributes of branchDAM's own
 // namespace, which exiftool reports under generic XMP names.
 var branchdamSidecarKeys = []string{
@@ -273,13 +283,18 @@ var branchdamSidecarKeys = []string{
 // its own write back does not project them as embedded metadata (the
 // feedback loop of issue #745). Anything else the document carries, such as a
 // keyword or rating another tool merged in, stays and is ingested as usual.
+//
+// The shortened keyword lists must not replace the media file's own lists when
+// merged, so the row is flagged (ownedRowKey) and mergeSidecarRow unions the
+// two instead of overwriting.
 func dropOwnedValues(row map[string]any, own metadata.Ownership) {
+	row[ownedRowKey] = true
 	for _, field := range own.Fields {
 		if key := ownedFieldKeys[field]; key != "" {
 			delete(row, key)
 		}
 	}
-	for _, key := range []string{"XMP:Subject", "XMP:HierarchicalSubject"} {
+	for _, key := range ownedKeywordKeys {
 		value, ok := row[key]
 		if !ok {
 			continue
@@ -333,10 +348,22 @@ func mergeSidecarRow(row, sidecar map[string]any) map[string]MetadataConflict {
 	if len(sidecar) == 0 {
 		return nil
 	}
+	if _, owned := sidecar[ownedRowKey]; owned {
+		// The sidecar's keyword lists lost the words branchDAM owns, so they
+		// are partial: add them to the file's own keywords instead of letting
+		// them replace (or conflict with) the list.
+		for _, key := range ownedKeywordKeys {
+			if _, ok := row[key]; ok {
+				if _, ok := sidecar[key]; ok {
+					sidecar[key] = unionKeywords(row[key], sidecar[key])
+				}
+			}
+		}
+	}
 	conflicts := recordSidecarConflicts(row, sidecar)
 
 	for k, v := range sidecar {
-		if k == "SourceFile" {
+		if k == "SourceFile" || k == ownedRowKey {
 			continue
 		}
 		bookkeeping := false
@@ -352,6 +379,25 @@ func mergeSidecarRow(row, sidecar map[string]any) map[string]MetadataConflict {
 		row[k] = v
 	}
 	return conflicts
+}
+
+// unionKeywords returns the words of base followed by those of extra not
+// already present, as an exiftool-style list.
+func unionKeywords(base, extra any) any {
+	var out []any
+	seen := map[string]bool{}
+	for _, v := range []any{base, extra} {
+		if v == nil {
+			continue
+		}
+		for _, word := range ParseKeywords(keywordsJSON(v)) {
+			if !seen[word] {
+				seen[word] = true
+				out = append(out, word)
+			}
+		}
+	}
+	return out
 }
 
 // exiftoolWriteAllowlist is the closed set of tags the write path may emit.

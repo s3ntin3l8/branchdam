@@ -311,7 +311,10 @@ func (w *sidecarWriter) writeSidecar(_ context.Context, node sqlcgen.MediaNode, 
 		}
 		doc, err = metadata.MergeSidecar(current, sidecar)
 		if errors.Is(err, metadata.ErrUnmergeable) {
-			return out, nil // not something to rewrite safely; the log says why
+			// Not something to rewrite safely: leave it, but say why.
+			w.s.log.Warn("sidecar write-back skipped: existing sidecar cannot be merged",
+				"nodeId", node.ID, "path", existing, "err", err)
+			return out, nil
 		}
 		if err != nil {
 			return out, err

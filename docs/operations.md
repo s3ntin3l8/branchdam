@@ -276,17 +276,22 @@ carries, lineage and auto tags, people and the resolved place stay out of it.
   updated under whichever name the scanner reads for that file, except a `<stem>.xmp` that a
   second media file with the same stem shares (a RAW+JPEG pair), which is left alone.
   Sidecars, project files, trashed or archived nodes and virtual locations are skipped, and the
-  original is never opened for writing. A node with nothing curated gets no sidecar.
+  original is never opened for writing. A node with nothing curated gets no sidecar. A written
+  `.xmp` is an ordinary sidecar file to the scanner and the watcher, so it is ingested as a
+  node of its own, as any other `.xmp` is: opting a location in adds one sidecar asset per
+  curated file.
 - **`create`:** writes a sidecar only where none exists, and keeps refreshing the sidecars
   branchDAM wrote while they are unchanged. A sidecar written by another tool, or one branchDAM
   wrote that another tool has since changed, is left alone.
 - **`merge`:** additionally updates the branchDAM-owned properties of an existing sidecar and
   preserves every other one (develop settings, other namespaces and `rdf:Description` blocks,
   comments, keywords branchDAM did not put there). Keywords are merged item by item. A document
-  that is not a well-formed XMP packet is left unchanged and logged.
+  that is not a well-formed XMP packet is left unchanged and logged as a warning with its path.
 - **Safety:** every write goes through `storage.Guard` (a read-only location is refused before
   any syscall), to a temporary file that is then linked or renamed into place, so the watcher
-  never sees a half-written sidecar. A new sidecar never replaces one that appeared
+  never sees a half-written sidecar. Replacing an existing sidecar swaps the file, so it comes
+  back owned by the server's user with the server's default mode (and without xattrs or ACLs);
+  keep it writable for the tool that shares it. A new sidecar never replaces one that appeared
   meanwhile. Each write is recorded in the audit log as `sidecar.written` by the system actor.
 - **No feedback loop:** a scan reads sidecars over the file's own tags, so a sidecar branchDAM
   wrote would otherwise come back as `embedded` tags and fields. The document therefore carries

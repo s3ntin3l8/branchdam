@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"encoding/xml"
 	"errors"
 	"strings"
 	"testing"
@@ -141,5 +142,22 @@ func TestMergeSidecarOnEmptyFileWritesAFreshDocument(t *testing.T) {
 	}
 	if _, ok := ParseOwnership(doc); !ok {
 		t.Error("a fresh document must verify")
+	}
+}
+
+func TestOwnedTagsWithAmpersandStayWellFormed(t *testing.T) {
+	doc := []byte(Sidecar{NodeID: 1, Owned: true, Tags: []string{"B&W", "R&D", "river"}}.XMP())
+	if err := xml.Unmarshal(doc, new(struct{ XMLName xml.Name })); err != nil {
+		t.Fatalf("sidecar is not well-formed XML: %v", err)
+	}
+	own, ok := ParseOwnership(doc)
+	if !ok {
+		t.Fatal("document should be recognised as branchDAM's own")
+	}
+	if got, want := strings.Join(own.Tags, "|"), "B&W|R&D|river"; got != want {
+		t.Fatalf("owned tags = %q, want %q", got, want)
+	}
+	if _, err := MergeSidecar(doc, Sidecar{NodeID: 1, Owned: true, Tags: []string{"B&W"}}); err != nil {
+		t.Fatalf("merge of own document: %v", err)
 	}
 }
