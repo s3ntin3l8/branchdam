@@ -25,6 +25,22 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
 fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+# The probe-tools installer lives next to this script, not under REPO_ROOT:
+# scripts/demo's webdist test runs this file in a throwaway directory that is
+# not the repo at all.
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+# Probe-backed tests (internal/probe, and the EXIF/sidecar round trips in
+# internal/pipeline, internal/metadata, internal/thumbs) skip themselves when
+# exiftool/ffmpeg are missing -- which on CI meant they never ran. ci-go.yml
+# installs only Go tooling and has no input for extra apt packages, so this
+# hook, the one setup step it runs before vet/build/test, is where they are
+# installed. Set BRANCHDAM_CI_SKIP_PROBE_TOOLS in any job that runs this hook
+# but never executes `go test` (the golangci-lint job does).
+if [ -z "${BRANCHDAM_CI_SKIP_PROBE_TOOLS:-}" ]; then
+  bash "$SCRIPT_DIR/ci-probe-tools.sh"
+fi
+
 INDEX="$REPO_ROOT/web/dist/index.html"
 SRC_DIR="$REPO_ROOT/web/src"
 WEB_ROOT="$REPO_ROOT/web"

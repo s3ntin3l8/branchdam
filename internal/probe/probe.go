@@ -4,12 +4,13 @@
 // (internal/pipeline) -- this package only shells out with a fixed argv
 // allowlist and never asks either tool to modify the file it's reading.
 //
-// Neither tool is installed on every machine that runs `go test ./...`
-// (notably: the CI Go job does not install them). Prober resolves both
-// binaries once at construction; Exif and FFProbe return ErrToolUnavailable
-// when the corresponding binary is missing, and callers are expected to
-// fall back to fast_hash-only indexing per spec directive 9.4 -- this
-// package never fails loudly just because a machine lacks the tools.
+// Neither tool is installed on every machine that runs `go test ./...` (CI
+// installs them through .github/ci-probe-tools.sh, but a developer machine may
+// not have them). Prober resolves both binaries once at construction; Exif and
+// FFProbe return ErrToolUnavailable when the corresponding binary is missing,
+// and callers are expected to fall back to fast_hash-only indexing per spec
+// directive 9.4 -- this package never fails loudly just because a machine
+// lacks the tools.
 //
 // Exif additionally merges in a standalone XMP sidecar's tags when one sits
 // next to path (issue #227, gap 1: editors like Luminar write

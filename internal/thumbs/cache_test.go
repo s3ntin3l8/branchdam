@@ -20,9 +20,9 @@ import (
 // requireFFmpeg skips the test with a clear message when ffmpeg isn't
 // installed, rather than failing -- mirrors internal/probe's requireTool:
 // neither exiftool nor ffprobe/ffmpeg is present on every machine that runs
-// `go test ./...` (notably, the CI Go job doesn't install them), and this
-// package must still build and its non-ffmpeg tests must still pass without
-// it.
+// `go test ./...` (CI installs them through .github/ci-probe-tools.sh), and
+// this package must still build and its non-ffmpeg tests must still pass
+// without it.
 func requireFFmpeg(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {

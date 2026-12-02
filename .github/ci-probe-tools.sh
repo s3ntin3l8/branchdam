@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# ci-probe-tools.sh -- install the media-probe binaries the Go test job needs.
+#
+# Every test that probes real media (internal/probe, and the EXIF / sidecar
+# round trips in internal/pipeline, internal/metadata, internal/thumbs) calls
+# requireTool(t, "exiftool") / requireTool(t, "ffmpeg") and SKIPS itself when
+# the binary is missing. The shared ci-go.yml workflow installs only Go tooling
+# (gotestsum, govulncheck) and takes no input for extra apt packages, so
+# without this step those tests never actually run on CI -- including #733's
+# sidecar-refresh acceptance tests. The repo's own pre-build hook
+# (.github/ci-prebuild.sh, which ci-go.yml runs before vet/build/test) calls
+# this script, which is where a caller-owned setup step can live.
+#
+# Deliberately a no-op outside GitHub Actions: on a developer machine and in
+# compose-dev.yaml the tools are the host's business, and nothing here may
+# reach for sudo. Inside CI an install that does not produce all three binaries
+# is fatal rather than a warning, so the tests can never quietly go back to
+# skipping.
+set -euo pipefail
+
+if [ -z "${GITHUB_ACTIONS:-}" ]; then
+  exit 0
+fi
+
+# Package names, not binaries: on Debian/Ubuntu the `ffmpeg` package ships
+# ffmpeg, ffprobe and ffplay, so either binary's absence means the same install.
+packages=()
+if ! command -v exiftool >/dev/null; then packages+=(libimage-exiftool-perl); fi
+if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
+
+if [ ${#packages[@]} -eq 0 ]; then
+  echo "probe tools already installed: exiftool $(exiftool -ver), ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')"
+  exit 0
+fi
+
+echo "::group::apt-get install ${packages[*]}"
+# Acquire::Retries covers a flaky mirror. A dpkg lock held by the runner's own
+# setup is not waited out on purpose: that fails loudly instead of ending the
+# job green with the probe tests skipped.
+sudo apt-get update -o Acquire::Retries=3
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+echo "::endgroup::"
+
+for tool in exiftool ffmpeg ffprobe; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "::error::$tool is still missing after apt-get install; the probe-backed tests would skip"
+    exit 1
+  fi
+done
+
+echo "probe tools installed: exiftool $(exiftool -ver), ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')"

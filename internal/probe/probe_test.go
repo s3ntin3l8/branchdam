@@ -17,8 +17,8 @@ import (
 
 // requireTool skips the test with a clear message when the named binary
 // isn't installed, rather than failing -- neither exiftool nor ffprobe/
-// ffmpeg is present on every machine that runs `go test ./...` (notably,
-// the CI Go job doesn't install them), matching the graceful-degradation
+// ffmpeg is present on every machine that runs `go test ./...` (CI installs
+// them through .github/ci-probe-tools.sh), matching the graceful-degradation
 // requirement this whole package exists to satisfy.
 func requireTool(t *testing.T, name string) string {
 	t.Helper()

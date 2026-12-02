@@ -967,8 +967,9 @@ func TestSamePathRecreationReactivates(t *testing.T) {
 
 // requireTool skips the test when the named binary isn't installed, mirroring
 // internal/probe's own helper -- neither ffmpeg nor exiftool is present on
-// every machine that runs `go test ./...` (notably, the CI Go job doesn't
-// install them), matching the graceful-degradation requirement of the spec.
+// every machine that runs `go test ./...` (CI installs both through
+// .github/ci-probe-tools.sh), matching the graceful-degradation requirement of
+// the spec.
 func requireTool(t *testing.T, name string) string {
 	t.Helper()
 	path, err := exec.LookPath(name)
