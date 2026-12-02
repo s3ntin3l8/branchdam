@@ -5,10 +5,17 @@ import { api, ApiError } from "../api/client";
 import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
+import BulkSelectionBar from "../components/BulkSelectionBar";
 import { collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
 import Thumbnail from "../components/Thumbnail";
-import type { Asset, AssetQueryParams, AssetSort, CollectionQuery } from "../api/types";
+import type {
+  Asset,
+  AssetQueryParams,
+  AssetSort,
+  BulkAssetFilter,
+  CollectionQuery,
+} from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
 
@@ -131,10 +138,11 @@ export default function AssetListPage() {
   // would silently show an empty list, which is misleading -- treat
   // the toggle as off in that case.
   const effectiveMyUploads = myUploads && myUserID > 0;
-  // The list's filters, in the shape the server's ListAssetsInput takes.
+  // The list's filters, in the shape the server's ListAssetsInput takes
+  // (also sent directly as BulkAssetFilter when select-all-matching is active).
   // The metadata export links to the same object without paging, so the
   // export always covers exactly what the list shows.
-  const filterQuery: AssetQueryParams = {
+  const currentBulkFilter: BulkAssetFilter = {
     cameraModel: cameraModel || undefined,
     graphStatus: graphStatus || undefined,
     storageLocationId,
@@ -152,6 +160,9 @@ export default function AssetListPage() {
     label: label || undefined,
     hasMetadataConflicts: hasMetadataConflicts || undefined,
     smart: smart || undefined,
+  };
+  const filterQuery: AssetQueryParams = {
+    ...currentBulkFilter,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
@@ -303,27 +314,28 @@ export default function AssetListPage() {
   const [archiveTarget, setArchiveTarget] = useState<Asset | null>(null);
   const [restoreTargetId, setRestoreTargetId] = useState<number | null>(null);
 
-  // Batch archive selection. Scoped to the CURRENT PAGE only -- there is no
-  // "select all matching this filter" endpoint to back a broader claim, so
-  // the selection is cleared whenever the page or any filter changes rather
-  // than silently carrying stale ids across a refetch.
+  // Cross-page selection: explicit selectedIds across visited pages, or
+  // selectAllMatching ("select all N matching" the current filter). Both
+  // reset when any filter changes, while paging/sorting preserves them.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [batchPending, setBatchPending] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [batchError, setBatchError] = useState<{ count: number; message: string } | null>(null);
 
-  // Reset selection synchronously during render when the page or any
-  // filter changes, rather than in a useEffect -- this is React's
-  // documented "adjusting state when a prop changes" pattern
-  // (react.dev/learn/you-might-not-need-an-effect#adjusting-state-when-a-prop-changes),
-  // which avoids the extra render-then-effect-then-render cascade a
-  // useEffect version would cause here.
-  const filterKey = searchParams.toString();
+  // Reset selection synchronously during render when any filter changes,
+  // rather than in a useEffect -- this is React's documented "adjusting
+  // state when a prop changes" pattern.
+  const selectionFilterParams = new URLSearchParams(searchParams);
+  selectionFilterParams.delete("page");
+  selectionFilterParams.delete("sort");
+  const filterKey = selectionFilterParams.toString();
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
     setPrevFilterKey(filterKey);
     setSelectedIds(new Set());
+    setSelectAllMatching(false);
     setBatchError(null);
     setRestoreTargetId(null);
     setPurgeNotice(null);
@@ -343,8 +355,9 @@ export default function AssetListPage() {
   }
 
   const selectableIds = assets.filter(canSelect).map((a) => a.id);
-  const allSelectableSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
-  const someSelected = selectedIds.size > 0;
+  const allSelectableSelected =
+    selectAllMatching || (selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id)));
+  const someSelected = selectAllMatching || selectedIds.size > 0;
 
   const selectAllRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -354,6 +367,9 @@ export default function AssetListPage() {
   }, [someSelected, allSelectableSelected]);
 
   const toggleRow = (id: number) => {
+    if (selectAllMatching) {
+      return;
+    }
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -363,7 +379,21 @@ export default function AssetListPage() {
   };
 
   const toggleSelectAll = () => {
-    setSelectedIds(allSelectableSelected ? new Set() : new Set(selectableIds));
+    if (allSelectableSelected) {
+      setSelectAllMatching(false);
+      setSelectedIds(new Set());
+      return;
+    }
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of selectableIds) next.add(id);
+      return next;
+    });
+  };
+
+  const clearSelection = () => {
+    setSelectAllMatching(false);
+    setSelectedIds(new Set());
   };
 
   const openArchiveDialog = (a: Asset) => {
@@ -1003,25 +1033,23 @@ export default function AssetListPage() {
         </div>
       </div>
 
-      {someSelected && (
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
-          <span className="text-indigo-200">
-            {selectedIds.size} selected
-          </span>
-          <div className="flex items-center gap-3">
-            {batchError && (
-              <span className="text-red-400">
-                {batchError.count} failed to trash: {batchError.message}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setSelectedIds(new Set())}
-              className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
-            >
-              Clear
-            </button>
-            {trashView ? (
+      {someSelected &&
+        (trashView ? (
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
+            <span className="text-indigo-200">{selectedIds.size} selected</span>
+            <div className="flex items-center gap-3">
+              {batchError && (
+                <span className="text-red-400">
+                  {batchError.count} failed to trash: {batchError.message}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
+              >
+                Clear
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1032,18 +1060,24 @@ export default function AssetListPage() {
               >
                 Delete permanently
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setBatchDialogOpen(true)}
-                className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60"
-              >
-                Trash selected
-              </button>
-            )}
+            </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <BulkSelectionBar
+            selectedCount={selectedIds.size}
+            totalMatching={total}
+            selectAllMatching={selectAllMatching}
+            selectedIds={Array.from(selectedIds)}
+            currentFilter={currentBulkFilter}
+            batchError={batchError}
+            onSelectAllMatching={() => {
+              setSelectAllMatching(true);
+              setSelectedIds(new Set());
+            }}
+            onClearSelection={clearSelection}
+            onTrashSelected={() => setBatchDialogOpen(true)}
+          />
+        ))}
 
       {purgeNotice && (
         <p role="status" className="text-xs text-neutral-300">
@@ -1082,7 +1116,8 @@ export default function AssetListPage() {
                     type="checkbox"
                     aria-label="Select all on this page"
                     checked={allSelectableSelected}
-                    disabled={selectableIds.length === 0}
+                    disabled={selectableIds.length === 0 || selectAllMatching}
+                    title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
                     onChange={toggleSelectAll}
                     className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
                   />
@@ -1105,8 +1140,9 @@ export default function AssetListPage() {
                     <input
                       type="checkbox"
                       aria-label={`Select ${a.fileName}`}
-                      checked={selectedIds.has(a.id)}
-                      disabled={!canSelect(a)}
+                      checked={selectAllMatching ? canSelect(a) : selectedIds.has(a.id)}
+                      disabled={!canSelect(a) || selectAllMatching}
+                      title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
                       onChange={() => toggleRow(a.id)}
                       className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
                     />

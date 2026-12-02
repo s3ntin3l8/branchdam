@@ -63,6 +63,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/prune", s.handlePrune)
 
 	huma.Get(api, "/api/v1/assets", s.handleListAssets)
+	huma.Post(api, "/api/v1/assets/bulk", s.handleBulkAssets)
 	huma.Get(api, "/api/v1/assets/facets", s.handleListAssetFacets)
 	huma.Get(api, "/api/v1/assets/{id}", s.handleGetAsset)
 	huma.Get(api, "/api/v1/assets/{id}/similar", s.handleListSimilar)

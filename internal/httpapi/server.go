@@ -328,6 +328,9 @@ type Server struct {
 	// them without re-resolving through Deps.
 	attribution *attributionusers.Service
 	audit       *audit.Service
+
+	// bulkInheritTimeBudget overrides maxBulkInheritDuration in tests.
+	bulkInheritTimeBudget time.Duration
 }
 
 // cfg returns the current effective config -- config.yaml/.env as loaded,
