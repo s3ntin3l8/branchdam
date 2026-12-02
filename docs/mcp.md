@@ -174,7 +174,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `list_locations` | Countries, the 200 most common cities and the named places, each with a live-asset count. A name or country code from it is a `search_assets` `location` | `GET /api/v1/locations` |
 | `list_collections` | Smart collections the token owner made plus every shared one: `id`, `name`, the stored filter `query` (`search_assets` inputs), `shared`, `ownerUserId`, `ownerName`. No counts | `GET /api/v1/collections` |
 | `get_collection_assets` | A collection's assets and `total`, by running its saved search now. `id`, plus `sort`, `limit`, `offset` as in `search_assets`. A saved `smart` prompt defaults to relevance order and requires smart search to be available. A private collection of another user is "not found" | `GET /api/v1/collections/{id}/assets` |
-| `find_similar` | Other `ACTIVE`/`HIDDEN` assets ordered by perceptual-hash Hamming distance. `limit` defaults to 20 (max 100). `maxDistance` defaults to 12 (0-64). A source with no hash returns an empty list and `reason` `no_perceptual_hash` | `GET /api/v1/assets/{id}/similar` |
+| `find_similar` | Other `ACTIVE`/`HIDDEN` assets like this one. `mode` `perceptual` (the default) orders by perceptual-hash Hamming distance; `maxDistance` defaults to 12 (0-64), and a source with no hash returns an empty list and `reason` `no_perceptual_hash`. `mode` `semantic` orders by smart-search frame vectors (best frame-to-frame cosine, `smartMatch {score, frameMs}` on each asset), skips the source's proxies and masters, errors while smart search is off, and a source with no vectors returns an empty list and `reason` `no_smart_vectors` (`docs/smart-search.md` "Similar assets"). `limit` defaults to 20 (max 100) | `GET /api/v1/assets/{id}/similar` |
 | `get_lineage` | `{rootId, nodes, edges}`, `depth` 1–5 | `/assets/{id}/lineage` |
 | `view_asset` | MCP **image content** (the 512px JPEG thumbnail) | `internal/thumbs` cache. While the thumbnail is pending, return a text result saying "thumbnail not ready yet", not a tool error |
 | `list_review_queue` | `NEEDS_REVIEW` edges with confidence, tier, resolver and evidence, plus both endpoints' names | `/edges/audit` |
@@ -352,6 +352,11 @@ Claude's custom-connector docs.
 - **Implementation:** a brute-force scan in Go is fine up to roughly
   1M nodes. Rows are streamed and only the nearest `limit` are kept.
   Bucketing by hash prefix is a later optimisation.
+- **Semantic mode:** `mode=semantic` (`find_similar` `mode:
+  "semantic"`) ranks by smart-search frame vectors instead; the
+  bullets above describe the default `mode=perceptual`. Its
+  candidates, exclusions, `smartMatch` result, `no_smart_vectors`
+  reason and `503`s are in `docs/smart-search.md` "Similar assets".
 
 ## Phase 4: assistant enrichment
 

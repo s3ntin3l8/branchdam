@@ -11,6 +11,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 const (
@@ -27,6 +28,12 @@ const (
 	SimilarMaxDistance     = 64
 
 	noPerceptualHashReason = "no_perceptual_hash"
+	// noSmartVectorsReason is the semantic mode's empty answer for a
+	// source the smart-search worker has no frame vectors for (yet).
+	noSmartVectorsReason = "no_smart_vectors"
+
+	similarModePerceptual = "perceptual"
+	similarModeSemantic   = "semantic"
 )
 
 // SimilarAssetsInput is GET /api/v1/assets/{id}/similar.
@@ -34,6 +41,10 @@ type SimilarAssetsInput struct {
 	ID          int64 `path:"id"`
 	Limit       int64 `query:"limit" default:"20" minimum:"1" maximum:"100"`
 	MaxDistance int64 `query:"maxDistance" default:"12" minimum:"0" maximum:"64"`
+	// Mode picks the ranking: perceptual (perceptual-hash Hamming
+	// distance, the default) or semantic (CLIP frame vectors,
+	// docs/smart-search.md). maxDistance applies to perceptual only.
+	Mode string `query:"mode" enum:"perceptual,semantic" default:"perceptual"`
 }
 
 type similarAssetDTO struct {
@@ -42,7 +53,12 @@ type similarAssetDTO struct {
 	FilePath   string `json:"filePath"`
 	FileName   string `json:"fileName"`
 	ThumbState string `json:"thumbState"`
-	Distance   int    `json:"distance"`
+	// Distance is the perceptual-hash Hamming distance (perceptual mode
+	// only; 0 is a real value, hence the pointer).
+	Distance *int `json:"distance,omitempty"`
+	// SmartMatch is set in semantic mode: the best frame-to-frame cosine
+	// similarity to the source, and this asset's frame of that pair.
+	SmartMatch *smartMatchDTO `json:"smartMatch,omitempty"`
 }
 
 type SimilarAssetsOutput struct {
@@ -64,6 +80,13 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 	// not a live asset to search from.
 	if node.LifecycleState == "ARCHIVED" {
 		return nil, huma.Error404NotFound("asset not found")
+	}
+	switch in.Mode {
+	case "", similarModePerceptual:
+	case similarModeSemantic:
+		return s.listSimilarSemantic(ctx, node.ID, int(in.Limit))
+	default:
+		return nil, huma.Error422UnprocessableEntity("mode must be perceptual or semantic")
 	}
 	out := &SimilarAssetsOutput{}
 	out.Body.Assets = []similarAssetDTO{}
@@ -87,7 +110,7 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 			FilePath:   row.FilePath,
 			FileName:   row.FileName,
 			ThumbState: row.ThumbState,
-			Distance:   dist,
+			Distance:   &dist,
 		}, int(in.Limit))
 		return nil
 	})
@@ -109,7 +132,7 @@ func considerSimilar(h *similarHeap, row similarAssetDTO, limit int) {
 		return
 	}
 	worst := (*h)[0]
-	if row.Distance < worst.Distance || (row.Distance == worst.Distance && row.ID < worst.ID) {
+	if *row.Distance < *worst.Distance || (*row.Distance == *worst.Distance && row.ID < worst.ID) {
 		heap.Pop(h)
 		heap.Push(h, row)
 	}
@@ -121,8 +144,8 @@ type similarHeap []similarAssetDTO
 
 func (h similarHeap) Len() int { return len(h) }
 func (h similarHeap) Less(i, j int) bool {
-	if h[i].Distance != h[j].Distance {
-		return h[i].Distance > h[j].Distance
+	if *h[i].Distance != *h[j].Distance {
+		return *h[i].Distance > *h[j].Distance
 	}
 	return h[i].ID > h[j].ID
 }
@@ -139,8 +162,8 @@ func (h *similarHeap) Pop() any {
 func (h similarHeap) sorted() []similarAssetDTO {
 	out := append([]similarAssetDTO(nil), h...)
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Distance != out[j].Distance {
-			return out[i].Distance < out[j].Distance
+		if *out[i].Distance != *out[j].Distance {
+			return *out[i].Distance < *out[j].Distance
 		}
 		return out[i].ID < out[j].ID
 	})
@@ -148,4 +171,75 @@ func (h similarHeap) sorted() []similarAssetDTO {
 		return []similarAssetDTO{}
 	}
 	return out
+}
+
+// listSimilarSemantic ranks every live asset by its best frame-to-frame
+// cosine similarity to the source's CLIP frame vectors (a proxy's: its
+// master's). The source's proxy family (the source, its masters, and every
+// proxy of either) is excluded: those are the same footage. All reads
+// finish before scoring, and scoring runs on the in-memory index with no
+// transaction open.
+func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit int) (*SimilarAssetsOutput, error) {
+	if s.smartSearch == nil {
+		return nil, huma.Error503ServiceUnavailable("smart search is not available on this server")
+	}
+	cfg := s.smartSearch.Config()
+	if !cfg.Usable() {
+		return nil, huma.Error503ServiceUnavailable("smart search is off: enable smartSearch.enabled and set faces.mlUrl (the Immich ML service)")
+	}
+	pairs, err := s.db.Reader.ListProxyMasters(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list proxies", err)
+	}
+	masters := make(map[int64][]int64, len(pairs))
+	proxies := make(map[int64][]int64, len(pairs))
+	for _, p := range pairs {
+		masters[p.ProxyID] = append(masters[p.ProxyID], p.MasterID)
+		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
+	}
+	family := append([]int64{sourceID}, masters[sourceID]...)
+	exclude := make(map[int64]bool, len(family))
+	for _, id := range family {
+		exclude[id] = true
+		for _, p := range proxies[id] {
+			exclude[p] = true
+		}
+	}
+	ids, err := s.db.LiveNodeIDs(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list live assets", err)
+	}
+
+	out := &SimilarAssetsOutput{}
+	out.Body.Assets = []similarAssetDTO{}
+	matches, err := s.smartSearch.Index().Similar(smartsearch.SimilarQuery{
+		Model: cfg.Model, Source: sourceID, IDs: ids, Masters: masters, Exclude: exclude, Max: limit,
+	})
+	switch {
+	case errors.Is(err, smartsearch.ErrNoVectors):
+		out.Body.Reason = noSmartVectorsReason
+		return out, nil
+	case errors.Is(err, smartsearch.ErrModel):
+		return nil, huma.Error503ServiceUnavailable("smart search is loading its index for model " + cfg.Model + "; try again shortly")
+	case err != nil:
+		return nil, huma.Error500InternalServerError("similar assets", err)
+	}
+	for _, m := range matches {
+		n, err := s.db.Reader.GetMediaNodeByID(ctx, m.NodeID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get asset", err)
+		}
+		out.Body.Assets = append(out.Body.Assets, similarAssetDTO{
+			ID:         n.ID,
+			NodeUUID:   n.NodeUuid,
+			FilePath:   n.FilePath,
+			FileName:   n.FileName,
+			ThumbState: n.ThumbState,
+			SmartMatch: &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs},
+		})
+	}
+	return out, nil
 }

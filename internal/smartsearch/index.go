@@ -7,6 +7,7 @@
 package smartsearch
 
 import (
+	"container/heap"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -234,6 +235,189 @@ func (x *Index) Search(q Query) ([]Match, error) {
 		out = out[:q.Max]
 	}
 	return out, nil
+}
+
+// ErrNoVectors is returned by Similar when the source node (and, for a
+// proxy, every one of its masters) has no frame vectors in the index.
+var ErrNoVectors = errors.New("smartsearch: source has no frame vectors")
+
+// SimilarQuery scores a node already in the index against the index:
+// image-to-image similarity, where Query is text-to-image.
+type SimilarQuery struct {
+	Model string
+	// Source is the node to compare against. Its own frames are used when
+	// it has any; otherwise (a proxy) the frames of its masters.
+	Source int64
+	// IDs are the candidates; nil scores every indexed node and every
+	// proxy of one.
+	IDs []int64
+	// Masters maps a proxy to its masters, as in Query: a candidate proxy
+	// scores as its best master.
+	Masters map[int64][]int64
+	// Exclude drops these candidates (the source and its proxy family).
+	Exclude map[int64]bool
+	// Max caps the result (0 = no cap).
+	Max int
+}
+
+// Similar returns the candidates most like q.Source, best first (ties by
+// id ascending). A candidate's score is the best cosine over every pair of
+// a source frame and one of its frames; FrameMs is the candidate's frame of
+// that pair. It returns ErrNoVectors when the source has no frames.
+//
+// The read lock is held only to snapshot the frame slices (Set replaces a
+// node's slice and never mutates one); the source x candidate scoring,
+// which costs up to frames-per-clip times a text query, runs without it so
+// the worker's Set and other queries are not held up behind it.
+func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
+	src, ids, frames, err := x.similarSnapshot(q)
+	if err != nil {
+		return nil, err
+	}
+	bestOf := func(id int64) (Match, bool) {
+		fs := frames[id]
+		if len(fs) == 0 {
+			return Match{}, false
+		}
+		m := Match{NodeID: id, Score: math.Inf(-1)}
+		for _, f := range fs {
+			for _, s := range src {
+				if v := f.dotQ(s); v > m.Score {
+					m.Score, m.FrameMs = v, f.ms
+				}
+			}
+		}
+		return m, true
+	}
+	top := matchTop{max: q.Max}
+	for _, id := range ids {
+		if q.Exclude[id] {
+			continue
+		}
+		if m, ok := bestOf(id); ok {
+			top.add(m)
+			continue
+		}
+		// A proxy has no vectors of its own and scores as its best master.
+		var best Match
+		found := false
+		for _, master := range q.Masters[id] {
+			if m, ok := bestOf(master); ok && (!found || m.Score > best.Score) {
+				best, found = m, true
+			}
+		}
+		if found {
+			best.NodeID = id
+			top.add(best)
+		}
+	}
+	return top.sorted(), nil
+}
+
+// matchRanksBefore orders matches best first: higher score, then lower id.
+func matchRanksBefore(a, b Match) bool {
+	if a.Score != b.Score {
+		return a.Score > b.Score
+	}
+	return a.NodeID < b.NodeID
+}
+
+// matchTop keeps the best max matches seen (every match when max is 0) as
+// a heap whose root is the worst kept one, so Similar holds O(limit)
+// matches rather than one per candidate.
+type matchTop struct {
+	max int
+	h   matchHeap
+}
+
+func (t *matchTop) add(m Match) {
+	if t.max <= 0 || len(t.h) < t.max {
+		heap.Push(&t.h, m)
+		return
+	}
+	if matchRanksBefore(m, t.h[0]) {
+		t.h[0] = m
+		heap.Fix(&t.h, 0)
+	}
+}
+
+// sorted returns the kept matches best first.
+func (t *matchTop) sorted() []Match {
+	out := []Match(t.h)
+	sort.Slice(out, func(i, j int) bool { return matchRanksBefore(out[i], out[j]) })
+	return out
+}
+
+// matchHeap is a heap with the worst-ranked match at the root.
+type matchHeap []Match
+
+func (h matchHeap) Len() int           { return len(h) }
+func (h matchHeap) Less(i, j int) bool { return matchRanksBefore(h[j], h[i]) }
+func (h matchHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *matchHeap) Push(x any)        { *h = append(*h, x.(Match)) }
+func (h *matchHeap) Pop() any {
+	old := *h
+	m := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return m
+}
+
+// similarSnapshot resolves, under the read lock, the source's frames, the
+// candidate ids and the frame slices of every candidate not in q.Exclude
+// and of every such candidate's masters; Similar skips q.Exclude itself.
+func (x *Index) similarSnapshot(q SimilarQuery) (src []qframe, ids []int64, frames map[int64][]qframe, err error) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	if q.Model != x.model {
+		return nil, nil, nil, fmt.Errorf("%w: index %q, query %q", ErrModel, x.model, q.Model)
+	}
+	src = x.nodes[q.Source]
+	if len(src) == 0 {
+		for _, master := range q.Masters[q.Source] {
+			src = append(src, x.nodes[master]...)
+		}
+	}
+	if len(src) == 0 {
+		return nil, nil, nil, ErrNoVectors
+	}
+	if q.IDs != nil {
+		ids = q.IDs
+	} else {
+		ids = make([]int64, 0, len(x.nodes)+len(q.Masters))
+		for id := range x.nodes {
+			ids = append(ids, id)
+		}
+		for id := range q.Masters {
+			if _, indexed := x.nodes[id]; !indexed {
+				ids = append(ids, id)
+			}
+		}
+	}
+	frames = make(map[int64][]qframe, len(ids))
+	for _, id := range ids {
+		if q.Exclude[id] {
+			continue
+		}
+		if fs, ok := x.nodes[id]; ok {
+			frames[id] = fs
+			continue
+		}
+		for _, master := range q.Masters[id] {
+			if fs, ok := x.nodes[master]; ok {
+				frames[master] = fs
+			}
+		}
+	}
+	return src, ids, frames, nil
+}
+
+// dotQ is the dot product of two quantised frames of the same dimension.
+func (f qframe) dotQ(o qframe) float64 {
+	var sum int32
+	for i, v := range f.q {
+		sum += int32(v) * int32(o.q[i])
+	}
+	return float64(sum) * float64(f.scale) * float64(o.scale)
 }
 
 // EncodeVec packs v as little-endian float32, the node_clip_frames BLOB.

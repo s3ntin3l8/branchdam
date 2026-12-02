@@ -56,7 +56,34 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 - **The `maxResults` cap.** A smart search returns at most `smartSearch.maxResults` (2000)
   assets. Paging past that returns nothing more; narrow the search with a filter instead.
 - **Errors.** `503` while smart search is off, while the service is unreachable, or while the
-  index is loading after a model change. Lists without `smart` are unaffected.
+  index still holds another model's vectors after a model change. Once the worker resets it,
+  searches see a partial index until the reload finishes. Lists without `smart` are
+  unaffected.
+
+## Similar assets
+
+`GET /api/v1/assets/{id}/similar?mode=semantic` (also MCP `find_similar` `mode: "semantic"`)
+finds assets that look like a given one by their frame vectors rather than by perceptual
+hash. `mode` defaults to `perceptual`, which is unchanged (`docs/schema.md` "Similar
+assets").
+
+- **Scoring.** The source's frame vectors (a proxy's: its master's) are compared with
+  every live (`ACTIVE`/`HIDDEN`) asset's. An asset's score is the best cosine over every
+  pair of a source frame and one of its frames; `smartMatch.frameMs` is the asset's frame of
+  that pair. A candidate proxy scores as its master, as in text search. Scoring runs on the
+  in-memory index with no transaction open; nothing calls the Immich ML service.
+- **Excluded.** The source itself, its masters and every proxy of either (the same
+  footage). `TRASHED`, `MISSING` and `ARCHIVED` assets are never candidates.
+- **Result.** The best `limit` (default 20, maximum 100), best first, ties by id; only
+  those `limit` are kept while scoring. Each asset
+  carries `smartMatch: {score, frameMs}` and no `distance`; `maxDistance` is ignored.
+  `minScorePercent` and `maxResults` do not apply: they are tuned for text-to-image scores,
+  and image-to-image scores run much higher.
+- **No vectors.** A source the worker has not embedded (yet), or one it skipped, returns an
+  empty `assets` list and `reason` `no_smart_vectors`.
+- **Errors.** `503` while smart search is off or the index still holds another model's
+  vectors after a model change. Once the worker resets it, requests see a partial index (a
+  partial ranking, or `no_smart_vectors`) until the reload finishes.
 
 ## Quality scores
 
