@@ -32,6 +32,15 @@ describe("collectionHref", () => {
     expect(collectionQueryFromParams(params, 99)).toEqual(query);
   });
 
+  it("round-trips the undescribed filter", () => {
+    const query = collectionQueryFromParams(new URLSearchParams("undescribed=true&tag=boat"), 0);
+    expect(query).toEqual({ tag: "boat", undescribed: true });
+    const back = new URLSearchParams(collectionHref(5, query).slice("/assets?".length));
+    expect(back.get("undescribed")).toBe("true");
+    expect(collectionQueryFromParams(back, 0)).toEqual(query);
+    expect(collectionQueryFromParams(new URLSearchParams("undescribed=false"), 0)).toEqual({});
+  });
+
   it("round-trips capture days, rating, label, minimum quality and altitude", () => {
     const params = new URLSearchParams("capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red&minQuality=73&minAltitude=15.5&maxAltitude=120");
     const query = collectionQueryFromParams(params, 0);

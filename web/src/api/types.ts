@@ -994,6 +994,8 @@ export interface CollectionQuery {
   lifecycleState?: string;
   storageLocationId?: number;
   unlinkedOnly?: boolean;
+  // undescribed keeps assets with no description from any source.
+  undescribed?: boolean;
   uploadedByUserId?: number;
   // RFC 3339 instants, half-open [capturedFrom, capturedTo).
   capturedFrom?: string;

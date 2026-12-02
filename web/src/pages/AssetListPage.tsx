@@ -91,6 +91,7 @@ export default function AssetListPage() {
     searchParams.get("storageLocationId") && Number.isFinite(rawStorageLocationId) ? rawStorageLocationId : undefined;
   const lifecycleState = (searchParams.get("lifecycleState") as Asset["lifecycleState"]) || "";
   const unlinkedOnly = searchParams.get("unlinkedOnly") === "true";
+  const undescribed = searchParams.get("undescribed") === "true";
   const myUploads = searchParams.get("myUploads") === "true";
   // ?uploadedByUserId= is a literal uploader id, set when a smart
   // collection is opened (a shared "Anna's uploads" means Anna for all).
@@ -150,6 +151,7 @@ export default function AssetListPage() {
     storageLocationId,
     lifecycleState: lifecycleState || undefined,
     unlinkedOnly: unlinkedOnly || undefined,
+    undescribed: undescribed || undefined,
     uploadedByUserId: effectiveMyUploads ? myUserID : urlUploadedBy,
     q: q || undefined,
     tag: tag || undefined,
@@ -525,7 +527,7 @@ export default function AssetListPage() {
   };
 
   const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hasMetadataConflicts || cameraModel || graphStatus || storageLocationId || unlinkedOnly || effectiveMyUploads || urlUploadedBy
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hasMetadataConflicts || cameraModel || graphStatus || storageLocationId || unlinkedOnly || undescribed || effectiveMyUploads || urlUploadedBy
   );
   const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
   // "Empty trash" deletes every trashed asset the caller may delete, with
@@ -998,6 +1000,21 @@ export default function AssetListPage() {
             </label>
           </div>
 
+          {/* Undescribed Only Checkbox: assets with no description from
+              any source (user or assistant). */}
+          <div className="flex items-center pb-2 space-x-2">
+            <input
+              type="checkbox"
+              id="undescribed-checkbox"
+              checked={undescribed}
+              onChange={(e) => updateFilters({ undescribed: e.target.checked ? "true" : null })}
+              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+            />
+            <label htmlFor="undescribed-checkbox" className="text-neutral-300 font-medium select-none cursor-pointer">
+              Undescribed Only
+            </label>
+          </div>
+
           {/* My Uploads Checkbox. Disabled when the request has no
               resolved attribution user id (machine/anonymous
               principal, or a deployment that hasn't wired attribution)
@@ -1035,6 +1052,22 @@ export default function AssetListPage() {
                   type="button"
                   onClick={() => updateFilters({ uploadedByUserId: null })}
                   aria-label="Remove uploader filter"
+                  className="text-neutral-400 hover:text-neutral-200"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          )}
+
+          {undescribed && (
+            <div className="flex items-center pb-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+                Undescribed
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ undescribed: null })}
+                  aria-label="Remove undescribed filter"
                   className="text-neutral-400 hover:text-neutral-200"
                 >
                   ×

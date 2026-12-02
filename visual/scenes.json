@@ -109,6 +109,12 @@
       "settle": "text=DSC01101.ARW"
     },
     {
+      "name": "assets-undescribed",
+      "path": "/assets?undescribed=true",
+      "tags": ["check", "audit"],
+      "settle": "[aria-label=\"Remove undescribed filter\"]"
+    },
+    {
       "name": "asset-graph",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],

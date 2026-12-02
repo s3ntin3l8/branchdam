@@ -133,6 +133,19 @@ describe("CollectionsPage", () => {
     );
   });
 
+  it("summarizes a saved undescribed filter and includes it in the link", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [{ ...MINE, query: { tag: "boat", undescribed: true } }],
+    });
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+    expect(mine).toHaveTextContent("#boat · undescribed");
+    expect(within(mine).getByRole("link", { name: MINE.name })).toHaveAttribute(
+      "href",
+      "/assets?tag=boat&undescribed=true&collection=1",
+    );
+  });
+
   it("flags a stored query that no longer validates instead of summarising it", async () => {
     vi.mocked(api.listCollections).mockResolvedValue({
       collections: [{ ...MINE, query: {}, queryValid: false }],

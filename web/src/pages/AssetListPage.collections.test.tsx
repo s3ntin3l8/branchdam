@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Collection } from "../api/types";
+import { collectionHref } from "../lib/collectionParams";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -93,6 +94,23 @@ describe("AssetListPage smart collections", () => {
         name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7, minQuality: 73 },
       }),
     );
+  });
+
+  it("saves the undescribed filter and re-applies it when the collection is opened", async () => {
+    vi.mocked(api.createCollection).mockResolvedValue({ ...LISBON, id: 9, name: "To describe", shared: false, ownerUserId: 7 });
+    const { unmount } = renderAt("/assets?undescribed=true");
+    await userEvent.click(await screen.findByRole("button", { name: "Save as collection" }));
+    await userEvent.type(screen.getByLabelText("Name"), "To describe");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.createCollection).toHaveBeenCalledWith({ name: "To describe", shared: false, query: { undescribed: true } }),
+    );
+    unmount();
+
+    vi.mocked(api.listAssets).mockClear();
+    renderAt(collectionHref(9, { undescribed: true }));
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ undescribed: true })));
+    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
   });
 
   it("drops the chip when a filter changes", async () => {
