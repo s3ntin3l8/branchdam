@@ -679,7 +679,7 @@ var metadataFields = []Field{
 		Doc:      "Resolve each asset's GPS point (own EXIF, a DJI telemetry proxy, or its parent) to city, region and country offline, and match it against named places. Manual locations are never changed.",
 	},
 	{
-		Key:   "cameraClockOffsets",
+		Key:   cameraClockOffsetsKey,
 		Type:  KindCameraClockOffsetList,
 		Label: "Camera Clock Offsets",
 		Group: "Metadata",
@@ -721,7 +721,7 @@ var metadataFields = []Field{
 			return nil
 		},
 		Editable: true,
-		Doc:      "Per-camera clock offsets (in seconds) added to capture time when matching location suggestions. Keyed by camera serial, falling back to camera model.",
+		Doc:      "Seconds added to recorded capture time. Keyed by camera serial, or by model for assets without a serial.",
 	},
 	{
 		Key:      "metadata.defaultTimezone",

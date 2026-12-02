@@ -165,6 +165,9 @@ export interface Asset {
   storageLocationId: number;
   originalDocumentId?: string;
   cameraModel?: string;
+  cameraSerial?: string;
+  capturedAtUnix?: number;
+  capturedAtRawUnix?: number;
   thumbState: ThumbState;
   // uploadedByUserID carries the resolved attribution user id from
   // media_nodes.uploaded_by_user_id (migration 00020). Optional: legacy
@@ -1161,6 +1164,13 @@ export type SettingsFieldType =
   | "pathRewriteList"
   | "cameraClockOffsetList"
   | "cameraTimezoneList";
+
+export type CaptureClockReference = {
+  frameMs: number;
+} & (
+  | { referenceNodeId: number; referenceFrameMs: number }
+  | { trueTimeMs: number }
+);
 
 export interface CameraClockOffset {
   camera: string;

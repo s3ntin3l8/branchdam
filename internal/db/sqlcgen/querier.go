@@ -18,7 +18,9 @@ type Querier interface {
 	// The device authenticated with rotation-minted key ?1 for the first
 	// time (00043). Zero rows when another request already adopted it.
 	AdoptRotatedKey(ctx context.Context, arg AdoptRotatedKeyParams) (int64, error)
+	AdvanceCameraClockOffset(ctx context.Context, arg AdvanceCameraClockOffsetParams) error
 	AgentCreatedVirtualNode(ctx context.Context, arg AgentCreatedVirtualNodeParams) (bool, error)
+	ApplyNodeClockOffset(ctx context.Context, arg ApplyNodeClockOffsetParams) error
 	// Step 1 of a version collision (docs/schema.md fix #3): archive the OLD
 	// row FIRST, before inserting the new one. The partial unique index
 	// (WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')) means a live row and a new live
@@ -38,12 +40,14 @@ type Querier interface {
 	// Phase 1 (#32): a WATCH job torn down by a clean shutdown ends CANCELLED,
 	// not FAILED -- only a watcher that died on its own is a failure.
 	CancelScanJob(ctx context.Context, id int64) error
+	// Recheck inside the edge transaction: a settings change or partial camera
+	// backfill may have moved either clip between lookup and commit.
+	CaptureTimesStillAligned(ctx context.Context, arg CaptureTimesStillAlignedParams) (bool, error)
 	// A writer re-adding a tag held by a lower source takes the row. A person
 	// (source user) takes any non-user row; an assistant takes a projected one
 	// (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
-	ClearCameraClockOffsets(ctx context.Context) error
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
 	// The counterpart of UpdateMediaNodeFullHash, which cannot express the
 	// clearing case: it always writes a hash and always sets
@@ -334,6 +338,7 @@ type Querier interface {
 	// can re-derive what a lower source (embedded, lineage) would project there.
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
 	DeleteAutoTag(ctx context.Context, arg DeleteAutoTagParams) error
+	DeleteCameraClockOffset(ctx context.Context, camera string) error
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
@@ -463,8 +468,11 @@ type Querier interface {
 	// actor_audit and scan_jobs.started_by_user_id. The DO UPDATE SET trick
 	// (see CreateAttributionUser) keeps RETURNING returning a row on conflict.
 	EnsureSystemUser(ctx context.Context) (int64, error)
+	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)
+	FinishCameraClockOffset(ctx context.Context, camera string) error
+	FinishCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	GetAgentEventByUUID(ctx context.Context, eventUuid string) (GetAgentEventByUUIDRow, error)
 	GetAgentEventByUUIDAndAgent(ctx context.Context, arg GetAgentEventByUUIDAndAgentParams) (GetAgentEventByUUIDAndAgentRow, error)
 	GetAgentScratchTelemetry(ctx context.Context, agentID string) (AgentScratchTelemetry, error)
@@ -541,6 +549,7 @@ type Querier interface {
 	GetMediaNodesByUUIDs(ctx context.Context, nodeUuids string) ([]GetMediaNodesByUUIDsRow, error)
 	GetNodeCapturedAt(ctx context.Context, id int64) (sql.NullInt64, error)
 	GetNodeCreator(ctx context.Context, nodeUuid string) (string, error)
+	GetNodeDesiredClockOffset(ctx context.Context, id int64) (int64, error)
 	GetNodeLocation(ctx context.Context, nodeID int64) (NodeLocation, error)
 	// Reads a single internal metadata value (e.g. internal:phash_source) for
 	// scan settlement checks and graph Tier-3 video pHash handling.
@@ -554,6 +563,7 @@ type Querier interface {
 	// matches -- the index narrows the scan to the small set of
 	// in-flight tokens, not the entire history.
 	GetPasswordResetTokenByHash(ctx context.Context, arg GetPasswordResetTokenByHashParams) (PasswordResetToken, error)
+	GetPendingCameraClockOffset(ctx context.Context, camera string) (int64, error)
 	GetPlace(ctx context.Context, id int64) (Place, error)
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
@@ -670,7 +680,8 @@ type Querier interface {
 	InsertLineageTag(ctx context.Context, arg InsertLineageTagParams) (int64, error)
 	// One proposal per asset while it awaits review: the partial unique index
 	// on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
-	// the conflict makes this statement return no row.
+	// the conflict makes this statement return no row. The offset comparison
+	// also drops suggestions computed against an older clock setting.
 	// A point a person rejected is never proposed again. The guard sits in
 	// the statement rather than in the caller, so it is evaluated on the
 	// writer inside the transaction: a rejection that lands between the
@@ -833,8 +844,8 @@ type Querier interface {
 	// id, with the evidence the zone order may use: the node's OWN GPS (exiftool
 	// Composite:GPS* rows, never node_locations, which can be inherited or
 	// suggested) and the zone (and the step that chose it) a previous run
-	// already applied. Keyset-paged so no
-	// statement holds the reader longer than one batch.
+	// already applied. Keyset-paged so no statement holds the reader longer than
+	// one batch.
 	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Every stored frame vector of one model, for loading the in-memory index.
@@ -853,6 +864,7 @@ type Querier interface {
 	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
+	ListClockOffsetBatch(ctx context.Context, arg ListClockOffsetBatchParams) ([]ListClockOffsetBatchRow, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:
@@ -1059,9 +1071,6 @@ type Querier interface {
 	// would never be written. That keeps the candidate set draining -- an
 	// asset whose neighbours never arrive leaves it, instead of being
 	// examined on every pass forever.
-	// Per-camera clock offsets (keyed by camera_serial, falling back to
-	// camera_model) are added to both the candidate's and each neighbour's
-	// captured_at_unix before the window comparison.
 	ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error)
 	// The located live nodes whose capture time falls inside the window around
 	// a candidate's, with the point each one carries. Only first-hand points
@@ -1203,6 +1212,7 @@ type Querier interface {
 	// ScheduleAgentEventRetry stays PENDING but is skipped until then, so it
 	// neither blocks the queue head nor burns its retry budget in seconds.
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
+	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
 	// Claim eligible PENDING thumbnails oldest-first by id, using 00007's
 	// partial pending index. Skip rows in backoff, rows at the retry limit,
 	// and lifecycle states without live media to read.
@@ -1339,8 +1349,8 @@ type Querier interface {
 	// (rules.go) and docs/smart-search.md.
 	ListTagRules(ctx context.Context) ([]TagRule, error)
 	// Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
-	// camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
-	// excluding a given node ID.
+	// a camera serial, or a model when one serial is missing, within the
+	// corrected capture-time window. Model lookup is enabled only for video.
 	ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error)
 	// Reverse lookup when a master with document_id arrives: find live UNLINKED
 	// children whose XMP:OriginalDocumentID matches it, capped at ?2 rows.
@@ -1396,6 +1406,7 @@ type Querier interface {
 	ListVerifiedTier3Ancestors(ctx context.Context, id int64) ([]ListVerifiedTier3AncestorsRow, error)
 	// The caller's own collections plus every shared one, by name then id.
 	ListVisibleSavedSearches(ctx context.Context, userID int64) ([]ListVisibleSavedSearchesRow, error)
+	LocationSuggestionOffsetsCurrent(ctx context.Context, id int64) (bool, error)
 	// Backs POST /api/v1/assets/{id}/sync/retry (handleSyncRetry, #156): an
 	// explicit operator "try again" action on a PUSH_FAILED row, bypassing
 	// ResetRemoteSyncStateFailed's retry_count bound by design (see that
@@ -1497,6 +1508,7 @@ type Querier interface {
 	// Returns no rows (sql.ErrNoRows) when the caller is already on the
 	// newest active key.
 	NewestActiveKeyForPairing(ctx context.Context, arg NewestActiveKeyForPairingParams) (DevicePairingKey, error)
+	NextPendingCameraClockOffset(ctx context.Context) (PendingCameraClockOffset, error)
 	// Bootstrap-specific variant of PromoteUserToAdmin: sets is_admin = 1
 	// AND clears disabled_at for the ansible-bootstrap service account.
 	// Reactivation is correct HERE and only here: the operator re-running
@@ -1527,6 +1539,8 @@ type Querier interface {
 	// are older than the cutoff timestamp, preventing unbounded table accumulation
 	// across server restarts while preserving active or eventful jobs.
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
+	QueueCameraClockOffset(ctx context.Context, camera string) error
+	QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	// Pillar 5 move detection, applied: the id and node_uuid never change, so
 	// every edge referencing this node (as parent or child) survives the move
 	// untouched -- no CASCADE, no rewrite needed.

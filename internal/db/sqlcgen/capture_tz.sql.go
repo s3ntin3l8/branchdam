@@ -64,8 +64,8 @@ type ListCaptureTZBackfillCandidatesRow struct {
 // id, with the evidence the zone order may use: the node's OWN GPS (exiftool
 // Composite:GPS* rows, never node_locations, which can be inherited or
 // suggested) and the zone (and the step that chose it) a previous run
-// already applied. Keyset-paged so no
-// statement holds the reader longer than one batch.
+// already applied. Keyset-paged so no statement holds the reader longer than
+// one batch.
 func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCaptureTZBackfillCandidates, arg.AfterID, arg.PageSize)
 	if err != nil {

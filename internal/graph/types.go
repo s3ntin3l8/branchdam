@@ -37,13 +37,14 @@ type Node struct {
 // persisted. Engine merges candidates from every resolver, applies the
 // confidence threshold, and commits survivors.
 type Candidate struct {
-	ParentID   int64
-	ChildID    int64
-	Rel        string // relationship_type
-	Confidence float64
-	Tier       int
-	Resolver   string
-	Evidence   map[string]any
+	ParentID          int64
+	ChildID           int64
+	Rel               string // relationship_type
+	Confidence        float64
+	Tier              int
+	Resolver          string
+	Evidence          map[string]any
+	checkCaptureTimes bool
 }
 
 // Lookup is the read-only view into live nodes a Resolver needs. Backed by
@@ -58,7 +59,7 @@ type Lookup interface {
 	ByFilenameStem(ctx context.Context, stem string) ([]Node, error)
 	// BySpatialTemporal returns candidate parents sharing camera_serial within a
 	// window of capturedAt, excluding excludeID.
-	BySpatialTemporal(ctx context.Context, cameraSerial string, capturedAt time.Time, window time.Duration, excludeID int64) ([]Node, error)
+	BySpatialTemporal(ctx context.Context, cameraSerial, cameraModel string, capturedAt time.Time, window time.Duration, excludeID int64) ([]Node, error)
 	// ByPath returns the live node at exact file_path, or nil if not found.
 	ByPath(ctx context.Context, filePath string) (*Node, error)
 	// ByFileName returns live nodes sharing exact file_name.

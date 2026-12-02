@@ -20,6 +20,20 @@ export async function beforeScene({ context, scene }) {
       await route.fulfill({ response, json: { ...await response.json(), enabled: false } });
     });
   }
+  if (scene.name === "asset-capture-clock") {
+    await context.route(/\/api\/v1\/assets\/\d+$/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: {
+          ...await response.json(),
+          cameraSerial: "CAM-1101",
+          capturedAtUnix: 1792058400,
+          capturedAtRawUnix: 1792054800,
+        },
+      });
+    });
+  }
   if (scene.name === "asset-duplicate-copies") {
     await context.route(/\/api\/v1\/assets\/\d+$/, async (route) => {
       const response = await route.fetch();
@@ -109,6 +123,11 @@ export async function beforeScene({ context, scene }) {
 }
 
 export async function settle({ page, scene }) {
+  if (scene.name === "asset-capture-clock") {
+    const disclosure = page.getByText("Set offset from a reference", { exact: true });
+    if (await disclosure.isVisible()) await disclosure.click();
+  }
+
   if (scene.name === "asset-metadata-conflicts") {
     // The merge base has no conflict disclosure.
     const chip = page.getByText("3 metadata conflicts", { exact: true });

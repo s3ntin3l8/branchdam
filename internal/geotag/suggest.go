@@ -30,11 +30,8 @@ package geotag
 //     ties going to the lowest id.
 //  5. A (node, point) a person rejected is never proposed again.
 //
-// Per-camera clock offsets (cameraClockOffsets, keyed by camera_serial
-// falling back to camera_model) are synced into camera_clock_offsets
-// before the pass and applied to both sides of the window comparison so
-// a camera whose clock has no timezone still matches phone clips and
-// still matches its own clips symmetrically.
+// The catalogue projects per-camera clock offsets onto both sides of the
+// comparison before the suggestion pass uses the indexed corrected values.
 //
 // This step never writes node_locations. Only a person's confirm does
 // that (SetUserLocationTx), which is why a proposal can sit in the queue
@@ -46,13 +43,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
-	"slices"
-	"strings"
 	"time"
 
-	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 )
@@ -126,10 +119,6 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	if w.db == nil {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
-	maxOffset, err := w.syncCameraClockOffsets(ctx)
-	if err != nil {
-		return stats, err
-	}
 	window := int64(SuggestionWindow / time.Second)
 	after := w.suggestResumePoint()
 	budget := w.suggestBudget
@@ -147,14 +136,35 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		if remaining := int64(budget - examined); remaining < lim {
 			lim = remaining
 		}
-		candidates, err := w.db.Reader.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
-			AfterID:          after,
-			WindowSeconds:    sql.NullInt64{Int64: window, Valid: true},
-			MaxOffsetSeconds: sql.NullInt64{Int64: maxOffset, Valid: true},
-			Lim:              lim,
+		var candidates []sqlcgen.ListLocationSuggestionCandidatesRow
+		var neighbours []sqlcgen.ListLocationSuggestionNeighboursRow
+		var maxID int64
+		err := w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			candidates, err = q.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
+				AfterID:       after,
+				WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
+				Lim:           lim,
+			})
+			if err != nil {
+				return fmt.Errorf("list location suggestion candidates: %w", err)
+			}
+			if len(candidates) == 0 {
+				return nil
+			}
+			maxID = candidates[len(candidates)-1].NodeID
+			neighbours, err = q.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
+				WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
+				AfterID:       after,
+				MaxID:         maxID,
+			})
+			if err != nil {
+				return fmt.Errorf("list location suggestion neighbours: %w", err)
+			}
+			return nil
 		})
 		if err != nil {
-			return stats, fmt.Errorf("list location suggestion candidates: %w", err)
+			return stats, err
 		}
 		if len(candidates) == 0 {
 			// The end of the candidate set: the next sweep starts over.
@@ -163,16 +173,6 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		}
 		examined += len(candidates)
 		stats.Candidates += len(candidates)
-		maxID := candidates[len(candidates)-1].NodeID
-		neighbours, err := w.db.Reader.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
-			WindowSeconds:    sql.NullInt64{Int64: window, Valid: true},
-			MaxOffsetSeconds: sql.NullInt64{Int64: maxOffset, Valid: true},
-			AfterID:          after,
-			MaxID:            maxID,
-		})
-		if err != nil {
-			return stats, fmt.Errorf("list location suggestion neighbours: %w", err)
-		}
 		proposals := buildSuggestions(candidates, neighbours)
 		if len(proposals) > 0 {
 			// The count is only added once the transaction committed: a
@@ -216,88 +216,6 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	// passes.
 	w.setSuggestResumePoint(after)
 	return stats, nil
-}
-
-// syncCameraClockOffsets reconciles camera_clock_offsets with the worker's
-// live offset list, writing only when the set actually changed. When it
-// changes, the suggestion cursor resets to 0 so candidates skipped under the
-// previous offsets are reconsidered on this pass. It returns the largest
-// absolute offset in seconds (0 when empty) so the SQL queries can keep a
-// bounded index range scan on captured_at_unix.
-func (w *Worker) syncCameraClockOffsets(ctx context.Context) (int64, error) {
-	var desired []config.CameraClockOffset
-	if w.cameraOffsets != nil {
-		desired = w.cameraOffsets()
-	}
-	want := make(map[string]int64, len(desired))
-	var maxOffset int64
-	for _, entry := range desired {
-		cam := strings.TrimSpace(entry.Camera)
-		if cam == "" {
-			continue
-		}
-		off := int64(entry.OffsetSeconds)
-		if off > config.MaxCameraClockOffsetSeconds {
-			slog.Warn("geotag: clamping camera clock offset above maximum",
-				"camera", cam, "offsetSeconds", off, "max", config.MaxCameraClockOffsetSeconds)
-			off = config.MaxCameraClockOffsetSeconds
-		} else if off < -config.MaxCameraClockOffsetSeconds {
-			slog.Warn("geotag: clamping camera clock offset below minimum",
-				"camera", cam, "offsetSeconds", off, "min", -config.MaxCameraClockOffsetSeconds)
-			off = -config.MaxCameraClockOffsetSeconds
-		}
-		want[cam] = off
-		abs := off
-		if abs < 0 {
-			abs = -abs
-		}
-		if abs > maxOffset {
-			maxOffset = abs
-		}
-	}
-	existing, err := w.db.Reader.ListCameraClockOffsets(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("list camera clock offsets: %w", err)
-	}
-	if offsetsEqual(existing, want) {
-		return maxOffset, nil
-	}
-	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		if err := q.ClearCameraClockOffsets(ctx); err != nil {
-			return err
-		}
-		keys := make([]string, 0, len(want))
-		for k := range want {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			if err := q.UpsertCameraClockOffset(ctx, sqlcgen.UpsertCameraClockOffsetParams{
-				Camera:        k,
-				OffsetSeconds: want[k],
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return 0, fmt.Errorf("sync camera clock offsets: %w", err)
-	}
-	w.setSuggestResumePoint(0)
-	return maxOffset, nil
-}
-
-func offsetsEqual(existing []sqlcgen.CameraClockOffset, want map[string]int64) bool {
-	if len(existing) != len(want) {
-		return false
-	}
-	for _, row := range existing {
-		v, ok := want[row.Camera]
-		if !ok || v != row.OffsetSeconds {
-			return false
-		}
-	}
-	return true
 }
 
 // suggestResumePoint is the node id the next suggestion pass resumes
@@ -346,7 +264,7 @@ func buildSuggestions(
 	}
 	var proposals []suggestionProposal
 	for _, candidate := range candidates {
-		if !candidate.CapturedAtUnix.Valid {
+		if !candidate.CapturedAtCorrectedUnix.Valid {
 			continue
 		}
 		matched := byCandidate[candidate.NodeID]
@@ -373,11 +291,11 @@ func buildSuggestions(
 		}
 		// The point of the clip closest in time (with offsets applied); ties
 		// go to the lowest id, which the sorted-by-id order below settles.
-		candAdjusted := candidate.CapturedAtUnix.Int64 + candidate.OffsetSeconds
+		candAdjusted := candidate.CapturedAtCorrectedUnix.Int64
 		basis := matched[0]
-		bestDelta := deltaSeconds(basis.capturedAt+basis.offsetSeconds, candAdjusted)
+		bestDelta := deltaSeconds(basis.capturedAt, candAdjusted)
 		for _, n := range matched[1:] {
-			if d := deltaSeconds(n.capturedAt+n.offsetSeconds, candAdjusted); d < bestDelta {
+			if d := deltaSeconds(n.capturedAt, candAdjusted); d < bestDelta {
 				basis = n
 				bestDelta = d
 			}

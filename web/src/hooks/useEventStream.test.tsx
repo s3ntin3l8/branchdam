@@ -71,6 +71,7 @@ describe("useEventStream", () => {
       { id: 1, query: { hasMetadataConflicts: true } },
       { id: 2, query: {} },
       { id: 3, query: { smart: "sunset" } },
+      { id: 4, query: { capturedTo: "2026-09-07T00:00:00Z" } },
     ] });
 
     renderHook(() => useEventStream({ enabled: true }), { wrapper: wrapper(queryClient) });
@@ -130,6 +131,7 @@ describe("useEventStream", () => {
       ["tag-rule-suggestions"],
       ["collection-count", 1],
       ["collection-count", 3],
+      ["collection-count", 4],
       ["collections"],
       ["smart-search-status"],
     ]);

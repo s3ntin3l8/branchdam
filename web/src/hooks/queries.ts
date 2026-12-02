@@ -191,6 +191,17 @@ export function usePutSettings() {
   });
 }
 
+export function useSetCaptureClockOffset(assetId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: import("../api/types").CaptureClockReference) => api.setCaptureClockOffset(assetId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-entries"] });
+    },
+  });
+}
+
 // useRestartServer backs both the Settings page's "Restart server" card and
 // the Storage Health page's conditional "Restart to apply" button -- same
 // mutation, same POST /api/v1/restart. The server is briefly unreachable

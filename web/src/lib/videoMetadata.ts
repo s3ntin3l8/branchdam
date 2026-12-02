@@ -81,3 +81,9 @@ export function summarizeVideoProduction(rows: Row[]): VideoProductionField[] {
   for (const [label, key] of NAMING_FIELDS) push(label, byKey.get(key));
   return out;
 }
+
+const PREVIEWABLE_VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv"]);
+
+export function isPreviewableVideo(ext: string): boolean {
+  return PREVIEWABLE_VIDEO_EXTENSIONS.has(ext.toLowerCase());
+}

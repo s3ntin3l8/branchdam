@@ -31,7 +31,7 @@ func (m *mockLookup) ByFilenameStem(_ context.Context, stem string) ([]graph.Nod
 	return nil, nil
 }
 
-func (m *mockLookup) BySpatialTemporal(_ context.Context, _ string, _ time.Time, _ time.Duration, _ int64) ([]graph.Node, error) {
+func (m *mockLookup) BySpatialTemporal(_ context.Context, _, _ string, _ time.Time, _ time.Duration, _ int64) ([]graph.Node, error) {
 	return nil, nil
 }
 

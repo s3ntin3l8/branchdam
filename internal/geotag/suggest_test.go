@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/s3ntin3l8/branchdam/internal/captureclock"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/settings"
 )
 
 // The base time the clips below are shot around: 2026-03-14T10:00:00Z.
@@ -448,6 +450,21 @@ func (e *env) capturedCameraNode(folder, ext string, captureShiftSeconds int, up
 	return id
 }
 
+func (e *env) applyCameraClockOffsets(offsets []config.CameraClockOffset) {
+	e.t.Helper()
+	ctx := context.Background()
+	store, err := settings.NewStore(ctx, e.db, config.Config{}, nil, nil)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := store.Apply(ctx, map[string]any{"cameraClockOffsets": offsets}, nil, "test"); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := captureclock.Process(ctx, e.db, nil, func() {}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func TestSuggestionCameraClockOffsetBySerial(t *testing.T) {
 	e := newEnv(t)
 	// Phone at +2h 05m (7500s) with GPS; camera at 0s with no GPS.
@@ -467,8 +484,8 @@ func TestSuggestionCameraClockOffsetBySerial(t *testing.T) {
 
 	// With +2h (7200s) offset on the camera's serial, they are 5m apart.
 	offsets := []config.CameraClockOffset{{Camera: "SN-CAM-1", OffsetSeconds: 7200}}
-	wOffset := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
-	s, err = wOffset.Run(context.Background())
+	e.applyCameraClockOffsets(offsets)
+	s, err = w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run with offset: %v", err)
 	}
@@ -498,7 +515,8 @@ func TestSuggestionCameraClockOffsetFallbackToModel(t *testing.T) {
 	camWithSerial := e.capturedCameraNode("camera", ".MP4", 0, 0, "SN-OTHER", "Sony A7IV")
 
 	offsets := []config.CameraClockOffset{{Camera: "Sony A7IV", OffsetSeconds: 7200}}
-	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	e.applyCameraClockOffsets(offsets)
+	w := NewWorker(e.db, nil, nil)
 	s, err := w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -530,7 +548,8 @@ func TestSuggestionCameraClockOffsetSymmetricBothSides(t *testing.T) {
 	phoneUnlocated := e.capturedNode("phone", ".MOV", 7500, 0)
 
 	offsets := []config.CameraClockOffset{{Camera: "SN-SYM", OffsetSeconds: 7200}}
-	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	e.applyCameraClockOffsets(offsets)
+	w := NewWorker(e.db, nil, nil)
 	s, err := w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -572,7 +591,8 @@ func TestSuggestionCameraClockOffsetTooSmallYieldsNoProposal(t *testing.T) {
 
 	// +1h (3600s) leaves a 65-minute gap, still outside the 30-minute window.
 	offsets := []config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 3600}}
-	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }))
+	e.applyCameraClockOffsets(offsets)
+	w := NewWorker(e.db, nil, nil)
 	s, err := w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -583,7 +603,7 @@ func TestSuggestionCameraClockOffsetTooSmallYieldsNoProposal(t *testing.T) {
 
 	// Updating the offset live (same Worker, new offset value) brings it
 	// inside the window on the next Run.
-	offsets = []config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 7200}}
+	e.applyCameraClockOffsets([]config.CameraClockOffset{{Camera: "SN-SMALL", OffsetSeconds: 7200}})
 	s, err = w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run after live offset update: %v", err)
@@ -602,10 +622,8 @@ func TestSuggestionCameraClockOffsetRespectsBudget(t *testing.T) {
 	}
 
 	offsets := []config.CameraClockOffset{{Camera: "SN-BUDGET", OffsetSeconds: 7200}}
-	w := NewWorker(e.db, nil, nil,
-		WithSuggestBudget(2),
-		WithCameraClockOffsets(func() []config.CameraClockOffset { return offsets }),
-	)
+	e.applyCameraClockOffsets(offsets)
+	w := NewWorker(e.db, nil, nil, WithSuggestBudget(2))
 	s1, err := w.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run 1: %v", err)
@@ -626,33 +644,5 @@ func TestSuggestionCameraClockOffsetRespectsBudget(t *testing.T) {
 	}
 	if s3.Candidates != 1 || s3.Suggested != 1 {
 		t.Fatalf("Run 3: got %+v, want Candidates=1 Suggested=1", s3)
-	}
-}
-
-func TestSyncCameraClockOffsetsClampsOutOfRange(t *testing.T) {
-	e := newEnv(t)
-	w := NewWorker(e.db, nil, nil, WithCameraClockOffsets(func() []config.CameraClockOffset {
-		return []config.CameraClockOffset{
-			{Camera: "SN-HIGH", OffsetSeconds: 99999999},
-			{Camera: "SN-LOW", OffsetSeconds: -99999999},
-		}
-	}))
-	maxOff, err := w.syncCameraClockOffsets(context.Background())
-	if err != nil {
-		t.Fatalf("syncCameraClockOffsets: %v", err)
-	}
-	if maxOff != config.MaxCameraClockOffsetSeconds {
-		t.Fatalf("maxOff = %d, want %d", maxOff, config.MaxCameraClockOffsetSeconds)
-	}
-	rows, err := e.db.Reader.ListCameraClockOffsets(context.Background())
-	if err != nil {
-		t.Fatalf("ListCameraClockOffsets: %v", err)
-	}
-	got := map[string]int64{}
-	for _, r := range rows {
-		got[r.Camera] = r.OffsetSeconds
-	}
-	if got["SN-HIGH"] != config.MaxCameraClockOffsetSeconds || got["SN-LOW"] != -config.MaxCameraClockOffsetSeconds {
-		t.Fatalf("clamped offsets = %+v, want ±%d", got, config.MaxCameraClockOffsetSeconds)
 	}
 }

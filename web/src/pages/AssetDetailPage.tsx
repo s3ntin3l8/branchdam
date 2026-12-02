@@ -16,6 +16,7 @@ import {
   useStorageLocations,
 } from "../hooks/queries";
 import AssetGraphCanvas from "../components/AssetGraphCanvas";
+import AssetCaptureTime from "../components/AssetCaptureTime";
 import AssetMediaPreview from "../components/AssetMediaPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
@@ -705,6 +706,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
       <section>
         <h2 className="mb-2 text-sm font-medium text-neutral-400">Media Preview</h2>
         <AssetMediaPreview asset={asset} lineage={lineage} />
+        <AssetCaptureTime asset={asset} />
       </section>
 
       <section>

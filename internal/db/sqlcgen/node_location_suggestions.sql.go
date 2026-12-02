@@ -10,19 +10,10 @@ import (
 	"database/sql"
 )
 
-const clearCameraClockOffsets = `-- name: ClearCameraClockOffsets :exec
-DELETE FROM camera_clock_offsets
-`
-
-func (q *Queries) ClearCameraClockOffsets(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, clearCameraClockOffsets)
-	return err
-}
-
 const confirmLocationSuggestion = `-- name: ConfirmLocationSuggestion :execrows
 UPDATE node_location_suggestions
 SET state = 'CONFIRMED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
-WHERE id = ?1 AND state = 'NEEDS_REVIEW'
+WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL
 `
 
 type ConfirmLocationSuggestionParams struct {
@@ -39,7 +30,7 @@ func (q *Queries) ConfirmLocationSuggestion(ctx context.Context, arg ConfirmLoca
 }
 
 const countLocationSuggestions = `-- name: CountLocationSuggestions :one
-SELECT COUNT(*) FROM node_location_suggestions
+SELECT COUNT(*) FROM node_location_suggestions WHERE expired_at IS NULL
 `
 
 func (q *Queries) CountLocationSuggestions(ctx context.Context) (int64, error) {
@@ -49,9 +40,29 @@ func (q *Queries) CountLocationSuggestions(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const expirePendingSuggestionsForClockOffset = `-- name: ExpirePendingSuggestionsForClockOffset :exec
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
+  AND ((node_id = ?1
+        AND COALESCE(json_extract(evidence_json, '$.offsetSeconds'), 0) <> CAST(?2 AS INTEGER))
+    OR (basis_node_id = ?1
+        AND COALESCE(json_extract(evidence_json, '$.basisOffsetSeconds'), 0) <> CAST(?2 AS INTEGER)))
+`
+
+type ExpirePendingSuggestionsForClockOffsetParams struct {
+	AffectedNodeID int64
+	AppliedOffset  int64
+}
+
+func (q *Queries) ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error {
+	_, err := q.db.ExecContext(ctx, expirePendingSuggestionsForClockOffset, arg.AffectedNodeID, arg.AppliedOffset)
+	return err
+}
+
 const getLocationSuggestion = `-- name: GetLocationSuggestion :one
 SELECT id, node_id, lat, lon, basis_node_id, state, evidence_json,
-       reviewed_by_user_id, reviewed_at, created_at, stamped_at
+       reviewed_by_user_id, reviewed_at, created_at, stamped_at, expired_at
 FROM node_location_suggestions
 WHERE id = ?1
 `
@@ -71,6 +82,7 @@ func (q *Queries) GetLocationSuggestion(ctx context.Context, id int64) (NodeLoca
 		&i.ReviewedAt,
 		&i.CreatedAt,
 		&i.StampedAt,
+		&i.ExpiredAt,
 	)
 	return i, err
 }
@@ -78,7 +90,15 @@ func (q *Queries) GetLocationSuggestion(ctx context.Context, id int64) (NodeLoca
 const insertLocationSuggestion = `-- name: InsertLocationSuggestion :one
 INSERT INTO node_location_suggestions (node_id, lat, lon, basis_node_id, state, evidence_json)
 SELECT ?1, ?2, ?3, ?4, 'NEEDS_REVIEW', ?5
-WHERE NOT EXISTS (
+WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
+AND EXISTS (
+    SELECT 1 FROM v_node_clock_offsets c
+    JOIN v_node_clock_offsets b ON b.id = ?4
+    WHERE c.id = ?1
+      AND c.offset_seconds = COALESCE(json_extract(?5, '$.offsetSeconds'), 0)
+      AND b.offset_seconds = COALESCE(json_extract(?5, '$.basisOffsetSeconds'), 0)
+)
+AND NOT EXISTS (
     SELECT 1 FROM node_location_suggestions r
     WHERE r.node_id = ?1 AND r.state = 'REJECTED'
       AND r.lat = ?2 AND r.lon = ?3)
@@ -96,7 +116,8 @@ type InsertLocationSuggestionParams struct {
 
 // One proposal per asset while it awaits review: the partial unique index
 // on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
-// the conflict makes this statement return no row.
+// the conflict makes this statement return no row. The offset comparison
+// also drops suggestions computed against an older clock setting.
 // A point a person rejected is never proposed again. The guard sits in
 // the statement rather than in the caller, so it is evaluated on the
 // writer inside the transaction: a rejection that lands between the
@@ -114,50 +135,20 @@ func (q *Queries) InsertLocationSuggestion(ctx context.Context, arg InsertLocati
 	return id, err
 }
 
-const listCameraClockOffsets = `-- name: ListCameraClockOffsets :many
-SELECT camera, offset_seconds
-FROM camera_clock_offsets
-ORDER BY camera
-`
-
-func (q *Queries) ListCameraClockOffsets(ctx context.Context) ([]CameraClockOffset, error) {
-	rows, err := q.db.QueryContext(ctx, listCameraClockOffsets)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CameraClockOffset{}
-	for rows.Next() {
-		var i CameraClockOffset
-		if err := rows.Scan(&i.Camera, &i.OffsetSeconds); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listLocationSuggestionCandidates = `-- name: ListLocationSuggestionCandidates :many
 SELECT n.id AS node_id,
-       n.captured_at_unix,
-       CAST(COALESCE(co.offset_seconds, 0) AS INTEGER) AS offset_seconds,
+       n.captured_at_corrected_unix,
+       n.capture_clock_offset_seconds AS offset_seconds,
        n.uploaded_by_user_id
 FROM media_nodes n
-LEFT JOIN camera_clock_offsets co
-  ON co.camera = COALESCE(NULLIF(n.camera_serial, ''), n.camera_model)
-WHERE n.id > ?1
+WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
+  AND n.id > ?1
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
-  AND n.captured_at_unix IS NOT NULL
+  AND n.captured_at_corrected_unix IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = n.id)
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
-                  WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW')
+                  WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW' AND s.expired_at IS NULL)
   AND NOT EXISTS (
       SELECT 1 FROM node_metadata mlat
       JOIN node_metadata mlon ON mlon.node_id = mlat.node_id
@@ -172,34 +163,26 @@ WHERE n.id > ?1
   AND EXISTS (
       SELECT 1 FROM media_nodes m
       JOIN node_locations ml ON ml.node_id = m.id
-      LEFT JOIN camera_clock_offsets mo
-        ON mo.camera = COALESCE(NULLIF(m.camera_serial, ''), m.camera_model)
-      -- Load-bearing for idx_media_nodes_captured_at: the widened range on
-      -- bare m.captured_at_unix keeps the planner on an index range scan
-      -- before applying the exact per-neighbour offset filter below.
-      WHERE m.captured_at_unix >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?2 - ?3
-        AND m.captured_at_unix <= n.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?2 + ?3
-        AND m.captured_at_unix + COALESCE(mo.offset_seconds, 0) >= n.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?2
-        AND m.captured_at_unix + COALESCE(mo.offset_seconds, 0) <= n.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?2
+      WHERE m.captured_at_corrected_unix >= n.captured_at_corrected_unix - ?2
+        AND m.captured_at_corrected_unix <= n.captured_at_corrected_unix + ?2
         AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
         AND m.superseded_by IS NULL
         AND ml.source IN ('exif', 'dji_srt', 'user'))
 ORDER BY n.id
-LIMIT ?4
+LIMIT ?3
 `
 
 type ListLocationSuggestionCandidatesParams struct {
-	AfterID          int64
-	WindowSeconds    sql.NullInt64
-	MaxOffsetSeconds sql.NullInt64
-	Lim              int64
+	AfterID       int64
+	WindowSeconds sql.NullInt64
+	Lim           int64
 }
 
 type ListLocationSuggestionCandidatesRow struct {
-	NodeID           int64
-	CapturedAtUnix   sql.NullInt64
-	OffsetSeconds    int64
-	UploadedByUserID sql.NullInt64
+	NodeID                  int64
+	CapturedAtCorrectedUnix sql.NullInt64
+	OffsetSeconds           int64
+	UploadedByUserID        sql.NullInt64
 }
 
 // Live nodes a location could be suggested for: no location row yet, a
@@ -215,16 +198,8 @@ type ListLocationSuggestionCandidatesRow struct {
 // would never be written. That keeps the candidate set draining -- an
 // asset whose neighbours never arrive leaves it, instead of being
 // examined on every pass forever.
-// Per-camera clock offsets (keyed by camera_serial, falling back to
-// camera_model) are added to both the candidate's and each neighbour's
-// captured_at_unix before the window comparison.
 func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates,
-		arg.AfterID,
-		arg.WindowSeconds,
-		arg.MaxOffsetSeconds,
-		arg.Lim,
-	)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates, arg.AfterID, arg.WindowSeconds, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +209,7 @@ func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg List
 		var i ListLocationSuggestionCandidatesRow
 		if err := rows.Scan(
 			&i.NodeID,
-			&i.CapturedAtUnix,
+			&i.CapturedAtCorrectedUnix,
 			&i.OffsetSeconds,
 			&i.UploadedByUserID,
 		); err != nil {
@@ -253,38 +228,30 @@ func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg List
 
 const listLocationSuggestionNeighbours = `-- name: ListLocationSuggestionNeighbours :many
 SELECT c.id AS candidate_id,
-       c.captured_at_unix AS candidate_captured_at,
+       c.captured_at_corrected_unix AS candidate_captured_at,
        c.uploaded_by_user_id AS candidate_uploader,
        n.id AS neighbour_id,
-       n.captured_at_unix AS neighbour_captured_at,
-       CAST(COALESCE(no.offset_seconds, 0) AS INTEGER) AS neighbour_offset_seconds,
+       n.captured_at_corrected_unix AS neighbour_captured_at,
+       n.capture_clock_offset_seconds AS neighbour_offset_seconds,
        n.uploaded_by_user_id AS neighbour_uploader,
        l.lat AS lat,
        l.lon AS lon
 FROM media_nodes c
-LEFT JOIN camera_clock_offsets co
-  ON co.camera = COALESCE(NULLIF(c.camera_serial, ''), c.camera_model)
 JOIN media_nodes n
   ON n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
  AND n.superseded_by IS NULL
-LEFT JOIN camera_clock_offsets no
-  ON no.camera = COALESCE(NULLIF(n.camera_serial, ''), n.camera_model)
 JOIN node_locations l ON l.node_id = n.id
-WHERE c.id > ?1
+WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
+  AND c.id > ?1
   AND c.id <= ?2
-  AND c.captured_at_unix IS NOT NULL
+  AND c.captured_at_corrected_unix IS NOT NULL
   AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND c.superseded_by IS NULL
-  -- Load-bearing for idx_media_nodes_captured_at: the widened range on
-  -- bare n.captured_at_unix keeps the planner on an index range scan
-  -- before applying the exact per-neighbour offset filter below.
-  AND n.captured_at_unix >= c.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?3 - ?4
-  AND n.captured_at_unix <= c.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?3 + ?4
-  AND n.captured_at_unix + COALESCE(no.offset_seconds, 0) >= c.captured_at_unix + COALESCE(co.offset_seconds, 0) - ?3
-  AND n.captured_at_unix + COALESCE(no.offset_seconds, 0) <= c.captured_at_unix + COALESCE(co.offset_seconds, 0) + ?3
+  AND n.captured_at_corrected_unix >= c.captured_at_corrected_unix - ?3
+  AND n.captured_at_corrected_unix <= c.captured_at_corrected_unix + ?3
   AND NOT EXISTS (SELECT 1 FROM node_locations cl WHERE cl.node_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs
-                  WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW')
+                  WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW' AND cs.expired_at IS NULL)
   AND NOT EXISTS (
       SELECT 1 FROM node_metadata mlat
       JOIN node_metadata mlon ON mlon.node_id = mlat.node_id
@@ -301,10 +268,9 @@ ORDER BY c.id, n.id
 `
 
 type ListLocationSuggestionNeighboursParams struct {
-	AfterID          int64
-	MaxID            int64
-	WindowSeconds    sql.NullInt64
-	MaxOffsetSeconds sql.NullInt64
+	AfterID       int64
+	MaxID         int64
+	WindowSeconds sql.NullInt64
 }
 
 type ListLocationSuggestionNeighboursRow struct {
@@ -329,12 +295,7 @@ type ListLocationSuggestionNeighboursRow struct {
 // Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 // BETWEEN in one statement (see ListLocatedNodesInBox).
 func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionNeighbours,
-		arg.AfterID,
-		arg.MaxID,
-		arg.WindowSeconds,
-		arg.MaxOffsetSeconds,
-	)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionNeighbours, arg.AfterID, arg.MaxID, arg.WindowSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -369,13 +330,14 @@ func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg List
 const listLocationSuggestions = `-- name: ListLocationSuggestions :many
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.captured_at_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.captured_at_corrected_unix AS basis_captured_at_unix,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
 JOIN media_nodes b ON b.id = s.basis_node_id
+WHERE s.expired_at IS NULL
 ORDER BY (s.state = 'NEEDS_REVIEW') DESC, s.created_at DESC, s.id DESC
 LIMIT ?2 OFFSET ?1
 `
@@ -496,6 +458,24 @@ func (q *Queries) ListUnstampedConfirmedSuggestions(ctx context.Context, lim int
 	return items, nil
 }
 
+const locationSuggestionOffsetsCurrent = `-- name: LocationSuggestionOffsetsCurrent :one
+SELECT EXISTS (
+    SELECT 1 FROM node_location_suggestions s
+    JOIN v_node_clock_offsets c ON c.id = s.node_id
+    JOIN v_node_clock_offsets b ON b.id = s.basis_node_id
+    WHERE s.id = ?
+      AND c.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.offsetSeconds'), 0)
+      AND b.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisOffsetSeconds'), 0)
+)
+`
+
+func (q *Queries) LocationSuggestionOffsetsCurrent(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, locationSuggestionOffsetsCurrent, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const markLocationSuggestionStamped = `-- name: MarkLocationSuggestionStamped :exec
 UPDATE node_location_suggestions
 SET stamped_at = unixepoch()
@@ -512,7 +492,7 @@ func (q *Queries) MarkLocationSuggestionStamped(ctx context.Context, nodeID int6
 const rejectLocationSuggestion = `-- name: RejectLocationSuggestion :execrows
 UPDATE node_location_suggestions
 SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
-WHERE id = ?1 AND state = 'NEEDS_REVIEW'
+WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL
 `
 
 type RejectLocationSuggestionParams struct {
@@ -526,20 +506,4 @@ func (q *Queries) RejectLocationSuggestion(ctx context.Context, arg RejectLocati
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const upsertCameraClockOffset = `-- name: UpsertCameraClockOffset :exec
-INSERT INTO camera_clock_offsets (camera, offset_seconds)
-VALUES (?1, ?2)
-ON CONFLICT(camera) DO UPDATE SET offset_seconds = excluded.offset_seconds
-`
-
-type UpsertCameraClockOffsetParams struct {
-	Camera        string
-	OffsetSeconds int64
-}
-
-func (q *Queries) UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error {
-	_, err := q.db.ExecContext(ctx, upsertCameraClockOffset, arg.Camera, arg.OffsetSeconds)
-	return err
 }

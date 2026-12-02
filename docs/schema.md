@@ -220,7 +220,7 @@ Every migration after `00001_init.sql`, in order:
 | `00050_node_people.sql` | `node_people`, `node_people_hidden`; search view and every FTS trigger rebuilt | Recognised people from Immich, single-source lineage and human removal tombstones. Auxiliary rows may be deleted; all FKs are RESTRICT. Down restores the 00049 view/triggers and rebuilds the index |
 | `00051_node_location_suggestions.sql` | `node_location_suggestions` (one row per proposed location), plus `idx_media_nodes_captured_at` on `media_nodes(captured_at_unix)` | A location proposed for an asset that has none of its own, matched by capture time against the clips shot alongside it. See "Location suggestions" below. A proposal is never a location: only a person's confirm writes `node_locations`, so the rows are kept (a rejected `(node, point)` is the memory that keeps it from being proposed again) and the FKs stay `RESTRICT`. The index on `captured_at_unix` backs the time-window match. Down drops the index and the table |
 | `00052_node_location_suggestions_stamped_at.sql` | `node_location_suggestions.stamped_at INTEGER`, plus partial index `idx_node_location_suggestions_unstamped` on `(id) WHERE state = 'CONFIRMED' AND stamped_at IS NULL` | Exact record of whether a confirmed suggestion's asset file has been stamped (`pipeline.InheritMetadata`). `NULL` means the file still has to be stamped (or the stamp was skipped). Replaces the 24-hour startup lookback. Down drops the index and column |
-| `00053_camera_clock_offsets.sql` | `camera_clock_offsets` (`camera` PK, `offset_seconds`) | Per-camera clock offsets synced from `cameraClockOffsets` (`config.yaml` + `app_settings` override) before each suggestion pass so SQL window matching stays keyset-paged and bounded. Auxiliary table (rows are replaced on sync); Down drops the table |
+| `00053_camera_clock_offsets.sql` | `camera_clock_offsets` (`camera` PK, `offset_seconds`) | Per-camera clock offsets synced from `cameraClockOffsets` (`config.yaml` + `app_settings` override). Since 00071 the settings store maintains this table and queues projection work when a key changes. Down drops the table |
 | `00054_faces.sql` | `face_clusters`, `face_appearances` (both `AUTOINCREMENT`), `face_rejections`, `face_scan_state` | Face recognition on originals ([people.md](people.md)). Auxiliary tables: rows are deleted to forget a person, rescan or wipe. All FKs are RESTRICT. Down drops them |
 | `00055_node_people_face_sources.sql` | `node_people` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `source` `faces` and `faces_proxy`; search view and every FTS trigger recreated verbatim from 00050; FTS rebuilt | Face-derived names sit beside Immich names. They are kept off `lineage`, because `DeleteStalePeopleLineage` deletes lineage rows its own rule does not explain. Down deletes face rows first |
 | `00056_smart_search.sql` | `node_clip_frames` (`WITHOUT ROWID`, PK `(node_id, frame_ms)`), `clip_scan_state` | Smart (CLIP) search ([smart-search.md](smart-search.md)). Auxiliary tables: a rescan deletes a node's frames. All FKs are RESTRICT. Down drops them |
@@ -238,6 +238,7 @@ Every migration after `00001_init.sql`, in order:
 | `00068_node_purges.sql` | `node_purges(node_id PK -> media_nodes RESTRICT, purged_at, purged_by_user_id -> users RESTRICT, NULL = system)` | Marks a `TRASHED` node permanently deleted: its bytes were unlinked by `POST /api/v1/trash/purge` (the uploader or an admin; a Tier-3 master's logical-only trash unlinks the original, only if no live node owns the path and its size and mtime still match) or by the retention purge, whose reconcile pass marks expired trashed nodes whose bytes are verifiably gone (never on a read-only, virtual, missing or empty location root). A purged node stays `TRASHED`, is hidden from every asset list including the `TRASHED` filter, and restore refuses it. Rows are never deleted. Down drops the table |
 | `00069_node_tracks.sql` | `node_tracks` (`node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `t_ms`, `lat`, `lon`, `alt_rel`, `alt_abs`, PK `(node_id, t_ms)`) | Downsampled DJI flight track (at most one point per second) written by `internal/geotag` for the video node a `.srt` pairs with. Summary metadata (`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`, `DJISRT:ISO`, `DJISRT:Shutter`, `DJISRT:FNum`) is stored on the paired video node in `node_metadata` (source `internal`). Down drops the table |
 | `00070_capture_tz_backfill_job.sql` | `scan_jobs` rebuilt (00032 recipe, `NO TRANSACTION`, `files_duplicate` kept) to allow `kind` `CAPTURE_TZ_BACKFILL`, `ix_scan_jobs_active` recreated | The capture-time zone backfill is recorded in the jobs list ([configuration.md](configuration.md) "Capture-time zones"). Down drops the `CAPTURE_TZ_BACKFILL` job rows before restoring the narrower CHECK |
+| `00071_corrected_capture_time.sql` | Indexed `media_nodes.captured_at_corrected_unix`, per-node applied offset, and durable camera backfill and lineage queues | The corrected time is generated from the recorded time and the applied offset. Settings changes enqueue the affected camera keys. Down removes the indexes, queues and correction columns |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -380,11 +381,9 @@ keywords feed the FTS `meta` column, so `q` matches them.
 `GET /api/v1/assets` also filters on the effective rating (`minRating`,
 1 to 5) and label (`label`, case-insensitive) from `v_asset_fields_effective`
 (see "Asset fields": a user's value outranks the file's `XMP:Rating`/`XMP:Label`),
-and on `media_nodes.captured_at_unix` (`capturedFrom`/`capturedTo`, RFC 3339
-instants, half-open; a node without a capture time never matches a range).
-A capture time whose file carries no UTC offset is stored as if it were UTC
-(`probe.capturedAt`), so near midnight it can fall on the neighbouring day of
-a range picked in another time zone.
+and on `media_nodes.captured_at_corrected_unix` (`capturedFrom`/`capturedTo`, RFC 3339
+instants, half-open; a node without a capture time never matches a range). Capture
+time sorting uses the same corrected value.
 These are `EXISTS` checks on `asset_fields`' unique key, the same shape as
 the tag, person and location filters, so rating and label are not copied onto
 `media_nodes`.
@@ -776,15 +775,11 @@ location carries the reviewer's name and outranks the automatic sources,
 like a manual location).
 
 The rule, for a live node N with no `node_locations` row, a non-null
-`captured_at_unix` and no own GPS fix:
+`captured_at_corrected_unix` and no own GPS fix:
 
 1. The neighbours are the located live nodes whose own point is
-   first-hand -- `node_locations.source IN ('exif', 'dji_srt', 'user')`,
-   never `lineage`, whose point belongs to a parent -- and whose
-   adjusted `captured_at_unix` (with any configured per-camera clock
-   offset added) is within **30 minutes** of N's (also adjusted by N's
-   offset). Both sides are adjusted so the window stays symmetric and
-   two clips from the same offset camera still match each other.
+   first-hand (`node_locations.source IN ('exif', 'dji_srt', 'user')`)
+   and whose corrected capture time is within **30 minutes** of N's.
 2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
    those neighbours count: two shoots on the same afternoon by different
    people must not cross-match.
@@ -815,14 +810,10 @@ the previous one stopped, so a large catalogue is swept over several
 passes instead of being read in full on every interval; the sweep starts
 over at the first id once it reaches the end of the candidate set.
 
-Per-camera clock offsets (`cameraClockOffsets` in `config.yaml` or
-`app_settings`, editable live from Settings) are keyed by
-`media_nodes.camera_serial`, falling back to `media_nodes.camera_model`
-when `camera_serial` is empty. Before each pass, `Worker.suggest` syncs
-the effective offsets into `camera_clock_offsets` (and resets the sweep
-cursor when they change), and `evidence_json` records `offsetSeconds`
-and/or `basisOffsetSeconds` when non-zero. `media_nodes.captured_at_unix`
-itself is never rewritten.
+Suggestion matching uses the corrected capture time index and waits while clock
+offset batches are pending. Its `evidence_json` records the applied `offsetSeconds`
+and `basisOffsetSeconds` when non-zero. A clock change expires affected pending
+proposals and allows new suggestions. Reviewed proposals remain in the history.
 
 `GET /api/v1/location-suggestions` returns the queue (the proposals
 awaiting review first, then the ones already decided).

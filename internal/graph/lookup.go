@@ -108,8 +108,8 @@ func (l *dbLookup) ByFilenameStem(ctx context.Context, stem string) ([]Node, err
 	return toNodes(rows), nil
 }
 
-func (l *dbLookup) BySpatialTemporal(ctx context.Context, cameraSerial string, capturedAt time.Time, window time.Duration, excludeID int64) ([]Node, error) {
-	if cameraSerial == "" || capturedAt.IsZero() {
+func (l *dbLookup) BySpatialTemporal(ctx context.Context, cameraSerial, cameraModel string, capturedAt time.Time, window time.Duration, excludeID int64) ([]Node, error) {
+	if (cameraSerial == "" && cameraModel == "") || capturedAt.IsZero() {
 		return nil, nil
 	}
 	if window < 0 {
@@ -119,10 +119,11 @@ func (l *dbLookup) BySpatialTemporal(ctx context.Context, cameraSerial string, c
 	maxUnix := capturedAt.Add(window).Unix()
 
 	rows, err := l.q.ListTier3Candidates(ctx, sqlcgen.ListTier3CandidatesParams{
-		CameraSerial:     sql.NullString{String: cameraSerial, Valid: true},
-		CapturedAtUnix:   sql.NullInt64{Int64: minUnix, Valid: true},
-		CapturedAtUnix_2: sql.NullInt64{Int64: maxUnix, Valid: true},
-		ID:               excludeID,
+		Serial:    sql.NullString{String: cameraSerial, Valid: cameraSerial != ""},
+		Model:     sql.NullString{String: cameraModel, Valid: cameraModel != ""},
+		FromUnix:  sql.NullInt64{Int64: minUnix, Valid: true},
+		ToUnix:    sql.NullInt64{Int64: maxUnix, Valid: true},
+		ExcludeID: excludeID,
 	})
 	if err != nil {
 		return nil, err
@@ -193,8 +194,8 @@ func ToNode(r sqlcgen.MediaNode) Node {
 	if r.FilenameStem.Valid {
 		n.FilenameStem = r.FilenameStem.String
 	}
-	if r.CapturedAtUnix.Valid {
-		t := time.Unix(r.CapturedAtUnix.Int64, 0).UTC()
+	if r.CapturedAtCorrectedUnix.Valid {
+		t := time.Unix(r.CapturedAtCorrectedUnix.Int64, 0).UTC()
 		n.CapturedAt = &t
 	}
 	if r.Phash.Valid {

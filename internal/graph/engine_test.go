@@ -1736,16 +1736,16 @@ func TestLookupBySpatialTemporal(t *testing.T) {
 	lookup := NewLookup(database.Reader)
 
 	// Guard checks: empty serial or zero time return empty slice
-	noSerial, err := lookup.BySpatialTemporal(ctx, "", timePlus1s, 2*time.Second, childNode.ID)
+	noSerial, err := lookup.BySpatialTemporal(ctx, "", "", timePlus1s, 2*time.Second, childNode.ID)
 	if err != nil || len(noSerial) != 0 {
 		t.Errorf("empty cameraSerial returned %d candidates, err: %v, want 0", len(noSerial), err)
 	}
-	zeroTime, err := lookup.BySpatialTemporal(ctx, "SERIAL123", time.Time{}, 2*time.Second, childNode.ID)
+	zeroTime, err := lookup.BySpatialTemporal(ctx, "SERIAL123", "", time.Time{}, 2*time.Second, childNode.ID)
 	if err != nil || len(zeroTime) != 0 {
 		t.Errorf("zero capturedAt returned %d candidates, err: %v, want 0", len(zeroTime), err)
 	}
 
-	candidates, err := lookup.BySpatialTemporal(ctx, "SERIAL123", timePlus1s, 2*time.Second, childNode.ID)
+	candidates, err := lookup.BySpatialTemporal(ctx, "SERIAL123", "", timePlus1s, 2*time.Second, childNode.ID)
 	if err != nil {
 		t.Fatalf("BySpatialTemporal: %v", err)
 	}

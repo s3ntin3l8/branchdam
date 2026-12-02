@@ -138,6 +138,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/tag-rules/{id}/preview", s.handlePreviewSavedTagRule)
 	huma.Get(api, "/api/v1/tag-rules/suggestions", s.handleListTagRuleSuggestions)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/run", s.handleRunTagRuleSuggestions)
+	huma.Post(api, "/api/v1/assets/{id}/capture-clock-offset", s.handleSetCaptureClockOffset)
 	huma.Post(api, "/api/v1/metadata/capture-timezone/backfill", s.handleRunCaptureTZBackfill)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/{prompt}/accept", s.handleAcceptTagRuleSuggestion)
 
@@ -441,6 +442,9 @@ type assetDTO struct {
 	StorageLocationID  int64   `json:"storageLocationId"`
 	OriginalDocumentID string  `json:"originalDocumentId,omitempty"`
 	CameraModel        string  `json:"cameraModel,omitempty"`
+	CameraSerial       string  `json:"cameraSerial,omitempty"`
+	CapturedAtUnix     *int64  `json:"capturedAtUnix,omitempty"`
+	CapturedAtRawUnix  *int64  `json:"capturedAtRawUnix,omitempty"`
 	ThumbState         string  `json:"thumbState"`
 	// UploadedByUserID is the nullable attribution FK
 	// (media_nodes.uploaded_by_user_id, migration 00020). NULL = no
@@ -524,6 +528,13 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 	}
 	if n.CameraModel.Valid {
 		dto.CameraModel = n.CameraModel.String
+	}
+	dto.CameraSerial = n.CameraSerial.String
+	if n.CapturedAtCorrectedUnix.Valid {
+		dto.CapturedAtUnix = &n.CapturedAtCorrectedUnix.Int64
+		if n.CapturedAtUnix.Int64 != n.CapturedAtCorrectedUnix.Int64 {
+			dto.CapturedAtRawUnix = &n.CapturedAtUnix.Int64
+		}
 	}
 	return dto
 }

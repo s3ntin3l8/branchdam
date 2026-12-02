@@ -120,8 +120,8 @@ type Config struct {
 	// PathRewrites maps host path prefixes to container path prefixes (PR 44/45).
 	PathRewrites []PathRewrite `yaml:"pathRewrites"`
 
-	// CameraClockOffsets shifts per-camera capture times during location-suggestion
-	// matching (keyed by camera_serial, falling back to camera_model).
+	// CameraClockOffsets corrects recorded capture times (by camera serial,
+	// or by model for assets without a serial).
 	CameraClockOffsets []CameraClockOffset `yaml:"cameraClockOffsets"`
 
 	// CameraTimezones names the IANA zone a camera's zone-less capture times
@@ -379,16 +379,11 @@ type PathRewrite struct {
 	To   string `json:"to" yaml:"to"`
 }
 
-// MaxCameraClockOffsetSeconds is the maximum absolute per-camera clock offset
-// (±7 days) allowed by config validation, settings validation, and the
-// location-suggestion pass. Keeping it bounded keeps the widened
-// captured_at_unix index range scan bounded too.
+// MaxCameraClockOffsetSeconds bounds the per-camera clock correction to a week.
 const MaxCameraClockOffsetSeconds = 7 * 24 * 3600
 
-// CameraClockOffset records a per-camera clock offset (in seconds) added to
-// captured_at_unix when matching location suggestions. Camera is keyed by
-// media_nodes.camera_serial, falling back to media_nodes.camera_model when
-// camera_serial is empty.
+// CameraClockOffset adds a correction to the camera's recorded capture time.
+// Camera is the serial number, or model for assets without a serial.
 type CameraClockOffset struct {
 	Camera        string `json:"camera" yaml:"camera"`
 	OffsetSeconds int    `json:"offsetSeconds" yaml:"offsetSeconds"`

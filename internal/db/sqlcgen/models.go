@@ -269,39 +269,41 @@ type MediaEdge struct {
 }
 
 type MediaNode struct {
-	ID                   int64
-	NodeUuid             string
-	StorageLocationID    int64
-	FilePath             string
-	FileName             string
-	FileExt              string
-	SizeBytes            int64
-	MtimeUnix            int64
-	FastHash             *string
-	FullHash             *string
-	Phash                sql.NullInt64
-	IndexingStatus       string
-	GraphStatus          string
-	LifecycleState       string
-	SupersededBy         sql.NullInt64
-	OriginalDocumentID   sql.NullString
-	DocumentID           sql.NullString
-	DerivedFromID        sql.NullString
-	CapturedAtUnix       sql.NullInt64
-	CameraModel          sql.NullString
-	FilenameStem         sql.NullString
-	FirstSeenAt          int64
-	LastSeenAt           int64
-	CreatedAt            int64
-	UpdatedAt            int64
-	CameraSerial         sql.NullString
-	LensModel            sql.NullString
-	ThumbState           string
-	ThumbAttempts        int64
-	SourcePathHash       *string
-	UploadedByUserID     sql.NullInt64
-	ThumbNextAttemptUnix int64
-	ThumbCapability      string
+	ID                        int64
+	NodeUuid                  string
+	StorageLocationID         int64
+	FilePath                  string
+	FileName                  string
+	FileExt                   string
+	SizeBytes                 int64
+	MtimeUnix                 int64
+	FastHash                  *string
+	FullHash                  *string
+	Phash                     sql.NullInt64
+	IndexingStatus            string
+	GraphStatus               string
+	LifecycleState            string
+	SupersededBy              sql.NullInt64
+	OriginalDocumentID        sql.NullString
+	DocumentID                sql.NullString
+	DerivedFromID             sql.NullString
+	CapturedAtUnix            sql.NullInt64
+	CameraModel               sql.NullString
+	FilenameStem              sql.NullString
+	FirstSeenAt               int64
+	LastSeenAt                int64
+	CreatedAt                 int64
+	UpdatedAt                 int64
+	CameraSerial              sql.NullString
+	LensModel                 sql.NullString
+	ThumbState                string
+	ThumbAttempts             int64
+	SourcePathHash            *string
+	UploadedByUserID          sql.NullInt64
+	ThumbNextAttemptUnix      int64
+	ThumbCapability           string
+	CaptureClockOffsetSeconds int64
+	CapturedAtCorrectedUnix   sql.NullInt64
 }
 
 type MediaNodesFt struct {
@@ -367,6 +369,7 @@ type NodeLocationSuggestion struct {
 	ReviewedAt       sql.NullInt64
 	CreatedAt        int64
 	StampedAt        sql.NullInt64
+	ExpiredAt        sql.NullInt64
 }
 
 type NodeMetadatum struct {
@@ -437,6 +440,15 @@ type PasswordResetToken struct {
 	ExpiresAt int64
 	UsedAt    sql.NullInt64
 	CreatedBy string
+}
+
+type PendingCameraClockOffset struct {
+	Camera  string
+	AfterID int64
+}
+
+type PendingCaptureTimeResolution struct {
+	NodeID int64
 }
 
 type Place struct {
@@ -618,4 +630,9 @@ type VMediaNodesSearch struct {
 	FileName     string
 	RelativePath interface{}
 	Meta         interface{}
+}
+
+type VNodeClockOffset struct {
+	ID            int64
+	OffsetSeconds int64
 }

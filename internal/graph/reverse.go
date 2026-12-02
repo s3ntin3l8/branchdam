@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -253,4 +256,40 @@ func InsertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID in
 		}
 	}
 	return true, nil
+}
+
+// ResolveCaptureTimeChange revisits the changed node and potential Tier-3
+// children near its new time. All writes still go through ResolveAndCommit,
+// including the cycle check and the human-review guard.
+func (e *Engine) ResolveCaptureTimeChange(ctx context.Context, id int64) error {
+	row, err := e.db.Reader.GetMediaNodeByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if row.LifecycleState == "ARCHIVED" || row.LifecycleState == "TRASHED" || row.SupersededBy.Valid {
+		return nil
+	}
+	node := ToNode(row)
+	if _, _, err := e.ResolveAndCommit(ctx, node); err != nil {
+		return err
+	}
+	if node.CapturedAt == nil || (!mediatype.IsRaw(node.FileExt) && !mediatype.IsCameraRawVideo(node.FileExt)) {
+		return nil
+	}
+	model := ""
+	if mediatype.IsCameraRawVideo(node.FileExt) {
+		model = node.CameraModel
+	}
+	peers, err := e.lookup.BySpatialTemporal(ctx, node.CameraSerial, model, *node.CapturedAt, 2*time.Second, id)
+	if err != nil {
+		return err
+	}
+	for _, peer := range peers {
+		if tier3FilePair(node.FileExt, peer.FileExt) {
+			if _, _, err := e.ResolveAndCommit(ctx, peer); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

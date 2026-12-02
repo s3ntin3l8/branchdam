@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import Dialog from "./Dialog";
 import Thumbnail from "./Thumbnail";
+import { isPreviewableVideo } from "../lib/videoMetadata";
 import type { Asset, LineageResponse } from "../api/types";
 
 interface AssetMediaPreviewProps {
@@ -9,7 +10,6 @@ interface AssetMediaPreviewProps {
   lineage?: LineageResponse;
 }
 
-const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv"]);
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "svg", "avif"]);
 const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "flac", "aac", "ogg", "m4a"]);
 
@@ -62,7 +62,7 @@ export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewP
 
   const version = activeAsset.fullHash ?? activeAsset.fastHash;
   const ext = activeAsset.fileExt.toLowerCase();
-  const isVideo = VIDEO_EXTENSIONS.has(ext);
+  const isVideo = isPreviewableVideo(ext);
   const isImage = IMAGE_EXTENSIONS.has(ext);
   const isAudio = AUDIO_EXTENSIONS.has(ext);
 

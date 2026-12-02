@@ -25,7 +25,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -76,8 +76,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   -- captured range is half-open [from, to) in unix seconds; a node
   -- without a capture time never matches a range.
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -120,14 +120,14 @@ ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
-  -- captured_at_unix NULLs sort last in both directions.
-  CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_unix IS NULL END ASC,
+  -- Capture time NULLs sort last in both directions.
+  CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
   CASE WHEN p.sort_key = 'name_asc' THEN file_name COLLATE NOCASE END ASC,
   CASE WHEN p.sort_key = 'name_desc' THEN file_name COLLATE NOCASE END DESC,
   CASE WHEN p.sort_key = 'created_asc' THEN created_at END ASC,
   CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
-  CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_unix END ASC,
-  CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_unix END DESC,
+  CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_corrected_unix END ASC,
+  CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_corrected_unix END DESC,
   -- quality: best quality:score first; unscored nodes (NULL) sort last.
   CASE WHEN p.sort_key = 'quality' THEN (
        SELECT CAST(nq.value AS REAL) FROM node_metadata nq
@@ -210,8 +210,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   -- captured range is half-open [from, to) in unix seconds; a node
   -- without a capture time never matches a range.
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -274,7 +274,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -338,8 +338,8 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   -- captured range is half-open [from, to) in unix seconds; a node
   -- without a capture time never matches a range.
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -382,14 +382,14 @@ ORDER BY
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
-  -- captured_at_unix NULLs sort last in both directions.
-  CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_unix IS NULL END ASC,
+  -- Capture time NULLs sort last in both directions.
+  CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
   CASE WHEN p.sort_key = 'name_asc' THEN file_name COLLATE NOCASE END ASC,
   CASE WHEN p.sort_key = 'name_desc' THEN file_name COLLATE NOCASE END DESC,
   CASE WHEN p.sort_key = 'created_asc' THEN created_at END ASC,
   CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
-  CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_unix END ASC,
-  CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_unix END DESC,
+  CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_corrected_unix END ASC,
+  CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_corrected_unix END DESC,
   -- quality: best quality:score first; unscored nodes (NULL) sort last.
   CASE WHEN p.sort_key = 'quality' THEN (
        SELECT CAST(nq.value AS REAL) FROM node_metadata nq
@@ -473,8 +473,8 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   -- captured range is half-open [from, to) in unix seconds; a node
   -- without a capture time never matches a range.
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_unix < p.captured_to)
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -535,7 +535,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE id = ?1;
 
@@ -550,7 +550,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -567,7 +567,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -584,7 +584,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -604,7 +604,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -625,15 +625,15 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
 
 -- name: ListTier3Candidates :many
 -- Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
--- camera_serial with captured_at_unix within +/-2 seconds of a target timestamp,
--- excluding a given node ID.
+-- a camera serial, or a model when one serial is missing, within the
+-- corrected capture-time window. Model lookup is enabled only for video.
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
        indexing_status, graph_status, lifecycle_state, superseded_by,
@@ -641,12 +641,14 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
-WHERE camera_serial = ?1
-  AND captured_at_unix >= ?2
-  AND captured_at_unix <= ?3
-  AND id <> ?4
+WHERE (camera_serial = sqlc.narg(serial)
+       OR (camera_model = sqlc.narg(model)
+           AND (NULLIF(camera_serial, '') IS NULL OR sqlc.narg(serial) IS NULL)))
+  AND captured_at_corrected_unix >= sqlc.narg(from_unix)
+  AND captured_at_corrected_unix <= sqlc.narg(to_unix)
+  AND id <> sqlc.arg(exclude_id)
   AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
 -- name: ListLiveNodesByFileName :many
@@ -665,7 +667,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -681,7 +683,7 @@ INSERT INTO media_nodes (
     original_document_id, document_id, derived_from_id,
     captured_at_unix, camera_model, filename_stem,
     camera_serial, lens_model, source_path_hash,
-    uploaded_by_user_id,
+    uploaded_by_user_id, capture_clock_offset_seconds,
     first_seen_at, last_seen_at, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
@@ -689,7 +691,8 @@ INSERT INTO media_nodes (
     ?11, ?12, ?13,
     ?14, ?15, ?16,
     ?17, ?18, ?19, ?20, ?21, ?22,
-    ?23,
+    ?23, COALESCE((SELECT offset_seconds FROM camera_clock_offsets
+                  WHERE camera = COALESCE(NULLIF(?20, ''), ?18)), 0),
     unixepoch(), unixepoch(), unixepoch(), unixepoch()
 )
 RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -699,7 +702,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           captured_at_unix, camera_model, filename_stem,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-          uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability;
+          uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix;
 
 -- name: ArchiveMediaNode :exec
 -- Step 1 of a version collision (docs/schema.md fix #3): archive the OLD
@@ -848,6 +851,8 @@ UPDATE media_nodes SET
     camera_serial = ?6,
     lens_model = ?7,
     captured_at_unix = ?8,
+    capture_clock_offset_seconds = COALESCE((SELECT offset_seconds FROM camera_clock_offsets
+        WHERE camera = COALESCE(NULLIF(?6, ''), ?5)), 0),
     updated_at = unixepoch()
 WHERE id = ?1;
 
@@ -919,7 +924,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE node_uuid = ?1;
 
@@ -931,7 +936,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -1197,7 +1202,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC
@@ -1225,7 +1230,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE original_document_id = ?1
   AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')

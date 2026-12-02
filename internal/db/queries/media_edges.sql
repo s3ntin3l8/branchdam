@@ -116,10 +116,10 @@ total_rows AS (
 SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type, e.confidence,
        e.tier, e.resolver, e.evidence_json, e.review_source, e.parent_alive, e.parent_missing,
        sn.node_uuid AS source_node_uuid, sn.file_name AS source_file_name, sn.file_path AS source_file_path,
-       sn.captured_at_unix AS source_captured_at_unix, sn.camera_model AS source_camera_model,
+       sn.captured_at_corrected_unix AS source_captured_at_unix, sn.camera_model AS source_camera_model,
        sn.phash AS source_phash, sn.thumb_state AS source_thumb_state,
        tn.node_uuid AS target_node_uuid, tn.file_name AS target_file_name, tn.file_path AS target_file_path,
-       tn.captured_at_unix AS target_captured_at_unix, tn.camera_model AS target_camera_model,
+       tn.captured_at_corrected_unix AS target_captured_at_unix, tn.camera_model AS target_camera_model,
        tn.phash AS target_phash, tn.thumb_state AS target_thumb_state,
        (SELECT n FROM total_rows) AS total
 FROM v_media_edges_resolved e
@@ -240,7 +240,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
 FROM media_nodes
 WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
   AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
