@@ -1055,7 +1055,7 @@ var transcribeFields = []Field{
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.Transcribe.Model },
 		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.Model = v.(string); return nil },
-		Validate: validateFacesModel,
+		Validate: validateTranscribeModel,
 		Editable: true,
 		Doc:      "Engine model name. Systran/faster-whisper-large-v3-turbo (default) is multilingual with automatic language detection; changing it re-transcribes every asset.",
 	},
@@ -1081,7 +1081,7 @@ var transcribeFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.MaxDurationMin = v.(int); return nil },
 		Validate: positiveInt,
 		Editable: true,
-		Doc:      "Clips longer than this are skipped rather than transcribed, so a long interview recording does not occupy the engine for hours.",
+		Doc:      "Clips longer than this are skipped rather than transcribed, so a long interview recording does not occupy the engine for hours. Raising it re-queues the clips that were skipped for length.",
 	},
 	{
 		Key:      "transcribe.concurrency",
@@ -1095,6 +1095,21 @@ var transcribeFields = []Field{
 		Editable: true,
 		Doc:      "Assets decoded and transcribed at once. Applies on restart.",
 	},
+}
+
+// validateTranscribeModel accepts a Hugging Face-style engine model id such
+// as Systran/faster-whisper-large-v3-turbo. Unlike the CLIP model name in
+// validateFacesModel, a slash is required in practice, so it is allowed;
+// whitespace and backslashes are not.
+func validateTranscribeModel(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if s == "" || len(s) > 200 || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\\ \t\r\n") {
+		return fmt.Errorf("must be a model name without spaces or backslashes, e.g. Systran/faster-whisper-large-v3-turbo")
+	}
+	return nil
 }
 
 func validateTranscribeURL(v any) error {

@@ -2,6 +2,7 @@ package transcribe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
@@ -30,9 +32,38 @@ const DefaultBatchSize = 8
 // transcribe.maxDurationMin says otherwise.
 const DefaultMaxDurationMin = 120
 
-// maxAttempts matches ListTranscribeScanCandidates' retry bound for FAILED
-// scans.
-const maxAttempts = 3
+// MaxAttempts is the retry bound for FAILED scans of the same stamp and
+// model. The candidate queries take it as a parameter so the status backlog
+// and the worker cannot drift.
+const MaxAttempts = 3
+
+// transcribeTimeout bounds one HTTP call from upload through the answer. A
+// CPU-only engine can run at roughly real time or slower, so the deadline
+// scales with the clip instead of being a fixed wall-clock timeout that a
+// long-but-allowed clip could never meet.
+const (
+	transcribeUploadSlack    = 15 * time.Minute
+	transcribeDurationFactor = 3
+)
+
+// transcribeTimeout returns the deadline for a clip of duration d.
+func transcribeTimeout(d time.Duration) time.Duration {
+	if d <= 0 {
+		// ffprobe could not tell: allow a generous default rather than
+		// failing every call against an unknown-length file.
+		d = 30 * time.Minute
+	}
+	return transcribeDurationFactor*d + transcribeUploadSlack
+}
+
+// CandidateExtensionsJSON is the JSON array of file extensions the worker
+// accepts, from the shared mediatype registry. The candidate queries take it
+// as a parameter so the extension list lives in exactly one place.
+func CandidateExtensionsJSON() string {
+	// json.Marshal cannot fail for a []string.
+	raw, _ := json.Marshal(mediatype.TranscribableExtensions())
+	return string(raw)
+}
 
 // Config is the live configuration, re-read before every pass and asset.
 type Config struct {
@@ -58,12 +89,17 @@ func (c Config) languageHint() string {
 	return ""
 }
 
-func (c Config) maxDuration() time.Duration {
-	minutes := c.MaxDurationMin
-	if minutes <= 0 {
-		minutes = DefaultMaxDurationMin
+// MaxDurationMinutes is the effective clip cap in minutes:
+// DefaultMaxDurationMin when MaxDurationMin is unset.
+func (c Config) MaxDurationMinutes() int {
+	if c.MaxDurationMin <= 0 {
+		return DefaultMaxDurationMin
 	}
-	return time.Duration(minutes) * time.Minute
+	return c.MaxDurationMin
+}
+
+func (c Config) maxDuration() time.Duration {
+	return time.Duration(c.MaxDurationMinutes()) * time.Minute
 }
 
 // Transcriber is the engine as the worker uses it.
@@ -251,6 +287,8 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	for {
 		rows, err := w.db.Reader.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
 			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
+			Exts: CandidateExtensionsJSON(), MaxAttempts: MaxAttempts,
+			MaxDuration: int64(cfg.MaxDurationMinutes()),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list transcription candidates: %w", err)
@@ -326,6 +364,10 @@ type scanResult struct {
 	reason   string
 	language string
 	segments []Segment
+	// maxDurationMin is the cap that skipped the clip for length (0 when the
+	// outcome was not a length skip), so raising the live setting can
+	// re-queue it.
+	maxDurationMin int64
 }
 
 // process transcribes one node: probing, ffmpeg and the HTTP call run with
@@ -361,6 +403,7 @@ func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row s
 		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
 			NodeID: row.ID, Language: res.language, Model: cfg.Model, Stamp: row.Stamp,
 			State: res.state, Error: res.reason, Attempts: attempts,
+			MaxDurationMin: res.maxDurationMin,
 		})
 	})
 	if err != nil {
@@ -397,7 +440,11 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		return scanResult{state: "SKIPPED", reason: "no audio stream"}, nil
 	}
 	if d := cfg.maxDuration(); info.DurationSeconds > d.Seconds() {
-		return scanResult{state: "SKIPPED", reason: fmt.Sprintf("longer than %d minutes", int(d.Minutes()))}, nil
+		return scanResult{
+			state:          "SKIPPED",
+			reason:         fmt.Sprintf("longer than %d minutes", int(d.Minutes())),
+			maxDurationMin: int64(cfg.MaxDurationMinutes()),
+		}, nil
 	}
 	audioPath, err := w.audio.ExtractAudio(ctx, row.FilePath)
 	if err != nil {
@@ -420,7 +467,13 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		return scanResult{state: "FAILED", reason: "open audio: " + err.Error()}, nil
 	}
 	defer func() { _ = f.Close() }()
-	res, err := eng.Transcribe(ctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint())
+	// Bound the HTTP call relative to the clip (upload, decode and CPU
+	// transcription), not with a fixed timeout that a long-but-allowed clip
+	// could never meet.
+	clip := time.Duration(info.DurationSeconds * float64(time.Second))
+	tctx, cancel := context.WithTimeout(ctx, transcribeTimeout(clip))
+	defer cancel()
+	res, err := eng.Transcribe(tctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint())
 	if err != nil {
 		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
 			return scanResult{}, err

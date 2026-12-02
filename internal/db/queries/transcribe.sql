@@ -6,10 +6,13 @@
 -- Nodes the transcription worker still has to transcribe, in node-id order
 -- after after_id (keyset): live video and standalone audio on any tier
 -- (masters and exports alike) that are not the target of an active,
--- accepted PROXY_OF edge (a proxy is transcribed through its master).
--- Rescanned when the file changed (stamp is mtime_unix:size_bytes) or the
--- model changed; a FAILED scan is retried until it has failed 3 times for
--- the same stamp and model.
+-- accepted PROXY_OF edge (a proxy is transcribed through its master). The
+-- extension set is a JSON array from mediatype.TranscribableExtensions, so
+-- the registry stays the single source of truth.
+-- Rescanned when the file changed (stamp is mtime_unix:size_bytes), the
+-- model changed, or a clip skipped for the duration cap became eligible
+-- after that cap was raised; a FAILED scan is retried until it has failed
+-- max_attempts times for the same stamp and model.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN t.state = 'FAILED' AND t.model = sqlc.arg('model')
@@ -21,10 +24,7 @@ WHERE n.id > sqlc.arg('after_id')
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
-      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
-      '3gp', 'flv', 'mpg', 'mpeg', 'mxf',
-      'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aif',
-      'aiff', 'alac')
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -33,7 +33,9 @@ WHERE n.id > sqlc.arg('after_id')
   AND (t.node_id IS NULL
        OR t.model <> sqlc.arg('model')
        OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (t.state = 'FAILED' AND t.attempts < 3))
+       OR (t.state = 'FAILED' AND t.attempts < sqlc.arg('max_attempts'))
+       OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
+           AND t.max_duration_min < sqlc.arg('max_duration')))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
@@ -45,10 +47,7 @@ LEFT JOIN transcripts t ON t.node_id = n.id
 WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
-      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
-      '3gp', 'flv', 'mpg', 'mpeg', 'mxf',
-      'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aif',
-      'aiff', 'alac')
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -57,18 +56,21 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (t.node_id IS NULL
        OR t.model <> sqlc.arg('model')
        OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (t.state = 'FAILED' AND t.attempts < 3));
+       OR (t.state = 'FAILED' AND t.attempts < sqlc.arg('max_attempts'))
+       OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
+           AND t.max_duration_min < sqlc.arg('max_duration')));
 
 -- name: UpsertTranscript :exec
-INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     language = excluded.language, model = excluded.model, stamp = excluded.stamp,
     state = excluded.state, error = excluded.error, attempts = excluded.attempts,
+    max_duration_min = excluded.max_duration_min,
     updated_at = unixepoch();
 
 -- name: GetTranscript :one
-SELECT node_id, language, model, stamp, state, error, attempts, updated_at
+SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at
 FROM transcripts WHERE node_id = ?1;
 
 -- name: ListTranscriptStates :many
@@ -78,7 +80,7 @@ WHERE model = sqlc.arg('model') GROUP BY state ORDER BY state;
 
 -- name: ListTranscriptsForTest :many
 -- Every transcript row (tests and diagnostics).
-SELECT node_id, language, model, stamp, state, error, attempts, updated_at
+SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at
 FROM transcripts ORDER BY node_id;
 
 -- name: DeleteTranscriptSegments :exec
@@ -100,10 +102,13 @@ ORDER BY node_id, start_ms, id;
 
 -- name: ListTranscriptFTSHits :many
 -- Nodes whose spoken words match an FTS query (the asset list's q=), with
--- the FTS5 rank. A proxy is not listed: the handler maps a hit to its
--- proxies, like CLIP search does.
-SELECT CAST(rowid AS INTEGER) AS node_id, CAST(rank AS REAL) AS score
-FROM transcript_fts WHERE transcript_fts MATCH CAST(sqlc.arg('fts_query') AS TEXT);
+-- the FTS5 rank. Each FTS row is one segment, so a node can appear once per
+-- matching segment; the handler keeps its best rank. A proxy is not listed:
+-- the handler maps a hit to its proxies, like CLIP search does.
+SELECT ts.node_id AS node_id, CAST(rank AS REAL) AS score
+FROM transcript_fts
+JOIN transcript_segments ts ON ts.id = transcript_fts.rowid
+WHERE transcript_fts MATCH CAST(sqlc.arg('fts_query') AS TEXT);
 
 -- name: GetProxyMasterNodeID :one
 -- The master of a proxy: the source of its active, accepted PROXY_OF edge.

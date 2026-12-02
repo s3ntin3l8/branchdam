@@ -226,6 +226,31 @@ func TestTrustedProxiesFieldSetRejectsWrongType(t *testing.T) {
 	}
 }
 
+// TestTranscribeModelValidation pins the field's own default and the
+// Hugging Face ids an OpenAI-compatible engine serves: unlike faces.model,
+// a slash is normal and must be accepted, or the documented default could
+// not be saved through the settings API.
+func TestTranscribeModelValidation(t *testing.T) {
+	field, ok := Lookup("transcribe.model")
+	if !ok {
+		t.Fatal("transcribe.model not registered")
+	}
+	for _, good := range []string{
+		"Systran/faster-whisper-large-v3-turbo",
+		"Systran/faster-whisper-small",
+		"whisper-1",
+	} {
+		if err := field.Validate(good); err != nil {
+			t.Errorf("model %q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"", " Systran/faster-whisper-small", "Systran/faster whisper", `Systran\whisper`} {
+		if err := field.Validate(bad); err == nil {
+			t.Errorf("model %q accepted", bad)
+		}
+	}
+}
+
 func TestImmichLibraryPathPrefixValidation(t *testing.T) {
 	for _, field := range Fields() {
 		if field.Key != "immich.libraryPathPrefix" {

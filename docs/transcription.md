@@ -19,8 +19,10 @@ and smart search):
    transcribed through its master, like CLIP vectors.
 2. `ffprobe` checks the file for an audio stream and its duration. A video
    without audio is recorded `SKIPPED` ("no audio stream"); a clip longer than
-   `transcribe.maxDurationMin` (default 120) is `SKIPPED` too. ffprobe,
-   ffmpeg and the HTTP call all run **outside** transactions.
+   `transcribe.maxDurationMin` (default 120) is `SKIPPED` too. Raising the cap
+   re-queues the clips that were skipped for length, so a longer interview can
+   be picked up later without touching the files. ffprobe, ffmpeg and the HTTP
+   call all run **outside** transactions.
 3. `ffmpeg` decodes the first audio stream to a temp file: mono, 16 kHz,
    16-bit WAV, under `/data/tmp` (never inside a storage location). ffmpeg
    reads the original in place; branchDAM opens it through `storage.Guard`
@@ -36,11 +38,14 @@ and smart search):
 6. After each completed transcript the worker kicks the SSE hub: search
    results and transcript consumers re-fetch.
 
-A file is retranscribed when its `mtime:size` stamp changes or
-`transcribe.model` changes. `transcribe.enabled`, `url`, `model`, `language`
-and `maxDurationMin` are live; `concurrency` applies on restart. When the
-engine is unreachable or answers 5xx, the pass records nothing and waits; the
-node is retried on the next pass.
+A file is retranscribed when its `mtime:size` stamp changes,
+`transcribe.model` changes, or it was skipped for length and
+`transcribe.maxDurationMin` grows past the cap that skipped it.
+`transcribe.enabled`, `url`, `model`, `language` and `maxDurationMin` are
+live; `concurrency` applies on restart. The HTTP call's deadline scales with
+the clip (plus upload slack), so a long clip the cap allows is not cut off by
+a fixed timeout. When the engine is unreachable or answers 5xx, the pass
+records nothing and waits; the node is retried on the next pass.
 
 ## Search
 

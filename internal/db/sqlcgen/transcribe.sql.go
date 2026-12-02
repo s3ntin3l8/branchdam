@@ -16,24 +16,35 @@ LEFT JOIN transcripts t ON t.node_id = n.id
 WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
-      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
-      '3gp', 'flv', 'mpg', 'mpeg', 'mxf',
-      'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aif',
-      'aiff', 'alac')
+      SELECT value FROM json_each(CAST(?1 AS TEXT)))
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
   AND (t.node_id IS NULL
-       OR t.model <> ?1
+       OR t.model <> ?2
        OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (t.state = 'FAILED' AND t.attempts < 3))
+       OR (t.state = 'FAILED' AND t.attempts < ?3)
+       OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
+           AND t.max_duration_min < ?4))
 `
 
+type CountTranscribeScanBacklogParams struct {
+	Exts        string
+	Model       string
+	MaxAttempts int64
+	MaxDuration int64
+}
+
 // How many nodes ListTranscribeScanCandidates would still return (status).
-func (q *Queries) CountTranscribeScanBacklog(ctx context.Context, model string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTranscribeScanBacklog, model)
+func (q *Queries) CountTranscribeScanBacklog(ctx context.Context, arg CountTranscribeScanBacklogParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTranscribeScanBacklog,
+		arg.Exts,
+		arg.Model,
+		arg.MaxAttempts,
+		arg.MaxDuration,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -70,7 +81,7 @@ func (q *Queries) GetProxyMasterNodeID(ctx context.Context, proxyID int64) (int6
 }
 
 const getTranscript = `-- name: GetTranscript :one
-SELECT node_id, language, model, stamp, state, error, attempts, updated_at
+SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at
 FROM transcripts WHERE node_id = ?1
 `
 
@@ -85,6 +96,7 @@ func (q *Queries) GetTranscript(ctx context.Context, nodeID int64) (Transcript, 
 		&i.State,
 		&i.Error,
 		&i.Attempts,
+		&i.MaxDurationMin,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -125,10 +137,7 @@ WHERE n.id > ?2
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
-      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
-      '3gp', 'flv', 'mpg', 'mpeg', 'mxf',
-      'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wma', 'aif',
-      'aiff', 'alac')
+      SELECT value FROM json_each(CAST(?3 AS TEXT)))
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -137,15 +146,20 @@ WHERE n.id > ?2
   AND (t.node_id IS NULL
        OR t.model <> ?1
        OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
-       OR (t.state = 'FAILED' AND t.attempts < 3))
+       OR (t.state = 'FAILED' AND t.attempts < ?4)
+       OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
+           AND t.max_duration_min < ?5))
 ORDER BY n.id
-LIMIT ?3
+LIMIT ?6
 `
 
 type ListTranscribeScanCandidatesParams struct {
-	Model   string
-	AfterID int64
-	Lim     int64
+	Model       string
+	AfterID     int64
+	Exts        string
+	MaxAttempts int64
+	MaxDuration int64
+	Lim         int64
 }
 
 type ListTranscribeScanCandidatesRow struct {
@@ -162,12 +176,22 @@ type ListTranscribeScanCandidatesRow struct {
 // Nodes the transcription worker still has to transcribe, in node-id order
 // after after_id (keyset): live video and standalone audio on any tier
 // (masters and exports alike) that are not the target of an active,
-// accepted PROXY_OF edge (a proxy is transcribed through its master).
-// Rescanned when the file changed (stamp is mtime_unix:size_bytes) or the
-// model changed; a FAILED scan is retried until it has failed 3 times for
-// the same stamp and model.
+// accepted PROXY_OF edge (a proxy is transcribed through its master). The
+// extension set is a JSON array from mediatype.TranscribableExtensions, so
+// the registry stays the single source of truth.
+// Rescanned when the file changed (stamp is mtime_unix:size_bytes), the
+// model changed, or a clip skipped for the duration cap became eligible
+// after that cap was raised; a FAILED scan is retried until it has failed
+// max_attempts times for the same stamp and model.
 func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTranscribeScanCandidates, arg.Model, arg.AfterID, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listTranscribeScanCandidates,
+		arg.Model,
+		arg.AfterID,
+		arg.Exts,
+		arg.MaxAttempts,
+		arg.MaxDuration,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -196,8 +220,10 @@ func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTran
 }
 
 const listTranscriptFTSHits = `-- name: ListTranscriptFTSHits :many
-SELECT CAST(rowid AS INTEGER) AS node_id, CAST(rank AS REAL) AS score
-FROM transcript_fts WHERE transcript_fts MATCH CAST(?1 AS TEXT)
+SELECT ts.node_id AS node_id, CAST(rank AS REAL) AS score
+FROM transcript_fts
+JOIN transcript_segments ts ON ts.id = transcript_fts.rowid
+WHERE transcript_fts MATCH CAST(?1 AS TEXT)
 `
 
 type ListTranscriptFTSHitsRow struct {
@@ -206,8 +232,9 @@ type ListTranscriptFTSHitsRow struct {
 }
 
 // Nodes whose spoken words match an FTS query (the asset list's q=), with
-// the FTS5 rank. A proxy is not listed: the handler maps a hit to its
-// proxies, like CLIP search does.
+// the FTS5 rank. Each FTS row is one segment, so a node can appear once per
+// matching segment; the handler keeps its best rank. A proxy is not listed:
+// the handler maps a hit to its proxies, like CLIP search does.
 func (q *Queries) ListTranscriptFTSHits(ctx context.Context, ftsQuery string) ([]ListTranscriptFTSHitsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptFTSHits, ftsQuery)
 	if err != nil {
@@ -348,7 +375,7 @@ func (q *Queries) ListTranscriptStates(ctx context.Context, model string) ([]Lis
 }
 
 const listTranscriptsForTest = `-- name: ListTranscriptsForTest :many
-SELECT node_id, language, model, stamp, state, error, attempts, updated_at
+SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at
 FROM transcripts ORDER BY node_id
 `
 
@@ -370,6 +397,7 @@ func (q *Queries) ListTranscriptsForTest(ctx context.Context) ([]Transcript, err
 			&i.State,
 			&i.Error,
 			&i.Attempts,
+			&i.MaxDurationMin,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -386,22 +414,24 @@ func (q *Queries) ListTranscriptsForTest(ctx context.Context) ([]Transcript, err
 }
 
 const upsertTranscript = `-- name: UpsertTranscript :exec
-INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     language = excluded.language, model = excluded.model, stamp = excluded.stamp,
     state = excluded.state, error = excluded.error, attempts = excluded.attempts,
+    max_duration_min = excluded.max_duration_min,
     updated_at = unixepoch()
 `
 
 type UpsertTranscriptParams struct {
-	NodeID   int64
-	Language string
-	Model    string
-	Stamp    string
-	State    string
-	Error    string
-	Attempts int64
+	NodeID         int64
+	Language       string
+	Model          string
+	Stamp          string
+	State          string
+	Error          string
+	Attempts       int64
+	MaxDurationMin int64
 }
 
 func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptParams) error {
@@ -413,6 +443,7 @@ func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptPara
 		arg.State,
 		arg.Error,
 		arg.Attempts,
+		arg.MaxDurationMin,
 	)
 	return err
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -312,8 +313,73 @@ func TestWorkerSkipsLongClip(t *testing.T) {
 	if tr.State != "SKIPPED" || tr.Error != "longer than 120 minutes" {
 		t.Fatalf("transcript %+v", tr)
 	}
+	if tr.MaxDurationMin != 120 {
+		t.Fatalf("max_duration_min = %d, want the cap that skipped it (120)", tr.MaxDurationMin)
+	}
 	if e.audio.calls != 0 || e.engine.callCount() != 0 {
 		t.Fatal("long clip was extracted or transcribed")
+	}
+}
+
+// TestWorkerRerunsLongClipAfterCapRaised is the regression test for the live
+// maxDurationMin setting: a clip skipped for length must become a candidate
+// again once the configured cap grows past the cap recorded on the skip.
+func TestWorkerRerunsLongClipAfterCapRaised(t *testing.T) {
+	e := newEnv(t)
+	long := filepath.Join(e.root, "archive", "long.mp4")
+	if err := os.MkdirAll(filepath.Dir(long), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(long, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(long, MediaInfo{DurationSeconds: 150 * 60, HasAudio: true})
+
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Skipped != 1 {
+		t.Fatalf("first pass %+v %v", s, err)
+	}
+	if tr := e.transcripts()[id]; tr.State != "SKIPPED" || tr.MaxDurationMin != 120 {
+		t.Fatalf("skip row %+v", tr)
+	}
+
+	// Raising the cap re-queues exactly the length skip.
+	e.setConfig(func(c *Config) { c.MaxDurationMin = 240 })
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Done != 1 {
+		t.Fatalf("raised-cap pass %+v %v", s, err)
+	}
+	if tr := e.transcripts()[id]; tr.State != "DONE" || tr.MaxDurationMin != 0 {
+		t.Fatalf("transcript after raised cap %+v", tr)
+	}
+
+	// A skip that was not about length does not come back with the cap.
+	e.setConfig(func(c *Config) { c.MaxDurationMin = 480 })
+	silent := filepath.Join(e.root, "archive", "silent.mp4")
+	if err := os.WriteFile(silent, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	silentID := e.node(silent, MediaInfo{DurationSeconds: 5, HasAudio: false})
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Skipped != 1 {
+		t.Fatalf("silent pass %+v %v", s, err)
+	}
+	if tr := e.transcripts()[silentID]; tr.MaxDurationMin != 0 {
+		t.Fatalf("no-audio skip recorded a duration cap: %+v", tr)
+	}
+	e.setConfig(func(c *Config) { c.MaxDurationMin = 960 })
+	if s, err := e.worker().Run(context.Background()); err != nil || s.Skipped != 0 || s.Done != 0 {
+		t.Fatalf("cap raise re-ran a non-length skip: %+v %v", s, err)
+	}
+}
+
+func TestTranscribeTimeoutScalesWithClip(t *testing.T) {
+	short, long := transcribeTimeout(5*time.Minute), transcribeTimeout(90*time.Minute)
+	if long <= short {
+		t.Fatalf("timeout did not grow with the clip: %v vs %v", short, long)
+	}
+	if long <= 90*time.Minute {
+		t.Fatalf("timeout %v cannot cover a 90-minute clip", long)
+	}
+	if unknown := transcribeTimeout(0); unknown <= 0 {
+		t.Fatalf("unknown-length timeout = %v", unknown)
 	}
 }
 
@@ -421,15 +487,15 @@ func TestWorkerFailedIsRetriedThenStops(t *testing.T) {
 		}
 		tr := e.transcripts()[id]
 		want := int64(i)
-		if want > maxAttempts {
-			want = maxAttempts
+		if want > MaxAttempts {
+			want = MaxAttempts
 		}
 		if tr.State != "FAILED" || tr.Attempts != want {
 			t.Fatalf("pass %d: %+v, want FAILED attempts %d", i, tr, want)
 		}
 	}
-	if e.engine.callCount() != maxAttempts {
-		t.Fatalf("engine called %d times, want %d", e.engine.callCount(), maxAttempts)
+	if e.engine.callCount() != MaxAttempts {
+		t.Fatalf("engine called %d times, want %d", e.engine.callCount(), MaxAttempts)
 	}
 }
 

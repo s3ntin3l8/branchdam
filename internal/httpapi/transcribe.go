@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,17 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
+
+// isTranscriptReadAPI reports the asset transcript GET an MCP read token may
+// use, next to the faces and fields read sub-resources.
+func isTranscriptReadAPI(method, path string) bool {
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
+	parts := strings.Split(rest, "/")
+	return ok && len(parts) == 2 && parts[0] != "" && parts[1] == "transcript"
+}
 
 // Spoken-word transcription routes (docs/transcription.md). Reads are open
 // to any signed-in person and to MCP read tokens; nothing here changes
@@ -147,7 +159,10 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 			out.Body.Skipped = r.Count
 		}
 	}
-	if out.Body.Backlog, err = s.db.Reader.CountTranscribeScanBacklog(ctx, cfg.Model); err != nil {
+	if out.Body.Backlog, err = s.db.Reader.CountTranscribeScanBacklog(ctx, sqlcgen.CountTranscribeScanBacklogParams{
+		Model: cfg.Model, Exts: transcribe.CandidateExtensionsJSON(),
+		MaxAttempts: transcribe.MaxAttempts, MaxDuration: int64(cfg.MaxDurationMinutes()),
+	}); err != nil {
 		return nil, huma.Error500InternalServerError("transcribe status", err)
 	}
 	return out, nil

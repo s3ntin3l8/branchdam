@@ -1661,6 +1661,7 @@ func (p *Prober) ExtractAudio(ctx context.Context, path, dir string) (string, er
 	}
 	info, err := os.Stat(out)
 	if err != nil {
+		_ = os.Remove(out)
 		return "", fmt.Errorf("probe: extracted audio %s: %w", out, err)
 	}
 	if info.Size() == 0 {

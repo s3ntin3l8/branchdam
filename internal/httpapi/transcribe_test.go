@@ -37,8 +37,8 @@ func seedTranscript(t *testing.T, database *db.DB) transcriptSeed {
 		insert := func(name string) (sqlcgen.MediaNode, error) {
 			return q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 				NodeUuid: "tr-" + name, StorageLocationID: loc.ID, FilePath: "/transcripts/" + name,
-				FileName: name, FileExt: ".mp4", IndexingStatus: "INDEXED_FULL",
-				GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+				FileName: name, FileExt: ".mp4", SizeBytes: 100, MtimeUnix: 1000,
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
 			})
 		}
 		master, err := insert("talk.mp4")
@@ -88,6 +88,18 @@ func seedTranscript(t *testing.T, database *db.DB) transcriptSeed {
 		return nil
 	}))
 	return seed
+}
+
+// TestTranscriptReadPATScope: an MCP read token reads the plain transcript
+// route like the faces and fields sub-resources, not through the admin
+// catch-all.
+func TestTranscriptReadPATScope(t *testing.T) {
+	if scope, ok := enrichmentPATScope(http.MethodGet, "/api/v1/assets/7/transcript"); !ok || scope != "tags-read" {
+		t.Fatalf("GET transcript scope = %q, %v; want tags-read, true", scope, ok)
+	}
+	if _, ok := enrichmentPATScope(http.MethodPost, "/api/v1/assets/7/transcript"); ok {
+		t.Fatal("POST transcript resolved to an enrichment scope")
+	}
 }
 
 func TestListAssetsTranscriptMatch(t *testing.T) {
@@ -202,9 +214,10 @@ func TestTranscribeStatusRoute(t *testing.T) {
 	assert.Equal(t, model, st.Model)
 	assert.EqualValues(t, 1, st.Transcribed)
 	assert.EqualValues(t, 1, st.Skipped)
-	// talk_proxy.mp4 is a proxy (transcribed through its master), the
-	// silent clip is SKIPPED, and nothing.mp4 has no transcript: three.
-	assert.EqualValues(t, 3, st.Backlog)
+	// talk_proxy.mp4 is a proxy (transcribed through its master), the master
+	// and the silent clip carry a matching stamp/model (DONE and SKIPPED),
+	// and only nothing.mp4 has no transcript: one.
+	assert.EqualValues(t, 1, st.Backlog)
 }
 
 func TestMCPTranscriptTools(t *testing.T) {

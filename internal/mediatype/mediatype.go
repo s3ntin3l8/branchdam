@@ -1,7 +1,10 @@
 // Package mediatype classifies filename extensions without inspecting file contents.
 package mediatype
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // "ts" is an MPEG transport stream and "lrf" is DJI's low-resolution video proxy.
 var videoExts = map[string]bool{
@@ -53,9 +56,24 @@ func IsImage(ext string) bool {
 	return imageExts[ext] || rawExts[ext]
 }
 
-// IsAudio reports whether ext is a recognised standalone audio extension.
-func IsAudio(ext string) bool {
-	return audioExts[normalize(ext)]
+// TranscribableExtensions returns every extension the transcription worker
+// considers: video (including camera-original video) and standalone audio,
+// lowercased and without a leading dot. The candidate query takes this list
+// as a JSON array, so this registry is the single source of truth for what
+// can carry speech.
+func TranscribableExtensions() []string {
+	exts := make([]string, 0, len(videoExts)+len(cameraRawVideoExts)+len(audioExts))
+	for ext := range videoExts {
+		exts = append(exts, ext)
+	}
+	for ext := range cameraRawVideoExts {
+		exts = append(exts, ext)
+	}
+	for ext := range audioExts {
+		exts = append(exts, ext)
+	}
+	sort.Strings(exts)
+	return exts
 }
 
 // IsRaw reports whether ext is a still camera RAW extension.

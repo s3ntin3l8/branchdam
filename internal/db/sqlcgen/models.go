@@ -573,14 +573,15 @@ type TagRuleSuggestion struct {
 }
 
 type Transcript struct {
-	NodeID    int64
-	Language  string
-	Model     string
-	Stamp     string
-	State     string
-	Error     string
-	Attempts  int64
-	UpdatedAt int64
+	NodeID         int64
+	Language       string
+	Model          string
+	Stamp          string
+	State          string
+	Error          string
+	Attempts       int64
+	MaxDurationMin int64
+	UpdatedAt      int64
 }
 
 type TranscriptFt struct {

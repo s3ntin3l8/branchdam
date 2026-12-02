@@ -28,10 +28,15 @@ import (
 // serves: German and English, with automatic language detection.
 const DefaultModel = "Systran/faster-whisper-large-v3-turbo"
 
-// RequestTimeout bounds one transcription call, from upload to response.
-// A CPU-only engine can take a long time on a long clip; the worker's
-// maxDurationMin bounds how long a clip may be at all.
-const RequestTimeout = 30 * time.Minute
+// PingTimeout bounds the status endpoint's reachability check. It is
+// deliberately short and fixed; it is not the transcription deadline.
+const PingTimeout = 10 * time.Second
+
+// Transcribe has no fixed client timeout: a CPU-only engine can run at
+// roughly real time or slower, so the caller derives a per-call deadline
+// from the clip's length (see the worker's transcribeTimeout). A fixed
+// 30-minute timeout would make any clip the worker's maxDurationMin allows
+// but the engine needs longer than 30 minutes for impossible to finish.
 
 // maxResponseBytes caps a verbose_json body (a 2 h clip's segments are a
 // few megabytes; anything past this is not a transcript).
@@ -54,7 +59,9 @@ func New(baseURL string) *Client {
 	return &Client{
 		base: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		http: &http.Client{
-			Timeout: RequestTimeout,
+			// No fixed overall timeout: Transcribe's caller supplies a
+			// deadline scaled to the clip. Ping bounds itself separately.
+			Timeout: 0,
 			// Audio must not follow a redirect off the configured host.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
@@ -64,7 +71,9 @@ func New(baseURL string) *Client {
 // Ping reports whether the service answers the OpenAI model listing. It is
 // the status endpoint's cheap reachability check.
 func (c *Client) Ping(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/models", nil)
+	pctx, cancel := context.WithTimeout(ctx, PingTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, c.base+"/v1/models", nil)
 	if err != nil {
 		return err
 	}

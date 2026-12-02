@@ -6,6 +6,30 @@ import (
 	"testing"
 )
 
+// TestTranscribableExtensions pins the set the transcription candidate query
+// receives: every video extension (camera-original included) plus standalone
+// audio, sorted and without duplicates.
+func TestTranscribableExtensions(t *testing.T) {
+	got := TranscribableExtensions()
+	want := map[string]bool{}
+	for _, group := range []map[string]bool{videoExts, cameraRawVideoExts, audioExts} {
+		for ext := range group {
+			want[ext] = true
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("TranscribableExtensions returned %d entries, want %d", len(got), len(want))
+	}
+	for i, ext := range got {
+		if !want[ext] {
+			t.Errorf("unexpected extension %q", ext)
+		}
+		if i > 0 && got[i-1] >= ext {
+			t.Errorf("extensions are not strictly sorted: %q before %q", got[i-1], ext)
+		}
+	}
+}
+
 func TestExtensionSets(t *testing.T) {
 	sets := []struct {
 		name    string

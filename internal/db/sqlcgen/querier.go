@@ -206,7 +206,7 @@ type Querier interface {
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
 	// How many nodes ListTranscribeScanCandidates would still return (status).
-	CountTranscribeScanBacklog(ctx context.Context, model string) (int64, error)
+	CountTranscribeScanBacklog(ctx context.Context, arg CountTranscribeScanBacklogParams) (int64, error)
 	CountUserPATs(ctx context.Context, userID int64) (int64, error)
 	// Local auth queries. The handlers in internal/httpapi/local_auth.go
 	// and the middleware in internal/auth/session.go both go through these --
@@ -1420,14 +1420,18 @@ type Querier interface {
 	// Nodes the transcription worker still has to transcribe, in node-id order
 	// after after_id (keyset): live video and standalone audio on any tier
 	// (masters and exports alike) that are not the target of an active,
-	// accepted PROXY_OF edge (a proxy is transcribed through its master).
-	// Rescanned when the file changed (stamp is mtime_unix:size_bytes) or the
-	// model changed; a FAILED scan is retried until it has failed 3 times for
-	// the same stamp and model.
+	// accepted PROXY_OF edge (a proxy is transcribed through its master). The
+	// extension set is a JSON array from mediatype.TranscribableExtensions, so
+	// the registry stays the single source of truth.
+	// Rescanned when the file changed (stamp is mtime_unix:size_bytes), the
+	// model changed, or a clip skipped for the duration cap became eligible
+	// after that cap was raised; a FAILED scan is retried until it has failed
+	// max_attempts times for the same stamp and model.
 	ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error)
 	// Nodes whose spoken words match an FTS query (the asset list's q=), with
-	// the FTS5 rank. A proxy is not listed: the handler maps a hit to its
-	// proxies, like CLIP search does.
+	// the FTS5 rank. Each FTS row is one segment, so a node can appear once per
+	// matching segment; the handler keeps its best rank. A proxy is not listed:
+	// the handler maps a hit to its proxies, like CLIP search does.
 	ListTranscriptFTSHits(ctx context.Context, ftsQuery string) ([]ListTranscriptFTSHitsRow, error)
 	ListTranscriptSegments(ctx context.Context, nodeID int64) ([]ListTranscriptSegmentsRow, error)
 	// Segments of the given nodes, for annotating one asset-list page.
