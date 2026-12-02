@@ -104,10 +104,11 @@ type SetNoteInput struct {
 }
 
 // CollectionAssetsInput is get_collection_assets. Zero Limit and Offset
-// mean 50 and 0; blank Sort is the list default.
+// mean 50 and 0. Blank Sort uses semantic relevance for a saved smart
+// prompt, full-text ranking when available for a saved q, or newest.
 type CollectionAssetsInput struct {
 	ID     int64  `json:"id" jsonschema:"collection id; see list_collections"`
-	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance (a collection has no smart ranking, so it orders like newest), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality"`
+	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance, name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality. Omit or leave blank for semantic relevance with a saved smart prompt, full-text ranking when available for a saved q, or newest otherwise."`
 	Limit  int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }
