@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -119,7 +120,6 @@ func TestCollectionsRoutes(t *testing.T) {
 	t.Run("invalid queries are 422", func(t *testing.T) {
 		for _, body := range []string{
 			`{"name":"x","query":{"bogus":"1"}}`,
-			`{"name":"x","query":{"minRating":9}}`,
 			`{"name":"x","query":{"q":"` + strings.Repeat("a", 257) + `"}}`,
 			`{"name":"x","query":{"storageLocationId":1.5}}`,
 			`{"name":"x","query":{"storageLocationId":-1}}`,
@@ -130,6 +130,26 @@ func TestCollectionsRoutes(t *testing.T) {
 		} {
 			rr := create(aliceCookie, body)
 			assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, "%s: %s", body, rr.Body.String())
+		}
+	})
+
+	t.Run("invalid metadata filters are rejected on create and update", func(t *testing.T) {
+		for _, tc := range []struct {
+			query  string
+			detail string
+		}{
+			{`{"capturedFrom":"not-a-date"}`, "capturedFrom must be an RFC 3339 date-time"},
+			{`{"capturedFrom":"2025-07-01T00:00:00Z","capturedTo":"2025-06-01T00:00:00Z"}`, "capturedTo must be after capturedFrom"},
+			{`{"minRating":9}`, "minRating must be <= 5"},
+		} {
+			body := fmt.Sprintf(`{"name":"Invalid metadata","query":%s}`, tc.query)
+			update := withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/collections/%d", private.ID), aliceCookie, []byte(body))
+			for _, rr := range []*httptest.ResponseRecorder{create(aliceCookie, body), doCollection(t, handler, update)} {
+				assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, "%s: %s", tc.query, rr.Body.String())
+				var problem huma.ErrorModel
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &problem))
+				assert.Contains(t, problem.Detail, tc.detail)
+			}
 		}
 	})
 

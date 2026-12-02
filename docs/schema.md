@@ -972,10 +972,13 @@ without anyone adding it.
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
   `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
-  same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's RFC 3339
-  capture-range check (`metadataFilterParams`); the capture range is stored as the instants the
-  list page sends, so a shared collection covers the same range for every reader; an unknown
-  key or a bad value is a 422. `limit`, `offset` and `sort` belong to the request that opens a
+  same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata
+  checks (`metadataFilterParams`). The capture bounds are RFC 3339 strings. The collection
+  API uses an inclusive `capturedFrom` and an exclusive `capturedTo`, with the end strictly
+  after the start when both are supplied. The asset list shows the bounds as local calendar
+  days with an inclusive end. `minRating` is an integer from 1 to 5 (0 clears the filter), and
+  `label` is a string. An unknown key or a bad value is a 422.
+  `limit`, `offset` and `sort` belong to the request that opens a
   collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
   every reader.

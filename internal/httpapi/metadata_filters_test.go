@@ -21,7 +21,8 @@ import (
 )
 
 // TestListAssetsMetadataFilters covers the capture-range, rating, label
-// and keyword-search filters on GET /api/v1/assets and MCP search_assets.
+// and keyword-search filters on GET /api/v1/assets and MCP search_assets,
+// and exercises the metadata filters in a saved collection.
 func TestListAssetsMetadataFilters(t *testing.T) {
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
@@ -141,6 +142,27 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 	assert.Equal(t, ids["morning.jpg"], got.Assets[0].ID)
 	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{CapturedFrom: "yesterday"})
 	assert.Error(t, err)
+
+	t.Run("saved collection", func(t *testing.T) {
+		body := fmt.Appendf(nil, `{"name":"June selects","query":{"capturedFrom":%q,"capturedTo":%q,"minRating":5,"label":"Red"}}`, from, to)
+		created := getJSON[collectionDTO](t, handler, withSessionCookie(http.MethodPost, "/api/v1/collections", adminCookie, body))
+		saved := getJSON[collectionsOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/collections", adminCookie, nil))
+		require.Len(t, saved.Collections, 1)
+		assert.Equal(t, created.ID, saved.Collections[0].ID)
+		assert.Equal(t, map[string]any{
+			"capturedFrom": from,
+			"capturedTo":   to,
+			"minRating":    float64(5),
+			"label":        "Red",
+		}, saved.Collections[0].Query)
+
+		path := fmt.Sprintf("/api/v1/collections/%d", created.ID)
+		count := getJSON[collectionCountOut](t, handler, withSessionCookie(http.MethodGet, path+"/count", adminCookie, nil))
+		assets := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, path+"/assets", adminCookie, nil))
+		assert.Equal(t, int64(1), count.Total)
+		assert.Equal(t, count.Total, assets.Total)
+		assert.Equal(t, []string{"morning.jpg"}, names(assets))
+	})
 }
 
 func TestAssetMetadataConflicts(t *testing.T) {
