@@ -352,6 +352,11 @@ Claude's custom-connector docs.
 - **Implementation:** a brute-force scan in Go is fine up to roughly
   1M nodes. Rows are streamed and only the nearest `limit` are kept.
   Bucketing by hash prefix is a later optimisation.
+- **Semantic mode:** `mode=semantic` (`find_similar` `mode:
+  "semantic"`) ranks by smart-search frame vectors instead; the
+  bullets above describe the default `mode=perceptual`. Its
+  candidates, exclusions, `smartMatch` result, `no_smart_vectors`
+  reason and `503`s are in `docs/smart-search.md` "Similar assets".
 
 ## Phase 4: assistant enrichment
 

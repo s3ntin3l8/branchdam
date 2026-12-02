@@ -7,6 +7,7 @@
 package smartsearch
 
 import (
+	"container/heap"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -288,10 +289,13 @@ func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
 		}
 		return m, true
 	}
-	var out []Match
+	top := matchTop{max: q.Max}
 	for _, id := range ids {
+		if q.Exclude[id] {
+			continue
+		}
 		if m, ok := bestOf(id); ok {
-			out = append(out, m)
+			top.add(m)
 			continue
 		}
 		// A proxy has no vectors of its own and scores as its best master.
@@ -304,24 +308,63 @@ func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
 		}
 		if found {
 			best.NodeID = id
-			out = append(out, best)
+			top.add(best)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
-		}
-		return out[i].NodeID < out[j].NodeID
-	})
-	if q.Max > 0 && len(out) > q.Max {
-		out = out[:q.Max]
+	return top.sorted(), nil
+}
+
+// matchRanksBefore orders matches best first: higher score, then lower id.
+func matchRanksBefore(a, b Match) bool {
+	if a.Score != b.Score {
+		return a.Score > b.Score
 	}
-	return out, nil
+	return a.NodeID < b.NodeID
+}
+
+// matchTop keeps the best max matches seen (every match when max is 0) as
+// a heap whose root is the worst kept one, so Similar holds O(limit)
+// matches rather than one per candidate.
+type matchTop struct {
+	max int
+	h   matchHeap
+}
+
+func (t *matchTop) add(m Match) {
+	if t.max <= 0 || len(t.h) < t.max {
+		heap.Push(&t.h, m)
+		return
+	}
+	if matchRanksBefore(m, t.h[0]) {
+		t.h[0] = m
+		heap.Fix(&t.h, 0)
+	}
+}
+
+// sorted returns the kept matches best first.
+func (t *matchTop) sorted() []Match {
+	out := []Match(t.h)
+	sort.Slice(out, func(i, j int) bool { return matchRanksBefore(out[i], out[j]) })
+	return out
+}
+
+// matchHeap is a heap with the worst-ranked match at the root.
+type matchHeap []Match
+
+func (h matchHeap) Len() int           { return len(h) }
+func (h matchHeap) Less(i, j int) bool { return matchRanksBefore(h[j], h[i]) }
+func (h matchHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *matchHeap) Push(x any)        { *h = append(*h, x.(Match)) }
+func (h *matchHeap) Pop() any {
+	old := *h
+	m := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return m
 }
 
 // similarSnapshot resolves, under the read lock, the source's frames, the
-// candidate ids (q.Exclude removed) and the frame slices of every
-// candidate and of every candidate's masters.
+// candidate ids and the frame slices of every candidate not in q.Exclude
+// and of every such candidate's masters; Similar skips q.Exclude itself.
 func (x *Index) similarSnapshot(q SimilarQuery) (src []qframe, ids []int64, frames map[int64][]qframe, err error) {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -350,13 +393,11 @@ func (x *Index) similarSnapshot(q SimilarQuery) (src []qframe, ids []int64, fram
 			}
 		}
 	}
-	kept := make([]int64, 0, len(ids))
 	frames = make(map[int64][]qframe, len(ids))
 	for _, id := range ids {
 		if q.Exclude[id] {
 			continue
 		}
-		kept = append(kept, id)
 		if fs, ok := x.nodes[id]; ok {
 			frames[id] = fs
 			continue
@@ -367,7 +408,7 @@ func (x *Index) similarSnapshot(q SimilarQuery) (src []qframe, ids []int64, fram
 			}
 		}
 	}
-	return src, kept, frames, nil
+	return src, ids, frames, nil
 }
 
 // dotQ is the dot product of two quantised frames of the same dimension.

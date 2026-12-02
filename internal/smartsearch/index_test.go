@@ -190,6 +190,20 @@ func TestSimilarMaxOverFramePairs(t *testing.T) {
 	if got, _ := x.Similar(SimilarQuery{Model: "m", Source: 1, Exclude: map[int64]bool{1: true}, Max: 1}); len(got) != 1 || got[0].NodeID != 3 {
 		t.Fatalf("capped = %+v", got)
 	}
+	// The bounded top-K keeps exactly the prefix of the full ranking,
+	// including the 3/5 tie broken by id.
+	for limit := 1; limit <= len(got)+1; limit++ {
+		capped, _ := x.Similar(SimilarQuery{Model: "m", Source: 1, Exclude: map[int64]bool{1: true}, Max: limit})
+		want := got[:min(limit, len(got))]
+		if len(capped) != len(want) {
+			t.Fatalf("max %d: %+v", limit, capped)
+		}
+		for i := range want {
+			if capped[i].NodeID != want[i].NodeID || capped[i].Score != want[i].Score {
+				t.Fatalf("max %d: %+v, want %+v", limit, capped, want)
+			}
+		}
+	}
 	if got, _ := x.Similar(SimilarQuery{Model: "m", Source: 1, IDs: []int64{2, 4, 77}}); len(got) != 2 || got[0].NodeID != 2 {
 		t.Fatalf("restricted = %+v", got)
 	}
