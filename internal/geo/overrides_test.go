@@ -30,6 +30,7 @@ func TestParseOverrides(t *testing.T) {
 	}{
 		{"valid", "#header\n\nKonstanz\t47.6603\t9.1758\tDE\n", ""},
 		{"custom radius", "Konstanz\t47.6603\t9.1758\tDE\t1.25", ""},
+		{"maximum radius", "Konstanz\t47.6603\t9.1758\tDE\t5", ""},
 		{"empty curated list", "#header\n", ""},
 		{"bad columns", "Konstanz\t47.6603\t9.1758", "malformed override"},
 		{"extra column", "Konstanz\t47.6603\t9.1758\tDE\t1.25\textra", "malformed override"},
@@ -43,6 +44,7 @@ func TestParseOverrides(t *testing.T) {
 		{"empty radius", "Konstanz\t47.6603\t9.1758\tDE\t", "invalid override radius"},
 		{"zero radius", "Konstanz\t47.6603\t9.1758\tDE\t0", "invalid override radius"},
 		{"negative radius", "Konstanz\t47.6603\t9.1758\tDE\t-1", "invalid override radius"},
+		{"radius above maximum", "Konstanz\t47.6603\t9.1758\tDE\t5.01", "invalid override radius"},
 		{"NaN radius", "Konstanz\t47.6603\t9.1758\tDE\tNaN", "invalid override radius"},
 		{"infinite radius", "Konstanz\t47.6603\t9.1758\tDE\tInf", "invalid override radius"},
 	} {

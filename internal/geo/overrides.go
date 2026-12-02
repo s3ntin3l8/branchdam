@@ -14,6 +14,9 @@ import (
 // Most corrections need only a small circle around the place centre.
 const defaultOverrideRadiusKm = 1.0
 
+// Cap curated radii to catch typos that would relabel a large area.
+const maxOverrideRadiusKm = 5.0
+
 // overrideSkipKm is how close a place of the country the polygon gives a
 // point must be for a curated override to stand down. An override names the
 // place it corrects; it must not re-label the centre of the twin town
@@ -55,7 +58,7 @@ func (idx *index) parseOverrides(data []byte) error {
 		radiusKm := defaultOverrideRadiusKm
 		if len(f) == 5 {
 			radiusKm, err = strconv.ParseFloat(f[4], 64)
-			if err != nil || radiusKm <= 0 || math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) {
+			if err != nil || radiusKm <= 0 || radiusKm > maxOverrideRadiusKm || math.IsNaN(radiusKm) {
 				return fmt.Errorf("geo: invalid override radius %q", line)
 			}
 		}

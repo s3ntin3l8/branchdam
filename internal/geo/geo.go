@@ -50,7 +50,7 @@ import (
 // Version identifies the embedded dataset and lookup rules. Bump it when
 // data/places.tsv.gz, data/countries.bin.gz, data/overrides.tsv.gz or Lookup
 // changes, so stored locations are recomputed.
-const Version = 5
+const Version = 6
 
 // Coverage radius bounds: a village covers at least minRadiusKm, a
 // metropolis at most maxRadiusKm (both below MaxDistanceKm, so the

@@ -10,9 +10,11 @@
 # internal/geo/data/disagreements.tsv: that report is curation input, never
 # an automatic override list.
 #
-# The optional fifth column, radius_km, is a positive finite radius in
-# kilometres. Omit it for a 1 km circle. Büsingen, Islaz, Corabia and Liubcova
-# use 1.25 km so lookups 1 km from their centres are inside their circles.
+# The optional fifth column, radius_km, is a radius greater than zero and at
+# most 5 km. Omit it for a 1 km circle. Büsingen, Islaz, Corabia and Liubcova
+# use 1.25 km to cover the 1 km ring with a 250 m margin. Matching the full
+# depth of the polygon error would also relabel more unnamed land across
+# the border, where the stand-down cannot protect it.
 # On six rows the default circle reaches the twin town across
 # the border: Wervicq-Sud (FR) reaches Wervik (BE, 734 m), Rheinfelden (DE)
 # reaches Rheinfelden AG (CH, 818 m), Stara Gradiška (HR) reaches Gradiška

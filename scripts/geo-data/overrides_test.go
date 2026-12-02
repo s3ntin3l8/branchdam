@@ -41,7 +41,7 @@ func TestWriteCorrections(t *testing.T) {
 	}
 	writeGzip(countriesPath, packed.Bytes())
 	writeGzip(placesPath, []byte("#places\nCorrection\t1\t1\tDE\tRegion\t1000\nSame\t1\t1\tCH\tRegion\t1000\nSea\t10\t10\tDE\tRegion\t1000\nTerritorial\t1.5\t1.5\tUA\tRegion\t1000\n#countries\nDE\tGermany\n"))
-	curated := []byte("#curated subset\nCorrection\t1\t1\tDE\t1.25\n")
+	curated := []byte("#curated subset\nCorrection\t1\t1\tDE\t5\n")
 	if err := os.WriteFile(curatedPath, curated, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +76,7 @@ func TestWriteCorrections(t *testing.T) {
 	}{
 		{"Stale\t1\t1\tDE\t1.25\n", "not a foreign-polygon place"},
 		{"Correction\t1\t1\tDE\t1,25\n", "invalid override radius"},
+		{"Correction\t1\t1\tDE\t5.01\n", "invalid override radius"},
 	} {
 		if err := os.WriteFile(curatedPath, []byte(tc.row), 0o644); err != nil {
 			t.Fatal(err)
