@@ -263,28 +263,23 @@ type SimilarQuery struct {
 // id ascending). A candidate's score is the best cosine over every pair of
 // a source frame and one of its frames; FrameMs is the candidate's frame of
 // that pair. It returns ErrNoVectors when the source has no frames.
+//
+// The read lock is held only to snapshot the frame slices (Set replaces a
+// node's slice and never mutates one); the source x candidate scoring,
+// which costs up to frames-per-clip times a text query, runs without it so
+// the worker's Set and other queries are not held up behind it.
 func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	if q.Model != x.model {
-		return nil, fmt.Errorf("%w: index %q, query %q", ErrModel, x.model, q.Model)
-	}
-	src := x.nodes[q.Source]
-	if len(src) == 0 {
-		for _, master := range q.Masters[q.Source] {
-			src = append(src, x.nodes[master]...)
-		}
-	}
-	if len(src) == 0 {
-		return nil, ErrNoVectors
+	src, ids, frames, err := x.similarSnapshot(q)
+	if err != nil {
+		return nil, err
 	}
 	bestOf := func(id int64) (Match, bool) {
-		frames := x.nodes[id]
-		if len(frames) == 0 {
+		fs := frames[id]
+		if len(fs) == 0 {
 			return Match{}, false
 		}
 		m := Match{NodeID: id, Score: math.Inf(-1)}
-		for _, f := range frames {
+		for _, f := range fs {
 			for _, s := range src {
 				if v := f.dotQ(s); v > m.Score {
 					m.Score, m.FrameMs = v, f.ms
@@ -293,41 +288,23 @@ func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
 		}
 		return m, true
 	}
-	score := func(id int64) (Match, bool) {
+	var out []Match
+	for _, id := range ids {
 		if m, ok := bestOf(id); ok {
-			return m, true
+			out = append(out, m)
+			continue
 		}
-		var out Match
+		// A proxy has no vectors of its own and scores as its best master.
+		var best Match
 		found := false
 		for _, master := range q.Masters[id] {
-			if m, ok := bestOf(master); ok && (!found || m.Score > out.Score) {
-				out, found = m, true
+			if m, ok := bestOf(master); ok && (!found || m.Score > best.Score) {
+				best, found = m, true
 			}
 		}
-		out.NodeID = id
-		return out, found
-	}
-	var out []Match
-	keep := func(id int64) {
-		if q.Exclude[id] {
-			return
-		}
-		if m, ok := score(id); ok {
-			out = append(out, m)
-		}
-	}
-	if q.IDs != nil {
-		for _, id := range q.IDs {
-			keep(id)
-		}
-	} else {
-		for id := range x.nodes {
-			keep(id)
-		}
-		for id := range q.Masters {
-			if _, indexed := x.nodes[id]; !indexed {
-				keep(id)
-			}
+		if found {
+			best.NodeID = id
+			out = append(out, best)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -340,6 +317,57 @@ func (x *Index) Similar(q SimilarQuery) ([]Match, error) {
 		out = out[:q.Max]
 	}
 	return out, nil
+}
+
+// similarSnapshot resolves, under the read lock, the source's frames, the
+// candidate ids (q.Exclude removed) and the frame slices of every
+// candidate and of every candidate's masters.
+func (x *Index) similarSnapshot(q SimilarQuery) (src []qframe, ids []int64, frames map[int64][]qframe, err error) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	if q.Model != x.model {
+		return nil, nil, nil, fmt.Errorf("%w: index %q, query %q", ErrModel, x.model, q.Model)
+	}
+	src = x.nodes[q.Source]
+	if len(src) == 0 {
+		for _, master := range q.Masters[q.Source] {
+			src = append(src, x.nodes[master]...)
+		}
+	}
+	if len(src) == 0 {
+		return nil, nil, nil, ErrNoVectors
+	}
+	if q.IDs != nil {
+		ids = q.IDs
+	} else {
+		ids = make([]int64, 0, len(x.nodes)+len(q.Masters))
+		for id := range x.nodes {
+			ids = append(ids, id)
+		}
+		for id := range q.Masters {
+			if _, indexed := x.nodes[id]; !indexed {
+				ids = append(ids, id)
+			}
+		}
+	}
+	kept := make([]int64, 0, len(ids))
+	frames = make(map[int64][]qframe, len(ids))
+	for _, id := range ids {
+		if q.Exclude[id] {
+			continue
+		}
+		kept = append(kept, id)
+		if fs, ok := x.nodes[id]; ok {
+			frames[id] = fs
+			continue
+		}
+		for _, master := range q.Masters[id] {
+			if fs, ok := x.nodes[master]; ok {
+				frames[master] = fs
+			}
+		}
+	}
+	return src, kept, frames, nil
 }
 
 // dotQ is the dot product of two quantised frames of the same dimension.

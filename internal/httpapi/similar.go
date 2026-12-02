@@ -197,11 +197,10 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 		masters[p.ProxyID] = append(masters[p.ProxyID], p.MasterID)
 		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
 	}
-	exclude := map[int64]bool{sourceID: true}
-	for _, m := range masters[sourceID] {
-		exclude[m] = true
-	}
-	for id := range exclude {
+	family := append([]int64{sourceID}, masters[sourceID]...)
+	exclude := make(map[int64]bool, len(family))
+	for _, id := range family {
+		exclude[id] = true
 		for _, p := range proxies[id] {
 			exclude[p] = true
 		}
