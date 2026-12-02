@@ -7,6 +7,8 @@ describe("metadataExportUrl", () => {
       tag: "seagull",
       minRating: 4,
       label: "Red",
+      hdr: "hlg",
+      fps: "29.97",
       capturedFrom: "2025-06-01T00:00:00.000Z",
       sort: "name_asc",
       limit: 50,
@@ -16,6 +18,8 @@ describe("metadataExportUrl", () => {
     expect(url).toContain("tag=seagull");
     expect(url).toContain("minRating=4");
     expect(url).toContain("label=Red");
+    expect(url).toContain("hdr=hlg");
+    expect(url).toContain("fps=29.97");
     expect(url).toContain("capturedFrom=2025-06-01T00%3A00%3A00.000Z");
     expect(url).toContain("sort=name_asc");
     expect(url).not.toContain("limit=");

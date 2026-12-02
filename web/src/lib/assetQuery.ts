@@ -29,6 +29,8 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.maxAltitude !== undefined && Number.isFinite(params.maxAltitude)) {
     qs.set("maxAltitude", String(params.maxAltitude));
   }
+  if (params.hdr) qs.set("hdr", params.hdr);
+  if (params.fps?.trim()) qs.set("fps", params.fps.trim());
   if (params.smart?.trim()) qs.set("smart", params.smart.trim());
   // With smart the server defaults to relevance, so an explicit "newest"
   // must be sent; without it "newest" is the default and stays implicit.

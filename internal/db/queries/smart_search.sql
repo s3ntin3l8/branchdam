@@ -28,6 +28,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -69,6 +71,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -116,6 +130,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -170,6 +186,18 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa

@@ -6,7 +6,13 @@ import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDele
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import BulkSelectionBar from "../components/BulkSelectionBar";
-import { altitudeFromParams, collectionQueryFromParams, minQualityFromParams } from "../lib/collectionParams";
+import {
+  altitudeFromParams,
+  collectionQueryFromParams,
+  fpsFromParams,
+  hdrFromParams,
+  minQualityFromParams,
+} from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
 import Thumbnail from "../components/Thumbnail";
 import type {
@@ -48,6 +54,23 @@ const QUALITY_THRESHOLDS = [40, 60, 80];
 // The colour labels Lightroom and Bridge write to XMP:Label. A file can
 // carry any other string; the select keeps an unknown ?label= as an option.
 const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"];
+
+// The dynamic range classes ffprobe:hdr records (docs/schema.md "Video
+// production fields").
+const HDR_OPTIONS: { value: string; label: string }[] = [
+  { value: "pq", label: "HDR (PQ)" },
+  { value: "hlg", label: "HDR (HLG)" },
+  { value: "none", label: "SDR" },
+];
+
+// Common frame rates. The server matches ffprobe:fps at 2 decimals; a
+// ?fps= outside this list (a link from an asset's own rate) is kept as an
+// extra option.
+const FPS_OPTIONS = ["23.976", "24", "25", "29.97", "30", "50", "59.94", "60"];
+
+function sameFps(a: string, b: string): boolean {
+  return Math.round(Number(a) * 100) === Math.round(Number(b) * 100);
+}
 
 // canTrash reports whether a row may be trashed, individually or as part of
 // the bulk selection. ARCHIVED/TRASHED rows are already out (they offer
@@ -123,6 +146,11 @@ export default function AssetListPage() {
   const minQuality = minQualityFromParams(searchParams);
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");
   const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
+  const hdr = hdrFromParams(searchParams);
+  const fps = fpsFromParams(searchParams);
+  // The select's value is the listed rate the URL's one equals, so
+  // ?fps=29.970 still shows "29.97".
+  const fpsOption = fps ? (FPS_OPTIONS.find((o) => sameFps(o, fps)) ?? fps) : "";
   const defaultSort: AssetSort = smart ? "relevance" : "newest";
   const rawSort = searchParams.get("sort") || defaultSort;
   const sortOptions = SORT_OPTIONS.filter((o) => o.value !== "quality" || smartAvailable || rawSort === "quality");
@@ -165,6 +193,8 @@ export default function AssetListPage() {
     maxAltitude: maxAltitude !== undefined ? Number(maxAltitude) : undefined,
     label: label || undefined,
     hasMetadataConflicts: hasMetadataConflicts || undefined,
+    hdr,
+    fps,
     smart: smart || undefined,
   };
   const filterQuery: AssetQueryParams = {
@@ -527,7 +557,7 @@ export default function AssetListPage() {
   };
 
   const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hasMetadataConflicts || cameraModel || graphStatus || storageLocationId || unlinkedOnly || undescribed || effectiveMyUploads || urlUploadedBy
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hdr || fps || hasMetadataConflicts || cameraModel || graphStatus || storageLocationId || unlinkedOnly || undescribed || effectiveMyUploads || urlUploadedBy
   );
   const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
   // "Empty trash" deletes every trashed asset the caller may delete, with
@@ -920,6 +950,41 @@ export default function AssetListPage() {
               {LABEL_OPTIONS.map((l) => (
                 <option key={l} value={l}>
                   {l}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* The video's own frame rate and dynamic range (ffprobe). */}
+          <div>
+            <label htmlFor="fps-filter" className="block text-neutral-400 mb-1">Frame rate</label>
+            <select
+              id="fps-filter"
+              value={fpsOption}
+              onChange={(e) => updateFilters({ fps: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            >
+              <option value="">Any frame rate</option>
+              {fpsOption && !FPS_OPTIONS.includes(fpsOption) && <option value={fpsOption}>{fpsOption} fps</option>}
+              {FPS_OPTIONS.map((o) => (
+                <option key={o} value={o}>
+                  {o} fps
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="hdr-filter" className="block text-neutral-400 mb-1">Dynamic range</label>
+            <select
+              id="hdr-filter"
+              value={hdr ?? ""}
+              onChange={(e) => updateFilters({ hdr: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            >
+              <option value="">Any dynamic range</option>
+              {HDR_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>

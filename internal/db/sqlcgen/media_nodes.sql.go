@@ -124,7 +124,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?15, '[]')) AS j
+    FROM json_each(coalesce(?17, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -141,19 +141,21 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?10 AS REAL) AS min_altitude,
                    CAST(?11 AS REAL) AS max_altitude,
                    CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?14 AS INTEGER) AS undescribed,
-                   CAST(?15 AS TEXT) AS smart_query) AS p
+                   CAST(?13 AS TEXT) AS hdr_query,
+                   CAST(?14 AS REAL) AS fps_query,
+                   CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?16 AS INTEGER) AS undescribed,
+                   CAST(?17 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?16
-       OR (?16 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (lifecycle_state = ?18
+       OR (?18 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?17 OR ?17 IS NULL)
-  AND (graph_status = ?18 OR ?18 IS NULL)
-  AND (storage_location_id = ?19 OR ?19 IS NULL)
-  AND (uploaded_by_user_id = ?20 OR ?20 IS NULL)
+  AND (camera_model = ?19 OR ?19 IS NULL)
+  AND (graph_status = ?20 OR ?20 IS NULL)
+  AND (storage_location_id = ?21 OR ?21 IS NULL)
+  AND (uploaded_by_user_id = ?22 OR ?22 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -194,6 +196,18 @@ WHERE (lifecycle_state = ?16
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -232,6 +246,8 @@ type CountMediaNodesFilteredParams struct {
 	MinAltitude          sql.NullFloat64
 	MaxAltitude          sql.NullFloat64
 	Label                sql.NullString
+	Hdr                  sql.NullString
+	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
@@ -266,6 +282,8 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.MinAltitude,
 		arg.MaxAltitude,
 		arg.Label,
+		arg.Hdr,
+		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
@@ -290,7 +308,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?15, '[]')) AS j
+    FROM json_each(coalesce(?17, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -307,9 +325,11 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?10 AS REAL) AS min_altitude,
                    CAST(?11 AS REAL) AS max_altitude,
                    CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?14 AS INTEGER) AS undescribed,
-                   CAST(?15 AS TEXT) AS smart_query) AS p
+                   CAST(?13 AS TEXT) AS hdr_query,
+                   CAST(?14 AS REAL) AS fps_query,
+                   CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?16 AS INTEGER) AS undescribed,
+                   CAST(?17 AS TEXT) AS smart_query) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -353,6 +373,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -391,6 +423,8 @@ type CountMediaNodesSearchParams struct {
 	MinAltitude          sql.NullFloat64
 	MaxAltitude          sql.NullFloat64
 	Label                sql.NullString
+	Hdr                  sql.NullString
+	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
@@ -418,6 +452,8 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.MinAltitude,
 		arg.MaxAltitude,
 		arg.Label,
+		arg.Hdr,
+		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
@@ -1425,7 +1461,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?17, '[]')) AS j
+    FROM json_each(coalesce(?19, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1449,10 +1485,12 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?12 AS REAL) AS min_altitude,
                    CAST(?13 AS REAL) AS max_altitude,
                    CAST(?14 AS TEXT) AS label_query,
-                   CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?16 AS INTEGER) AS undescribed,
-                   CAST(?17 AS TEXT) AS smart_query,
-                   CAST(?18 AS TEXT) AS sort_key) AS p
+                   CAST(?15 AS TEXT) AS hdr_query,
+                   CAST(?16 AS REAL) AS fps_query,
+                   CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?18 AS INTEGER) AS undescribed,
+                   CAST(?19 AS TEXT) AS smart_query,
+                   CAST(?20 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -1496,6 +1534,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -1557,6 +1607,8 @@ type ListMediaNodesParams struct {
 	MinAltitude          sql.NullFloat64
 	MaxAltitude          sql.NullFloat64
 	Label                sql.NullString
+	Hdr                  sql.NullString
+	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
@@ -1592,6 +1644,8 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.MinAltitude,
 		arg.MaxAltitude,
 		arg.Label,
+		arg.Hdr,
+		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
@@ -1662,7 +1716,7 @@ WITH hits AS (
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?17, '[]')) AS j
+    FROM json_each(coalesce(?19, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -1686,20 +1740,22 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?12 AS REAL) AS min_altitude,
                    CAST(?13 AS REAL) AS max_altitude,
                    CAST(?14 AS TEXT) AS label_query,
-                   CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?16 AS INTEGER) AS undescribed,
-                   CAST(?17 AS TEXT) AS smart_query,
-                   CAST(?18 AS TEXT) AS sort_key) AS p
+                   CAST(?15 AS TEXT) AS hdr_query,
+                   CAST(?16 AS REAL) AS fps_query,
+                   CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?18 AS INTEGER) AS undescribed,
+                   CAST(?19 AS TEXT) AS smart_query,
+                   CAST(?20 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-WHERE (lifecycle_state = ?19
-       OR (?19 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (lifecycle_state = ?21
+       OR (?21 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?20 OR ?20 IS NULL)
-  AND (graph_status = ?21 OR ?21 IS NULL)
-  AND (storage_location_id = ?22 OR ?22 IS NULL)
-  AND (uploaded_by_user_id = ?23 OR ?23 IS NULL)
+  AND (camera_model = ?22 OR ?22 IS NULL)
+  AND (graph_status = ?23 OR ?23 IS NULL)
+  AND (storage_location_id = ?24 OR ?24 IS NULL)
+  AND (uploaded_by_user_id = ?25 OR ?25 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -1740,6 +1796,18 @@ WHERE (lifecycle_state = ?19
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
   -- undescribed keeps assets with no description from any source.
   AND (p.undescribed IS NULL OR NOT EXISTS (
        SELECT 1 FROM asset_annotations aa
@@ -1801,6 +1869,8 @@ type ListMediaNodesFilteredParams struct {
 	MinAltitude          sql.NullFloat64
 	MaxAltitude          sql.NullFloat64
 	Label                sql.NullString
+	Hdr                  sql.NullString
+	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
@@ -1844,6 +1914,8 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.MinAltitude,
 		arg.MaxAltitude,
 		arg.Label,
+		arg.Hdr,
+		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
 		arg.Smart,
