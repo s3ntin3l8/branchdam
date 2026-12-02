@@ -155,7 +155,7 @@ func (w *Worker) StartBackfill(ctx context.Context, userID int64) (int64, error)
 
 // progress is a job's running counters.
 type progress struct {
-	seen, changed, failed, edges int64
+	seen, changed, edges int64
 }
 
 func (w *Worker) run(ctx context.Context, jobID int64) {
@@ -185,7 +185,7 @@ func (w *Worker) run(ctx context.Context, jobID int64) {
 func (w *Worker) finish(ctx context.Context, id int64, p progress, runErr error, cancelled bool) error {
 	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		if err := q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
-			ID: id, FilesSeen: p.seen, FilesHashed: p.changed, FilesFailed: p.failed, EdgesCreated: p.edges,
+			ID: id, FilesSeen: p.seen, FilesHashed: p.changed, EdgesCreated: p.edges,
 		}); err != nil {
 			return err
 		}
@@ -333,7 +333,7 @@ func (w *Worker) apply(ctx context.Context, plan []change) (moved []string, skip
 func (w *Worker) reportProgress(ctx context.Context, jobID int64, p progress) error {
 	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		return q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
-			ID: jobID, FilesSeen: p.seen, FilesHashed: p.changed, FilesFailed: p.failed, EdgesCreated: p.edges,
+			ID: jobID, FilesSeen: p.seen, FilesHashed: p.changed, EdgesCreated: p.edges,
 		})
 	})
 }

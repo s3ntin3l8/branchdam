@@ -374,7 +374,7 @@ recorded zone instead of falling back to the camera or default zone. Re-resoluti
 same engine as a scan: with `metadata.autoInherit` on, a newly linked child can have its identity tags
 written in place, exactly as after a scan. A human-confirmed or rejected edge still outranks any automated one;
 because edges are never deleted, an automatic edge that no longer fits the new time stays until a
-person rejects it. Only one backfill runs at a time (`409` otherwise). Starting it is audited as
+person rejects it. Its jobs-list counters are the nodes examined and the nodes whose time moved; a batch that fails ends the job `FAILED` rather than counting per-file failures. Only one backfill runs at a time (`409` otherwise). Starting it is audited as
 `metadata.capture_tz_backfill_run`. The zone dataset's licence (ODbL 1.0) is in the README.
 
 Clock offsets are a separate concern and are not applied to the stored time.

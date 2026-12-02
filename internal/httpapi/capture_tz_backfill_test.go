@@ -167,6 +167,20 @@ func TestCaptureTZBackfillRoute(t *testing.T) {
 	runAndWait()
 	check("/bali.mov", -8*3600, "Asia/Makassar", "gps")
 
+	// A re-read that derives no internal rows at all (no parseable date tag
+	// survived) must keep the recorded zone too, not panic on an empty set.
+	require.NoError(t, pipeline.PersistExifMetadata(ctx, database, bali.ID, &probe.ExifResult{}, nil))
+	tz, err := database.Reader.ListNodeMetadata(ctx, bali.ID)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, m := range tz {
+		if m.Source == "internal" {
+			got[m.Key] = m.Value
+		}
+	}
+	require.Equal(t, "Asia/Makassar", got[pipeline.CaptureTZMetadataKey])
+	require.Equal(t, "gps", got[pipeline.CaptureTZSourceMetadataKey])
+
 	// One job at a time.
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		_, err := q.CreateScanJob(ctx, sqlcgen.CreateScanJobParams{Kind: tzbackfill.JobKind})
