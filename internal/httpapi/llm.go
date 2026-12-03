@@ -215,7 +215,11 @@ func (s *Server) handleLLMTest(ctx context.Context, _ *struct{}) (*LLMTestOutput
 		out.Body.Error = "No endpoint URL is set."
 	default:
 		err := llm.New(cfg.BaseURL, cfg.APIKey).Ping(ctx)
-		s.llmPing.store(cfg, err == nil)
+		// A ping cut short by the caller (aborted fetch) says nothing about
+		// the endpoint, so it must not poison the status card's cache.
+		if ctx.Err() == nil {
+			s.llmPing.store(cfg, err == nil)
+		}
 		if err != nil {
 			out.Body.Error = err.Error()
 		} else {
