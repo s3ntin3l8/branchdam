@@ -9,7 +9,7 @@ import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
 import { SEEDED_AT, seedFaces } from "./faces.mjs";
 import { DEMO_CLIP_MODEL, seedSmartSearch, startMlStub } from "./smartsearch.mjs";
-import { generateMedia } from "./media.mjs";
+import { DEMO_TRASHED_FILE, generateMedia } from "./media.mjs";
 import { DEMO_TAG_RULE } from "./tagrules.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
 
@@ -326,19 +326,21 @@ export async function startDemo({ keep = false } = {}) {
       if (err.status !== 404 && err.status !== 405) throw err;
     }
     // One trashed asset, so the trash view (/assets?lifecycleState=TRASHED) has a row to select and
-    // its Empty trash / Delete permanently controls render. DSC01305.ARW is a leaf original: no camera
-    // JPEG, export, review copy, project reference, GPS, face or smart-search seed, so no other scene
-    // or screenshot depends on it. Trashed before the faces and smart search seeding, so their worker
-    // counts settle without it.
+    // its Empty trash / Delete permanently controls render. DEMO_TRASHED_FILE is a leaf original
+    // (media.test.mjs pins that), so no other scene or screenshot depends on it. Trashed before the
+    // faces and smart search seeding, so their worker counts settle without it. The lookup is not
+    // optional: the assets-trash scenes need this row, so a miss fails the demo here.
+    const [trashed] = assetsOf(await api(`/api/v1/assets?q=${DEMO_TRASHED_FILE.replace(/\.\w+$/, "")}&limit=5`)).filter(
+      (a) => a.fileName === DEMO_TRASHED_FILE,
+    );
+    if (!trashed) throw new Error(`the demo asset ${DEMO_TRASHED_FILE} to trash was not indexed`);
     try {
-      const [trashed] = assetsOf(await api("/api/v1/assets?q=DSC01305&limit=5")).filter(
-        (a) => a.fileName === "DSC01305.ARW",
-      );
-      if (!trashed) throw new Error("the demo asset DSC01305.ARW to trash was not indexed");
       await api(`/api/v1/assets/${trashed.id}/trash`, { method: "POST", body: JSON.stringify({ keepExports: true }) });
     } catch (err) {
-      // Ignore 404/405 when running against a server build that predates POST /api/v1/assets/{id}/trash.
+      // Tolerate 404/405 from a server build that predates POST /api/v1/assets/{id}/trash, but say so:
+      // the assets-trash scenes would otherwise just time out waiting for Empty trash.
       if (err.status !== 404 && err.status !== 405) throw err;
+      console.warn(`[demo] trash: POST /api/v1/assets/{id}/trash returned ${err.status}; the trash view stays empty`);
     }
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
     const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
