@@ -242,6 +242,7 @@ Every migration after `00001_init.sql`, in order:
 | `00072_face_name_suggestions.sql` | Auxiliary `face_name_suggestions` (RESTRICT FKs on `appearance_id`, `source_user_id` and optional `source_pat_id`, `cluster_id` snapshot without an FK, case-insensitive UNIQUE `(appearance_id, cluster_id, name)`, `state` CHECK for `NEEDS_REVIEW`/`ACCEPTED`/`DISMISSED`) and `v_face_name_suggestion_targets` | Queues assistant names for human review and preserves dismissals across case variants. The view selects `UNNAMED` appearances in visible, unnamed clusters on nodes that are neither archived, trashed nor superseded. Down drops the view and table |
 | `00073_transcription.sql` | `transcripts` (`node_id` PK FK RESTRICT, detected `language`, `model`, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_duration_min`), `transcript_segments` (`node_id` FK RESTRICT, `start_ms`/`end_ms`, `text`), and `transcript_fts` (FTS5, one row per node rebuilt from its segments once per transcript write) with its transcripts-upsert and segment-delete/update triggers | Spoken-word search ([transcription.md](transcription.md)). Auxiliary tables: a retranscription deletes and replaces a node's segments, and a proxy has no rows of its own but resolves to its master's transcript. Down drops the triggers, index and tables |
 | `00074_transcript_summaries.sql` | Auxiliary `transcript_summaries` (`node_id` PK FK RESTRICT, `summary`, `chapters` JSON, LLM `model`, `stamp` = the transcript version (its `stamp`, `model` and `updated_at`) it was made from, `state` CHECK DONE/FAILED/DELETED, `error`, `attempts`, `created_at`) | Opt-in LLM summaries and chapters of transcripts ([llm.md](llm.md)). `DELETED` is the tombstone a user removal leaves so the worker does not regenerate it for the same transcript; a re-queue deletes the row. Down drops the index and table |
+| `00075_ocr.sql` | `ocr_scans` (`node_id` PK FK RESTRICT, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_frames`, `min_confidence`), `ocr_lines` (`node_id` FK RESTRICT, `frame_ms`, `text`, `confidence`), and `ocr_fts` (FTS5, one row per node rebuilt from its lines once per scan write) with its scan-upsert and line-delete/update triggers | On-screen text search ([ocr.md](ocr.md)). Auxiliary tables: a re-scan deletes and replaces a node's lines, and a proxy resolves to its master's lines. `max_frames`/`min_confidence` record the settings that made a SKIPPED scan, so changing either re-queues it. Down drops the triggers, index and tables |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -314,6 +315,14 @@ indexed. Keeping it out of
 `media_nodes_fts` means the metadata, tag and annotation triggers cannot drop
 transcript text; `q` searches both indexes and joins a transcript hit to its
 node ([transcription.md](transcription.md)).
+
+`ocr_fts` (migration 00075) is the same shape for on-screen text: one row per
+scanned node (`rowid` = `media_nodes.id`, text = the node's `ocr_lines`
+joined with spaces). Triggers on `ocr_scans` rebuild the row from the lines
+once per scan write; a delete trigger on `ocr_lines` removes it and an update
+trigger rebuilds it. The handler merges OCR and transcript hits into the
+asset list's single match parameter, so `q` finds either without a second
+filter ([ocr.md](ocr.md)).
 
 | Keys | Contents |
 |---|---|
@@ -538,6 +547,13 @@ else is a 422), and `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
 are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
 without the row (a still, or a clip not yet fully scanned) never matches. The
 asset detail page's frame rate and dynamic range rows link to the filtered list.
+
+The OCR worker writes a slate's `Scene`/`Take` pair under the same
+`XMP:Scene` / `XMP:TakeNumber` keys with `source = 'ocr_evidence'`
+(migration 00075 and [ocr.md](ocr.md)). `ListNodeMetadata` orders by source,
+so the file's own `exiftool` rows are listed first and the asset detail's
+production summary keeps them; a later scan that finds no slate deletes the
+proposal.
 
 ### Tags and annotations
 

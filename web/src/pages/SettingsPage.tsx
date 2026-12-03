@@ -21,6 +21,7 @@ import FaceStatusCard from "../components/settings/FaceStatusCard";
 import SmartSearchStatusCard from "../components/settings/SmartSearchStatusCard";
 import TranscribeStatusCard from "../components/settings/TranscribeStatusCard";
 import LLMStatusCard from "../components/settings/LLMStatusCard";
+import OcrStatusCard from "../components/settings/OcrStatusCard";
 import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
@@ -69,6 +70,7 @@ export const GROUP_TO_CATEGORY: Record<string, string> = {
   "Smart search": "integrations",
   Transcription: "integrations",
   LLM: "integrations",
+  OCR: "integrations",
 };
 
 function ReadOnlyValue({ field }: { field: SettingsField }) {
@@ -1258,6 +1260,7 @@ export default function SettingsPage() {
             {group === "Smart search" && <SmartSearchStatusCard />}
             {group === "Transcription" && <TranscribeStatusCard />}
             {group === "LLM" && <LLMStatusCard />}
+            {group === "OCR" && <OcrStatusCard />}
             </Fragment>
           ))}
           <PathRewritesEditor

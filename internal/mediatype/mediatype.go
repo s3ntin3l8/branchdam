@@ -76,6 +76,31 @@ func TranscribableExtensions() []string {
 	return exts
 }
 
+// OcrExtensions returns every extension the OCR worker considers: video
+// (including camera-original video) and still images (including camera RAW,
+// whose embedded preview the thumbnail decoder reads), lowercased and
+// without a leading dot. Standalone audio and sidecars are excluded: they
+// carry no picture. The candidate query takes this list as a JSON array, so
+// this registry is the single source of truth for what can carry on-screen
+// text.
+func OcrExtensions() []string {
+	exts := make([]string, 0, len(videoExts)+len(cameraRawVideoExts)+len(imageExts)+len(rawExts))
+	for ext := range videoExts {
+		exts = append(exts, ext)
+	}
+	for ext := range cameraRawVideoExts {
+		exts = append(exts, ext)
+	}
+	for ext := range imageExts {
+		exts = append(exts, ext)
+	}
+	for ext := range rawExts {
+		exts = append(exts, ext)
+	}
+	sort.Strings(exts)
+	return exts
+}
+
 // IsRaw reports whether ext is a still camera RAW extension.
 func IsRaw(ext string) bool {
 	return rawExts[normalize(ext)]

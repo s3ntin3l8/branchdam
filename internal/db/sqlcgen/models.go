@@ -444,6 +444,29 @@ type NodeUuidAlias struct {
 	CreatedAt int64
 }
 
+type OcrFt struct {
+	Text string
+}
+
+type OcrLine struct {
+	ID         int64
+	NodeID     int64
+	FrameMs    int64
+	Text       string
+	Confidence float64
+}
+
+type OcrScan struct {
+	NodeID        int64
+	Stamp         string
+	State         string
+	Error         string
+	Attempts      int64
+	MaxFrames     int64
+	MinConfidence float64
+	UpdatedAt     int64
+}
+
 type PasswordResetToken struct {
 	ID        int64
 	UserID    int64

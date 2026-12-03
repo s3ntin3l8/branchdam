@@ -120,6 +120,8 @@ services:
       - faces
       # Private link to the optional transcription engine below.
       - transcribe
+      # Private link to the optional OCR engine below.
+      - ocr
 
   # Optional face recognition (docs/people.md). Start it with
   # `docker compose --profile faces up -d`, then set faces.enabled and
@@ -175,13 +177,38 @@ services:
     networks:
       - transcribe
 
+  # Optional on-screen text recognition (docs/ocr.md). Start it with
+  # `docker compose --profile ocr up -d`, then set ocr.enabled and
+  # ocr.url=http://branchdam-ocr:8080 in config.yaml or Settings. It is a
+  # PaddleOCR serving engine with no authentication that receives sampled
+  # frames of your footage, so it sits only on the private `ocr` network --
+  # no published port, no Traefik. (Not `internal: true`: it downloads its
+  # models on first use.) Pinned: branchDAM's client is tested against this
+  # build's /ocr response. The image covers German and English with
+  # PP-OCRv5's Latin recognition model (deploy/ocr/ocr_config.yaml).
+  branchdam-ocr:
+    profiles: ["ocr"]
+    build:
+      context: ./deploy/ocr
+    image: branchdam-ocr:ppocrv5-latin-3.7.0
+    container_name: branchdam-ocr
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ocr-model-cache:/root/.paddlex
+    networks:
+      - ocr
+
 networks:
   proxy:
     external: true
   faces: {}
   transcribe: {}
+  ocr: {}
 
 volumes:
   branchdam-data:
   immich-model-cache:
   whisper-model-cache:
+  ocr-model-cache:

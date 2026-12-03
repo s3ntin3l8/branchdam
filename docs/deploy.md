@@ -235,6 +235,14 @@ set `transcribe.enabled: true` and
 [transcription.md](transcription.md) for the model choice, resources, privacy
 model and GPU image tags.
 
+### Optional: on-screen text (OCR)
+
+`docker compose --profile ocr up -d` builds and starts a pinned PaddleOCR
+serving engine on a private network (no published port). Then set
+`ocr.enabled: true` and `ocr.url: http://branchdam-ocr:8080`. See
+[ocr.md](ocr.md) for the German/English model, frame sampling, the slate
+proposal and the API.
+
 ## 9. Multi-machine topology
 
 Setup: ingest and editing on a Windows workstation and a MacBook; a Tier-3 master archive on a

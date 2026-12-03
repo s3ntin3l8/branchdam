@@ -283,6 +283,14 @@
       "padding": 24
     },
     {
+      "name": "settings-ocr",
+      "path": "/settings#integrations",
+      "tags": ["check"],
+      "settle": "[data-testid=\"field-row-ocr.enabled\"]",
+      "target": "[data-testid=\"field-row-ocr.enabled\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-maintenance",
       "path": "/settings#maintenance",
       "tags": ["check"],

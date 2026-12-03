@@ -268,3 +268,63 @@ func TestImmichLibraryPathPrefixValidation(t *testing.T) {
 	}
 	t.Fatal("library path prefix setting missing")
 }
+
+// TestOcrFieldsEditableAndLive pins the OCR group's contract: every field
+// is settable from the Settings UI and takes effect on the next worker pass
+// with no config.yaml edit or restart.
+func TestOcrFieldsEditableAndLive(t *testing.T) {
+	required := map[string]bool{
+		"ocr.enabled": false, "ocr.url": false, "ocr.minConfidence": false, "ocr.maxFramesPerClip": false,
+	}
+	for _, field := range Fields() {
+		if !strings.HasPrefix(field.Key, "ocr.") {
+			continue
+		}
+		if _, ok := required[field.Key]; ok {
+			required[field.Key] = true
+		}
+		if !field.Editable {
+			t.Errorf("%s is not editable", field.Key)
+		}
+		if field.Apply != ApplyLive {
+			t.Errorf("%s apply = %s, want live", field.Key, field.Apply)
+		}
+		if field.Group != "OCR" {
+			t.Errorf("%s group = %q, want OCR", field.Key, field.Group)
+		}
+	}
+	for key, seen := range required {
+		if !seen {
+			t.Errorf("%s is not registered", key)
+		}
+	}
+}
+
+func TestOcrURLAndRangesValidation(t *testing.T) {
+	urlField, ok := Lookup("ocr.url")
+	if !ok {
+		t.Fatal("ocr.url not registered")
+	}
+	for _, good := range []string{"", "http://branchdam-ocr:8080", "https://ocr.internal:443"} {
+		if err := urlField.Validate(good); err != nil {
+			t.Errorf("url %q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"branchdam-ocr:8080", "ftp://ocr", "http://"} {
+		if err := urlField.Validate(bad); err == nil {
+			t.Errorf("url %q accepted", bad)
+		}
+	}
+	conf, _ := Lookup("ocr.minConfidence")
+	for _, bad := range []any{0, 100, "60"} {
+		if err := conf.Validate(bad); err == nil {
+			t.Errorf("minConfidence %v accepted", bad)
+		}
+	}
+	frames, _ := Lookup("ocr.maxFramesPerClip")
+	for _, bad := range []any{0, 201, "20"} {
+		if err := frames.Validate(bad); err == nil {
+			t.Errorf("maxFramesPerClip %v accepted", bad)
+		}
+	}
+}

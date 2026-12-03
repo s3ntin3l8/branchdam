@@ -279,6 +279,22 @@ The opt-in server-side language model; see [llm.md](llm.md). Off by default: not
 | `apiKey` | string | empty | Optional bearer token (secret, stored encrypted). Local servers need none. |
 | `summaries.enabled` | bool | `false` | Write a generated summary and chapters for each `DONE` transcript. |
 
+## `ocr`
+
+On-screen text recognition of slates, signs, screen recordings and title
+cards; see [ocr.md](ocr.md). Off by default. Sampled frames are sent to a
+PaddleOCR serving engine at `url` that has no authentication: keep it on a
+private network (the compose `ocr` profile). The recognised text stays in
+this server's database. Every field is live-editable via the settings API,
+and a change is picked up by the next worker pass.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `enabled` | bool | `false` | Recognise text in videos and still images, and add it to `q=`. Off by default. |
+| `url` | string | empty | Base URL of a PaddleOCR serving endpoint, e.g. `http://branchdam-ocr:8080`. Empty idles the worker and leaves `GET /api/v1/ocr/status` reporting not configured. |
+| `minConfidence` | int (%) | `60` | Drop recognised lines below this confidence (1-99). Lowering it re-scans assets that found no text above the previous threshold. |
+| `maxFramesPerClip` | int | `20` | Most frames sampled from one video (1-200): the first five seconds densely, then one every thirty seconds. Raising it re-scans skipped clips. |
+
 ## `admin`
 
 | Key | Type | Default | Effect |

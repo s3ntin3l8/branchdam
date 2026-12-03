@@ -1,0 +1,31 @@
+# PaddleX OCR pipeline for branchDAM's private engine (docs/ocr.md).
+#
+# pipeline_name and text_type are not optional: `paddlex --serve` passes the
+# parsed file straight to create_pipeline, which reads config["pipeline_name"],
+# and _OCRPipeline.__init__ reads config["text_type"]. Without them the
+# container exits at startup. They mirror paddlex 3.7.2's
+# configs/pipelines/OCR.yaml.
+#
+# The recognition model is PP-OCRv5's multilingual Latin model, which reads
+# German and English (the two languages the owner's footage uses); the
+# larger server detector is kept for small and angled text in real footage.
+# Preprocessing models are off: a sampled video frame is already upright,
+# and the extra passes cost more than they recover on slates and signs.
+pipeline_name: OCR
+text_type: general
+
+use_doc_preprocessor: False
+use_textline_orientation: False
+
+SubModules:
+  TextDetection:
+    model_name: PP-OCRv5_server_det
+  TextRecognition:
+    model_name: latin_PP-OCRv5_mobile_rec
+
+Serving:
+  # The client never asks for result images; keep them out even if a future
+  # client forgets to set visualize: false.
+  visualize: False
+  extra:
+    max_num_input_imgs: 1
