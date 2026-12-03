@@ -1,4 +1,4 @@
-#overrides name lat lon country_code (GeoNames, CC BY 4.0)
+#overrides name lat lon country_code [radius_km] (GeoNames, CC BY 4.0)
 # Curated corrections for confirmed simplification errors of the Natural
 # Earth 1:10m boundaries; do not copy territorial disagreements.
 #
@@ -10,8 +10,12 @@
 # internal/geo/data/disagreements.tsv: that report is curation input, never
 # an automatic override list.
 #
-# A row corrects the place it names and nothing else. The correction covers a
-# fixed 1 km circle, and on six rows that circle reaches the twin town across
+# The optional fifth column, radius_km, is a radius greater than zero and at
+# most 5 km. Omit it for a 1 km circle. Büsingen, Islaz, Corabia and Liubcova
+# use 1.25 km to cover the 1 km ring with a 250 m margin. Matching the full
+# depth of the polygon error would also relabel more unnamed land across
+# the border, where the stand-down cannot protect it.
+# On six rows the default circle reaches the twin town across
 # the border: Wervicq-Sud (FR) reaches Wervik (BE, 734 m), Rheinfelden (DE)
 # reaches Rheinfelden AG (CH, 818 m), Stara Gradiška (HR) reaches Gradiška
 # (BA, 743 m), Grosbliederstroff (FR) reaches Kleinblittersdorf (DE, 960 m),
@@ -38,7 +42,7 @@ Rheinfelden	47.5601	7.7871	DE
 Murg	47.5549	8.0218	DE
 Konstanz	47.6603	9.1758	DE
 Hohentengen	47.5701	8.4325	DE
-Büsingen	47.6964	8.6876	DE
+Büsingen	47.6964	8.6876	DE	1.25
 Bad Säckingen	47.5537	7.9461	DE
 Albbruck	47.5908	8.1295	DE
 Eggingen	47.7000	8.4000	DE
@@ -68,11 +72,11 @@ Orlea Nouă	43.7552	24.3583	RO
 Orlea	43.7500	24.3833	RO
 Olteniţa	44.0833	26.6333	RO
 Năsturelu	43.6667	25.4667	RO
-Islaz	43.7201	24.7644	RO
+Islaz	43.7201	24.7644	RO	1.25
 Gura Padinii	43.7570	24.3162	RO
 Grojdibodu	43.7500	24.2667	RO
 Gârcov	43.7591	24.6158	RO
-Corabia	43.7751	24.5015	RO
+Corabia	43.7751	24.5015	RO	1.25
 Bechet	43.7819	23.9571	RO
 #
 # CI -> GH: the simplified Ghana border runs through the Ivorian border
@@ -149,7 +153,7 @@ Sviniţa	44.4997	22.1061	RO
 Pojejena	44.7742	21.5792	RO
 Coronini	44.6800	21.6855	RO
 Ostrovu Mare	44.3793	22.5158	RO
-Liubcova	44.6589	21.8956	RO
+Liubcova	44.6589	21.8956	RO	1.25
 Izvoarele	44.3096	22.6635	RO
 Dubova	44.6167	22.2667	RO
 Drobeta-Turnu Severin	44.6269	22.6529	RO

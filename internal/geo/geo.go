@@ -8,9 +8,10 @@
 // The country comes from the boundary polygon, not from the place: near a
 // border the nearest populated place can be on the other side, and its
 // country would name the wrong side. A curated table (data/overrides.tsv.gz)
-// corrects confirmed simplification errors within 1 km of a listed place:
+// corrects confirmed simplification errors in a circle around a listed place:
 // places whose centre the simplified boundary runs through instead of
-// around. The nearest override wins; outside that radius the polygon
+// around. The radius defaults to 1 km and can be set per place. The nearest
+// override whose circle contains the point wins; outside the circles the polygon
 // decides. An override stands down where the polygon country has a place of
 // its own right there, so the twin town across the border keeps its own
 // country. The city is then picked among the places of that country only.
@@ -49,7 +50,7 @@ import (
 // Version identifies the embedded dataset and lookup rules. Bump it when
 // data/places.tsv.gz, data/countries.bin.gz, data/overrides.tsv.gz or Lookup
 // changes, so stored locations are recomputed.
-const Version = 4
+const Version = 6
 
 // Coverage radius bounds: a village covers at least minRadiusKm, a
 // metropolis at most maxRadiusKm (both below MaxDistanceKm, so the
@@ -105,7 +106,7 @@ type index struct {
 	// boundaries holds the country polygons, in the order they were
 	// decoded (by country code).
 	boundaries []poly.Country
-	overrides  []entry
+	overrides  []override
 }
 
 var (
@@ -208,7 +209,7 @@ func Valid(lat, lon float64) bool {
 }
 
 // Lookup names the place a coordinate is in. The country comes from the
-// boundary polygon, with curated corrections within 1 km of listed places
+// boundary polygon, with curated correction circles around listed places
 // (except in no-country areas); a correction stands down where the polygon
 // country has a place of its own nearby, so the twin town across the border
 // keeps its own country. Near a border the nearest populated place

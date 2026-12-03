@@ -60,7 +60,7 @@ func main() {
 	out := flag.String("out", "internal/geo/data/places.tsv.gz", "output path")
 	neDir := flag.String("ne-dir", "", "directory holding the Natural Earth "+neShapefile+".shp and .dbf")
 	countriesOut := flag.String("countries-out", "internal/geo/data/countries.bin.gz", "output path for the packed country boundaries")
-	curated := flag.String("overrides", "scripts/geo-data/overrides.tsv", "curated simplification corrections (name, lat, lon, country_code)")
+	curated := flag.String("overrides", "scripts/geo-data/overrides.tsv", "curated simplification corrections (name, lat, lon, country_code, optional radius_km)")
 	flag.Parse()
 	if *dir == "" {
 		fmt.Fprintln(os.Stderr, "geo-data: -dir is required")

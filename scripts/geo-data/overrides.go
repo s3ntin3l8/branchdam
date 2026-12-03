@@ -6,12 +6,16 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/geo/poly"
 )
+
+// Keep this cap in sync with internal/geo/overrides.go.
+const maxOverrideRadiusKm = 5.0
 
 // writeCorrections reports every foreign-polygon centre for human curation.
 // The report is deliberately separate from the curated input: territorial
@@ -41,7 +45,17 @@ func writeCorrections(placesPath, countriesPath, curatedPath, out, reportPath st
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if !rows[line] {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 4 && len(fields) != 5 {
+			return fmt.Errorf("malformed override %q", line)
+		}
+		if len(fields) == 5 {
+			radiusKm, err := strconv.ParseFloat(fields[4], 64)
+			if err != nil || radiusKm <= 0 || radiusKm > maxOverrideRadiusKm || math.IsNaN(radiusKm) {
+				return fmt.Errorf("invalid override radius %q", line)
+			}
+		}
+		if !rows[strings.Join(fields[:4], "\t")] {
 			return fmt.Errorf("override is not a foreign-polygon place in this dataset: %q", line)
 		}
 	}
