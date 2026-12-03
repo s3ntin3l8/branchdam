@@ -138,6 +138,10 @@ export async function beforeScene({ context, scene }) {
   );
 }
 
+// How long a page's images may take to load. With `workers` > 1 the demo generates thumbnails for three pages at once,
+// and on a 2-CPU CI runner the audit queue's 33 tiles once took longer than 30 s.
+const IMAGE_WAIT_MS = 60_000;
+
 export async function settle({ page, scene }) {
   if (scene.name === "asset-capture-clock") {
     const disclosure = page.getByText("Set offset from a reference", { exact: true });
@@ -170,7 +174,7 @@ export async function settle({ page, scene }) {
   // its fallback. Only one that is still loading has to be waited for.
   await page
     .waitForFunction(() => [...document.images].every((img) => img.complete), null, {
-      timeout: 30_000,
+      timeout: IMAGE_WAIT_MS,
       polling: 250,
     })
     .catch(async () => {
@@ -178,7 +182,7 @@ export async function settle({ page, scene }) {
         [...document.images].filter((img) => !img.complete).map((img) => img.currentSrc || img.src),
       );
       throw new Error(
-        `${scene.name}: ${loading.length} image(s) still loading after 30s (${loading.slice(0, 2).join(", ")})`,
+        `${scene.name}: ${loading.length} image(s) still loading after ${IMAGE_WAIT_MS / 1000}s (${loading.slice(0, 2).join(", ")})`,
       );
     });
 
@@ -207,6 +211,34 @@ export async function settle({ page, scene }) {
     .catch((err) => {
       throw new Error(`${scene.name}: ${err.message.split("\n")[0]}`);
     });
+
+  if (scene.name === "settings-places") {
+    // A viewport shot (it is also a README image, so the page around the section stays in frame). The `#places` hash
+    // scrolls <main> on mount, while the settings above are still loading, so where it landed varied between captures.
+    // Once the page is still, go there again the app's own way: its nav link (desktop) scrolls and marks Places active;
+    // the phone layout has no settings nav, so scroll the section to the top there.
+    const link = page.locator('a[href="#places"]:visible');
+    if (await link.count()) await link.first().click();
+    else {
+      const places = page.locator("section#places");
+      if (await places.count()) await places.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    }
+    // The app scrolls smoothly: wait until <main> has held its position for half a second, and fail like the layout
+    // check above rather than shoot mid-scroll.
+    const settled = await page.evaluate(async () => {
+      const main = document.querySelector("main");
+      let last = -1;
+      let steady = 0;
+      for (let i = 0; i < 40 && steady < 5; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const top = main ? main.scrollTop : window.scrollY;
+        steady = top === last ? steady + 1 : 0;
+        last = top;
+      }
+      return steady >= 5;
+    });
+    if (!settled) throw new Error(`${scene.name}: the page keeps scrolling to #places`);
+  }
 
   if (scene.name === "asset-capture-clock") {
     // The app scrolls inside <main>, so the document is only as tall as the viewport and visual-kit clamps the
