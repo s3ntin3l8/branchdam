@@ -1,0 +1,62 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { AssetDetail } from "../api/types";
+import AssetCaptureTime from "./AssetCaptureTime";
+
+const asset: AssetDetail = {
+  id: 7,
+  nodeUuid: "uuid-7",
+  filePath: "/archive/clip.mp4",
+  fileName: "clip.mp4",
+  fileExt: "mp4",
+  sizeBytes: 1024,
+  indexingStatus: "INDEXED_FULL",
+  graphStatus: "LINKED",
+  lifecycleState: "ACTIVE",
+  storageLocationId: 1,
+  thumbState: "READY",
+  capturedAtUnix: 1_760_000_000,
+  duplicateCopies: [],
+  metadataConflicts: [],
+};
+
+describe("AssetCaptureTime", () => {
+  it("labels the corrected QuickTime end-of-recording source", () => {
+    render(<AssetCaptureTime asset={{ ...asset, captureTimeSource: "quicktime_utc_end" }} />);
+
+    expect(screen.getByText("QuickTime UTC (end of recording, corrected)")).toBeVisible();
+  });
+
+  it.each([
+    ["gps", "from GPS"],
+    ["camera", "from camera setting"],
+    ["default", "default time zone"],
+  ])("shows the zone chosen by %s for local camera time", (captureTzSource, label) => {
+    render(<AssetCaptureTime asset={{
+      ...asset, captureTimeSource: "exif_local", captureTz: "Europe/Berlin", captureTzSource,
+    }} />);
+
+    expect(screen.getByText(`Camera local time · Europe/Berlin, ${label}`)).toBeVisible();
+  });
+
+  it("shows only the source label for camera time with a zone", () => {
+    render(<AssetCaptureTime asset={{
+      ...asset, captureTimeSource: "exif_offset", captureTz: "Europe/Berlin", captureTzSource: "gps",
+    }} />);
+
+    expect(screen.getByText("Camera time with zone")).toBeVisible();
+    expect(screen.queryByText(/Europe\/Berlin/)).not.toBeInTheDocument();
+  });
+
+  it("shows an unknown capture time source verbatim", () => {
+    render(<AssetCaptureTime asset={{ ...asset, captureTimeSource: "future_source" }} />);
+
+    expect(screen.getByText("future_source")).toBeVisible();
+  });
+
+  it("shows only the timestamp when no provenance is supplied", () => {
+    render(<AssetCaptureTime asset={asset} />);
+
+    expect(screen.getByRole("definition").textContent).toBe(screen.getByRole("time").textContent);
+  });
+});

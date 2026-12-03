@@ -73,6 +73,15 @@
       "padding": 24
     },
     {
+      "name": "asset-capture-provenance",
+      "path": "/assets",
+      "tags": ["check"],
+      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "settle": "[aria-labelledby=\"asset-capture-time-heading\"] time",
+      "target": "section[aria-labelledby=\"asset-capture-time-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-camera-clock",
       "path": "/settings#workers",
       "tags": ["check"],

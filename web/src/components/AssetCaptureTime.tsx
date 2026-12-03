@@ -1,12 +1,28 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
-import type { Asset } from "../api/types";
+import type { Asset, AssetDetail } from "../api/types";
 import { useMe, useSetCaptureClockOffset } from "../hooks/queries";
 import { isPreviewableVideo } from "../lib/videoMetadata";
 import NodePickerModal from "./NodePickerModal";
 
 const inputClass = "rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-neutral-100";
 const buttonClass = "rounded border border-neutral-700 px-2.5 py-1.5 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50";
+
+const captureTimeLabels = new Map([
+  ["exif_offset", "Camera time with zone"],
+  ["exif_local", "Camera local time"],
+  ["sony_xml", "Sony clip metadata"],
+  ["keys", "QuickTime Keys"],
+  ["xmp", "XMP"],
+  ["quicktime_utc", "QuickTime UTC"],
+  ["quicktime_utc_end", "QuickTime UTC (end of recording, corrected)"],
+]);
+
+const captureZoneLabels = new Map([
+  ["gps", "from GPS"],
+  ["camera", "from camera setting"],
+  ["default", "default time zone"],
+]);
 
 function CaptureTime({ epoch }: { epoch: number }) {
   const date = new Date(epoch * 1000);
@@ -17,9 +33,11 @@ function CaptureTime({ epoch }: { epoch: number }) {
   );
 }
 
-export default function AssetCaptureTime({ asset }: { asset: Asset }) {
+export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
   if (asset.capturedAtUnix === undefined || !Number.isFinite(new Date(asset.capturedAtUnix * 1000).getTime())) return null;
   const rawTime = asset.capturedAtRawUnix;
+  const { captureTimeSource, captureTz, captureTzSource } = asset;
+  const zoneLabel = captureTzSource ? captureZoneLabels.get(captureTzSource) : undefined;
 
   return (
     <section className="mt-4" aria-labelledby="asset-capture-time-heading">
@@ -28,7 +46,17 @@ export default function AssetCaptureTime({ asset }: { asset: Asset }) {
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
           <div>
             <dt className="text-neutral-400">{rawTime === undefined ? "Recorded" : "Corrected"}</dt>
-            <dd className="text-neutral-100"><CaptureTime epoch={asset.capturedAtUnix} /></dd>
+            <dd className="text-neutral-100">
+              <CaptureTime epoch={asset.capturedAtUnix} />
+              {captureTimeSource && (
+                <span className="mt-1 block text-neutral-400">
+                  {captureTimeLabels.get(captureTimeSource) ?? captureTimeSource}
+                  {captureTimeSource === "exif_local" && captureTz && (
+                    <> · {captureTz}{zoneLabel && `, ${zoneLabel}`}</>
+                  )}
+                </span>
+              )}
+            </dd>
           </div>
           {rawTime !== undefined && Number.isFinite(new Date(rawTime * 1000).getTime()) && (
             <div>
