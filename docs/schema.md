@@ -307,7 +307,9 @@ row per transcript node (`rowid` = `media_nodes.id`, text = the node's
 segments joined with spaces). One row per node, not per segment: `q` ANDs its
 terms, and FTS5 cannot match them across a node's rows. Triggers on
 `transcripts` rebuild the row from the node's segments once per transcript
-write; a delete trigger on `transcript_segments` removes it. Keeping it out of
+write; a delete trigger on `transcript_segments` removes it and an update
+trigger rebuilds it, so an in-place correction cannot leave stale words
+indexed. Keeping it out of
 `media_nodes_fts` means the metadata, tag and annotation triggers cannot drop
 transcript text; `q` searches both indexes and joins a transcript hit to its
 node ([transcription.md](transcription.md)).
