@@ -140,7 +140,9 @@ type Config struct {
 	SmartSearch SmartSearch `yaml:"smartSearch"`
 	// Transcribe configures spoken-word transcription (docs/transcription.md).
 	Transcribe Transcribe `yaml:"transcribe"`
-	MCP        MCP        `yaml:"mcp"`
+	// LLM configures the opt-in server-side language model (docs/llm.md).
+	LLM LLM `yaml:"llm"`
+	MCP MCP `yaml:"mcp"`
 	// Graph configures lineage resolution beyond the deterministic tiers.
 	Graph Graph `yaml:"graph"`
 }
@@ -216,6 +218,32 @@ type Transcribe struct {
 	// Concurrency is how many assets are decoded and transcribed at once
 	// (default 1).
 	Concurrency int `yaml:"concurrency"`
+}
+
+// LLM configures the opt-in server-side language model (internal/llm,
+// internal/summarize, docs/llm.md). Off by default: nothing is sent unless
+// Enabled and the feature's own switch are both on. The endpoint is one
+// OpenAI-compatible /v1/chat/completions server, local first (Ollama,
+// llama.cpp server, vLLM).
+type LLM struct {
+	// Enabled turns the LLM integration on (default false).
+	Enabled bool `yaml:"enabled"`
+	// BaseURL is the OpenAI-compatible server, e.g. http://ollama:11434
+	// (a trailing /v1 is accepted).
+	BaseURL string `yaml:"baseUrl"`
+	// Model is the chat model name the server runs, e.g. qwen2.5:7b.
+	Model string `yaml:"model"`
+	// APIKey is sent as a bearer token when set; local servers need none.
+	APIKey string `yaml:"apiKey"`
+	// Summaries configures transcript summaries and chapters.
+	Summaries LLMSummaries `yaml:"summaries"`
+}
+
+// LLMSummaries configures transcript summaries and chapters.
+type LLMSummaries struct {
+	// Enabled turns the summary worker on (default false); it also needs
+	// LLM.Enabled.
+	Enabled bool `yaml:"enabled"`
 }
 
 // Faces configures face recognition (internal/faces, docs/people.md).

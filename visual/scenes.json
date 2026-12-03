@@ -266,6 +266,14 @@
       "padding": 24
     },
     {
+      "name": "settings-llm",
+      "path": "/settings#integrations",
+      "tags": ["check", "audit"],
+      "settle": "section[aria-labelledby=\"llm-status-heading\"] dl",
+      "target": "section[aria-labelledby=\"llm-status-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-maintenance",
       "path": "/settings#maintenance",
       "tags": ["check"],

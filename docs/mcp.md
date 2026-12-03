@@ -28,7 +28,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | Separate CLI for the server? | **No.** `cmd/branchdam` has no client mode. A CLI would be a second HTTP client hitting the same auth wall as MCP. An in-process MCP server reuses the DB, queries, auth and audit directly, and every MCP client (including Claude Code) speaks HTTP. The workstation is a different story: `branchdam-agent mcp` (stdio) covers local state the server can't see. It is tracked in the branchdam-agent repo. |
 | Credential | v1: a **personal access token** with new `mcp:*` scopes. Phase 2: also OAuth 2.1 access tokens issued by Authentik. |
 | What may an assistant change? | Edge review, manual edges, trash/restore, sync retry, and (phase 4) its own tags and annotations. **Never:** users, PATs, pairings, settings, restart, hard delete, scan or prune triggers. |
-| Does branchDAM call an LLM itself? | **No.** The client model does the "seeing" through `view_asset`. The server holds no model API keys and incurs no model cost. |
+| Does branchDAM call an LLM itself? | **Not by default.** The client model does the "seeing" through `view_asset`. Only when the opt-in LLM integration is enabled does the server call a language model itself, see [llm.md](llm.md). |
 | SDK | `github.com/modelcontextprotocol/go-sdk`, the official SDK. v1.8.0 is the latest stable release at the time of writing; pin the then-current stable at implementation time. |
 
 ## Current constraints (why phase 0 exists)

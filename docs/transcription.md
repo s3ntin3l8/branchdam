@@ -191,4 +191,6 @@ library. The `language` recorded on a transcript is what the engine reported
   cannot be sent to another host.
 - Transcript text stays in this server's SQLite database (`transcripts`,
   `transcript_segments`) and its FTS index (`transcript_fts`). Nothing is sent
-  anywhere else.
+  anywhere else, unless the separate, opt-in LLM integration is switched on
+  for summaries and chapters: then the transcript text goes to the configured
+  chat endpoint ([llm.md](llm.md)).

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAssetTranscript, useTranscribeStatus } from "../hooks/queries";
 import { formatMediaTime } from "../lib/videoMetadata";
+import TranscriptSummaryBlock from "./TranscriptSummaryBlock";
 
 interface AssetTranscriptPanelProps {
   assetId: number;
@@ -40,6 +41,7 @@ export default function AssetTranscriptPanel({ assetId, onSeek }: AssetTranscrip
         )}
       </div>
       {isError && <p className="mt-3 text-sm text-red-400" role="alert">Could not load the transcript.</p>}
+      {transcript && <TranscriptSummaryBlock assetId={assetId} transcript={transcript} onSeek={onSeek} />}
       {transcript && transcript.state !== "DONE" && (
         <p className="mt-3 text-sm text-neutral-400">
           {transcript.state === "FAILED" ? "Transcription failed." : "Transcription skipped."}
