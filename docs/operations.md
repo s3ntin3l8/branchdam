@@ -266,7 +266,10 @@ opts a location into writing the curated metadata to an XMP sidecar next to each
 other tools see it. It can also be set per location from the Storage Health page's **Edit**
 form, and that override applies live — the next write-back after the change uses the new mode,
 no restart. The control is disabled for a `readOnly` or virtual location, which never write
-sidecars however the mode is set. Only values a person (or the assistant) set in branchDAM are written:
+sidecars however the mode is set: the API still accepts and stores the override (only the UI
+disables the control), so the storage-health response can report e.g. `merge` for one that can
+never write, and `storage.Guard` refuses every write before any syscall. Only values a person
+(or the assistant) set in branchDAM are written:
 `xmp:Rating`, `xmp:Label`, `dc:title`, `dc:description`, `dc:creator`, `dc:rights` and the
 user and assistant tags (`dc:subject`, `lr:hierarchicalSubject`). What the file itself already
 carries, lineage and auto tags, people and the resolved place stay out of it.

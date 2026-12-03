@@ -547,8 +547,8 @@ export interface LineageResponse {
   edges: Edge[];
 }
 
-// name/watch/sweep/sweepIntervalSecs/cacheTtlHours/enabled are the six
-// safe fields a storageLocation.<rootPath>.* override can set (see
+// name/watch/sweep/sweepIntervalSecs/cacheTtlHours/enabled/writeSidecars are
+// the seven safe fields a storageLocation.<rootPath>.* override can set (see
 // internal/settings/storagelocation.go's storageLocationFields). rootPath,
 // tier, and readOnly stay config-only.
 export type StorageLocationSafeField = "name" | "watch" | "sweep" | "sweepIntervalSecs" | "cacheTtlHours" | "enabled" | "writeSidecars";

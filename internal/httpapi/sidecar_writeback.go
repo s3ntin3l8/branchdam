@@ -62,6 +62,16 @@ type sidecarWriter struct {
 	// flushMu serialises flushes, so two passes never write the same
 	// sidecar at once.
 	flushMu sync.Mutex
+
+	// ovMu guards the cached storageLocation.* overrides. Loading them is a
+	// whole-table app_settings read, and markSidecars runs once per field or
+	// tag change, so caching keeps a bulk tag edit from re-reading the table
+	// per asset. handlePutStorageLocation calls invalidateOverrides after a
+	// successful write, which is what lets an edit apply to the very next
+	// write-back; a restart starts from an empty cache either way.
+	ovMu    sync.Mutex
+	ovCache map[string]settings.StorageLocationOverride
+	ovValid bool
 }
 
 func newSidecarWriter(s *Server) *sidecarWriter {
@@ -127,18 +137,40 @@ func (w *sidecarWriter) anyEnabled() bool {
 	return false
 }
 
-// overrides loads the storageLocation.* app_settings overrides, so the
+// overrides returns the storageLocation.* app_settings overrides, so the
 // sidecar writer honours a mode set from the Storage Health page on the very
-// next write instead of waiting for a restart. A failed read is logged and
-// treated as "no overrides" (config.yaml's mode stands) rather than skipping
-// the write: the write itself still goes through storage.Guard.
+// next write instead of waiting for a restart. The result is cached (see the
+// ovMu comment on sidecarWriter); invalidateOverrides drops it after a PUT.
+// A failed read is logged and treated as "no overrides" (config.yaml's mode
+// stands) rather than skipping the write: the write itself still goes through
+// storage.Guard. It is not cached, so a transient failure is retried on the
+// next call.
 func (w *sidecarWriter) overrides(ctx context.Context) map[string]settings.StorageLocationOverride {
+	w.ovMu.Lock()
+	defer w.ovMu.Unlock()
+	if w.ovValid {
+		return w.ovCache
+	}
 	m, err := settings.LoadStorageLocationOverrides(ctx, w.s.db.Reader)
 	if err != nil {
 		w.s.log.Warn("sidecar write-back: load storage location overrides", "err", err)
 		return nil
 	}
+	w.ovCache, w.ovValid = m, true
 	return m
+}
+
+// invalidateOverrides drops the cached override map so the next write-back
+// reads it again. handlePutStorageLocation calls it after a successful write
+// -- the only path that changes a storageLocation.* row while the process
+// runs. The receiver may be nil (a test Server without a sidecar writer).
+func (w *sidecarWriter) invalidateOverrides() {
+	if w == nil {
+		return
+	}
+	w.ovMu.Lock()
+	w.ovCache, w.ovValid = nil, false
+	w.ovMu.Unlock()
 }
 
 // effectiveSidecarMode merges a location's UI override over its config.yaml
