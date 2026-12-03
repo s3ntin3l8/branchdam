@@ -37,6 +37,8 @@ jobs:
     uses: s3ntin3l8/.github/.github/workflows/visual-check.yml@main
     with:
       node-version: "26"
-      timeout-minutes: 45
+      # Stopgap: a full check renders 184 shots twice, one at a time (about 44 min). Back down once the
+      # capture runs in parallel and the base comes from main's cached render (#831).
+      timeout-minutes: 75
       health-gate: true
       baselines-hint: true
