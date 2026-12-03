@@ -240,7 +240,7 @@ Every migration after `00001_init.sql`, in order:
 | `00070_capture_tz_backfill_job.sql` | `scan_jobs` rebuilt (00032 recipe, `NO TRANSACTION`, `files_duplicate` kept) to allow `kind` `CAPTURE_TZ_BACKFILL`, `ix_scan_jobs_active` recreated | The capture-time zone backfill is recorded in the jobs list ([configuration.md](configuration.md) "Capture-time zones"). Down drops the `CAPTURE_TZ_BACKFILL` job rows before restoring the narrower CHECK |
 | `00071_corrected_capture_time.sql` | Indexed `media_nodes.captured_at_corrected_unix`, per-node applied offset, and durable camera backfill and lineage queues | The corrected time is generated from the recorded time and the applied offset. Settings changes enqueue the affected camera keys. Down removes the indexes, queues and correction columns |
 | `00072_face_name_suggestions.sql` | Auxiliary `face_name_suggestions` (RESTRICT FKs on `appearance_id`, `source_user_id` and optional `source_pat_id`, `cluster_id` snapshot without an FK, case-insensitive UNIQUE `(appearance_id, cluster_id, name)`, `state` CHECK for `NEEDS_REVIEW`/`ACCEPTED`/`DISMISSED`) and `v_face_name_suggestion_targets` | Queues assistant names for human review and preserves dismissals across case variants. The view selects `UNNAMED` appearances in visible, unnamed clusters on nodes that are neither archived, trashed nor superseded. Down drops the view and table |
-| `00073_transcription.sql` | `transcripts` (`node_id` PK FK RESTRICT, detected `language`, `model`, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_duration_min`), `transcript_segments` (`node_id` FK RESTRICT, `start_ms`/`end_ms`, `text`), and `transcript_fts` (FTS5, one row per segment) with its insert/update/delete triggers | Spoken-word search ([transcription.md](transcription.md)). Auxiliary tables: a retranscription deletes and replaces a node's segments, and a proxy has no rows of its own but resolves to its master's transcript. Down drops the triggers, index and tables |
+| `00073_transcription.sql` | `transcripts` (`node_id` PK FK RESTRICT, detected `language`, `model`, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_duration_min`), `transcript_segments` (`node_id` FK RESTRICT, `start_ms`/`end_ms`, `text`), and `transcript_fts` (FTS5, one row per node rebuilt from its segments once per transcript write) with its transcripts-upsert and segment-delete triggers | Spoken-word search ([transcription.md](transcription.md)). Auxiliary tables: a retranscription deletes and replaces a node's segments, and a proxy has no rows of its own but resolves to its master's transcript. Down drops the triggers, index and tables |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -303,10 +303,14 @@ tags, annotation text, locations, places, people and values from
 across all sources. Migration 00066 seeds these keys.
 
 `transcript_fts` (migration 00073) is a second FTS5 table for spoken words, one
-row per `transcript_segments` row, maintained only by triggers on that table.
-Keeping it out of `media_nodes_fts` means the metadata, tag and annotation
-triggers cannot drop transcript text; `q` searches both indexes and joins a
-transcript hit to its node ([transcription.md](transcription.md)).
+row per transcript node (`rowid` = `media_nodes.id`, text = the node's
+segments joined with spaces). One row per node, not per segment: `q` ANDs its
+terms, and FTS5 cannot match them across a node's rows. Triggers on
+`transcripts` rebuild the row from the node's segments once per transcript
+write; a delete trigger on `transcript_segments` removes it. Keeping it out of
+`media_nodes_fts` means the metadata, tag and annotation triggers cannot drop
+transcript text; `q` searches both indexes and joins a transcript hit to its
+node ([transcription.md](transcription.md)).
 
 | Keys | Contents |
 |---|---|

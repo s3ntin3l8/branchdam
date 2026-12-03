@@ -400,6 +400,8 @@ func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row s
 				}
 			}
 		}
+		// The transcripts triggers rebuild the node's spoken-word FTS row
+		// from its segments, so this upsert must follow the segment writes.
 		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
 			NodeID: row.ID, Language: res.language, Model: cfg.Model, Stamp: row.Stamp,
 			State: res.state, Error: res.reason, Attempts: attempts,

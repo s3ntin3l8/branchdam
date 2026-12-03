@@ -1429,9 +1429,11 @@ type Querier interface {
 	// max_attempts times for the same stamp and model.
 	ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error)
 	// Nodes whose spoken words match an FTS query (the asset list's q=), with
-	// the FTS5 rank. Each FTS row is one segment, so a node can appear once per
-	// matching segment; the handler keeps its best rank. A proxy is not listed:
-	// the handler maps a hit to its proxies, like CLIP search does.
+	// the FTS5 rank. One FTS row per node (rowid = media_nodes.id), so a node
+	// appears at most once and terms may match in different segments of the
+	// same transcript; the transcripts triggers rebuild that row once per
+	// transcript write. A proxy is not listed: the handler maps a hit to its
+	// proxies, like CLIP search does.
 	ListTranscriptFTSHits(ctx context.Context, ftsQuery string) ([]ListTranscriptFTSHitsRow, error)
 	ListTranscriptSegments(ctx context.Context, nodeID int64) ([]ListTranscriptSegmentsRow, error)
 	// Segments of the given nodes, for annotating one asset-list page.

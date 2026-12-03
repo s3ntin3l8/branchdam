@@ -64,12 +64,6 @@ func seedTranscript(t *testing.T, database *db.DB) transcriptSeed {
 			return err
 		}
 		const model = "Systran/faster-whisper-large-v3-turbo"
-		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
-			NodeID: master.ID, Language: "german", Model: model, Stamp: "1000:100",
-			State: "DONE", Error: "", Attempts: 0,
-		}); err != nil {
-			return err
-		}
 		for _, seg := range []sqlcgen.InsertTranscriptSegmentParams{
 			{NodeID: master.ID, StartMs: 0, EndMs: 3200, Text: "Guten Tag, heute sprechen wir über das Wetter."},
 			{NodeID: master.ID, StartMs: 3400, EndMs: 6100, Text: "Morgen regnet es im Hafen."},
@@ -77,6 +71,14 @@ func seedTranscript(t *testing.T, database *db.DB) transcriptSeed {
 			if err := q.InsertTranscriptSegment(ctx, seg); err != nil {
 				return err
 			}
+		}
+		// The transcripts triggers build the node's FTS row from the
+		// segments, so the upsert follows their inserts, as in the worker.
+		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: master.ID, Language: "german", Model: model, Stamp: "1000:100",
+			State: "DONE", Error: "", Attempts: 0,
+		}); err != nil {
+			return err
 		}
 		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
 			NodeID: other.ID, Language: "", Model: model, Stamp: "1000:100",
@@ -136,6 +138,18 @@ func TestListAssetsTranscriptMatch(t *testing.T) {
 		require.NotNil(t, match, "asset %d has no transcriptMatch", id)
 		assert.EqualValues(t, 3400, match.StartMs)
 		assert.Contains(t, match.Text, "Morgen regnet es im Hafen")
+	}
+
+	// q= ANDs its terms across the whole transcript: "Wetter" is in the
+	// first segment and "Hafen" in the second, and both still match.
+	cross := getJSON[listOut](t, handler,
+		withSessionCookie(http.MethodGet, "/api/v1/assets?q=Wetter%20Hafen", cookie, nil))
+	require.EqualValues(t, 2, cross.Total)
+	require.Len(t, cross.Assets, 2)
+	for _, a := range cross.Assets {
+		require.NotNil(t, a.TranscriptMatch)
+		assert.EqualValues(t, 0, a.TranscriptMatch.StartMs)
+		assert.Contains(t, a.TranscriptMatch.Text, "Wetter")
 	}
 
 	// A file-name match alone carries no transcriptMatch.

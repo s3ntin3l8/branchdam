@@ -553,13 +553,15 @@ func TestTranscriptFTSIsIndependentOfMetadata(t *testing.T) {
 	clip := filepath.Join(e.root, "archive", "talk.mp4")
 	id := e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
 	e.tx(func(q *sqlcgen.Queries) error {
-		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
-			NodeID: id, Language: "german", Model: DefaultModel, Stamp: "1000:100", State: "DONE",
+		if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+			NodeID: id, StartMs: 0, EndMs: 1000, Text: "Morgen regnet es im Hafen.",
 		}); err != nil {
 			return err
 		}
-		return q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
-			NodeID: id, StartMs: 0, EndMs: 1000, Text: "Morgen regnet es im Hafen.",
+		// The transcripts triggers build the FTS row from the segments, so
+		// the upsert follows their inserts, as in the worker.
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: id, Language: "german", Model: DefaultModel, Stamp: "1000:100", State: "DONE",
 		})
 	})
 	hits := func(query string) int64 {

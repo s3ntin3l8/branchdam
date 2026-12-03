@@ -49,11 +49,13 @@ records nothing and waits; the node is retried on the next pass.
 
 ## Search
 
-Transcript segments are indexed in `transcript_fts` (FTS5, `unicode61`, the
-same tokenizer as the asset search). `GET /api/v1/assets?q=…` and the MCP
-`search_assets` tool therefore find spoken words on top of file names, EXIF,
-tags, annotations, people, places, keywords and descriptions. A result found
-through its transcript carries:
+One FTS row per transcript holds the node's segment texts joined with spaces,
+so `q`'s ANDed terms may match in different segments of the same clip.
+`transcript_fts` is FTS5 (`unicode61`, the same tokenizer as the asset search),
+rebuilt inside the worker's writer transaction. `GET /api/v1/assets?q=…` and
+the MCP `search_assets` tool therefore find spoken words on top of file names,
+EXIF, tags, annotations, people, places, keywords and descriptions. A result
+found through its transcript carries:
 
 ```json
 "transcriptMatch": {"startMs": 34200, "text": "Morgen regnet es im Hafen."}

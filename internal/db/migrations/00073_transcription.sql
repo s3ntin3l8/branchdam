@@ -39,42 +39,55 @@ CREATE TABLE transcript_segments (
 );
 CREATE INDEX idx_transcript_segments_node ON transcript_segments (node_id, start_ms);
 
--- Full-text index over the spoken words, one row per transcript segment
--- (rowid = transcript_segments.id; the query joins the segment to its node).
--- It is a table of its own rather than a column of media_nodes_fts: the
--- metadata triggers rewrite that table on every tag, annotation and EXIF
--- change, and each of them would have to carry the transcript to avoid
--- dropping it. The triggers below keep one FTS row per segment, so storing
--- an n-segment transcript costs n small inserts instead of re-aggregating
--- and re-tokenising the whole node text after every row.
+-- Full-text index over the spoken words, one row per transcript node
+-- (rowid = media_nodes.id; text is the node's segments joined with spaces).
+-- One row per node, not per segment: q= ANDs its terms, and FTS5 MATCH
+-- cannot aggregate terms across a node's rows, so segment rows would demand
+-- that every term appear in the same segment. It is a table of its own
+-- rather than a column of media_nodes_fts: the metadata triggers rewrite
+-- that table on every tag, annotation and EXIF change, and each of them
+-- would have to carry the transcript to avoid dropping it.
+--
+-- The transcripts triggers rebuild exactly one row from the node's current
+-- segments, once per transcript write, inside the worker's writer
+-- transaction: the worker replaces the segments first and then calls
+-- UpsertTranscript. Aggregating once per transcript (rather than per
+-- segment) keeps a retranscription linear instead of quadratic in the
+-- node's segment count. The segment delete trigger keeps
+-- DeleteTranscriptSegments from leaving a stale row behind.
 CREATE VIRTUAL TABLE transcript_fts USING fts5(
     text,
     tokenize = 'unicode61'
 );
 
 -- +goose StatementBegin
-CREATE TRIGGER transcript_segments_fts_insert AFTER INSERT ON transcript_segments BEGIN
-    INSERT INTO transcript_fts(rowid, text) VALUES (new.id, new.text);
+CREATE TRIGGER transcripts_fts_insert AFTER INSERT ON transcripts BEGIN
+    DELETE FROM transcript_fts WHERE rowid = new.node_id;
+    INSERT INTO transcript_fts(rowid, text)
+    SELECT new.node_id, coalesce(group_concat(text, ' '), '')
+    FROM transcript_segments WHERE node_id = new.node_id;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER transcripts_fts_update AFTER UPDATE ON transcripts BEGIN
+    DELETE FROM transcript_fts WHERE rowid = new.node_id;
+    INSERT INTO transcript_fts(rowid, text)
+    SELECT new.node_id, coalesce(group_concat(text, ' '), '')
+    FROM transcript_segments WHERE node_id = new.node_id;
 END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
 CREATE TRIGGER transcript_segments_fts_delete AFTER DELETE ON transcript_segments BEGIN
-    DELETE FROM transcript_fts WHERE rowid = old.id;
-END;
--- +goose StatementEnd
-
--- +goose StatementBegin
-CREATE TRIGGER transcript_segments_fts_update AFTER UPDATE ON transcript_segments BEGIN
-    DELETE FROM transcript_fts WHERE rowid = old.id;
-    INSERT INTO transcript_fts(rowid, text) VALUES (new.id, new.text);
+    DELETE FROM transcript_fts WHERE rowid = old.node_id;
 END;
 -- +goose StatementEnd
 
 -- +goose Down
-DROP TRIGGER transcript_segments_fts_update;
 DROP TRIGGER transcript_segments_fts_delete;
-DROP TRIGGER transcript_segments_fts_insert;
+DROP TRIGGER transcripts_fts_update;
+DROP TRIGGER transcripts_fts_insert;
 DROP TABLE transcript_fts;
 DROP INDEX idx_transcript_segments_node;
 DROP TABLE transcript_segments;

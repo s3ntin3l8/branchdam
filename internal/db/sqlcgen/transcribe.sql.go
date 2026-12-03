@@ -220,9 +220,9 @@ func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTran
 }
 
 const listTranscriptFTSHits = `-- name: ListTranscriptFTSHits :many
-SELECT ts.node_id AS node_id, CAST(rank AS REAL) AS score
+SELECT CAST(transcript_fts.rowid AS INTEGER) AS node_id,
+       CAST(rank AS REAL) AS score
 FROM transcript_fts
-JOIN transcript_segments ts ON ts.id = transcript_fts.rowid
 WHERE transcript_fts MATCH CAST(?1 AS TEXT)
 `
 
@@ -232,9 +232,11 @@ type ListTranscriptFTSHitsRow struct {
 }
 
 // Nodes whose spoken words match an FTS query (the asset list's q=), with
-// the FTS5 rank. Each FTS row is one segment, so a node can appear once per
-// matching segment; the handler keeps its best rank. A proxy is not listed:
-// the handler maps a hit to its proxies, like CLIP search does.
+// the FTS5 rank. One FTS row per node (rowid = media_nodes.id), so a node
+// appears at most once and terms may match in different segments of the
+// same transcript; the transcripts triggers rebuild that row once per
+// transcript write. A proxy is not listed: the handler maps a hit to its
+// proxies, like CLIP search does.
 func (q *Queries) ListTranscriptFTSHits(ctx context.Context, ftsQuery string) ([]ListTranscriptFTSHitsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptFTSHits, ftsQuery)
 	if err != nil {
