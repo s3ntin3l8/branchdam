@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -345,7 +346,41 @@ func structuredMap(t *testing.T, res *sdkmcp.CallToolResult) map[string]any {
 	t.Helper()
 	m, ok := res.StructuredContent.(map[string]any)
 	require.True(t, ok, "structured content type %T", res.StructuredContent)
-	return m
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = structuredJSONValue(v)
+	}
+	return out
+}
+
+// structuredJSONValue renders a structured-content value the way a JSON
+// client sees it. go-sdk v1.9.0 decodes numbers as json.Number to keep them
+// exact (it used float64 before), so tests would otherwise have to know which
+// SDK version produced the value. JSON has one number type: normalise here
+// once rather than at every assertion.
+func structuredJSONValue(v any) any {
+	switch v := v.(type) {
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil {
+			return v
+		}
+		return f
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = structuredJSONValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = structuredJSONValue(item)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func structuredSlice(t *testing.T, res *sdkmcp.CallToolResult, key string) []map[string]any {
