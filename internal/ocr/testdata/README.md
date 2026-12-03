@@ -1,29 +1,31 @@
 # ocr testdata
 
-`ocr_de.json` and `ocr_en.json` are **hand-built** from PaddleX's documented
-`POST /ocr` response schema, not recorded from a live PaddleOCR container: no
-PaddleOCR serving container was started for this package (building and
-loading its models was out of scope here). They keep the fields a real answer
-carries (`logId`, `errorCode`, `errorMsg`, `result.ocrResults[].prunedResult`
-with `model_settings`, `dt_polys`, `text_det_params`, `rec_texts`,
-`rec_scores`, `rec_polys`, `rec_boxes`, and `result.dataInfo`), so the parser
-is exercised against what `paddlex --serve --pipeline OCR` returns for a
-German and an English frame.
+`ocr_de.json` and `ocr_en.json` are **recorded** from the pinned PaddleOCR
+serving container built by `deploy/ocr/Dockerfile`
+(`branchdam-ocr:ppocrv5-latin-3.7.0`, PaddleX 3.7.2, PP-OCRv5 server
+detector + Latin mobile recogniser). Each frame is a white 1280x720 JPEG
+with three black lines of large text; the responses are exactly what
+`POST /ocr` returned (plus the trailing newline the repo's end-of-file
+hook requires).
 
-If you have such a container, re-record them with:
+To re-record them, start the container and run:
 
 ```sh
-python - <<'PY' > request.json
+docker run -d --name branchdam-ocr -p 18080:8080 branchdam-ocr:ppocrv5-latin-3.7.0
+curl -s http://127.0.0.1:18080/health
+
+python3 - <<'PY'
 import base64, json
-print(json.dumps({
+body = {
     "file": base64.b64encode(open("frame-de.jpg", "rb").read()).decode("ascii"),
     "fileType": 1,
     "visualize": False,
-}))
+}
+open("request.json", "w").write(json.dumps(body))
 PY
-curl -s http://127.0.0.1:8080/ocr -H 'Content-Type: application/json' \
+curl -s http://127.0.0.1:18080/ocr -H 'Content-Type: application/json' \
   -d @request.json > ocr_de.json
 ```
 
-and keep the recognised lines and scores as recorded. `client_test.go` only
-depends on the documented shape, not on the exact words.
+`client_test.go` only depends on the documented shape and the recognised
+lines; it does not assert on the volatile `logId` or the polygon geometry.

@@ -25,8 +25,8 @@ Latin recognition model, which reads **German and English**, with the larger
 server detector for the small and angled text in real footage. Models are
 downloaded into the `ocr-model-cache` volume on first start. branchDAM's
 client (`internal/ocr/client.go`) speaks PaddleX basic serving's
-`POST /ocr` JSON API and is tested against hand-built responses from its
-documented schema (`internal/ocr/testdata/README.md`).
+`POST /ocr` JSON API and is tested against responses recorded from that
+container (`internal/ocr/testdata/README.md`).
 
 Then either edit `config.yaml` or set the values in Settings -> OCR:
 

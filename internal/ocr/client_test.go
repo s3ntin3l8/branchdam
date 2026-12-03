@@ -15,7 +15,7 @@ import (
 )
 
 // fakeService answers like a PaddleX basic-serving OCR endpoint, from the
-// hand-built fixtures in testdata (see testdata/README.md). It checks the
+// recorded fixtures in testdata (see testdata/README.md). It checks the
 // JSON fields the contract requires and records the uploaded frame.
 func fakeService(t *testing.T, fixture string, gotFrame *string) *httptest.Server {
 	t.Helper()
@@ -63,11 +63,11 @@ func TestRecognizeParsesGermanAndEnglish(t *testing.T) {
 		name    string
 		fixture string
 		first   string
-		scene   string
+		second  string
 		minLen  int
 	}{
-		{name: "german", fixture: "testdata/ocr_de.json", first: "SZENE 12 TAKE 3", scene: "AUSSENAUFNAHME HAFEN", minLen: 3},
-		{name: "english", fixture: "testdata/ocr_en.json", first: "HARBOR STREET COFFEE", scene: "SCENE 4 TAKE 2", minLen: 3},
+		{name: "german", fixture: "testdata/ocr_de.json", first: "SZENE 12 TAKE 3", second: "AUSSENAUFNAHME HAFEN", minLen: 3},
+		{name: "english", fixture: "testdata/ocr_en.json", first: "SCENE 4 TAKE 2", second: "HARBOR STREET COFFEE", minLen: 3},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,8 +88,8 @@ func TestRecognizeParsesGermanAndEnglish(t *testing.T) {
 			if lines[0].Text != tc.first {
 				t.Errorf("first line = %q, want %q", lines[0].Text, tc.first)
 			}
-			if lines[1].Text != tc.scene {
-				t.Errorf("second line = %q, want %q", lines[1].Text, tc.scene)
+			if lines[1].Text != tc.second {
+				t.Errorf("second line = %q, want %q", lines[1].Text, tc.second)
 			}
 			if lines[0].Confidence <= 0.9 || lines[0].Confidence > 1 {
 				t.Errorf("confidence = %v, want a value in (0.9, 1]", lines[0].Confidence)

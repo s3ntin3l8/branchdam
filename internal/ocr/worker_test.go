@@ -185,11 +185,11 @@ func (e *ocrEnv) write(path string) {
 	}
 }
 
-func (e *ocrEnv) worker(fs faces.FrameSource) *Worker {
+func (e *ocrEnv) worker(fs faces.FrameSource, opts ...Option) *Worker {
 	guard := storage.NewGuard([]storage.Location{
 		{ID: e.locID, Name: "archive", RootPath: filepath.Join(e.root, "archive"), Tier: "TIER3_MASTER_ARCHIVE"},
 	})
-	return NewWorker(e.db, guard, fs, e.config, 1, nil,
+	opts = append(opts,
 		WithRecognizer(func(c Config) Recognizer {
 			e.factory = append(e.factory, c.URL)
 			e.engine.mu.Lock()
@@ -198,6 +198,7 @@ func (e *ocrEnv) worker(fs faces.FrameSource) *Worker {
 			return e.engine
 		}),
 		WithNotify(func() { e.notify++ }))
+	return NewWorker(e.db, guard, fs, e.config, 1, nil, opts...)
 }
 
 func (e *ocrEnv) scans() map[int64]sqlcgen.OcrScan {
@@ -307,6 +308,41 @@ func TestWorkerRunsOnAStillImage(t *testing.T) {
 	lines := e.lines(id)
 	if len(lines) != 1 || lines[0].FrameMs != 0 {
 		t.Fatalf("still lines %+v", lines)
+	}
+}
+
+func TestWorkerPagesThroughCandidatesInBatches(t *testing.T) {
+	e := newOcrEnv(t)
+	ctx := context.Background()
+	ids := make([]int64, 0, 3)
+	for _, name := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		img := filepath.Join(e.root, "archive", name)
+		e.write(img)
+		ids = append(ids, e.node(img, 0))
+	}
+
+	// A batch of two forces the second page of one candidate.
+	s, err := e.worker(e.frames, WithBatchSize(2)).Run(ctx)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if s.Done != len(ids) {
+		t.Fatalf("stats %+v, want %d done", s, len(ids))
+	}
+	scans := e.scans()
+	for _, id := range ids {
+		if scans[id].State != "DONE" {
+			t.Fatalf("node %d scan %+v", id, scans[id])
+		}
+		if len(e.lines(id)) != 1 {
+			t.Fatalf("node %d lines %+v", id, e.lines(id))
+		}
+	}
+	e.engine.mu.Lock()
+	recognized := e.engine.recognize
+	e.engine.mu.Unlock()
+	if recognized != len(ids) {
+		t.Fatalf("recognized %d frames, want %d", recognized, len(ids))
 	}
 }
 
