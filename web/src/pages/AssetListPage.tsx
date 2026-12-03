@@ -24,6 +24,7 @@ import type {
 } from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
+import { formatMediaTime } from "../lib/videoMetadata";
 
 const statusColor: Record<string, string> = {
   LINKED: "text-emerald-400 font-medium",
@@ -90,15 +91,6 @@ const VIDEO_EXTENSIONS = new Set([
 
 function isVideo(a: Asset): boolean {
   return VIDEO_EXTENSIONS.has(a.fileExt.toLowerCase().replace(/^\./, ""));
-}
-
-// formatFrameTime renders a frame offset as m:ss (h:mm:ss from an hour).
-function formatFrameTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const sec = String(total % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
 type SearchMode = "words" | "smart";
@@ -1283,8 +1275,16 @@ export default function AssetListPage() {
                     {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
                     {a.smartMatch && isVideo(a) && (
                       <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
-                        match at {formatFrameTime(a.smartMatch.frameMs)}
+                        match at {formatMediaTime(a.smartMatch.frameMs)}
                       </div>
+                    )}
+                    {a.transcriptMatch && (
+                      <Link
+                        to={`/assets/${a.id}?startMs=${a.transcriptMatch.startMs}`}
+                        className="mt-1 line-clamp-2 max-w-[56ch] break-words text-xs text-sky-400 hover:underline"
+                      >
+                        At {formatMediaTime(a.transcriptMatch.startMs)} · “{a.transcriptMatch.text}”
+                      </Link>
                     )}
                   </td>
                   <td className="py-2 pr-4 text-xs">

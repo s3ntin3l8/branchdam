@@ -97,6 +97,17 @@ beforeEach(() => {
 });
 
 describe("AssetListPage search and sort", () => {
+  it("links a spoken-word match to the asset at the matching offset", async () => {
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [asset({ fileName: "clip.mp4", fileExt: ".mp4", transcriptMatch: { startMs: 102500, text: "Wir fliegen jetzt über den Strand." } })],
+      total: 1,
+    });
+    renderAt("/assets?q=Strand");
+
+    const link = await screen.findByRole("link", { name: "At 1:42 · “Wir fliegen jetzt über den Strand.”" });
+    expect(link).toHaveAttribute("href", "/assets/1?startMs=102500");
+  });
+
   it("sends picked capture days as local-midnight instants, with rating and label", async () => {
     renderAt("/assets?capturedFrom=2025-06-01&capturedTo=2025-06-30&minRating=4&label=Red");
     await screen.findByText("/scratch/photo1.jpg");

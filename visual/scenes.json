@@ -206,6 +206,21 @@
       "settle": "[data-testid^=\"smart-match-\"]"
     },
     {
+      "name": "assets-transcript-match",
+      "path": "/assets?q=Gondel",
+      "tags": ["check", "audit"],
+      "settle": "tr:has-text(\"DJI_0001.mp4\") a[href*=\"startMs=1800\"]"
+    },
+    {
+      "name": "transcript",
+      "path": "/assets?q=Gondel",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "tr:has-text(\"DJI_0001.mp4\") a[href*=\"startMs=1800\"]" }],
+      "settle": "button[aria-label^=\"Seek to 0:01\"]",
+      "target": "section[aria-labelledby=\"asset-transcript-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "smart-search-save-collection",
       "path": "/assets?smart=mountains",
       "tags": ["check"],
@@ -240,6 +255,14 @@
       "tags": ["check", "audit"],
       "settle": "#smart-search-status-heading",
       "target": "section[aria-labelledby=\"smart-search-status-heading\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-transcription",
+      "path": "/settings#integrations",
+      "tags": ["check", "audit"],
+      "settle": "#transcribe-status-heading",
+      "target": "section[aria-labelledby=\"transcribe-status-heading\"]",
       "padding": 24
     },
     {

@@ -72,6 +72,7 @@ describe("useEventStream", () => {
       { id: 2, query: {} },
       { id: 3, query: { smart: "sunset" } },
       { id: 4, query: { capturedTo: "2026-09-07T00:00:00Z" } },
+      { id: 5, query: { q: "Gondel" } },
     ] });
 
     renderHook(() => useEventStream({ enabled: true }), { wrapper: wrapper(queryClient) });
@@ -133,8 +134,11 @@ describe("useEventStream", () => {
       ["collection-count", 1],
       ["collection-count", 3],
       ["collection-count", 4],
+      ["collection-count", 5],
       ["collections"],
       ["smart-search-status"],
+      ["transcribe-status"],
+      ["asset-transcript"],
     ]);
   });
 
@@ -168,7 +172,7 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges.
-    expect(spy).toHaveBeenCalledTimes(41);
+    expect(spy).toHaveBeenCalledTimes(43);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

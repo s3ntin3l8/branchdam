@@ -1,17 +1,24 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client";
 import Dialog from "./Dialog";
 import Thumbnail from "./Thumbnail";
-import { isPreviewableVideo } from "../lib/videoMetadata";
+import { formatMediaTime, isPreviewableVideo } from "../lib/videoMetadata";
 import type { Asset, LineageResponse } from "../api/types";
+import AssetTranscriptPanel from "./AssetTranscriptPanel";
 
 interface AssetMediaPreviewProps {
   asset: Asset;
   lineage?: LineageResponse;
+  startMs?: number;
 }
 
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "svg", "avif"]);
 const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "flac", "aac", "ogg", "m4a"]);
+// Other transcribable formats (internal/mediatype) use the thumbnail preview.
+const TRANSCRIPT_ONLY_EXTENSIONS = new Set([
+  "avi", "wmv", "mts", "m2ts", "ts", "3gp", "flv", "mpg", "mpeg", "lrf",
+  "braw", "r3d", "crm", "ari", "mxf", "oga", "opus", "wma", "aif", "aiff", "alac",
+]);
 
 function getVideoMimeType(ext: string): string {
   switch (ext.toLowerCase()) {
@@ -31,9 +38,12 @@ function getVideoMimeType(ext: string): string {
   }
 }
 
-export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewProps) {
+export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMediaPreviewProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
 
   // Find linked proxy / original from lineage
   let originalNode: Asset | undefined;
@@ -61,10 +71,27 @@ export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewP
         : null) ?? asset;
 
   const version = activeAsset.fullHash ?? activeAsset.fastHash;
-  const ext = activeAsset.fileExt.toLowerCase();
+  const ext = activeAsset.fileExt.toLowerCase().replace(/^\./, "");
   const isVideo = isPreviewableVideo(ext);
   const isImage = IMAGE_EXTENSIONS.has(ext);
   const isAudio = AUDIO_EXTENSIONS.has(ext);
+  const assetExt = asset.fileExt.toLowerCase().replace(/^\./, "");
+  const canInheritTranscript = lineage?.edges.some((edge) =>
+    edge.targetNodeId === asset.id && edge.relationshipType === "PROXY_OF"
+    && (edge.reviewState === "AUTO_ACCEPTED" || edge.reviewState === "CONFIRMED"),
+  );
+  const hasTranscriptFormat = isPreviewableVideo(assetExt) || AUDIO_EXTENSIONS.has(assetExt)
+    || TRANSCRIPT_ONLY_EXTENSIONS.has(assetExt) || canInheritTranscript || startMs !== undefined;
+  const mediaKey = `${activeAsset.id}:${version}:${startMs ?? ""}`;
+  const canSeek = (isVideo || isAudio) && failedSource !== mediaKey;
+  // The fragment applies the link's timestamp when the browser loads the
+  // media. Segment clicks seek the current player without reloading it.
+  const initialTime = startMs === undefined ? "" : `#t=${startMs / 1000}`;
+  const seek = (ms: number) => {
+    const player = videoRef.current ?? audioRef.current;
+    if (player) player.currentTime = ms / 1000;
+  };
+  const handleLoadedMetadata = () => setFailedSource((failed) => failed === mediaKey ? undefined : failed);
 
   const hasProxyPair = Boolean(originalNode && proxyNode && originalNode.id !== proxyNode.id);
 
@@ -110,14 +137,17 @@ export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewP
       {isVideo ? (
         <div className="relative flex items-center justify-center overflow-hidden rounded-lg border border-neutral-800 bg-black">
           <video
-            key={activeAsset.id}
+            key={mediaKey}
+            ref={videoRef}
+            onErrorCapture={() => setFailedSource(mediaKey)}
+            onLoadedMetadata={handleLoadedMetadata}
             controls
             preload="metadata"
             poster={api.thumbnailUrl(activeAsset.id, version)}
             className="max-h-[500px] w-full object-contain"
             data-testid="asset-video-player"
           >
-            <source src={api.streamUrl(activeAsset.id, version)} type={getVideoMimeType(ext)} />
+            <source src={api.streamUrl(activeAsset.id, version) + initialTime} type={getVideoMimeType(ext)} />
             Your browser does not support HTML5 video playback.
           </video>
         </div>
@@ -149,11 +179,15 @@ export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewP
         <div className="flex flex-col items-center justify-center gap-4 rounded-lg border border-neutral-800 bg-neutral-900 p-6">
           <div className="text-sm font-medium text-neutral-300">{activeAsset.fileName}</div>
           <audio
-            key={activeAsset.id}
+            key={mediaKey}
+            ref={audioRef}
             controls
+            preload="metadata"
+            onError={() => setFailedSource(mediaKey)}
+            onLoadedMetadata={handleLoadedMetadata}
             className="w-full max-w-md"
             data-testid="asset-audio-player"
-            src={api.streamUrl(activeAsset.id, version)}
+            src={api.streamUrl(activeAsset.id, version) + initialTime}
           >
             Your browser does not support audio playback.
           </audio>
@@ -179,6 +213,11 @@ export default function AssetMediaPreview({ asset, lineage }: AssetMediaPreviewP
           </div>
         </div>
       )}
+
+      {startMs !== undefined && !canSeek && (
+        <p className="text-sm text-neutral-400">Transcript match at {formatMediaTime(startMs)}</p>
+      )}
+      {hasTranscriptFormat && <AssetTranscriptPanel assetId={asset.id} onSeek={canSeek ? seek : undefined} />}
 
       {/* Lightbox for full-resolution inspection: the only place the
           image master itself is streamed. */}

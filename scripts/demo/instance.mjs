@@ -34,6 +34,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const DEMO_PORT = process.env.DEMO_PORT ?? "3975";
 // The demo-only stand-in for the Immich ML service (smartsearch.mjs).
 export const DEMO_ML_PORT = process.env.DEMO_ML_PORT ?? "3976";
+const DEMO_TRANSCRIBE_MODEL = "Systran/faster-whisper-large-v3-turbo";
 
 /**
  * Renders the server config. Every path is emitted as a double-quoted scalar
@@ -78,6 +79,11 @@ faces:
   mlUrl: ${q(cfg.faces?.mlUrl ?? "")}
 smartSearch:
   enabled: false
+# Transcripts are seeded. With no engine URL the worker stays idle.
+transcribe:
+  enabled: true
+  url: ""
+  model: ${q(DEMO_TRANSCRIBE_MODEL)}
 trash:
   retentionDays: 0
 # One hash worker, so the scan indexes files in walk order and every run numbers its nodes and edges the same
@@ -160,6 +166,60 @@ function buildServer(binary) {
   }
   console.log("[demo] building the server...");
   execFileSync("go", ["build", "-tags", "sqlite_fts5", "-o", binary, "./cmd/branchdam"], { cwd: ROOT, stdio: "inherit" });
+}
+
+async function seedTranscripts(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    // The visual base uses this demo harness too. Older server builds may
+    // predate the transcript tables.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'transcripts'").get()) return;
+
+    db.exec("BEGIN IMMEDIATE");
+    const findNode = db.prepare(
+      "SELECT id, mtime_unix, size_bytes FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
+    );
+    const insertSegment = db.prepare(
+      "INSERT INTO transcript_segments (node_id, start_ms, end_ms, text) VALUES (?, ?, ?, ?)",
+    );
+    const insertTranscript = db.prepare(
+      "INSERT INTO transcripts (node_id, language, model, stamp, state, updated_at) VALUES (?, ?, ?, ?, 'DONE', ?)",
+    );
+    for (const { file, language, segments } of [
+      {
+        file: "DJI_0001.mp4",
+        language: "German",
+        segments: [
+          [0, 1700, "Wir fliegen über das Tal."],
+          [1800, 3400, "Links seht ihr die Gondel."],
+          [3500, 4900, "Dahinter liegt der Grat."],
+        ],
+      },
+      {
+        file: "DSC01101_proxy.mp4",
+        language: "English",
+        segments: [
+          [0, 1200, "The tide is coming in."],
+          [1300, 2900, "Let's move the tripod back."],
+        ],
+      },
+    ]) {
+      const rows = findNode.all(file);
+      if (rows.length !== 1) throw new Error(`demo transcription: ${rows.length} live assets named ${file}, want 1`);
+      const { id, mtime_unix, size_bytes } = rows[0];
+      // The transcript insert indexes the joined segment text.
+      for (const segment of segments) insertSegment.run(id, ...segment);
+      insertTranscript.run(id, language, DEMO_TRANSCRIBE_MODEL, `${mtime_unix}:${size_bytes}`, SEEDED_AT);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
 }
 
 export async function startDemo({ keep = false } = {}) {
@@ -345,6 +405,7 @@ export async function startDemo({ keep = false } = {}) {
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
     const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
+    await seedTranscripts(cfg.database.path);
     // Smart collections (saved searches), including one shared with every user.
     // Seeded after the faces so "Anna" already matches.
     for (const body of [
