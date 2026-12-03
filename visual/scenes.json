@@ -261,7 +261,7 @@
       "name": "settings-transcription",
       "path": "/settings#integrations",
       "tags": ["check", "audit"],
-      "settle": "#transcribe-status-heading",
+      "settle": "section[aria-labelledby=\"transcribe-status-heading\"] dl",
       "target": "section[aria-labelledby=\"transcribe-status-heading\"]",
       "padding": 24
     },

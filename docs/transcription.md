@@ -6,8 +6,10 @@ against a **private** OpenAI-compatible speech-to-text engine on the local
 network — the audio never leaves the server, and the engine never leaves the
 private network.
 
-The web transcript panel is not part of this yet (separate issue); the API and
-the MCP tools below are the interface.
+In the web UI, the asset's Transcript panel lets you filter segments and select
+a timestamp to seek when playback is available. Spoken-word search hits link
+directly to the matching moment in the asset. The API and MCP tools below also
+provide access to transcripts.
 
 ## How it works
 
