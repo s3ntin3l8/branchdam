@@ -488,6 +488,42 @@ func TestWorkerChunksLongTranscript(t *testing.T) {
 	}
 }
 
+// A chunk whose reply carries no summary fails the whole transcript: the
+// first chunk's summary must never be stored as the recording's.
+func TestWorkerChunkWithoutSummaryFails(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/long.mp4")
+	ctx := context.Background()
+	e.tx(func(q *sqlcgen.Queries) error {
+		long := strings.Repeat("Wort ", 400)
+		for i := 1; i <= 80; i++ {
+			if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+				NodeID: id, StartMs: int64(10000 * i), EndMs: int64(10000*i + 5000), Text: long,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	first := true
+	e.chat.reply = func(m []llm.Message) string {
+		if strings.Contains(m[0].Content, "combine") {
+			t.Error("combine call issued although a chunk had no summary")
+			return `{"summary":"Gesamt."}`
+		}
+		if first {
+			first = false
+			return `{"summary":"Nur der erste Teil."}`
+		}
+		return `{"chapters":[{"startMs":10000,"title":"Eins"}]}`
+	}
+	e.run()
+	s, _ := e.summary(id)
+	if s.State != "FAILED" || s.Summary != "" || !strings.Contains(s.Error, "has no summary") {
+		t.Fatalf("row = %+v, want FAILED for the chunk without a summary", s)
+	}
+}
+
 // The request body holds only transcript text, segment start times and the
 // file name: no directory path (here naming a family), no person names, no
 // other metadata. Every line of the user message must be one of those.

@@ -320,6 +320,8 @@ type Server struct {
 	tagSuggest   TagRuleSuggester
 	captureTZ    CaptureTZBackfiller
 	summaries    SummaryKicker
+	// llmPing caches the LLM status card's health check (llm.go).
+	llmPing llmPingCache
 	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.
 	// Nil when Deps.TUS was not supplied (every test that doesn't exercise
 	// tus) or when its staging root turned out to be inside a storage

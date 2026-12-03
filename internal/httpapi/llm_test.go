@@ -234,6 +234,19 @@ func TestLLMSettingsAreLiveAndKeyIsNotEchoed(t *testing.T) {
 	// httptest listens on loopback: private.
 	assert.True(t, st.PrivateEndpoint)
 	assert.Equal(t, strings.TrimPrefix(two.URL, "http://"), st.Host)
+
+	// The card polls the status route; repeated polls reuse the health
+	// check instead of pinging the endpoint on every request.
+	second.mu.Lock()
+	before := len(second.seen)
+	second.mu.Unlock()
+	for range 3 {
+		st = getJSON[llmStatusOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/llm/status", admin, nil))
+		assert.True(t, st.Reachable)
+	}
+	second.mu.Lock()
+	assert.Equal(t, before, len(second.seen), "status polls pinged the endpoint again")
+	second.mu.Unlock()
 }
 
 func TestLLMStatusWarnsForPublicEndpoint(t *testing.T) {

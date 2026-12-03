@@ -7,10 +7,12 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
 	"github.com/s3ntin3l8/branchdam/internal/summarize"
@@ -138,7 +140,7 @@ type LLMStatusOutput struct {
 		PrivateEndpoint bool   `json:"privateEndpoint"`
 		// Summarized counts DONE summaries by the configured model; Backlog
 		// the transcripts still to summarise; Failed the runs that last
-		// ended FAILED for this model (retried up to 3 times).
+		// ended FAILED for this model (up to 3 attempts each).
 		Summarized int64 `json:"summarized"`
 		Backlog    int64 `json:"backlog"`
 		Failed     int64 `json:"failed"`
@@ -163,7 +165,7 @@ func (s *Server) handleLLMStatus(ctx context.Context, _ *struct{}) (*LLMStatusOu
 	// The health check carries the bearer key, so it only runs while the
 	// owner has switched the integration on.
 	if cfg.Usable() {
-		out.Body.Reachable = llm.New(cfg.BaseURL, cfg.APIKey).Ping(ctx) == nil
+		out.Body.Reachable = s.llmPing.reachable(ctx, cfg)
 	}
 	if cfg.Model == "" {
 		return out, nil
@@ -212,11 +214,52 @@ func (s *Server) handleLLMTest(ctx context.Context, _ *struct{}) (*LLMTestOutput
 	case strings.TrimSpace(cfg.BaseURL) == "":
 		out.Body.Error = "No endpoint URL is set."
 	default:
-		if err := llm.New(cfg.BaseURL, cfg.APIKey).Ping(ctx); err != nil {
+		err := llm.New(cfg.BaseURL, cfg.APIKey).Ping(ctx)
+		s.llmPing.store(cfg, err == nil)
+		if err != nil {
 			out.Body.Error = err.Error()
 		} else {
 			out.Body.OK = true
 		}
 	}
 	return out, nil
+}
+
+// llmPingTTL is how long the status card reuses a health check. The card
+// polls every few seconds; without the cache an open Settings tab would hit
+// the endpoint's /v1/models a dozen times a minute and every status request
+// would block for the ping timeout while the host is down.
+const llmPingTTL = 30 * time.Second
+
+// llmPingCache remembers the last health check per endpoint and key, so a
+// settings change (new URL or key) is checked at once.
+type llmPingCache struct {
+	mu  sync.Mutex
+	key string
+	at  time.Time
+	ok  bool
+}
+
+func llmPingKey(cfg llm.Config) string { return cfg.BaseURL + "\x00" + cfg.APIKey }
+
+func (c *llmPingCache) reachable(ctx context.Context, cfg llm.Config) bool {
+	key := llmPingKey(cfg)
+	c.mu.Lock()
+	if c.key == key && !c.at.IsZero() && clock.Real().Sub(c.at) < llmPingTTL {
+		ok := c.ok
+		c.mu.Unlock()
+		return ok
+	}
+	c.mu.Unlock()
+	ok := llm.New(cfg.BaseURL, cfg.APIKey).Ping(ctx) == nil
+	if ctx.Err() == nil {
+		c.store(cfg, ok)
+	}
+	return ok
+}
+
+func (c *llmPingCache) store(cfg llm.Config, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.key, c.at, c.ok = llmPingKey(cfg), clock.Real(), ok
 }

@@ -87,13 +87,15 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 - The transcript is sent as lines `[startMs] text`. A transcript longer than a
   fixed budget (12,000 characters per request) is split into chunks, each
   chunk is summarised with its chapters, and the chunk summaries are combined
-  in one more call.
+  in one more call. A chunk whose reply has no summary records `FAILED` for
+  the whole transcript, so a partial summary is never stored as the whole.
 - The summary is written in the transcript's language: German for a German
   transcript, English otherwise.
 - The reply must be one JSON object. A reply wrapped in a code fence or in
   prose is tolerated by stripping the fence or taking the outermost `{...}`;
   anything else records `FAILED`.
-- A `FAILED` run is retried up to 3 times for the same transcript and model.
+- A transcript gets up to 3 attempts for the same transcript stamp and model;
+  after the third `FAILED` attempt it is not tried again.
   An endpoint that rejects the server (a redirect, 401, 403, 404 for an
   unknown model, 429 rate limit) records nothing: the pass stops and resumes
   once the endpoint is fixed or the limit lifts, so a bad key or a rate limit
@@ -118,7 +120,7 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 | `GET /api/v1/assets/{id}/transcript` | Gains `summary {text, chapters[{startMs, title}], model, createdAt}`; absent when there is none (or it was removed, failed or is stale). A proxy resolves to its master. |
 | `DELETE /api/v1/assets/{id}/transcript/summary` | Removes the summary; not regenerated until the transcript changes. Admin. |
 | `POST /api/v1/assets/{id}/transcript/summary` | Re-queues it (also after a removal or a final failure). Admin. |
-| `GET /api/v1/llm/status` | `enabled`, `summariesEnabled`, `configured`, `reachable`, `model`, `host`, `privateEndpoint`, and the `summarized`/`backlog`/`failed` counts for the current model. Admin. |
+| `GET /api/v1/llm/status` | `enabled`, `summariesEnabled`, `configured`, `reachable`, `model`, `host`, `privateEndpoint`, and the `summarized`/`backlog`/`failed` counts for the current model. `reachable` reuses the last health check for the same URL and key for 30 seconds. Admin. |
 | `POST /api/v1/llm/test` | Settings' "Test connection": the health check (`GET /v1/models`) with the saved values. Admin. |
 
 The health check sends the bearer key, so the status route only pings, and

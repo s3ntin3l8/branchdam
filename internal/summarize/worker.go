@@ -372,9 +372,16 @@ func (w *Worker) summarize(ctx context.Context, chat Chatter, cfg llm.Config, ro
 		if err := llm.DecodeJSON(content, &reply); err != nil {
 			return result{state: "FAILED", reason: err.Error()}, nil
 		}
-		if s := strings.TrimSpace(reply.Summary); s != "" {
-			summaries = append(summaries, s)
+		s := strings.TrimSpace(reply.Summary)
+		if s == "" {
+			// A chunk without a summary would leave the combined summary
+			// covering only part of the recording; fail the whole run.
+			if len(chunks) == 1 {
+				return result{state: "FAILED", reason: "reply has no summary"}, nil
+			}
+			return result{state: "FAILED", reason: fmt.Sprintf("chunk %d/%d has no summary", i+1, len(chunks))}, nil
 		}
+		summaries = append(summaries, s)
 		for _, c := range reply.Chapters {
 			ms, ok := integerMs(c.StartMs)
 			if !ok {
@@ -382,9 +389,6 @@ func (w *Worker) summarize(ctx context.Context, chat Chatter, cfg llm.Config, ro
 			}
 			raw = append(raw, Chapter{StartMs: ms, Title: c.Title})
 		}
-	}
-	if len(summaries) == 0 {
-		return result{state: "FAILED", reason: "reply has no summary"}, nil
 	}
 	summary := summaries[0]
 	if len(summaries) > 1 {
