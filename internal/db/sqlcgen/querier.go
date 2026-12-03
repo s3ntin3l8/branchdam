@@ -568,6 +568,9 @@ type Querier interface {
 	GetMediaNodeByFilePath(ctx context.Context, filePath string) (MediaNode, error)
 	// Strict dedup: find an active or hidden node with the given BLAKE3 full_hash.
 	// Excludes ARCHIVED and MISSING nodes so re-ingesting removed content creates a fresh node.
+	// location_root_path is the node's storage location root, so a caller can
+	// report the location-relative path (upload dedup, check-content). LEFT JOIN:
+	// a missing location row must not turn a dedup hit into a miss.
 	GetMediaNodeByFullHash(ctx context.Context, fullHash *string) (GetMediaNodeByFullHashRow, error)
 	// Includes archived rows, unlike GetLiveNodeByPath -- used to verify a
 	// superseded node's post-archive state (superseded_by, lifecycle_state).

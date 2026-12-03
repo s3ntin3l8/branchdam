@@ -107,6 +107,9 @@ type Result struct {
 	Status       string `json:"status"`
 	Blake3Hash   string `json:"blake3Hash"`
 	BytesWritten int64  `json:"bytesWritten"`
+	// RelativePath is the node's path relative to its storage location root,
+	// slash-separated; empty when it cannot be stated relative to the root.
+	RelativePath string `json:"relativePath,omitempty"`
 }
 
 // CompleteFunc ingests a finished upload from its staging path and returns the

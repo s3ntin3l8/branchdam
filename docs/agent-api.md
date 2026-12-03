@@ -550,6 +550,11 @@ returns `200 OK` with `status: "DEDUPLICATED"` (and an `X-Dedup: true` header) p
 existing node; that node is not claimed by the uploader. The optional `X-Source-Path-Hash`
 header is also read.
 
+`relativePath` is always relative to the node's storage location root, slash-separated -- on a
+`DEDUPLICATED` answer it is the existing node's path within its location, not the name the
+duplicate was sent under, and never an absolute path. When the existing node's path cannot be
+stated relative to its location root, the field is empty rather than absolute.
+
 ---
 
 ## 4.1. Resumable Uploads (`/api/v1/agent/uploads/tus`)
@@ -606,6 +611,7 @@ is committed. Its response carries the result in headers, which saves a follow-u
 | `X-Node-Uuid` | the ingested (or deduplicated) media node |
 | `X-Upload-Status` | `UPLOADED` or `DEDUPLICATED` |
 | `X-Blake3-Hash` | the server-computed BLAKE3 of the bytes it stored |
+| `X-Relative-Path` | the node's path relative to its storage location root (the `relativePath` of `POST /api/v1/agent/upload`; on `DEDUPLICATED`, the existing node's). Each `/`-separated segment is percent-encoded with Go's `url.PathEscape` and the segments are joined by `/`, so a space or non-ASCII filename survives as a header; decode by splitting on `/` and path-unescaping each segment (`url.PathUnescape` or equivalent -- not a form decoder, which would turn a literal `+` into a space). Omitted when the path cannot be stated relative to the location root. |
 
 **Statuses:** `400` invalid metadata/filename/path/hash, `401` unauthenticated, `403` read-only target
 or non-admin browser principal, `404` unknown upload (including an upload that belongs to another
@@ -625,9 +631,10 @@ upload the client keeps retrying does not expire. Treat the `400`/`403` codes as
 A `400` or `403` at completion is terminal for that upload: every retry runs the same failing ingest,
 and `HEAD` answers with the error instead of an offset, so there is nothing to resume from. `DELETE`
 it and create a new one. A recovered upload -- a `HEAD` or `PATCH` that ingests after a failed final
-`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash` headers, because tusd
-emits them only from the request that actually finishes the upload; a client that lost the original
-`204` should query the node instead.
+`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash`/`X-Relative-Path` headers,
+because tusd emits them only from the request that actually finishes the upload; a client that lost
+the original `204` should query the node instead (`GET /api/v1/agent/check-content?fullHash=`, whose
+`relativePath` is the same value).
 
 **Partial data** lives on the server's `/data` volume, never inside a storage location, and is
 reclaimed after 24 hours of inactivity (`DELETE` reclaims it immediately). A partial upload is not an
@@ -901,12 +908,16 @@ Unchanged from earlier servers apart from the added `possibleMatch` field, which
   "possibleMatch": true,
   "nodeUuid": "018f2345-6789-7abc-def0-123456789abc",
   "filePath": "/storage/archive/2026/2026-08-29_Pixel-9-Pro/PXL_20260829_120000.jpg",
+  "relativePath": "2026/2026-08-29_Pixel-9-Pro/PXL_20260829_120000.jpg",
   "lifecycleState": "ACTIVE",
   "indexingStatus": "INDEXED_FULL"
 }
 ```
 
-`filePath` is the node's absolute server-side path (`media_nodes.file_path`). `indexingStatus` is
+`filePath` is the node's absolute server-side path (`media_nodes.file_path`). `relativePath` is
+that path relative to the node's storage location root, slash-separated -- the same value an upload
+reports as `relativePath` -- and is present only when `found` is true and the path lies inside the
+location root. `indexingStatus` is
 one of `PENDING`, `INDEXED_SHALLOW`, `INDEXED_FULL` or `INDEX_FAILED`.
 
 **Response When Not Found (Status 200 OK):**

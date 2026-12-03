@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -255,11 +256,30 @@ func (s *Server) tusPreFinish(hook handler.HookEvent) (handler.HTTPResponse, err
 	if result == nil {
 		return handler.HTTPResponse{}, nil
 	}
-	return handler.HTTPResponse{Header: handler.HTTPHeader{
+	header := handler.HTTPHeader{
 		"X-Node-Uuid":     result.NodeUUID,
 		"X-Upload-Status": result.Status,
 		"X-Blake3-Hash":   result.Blake3Hash,
-	}}, nil
+	}
+	if rel := escapeRelativePathHeader(result.RelativePath); rel != "" {
+		header["X-Relative-Path"] = rel
+	}
+	return handler.HTTPResponse{Header: header}, nil
+}
+
+// escapeRelativePathHeader encodes a slash-separated relative path for an
+// HTTP header: each segment is url.PathEscape'd and the segments are joined
+// by "/", so a space or non-ASCII filename survives and a client recovers the
+// path by unescaping each segment.
+func escapeRelativePathHeader(rel string) string {
+	if rel == "" {
+		return ""
+	}
+	segments := strings.Split(rel, "/")
+	for i, seg := range segments {
+		segments[i] = url.PathEscape(seg)
+	}
+	return strings.Join(segments, "/")
 }
 
 // completeTUSUpload is the store's ingest hook: it streams the finished
@@ -302,6 +322,7 @@ func (s *Server) completeTUSUpload(ctx context.Context, params tusupload.Params,
 		Status:       status,
 		Blake3Hash:   res.Blake3Hash,
 		BytesWritten: res.SizeBytes,
+		RelativePath: res.RelativePath,
 	}, nil
 }
 

@@ -608,3 +608,83 @@ func TestTUSUpload_StagingRootInsideStorageLocationIsRefused(t *testing.T) {
 	guarded.Handler().ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 }
+
+// decodeRelativePathHeader reverses escapeRelativePathHeader: split on "/",
+// percent-decode each segment.
+func decodeRelativePathHeader(t *testing.T, v string) string {
+	t.Helper()
+	segments := strings.Split(v, "/")
+	for i, seg := range segments {
+		dec, err := url.PathUnescape(seg)
+		require.NoError(t, err)
+		segments[i] = dec
+	}
+	return strings.Join(segments, "/")
+}
+
+func TestTUSUpload_ReportsEscapedRelativePath(t *testing.T) {
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	payload := bytes.Repeat([]byte("branchdam-tus-relpath-"), 512)
+	const subdir = "Shoot Day/Café"
+	const filename = "Über clip 01.MOV"
+	location := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(payload)),
+		tusMeta("filename", filename, "storageLocationId", strconv.FormatInt(loc.ID, 10),
+			"applyNamingTemplate", "false", "relativePath", subdir))
+
+	resp := tusPatch(t, location, "alice", 0, payload)
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", body)
+	assert.Equal(t, "UPLOADED", resp.Header.Get("X-Upload-Status"))
+
+	raw := resp.Header.Get("X-Relative-Path")
+	wantRel := subdir + "/" + filename
+	assert.Equal(t, "Shoot%20Day/Caf%C3%A9/%C3%9Cber%20clip%2001.MOV", raw)
+	assert.Equal(t, wantRel, decodeRelativePathHeader(t, raw))
+
+	node, err := srv.db.Reader.GetMediaNodeByUUID(context.Background(), resp.Header.Get("X-Node-Uuid"))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(archiveDir, filepath.FromSlash(wantRel)), node.FilePath)
+}
+
+func TestTUSUpload_DedupReportsLocationRelativePath(t *testing.T) {
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	payload := bytes.Repeat([]byte("branchdam-tus-dedup-relpath-"), 512)
+	first := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(payload)),
+		tusMeta("filename", "first take.MOV", "storageLocationId", strconv.FormatInt(loc.ID, 10),
+			"applyNamingTemplate", "false", "relativePath", "originals"))
+	resp1 := tusPatch(t, first, "alice", 0, payload)
+	defer func() { _ = resp1.Body.Close() }()
+	require.Equal(t, http.StatusNoContent, resp1.StatusCode)
+	require.Equal(t, "UPLOADED", resp1.Header.Get("X-Upload-Status"))
+
+	// Same bytes under another name and directory: the answer names the
+	// existing node, relative to its location root.
+	second := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(payload)),
+		tusMeta("filename", "copy.MOV", "storageLocationId", strconv.FormatInt(loc.ID, 10),
+			"applyNamingTemplate", "false", "relativePath", "elsewhere"))
+	resp2 := tusPatch(t, second, "alice", 0, payload)
+	defer func() { _ = resp2.Body.Close() }()
+	require.Equal(t, http.StatusNoContent, resp2.StatusCode)
+	assert.Equal(t, "DEDUPLICATED", resp2.Header.Get("X-Upload-Status"))
+	assert.Equal(t, resp1.Header.Get("X-Node-Uuid"), resp2.Header.Get("X-Node-Uuid"))
+
+	raw := resp2.Header.Get("X-Relative-Path")
+	assert.Equal(t, resp1.Header.Get("X-Relative-Path"), raw)
+	rel := decodeRelativePathHeader(t, raw)
+	assert.Equal(t, "originals/first take.MOV", rel)
+	assert.False(t, filepath.IsAbs(rel))
+	assert.NotContains(t, rel, archiveDir)
+}
+
+func TestTUSPreFinish_OmitsEmptyRelativePath(t *testing.T) {
+	assert.Equal(t, "", escapeRelativePathHeader(""))
+	assert.Equal(t, "a/b%20c", escapeRelativePathHeader("a/b c"))
+	assert.Equal(t, "a%3Fb/%25", escapeRelativePathHeader("a?b/%"))
+}

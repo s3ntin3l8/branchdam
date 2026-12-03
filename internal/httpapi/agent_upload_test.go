@@ -407,6 +407,10 @@ func TestAgentUploadContentDedup(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &resp1))
 	require.Equal(t, "UPLOADED", resp1.Status)
 	require.Equal(t, expectedHash, resp1.Blake3Hash)
+	firstNode, err := database.Reader.GetMediaNodeByUUID(context.Background(), resp1.NodeUUID)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(archiveDir, filepath.FromSlash(resp1.RelativePath)), firstNode.FilePath,
+		"a fresh upload's relativePath is location-relative")
 	firstUUID := resp1.NodeUUID
 
 	// Second upload with pre-flight X-Blake3-Hash header: pre-write dedup hit
@@ -426,6 +430,9 @@ func TestAgentUploadContentDedup(t *testing.T) {
 	assert.Equal(t, firstUUID, resp2.NodeUUID)
 	assert.Equal(t, expectedHash, resp2.Blake3Hash)
 	assert.Equal(t, int64(0), resp2.BytesWritten)
+	// relativePath names the existing node inside its location root, the
+	// same value the first upload reported -- never the absolute file path.
+	assert.Equal(t, resp1.RelativePath, resp2.RelativePath)
 
 	// Third upload without X-Blake3-Hash header: post-compute dedup hit
 	req3 := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(data))
@@ -441,6 +448,7 @@ func TestAgentUploadContentDedup(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec3.Body.Bytes(), &resp3))
 	assert.Equal(t, "DEDUPLICATED", resp3.Status)
 	assert.Equal(t, firstUUID, resp3.NodeUUID)
+	assert.Equal(t, resp1.RelativePath, resp3.RelativePath)
 }
 
 func TestAgentUploadContentDedup_AllowsReingestAfterMissing(t *testing.T) {

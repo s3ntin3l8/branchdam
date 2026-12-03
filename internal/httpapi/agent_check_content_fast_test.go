@@ -79,7 +79,7 @@ func getCheckContent(t *testing.T, h http.Handler, q url.Values) (int, AgentChec
 // another device's node must not leak to the caller.
 func assertNoNodeIdentity(t *testing.T, raw map[string]any) {
 	t.Helper()
-	for _, k := range []string{"nodeUuid", "filePath", "lifecycleState", "indexingStatus"} {
+	for _, k := range []string{"nodeUuid", "filePath", "relativePath", "lifecycleState", "indexingStatus"} {
 		_, present := raw[k]
 		assert.Falsef(t, present, "fast-only response must not carry %q: %v", k, raw)
 	}
@@ -176,6 +176,7 @@ func TestAgentCheckContent_FullHashUnchanged(t *testing.T) {
 	assert.True(t, res.PossibleMatch)
 	assert.Equal(t, nodeUUID, res.NodeUUID)
 	assert.Equal(t, filepath.Join(archive, nodeUUID+".raw"), res.FilePath)
+	assert.Equal(t, nodeUUID+".raw", res.RelativePath, "relativePath is relative to the location root")
 	assert.Equal(t, "ACTIVE", res.LifecycleState)
 	assert.Equal(t, "INDEXED_FULL", res.IndexingStatus)
 
