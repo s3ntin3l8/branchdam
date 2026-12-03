@@ -1144,6 +1144,43 @@ export function useTranscribeStatus(options: { enabled?: boolean; refetchInterva
   });
 }
 
+// GET /api/v1/llm/status is admin-only; pass enabled: false for a viewer
+// who is not an admin.
+export function useLLMStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+  return useQuery({
+    queryKey: ["llm-status"],
+    queryFn: () => api.getLLMStatus(),
+    enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval,
+  });
+}
+
+export function useTestLLMConnection() {
+  return useMutation({ mutationFn: () => api.testLLMConnection() });
+}
+
+export function useDeleteTranscriptSummary(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.deleteTranscriptSummary(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["asset-transcript"] });
+      void queryClient.invalidateQueries({ queryKey: ["llm-status"] });
+    },
+  });
+}
+
+export function useRegenerateTranscriptSummary(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.regenerateTranscriptSummary(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["asset-transcript"] });
+      void queryClient.invalidateQueries({ queryKey: ["llm-status"] });
+    },
+  });
+}
+
 export function useAssetTranscript(id: number, enabled: boolean) {
   return useQuery({
     queryKey: ["asset-transcript", id],

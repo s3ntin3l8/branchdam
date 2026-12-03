@@ -238,6 +238,45 @@ export interface AssetTranscript {
   state: "DONE" | "FAILED" | "SKIPPED";
   error?: string;
   segments: TranscriptSegment[];
+  // The generated summary of the current transcript (docs/llm.md); absent
+  // when there is none.
+  summary?: TranscriptSummary;
+}
+
+// A chapter of a generated summary; startMs is a segment start.
+export interface TranscriptChapter {
+  startMs: number;
+  title: string;
+}
+
+// An LLM summary of a transcript, attributed to its model and time.
+export interface TranscriptSummary {
+  text: string;
+  chapters: TranscriptChapter[];
+  model: string;
+  createdAt: string;
+}
+
+// GET /api/v1/llm/status (docs/llm.md).
+export interface LLMStatus {
+  enabled: boolean;
+  summariesEnabled: boolean;
+  // llm.baseUrl and llm.model are set.
+  configured: boolean;
+  reachable: boolean;
+  model: string;
+  // host[:port] the data is sent to, and whether it is on a private network.
+  host: string;
+  privateEndpoint: boolean;
+  summarized: number;
+  backlog: number;
+  failed: number;
+}
+
+// POST /api/v1/llm/test ("Test connection").
+export interface LLMTestResult {
+  ok: boolean;
+  error?: string;
 }
 
 // GET /api/v1/transcribe/status (docs/transcription.md).

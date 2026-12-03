@@ -42,6 +42,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
+	"github.com/s3ntin3l8/branchdam/internal/llm"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -52,6 +53,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/summarize"
 	"github.com/s3ntin3l8/branchdam/internal/sync"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
@@ -540,6 +542,15 @@ func main() {
 	settingsStore.Subscribe(func(_ *config.Config) { transcribeWorker.Kick() })
 	transcribeWorker.Start(ctx, 0)
 
+	// Opt-in LLM summaries and chapters of transcripts (docs/llm.md): the
+	// worker always starts and reads the live settings, so it sends and
+	// writes nothing until llm.enabled and llm.summaries.enabled are on.
+	summaryWorker := summarize.NewWorker(database,
+		func() llm.Config { return llm.FromConfig(settingsStore.Effective()) }, log,
+		summarize.WithNotify(hub.Broadcast))
+	settingsStore.Subscribe(func(_ *config.Config) { summaryWorker.Kick() })
+	summaryWorker.Start(ctx, 0)
+
 	// The one-off capture-time zone backfill (docs/configuration.md): started
 	// from Settings, joined before the database closes. Its edge
 	// re-resolution is the scan's own, so human edge reviews still win.
@@ -772,6 +783,7 @@ func main() {
 		TagRules:           smartWorker,
 		TagSuggestions:     smartWorker,
 		CaptureTZBackfill:  tzBackfillWorker,
+		Summaries:          summaryWorker,
 		FaceCrops:          faceCrops,
 		ImmichPeople:       immichSupervisor,
 		TUS:                tusStore,
@@ -784,7 +796,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -832,7 +844,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -975,6 +987,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// transcription ends with one short writer transaction, and the
 		// temporary audio file is removed outside it.
 		if !waitBounded(joinCtx, log, "transcribeWorker.Wait()", transcribeWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if summaryWorker != nil {
+		// Each summary ends with one short writer transaction; the LLM
+		// call itself runs outside it.
+		if !waitBounded(joinCtx, log, "summaryWorker.Wait()", summaryWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

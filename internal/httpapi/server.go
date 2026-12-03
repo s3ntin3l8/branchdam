@@ -195,6 +195,9 @@ type Deps struct {
 	// CaptureTZBackfill, if set, runs the capture-time zone backfill job
 	// (internal/tzbackfill).
 	CaptureTZBackfill CaptureTZBackfiller
+	// Summaries, if set, is asked for a pass after a transcript summary is
+	// re-queued (summarize.Worker).
+	Summaries SummaryKicker
 
 	// TUS, if set, is the resumable-upload (tus) store the
 	// /api/v1/uploads/tus and /api/v1/agent/uploads/tus mounts write
@@ -209,6 +212,12 @@ type Deps struct {
 // background (smartsearch.Worker).
 type TagRuleSweeper interface {
 	RequestRuleSweep()
+}
+
+// SummaryKicker asks the transcript summary worker for a pass soon
+// (summarize.Worker.Kick).
+type SummaryKicker interface {
+	Kick()
 }
 
 // TagRuleSuggester starts a tag-rule suggestion job and returns its
@@ -310,6 +319,9 @@ type Server struct {
 	tagRules     TagRuleSweeper
 	tagSuggest   TagRuleSuggester
 	captureTZ    CaptureTZBackfiller
+	summaries    SummaryKicker
+	// llmPing caches the LLM status card's health check (llm.go).
+	llmPing llmPingCache
 	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.
 	// Nil when Deps.TUS was not supplied (every test that doesn't exercise
 	// tus) or when its staging root turned out to be inside a storage
@@ -437,6 +449,7 @@ func New(d Deps) *Server {
 		faces:          d.Faces,
 		smartSearch:    d.SmartSearch,
 		tagRules:       d.TagRules,
+		summaries:      d.Summaries,
 		tagSuggest:     d.TagSuggestions,
 		captureTZ:      d.CaptureTZBackfill,
 		faceCrops:      d.FaceCrops,

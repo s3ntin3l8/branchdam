@@ -1,0 +1,586 @@
+package summarize
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/llm"
+)
+
+// fakeChat answers every chat call with reply (or err) and records the
+// requests.
+type fakeChat struct {
+	mu       sync.Mutex
+	reply    func(messages []llm.Message) string
+	err      error
+	down     bool
+	pings    int
+	requests [][]llm.Message
+}
+
+func (f *fakeChat) Ping(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pings++
+	if f.down {
+		return fmt.Errorf("ping: %w", llm.ErrUnavailable)
+	}
+	return nil
+}
+
+func (f *fakeChat) Chat(_ context.Context, _ string, messages []llm.Message) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = append(f.requests, messages)
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.reply(messages), nil
+}
+
+func (f *fakeChat) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.requests) + f.pings
+}
+
+const goodReply = "```json\n" + `{"summary":"Eine Begruessung und der Wetterbericht.","chapters":[` +
+	`{"startMs":0,"title":"Begruessung"},{"startMs":3400,"title":"Wetter"},{"startMs":1234,"title":"Erfunden"},{"startMs":"3400","title":"String"}]}` + "\n```"
+
+type env struct {
+	t     *testing.T
+	db    *db.DB
+	locID int64
+	n     int
+	cfgMu sync.Mutex
+	cfg   llm.Config
+	chat  *fakeChat
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "summarize.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	e := &env{
+		t: t, db: database,
+		cfg:  llm.Config{Enabled: true, BaseURL: "http://ollama:11434", Model: "qwen2.5:7b", SummariesEnabled: true},
+		chat: &fakeChat{reply: func([]llm.Message) string { return goodReply }},
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name: "archive", RootPath: "/srv/archive", Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		e.locID = loc.ID
+		return err
+	})
+	return e
+}
+
+func (e *env) config() llm.Config {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	return e.cfg
+}
+
+func (e *env) setConfig(fn func(*llm.Config)) {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	fn(&e.cfg)
+}
+
+func (e *env) tx(fn func(q *sqlcgen.Queries) error) {
+	e.t.Helper()
+	if err := e.db.InTx(context.Background(), fn); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// transcribed registers a live node at path with a DONE German transcript
+// of two segments (starts 0 and 3400).
+func (e *env) transcribed(path string) int64 {
+	e.t.Helper()
+	e.n++
+	var id int64
+	ctx := context.Background()
+	e.tx(func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: fmt.Sprintf("n-%d", e.n), StorageLocationID: e.locID, FilePath: path,
+			FileName: filepath.Base(path), FileExt: filepath.Ext(path), SizeBytes: 100, MtimeUnix: 1000,
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		id = n.ID
+		for _, s := range []sqlcgen.InsertTranscriptSegmentParams{
+			{NodeID: id, StartMs: 0, EndMs: 3200, Text: "Guten Tag."},
+			{NodeID: id, StartMs: 3400, EndMs: 6100, Text: "Morgen regnet es."},
+		} {
+			if err := q.InsertTranscriptSegment(ctx, s); err != nil {
+				return err
+			}
+		}
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: id, Language: "de", Model: "whisper", Stamp: "1000:100", State: "DONE",
+		})
+	})
+	return id
+}
+
+func (e *env) retranscribe(id int64, stamp, model string) {
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.UpsertTranscript(context.Background(), sqlcgen.UpsertTranscriptParams{
+			NodeID: id, Language: "de", Model: model, Stamp: stamp, State: "DONE",
+		})
+	})
+}
+
+// stamp is the node's current summary stamp (transcript version).
+func (e *env) stamp(id int64) string {
+	e.t.Helper()
+	cur, err := e.db.Reader.GetTranscriptStamp(context.Background(), id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return cur.Stamp
+}
+
+func (e *env) worker() *Worker {
+	return NewWorker(e.db, e.config, nil, WithChatter(func(llm.Config) Chatter { return e.chat }))
+}
+
+func (e *env) run() Stats {
+	e.t.Helper()
+	stats, err := e.worker().Run(context.Background())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return stats
+}
+
+func (e *env) summary(id int64) (sqlcgen.TranscriptSummary, bool) {
+	e.t.Helper()
+	s, err := e.db.Reader.GetTranscriptSummary(context.Background(), id)
+	if err != nil {
+		return s, false
+	}
+	return s, true
+}
+
+func TestWorkerWritesSummaryAndValidChapters(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/2024/clip.mp4")
+	notified := 0
+	w := NewWorker(e.db, e.config, nil,
+		WithChatter(func(llm.Config) Chatter { return e.chat }),
+		WithNotify(func() { notified++ }))
+	stats, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 || notified != 1 {
+		t.Fatalf("stats = %+v notified = %d", stats, notified)
+	}
+	s, ok := e.summary(id)
+	if !ok || s.State != "DONE" || s.Model != "qwen2.5:7b" || s.Stamp != e.stamp(id) || !strings.HasPrefix(s.Stamp, "1000:100|whisper|") {
+		t.Fatalf("summary row = %+v", s)
+	}
+	if s.Summary != "Eine Begruessung und der Wetterbericht." {
+		t.Errorf("summary = %q", s.Summary)
+	}
+	var chapters []Chapter
+	if err := json.Unmarshal([]byte(s.Chapters), &chapters); err != nil {
+		t.Fatal(err)
+	}
+	// 1234 is not a segment start and "3400" is not an integer: both dropped.
+	want := []Chapter{{StartMs: 0, Title: "Begruessung"}, {StartMs: 3400, Title: "Wetter"}}
+	if fmt.Sprint(chapters) != fmt.Sprint(want) {
+		t.Errorf("chapters = %+v, want %+v", chapters, want)
+	}
+	// The German transcript asks for a German summary.
+	if !strings.Contains(e.chat.requests[0][0].Content, "in German") {
+		t.Errorf("system prompt does not ask for German: %q", e.chat.requests[0][0].Content)
+	}
+	// Done: a second pass sends nothing more.
+	before := len(e.chat.requests)
+	e.run()
+	if len(e.chat.requests) != before {
+		t.Error("second pass re-summarised a current summary")
+	}
+}
+
+func TestWorkerSendsNothingUnlessBothSwitchesOn(t *testing.T) {
+	for name, fn := range map[string]func(*llm.Config){
+		"llm.enabled off":           func(c *llm.Config) { c.Enabled = false },
+		"llm.summaries.enabled off": func(c *llm.Config) { c.SummariesEnabled = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.transcribed("/srv/archive/clip.mp4")
+			e.setConfig(fn)
+			e.run()
+			if e.chat.calls() != 0 {
+				t.Errorf("%d calls reached the endpoint", e.chat.calls())
+			}
+			if _, ok := e.summary(id); ok {
+				t.Error("a summary row was written")
+			}
+		})
+	}
+}
+
+func TestWorkerStopsWhenSwitchedOffMidPass(t *testing.T) {
+	e := newEnv(t)
+	first := e.transcribed("/srv/archive/a.mp4")
+	second := e.transcribed("/srv/archive/b.mp4")
+	e.chat.reply = func([]llm.Message) string {
+		// The owner turns summaries off while the first call runs.
+		e.setConfig(func(c *llm.Config) { c.SummariesEnabled = false })
+		return goodReply
+	}
+	e.run()
+	if len(e.chat.requests) != 1 {
+		t.Errorf("%d chat calls, want 1 (nothing after the switch went off)", len(e.chat.requests))
+	}
+	// Nothing is written once the switch is off, not even the reply that
+	// was already under way.
+	for _, id := range []int64{first, second} {
+		if _, ok := e.summary(id); ok {
+			t.Errorf("node %d: summary written after the switch went off", id)
+		}
+	}
+}
+
+func TestWorkerFailedIsRetriedThenStops(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.chat.reply = func([]llm.Message) string { return "Sorry, I cannot do that." }
+	for i := 1; i <= MaxAttempts; i++ {
+		if stats := e.run(); stats.Failed != 1 {
+			t.Fatalf("run %d: stats = %+v", i, stats)
+		}
+		s, _ := e.summary(id)
+		if s.State != "FAILED" || s.Attempts != int64(i) || s.Error == "" {
+			t.Fatalf("run %d: row = %+v", i, s)
+		}
+	}
+	before := len(e.chat.requests)
+	e.run()
+	if len(e.chat.requests) != before {
+		t.Error("retried past MaxAttempts")
+	}
+	// A new transcript stamp gives it fresh attempts.
+	e.chat.reply = func([]llm.Message) string { return goodReply }
+	e.retranscribe(id, "2000:100", "whisper")
+	e.run()
+	if s, _ := e.summary(id); s.State != "DONE" || s.Attempts != 0 {
+		t.Errorf("after retranscription: row = %+v", s)
+	}
+}
+
+// pingDownAfterFirst passes the pass-start health check and fails every
+// later one: the endpoint went down during the pass.
+type pingDownAfterFirst struct {
+	*fakeChat
+	n int
+}
+
+func (p *pingDownAfterFirst) Ping(ctx context.Context) error {
+	p.n++
+	if p.n > 1 {
+		return fmt.Errorf("ping: %w", llm.ErrUnavailable)
+	}
+	return nil
+}
+
+func TestWorkerUnavailableRecordsNothing(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.chat.err = fmt.Errorf("x: %w", llm.ErrUnavailable)
+	down := &pingDownAfterFirst{fakeChat: e.chat}
+	w := NewWorker(e.db, e.config, nil, WithChatter(func(llm.Config) Chatter { return down }))
+	if _, err := w.Run(context.Background()); !errors.Is(err, llm.ErrUnavailable) {
+		t.Fatalf("Run err = %v, want ErrUnavailable", err)
+	}
+	if _, ok := e.summary(id); ok {
+		t.Error("an unavailable endpoint recorded a row")
+	}
+}
+
+// A timeout or 5xx on one transcript while the endpoint stays healthy is
+// that transcript's FAILED, so it cannot stall the nodes after it.
+func TestWorkerPerTranscriptFailureDoesNotStallPass(t *testing.T) {
+	e := newEnv(t)
+	first := e.transcribed("/srv/archive/long.mp4")
+	second := e.transcribed("/srv/archive/short.mp4")
+	e.chat.reply = func(m []llm.Message) string { return goodReply }
+	calls := 0
+	failFirst := &failingFirstChat{fakeChat: e.chat, calls: &calls}
+	w := NewWorker(e.db, e.config, nil, WithChatter(func(llm.Config) Chatter { return failFirst }))
+	stats, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Failed != 1 || stats.Done != 1 {
+		t.Errorf("stats = %+v, want 1 failed and 1 done", stats)
+	}
+	if s, _ := e.summary(first); s.State != "FAILED" || s.Attempts != 1 {
+		t.Errorf("first row = %+v", s)
+	}
+	if s, _ := e.summary(second); s.State != "DONE" {
+		t.Errorf("second row = %+v", s)
+	}
+}
+
+// A rate limit (or a bad key) while /v1/models still answers is not the
+// transcript's fault: nothing is recorded and no retry is used up.
+func TestWorkerRateLimitBurnsNoRetries(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.chat.err = fmt.Errorf("%w: %w: chat status 429", llm.ErrUnavailable, llm.ErrRejected)
+	for i := 0; i < MaxAttempts+1; i++ {
+		if _, err := e.worker().Run(context.Background()); !errors.Is(err, llm.ErrRejected) {
+			t.Fatalf("run %d: err = %v, want ErrRejected", i, err)
+		}
+	}
+	if s, ok := e.summary(id); ok {
+		t.Errorf("a rate limit recorded %+v", s)
+	}
+	e.chat.err = nil
+	e.run()
+	if s, _ := e.summary(id); s.State != "DONE" {
+		t.Errorf("after the limit lifted: row = %+v", s)
+	}
+}
+
+type failingFirstChat struct {
+	*fakeChat
+	calls *int
+}
+
+func (f *failingFirstChat) Chat(ctx context.Context, model string, m []llm.Message) (string, error) {
+	*f.calls++
+	if *f.calls == 1 {
+		return "", fmt.Errorf("%w: context deadline exceeded", llm.ErrUnavailable)
+	}
+	return f.fakeChat.Chat(ctx, model, m)
+}
+
+func TestWorkerRequeuesAfterTranscriptChanges(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.run()
+	for _, step := range []struct{ stamp, model string }{
+		{"2000:100", "whisper"},       // the file changed
+		{"2000:100", "whisper-large"}, // retranscribed by another engine model
+	} {
+		e.retranscribe(id, step.stamp, step.model)
+		before := len(e.chat.requests)
+		e.run()
+		s, _ := e.summary(id)
+		if len(e.chat.requests) != before+1 || s.Stamp != e.stamp(id) || !strings.HasPrefix(s.Stamp, step.stamp+"|"+step.model+"|") {
+			t.Errorf("after %v: calls %d->%d, row = %+v", step, before, len(e.chat.requests), s)
+		}
+	}
+	// Another LLM model also regenerates.
+	e.setConfig(func(c *llm.Config) { c.Model = "llama3.1:8b" })
+	e.run()
+	if s, _ := e.summary(id); s.Model != "llama3.1:8b" {
+		t.Errorf("after model change: row = %+v", s)
+	}
+}
+
+func TestWorkerDoesNotRegenerateDeletedSummary(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.MarkTranscriptSummaryDeleted(context.Background(), sqlcgen.MarkTranscriptSummaryDeletedParams{
+			NodeID: id, Stamp: e.stamp(id),
+		})
+	})
+	before := len(e.chat.requests)
+	e.run()
+	e.setConfig(func(c *llm.Config) { c.Model = "llama3.1:8b" })
+	e.run()
+	if len(e.chat.requests) != before {
+		t.Error("a deleted summary was regenerated for the same transcript")
+	}
+	if s, _ := e.summary(id); s.State != "DELETED" || s.Summary != "" {
+		t.Errorf("row = %+v", s)
+	}
+	// A new transcript lifts the tombstone.
+	e.retranscribe(id, "2000:100", "whisper")
+	e.run()
+	if s, _ := e.summary(id); s.State != "DONE" {
+		t.Errorf("after retranscription: row = %+v", s)
+	}
+}
+
+func TestDeleteDuringCallWins(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.chat.reply = func([]llm.Message) string {
+		// The user removes the (pending) summary while the call runs.
+		if err := e.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			return q.MarkTranscriptSummaryDeleted(context.Background(), sqlcgen.MarkTranscriptSummaryDeletedParams{
+				NodeID: id, Stamp: e.stamp(id),
+			})
+		}); err != nil {
+			t.Error(err)
+		}
+		return goodReply
+	}
+	e.run()
+	if s, _ := e.summary(id); s.State != "DELETED" {
+		t.Errorf("row = %+v, want the DELETED tombstone kept", s)
+	}
+}
+
+func TestWorkerChunksLongTranscript(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/long.mp4")
+	ctx := context.Background()
+	e.tx(func(q *sqlcgen.Queries) error {
+		long := strings.Repeat("Wort ", 400)
+		for i := 1; i <= 80; i++ {
+			if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+				NodeID: id, StartMs: int64(10000 * i), EndMs: int64(10000*i + 5000), Text: long,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	e.chat.reply = func(m []llm.Message) string {
+		if strings.Contains(m[0].Content, "combine") {
+			return `{"summary":"Gesamt."}`
+		}
+		return `{"summary":"Teil.","chapters":[{"startMs":10000,"title":"Eins"}]}`
+	}
+	e.run()
+	s, _ := e.summary(id)
+	if s.State != "DONE" || s.Summary != "Gesamt." {
+		t.Fatalf("row = %+v", s)
+	}
+	if n := len(e.chat.requests); n < 3 {
+		t.Errorf("%d calls, want several chunks plus a combine call", n)
+	}
+	for _, req := range e.chat.requests {
+		if len(req[1].Content) > ChunkChars+500 {
+			t.Errorf("request of %d chars exceeds the chunk budget", len(req[1].Content))
+		}
+	}
+}
+
+// A chunk whose reply carries no summary fails the whole transcript: the
+// first chunk's summary must never be stored as the recording's.
+func TestWorkerChunkWithoutSummaryFails(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/long.mp4")
+	ctx := context.Background()
+	e.tx(func(q *sqlcgen.Queries) error {
+		long := strings.Repeat("Wort ", 400)
+		for i := 1; i <= 80; i++ {
+			if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+				NodeID: id, StartMs: int64(10000 * i), EndMs: int64(10000*i + 5000), Text: long,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	first := true
+	e.chat.reply = func(m []llm.Message) string {
+		if strings.Contains(m[0].Content, "combine") {
+			t.Error("combine call issued although a chunk had no summary")
+			return `{"summary":"Gesamt."}`
+		}
+		if first {
+			first = false
+			return `{"summary":"Nur der erste Teil."}`
+		}
+		return `{"chapters":[{"startMs":10000,"title":"Eins"}]}`
+	}
+	e.run()
+	s, _ := e.summary(id)
+	if s.State != "FAILED" || s.Summary != "" || !strings.Contains(s.Error, "has no summary") {
+		t.Fatalf("row = %+v, want FAILED for the chunk without a summary", s)
+	}
+}
+
+// The request body holds only transcript text, segment start times and the
+// file name: no directory path (here naming a family), no person names, no
+// other metadata. Every line of the user message must be one of those.
+func TestRequestBodyCarriesOnlyAllowedData(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/Private Folder/Familie Mueller/clip.mp4")
+	_ = id
+	ctx := context.Background()
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/v1/models" {
+			_, _ = io.WriteString(w, `{"data":[]}`)
+			return
+		}
+		bodies = append(bodies, string(raw))
+		resp, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": goodReply}}}})
+		_, _ = w.Write(resp)
+	}))
+	defer srv.Close()
+	e.setConfig(func(c *llm.Config) { c.BaseURL = srv.URL })
+	w := NewWorker(e.db, e.config, nil) // the production client
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 {
+		t.Fatalf("%d requests, want 1", len(bodies))
+	}
+	var req struct {
+		Model    string        `json:"model"`
+		Messages []llm.Message `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(bodies[0]), &req); err != nil {
+		t.Fatal(err)
+	}
+	for _, banned := range []string{"Private Folder", "Familie Mueller", "/srv/archive"} {
+		if strings.Contains(bodies[0], banned) {
+			t.Errorf("request body contains %q", banned)
+		}
+	}
+	if len(req.Messages) != 2 || req.Messages[0].Role != "system" || req.Messages[1].Role != "user" {
+		t.Fatalf("messages = %+v", req.Messages)
+	}
+	allowed := regexp.MustCompile(`^(File name: clip\.mp4|Transcript:|\[(0|3400)\] (Guten Tag\.|Morgen regnet es\.))$`)
+	for _, line := range strings.Split(strings.TrimSpace(req.Messages[1].Content), "\n") {
+		if !allowed.MatchString(line) {
+			t.Errorf("user message line %q is not transcript text, a segment time or the file name", line)
+		}
+	}
+}
+
+func TestChunksRespectBudget(t *testing.T) {
+	segs := []sqlcgen.ListTranscriptSegmentsRow{
+		{StartMs: 0, Text: "aaaa"}, {StartMs: 10, Text: "bbbb"}, {StartMs: 20, Text: strings.Repeat("c", 50)},
+	}
+	got := Chunks(segs, 22)
+	if len(got) != 2 || got[0] != "[0] aaaa\n[10] bbbb\n" {
+		t.Errorf("chunks = %q", got)
+	}
+}

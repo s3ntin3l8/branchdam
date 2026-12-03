@@ -53,7 +53,35 @@ type AssetTranscriptOutput struct {
 		State        string                 `json:"state"`
 		Error        string                 `json:"error,omitempty"`
 		Segments     []transcriptSegmentDTO `json:"segments"`
+		// Summary is the generated summary of the current transcript
+		// (docs/llm.md); absent when there is none.
+		Summary *transcriptSummaryDTO `json:"summary,omitempty"`
 	}
+}
+
+// transcriptSource resolves the node whose transcript id shows: id itself,
+// or a proxy's master when the proxy has no transcript of its own, the same
+// way CLIP scores a proxy as its master. A node with neither is a 404.
+func (s *Server) transcriptSource(ctx context.Context, id int64) (int64, sqlcgen.Transcript, error) {
+	sourceID := id
+	tr, err := s.db.Reader.GetTranscript(ctx, sourceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		master, merr := s.db.Reader.GetProxyMasterNodeID(ctx, id)
+		switch {
+		case merr == nil:
+			sourceID = master
+			tr, err = s.db.Reader.GetTranscript(ctx, master)
+		case !errors.Is(merr, sql.ErrNoRows):
+			return 0, tr, huma.Error500InternalServerError("get proxy master", merr)
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, tr, huma.Error404NotFound("transcript not found")
+	}
+	if err != nil {
+		return 0, tr, huma.Error500InternalServerError("get transcript", err)
+	}
+	return sourceID, tr, nil
 }
 
 // handleAssetTranscript serves GET /api/v1/assets/{id}/transcript. A proxy
@@ -63,23 +91,9 @@ func (s *Server) handleAssetTranscript(ctx context.Context, in *AssetPathInput) 
 	if err := s.enrichmentNode(ctx, in.ID); err != nil {
 		return nil, err
 	}
-	sourceID := in.ID
-	tr, err := s.db.Reader.GetTranscript(ctx, sourceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		master, merr := s.db.Reader.GetProxyMasterNodeID(ctx, in.ID)
-		switch {
-		case merr == nil:
-			sourceID = master
-			tr, err = s.db.Reader.GetTranscript(ctx, master)
-		case !errors.Is(merr, sql.ErrNoRows):
-			return nil, huma.Error500InternalServerError("get proxy master", merr)
-		}
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, huma.Error404NotFound("transcript not found")
-	}
+	sourceID, tr, err := s.transcriptSource(ctx, in.ID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("get transcript", err)
+		return nil, err
 	}
 	rows, err := s.db.Reader.ListTranscriptSegments(ctx, sourceID)
 	if err != nil {
@@ -97,6 +111,9 @@ func (s *Server) handleAssetTranscript(ctx context.Context, in *AssetPathInput) 
 	out.Body.Segments = make([]transcriptSegmentDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Segments[i] = transcriptSegmentDTO{StartMs: r.StartMs, EndMs: r.EndMs, Text: r.Text}
+	}
+	if out.Body.Summary, err = s.transcriptSummary(ctx, sourceID, tr); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

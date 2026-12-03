@@ -267,6 +267,18 @@ Spoken-word transcription of video and audio; see [transcription.md](transcripti
 | `maxDurationMin` | int | `120` | Clips longer than this many minutes are skipped (recorded `SKIPPED`), so a feature-length recording does not occupy the engine for hours. |
 | `concurrency` | int | `1` | Assets decoded and transcribed at once. Applies on restart. |
 
+## `llm`
+
+The opt-in server-side language model; see [llm.md](llm.md). Off by default: nothing is sent unless `enabled` and the feature's own switch (`summaries.enabled`) are both on. One OpenAI-compatible `/v1/chat/completions` endpoint, local first (Ollama, llama.cpp server, vLLM). Every field is live-editable from Settings → Integrations → LLM; values here are the defaults underneath those overrides. Settings warns when `baseUrl` is not on a private network.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `enabled` | bool | `false` | Allow the server to call the language model. |
+| `baseUrl` | string | empty | OpenAI-compatible server, e.g. `http://ollama:11434`; a trailing `/v1` is accepted. http/https, no userinfo, query or fragment. Changing it while `apiKey` is set requires re-entering the key. |
+| `model` | string | empty | Chat model name, e.g. `qwen2.5:7b`. Changing it regenerates summaries. |
+| `apiKey` | string | empty | Optional bearer token (secret, stored encrypted). Local servers need none. |
+| `summaries.enabled` | bool | `false` | Write a generated summary and chapters for each `DONE` transcript. |
+
 ## `admin`
 
 | Key | Type | Default | Effect |

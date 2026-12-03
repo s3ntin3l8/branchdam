@@ -315,6 +315,14 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 			return fmt.Errorf("%w: changing immich.apiUrl requires re-entering immich.apiKey", ErrInvalidInput)
 		}
 	}
+	// The same for the LLM endpoint: transcripts and the bearer key must
+	// not follow a changed llm.baseUrl unless the key is re-entered.
+	if newURL, ok := set["llm.baseUrl"].(string); ok {
+		eff := s.Effective()
+		if _, rekeyed := set["llm.apiKey"]; !rekeyed && eff.LLM.APIKey != "" && newURL != eff.LLM.BaseURL {
+			return fmt.Errorf("%w: changing llm.baseUrl requires re-entering llm.apiKey", ErrInvalidInput)
+		}
+	}
 
 	type write struct {
 		key      string

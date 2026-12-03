@@ -204,6 +204,8 @@ type Querier interface {
 	// long-lived by design, so they must not block (or be blocked by) either.
 	CountRunningScansForLocationByKind(ctx context.Context, arg CountRunningScansForLocationByKindParams) (int64, error)
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
+	// How many nodes ListSummaryCandidates would still return (status).
+	CountSummaryBacklog(ctx context.Context, arg CountSummaryBacklogParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
 	// How many nodes ListTranscribeScanCandidates would still return (status).
 	CountTranscribeScanBacklog(ctx context.Context, arg CountTranscribeScanBacklogParams) (int64, error)
@@ -423,6 +425,9 @@ type Querier interface {
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
 	DeleteTranscriptSegments(ctx context.Context, nodeID int64) error
+	// Re-queues a node's summary (POST /transcript/summary): with no row, the
+	// worker's candidate query picks it up again.
+	DeleteTranscriptSummary(ctx context.Context, nodeID int64) error
 	// Clears the user override; a lower source becomes effective again.
 	DeleteUserAssetField(ctx context.Context, arg DeleteUserAssetFieldParams) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
@@ -629,6 +634,11 @@ type Querier interface {
 	GetTagRule(ctx context.Context, id int64) (TagRule, error)
 	GetTagRuleSuggestion(ctx context.Context, prompt string) (TagRuleSuggestion, error)
 	GetTranscript(ctx context.Context, nodeID int64) (Transcript, error)
+	// The current summary stamp of a node's transcript, with its state: the
+	// worker re-reads it on the writer before saving, so a retranscription that
+	// landed during the LLM call is not overwritten with a stale summary.
+	GetTranscriptStamp(ctx context.Context, nodeID int64) (GetTranscriptStampRow, error)
+	GetTranscriptSummary(ctx context.Context, nodeID int64) (TranscriptSummary, error)
 	// Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
 	// in its file name. Only a node that is TRASHED right now and has a
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
@@ -1394,6 +1404,19 @@ type Querier interface {
 	// sidecar. node_ids is a JSON array.
 	ListSidecarOwnedTags(ctx context.Context, nodeIds string) ([]ListSidecarOwnedTagsRow, error)
 	ListStorageLocations(ctx context.Context) ([]StorageLocation, error)
+	// Opt-in LLM summaries and chapters of transcripts (internal/summarize,
+	// docs/llm.md). ASCII only.
+	//
+	// A summary's stamp is the transcript version it was made from:
+	// transcripts.stamp || '|' || transcripts.model || '|' || updated_at. The
+	// write time makes a retranscription under the same file stamp and model
+	// (after a failed run with another model) a new version too.
+	// Live nodes with a DONE transcript that has segments and no summary for the
+	// current transcript stamp and LLM model, in node-id order after after_id
+	// (keyset). A DELETED tombstone keeps its node out until the transcript
+	// changes; a FAILED run is retried until it has failed max_attempts times
+	// for the same stamp and model.
+	ListSummaryCandidates(ctx context.Context, arg ListSummaryCandidatesParams) ([]ListSummaryCandidatesRow, error)
 	// Same live-node predicate as ListMediaNodes: not archived, not
 	// trashed, not superseded.
 	ListTagCounts(ctx context.Context) ([]ListTagCountsRow, error)
@@ -1440,6 +1463,8 @@ type Querier interface {
 	ListTranscriptSegmentsForNodes(ctx context.Context, nodeIds string) ([]ListTranscriptSegmentsForNodesRow, error)
 	// Scan outcomes for one model (status: transcribed and failed counts).
 	ListTranscriptStates(ctx context.Context, model string) ([]ListTranscriptStatesRow, error)
+	// Summary outcomes for one LLM model (status: summarized and failed counts).
+	ListTranscriptSummaryStates(ctx context.Context, model string) ([]ListTranscriptSummaryStatesRow, error)
 	// Every transcript row (tests and diagnostics).
 	ListTranscriptsForTest(ctx context.Context) ([]Transcript, error)
 	// Reverse lookup when a master with document_id arrives: find live UNLINKED
@@ -1565,6 +1590,10 @@ type Querier interface {
 	// recorded id on any future call site that (unlike today's) sometimes pushes
 	// without a fresh remote_asset_id in hand.
 	MarkRemoteSyncStatePushed(ctx context.Context, arg MarkRemoteSyncStatePushedParams) error
+	// A user removal: clears the text and leaves a tombstone for the given
+	// transcript stamp, so the worker does not regenerate it until the
+	// transcript changes.
+	MarkTranscriptSummaryDeleted(ctx context.Context, arg MarkTranscriptSummaryDeletedParams) error
 	// Guard against concurrent observations, including within the same second.
 	MarkUnseenDuplicateCopyMissing(ctx context.Context, arg MarkUnseenDuplicateCopyMissingParams) (int64, error)
 	// Phase 1 (#31): at the end of a clean full scan, every ACTIVE node under the
@@ -2126,6 +2155,9 @@ type Querier interface {
 	// until the strings lined up again.
 	UpsertStorageLocation(ctx context.Context, arg UpsertStorageLocationParams) (StorageLocation, error)
 	UpsertTranscript(ctx context.Context, arg UpsertTranscriptParams) error
+	// Saves a worker outcome. A DELETED tombstone for the same stamp is never
+	// overwritten: a removal that landed during the LLM call wins.
+	UpsertTranscriptSummary(ctx context.Context, arg UpsertTranscriptSummaryParams) (int64, error)
 	UpsertUserAssetField(ctx context.Context, arg UpsertUserAssetFieldParams) (AssetField, error)
 	// Walk the proposed child's descendants; if the proposed PARENT is already a
 	// descendant of the proposed CHILD, the new edge would close a cycle. Used

@@ -596,6 +596,18 @@ type TranscriptSegment struct {
 	Text    string
 }
 
+type TranscriptSummary struct {
+	NodeID    int64
+	Summary   string
+	Chapters  string
+	Model     string
+	Stamp     string
+	State     string
+	Error     string
+	Attempts  int64
+	CreatedAt int64
+}
+
 type TrashCascade struct {
 	ID           int64
 	ParentNodeID int64

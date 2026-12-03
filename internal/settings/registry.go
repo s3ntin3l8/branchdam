@@ -1097,6 +1097,87 @@ var transcribeFields = []Field{
 	},
 }
 
+// llmFields is the opt-in server-side LLM (docs/llm.md). Every field is
+// live: the summary worker and the status/test routes read the effective
+// config on each pass and call.
+var llmFields = []Field{
+	{
+		Key:      "llm.enabled",
+		Type:     KindBool,
+		Label:    "Enable LLM",
+		Group:    "LLM",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.LLM.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.LLM.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Allow the server to call the language model at llm.baseUrl. Off by default; each use (such as transcript summaries) has its own switch as well. Sent: transcript text with segment times and the file name. Never sent: paths, face or CLIP vectors, file bytes, credentials or accounts (docs/llm.md).",
+	},
+	{
+		Key:             "llm.baseUrl",
+		Type:            KindString,
+		Label:           "LLM Endpoint URL",
+		Group:           "LLM",
+		Apply:           ApplyLive,
+		Get:             func(cfg *config.Config) any { return cfg.LLM.BaseURL },
+		Set:             func(cfg *config.Config, v any) error { cfg.LLM.BaseURL = v.(string); return nil },
+		Validate:        validateTranscribeURL,
+		Editable:        true,
+		EmptyMeansUnset: true,
+		Doc:             "Base URL of an OpenAI-compatible chat-completions server, e.g. http://ollama:11434 (a trailing /v1 is fine). Prefer a server on your own network; a public host receives your transcripts. While an API key is stored, revert the key before changing this URL, then enter it again.",
+	},
+	{
+		Key:      "llm.model",
+		Type:     KindString,
+		Label:    "LLM Model",
+		Group:    "LLM",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.LLM.Model },
+		Set:      func(cfg *config.Config, v any) error { cfg.LLM.Model = v.(string); return nil },
+		Validate: validateLLMModel,
+		Editable: true,
+		Doc:      "Chat model name as the server knows it, e.g. qwen2.5:7b on Ollama. Changing it regenerates summaries.",
+	},
+	{
+		Key:      "llm.apiKey",
+		Type:     KindString,
+		Label:    "LLM API Key",
+		Group:    "LLM",
+		Secret:   true,
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.LLM.APIKey },
+		Set:      func(cfg *config.Config, v any) error { cfg.LLM.APIKey = v.(string); return nil },
+		Editable: true,
+		Doc:      "Optional bearer token for the endpoint; local servers need none. Stored encrypted and never shown again.",
+	},
+	{
+		Key:      "llm.summaries.enabled",
+		Type:     KindBool,
+		Label:    "Transcript Summaries",
+		Group:    "LLM",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.LLM.Summaries.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.LLM.Summaries.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Write a generated summary and chapters for each transcript (needs Enable LLM). Off by default.",
+	},
+}
+
+// validateLLMModel accepts an empty model (unset) or a model name without
+// whitespace, such as qwen2.5:7b or meta-llama/Llama-3.1-8B-Instruct.
+func validateLLMModel(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if s == "" {
+		return nil
+	}
+	if len(s) > 200 || strings.ContainsAny(s, "\\ \t\r\n") {
+		return fmt.Errorf("must be a model name without spaces or backslashes, e.g. qwen2.5:7b")
+	}
+	return nil
+}
+
 // validateTranscribeModel accepts a Hugging Face-style engine model id such
 // as Systran/faster-whisper-large-v3-turbo. Unlike the CLIP model name in
 // validateFacesModel, a slash is required in practice, so it is allowed;
@@ -1258,7 +1339,7 @@ func validateMapTileURL(v any) error {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, transcribeFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)

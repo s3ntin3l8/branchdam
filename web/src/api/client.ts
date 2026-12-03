@@ -18,6 +18,8 @@ import type {
   FaceStatus,
   SmartSearchStatus,
   TranscribeStatus,
+  LLMStatus,
+  LLMTestResult,
   PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
@@ -363,6 +365,12 @@ export const api = {
   getSmartSearchStatus: () => request<SmartSearchStatus>("/api/v1/smart-search/status"),
   getAssetTranscript: (id: number) => request<AssetTranscript>(`/api/v1/assets/${id}/transcript`),
   getTranscribeStatus: () => request<TranscribeStatus>("/api/v1/transcribe/status"),
+  deleteTranscriptSummary: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/assets/${id}/transcript/summary`, { method: "DELETE" }),
+  regenerateTranscriptSummary: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/assets/${id}/transcript/summary`, { method: "POST" }),
+  getLLMStatus: () => request<LLMStatus>("/api/v1/llm/status"),
+  testLLMConnection: () => request<LLMTestResult>("/api/v1/llm/test", { method: "POST" }),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);
