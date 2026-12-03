@@ -4128,6 +4128,10 @@ type storageLocationHealthDTO struct {
 	Sweep             bool `json:"sweep"`
 	SweepIntervalSecs int  `json:"sweepIntervalSecs"`
 	CacheTtlHours     int  `json:"cacheTtlHours"`
+	// WriteSidecars is the effective sidecar write-back mode, also merged
+	// from an override. Unlike the four above it applies live: the sidecar
+	// writer re-reads the override before its next write.
+	WriteSidecars string `json:"writeSidecars"`
 	// Disabled is sourced from an "enabled": false override row, distinct
 	// from IsActive (which reflects whether storage.LoadGuard could
 	// resolve the mount at startup) -- see the plan's "is_active is now
@@ -4142,10 +4146,11 @@ type storageLocationHealthDTO struct {
 	// any override".
 	PendingRestart bool `json:"pendingRestart"`
 	// OverriddenFields lists which of name/watch/sweep/sweepIntervalSecs/
-	// cacheTtlHours/enabled currently have a live storageLocation.* override
-	// row -- the UI's only way to know whether a "Reset to config" action on
-	// this location would do anything, since every other field above already
-	// reports the merged effective value with no per-field provenance.
+	// cacheTtlHours/enabled/writeSidecars currently have a live
+	// storageLocation.* override row -- the UI's only way to know whether
+	// a "Reset to config" action on this location would do anything, since
+	// every other field above already reports the merged effective value
+	// with no per-field provenance.
 	OverriddenFields     []string `json:"overriddenFields"`
 	NodeCount            int64    `json:"nodeCount"`
 	TotalBytes           uint64   `json:"totalBytes"`
@@ -4395,6 +4400,9 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 		if ov.Enabled != nil {
 			overriddenFields = append(overriddenFields, "enabled")
 		}
+		if ov.WriteSidecars != nil {
+			overriddenFields = append(overriddenFields, "writeSidecars")
+		}
 		// pendingRestart compares the boot-time override set with the
 		// current one through the same merge, so an override that was set
 		// and then unset again, or set to the value config.yaml already
@@ -4405,6 +4413,10 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			if boot, ok := s.settingsStore.BootStorageLocationOverrides(); ok {
 				atBoot, _ := settings.EffectiveStorageLocation(base, boot[loc.RootPath], prunable)
 				now, _ := settings.EffectiveStorageLocation(base, ov, prunable)
+				// writeSidecars applies live (the sidecar writer reads the
+				// override before its next write), so it is not something a
+				// restart would apply and must not raise the chip.
+				atBoot.WriteSidecars, now.WriteSidecars = "", ""
 				pendingRestart = atBoot != now
 			}
 		}
@@ -4431,6 +4443,7 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			Sweep:                eff.Sweep,
 			SweepIntervalSecs:    eff.SweepIntervalSecs,
 			CacheTtlHours:        eff.CacheTTLHours,
+			WriteSidecars:        eff.WriteSidecars,
 			Disabled:             eff.Disabled,
 			OverriddenFields:     overriddenFields,
 			PendingRestart:       pendingRestart,

@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
@@ -201,6 +202,34 @@ func TestSidecarWriteBackOffAndReadOnlyNeverWrite(t *testing.T) {
 			assert.Empty(t, fx.auditRows(t))
 		})
 	}
+}
+
+func TestSidecarWriteBackUsesLiveStorageLocationOverride(t *testing.T) {
+	// Config says off; the operator opts in from the Storage Health page
+	// after boot. The next write-back must honour it without a restart.
+	fx := newSidecarFixture(t, config.WriteSidecarsOff, false, "IMG_live.CR2")
+	require.NoError(t, settings.ApplyStorageLocationOverride(context.Background(), fx.db, fx.dir,
+		map[string]any{"writeSidecars": config.WriteSidecarsCreate}, nil, "tester"))
+
+	fx.tag(t, "IMG_live.CR2", "river")
+
+	require.True(t, fx.exists("IMG_live.CR2.xmp"), "a live writeSidecars override must take effect on the next write")
+	assert.Contains(t, fx.read(t, "IMG_live.CR2.xmp"), "<rdf:li>river</rdf:li>")
+	require.Len(t, fx.auditRows(t), 1)
+}
+
+func TestSidecarWriteBackReadOnlyLocationRefusesLiveOverride(t *testing.T) {
+	// A readOnly location must never write, even with writeSidecars
+	// overridden to create: storage.Guard is the backstop and refuses
+	// before any syscall.
+	fx := newSidecarFixture(t, config.WriteSidecarsOff, true, "IMG_ro.CR2")
+	require.NoError(t, settings.ApplyStorageLocationOverride(context.Background(), fx.db, fx.dir,
+		map[string]any{"writeSidecars": config.WriteSidecarsCreate}, nil, "tester"))
+
+	fx.tag(t, "IMG_ro.CR2", "river")
+
+	assert.False(t, fx.exists("IMG_ro.CR2.xmp"), "a read-only location must never write a sidecar")
+	assert.Empty(t, fx.auditRows(t))
 }
 
 const foreignSidecar = `<x:xmpmeta xmlns:x="adobe:ns:meta/">

@@ -21,6 +21,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -117,12 +118,35 @@ func (w *sidecarWriter) anyEnabled() bool {
 	if cfg == nil {
 		return false
 	}
+	overrides := w.overrides(context.Background())
 	for _, loc := range cfg.StorageLocations {
-		if loc.SidecarMode() != config.WriteSidecarsOff {
+		if effectiveSidecarMode(loc, overrides[loc.RootPath]) != config.WriteSidecarsOff {
 			return true
 		}
 	}
 	return false
+}
+
+// overrides loads the storageLocation.* app_settings overrides, so the
+// sidecar writer honours a mode set from the Storage Health page on the very
+// next write instead of waiting for a restart. A failed read is logged and
+// treated as "no overrides" (config.yaml's mode stands) rather than skipping
+// the write: the write itself still goes through storage.Guard.
+func (w *sidecarWriter) overrides(ctx context.Context) map[string]settings.StorageLocationOverride {
+	m, err := settings.LoadStorageLocationOverrides(ctx, w.s.db.Reader)
+	if err != nil {
+		w.s.log.Warn("sidecar write-back: load storage location overrides", "err", err)
+		return nil
+	}
+	return m
+}
+
+// effectiveSidecarMode merges a location's UI override over its config.yaml
+// mode. It is the one rule the writer, anyEnabled and the storage-health
+// display share through settings.EffectiveStorageLocation.
+func effectiveSidecarMode(loc config.StorageLocation, ov settings.StorageLocationOverride) string {
+	v, _ := settings.EffectiveStorageLocation(loc, ov, loc.Prunable)
+	return v.WriteSidecars
 }
 
 // flush writes the sidecars of every node marked so far. Tests call it
@@ -140,17 +164,18 @@ func (w *sidecarWriter) flush(ctx context.Context) {
 	w.mu.Unlock()
 	slices.Sort(ids)
 
+	overrides := w.overrides(ctx)
 	modes := map[int64]string{} // storage location id -> mode, "" when it cannot be resolved
 	for start := 0; start < len(ids); start += sidecarBatch {
 		if w.s.exportInterrupted() {
 			return
 		}
 		end := min(start+sidecarBatch, len(ids))
-		w.flushBatch(ctx, ids[start:end], modes)
+		w.flushBatch(ctx, ids[start:end], modes, overrides)
 	}
 }
 
-func (w *sidecarWriter) flushBatch(ctx context.Context, ids []int64, modes map[int64]string) {
+func (w *sidecarWriter) flushBatch(ctx context.Context, ids []int64, modes map[int64]string, overrides map[string]settings.StorageLocationOverride) {
 	s := w.s
 	log := s.log
 	var nodes []sqlcgen.MediaNode
@@ -169,7 +194,7 @@ func (w *sidecarWriter) flushBatch(ctx context.Context, ids []int64, modes map[i
 		}
 		mode, ok := modes[node.StorageLocationID]
 		if !ok {
-			mode = w.locationMode(ctx, node.StorageLocationID)
+			mode = w.locationMode(ctx, node.StorageLocationID, overrides)
 			modes[node.StorageLocationID] = mode
 		}
 		if mode == "" || mode == config.WriteSidecarsOff {
@@ -242,9 +267,10 @@ func (w *sidecarWriter) flushBatch(ctx context.Context, ids []int64, modes map[i
 	}
 }
 
-// locationMode returns the write-back mode configured for the storage
-// location, "" for one that is virtual or that config does not name.
-func (w *sidecarWriter) locationMode(ctx context.Context, id int64) string {
+// locationMode returns the effective write-back mode for the storage
+// location (config.yaml merged with any UI override), "" for one that is
+// virtual or that config does not name.
+func (w *sidecarWriter) locationMode(ctx context.Context, id int64, overrides map[string]settings.StorageLocationOverride) string {
 	row, err := w.s.db.Reader.GetStorageLocationByID(ctx, id)
 	if err != nil || row.IsVirtual != 0 || row.IsActive == 0 {
 		return ""
@@ -255,7 +281,7 @@ func (w *sidecarWriter) locationMode(ctx context.Context, id int64) string {
 	}
 	for _, loc := range cfg.StorageLocations {
 		if loc.RootPath == row.RootPath {
-			return loc.SidecarMode()
+			return effectiveSidecarMode(loc, overrides[loc.RootPath])
 		}
 	}
 	return ""

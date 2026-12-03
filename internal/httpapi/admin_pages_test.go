@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
@@ -211,6 +212,13 @@ func TestStorageHealth_PendingRestartClearsAfterRestart(t *testing.T) {
 	apply(map[string]any{"watch": true}, nil)
 	if got := health(srv); got.PendingRestart || len(got.OverriddenFields) != 1 {
 		t.Fatalf("no-op override: got %+v, want overridden but not pending", got)
+	}
+
+	apply(map[string]any{"writeSidecars": "create"}, nil)
+	if got := health(srv); got.PendingRestart {
+		t.Fatalf("writeSidecars override: pendingRestart = true, want false (it applies live)")
+	} else if !slices.Contains(got.OverriddenFields, "writeSidecars") {
+		t.Fatalf("writeSidecars override: overriddenFields = %v, want it listed", got.OverriddenFields)
 	}
 
 	apply(map[string]any{"sweep": true}, nil)

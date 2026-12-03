@@ -551,7 +551,7 @@ export interface LineageResponse {
 // safe fields a storageLocation.<rootPath>.* override can set (see
 // internal/settings/storagelocation.go's storageLocationFields). rootPath,
 // tier, and readOnly stay config-only.
-export type StorageLocationSafeField = "name" | "watch" | "sweep" | "sweepIntervalSecs" | "cacheTtlHours" | "enabled";
+export type StorageLocationSafeField = "name" | "watch" | "sweep" | "sweepIntervalSecs" | "cacheTtlHours" | "enabled" | "writeSidecars";
 
 export interface StorageLocationHealth {
   id: number;
@@ -570,6 +570,12 @@ export interface StorageLocationHealth {
   sweep: boolean;
   sweepIntervalSecs: number;
   cacheTtlHours: number;
+  // writeSidecars is the effective sidecar write-back mode: "off",
+  // "create" or "merge", merged from config.yaml and any
+  // storageLocation.* override. Unlike the four fields above it applies
+  // live -- the writer reads the override before its next write. Always
+  // sent by the server; optional here so older fixtures stay valid.
+  writeSidecars?: "off" | "create" | "merge";
   // disabled is sourced from an "enabled": false override, distinct from
   // isActive (which reflects whether the mount resolved at startup) -- an
   // operator who disabled a location sees this immediately, isActive only

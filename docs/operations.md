@@ -14,7 +14,7 @@ is no separate scheduler or sidecar to operate.
 | HTTP server (SPA + REST + SSE) | always on | — | `listening addr=...` |
 | Watcher supervisor (`internal/pipeline.WatcherSupervisor`) | continuous, per location | `storageLocations[].watch: true` | started only if any location opts in; per-location fsnotify events aren't logged individually |
 | Sweeper supervisor (`internal/pipeline.SweeperSupervisor`) | periodic, per location (`sweepIntervalSecs`, default 10 min) | `storageLocations[].sweep: true` | same as above |
-| Sidecar write-back (`httpapi` `sidecarWriter`) | debounced, about 5s after a curated-metadata edit | `storageLocations[].writeSidecars: create` or `merge` | `sidecar write-back failed ...` on errors; every write is a `sidecar.written` audit row |
+| Sidecar write-back (`httpapi` `sidecarWriter`) | debounced, about 5s after a curated-metadata edit | `storageLocations[].writeSidecars: create` or `merge` (or the Storage Health per-location override, applied live) | `sidecar write-back failed ...` on errors; every write is a `sidecar.written` audit row |
 | Immich sync worker (`internal/sync.Worker`) | polls `remote_sync_state` every 10s, batches of 16 | `immich.apiUrl` + `immich.libraryId` both set and resolved | `sync: immich worker started libraryID=... exportPath=...`; absent entirely if not configured |
 | Agent `event_queue` drainer (`internal/agent.Drainer`) | always on, one query per tick even when idle | none — one global queue, no per-location toggle | — |
 | Thumbnail worker (`internal/thumbs.Worker`) | polls `media_nodes` for `PENDING` every `thumbnails.intervalSecs` (default 5s), batched | `thumbnails.enabled` (default `true`) | `thumbs: worker started cacheDir=...`; absent entirely if disabled or the cache dir couldn't be created |
@@ -263,7 +263,10 @@ writes next to the originals.
 
 `storageLocations[].writeSidecars` (`off` by default; see [`configuration.md`](configuration.md))
 opts a location into writing the curated metadata to an XMP sidecar next to each original, so
-other tools see it. Only values a person (or the assistant) set in branchDAM are written:
+other tools see it. It can also be set per location from the Storage Health page's **Edit**
+form, and that override applies live — the next write-back after the change uses the new mode,
+no restart. The control is disabled for a `readOnly` or virtual location, which never write
+sidecars however the mode is set. Only values a person (or the assistant) set in branchDAM are written:
 `xmp:Rating`, `xmp:Label`, `dc:title`, `dc:description`, `dc:creator`, `dc:rights` and the
 user and assistant tags (`dc:subject`, `lr:hierarchicalSubject`). What the file itself already
 carries, lineage and auto tags, people and the resolved place stay out of it.
@@ -306,16 +309,17 @@ carries, lineage and auto tags, people and the resolved place stay out of it.
 
 ## Storage location safe-field overrides
 
-The Storage Health page's inline **Edit** control lets an operator override six fields per
-location from the UI: `name`, `watch`, `sweep`, `sweepIntervalSecs`, `cacheTtlHours`, and
-`enabled`. `rootPath`, `tier`, and `readOnly` stay config-only -- they gate `storage.Guard`'s
-Tier-3 write refusal and the Tier-1 prune authorization, and a UI edit to any of them could
-silently invalidate those guarantees. Like every other UI-configurable setting, all six take
-effect on the **next restart** -- the seeder (`seedStorageLocations`) is what applies them, and it
-only runs at startup. The one exception is display: the Storage Health page's **DISABLED** badge
-and the six fields' merged values in the API response reflect an override immediately, since
-those are read straight from the override row -- it's only the actual watch/sweep/scan-target
-*behavior* that waits for the next restart.
+The Storage Health page's inline **Edit** control lets an operator override seven fields per
+location from the UI: `name`, `watch`, `sweep`, `sweepIntervalSecs`, `cacheTtlHours`,
+`writeSidecars`, and `enabled`. `rootPath`, `tier`, and `readOnly` stay config-only -- they gate
+`storage.Guard`'s Tier-3 write refusal and the Tier-1 prune authorization, and a UI edit to any
+of them could silently invalidate those guarantees. All but `writeSidecars` take effect on the
+**next restart** -- the seeder (`seedStorageLocations`) is what applies them, and it only runs at
+startup. `writeSidecars` applies live: the sidecar writer re-reads the override before its next
+write, so a mode change needs no restart. Display is immediate for every field: the Storage
+Health page's **DISABLED** badge and the merged values in the API response reflect an override as
+soon as it is saved, since those are read straight from the override row -- it's only the actual
+watch/sweep/scan-target *behavior* that waits for the next restart.
 
 **`enabled: false` is narrower than it looks.** It means: no watch, no sweep, not offered as a
 manual scan target, and rendered as disabled in the UI. It does **not** mean the location stops
