@@ -207,4 +207,14 @@ export async function settle({ page, scene }) {
     .catch((err) => {
       throw new Error(`${scene.name}: ${err.message.split("\n")[0]}`);
     });
+
+  if (scene.name === "asset-capture-clock") {
+    // The app scrolls inside <main>, so the document is only as tall as the viewport and visual-kit clamps the
+    // target's padding to it. Left to scrollIntoViewIfNeeded, this tall card can end flush with the viewport's
+    // bottom (padding cut) or not, depending on where <main> happened to be scrolled. Centre it so the padding always
+    // fits (s3ntin3l8/visual-kit#56).
+    // settle also runs before the scene's click opens the asset, when there is no card yet.
+    const card = page.locator(scene.target).first();
+    if (await card.count()) await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  }
 }
