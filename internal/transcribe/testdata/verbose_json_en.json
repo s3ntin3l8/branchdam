@@ -1,0 +1,32 @@
+{
+  "task": "transcribe",
+  "language": "english",
+  "duration": 9.64,
+  "text": " This is the opening scene of the film. The camera moves across the harbor at sunrise.",
+  "segments": [
+    {
+      "id": 0,
+      "seek": 0,
+      "start": 0.0,
+      "end": 4.88,
+      "text": " This is the opening scene of the film.",
+      "tokens": [50364, 639, 307, 264, 6330, 4075, 286, 264, 2145, 13, 50608],
+      "temperature": 0.0,
+      "avg_logprob": -0.196,
+      "compression_ratio": 1.31,
+      "no_speech_prob": 0.004
+    },
+    {
+      "id": 1,
+      "seek": 0,
+      "start": 5.02,
+      "end": 9.64,
+      "text": " The camera moves across the harbor at sunrise.",
+      "tokens": [50615, 440, 3577, 3984, 2062, 264, 12378, 364, 10384, 13, 50846],
+      "temperature": 0.0,
+      "avg_logprob": -0.212,
+      "compression_ratio": 1.24,
+      "no_speech_prob": 0.006
+    }
+  ]
+}

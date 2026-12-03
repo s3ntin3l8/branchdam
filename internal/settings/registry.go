@@ -1023,6 +1023,126 @@ func clipCandidatesInt(v any) error {
 	return nil
 }
 
+var transcribeFields = []Field{
+	{
+		Key:      "transcribe.enabled",
+		Type:     KindBool,
+		Label:    "Enable Transcription",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Transcribe the spoken word in video and audio files, so q= finds what was said. Off by default; audio is sent only to the engine at transcribe.url.",
+	},
+	{
+		Key:      "transcribe.url",
+		Type:     KindString,
+		Label:    "Transcription Engine URL",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.URL },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.URL = v.(string); return nil },
+		Validate: validateTranscribeURL,
+		Editable: true,
+		Doc:      "Base URL of an OpenAI-compatible transcription service, e.g. http://branchdam-whisper:8000 (the compose `transcribe` profile). It has no authentication and receives audio of your footage: keep it on the internal network.",
+	},
+	{
+		Key:      "transcribe.model",
+		Type:     KindString,
+		Label:    "Model",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.Model },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.Model = v.(string); return nil },
+		Validate: validateTranscribeModel,
+		Editable: true,
+		Doc:      "Engine model name. Systran/faster-whisper-large-v3-turbo (default) is multilingual with automatic language detection; changing it re-transcribes every asset.",
+	},
+	{
+		Key:      "transcribe.language",
+		Type:     KindString,
+		Label:    "Language Hint",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.Language },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.Language = v.(string); return nil },
+		Validate: validateTranscribeLanguage,
+		Editable: true,
+		Doc:      "Optional language hint: an ISO 639-1 code such as de or en. auto (the default) lets the engine detect each clip's language.",
+	},
+	{
+		Key:      "transcribe.maxDurationMin",
+		Type:     KindInt,
+		Label:    "Maximum Clip Length (minutes)",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.MaxDurationMin },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.MaxDurationMin = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Clips longer than this are skipped rather than transcribed, so a long interview recording does not occupy the engine for hours. Raising it re-queues the clips that were skipped for length.",
+	},
+	{
+		Key:      "transcribe.concurrency",
+		Type:     KindInt,
+		Label:    "Concurrency",
+		Group:    "Transcription",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.Concurrency },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.Concurrency = v.(int); return nil },
+		Validate: positiveInt,
+		Editable: true,
+		Doc:      "Assets decoded and transcribed at once. Applies on restart.",
+	},
+}
+
+// validateTranscribeModel accepts a Hugging Face-style engine model id such
+// as Systran/faster-whisper-large-v3-turbo. Unlike the CLIP model name in
+// validateFacesModel, a slash is required in practice, so it is allowed;
+// whitespace and backslashes are not.
+func validateTranscribeModel(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if s == "" || len(s) > 200 || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\\ \t\r\n") {
+		return fmt.Errorf("must be a model name without spaces or backslashes, e.g. Systran/faster-whisper-large-v3-turbo")
+	}
+	return nil
+}
+
+func validateTranscribeURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return immich.ValidateAPIURL(s)
+}
+
+func validateTranscribeLanguage(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	s = strings.TrimSpace(s)
+	if s == "" || strings.EqualFold(s, "auto") {
+		return nil
+	}
+	if len(s) > 16 {
+		return fmt.Errorf("must be a language code or auto")
+	}
+	for _, r := range s {
+		if r != '-' && (r < 'a' || r > 'z') {
+			return fmt.Errorf("must be a lowercase language code such as de or en, or auto")
+		}
+	}
+	return nil
+}
+
 func validateFacesMLURL(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -1138,7 +1258,7 @@ func validateMapTileURL(v any) error {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, transcribeFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)

@@ -1,0 +1,192 @@
+# Spoken-word transcription
+
+branchDAM can transcribe what is said in footage and index the words into the
+same `q=` search as file names, EXIF, tags and keywords. It is opt-in and runs
+against a **private** OpenAI-compatible speech-to-text engine on the local
+network — the audio never leaves the server, and the engine never leaves the
+private network.
+
+The web transcript panel is not part of this yet (separate issue); the API and
+the MCP tools below are the interface.
+
+## How it works
+
+`internal/transcribe` runs a background worker (same shape as face recognition
+and smart search):
+
+1. **Candidates** are live (`ACTIVE`/`HIDDEN`, not superseded) video files and
+   standalone audio files on any storage tier. A proxy is skipped: it is
+   transcribed through its master, like CLIP vectors.
+2. `ffprobe` checks the file for an audio stream and its duration. A video
+   without audio is recorded `SKIPPED` ("no audio stream"); a clip longer than
+   `transcribe.maxDurationMin` (default 120) is `SKIPPED` too. Raising the cap
+   re-queues the clips that were skipped for length, so a longer interview can
+   be picked up later without touching the files. ffprobe, ffmpeg and the HTTP
+   call all run **outside** transactions.
+3. `ffmpeg` decodes the first audio stream to a temp file: mono, 16 kHz,
+   16-bit WAV, under `/data/tmp` (never inside a storage location). ffmpeg
+   reads the original in place; branchDAM opens it through `storage.Guard`
+   first, so a file outside every configured location is never read.
+4. The temp file is uploaded as `POST /v1/audio/transcriptions` with
+   `response_format=verbose_json`. The engine returns the detected language
+   and segments with start/end times. The temp file is removed whether the
+   call succeeded or failed.
+5. One short writer transaction per node stores the transcript and its
+   segments. Only a `DONE` scan replaces earlier segments; `FAILED` and
+   `SKIPPED` keep them. A `FAILED` scan is retried three times for the same
+   `mtime:size` stamp and model, then left alone until either changes.
+6. After each completed transcript the worker kicks the SSE hub: search
+   results and transcript consumers re-fetch.
+
+A file is retranscribed when its `mtime:size` stamp changes,
+`transcribe.model` changes, or it was skipped for length and
+`transcribe.maxDurationMin` grows past the cap that skipped it.
+`transcribe.enabled`, `url`, `model`, `language` and `maxDurationMin` are
+live; `concurrency` applies on restart. The HTTP call's deadline scales with
+the clip (plus upload slack), so a long clip the cap allows is not cut off by
+a fixed timeout. When the engine is unreachable or answers 5xx, the pass
+records nothing and waits; the node is retried on the next pass.
+
+## Search
+
+One FTS row per transcript holds the node's segment texts joined with spaces,
+so `q`'s ANDed terms may match in different segments of the same clip.
+`transcript_fts` is FTS5 (`unicode61`, the same tokenizer as the asset search),
+rebuilt inside the worker's writer transaction. `GET /api/v1/assets?q=…` and
+the MCP `search_assets` tool therefore find spoken words on top of file names,
+EXIF, tags, annotations, people, places, keywords and descriptions. A result
+found through its transcript carries:
+
+```json
+"transcriptMatch": {"startMs": 34200, "text": "Morgen regnet es im Hafen."}
+```
+
+`startMs` is the start of the earliest matching segment. A proxy returns its
+master's match, the way a proxy is ranked with its master's CLIP vectors.
+
+The full transcript is available from `GET /api/v1/assets/{id}/transcript`:
+
+```json
+{
+  "nodeId": 42,
+  "language": "german",
+  "model": "Systran/faster-whisper-large-v3-turbo",
+  "state": "DONE",
+  "segments": [
+    {"startMs": 0, "endMs": 3200, "text": "Guten Tag, heute sprechen wir über das Wetter."},
+    {"startMs": 3400, "endMs": 6100, "text": "Morgen regnet es im Hafen."}
+  ]
+}
+```
+
+`state` is `DONE`, `FAILED` (with `error`) or `SKIPPED` (with `error`, e.g.
+`no audio stream` or `longer than 120 minutes`). An asset that was never
+transcribed answers `404`. A proxy answers with its master's transcript and
+names it in `sourceNodeId`.
+
+MCP exposes the same data: `get_transcript` returns the whole transcript, and
+`get_asset` includes a short `transcript` excerpt (language, state, segment
+count and up to 500 characters), or `null` when there is none.
+
+## Status
+
+`GET /api/v1/transcribe/status` reports the worker:
+
+| Field | Meaning |
+|---|---|
+| `enabled`, `configured` | `transcribe.enabled`, and whether `transcribe.url` is set |
+| `reachable` | the engine answered `GET /v1/models` (checked only when enabled and configured) |
+| `model`, `language` | the active settings |
+| `transcribed` | assets with a `DONE` transcript for the active model |
+| `backlog` | assets still to transcribe: new, changed, another model, or `FAILED` with retries left |
+| `failed`, `skipped` | the scans that last ended `FAILED` or `SKIPPED` for the active model |
+
+## Compose profile
+
+`compose.yaml` carries a `transcribe` profile service:
+
+```sh
+docker compose --profile transcribe up -d
+```
+
+It runs [speaches](https://speaches.ai) (faster-whisper behind an
+OpenAI-compatible API) as `branchdam-whisper`, pinned to
+`ghcr.io/speaches-ai/speaches:0.8.3-cpu`, on its own private `transcribe`
+network with **no published port** and no Traefik labels. It has no
+authentication and receives audio of your footage; only the branchdam
+container reaches it.
+
+Then enable it, either in `config.yaml`:
+
+```yaml
+transcribe:
+  enabled: true
+  url: http://branchdam-whisper:8000
+  model: Systran/faster-whisper-large-v3-turbo
+  language: auto        # or "de" / "en"
+  maxDurationMin: 120
+  concurrency: 1
+```
+
+or under **Settings → Transcription** in the web UI (all but `concurrency`
+apply live).
+
+The service preloads `WHISPER__MODEL` (set to the same model name in
+`compose.yaml`) on its first start and keeps it in the
+`whisper-model-cache` volume. The first start therefore downloads the model;
+watch `docker compose --profile transcribe logs -f branchdam-whisper` before
+expecting transcription to make progress.
+
+### GPU
+
+The CPU image is the default because it needs no driver setup. For a GPU,
+change the image to `ghcr.io/speaches-ai/speaches:0.8.3-cuda-12.6.3` (or
+`0.8.3-cuda`) and add the usual compose device reservation:
+
+```yaml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+```
+
+faster-whisper on a GPU is roughly an order of magnitude faster than CPU for
+large models.
+
+## Model choice and resources
+
+The default, `Systran/faster-whisper-large-v3-turbo`, is multilingual (German,
+English and about 90 more), detects each clip's language, and is the best
+quality/speed trade-off for a small server. Budget about 1.5–2 GB of RAM for
+the engine and expect CPU transcription to run at roughly real time or slower
+on a small machine; a long first backlog takes hours. On a GPU the same model
+runs far faster than real time.
+
+Any other multilingual faster-whisper model the engine serves works:
+`Systran/faster-whisper-small` and `-medium` are lighter and less accurate.
+`distil-whisper` variants are English-only. Changing `transcribe.model`
+retranscribes every asset, because segments from two models are not
+comparable.
+
+Set `transcribe.language` to `de` or `en` to skip language detection when
+everything in the library is one language; leave it at `auto` for a mixed
+library. The `language` recorded on a transcript is what the engine reported
+(or the hint when it reported none).
+
+## Privacy
+
+- Originals are read in place through `storage.Guard`; nothing is copied to
+  the engine except the decoded mono 16 kHz WAV.
+- The temp WAV lives in `/data/tmp`, the volume the process already owns, and
+  is removed after every attempt, successful or not.
+- The engine receives no file names, metadata or database content — only the
+  audio file part, the model name and the optional language hint.
+- The engine URL is validated like `faces.mlUrl` (http/https, host, no
+  userinfo, query or fragment), and the client refuses redirects, so audio
+  cannot be sent to another host.
+- Transcript text stays in this server's SQLite database (`transcripts`,
+  `transcript_segments`) and its FTS index (`transcript_fts`). Nothing is sent
+  anywhere else.

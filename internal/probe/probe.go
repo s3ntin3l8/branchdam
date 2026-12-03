@@ -1600,6 +1600,77 @@ func (p *Prober) ExtractVideoFrame(ctx context.Context, path string, seekSeconds
 	return stdout.Bytes(), nil
 }
 
+// DefaultAudioTempDir is where ExtractAudio writes its scratch WAV files:
+// the /data volume the process already owns (thumbnail cache, database), so
+// a transcription never leaves a file on a storage-location mount.
+const DefaultAudioTempDir = "/data/tmp"
+
+// audioExtractArgs builds ffmpeg's argv for decoding the first audio
+// stream of path to a mono 16 kHz 16-bit WAV at out. Whisper-era engines
+// expect exactly that shape, and a WAV avoids depending on a container
+// codec the engine may not decode. -vn drops any video stream, so a long
+// clip costs no image decode. out is written by ffmpeg only; path is read
+// only (the caller already opened it through storage.Guard).
+func audioExtractArgs(path, out string) []string {
+	return []string{
+		"-y", "-nostdin", "-v", "error",
+		"-i", path,
+		"-vn", "-ac", "1", "-ar", "16000",
+		"-c:a", "pcm_s16le", "-f", "wav",
+		out,
+	}
+}
+
+// ExtractAudio decodes path's audio to a mono 16 kHz WAV under dir and
+// returns the temporary file's path. dir defaults to DefaultAudioTempDir.
+// The caller must remove the returned file when done (success or failure);
+// a failed extraction removes its own partial file before returning.
+//
+// The file at path must already have been opened through storage.Guard by
+// the caller (this package never learns about storage locations); ffmpeg
+// itself only reads it. ctx bounds the subprocess, so a cancelled scan or
+// shutdown kills ffmpeg instead of waiting for a long clip.
+func (p *Prober) ExtractAudio(ctx context.Context, path, dir string) (string, error) {
+	if !p.HasFFmpeg() {
+		return "", fmt.Errorf("%w: ffmpeg", ErrToolUnavailable)
+	}
+	if dir == "" {
+		dir = DefaultAudioTempDir
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("probe: audio temp dir %s: %w", dir, err)
+	}
+	f, err := os.CreateTemp(dir, "transcribe-*.wav")
+	if err != nil {
+		return "", fmt.Errorf("probe: audio temp file: %w", err)
+	}
+	out := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(out)
+		return "", fmt.Errorf("probe: audio temp file: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, p.ffmpegPath, audioExtractArgs(path, out)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(out)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
+		}
+		return "", fmt.Errorf("probe: ffmpeg extract audio %s: %w (stderr: %s)", path, err, stderr.String())
+	}
+	info, err := os.Stat(out)
+	if err != nil {
+		_ = os.Remove(out)
+		return "", fmt.Errorf("probe: extracted audio %s: %w", out, err)
+	}
+	if info.Size() == 0 {
+		_ = os.Remove(out)
+		return "", fmt.Errorf("probe: ffmpeg wrote no audio for %s", path)
+	}
+	return out, nil
+}
+
 // ExtractVideoPoster extracts a single representative frame from a video at
 // path via ffmpeg, encoded as a JPEG, trying videoPosterSeekOffsets in order
 // (one second in, then the very first frame) and returning the bytes of the

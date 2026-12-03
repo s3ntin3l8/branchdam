@@ -254,6 +254,19 @@ Lineage resolution beyond the deterministic tiers. All fields are live-editable 
 | `clipLineage.minScore` | int | `90` | Minimum best frame-to-frame cosine similarity, 1–99 percent, for a master to be proposed. |
 | `clipLineage.maxCandidates` | int | `5` | Most masters proposed for one export (1–20), best match first. |
 
+## `transcribe`
+
+Spoken-word transcription of video and audio; see [transcription.md](transcription.md). Off by default. `ffmpeg` decodes each file locally and only the extracted mono audio is sent, to an OpenAI-compatible engine at `url` that has no authentication: keep it on a private network (the compose `transcribe` profile). The transcript text stays in this server's database. All fields are live-editable via the settings API except `concurrency`, which applies on restart.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `enabled` | bool | `false` | Transcribe videos with an audio stream and standalone audio files, and add their spoken words to `q=`. Off by default. |
+| `url` | string | empty | Base URL of an OpenAI-compatible transcription service, e.g. `http://branchdam-whisper:8000`. Empty idles the worker and leaves `GET /api/v1/transcribe/status` reporting not configured. |
+| `model` | string | `Systran/faster-whisper-large-v3-turbo` | Engine model. The default is multilingual (German and English) with automatic language detection. Changing it re-transcribes every asset. |
+| `language` | string | `auto` | Optional ISO 639-1 hint such as `de` or `en`; `auto` detects each clip's language. |
+| `maxDurationMin` | int | `120` | Clips longer than this many minutes are skipped (recorded `SKIPPED`), so a feature-length recording does not occupy the engine for hours. |
+| `concurrency` | int | `1` | Assets decoded and transcribed at once. Applies on restart. |
+
 ## `admin`
 
 | Key | Type | Default | Effect |

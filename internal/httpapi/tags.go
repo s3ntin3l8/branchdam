@@ -28,7 +28,7 @@ const (
 // routes. GET is tags-read (mcp:read or mcp:enrich). Other methods are
 // tags-write (mcp:enrich). Admin and "*" still pass those groups.
 func enrichmentPATScope(method, path string) (string, bool) {
-	if isLocationReadAPI(method, path) || (isFieldsAPI(path) && (method == http.MethodGet || method == http.MethodHead)) || isPeopleReadAPI(method, path) || isFacesReadAPI(method, path) || isCollectionsReadAPI(method, path) {
+	if isLocationReadAPI(method, path) || (isFieldsAPI(path) && (method == http.MethodGet || method == http.MethodHead)) || isPeopleReadAPI(method, path) || isFacesReadAPI(method, path) || isTranscriptReadAPI(method, path) || isCollectionsReadAPI(method, path) {
 		return "tags-read", true
 	}
 	if !isEnrichmentAPI(path) {

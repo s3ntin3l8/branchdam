@@ -185,6 +185,9 @@ export interface Asset {
   // qualityScore: the combined culling score (0-100) from the smart-search
   // worker, set by the asset list and detail; absent while unscored.
   qualityScore?: number;
+  // transcriptMatch: set on a list result the spoken-word search found:
+  // the earliest matching segment (docs/transcription.md).
+  transcriptMatch?: TranscriptMatch;
 }
 
 export interface MetadataConflict {
@@ -205,6 +208,47 @@ export interface AssetDetail extends Asset {
 export interface SmartMatch {
   score: number;
   frameMs: number;
+}
+
+// One time-coded piece of an asset's spoken-word transcript
+// (GET /api/v1/assets/{id}/transcript, docs/transcription.md).
+export interface TranscriptSegment {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+// A list result matched through its spoken words (q=): the earliest
+// matching segment's offset and text.
+export interface TranscriptMatch {
+  startMs: number;
+  text: string;
+}
+
+// GET /api/v1/assets/{id}/transcript. A proxy returns its master's
+// transcript and names it in sourceNodeId.
+export interface AssetTranscript {
+  nodeId: number;
+  sourceNodeId?: number;
+  language?: string;
+  model: string;
+  state: "DONE" | "FAILED" | "SKIPPED";
+  error?: string;
+  segments: TranscriptSegment[];
+}
+
+// GET /api/v1/transcribe/status (docs/transcription.md).
+export interface TranscribeStatus {
+  enabled: boolean;
+  // transcribe.url is set.
+  configured: boolean;
+  reachable: boolean;
+  model: string;
+  language?: string;
+  transcribed: number;
+  backlog: number;
+  failed: number;
+  skipped: number;
 }
 
 // GET /api/v1/smart-search/status (docs/smart-search.md).

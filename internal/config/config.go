@@ -138,7 +138,9 @@ type Config struct {
 	Faces      Faces      `yaml:"faces"`
 	// SmartSearch configures semantic search over footage (docs/smart-search.md).
 	SmartSearch SmartSearch `yaml:"smartSearch"`
-	MCP         MCP         `yaml:"mcp"`
+	// Transcribe configures spoken-word transcription (docs/transcription.md).
+	Transcribe Transcribe `yaml:"transcribe"`
+	MCP        MCP        `yaml:"mcp"`
 	// Graph configures lineage resolution beyond the deterministic tiers.
 	Graph Graph `yaml:"graph"`
 }
@@ -187,6 +189,31 @@ type SmartSearch struct {
 	// MaxFramesPerClip caps the frames sampled from one video (default 8).
 	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
 	// Concurrency is how many assets are sampled and encoded at once
+	// (default 1).
+	Concurrency int `yaml:"concurrency"`
+}
+
+// Transcribe configures spoken-word transcription (internal/transcribe,
+// docs/transcription.md). Off by default. Audio is decoded locally and sent
+// to an OpenAI-compatible engine at URL, which has no authentication and
+// receives the owner's footage, so it must stay on the private network.
+type Transcribe struct {
+	// Enabled turns the transcription worker on (default false).
+	Enabled bool `yaml:"enabled"`
+	// URL is the base URL of an OpenAI-compatible transcription service,
+	// e.g. http://branchdam-whisper:8000.
+	URL string `yaml:"url"`
+	// Model is the engine's model name (default
+	// Systran/faster-whisper-large-v3-turbo): multilingual, with automatic
+	// language detection.
+	Model string `yaml:"model"`
+	// Language hints the engine (e.g. "de" or "en"); empty or "auto" lets
+	// it detect the language of each clip.
+	Language string `yaml:"language"`
+	// MaxDurationMin skips clips longer than this many minutes (default
+	// 120).
+	MaxDurationMin int `yaml:"maxDurationMin"`
+	// Concurrency is how many assets are decoded and transcribed at once
 	// (default 1).
 	Concurrency int `yaml:"concurrency"`
 }
@@ -771,6 +798,12 @@ func defaultConfig() Config {
 		Metadata: Metadata{
 			AutoInherit:  true,
 			AutoLocation: true,
+		},
+		Transcribe: Transcribe{
+			Model:          "Systran/faster-whisper-large-v3-turbo",
+			Language:       "auto",
+			MaxDurationMin: 120,
+			Concurrency:    1,
 		},
 		Faces: Faces{
 			Model:             "buffalo_l",

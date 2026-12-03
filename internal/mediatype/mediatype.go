@@ -1,7 +1,10 @@
 // Package mediatype classifies filename extensions without inspecting file contents.
 package mediatype
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // "ts" is an MPEG transport stream and "lrf" is DJI's low-resolution video proxy.
 var videoExts = map[string]bool{
@@ -12,6 +15,16 @@ var videoExts = map[string]bool{
 
 var cameraRawVideoExts = map[string]bool{
 	"braw": true, "r3d": true, "crm": true, "ari": true, "mxf": true,
+}
+
+// audioExts are standalone audio files: camera voice notes, recorder
+// output and extracted soundtrack files. The transcription worker
+// (internal/transcribe) reads them; they carry no picture, so the image
+// and frame pipelines leave them alone.
+var audioExts = map[string]bool{
+	"mp3": true, "wav": true, "flac": true, "m4a": true, "aac": true,
+	"ogg": true, "oga": true, "opus": true, "wma": true, "aif": true,
+	"aiff": true, "alac": true,
 }
 
 var imageExts = map[string]bool{
@@ -41,6 +54,26 @@ func IsVideo(ext string) bool {
 func IsImage(ext string) bool {
 	ext = normalize(ext)
 	return imageExts[ext] || rawExts[ext]
+}
+
+// TranscribableExtensions returns every extension the transcription worker
+// considers: video (including camera-original video) and standalone audio,
+// lowercased and without a leading dot. The candidate query takes this list
+// as a JSON array, so this registry is the single source of truth for what
+// can carry speech.
+func TranscribableExtensions() []string {
+	exts := make([]string, 0, len(videoExts)+len(cameraRawVideoExts)+len(audioExts))
+	for ext := range videoExts {
+		exts = append(exts, ext)
+	}
+	for ext := range cameraRawVideoExts {
+		exts = append(exts, ext)
+	}
+	for ext := range audioExts {
+		exts = append(exts, ext)
+	}
+	sort.Strings(exts)
+	return exts
 }
 
 // IsRaw reports whether ext is a still camera RAW extension.

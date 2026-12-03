@@ -1,0 +1,329 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/transcribe"
+)
+
+// isTranscriptReadAPI reports the asset transcript GET an MCP read token may
+// use, next to the faces and fields read sub-resources.
+func isTranscriptReadAPI(method, path string) bool {
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path, "/api/v1/assets/")
+	parts := strings.Split(rest, "/")
+	return ok && len(parts) == 2 && parts[0] != "" && parts[1] == "transcript"
+}
+
+// Spoken-word transcription routes (docs/transcription.md). Reads are open
+// to any signed-in person and to MCP read tokens; nothing here changes
+// state. The worker writes transcripts; these routes only read them.
+
+type transcriptSegmentDTO struct {
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	Text    string `json:"text"`
+}
+
+// transcriptMatchDTO is a list result's first matching spoken segment.
+type transcriptMatchDTO struct {
+	StartMs int64  `json:"startMs"`
+	Text    string `json:"text"`
+}
+
+type AssetTranscriptOutput struct {
+	Body struct {
+		NodeID       int64                  `json:"nodeId"`
+		SourceNodeID int64                  `json:"sourceNodeId,omitempty"`
+		Language     string                 `json:"language,omitempty"`
+		Model        string                 `json:"model"`
+		State        string                 `json:"state"`
+		Error        string                 `json:"error,omitempty"`
+		Segments     []transcriptSegmentDTO `json:"segments"`
+	}
+}
+
+// handleAssetTranscript serves GET /api/v1/assets/{id}/transcript. A proxy
+// has no transcript of its own: it returns its master's, with
+// sourceNodeId naming it, the same way CLIP scores a proxy as its master.
+func (s *Server) handleAssetTranscript(ctx context.Context, in *AssetPathInput) (*AssetTranscriptOutput, error) {
+	if err := s.enrichmentNode(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	sourceID := in.ID
+	tr, err := s.db.Reader.GetTranscript(ctx, sourceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		master, merr := s.db.Reader.GetProxyMasterNodeID(ctx, in.ID)
+		switch {
+		case merr == nil:
+			sourceID = master
+			tr, err = s.db.Reader.GetTranscript(ctx, master)
+		case !errors.Is(merr, sql.ErrNoRows):
+			return nil, huma.Error500InternalServerError("get proxy master", merr)
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error404NotFound("transcript not found")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get transcript", err)
+	}
+	rows, err := s.db.Reader.ListTranscriptSegments(ctx, sourceID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get transcript segments", err)
+	}
+	out := &AssetTranscriptOutput{}
+	out.Body.NodeID = in.ID
+	out.Body.Language = tr.Language
+	out.Body.Model = tr.Model
+	out.Body.State = tr.State
+	out.Body.Error = tr.Error
+	if sourceID != in.ID {
+		out.Body.SourceNodeID = sourceID
+	}
+	out.Body.Segments = make([]transcriptSegmentDTO, len(rows))
+	for i, r := range rows {
+		out.Body.Segments[i] = transcriptSegmentDTO{StartMs: r.StartMs, EndMs: r.EndMs, Text: r.Text}
+	}
+	return out, nil
+}
+
+type TranscribeStatusOutput struct {
+	Body struct {
+		Enabled bool `json:"enabled"`
+		// Configured is whether transcribe.url is set.
+		Configured bool `json:"configured"`
+		// Reachable is whether the engine answered GET /v1/models (only
+		// checked when enabled and configured).
+		Reachable bool   `json:"reachable"`
+		Model     string `json:"model"`
+		Language  string `json:"language,omitempty"`
+		// Transcribed counts assets with a DONE transcript for the
+		// configured model; Backlog those still to transcribe (new,
+		// changed, another model, or a FAILED scan with retries left);
+		// Failed and Skipped the scans that last ended FAILED (retried up
+		// to 3 times) or SKIPPED for this model.
+		Transcribed int64 `json:"transcribed"`
+		Backlog     int64 `json:"backlog"`
+		Failed      int64 `json:"failed"`
+		Skipped     int64 `json:"skipped"`
+	}
+}
+
+func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*TranscribeStatusOutput, error) {
+	out := &TranscribeStatusOutput{}
+	c := s.cfg()
+	if c == nil {
+		return out, nil
+	}
+	cfg := transcribe.Config{
+		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
+		Language: c.Transcribe.Language, MaxDurationMin: c.Transcribe.MaxDurationMin,
+	}
+	out.Body.Enabled = cfg.Enabled
+	out.Body.Model = cfg.Model
+	out.Body.Language = cfg.Language
+	out.Body.Configured = strings.TrimSpace(cfg.URL) != ""
+	if cfg.Usable() {
+		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		out.Body.Reachable = transcribe.New(cfg.URL).Ping(pctx) == nil
+		cancel()
+	}
+	if cfg.Model == "" {
+		return out, nil
+	}
+	rows, err := s.db.Reader.ListTranscriptStates(ctx, cfg.Model)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("transcribe status", err)
+	}
+	for _, r := range rows {
+		switch r.State {
+		case "DONE":
+			out.Body.Transcribed = r.Count
+		case "FAILED":
+			out.Body.Failed = r.Count
+		case "SKIPPED":
+			out.Body.Skipped = r.Count
+		}
+	}
+	if out.Body.Backlog, err = s.db.Reader.CountTranscribeScanBacklog(ctx, sqlcgen.CountTranscribeScanBacklogParams{
+		Model: cfg.Model, Exts: transcribe.CandidateExtensionsJSON(),
+		MaxAttempts: transcribe.MaxAttempts, MaxDuration: int64(cfg.MaxDurationMinutes()),
+	}); err != nil {
+		return nil, huma.Error500InternalServerError("transcribe status", err)
+	}
+	return out, nil
+}
+
+// transcriptHit is one asset found through its spoken words. SourceID is
+// the node whose transcript matched: the asset itself, or a proxy's master.
+type transcriptHit struct {
+	NodeID   int64
+	SourceID int64
+	Score    float64
+}
+
+// transcriptHits returns every asset whose spoken words match ftsQuery, with
+// the node -> transcript owner map the list annotation needs. A proxy is
+// resolved to its master's hit, like CLIP scores a proxy as its master.
+func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]transcriptHit, map[int64]int64, error) {
+	if ftsQuery == "" || ftsQuery == `""` {
+		return nil, nil, nil
+	}
+	rows, err := s.db.Reader.ListTranscriptFTSHits(ctx, ftsQuery)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("search transcripts", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil, nil
+	}
+	pairs, err := s.db.Reader.ListProxyMasters(ctx)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("list proxies", err)
+	}
+	proxies := make(map[int64][]int64, len(pairs))
+	for _, p := range pairs {
+		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
+	}
+	// Best (most negative) rank per node: the query joins these rows, so a
+	// duplicate would duplicate an asset in the page.
+	best := make(map[int64]transcriptHit, len(rows))
+	sources := make(map[int64]int64, len(rows))
+	add := func(h transcriptHit) {
+		if cur, ok := best[h.NodeID]; !ok || h.Score < cur.Score {
+			best[h.NodeID] = h
+		}
+	}
+	for _, r := range rows {
+		add(transcriptHit{NodeID: r.NodeID, SourceID: r.NodeID, Score: r.Score})
+		sources[r.NodeID] = r.NodeID
+		for _, proxyID := range proxies[r.NodeID] {
+			add(transcriptHit{NodeID: proxyID, SourceID: r.NodeID, Score: r.Score})
+			sources[proxyID] = r.NodeID
+		}
+	}
+	hits := make([]transcriptHit, 0, len(best))
+	for _, h := range best {
+		hits = append(hits, h)
+	}
+	sort.Slice(hits, func(i, j int) bool { return hits[i].NodeID < hits[j].NodeID })
+	return hits, sources, nil
+}
+
+// encodeTranscriptMatches turns the hits into the JSON array of [id, score]
+// pairs the asset list query joins, or SQL NULL when there are none.
+func encodeTranscriptMatches(hits []transcriptHit) (sql.NullString, error) {
+	if len(hits) == 0 {
+		return sql.NullString{}, nil
+	}
+	pairs := make([][2]float64, len(hits))
+	for i, h := range hits {
+		pairs[i] = [2]float64{float64(h.NodeID), h.Score}
+	}
+	raw, err := json.Marshal(pairs)
+	if err != nil {
+		return sql.NullString{}, err
+	}
+	return sql.NullString{String: string(raw), Valid: true}, nil
+}
+
+// annotateTranscriptMatches fills transcriptMatch on the page's assets that
+// match q through their spoken words, using the earliest segment that
+// carries a query term (falling back to the first segment).
+func (s *Server) annotateTranscriptMatches(ctx context.Context, rows []sqlcgen.MediaNode, sources map[int64]int64, q string) (map[int64]transcriptMatchDTO, error) {
+	if len(sources) == 0 || len(rows) == 0 {
+		return nil, nil
+	}
+	out := make(map[int64]transcriptMatchDTO)
+	ownerOf := make(map[int64]int64)
+	ids := make([]int64, 0, len(rows))
+	seen := map[int64]bool{}
+	for _, r := range rows {
+		source, ok := sources[r.ID]
+		if !ok {
+			continue
+		}
+		ownerOf[r.ID] = source
+		if !seen[source] {
+			seen[source] = true
+			ids = append(ids, source)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	segRows, err := s.db.Reader.ListTranscriptSegmentsForNodes(ctx, string(raw))
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get transcript segments", err)
+	}
+	bySource := make(map[int64][]sqlcgen.ListTranscriptSegmentsForNodesRow, len(ids))
+	for _, r := range segRows {
+		bySource[r.NodeID] = append(bySource[r.NodeID], r)
+	}
+	terms := transcriptTerms(q)
+	for nodeID, source := range ownerOf {
+		segs := bySource[source]
+		if len(segs) == 0 {
+			continue
+		}
+		match := segs[0]
+		for _, seg := range segs {
+			if segmentHasTerm(seg.Text, terms) {
+				match = seg
+				break
+			}
+		}
+		out[nodeID] = transcriptMatchDTO{StartMs: match.StartMs, Text: match.Text}
+	}
+	return out, nil
+}
+
+// transcriptTerms splits a q= value the same way assetFTSQuery does, for
+// locating the matching segment inside a transcript.
+func transcriptTerms(q string) []string {
+	fields := strings.FieldsFunc(q, func(r rune) bool {
+		return r != '%' && !unicode.IsLetter(r) && !unicode.IsNumber(r) &&
+			!unicode.IsMark(r) && !unicode.Is(unicode.Co, r)
+	})
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		out = append(out, strings.ToLower(f))
+	}
+	return out
+}
+
+// segmentHasTerm reports whether text carries any term as a word prefix,
+// mirroring the FTS prefix query.
+func segmentHasTerm(text string, terms []string) bool {
+	if len(terms) == 0 {
+		return false
+	}
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
+	})
+	for _, w := range words {
+		for _, t := range terms {
+			if strings.HasPrefix(w, t) {
+				return true
+			}
+		}
+	}
+	return false
+}

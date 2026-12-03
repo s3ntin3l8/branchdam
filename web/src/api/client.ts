@@ -17,11 +17,13 @@ import type {
   FaceNameSuggestion,
   FaceStatus,
   SmartSearchStatus,
+  TranscribeStatus,
   PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
   AssetTag,
   AssetTrackGeoJSON,
+  AssetTranscript,
   AuditEntry,
   AuditQueryParams,
   AuditQueueParams,
@@ -359,6 +361,8 @@ export const api = {
   getAssetFaces: (id: number) => request<{ faces: AssetFace[] }>(`/api/v1/assets/${id}/faces`),
   getFaceStatus: () => request<FaceStatus>("/api/v1/faces/status"),
   getSmartSearchStatus: () => request<SmartSearchStatus>("/api/v1/smart-search/status"),
+  getAssetTranscript: (id: number) => request<AssetTranscript>(`/api/v1/assets/${id}/transcript`),
+  getTranscribeStatus: () => request<TranscribeStatus>("/api/v1/transcribe/status"),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);

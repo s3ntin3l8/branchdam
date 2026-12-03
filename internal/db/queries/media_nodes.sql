@@ -17,6 +17,15 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+-- transcript is the spoken-word FTS hits of the same q= (a JSON array of
+-- [id, score] pairs from the transcript index, with a proxy already
+-- resolved to its master's hit); NULL when q is blank.
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -50,14 +59,16 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -132,7 +143,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
-    coalesce(h.score, 0.0) END ASC,
+    coalesce(h.score, th.tscore, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
   -- Capture time NULLs sort last in both directions.
   CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
@@ -179,6 +190,15 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+-- transcript is the spoken-word FTS hits of the same q= (a JSON array of
+-- [id, score] pairs from the transcript index, with a proxy already
+-- resolved to its master's hit); NULL when q is blank.
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -198,14 +218,16 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
-                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
+                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -294,6 +316,15 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+-- transcript is the spoken-word FTS hits of the same q= (a JSON array of
+-- [id, score] pairs from the transcript index, with a proxy already
+-- resolved to its master's hit); NULL when q is blank.
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -327,9 +358,11 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
 -- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -347,7 +380,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
@@ -422,7 +455,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
-    coalesce(h.score, 0.0) END ASC,
+    coalesce(h.score, th.tscore, 0.0) END ASC,
   -- Each CASE yields NULL for every other sort, so only one key is live.
   -- Capture time NULLs sort last in both directions.
   CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
@@ -457,6 +490,15 @@ smart AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
     FROM json_each(coalesce(sqlc.narg('smart'), '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
+),
+-- transcript is the spoken-word FTS hits of the same q= (a JSON array of
+-- [id, score] pairs from the transcript index, with a proxy already
+-- resolved to its master's hit); NULL when q is blank.
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
 FROM media_nodes
@@ -476,9 +518,11 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
-                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query) AS p
+                   CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
 -- type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -496,7 +540,7 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))

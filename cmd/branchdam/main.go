@@ -54,6 +54,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/sync"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 	"github.com/s3ntin3l8/branchdam/internal/tusupload"
 	"github.com/s3ntin3l8/branchdam/internal/tzbackfill"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
@@ -530,6 +531,15 @@ func main() {
 	smartWorker.Start(ctx, 0)
 	smartSearcher := smartsearch.NewSearcher(smartIndex, smartCfg, nil)
 
+	// Spoken-word transcription (docs/transcription.md): opt-in
+	// (transcribe.enabled), an OpenAI-compatible engine on the private
+	// network. ffprobe, ffmpeg and the HTTP call run outside transactions.
+	transcribeCfg := func() transcribe.Config { return transcribeConfig(settingsStore.Effective()) }
+	transcribeWorker := transcribe.NewWorker(database, guard, prober, transcribeCfg,
+		cfg.Transcribe.Concurrency, log, transcribe.WithNotify(hub.Broadcast))
+	settingsStore.Subscribe(func(_ *config.Config) { transcribeWorker.Kick() })
+	transcribeWorker.Start(ctx, 0)
+
 	// The one-off capture-time zone backfill (docs/configuration.md): started
 	// from Settings, joined before the database closes. Its edge
 	// re-resolution is the scan's own, so human edge reviews still win.
@@ -774,7 +784,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -822,7 +832,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -960,6 +970,14 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 			*dbUnsafeToClose = true
 		}
 	}
+	if transcribeWorker != nil {
+		// Same shape as the smart-search worker: each in-flight
+		// transcription ends with one short writer transaction, and the
+		// temporary audio file is removed outside it.
+		if !waitBounded(joinCtx, log, "transcribeWorker.Wait()", transcribeWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
 	if tzBackfillWorker != nil {
 		// Each page of the capture-time backfill ends with one short writer
 		// transaction; Wait also refuses new jobs.
@@ -1066,6 +1084,20 @@ func facesConfig(c config.Faces) faces.Config {
 // matching everything or lifting the documented cap, and a non-positive
 // frameIntervalSec or maxFramesPerClip falls back instead of silently
 // indexing every clip from a single frame.
+// transcribeConfig converts the settings view into the worker's config.
+// config.yaml values bypass the registry validators, so an out-of-range
+// maxDurationMin falls back to its default here.
+func transcribeConfig(c *config.Config) transcribe.Config {
+	maxDuration := c.Transcribe.MaxDurationMin
+	if maxDuration < 1 {
+		maxDuration = 120 // config.go default
+	}
+	return transcribe.Config{
+		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
+		Language: c.Transcribe.Language, MaxDurationMin: maxDuration,
+	}
+}
+
 func smartSearchConfig(c *config.Config) smartsearch.Config {
 	minScore, maxResults := c.SmartSearch.MinScorePercent, c.SmartSearch.MaxResults
 	if minScore < 1 || minScore > 99 {

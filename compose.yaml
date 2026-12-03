@@ -118,6 +118,8 @@ services:
       - proxy
       # Private link to the optional face-recognition service below.
       - faces
+      # Private link to the optional transcription engine below.
+      - transcribe
 
   # Optional face recognition (docs/people.md). Start it with
   # `docker compose --profile faces up -d`, then set faces.enabled and
@@ -145,11 +147,41 @@ services:
     networks:
       - faces
 
+  # Optional spoken-word transcription (docs/transcription.md). Start it
+  # with `docker compose --profile transcribe up -d`, then set
+  # transcribe.enabled and transcribe.url=http://branchdam-whisper:8000 in
+  # config.yaml or Settings. It is an OpenAI-compatible faster-whisper
+  # server: it has no authentication and receives audio of your footage, so
+  # it sits only on the private `transcribe` network -- no published port,
+  # no Traefik. (Not `internal: true`: it downloads its model on first use.)
+  # Pinned, like immich-machine-learning: branchDAM's client is tested
+  # against this tag's `verbose_json` shape. For a GPU, use
+  # `0.8.3-cuda-12.6.3` (or `0.8.3-cuda`) and add the compose GPU device
+  # reservation; the CPU default transcribes a few times slower than
+  # realtime for big-v3-turbo, so a long backlog takes hours.
+  branchdam-whisper:
+    profiles: ["transcribe"]
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
+    container_name: branchdam-whisper
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Preloads the model on first start. transcribe.model must name the
+      # same model; the default in config.go is this one.
+      - WHISPER__MODEL=Systran/faster-whisper-large-v3-turbo
+    volumes:
+      - whisper-model-cache:/home/ubuntu/.cache/huggingface/hub
+    networks:
+      - transcribe
+
 networks:
   proxy:
     external: true
   faces: {}
+  transcribe: {}
 
 volumes:
   branchdam-data:
   immich-model-cache:
+  whisper-model-cache:
