@@ -33,6 +33,10 @@ export const SHOOTS = [
   { slug: "midsummer", title: "Midsummer", palette: "dusk", date: "2026:06:28", first: 1401, frames: 6, body: 1, keywords: ["sunset", "festival"] },
 ];
 
+// The original the demo trashes after the scan (instance.mjs): a leaf, with no camera JPEG,
+// export, review copy, project reference, GPS, face or smart-search seed (media.test.mjs).
+export const DEMO_TRASHED_FILE = "DSC01305.ARW";
+
 const BODIES = [
   { make: "SONY", model: "ILCE-7RM5", serial: "4521337", lens: "FE 24-70mm F2.8 GM II", ext: "ARW" },
   { make: "FUJIFILM", model: "X-T5", serial: "2KQ04117", lens: "XF16-55mmF2.8 R LM WR", ext: "RAF" },

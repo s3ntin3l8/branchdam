@@ -106,8 +106,10 @@
   "audit-queue.desktop.dark.png": {
     "status": 200,
     "overflow": false,
-    "unnamed": 0,
-    "unnamedSample": [],
+    "unnamed": 1,
+    "unnamedSample": [
+      "a.shrink-0"
+    ],
     "offscreen": 0,
     "offscreenSample": [],
     "axe": [],
@@ -116,8 +118,10 @@
   "audit-queue.desktop.light.png": {
     "status": 200,
     "overflow": false,
-    "unnamed": 0,
-    "unnamedSample": [],
+    "unnamed": 1,
+    "unnamedSample": [
+      "a.shrink-0"
+    ],
     "offscreen": 0,
     "offscreenSample": [],
     "axe": [],
@@ -126,8 +130,10 @@
   "audit-queue.phone.dark.png": {
     "status": 200,
     "overflow": false,
-    "unnamed": 0,
-    "unnamedSample": [],
+    "unnamed": 1,
+    "unnamedSample": [
+      "a.shrink-0"
+    ],
     "offscreen": 0,
     "offscreenSample": [],
     "axe": [],
@@ -136,8 +142,10 @@
   "audit-queue.phone.light.png": {
     "status": 200,
     "overflow": false,
-    "unnamed": 0,
-    "unnamedSample": [],
+    "unnamed": 1,
+    "unnamedSample": [
+      "a.shrink-0"
+    ],
     "offscreen": 0,
     "offscreenSample": [],
     "axe": [],
