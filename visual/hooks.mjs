@@ -18,7 +18,7 @@ export async function beforeScene({ context, scene }) {
     await context.route("**/api/v1/storage-health", async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      const locations = body.locations.map((loc) => loc.name === "archive" ? {
+      const locations = body.locations.map((loc) => loc.tier === "TIER3_MASTER_ARCHIVE" ? {
         ...loc,
         watch: true,
         watcherBacklog: 12,
