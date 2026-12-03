@@ -181,6 +181,76 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
+  it("shows watcher metrics and warnings for a watched location with an access failure", async () => {
+    const watcherLastError = "watch /mnt/scratch/nested: too many open files";
+    vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
+      locations: [baseLocation({
+        isDegraded: true,
+        watcherBacklog: 12,
+        watcherDroppedEvents: 4,
+        watcherRestartCount: 2,
+        watcherLastError,
+      })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+
+    const accessWarning = (await screen.findByText("Location Access Failed")).parentElement;
+    const statsRow = screen.getByText("Max Concurrent Reads").parentElement!.parentElement!;
+    const backlog = within(statsRow).getByText("Watcher Backlog").parentElement!;
+    const dropped = within(statsRow).getByText("Dropped Events").parentElement!;
+    const restarts = within(statsRow).getByText("Watcher Restarts").parentElement!;
+    expect(backlog).toHaveTextContent("12");
+    expect(dropped).toHaveTextContent("4");
+    expect(restarts).toHaveTextContent("2");
+    const errorWarning = screen.getByText("Last Watcher Error").parentElement!;
+    expect(within(errorWarning).getByText(watcherLastError)).toBeVisible();
+    expect(accessWarning).toHaveClass("bg-red-950/50");
+    expect(errorWarning).toHaveClass("bg-red-950/50");
+    expect(dropped).toHaveClass("bg-red-950/50");
+  });
+
+  it("renders zero counts without warnings when a watched location omits telemetry", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+
+    const backlog = (await screen.findByText("Watcher Backlog")).parentElement!;
+    const dropped = screen.getByText("Dropped Events").parentElement!;
+    const restarts = screen.getByText("Watcher Restarts").parentElement!;
+    expect(backlog).toHaveTextContent("0");
+    expect(dropped).toHaveTextContent("0");
+    expect(restarts).toHaveTextContent("0");
+    expect(dropped).not.toHaveClass("bg-red-950/50");
+    expect(screen.queryByText("Last Watcher Error")).not.toBeInTheDocument();
+  });
+
+  it("hides watcher metrics and warnings when watch is disabled", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
+      locations: [baseLocation({
+        watch: false,
+        watcherBacklog: 12,
+        watcherDroppedEvents: 4,
+        watcherRestartCount: 2,
+        watcherLastError: "too many open files",
+      })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+
+    expect(await screen.findByText("Max Concurrent Reads")).toBeVisible();
+    expect(screen.queryByText("Watcher Backlog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Dropped Events")).not.toBeInTheDocument();
+    expect(screen.queryByText("Watcher Restarts")).not.toBeInTheDocument();
+    expect(screen.queryByText("Last Watcher Error")).not.toBeInTheDocument();
+    expect(screen.queryByText("too many open files")).not.toBeInTheDocument();
+  });
+
   it("only shows the purge control on prunable locations", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
       locations: [
