@@ -1,13 +1,14 @@
 name: Visual refresh
 
-# Weekly: regenerate the README screenshots (`make screenshots`) and, only when an image changed by more
-# than the pixel tolerance, open or update one rolling pull request from `bot/refresh-screenshots`. The `baselines`
-# job does the same for the committed visual baselines (`make visual-baseline`, PR from `bot/refresh-baselines`):
-# the safety net for a UI PR that moved a baseline scene and forgot `/update-baselines`. The mechanics, the
-# tolerance and the self-approval of the PR's held checks live in the shared workflow in s3ntin3l8/.github
-# (visual-refresh.yml); `workflow_dispatch` runs both on demand, and so does a `/refresh-screenshots` comment on a
-# pull request (the `issue_comment` trigger runs from the default branch; the shared workflow itself refuses a
-# commenter without write access).
+# Weekly: regenerate the README screenshots (`make screenshots`) and the committed visual baselines
+# (`make visual-baseline`) and, only when an image changed by more than the pixel tolerance, open or update one rolling
+# pull request from `bot/refresh-visuals`. One pull request for both, so accepting the new screenshots also moves the
+# baselines the visual check compares against: they never drift apart. The baselines part is the safety net for a UI
+# PR that moved a baseline scene and forgot `/update-baselines`. The mechanics, the tolerance and the self-approval of
+# the PR's held checks live in the shared workflow in s3ntin3l8/.github (visual-refresh.yml); `workflow_dispatch` runs
+# it on demand, and so does a `/refresh-visuals` comment on a pull request (`/refresh-screenshots` still works; the
+# `issue_comment` trigger runs from the default branch; the shared workflow itself refuses a commenter without write
+# access).
 on:
   schedule:
     - cron: "29 5 * * 1"
@@ -22,34 +23,22 @@ permissions:
 
 jobs:
   refresh:
-    # `issue_comment` fires for every comment in the repo: only a writer's `/refresh-screenshots` on a PR gets
-    # through (`author_association` is a noise filter; the shared workflow checks the collaborator permission).
-    # Keep this comment filter identical to the `baselines` job's: if they drift one job runs and the other skips.
-    if: ${{ !github.event.repository.fork && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/refresh-screenshots') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))) }}
+    # `issue_comment` fires for every comment in the repo: only a writer's `/refresh-visuals` (or the older
+    # `/refresh-screenshots`) on a PR gets through (`author_association` is a noise filter; the shared workflow checks
+    # the collaborator permission).
+    if: ${{ !github.event.repository.fork && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && (startsWith(github.event.comment.body, '/refresh-visuals') || startsWith(github.event.comment.body, '/refresh-screenshots')) && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))) }}
     uses: s3ntin3l8/.github/.github/workflows/visual-refresh.yml@main
     with:
       node-version: "26"
-      paths: "docs/screenshots"
-      title: "chore(uiux): refresh screenshots"
-      footer: "Out of date? Comment `/refresh-screenshots` on a pull request to regenerate this one and the baselines now (repository writers only)."
-
-  # After the screenshots job, never beside it: the shared workflow runs one refresh at a time per repo, and a
-  # third queued run would be dropped. `!cancelled()` so a failed screenshots refresh does not skip this one.
-  # A dispatch landing while the Monday run holds that group can drop this queued job (one pending run per
-  # group): it simply retries next Monday, or dispatch again. The shared workflow refuses any changed file that is
-  # not PNG or JSON, so a non-constant stamp in visual/baselines/.visual-kit would fail this job.
-  baselines:
-    needs: refresh
-    # Same comment filter as `refresh`: a job that `needs:` another and runs on `!cancelled()` is not skipped with it.
-    # Keep it identical to the `refresh` job's. A refused commenter gets one reply per job; that is the cost of
-    # `!cancelled()`, which lets baselines refresh even when the screenshots refresh failed.
-    if: ${{ !cancelled() && !github.event.repository.fork && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/refresh-screenshots') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))) }}
-    uses: s3ntin3l8/.github/.github/workflows/visual-refresh.yml@main
-    with:
-      node-version: "26"
-      target: visual-baseline
-      paths: visual/baselines
-      branch: bot/refresh-baselines
-      title: "chore(uiux): refresh visual baselines"
+      target: screenshots visual-baseline
+      paths: docs/screenshots visual/baselines
+      branch: bot/refresh-visuals
+      title: "chore(uiux): refresh screenshots and visual baselines"
+      # The shared workflow refuses any changed file that is not PNG (or JSON under json-paths), so a non-constant
+      # stamp in visual/baselines/.visual-kit would fail the run.
       allow-json: true
-      footer: "Out of date? Comment `/refresh-screenshots` on a pull request to regenerate this one and the screenshots now (repository writers only)."
+      json-paths: visual/baselines
+      command: /refresh-visuals
+      # Two full renders (screenshots, then baselines) in one job.
+      timeout-minutes: 60
+      footer: "Out of date? Comment `/refresh-visuals` on a pull request to regenerate this one now (repository writers only)."

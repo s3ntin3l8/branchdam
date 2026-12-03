@@ -68,7 +68,9 @@ routes are scene names or paths from `visual/scenes.json`). It renders the merge
 Read the changed and new shots and the deltas (axe, console errors, overflow, unnamed controls) and classify each
 diff as intended, regression or flake. Fix flake in the demo or `visual/hooks.mjs`, or give that one scene a
 `maxDiffPixels` with the reason; never raise the threshold globally. The PR description gets a **Visual check**
-section (routes, what changed and why, axe delta). A new page or state needs a scene in `visual/scenes.json`.
+section (routes, what changed and why, axe delta) and a `<!-- visual-expect: scene-a, scene-b -->` marker naming
+the scenes meant to change, so the CI comment can flag any other change as unexpected (a marker in the closing issue
+counts too). A new page or state needs a scene in `visual/scenes.json`.
 
 - **Determinism:** after changing the demo or a scene, `make visual-check REPEAT=2` must report no determinism
   failure. It relies on `DEMO_NOW` + `internal/clock` (skill §4) and one hash worker ordering the scan.
