@@ -1085,6 +1085,9 @@ type metadataConflictDTO struct {
 type GetAssetOutput struct {
 	Body struct {
 		AssetDTO
+		CaptureTimeSource string                `json:"captureTimeSource,omitempty"`
+		CaptureTz         string                `json:"captureTz,omitempty"`
+		CaptureTzSource   string                `json:"captureTzSource,omitempty"`
 		DuplicateCopies   []duplicateCopyDTO    `json:"duplicateCopies"`
 		MetadataConflicts []metadataConflictDTO `json:"metadataConflicts"`
 	}
@@ -1117,6 +1120,25 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			})
 		}
 		out.Body.AssetDTO = toAssetDTO(node)
+		for _, field := range []struct {
+			key   string
+			value *string
+		}{
+			{probe.CaptureTimeSourceMetadataKey, &out.Body.CaptureTimeSource},
+			{pipeline.CaptureTZMetadataKey, &out.Body.CaptureTz},
+			{pipeline.CaptureTZSourceMetadataKey, &out.Body.CaptureTzSource},
+		} {
+			value, err := q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+				NodeID: node.ID, Source: "internal", Key: field.key,
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return huma.Error500InternalServerError("get capture time metadata", err)
+			}
+			*field.value = value
+		}
 		scores, err := qualityScores(ctx, q, []int64{node.ID})
 		if err != nil {
 			return huma.Error500InternalServerError("get quality score", err)

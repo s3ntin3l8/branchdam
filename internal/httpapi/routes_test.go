@@ -1303,6 +1303,58 @@ func TestGetAssetNotFound(t *testing.T) {
 	}
 }
 
+func TestGetAssetCaptureTimeMetadata(t *testing.T) {
+	srv, database := fullTestServer(t)
+	ctx := context.Background()
+	locID := seedTestStorageLocation(t, srv, "archive", "/archive", "TIER3_MASTER_ARCHIVE", false)
+	captured := time.Unix(1000, 0)
+	for i, withProvenance := range []bool{false, true} {
+		result := pipeline.Result{
+			FileName: fmt.Sprintf("capture-%t.jpg", withProvenance),
+			FileExt:  "jpg", Size: 100, ModTime: captured, CapturedAt: &captured,
+		}
+		result.Path = filepath.Join("/archive", result.FileName)
+		result.FastHash = fmt.Sprintf("%016x", i)
+		if withProvenance {
+			result.CapturedAtSource = probe.CaptureSourceExifLocal
+			result.CaptureTZ = "Europe/Berlin"
+			result.CaptureTZSource = pipeline.CaptureTZGPS
+		}
+		if _, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{result}, 0); err != nil {
+			t.Fatal(err)
+		}
+		node, err := database.Reader.GetLiveNodeByPath(ctx, result.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rr := doJSON(t, srv.Handler(), http.MethodGet, fmt.Sprintf("/api/v1/assets/%d", node.ID), nil)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("get asset: %d %s", rr.Code, rr.Body)
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]string{
+			"captureTimeSource": "exif_local",
+			"captureTz":         "Europe/Berlin",
+			"captureTzSource":   "gps",
+		} {
+			raw, ok := body[key]
+			if !withProvenance {
+				if ok {
+					t.Errorf("asset without provenance returned %s = %s", key, raw)
+				}
+				continue
+			}
+			var got string
+			if err := json.Unmarshal(raw, &got); err != nil || got != want {
+				t.Errorf("%s = %s, want %q", key, raw, want)
+			}
+		}
+	}
+}
+
 func TestGetAssetDuplicateCopies(t *testing.T) {
 	srv, database := fullTestServer(t)
 	ctx := context.Background()

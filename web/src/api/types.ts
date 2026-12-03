@@ -197,6 +197,9 @@ export interface MetadataConflict {
 }
 
 export interface AssetDetail extends Asset {
+  captureTimeSource?: string;
+  captureTz?: string;
+  captureTzSource?: string;
   metadataConflicts: MetadataConflict[];
   duplicateCopies: {
     storageLocation: string;

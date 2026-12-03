@@ -295,7 +295,7 @@ var workersFields = []Field{
 		Get:      func(cfg *config.Config) any { return cfg.Workers.PerceptualHash },
 		Set:      func(cfg *config.Config, v any) error { cfg.Workers.PerceptualHash = v.(bool); return nil },
 		Editable: true,
-		Doc:      "Enables pHash extraction; Tier-3 heuristic matching depends on this.",
+		Doc:      "Enables pHash extraction for images and sampled video frames. Tier-3 heuristic matching depends on this.",
 	},
 }
 
