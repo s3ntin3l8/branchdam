@@ -1,13 +1,17 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetMediaPreview from "./AssetMediaPreview";
-import type { Asset, LineageResponse } from "../api/types";
+import { api } from "../api/client";
+import type { Asset, AssetTranscript, LineageResponse, TranscribeStatus } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     streamUrl: vi.fn((id: number) => `/api/v1/assets/${id}/stream`),
+    getTranscribeStatus: vi.fn(),
+    getAssetTranscript: vi.fn(),
   },
 }));
 
@@ -28,7 +32,37 @@ function asset(overrides: Partial<Asset> = {}): Asset {
   };
 }
 
+const status: TranscribeStatus = {
+  enabled: true, configured: true, reachable: true, model: "whisper", transcribed: 2, backlog: 1, failed: 0, skipped: 0,
+};
+const transcript: AssetTranscript = {
+  nodeId: 7,
+  language: "German",
+  model: "whisper",
+  state: "DONE",
+  segments: [
+    { startMs: 0, endMs: 2100, text: "Wir fliegen." },
+    { startMs: 2500, endMs: 4600, text: "Links ist die Gondel." },
+  ],
+};
+
+function renderPreview(props: React.ComponentProps<typeof AssetMediaPreview>) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <AssetMediaPreview {...props} />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
 describe("AssetMediaPreview", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getTranscribeStatus).mockResolvedValue({ ...status, enabled: false });
+    vi.mocked(api.getAssetTranscript).mockResolvedValue(transcript);
+  });
+
   it("previews an image from its thumbnail and streams the master only in the lightbox", async () => {
     render(<AssetMediaPreview asset={asset()} />);
 
@@ -58,7 +92,7 @@ describe("AssetMediaPreview", () => {
   });
 
   it("plays video from the stream with the thumbnail as poster", () => {
-    render(<AssetMediaPreview asset={asset({ fileName: "clip.mp4", fileExt: "mp4" })} />);
+    renderPreview({ asset: asset({ fileName: "clip.mp4", fileExt: "mp4" }) });
     const video = screen.getByTestId("asset-video-player");
     expect(video).toHaveAttribute("poster", "/api/v1/assets/7/thumbnail");
     expect(video.querySelector("source")).toHaveAttribute("src", "/api/v1/assets/7/stream");
@@ -66,7 +100,7 @@ describe("AssetMediaPreview", () => {
   });
 
   it("plays audio from the stream", () => {
-    render(<AssetMediaPreview asset={asset({ fileName: "take.wav", fileExt: "wav" })} />);
+    renderPreview({ asset: asset({ fileName: "take.wav", fileExt: "wav" }) });
     expect(screen.getByTestId("asset-audio-player")).toHaveAttribute("src", "/api/v1/assets/7/stream");
   });
 
@@ -95,7 +129,7 @@ describe("AssetMediaPreview", () => {
         },
       ],
     };
-    render(<AssetMediaPreview asset={original} lineage={lineage} />);
+    renderPreview({ asset: original, lineage });
 
     const source = () => screen.getByTestId("asset-video-player").querySelector("source");
     expect(source()).toHaveAttribute("src", "/api/v1/assets/1/stream");
@@ -103,5 +137,66 @@ describe("AssetMediaPreview", () => {
     await userEvent.click(screen.getByRole("button", { name: /proxy \(mp4\)/i }));
     expect(source()).toHaveAttribute("src", "/api/v1/assets/2/stream");
     expect(screen.getByText(/viewing linked proxy: clip_proxy\.mp4/i)).toBeInTheDocument();
+  });
+
+  it("shows, filters and seeks to transcript segments", async () => {
+    vi.mocked(api.getTranscribeStatus).mockResolvedValue(status);
+    renderPreview({ asset: asset({ fileExt: "mp4" }), startMs: 2500 });
+    const video = screen.getByTestId<HTMLVideoElement>("asset-video-player");
+    expect(video.querySelector("source")).toHaveAttribute("src", "/api/v1/assets/7/stream#t=2.5");
+
+    const panel = await screen.findByRole("region", { name: "Transcript" });
+    expect(within(panel).getByText("Language: German · Model: whisper")).toBeInTheDocument();
+    expect(within(panel).getByText("Wir fliegen.")).toBeInTheDocument();
+    await userEvent.type(within(panel).getByRole("searchbox"), "GONDEL");
+    expect(within(panel).queryByText("Wir fliegen.")).not.toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Seek to 0:02 Links ist die Gondel." }));
+    expect(video.currentTime).toBe(2.5);
+
+    fireEvent.error(video.querySelector("source")!);
+    expect(within(panel).getByText("0:02")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
+
+    fireEvent.loadedMetadata(video);
+    expect(within(panel).getByRole("button", { name: /seek to 0:02/i })).toBeInTheDocument();
+  });
+
+  it("shows the timestamps for footage without a playable preview", async () => {
+    vi.mocked(api.getTranscribeStatus).mockResolvedValue(status);
+    renderPreview({ asset: asset({ fileName: "clip.braw", fileExt: "braw" }), startMs: 2500 });
+
+    const panel = await screen.findByRole("region", { name: "Transcript" });
+    expect(within(panel).getByText("0:02")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("Transcript match at 0:02")).toBeInTheDocument();
+  });
+
+  it("hides the panel and skips the transcript request when disabled", async () => {
+    const client = renderPreview({ asset: asset({ fileExt: "mp4" }) });
+    await waitFor(() => expect(client.getQueryState(["transcribe-status"])?.status).toBe("success"));
+
+    expect(screen.queryByRole("region", { name: "Transcript" })).not.toBeInTheDocument();
+    expect(api.getAssetTranscript).not.toHaveBeenCalled();
+  });
+
+  it("finds the inherited transcript on a telemetry proxy without a time link", async () => {
+    vi.mocked(api.getTranscribeStatus).mockResolvedValue(status);
+    vi.mocked(api.getAssetTranscript).mockResolvedValue({ ...transcript, sourceNodeId: 1 });
+    const sidecar = asset({ fileName: "clip.srt", fileExt: "srt" });
+    renderPreview({
+      asset: sidecar,
+      lineage: {
+        rootId: sidecar.id,
+        nodes: [asset({ id: 1, fileName: "clip.mp4", fileExt: "mp4" }), sidecar],
+        edges: [{
+          id: 9, sourceNodeId: 1, targetNodeId: sidecar.id, relationshipType: "PROXY_OF",
+          confidence: 1, reviewState: "AUTO_ACCEPTED", resolver: "test",
+        }],
+      },
+    });
+
+    expect(await screen.findByRole("region", { name: "Transcript" })).toHaveTextContent("Links ist die Gondel.");
+    expect(api.getAssetTranscript).toHaveBeenCalledWith(sidecar.id);
   });
 });

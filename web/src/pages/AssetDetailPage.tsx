@@ -621,6 +621,8 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
   // be a 400, so like the id it must be a whole number in range.
   const rawDepth = Number(searchParams.get("depth"));
   const depth = Number.isInteger(rawDepth) && rawDepth >= 1 && rawDepth <= 5 ? rawDepth : 2;
+  const rawStartMs = searchParams.get("startMs");
+  const startMs = rawStartMs && /^\d+$/.test(rawStartMs) ? Number(rawStartMs) : NaN;
 
   const { data: asset, isLoading, isError, error, refetch, isFetching } = useAsset(assetId);
   const { data: lineage, isLoading: isLineageLoading } = useAssetLineage(assetId, depth);
@@ -713,7 +715,11 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
 
       <section>
         <h2 className="mb-2 text-sm font-medium text-neutral-400">Media Preview</h2>
-        <AssetMediaPreview asset={asset} lineage={lineage} />
+        <AssetMediaPreview
+          asset={asset}
+          lineage={lineage}
+          startMs={Number.isSafeInteger(startMs) ? startMs : undefined}
+        />
         <AssetCaptureTime asset={asset} />
       </section>
 

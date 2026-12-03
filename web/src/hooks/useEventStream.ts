@@ -127,10 +127,10 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         for (const key of TAG_RULE_QUERY_KEYS) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
-        // Re-probes, smart-search updates and clock offsets can change these totals.
+        // Re-probes, search index updates and clock offsets can change these totals.
         const saved = queryClient.getQueryData<{ collections: Collection[] }>(["collections"]);
         for (const { id, query } of saved?.collections ?? []) {
-          if (query.hasMetadataConflicts || query.smart || query.capturedFrom || query.capturedTo) {
+          if (query.hasMetadataConflicts || query.smart || query.q || query.capturedFrom || query.capturedTo) {
             void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
           }
         }
@@ -138,6 +138,8 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // Smart search status (Settings card, the asset list's search mode):
         // a settings write or an index change elsewhere.
         void queryClient.invalidateQueries({ queryKey: ["smart-search-status"] });
+        void queryClient.invalidateQueries({ queryKey: ["transcribe-status"] });
+        void queryClient.invalidateQueries({ queryKey: ["asset-transcript"] });
       }, 200);
     };
 
