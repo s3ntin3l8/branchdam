@@ -223,8 +223,9 @@ export async function settle({ page, scene }) {
       const places = page.locator("section#places");
       if (await places.count()) await places.evaluate((el) => el.scrollIntoView({ block: "start" }));
     }
-    // The app scrolls smoothly: wait until <main> has held its position for half a second.
-    await page.evaluate(async () => {
+    // The app scrolls smoothly: wait until <main> has held its position for half a second, and fail like the layout
+    // check above rather than shoot mid-scroll.
+    const settled = await page.evaluate(async () => {
       const main = document.querySelector("main");
       let last = -1;
       let steady = 0;
@@ -234,7 +235,9 @@ export async function settle({ page, scene }) {
         steady = top === last ? steady + 1 : 0;
         last = top;
       }
+      return steady >= 5;
     });
+    if (!settled) throw new Error(`${scene.name}: the page keeps scrolling to #places`);
   }
 
   if (scene.name === "asset-capture-clock") {
