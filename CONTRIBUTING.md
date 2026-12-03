@@ -65,10 +65,18 @@ The screenshots and the per-change visual check run in a pinned
   `visual/baselines/` and pushes one commit of the images that really changed to that branch.
 - **Weekly refresh** (`visual-refresh.yml`, Mondays, or run it from the Actions tab): regenerates the README images
   and the baselines and, only when one changed by more than the pixel tolerance, opens or updates one pull request
-  each (`bot/refresh-screenshots`, `bot/refresh-baselines`). Review the images, then merge or close it.
-- **`/refresh-screenshots`**: comment it on a pull request (write access) to run that same refresh on demand, so a
-  stale refresh pull request can be regenerated without waiting for Monday. The refresh pull requests carry this
-  reminder in their description.
+  for both (`bot/refresh-visuals`, a table per folder). Merging it moves the baselines together with the screenshots,
+  so the visual check never compares against a stale reference. Review the images, then merge or close it.
+- **`/refresh-visuals`** (or the older `/refresh-screenshots`): comment it on a pull request (write access) to run that
+  same refresh on demand, so a stale refresh pull request can be regenerated without waiting for Monday. The refresh
+  pull request carries this reminder in its description.
+- **Speed:** `"workers": 3` in `scenes.json` renders three shots at once against the one demo; a scene whose steps
+  change the demo's data needs `"serial": true` (it then renders alone, after the rest). Every push to `main` renders
+  that commit as the base and caches it (the run also renders it as the head, so it costs two renders,
+  s3ntin3l8/visual-kit#54), and a pull request whose merge base is cached renders only its own side.
+- **Expected changes:** put `<!-- visual-expect: scene-a, scene-b -->` (scene names from `scenes.json`) in the pull
+  request description or in the issue it closes. The check's comment then sorts the changed scenes into expected,
+  unexpected and expected-but-unchanged; an unexpected change needs a reason in the pull request or a fix.
 - **`baseHarness`** renders the base with the head's `scripts/demo` and the merge base's server and web app, so a PR
   that fixes the demo isn't compared against the bug it fixes. A PR that changes `scripts/demo` together with code it
   depends on can fail to start its base demo; then every scene reports "new" (the reason is only a stderr line).
