@@ -42,9 +42,9 @@ updates:
         patterns:
           - "*"
 
-  # The visual-kit image `make screenshots` / `make visual-check` render in (visual/Dockerfile). A bump moves the
-  # browser and fonts, so it recaptures the check's base and can make the committed baselines stale: regenerate
-  # them (`make visual-baseline`, or `/update-baselines` on the PR) in the same change if the shots move.
+  # The visual-kit image the screenshots and visual checks render in (visual/Dockerfile), pinned to an exact
+  # release: the renderer is part of every baseline. A bump PR regenerates its own baselines
+  # (visual-bump-baselines.yml dispatches /update-baselines for it), so review its visual report and merge.
   - package-ecosystem: "docker"
     directory: "/visual"
     schedule:

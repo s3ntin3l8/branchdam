@@ -62,7 +62,7 @@ The screenshots and the per-change visual check run in a pinned
 - **On a pull request** the visual check runs for UI changes (advisory) and posts its report as a comment, with a
   separate `visual / health` check for new console errors and serious axe findings.
 - **`/update-baselines`**: comment it on a pull request (write access, branch in this repository) and CI regenerates
-  `visual/baselines/` and pushes one commit of the images that really changed to that branch.
+  `visual/baselines/` and pushes one commit of the images that really changed to that branch. A visual-kit bump from Dependabot gets this automatically (`visual-bump-baselines.yml`), so it arrives with its baselines regenerated.
 - **Weekly refresh** (`visual-refresh.yml`, Mondays, or run it from the Actions tab): regenerates the README images
   and the baselines and, only when one changed by more than the pixel tolerance, opens or updates one pull request
   for both (`bot/refresh-visuals`, a table per folder). Merging it moves the baselines together with the screenshots,
