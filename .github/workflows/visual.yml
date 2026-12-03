@@ -45,6 +45,6 @@ jobs:
     with:
       node-version: "26"
       timeout-minutes: 45
-      # A main run compares a commit with itself, so its health verdict says nothing; only pull requests get the gate.
-      health-gate: ${{ github.event_name == 'pull_request' }}
+      # A main run compares a commit with itself, so its health verdict says nothing: the gate is for everything else.
+      health-gate: ${{ github.event_name != 'push' }}
       baselines-hint: true
