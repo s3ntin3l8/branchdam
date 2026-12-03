@@ -139,6 +139,30 @@ describe("formatEvidence", () => {
     });
   });
 
+  it("groups clip_similarity evidence with frames in seconds", () => {
+    const ev = formatEvidence(
+      JSON.stringify({
+        clip_similarity: {
+          score: 0.9612,
+          frameMs: 4000,
+          cand_frameMs: 12500,
+          camera_model: "FX3",
+          hamming_distance: 6,
+          duration_ratio: 0.968,
+        },
+      }),
+    );
+    expect(structured(ev).groups[0].label).toBe("Visually similar (CLIP)");
+    expect(rowsOf(ev, "clip_similarity")).toEqual({
+      "Visual similarity": "0.961",
+      "Frame (child)": "4s",
+      "Frame (candidate)": "12.5s",
+      "Camera model": "FX3",
+      "pHash distance (at match)": "6 bits",
+      "Duration ratio": "0.968",
+    });
+  });
+
   it("groups project_sidecar evidence", () => {
     const ev = formatEvidence(
       JSON.stringify({

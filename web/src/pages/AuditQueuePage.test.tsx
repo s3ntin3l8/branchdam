@@ -114,6 +114,33 @@ describe("AuditQueuePage", () => {
     });
   });
 
+  it("labels a CLIP lineage proposal as visually similar and shows its evidence", async () => {
+    vi.mocked(api.listAuditQueue).mockResolvedValue({
+      entries: [
+        {
+          id: 4,
+          sourceNodeId: 11,
+          targetNodeId: 21,
+          relationshipType: "DERIVED_FROM",
+          confidence: 0.69,
+          tier: 3,
+          resolver: "clip_similarity",
+          evidenceJson: JSON.stringify({ clip_similarity: { score: 0.96, frameMs: 4000, cand_frameMs: 9000 } }),
+          parentAlive: true,
+          parentMissing: false,
+          sourceNode: { id: 11, nodeUuid: "uuid-11", fileName: "A001.MXF", filePath: "/a", thumbState: "READY" },
+          targetNode: { id: 21, nodeUuid: "uuid-21", fileName: "final.mp4", filePath: "/b", thumbState: "READY" },
+        },
+      ],
+      total: 1,
+    });
+    renderWithClient(<AuditQueuePage />);
+
+    expect(await screen.findByText("visually similar")).toBeInTheDocument();
+    expect(screen.getByText("Visually similar (CLIP)")).toBeInTheDocument();
+    expect(screen.getByText(/Frame \(candidate\)/)).toBeInTheDocument();
+  });
+
   it("renders nested per-resolver evidence as labelled groups, never [object Object]", async () => {
     vi.mocked(api.listAuditQueue).mockResolvedValue({
       entries: [

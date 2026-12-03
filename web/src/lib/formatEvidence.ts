@@ -34,6 +34,7 @@ export const RESOLVER_LABELS: Readonly<Record<string, string>> = {
   filename_stem: "Filename stem",
   heuristic_spatial_temporal: "Spatial-temporal heuristic",
   project_sidecar: "Project sidecar",
+  clip_similarity: "Visually similar (CLIP)",
 };
 
 export const SIGNAL_LABELS: Readonly<Record<string, string>> = {
@@ -64,6 +65,12 @@ export const SIGNAL_LABELS: Readonly<Record<string, string>> = {
   raw_reference: "Raw reference",
   role: "Role",
   match_type: "Match type",
+  // clip_similarity
+  score: "Visual similarity",
+  frameMs: "Frame (child)",
+  cand_frameMs: "Frame (candidate)",
+  camera_model: "Camera model",
+  duration_ratio: "Duration ratio",
   // flat evidence
   reason: "Reason",
 };
@@ -114,6 +121,9 @@ function formatNumber(key: string, n: number): string {
       return `${trimNumber(n, 1)}s`;
     case "hamming_distance":
       return `${n} bits`;
+    case "frameMs":
+    case "cand_frameMs":
+      return `${trimNumber(n / 1000, 1)}s`;
     default:
       return Number.isInteger(n) ? String(n) : trimNumber(n, 3);
   }

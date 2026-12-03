@@ -85,6 +85,44 @@ assets").
   vectors after a model change. Once the worker resets it, requests see a partial index (a
   partial ranking, or `no_smart_vectors`) until the reload finishes.
 
+## Lineage proposals
+
+With `graph.clipLineage.enabled` (off by default) the frame vectors also propose lineage
+for an export the deterministic resolvers could not link: renamed, re-encoded, XMP dropped,
+sometimes re-timed (`graph.ClipSimilarityResolver`, `internal/graph/clip.go`).
+
+- **When.** For a node still `UNLINKED` after Tiers 1–3: at the end of every resolve (scan,
+  upload, agent) and right after the worker indexes the node's vectors. Only while smart
+  search is usable and the index holds vectors for both nodes. Scoring runs on the reader
+  and the in-memory index with no transaction open; the proposals are then upserted in one
+  short writer transaction that re-checks the child is still `UNLINKED` and the pair still
+  unrelated.
+- **Existing library.** Turning the setting on (or lowering `minScore`) proposes nothing for
+  assets already indexed until they are resolved again: run a full scan.
+- **Not a dead end.** A node whose only open edges are CLIP proposals still counts as
+  unlinked for the reverse-lineage pass, so a master arriving later still links it by
+  filename, XMP or project reference.
+- **Child.** An export-role file (`jpg`, `jpeg`, `mp4`, `mov`) that is not a RAW, a camera
+  original, a proxy, or on a Tier-3 master archive.
+- **Candidates.** Live masters (still or camera RAW, or anything on a Tier-3 master archive)
+  captured no later than the child (the child's corrected capture time, else its file
+  mtime; a master without a capture time passes), at least 90 percent of the child's
+  duration (an unknown duration passes), and with no edge at all to or from the child, of
+  any relationship type or review state: a `REJECTED` pair is never proposed again. The best
+  `maxCandidates` (k, default 5) by best frame-to-frame cosine at or above `minScore`
+  (default 90 percent) are proposed.
+- **Confidence.** The cosine maps linearly from `minScore`..1 onto 0.50..0.75; agreement adds
+  bonuses (same camera model +0.03, pHash within 10 bits +0.04 or within 20 bits +0.02,
+  durations within 5 percent +0.02). It is hard-capped at 0.84, below the Tier-3
+  auto-accept threshold of 0.85, so every edge is `NEEDS_REVIEW`, Tier 3, resolver
+  `clip_similarity`, and never a prune path until a human confirms it.
+- **Evidence.** `{"clip_similarity": {"score", "frameMs", "cand_frameMs", ...}}`: the cosine,
+  the child's and the master's frame of the best pair, and each bonus that fired. The review
+  queue shows it with a "visually similar" label.
+- **Tuning.** Image-to-image cosines run much higher than text-to-image ones. The default
+  of 90 percent is a conservative starting point, not a value measured on a real library:
+  tune it on yours, lowering it to see more, weaker proposals.
+
 ## Quality scores
 
 Culling signals for finding the sharp, well-exposed takes of a shoot. The smart-search

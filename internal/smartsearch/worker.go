@@ -80,6 +80,7 @@ type Worker struct {
 	pool      *workers.Pool[int64]
 	pooled    bool
 	notify    func()
+	indexed   func(ctx context.Context, nodeID int64)
 
 	// Tag rules (rules.go): ruleGen counts sweep requests; sweptGen and
 	// sweptModel record the last successful sweep (sweptFailing: the rules
@@ -113,6 +114,13 @@ func WithFrameSource(fs faces.FrameSource) Option { return func(w *Worker) { w.f
 // WithNotify sets the callback run after tag rules changed asset tags
 // (normally sse.Hub.Broadcast).
 func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
+
+// WithIndexed sets a callback run after a node's fresh vectors are in the
+// index, outside any transaction (normally CLIP-assisted lineage
+// proposals, graph.Engine.ProposeClipLineage).
+func WithIndexed(fn func(ctx context.Context, nodeID int64)) Option {
+	return func(w *Worker) { w.indexed = fn }
+}
 
 // WithBatchSize overrides DefaultBatchSize.
 func WithBatchSize(n int) Option {
@@ -463,6 +471,9 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 			w.log.Warn("smartsearch: index node", "node", row.ID, "err", err)
 		} else {
 			w.applyNode(ctx, model, rules, row.ID)
+			if w.indexed != nil {
+				w.indexed(ctx, row.ID)
+			}
 		}
 	}
 	return res.state, nil
