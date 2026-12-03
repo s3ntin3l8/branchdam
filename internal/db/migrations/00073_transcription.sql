@@ -84,7 +84,22 @@ CREATE TRIGGER transcript_segments_fts_delete AFTER DELETE ON transcript_segment
 END;
 -- +goose StatementEnd
 
+-- No query updates a segment today, but an in-place correction (the shape a
+-- "fix a mistranscription" feature would take) must not leave the old words
+-- indexed. Rebuild the node's row like the transcripts triggers do rather
+-- than only deleting it: a one-segment update would otherwise drop the rest
+-- of the node's words out of the index.
+-- +goose StatementBegin
+CREATE TRIGGER transcript_segments_fts_update AFTER UPDATE ON transcript_segments BEGIN
+    DELETE FROM transcript_fts WHERE rowid = new.node_id;
+    INSERT INTO transcript_fts(rowid, text)
+    SELECT new.node_id, coalesce(group_concat(text, ' '), '')
+    FROM transcript_segments WHERE node_id = new.node_id;
+END;
+-- +goose StatementEnd
+
 -- +goose Down
+DROP TRIGGER transcript_segments_fts_update;
 DROP TRIGGER transcript_segments_fts_delete;
 DROP TRIGGER transcripts_fts_update;
 DROP TRIGGER transcripts_fts_insert;
