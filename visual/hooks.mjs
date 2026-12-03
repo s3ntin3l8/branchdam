@@ -212,6 +212,31 @@ export async function settle({ page, scene }) {
       throw new Error(`${scene.name}: ${err.message.split("\n")[0]}`);
     });
 
+  if (scene.name === "settings-places") {
+    // A viewport shot (it is also a README image, so the page around the section stays in frame). The `#places` hash
+    // scrolls <main> on mount, while the settings above are still loading, so where it landed varied between captures.
+    // Once the page is still, go there again the app's own way: its nav link (desktop) scrolls and marks Places active;
+    // the phone layout has no settings nav, so scroll the section to the top there.
+    const link = page.locator('a[href="#places"]:visible');
+    if (await link.count()) await link.first().click();
+    else {
+      const places = page.locator("section#places");
+      if (await places.count()) await places.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    }
+    // The app scrolls smoothly: wait until <main> has held its position for half a second.
+    await page.evaluate(async () => {
+      const main = document.querySelector("main");
+      let last = -1;
+      let steady = 0;
+      for (let i = 0; i < 40 && steady < 5; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const top = main ? main.scrollTop : window.scrollY;
+        steady = top === last ? steady + 1 : 0;
+        last = top;
+      }
+    });
+  }
+
   if (scene.name === "asset-capture-clock") {
     // The app scrolls inside <main>, so the document is only as tall as the viewport and visual-kit clamps the
     // target's padding to it. Left to scrollIntoViewIfNeeded, this tall card can end flush with the viewport's
