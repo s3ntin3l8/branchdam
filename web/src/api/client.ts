@@ -20,12 +20,14 @@ import type {
   TranscribeStatus,
   LLMStatus,
   LLMTestResult,
+  OcrStatus,
   PersonCount,
   AssetQueryParams,
   AssetSyncStatus,
   AssetTag,
   AssetTrackGeoJSON,
   AssetTranscript,
+  AssetOcr,
   AuditEntry,
   AuditQueryParams,
   AuditQueueParams,
@@ -371,6 +373,8 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/assets/${id}/transcript/summary`, { method: "POST" }),
   getLLMStatus: () => request<LLMStatus>("/api/v1/llm/status"),
   testLLMConnection: () => request<LLMTestResult>("/api/v1/llm/test", { method: "POST" }),
+  getAssetOcr: (id: number) => request<AssetOcr>(`/api/v1/assets/${id}/ocr`),
+  getOcrStatus: () => request<OcrStatus>("/api/v1/ocr/status"),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);

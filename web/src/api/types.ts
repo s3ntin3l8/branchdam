@@ -188,6 +188,9 @@ export interface Asset {
   // transcriptMatch: set on a list result the spoken-word search found:
   // the earliest matching segment (docs/transcription.md).
   transcriptMatch?: TranscriptMatch;
+  // ocrMatch: set on a list result the on-screen-text search found: the
+  // earliest matching line (docs/ocr.md).
+  ocrMatch?: OcrMatch;
 }
 
 export interface MetadataConflict {
@@ -277,6 +280,45 @@ export interface LLMStatus {
 export interface LLMTestResult {
   ok: boolean;
   error?: string;
+}
+
+// One recognised on-screen line at a moment in the asset
+// (GET /api/v1/assets/{id}/ocr, docs/ocr.md). frameMs is 0 for a still.
+export interface OcrLine {
+  frameMs: number;
+  text: string;
+  confidence: number;
+}
+
+// A list result matched through its on-screen text (q=): the earliest
+// matching line's frame offset and text.
+export interface OcrMatch {
+  frameMs: number;
+  text: string;
+}
+
+// GET /api/v1/assets/{id}/ocr. A proxy returns its master's lines and
+// names it in sourceNodeId.
+export interface AssetOcr {
+  nodeId: number;
+  sourceNodeId?: number;
+  state: "DONE" | "FAILED" | "SKIPPED";
+  error?: string;
+  lines: OcrLine[];
+}
+
+// GET /api/v1/ocr/status (docs/ocr.md).
+export interface OcrStatus {
+  enabled: boolean;
+  // ocr.url is set.
+  configured: boolean;
+  reachable: boolean;
+  minConfidence: number;
+  maxFramesPerClip: number;
+  scanned: number;
+  backlog: number;
+  failed: number;
+  skipped: number;
 }
 
 // GET /api/v1/transcribe/status (docs/transcription.md).

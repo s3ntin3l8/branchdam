@@ -101,6 +101,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/people", s.handleListPeople)
 	huma.Get(api, "/api/v1/assets/{id}/faces", s.handleAssetFaces)
 	huma.Get(api, "/api/v1/assets/{id}/transcript", s.handleAssetTranscript)
+	huma.Get(api, "/api/v1/assets/{id}/ocr", s.handleAssetOcr)
 	huma.Get(api, "/api/v1/faces/status", s.handleFaceStatus)
 	huma.Get(api, "/api/v1/smart-search/status", s.handleSmartSearchStatus)
 	huma.Get(api, "/api/v1/transcribe/status", s.handleTranscribeStatus)
@@ -108,6 +109,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/assets/{id}/transcript/summary", s.handleRequeueTranscriptSummary)
 	huma.Get(api, "/api/v1/llm/status", s.handleLLMStatus)
 	huma.Post(api, "/api/v1/llm/test", s.handleLLMTest)
+	huma.Get(api, "/api/v1/ocr/status", s.handleOcrStatus)
 	huma.Get(api, "/api/v1/faces/clusters", s.handleListFaceClusters)
 	huma.Get(api, "/api/v1/faces/clusters/{id}", s.handleFaceClusterAppearances)
 	huma.Put(api, "/api/v1/faces/clusters/{id}", s.handleNameFaceCluster)
@@ -481,6 +483,10 @@ type assetDTO struct {
 	// the earliest matching segment's offset in milliseconds and its text
 	// (docs/transcription.md).
 	TranscriptMatch *transcriptMatchDTO `json:"transcriptMatch,omitempty"`
+	// OcrMatch is set on a list result the on-screen-text search found: the
+	// earliest matching line's frame offset in milliseconds and its text
+	// (docs/ocr.md).
+	OcrMatch *ocrMatchDTO `json:"ocrMatch,omitempty"`
 }
 
 // qualityScores reads the quality:score of the given nodes in one query.
@@ -800,6 +806,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if err != nil {
 		return nil, err
 	}
+	ocrMatches, err := s.annotateOcrMatches(ctx, rows, f.ocrSources, in.Q)
+	if err != nil {
+		return nil, err
+	}
 
 	out := &ListAssetsOutput{}
 	out.Body.Assets = make([]assetDTO, len(rows))
@@ -810,6 +820,9 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		}
 		if m, ok := transcriptMatches[r.ID]; ok {
 			out.Body.Assets[i].TranscriptMatch = &m
+		}
+		if m, ok := ocrMatches[r.ID]; ok {
+			out.Body.Assets[i].OcrMatch = &m
 		}
 		if v, ok := scores[r.ID]; ok {
 			out.Body.Assets[i].QualityScore = &v
@@ -830,17 +843,24 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		return f, nil, err
 	}
 
-	// Spoken words are part of q=: a transcript FTS hit joins the list's
-	// hits as its own match list, so a word only said in a clip finds it.
+	// Spoken words and on-screen text are part of q=: both auxiliary FTS
+	// indexes contribute hits to the list's own match list, so a word only
+	// said or only shown in a clip finds it. A node found through both
+	// indexes appears once in the merged list.
 	if strings.TrimSpace(in.Q) != "" {
-		hits, sources, err := s.transcriptHits(ctx, f.ftsQuery.String)
+		transcriptHits, transcriptSources, err := s.transcriptHits(ctx, f.ftsQuery.String)
 		if err != nil {
 			return f, nil, err
 		}
-		if f.transcript, err = encodeTranscriptMatches(hits); err != nil {
-			return f, nil, huma.Error500InternalServerError("encode transcript matches", err)
+		ocrHits, ocrSources, err := s.ocrHits(ctx, f.ftsQuery.String)
+		if err != nil {
+			return f, nil, err
 		}
-		f.transcriptSources = sources
+		if f.transcript, err = encodeTranscriptMatches(mergeSearchHits(transcriptHits, ocrHits)); err != nil {
+			return f, nil, huma.Error500InternalServerError("encode text matches", err)
+		}
+		f.transcriptSources = transcriptSources
+		f.ocrSources = ocrSources
 	}
 
 	var smartBy map[int64]smartsearch.Match
@@ -951,13 +971,19 @@ type assetFilters struct {
 	// smart is the encoded [[nodeID, score], ...] matches of a smart
 	// search, set by prepareAssetSearch after ranking; NULL otherwise.
 	smart sql.NullString
-	// transcript is the same encoding of the spoken-word FTS hits of q=
+	// transcript is the query's auxiliary text matches encoded as
+	// [[nodeID, score], ...]: spoken-word and on-screen-text FTS hits merged
 	// (a proxy already resolved to its master), NULL when q is blank or
-	// nothing matched. transcriptSources maps a hit to the node whose
-	// transcript matched it, for the page annotation.
+	// nothing matched. transcriptSources maps a spoken-word hit to the node
+	// whose transcript matched it, for the page annotation; the SQL
+	// parameter keeps its original name because it predates OCR.
 	transcript        sql.NullString
 	transcriptSources map[int64]int64
-	sortKey           string
+	// ocrSources maps an on-screen-text hit to the node whose OCR matched
+	// it, for the page annotation. The hit itself is merged into transcript
+	// above, so the list query needs no second match parameter.
+	ocrSources map[int64]int64
+	sortKey    string
 	// meta is the capture-range, rating and label filters; they apply on
 	// both paths, like q.
 	meta metadataFilters

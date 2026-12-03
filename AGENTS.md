@@ -106,6 +106,7 @@ section (routes, what changed and why, axe delta). A new page or state needs a s
 | `internal/metadata` | Pure planning of which EXIF/XMP identity tags a child inherits from its parent |
 | `internal/mediatype` | Shared filename extension registry for images, still RAW, video, camera-original video, audio, and sidecars |
 | `internal/naming` | Filename-stem normalization and the ingest naming template, shared by pipeline and graph |
+| `internal/ocr` | Opt-in on-screen text recognition: a PaddleOCR serving (`POST /ocr`) client and the background worker over sampled video frames and still images; lines are FTS-indexed, proxies resolve to their master's lines, and a `Scene`/`Take` slate proposes the video production fields at low precedence (`docs/ocr.md`) |
 | `internal/pairing` | Per-device API key mint/rotate/revoke for agent auth; QR credential sealing; rotated-key delivery through the handshake and adoption on first use |
 | `internal/projectfile` | Tier-1 project-file parsers (`.dam.json`, `.drp`, `.fcpxml`, `.edl`, `.prproj`) |
 | `internal/qr` | SVG QR rendering for companion pairing |

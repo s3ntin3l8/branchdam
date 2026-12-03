@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetMediaPreview from "./AssetMediaPreview";
 import { api } from "../api/client";
-import type { Asset, AssetTranscript, LineageResponse, TranscribeStatus } from "../api/types";
+import type { Asset, AssetTranscript, AssetOcr, LineageResponse, OcrStatus, TranscribeStatus } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -12,6 +12,8 @@ vi.mock("../api/client", () => ({
     streamUrl: vi.fn((id: number) => `/api/v1/assets/${id}/stream`),
     getTranscribeStatus: vi.fn(),
     getAssetTranscript: vi.fn(),
+    getOcrStatus: vi.fn(),
+    getAssetOcr: vi.fn(),
   },
 }));
 
@@ -45,6 +47,18 @@ const transcript: AssetTranscript = {
     { startMs: 2500, endMs: 4600, text: "Links ist die Gondel." },
   ],
 };
+const ocrStatus: OcrStatus = {
+  enabled: true, configured: true, reachable: true, minConfidence: 60, maxFramesPerClip: 20,
+  scanned: 4, backlog: 1, failed: 0, skipped: 0,
+};
+const assetOcr: AssetOcr = {
+  nodeId: 7,
+  state: "DONE",
+  lines: [
+    { frameMs: 1000, text: "SZENE 12 TAKE 3", confidence: 0.97 },
+    { frameMs: 45000, text: "HARBOR STREET COFFEE", confidence: 0.91 },
+  ],
+};
 
 function renderPreview(props: React.ComponentProps<typeof AssetMediaPreview>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -61,10 +75,12 @@ describe("AssetMediaPreview", () => {
     vi.clearAllMocks();
     vi.mocked(api.getTranscribeStatus).mockResolvedValue({ ...status, enabled: false });
     vi.mocked(api.getAssetTranscript).mockResolvedValue(transcript);
+    vi.mocked(api.getOcrStatus).mockResolvedValue({ ...ocrStatus, enabled: false });
+    vi.mocked(api.getAssetOcr).mockResolvedValue(assetOcr);
   });
 
   it("previews an image from its thumbnail and streams the master only in the lightbox", async () => {
-    render(<AssetMediaPreview asset={asset()} />);
+    renderPreview({ asset: asset() });
 
     const preview = screen.getByTestId("asset-image-preview");
     expect(within(preview).getByRole("img", { name: "photo.jpg" })).toHaveAttribute(
@@ -86,7 +102,7 @@ describe("AssetMediaPreview", () => {
   });
 
   it("shows the thumbnail placeholder, not the master, while an image thumbnail is pending", () => {
-    render(<AssetMediaPreview asset={asset({ thumbState: "PENDING" })} />);
+    renderPreview({ asset: asset({ thumbState: "PENDING" }) });
     expect(screen.getByRole("status", { name: "Thumbnail generating" })).toBeInTheDocument();
     expect(document.querySelector('img[src="/api/v1/assets/7/stream"]')).toBeNull();
   });
@@ -105,7 +121,7 @@ describe("AssetMediaPreview", () => {
   });
 
   it("falls back to the generated thumbnail for RAW and other formats", () => {
-    render(<AssetMediaPreview asset={asset({ fileName: "DSC0001.ARW", fileExt: "ARW" })} />);
+    renderPreview({ asset: asset({ fileName: "DSC0001.ARW", fileExt: "ARW" }) });
     expect(screen.getByRole("img", { name: "DSC0001.ARW" })).toHaveAttribute("src", "/api/v1/assets/7/thumbnail");
     expect(screen.getByText("Preview (Generated Thumbnail)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /view full resolution/i })).not.toBeInTheDocument();
@@ -137,6 +153,20 @@ describe("AssetMediaPreview", () => {
     await userEvent.click(screen.getByRole("button", { name: /proxy \(mp4\)/i }));
     expect(source()).toHaveAttribute("src", "/api/v1/assets/2/stream");
     expect(screen.getByText(/viewing linked proxy: clip_proxy\.mp4/i)).toBeInTheDocument();
+  });
+
+  it("lists the recognised on-screen text and seeks to its frame", async () => {
+    vi.mocked(api.getOcrStatus).mockResolvedValue(ocrStatus);
+    renderPreview({ asset: asset({ fileExt: "mp4" }) });
+    const video = screen.getByTestId<HTMLVideoElement>("asset-video-player");
+
+    const panel = await screen.findByRole("region", { name: "On-screen text" });
+    expect(within(panel).getByText("SZENE 12 TAKE 3")).toBeInTheDocument();
+    expect(within(panel).getByText("HARBOR STREET COFFEE")).toBeInTheDocument();
+    expect(within(panel).getByText("97%")).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Seek to 0:45 HARBOR STREET COFFEE" }));
+    expect(video.currentTime).toBe(45);
   });
 
   it("shows, filters and seeks to transcript segments", async () => {

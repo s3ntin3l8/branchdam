@@ -142,6 +142,8 @@ type Config struct {
 	Transcribe Transcribe `yaml:"transcribe"`
 	// LLM configures the opt-in server-side language model (docs/llm.md).
 	LLM LLM `yaml:"llm"`
+	// OCR configures on-screen text recognition (docs/ocr.md).
+	OCR OCR `yaml:"ocr"`
 	MCP MCP `yaml:"mcp"`
 	// Graph configures lineage resolution beyond the deterministic tiers.
 	Graph Graph `yaml:"graph"`
@@ -244,6 +246,25 @@ type LLMSummaries struct {
 	// Enabled turns the summary worker on (default false); it also needs
 	// LLM.Enabled.
 	Enabled bool `yaml:"enabled"`
+}
+
+// OCR configures on-screen text recognition (internal/ocr, docs/ocr.md).
+// Off by default. Sampled frames are sent to a PaddleOCR serving endpoint at
+// URL, which has no authentication and receives frames of the owner's
+// footage, so it must stay on the private network.
+type OCR struct {
+	// Enabled turns the OCR worker on (default false).
+	Enabled bool `yaml:"enabled"`
+	// URL is the base URL of a PaddleOCR serving endpoint, e.g.
+	// http://branchdam-ocr:8080 (the compose `ocr` profile).
+	URL string `yaml:"url"`
+	// MinConfidencePercent drops recognised lines below this confidence,
+	// in percent (1-99, default 60).
+	MinConfidencePercent int `yaml:"minConfidence"`
+	// MaxFramesPerClip caps the frames sampled from one video (default
+	// 20). The first five seconds are sampled densely for slates, then
+	// every thirty seconds.
+	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
 }
 
 // Faces configures face recognition (internal/faces, docs/people.md).
@@ -834,6 +855,10 @@ func defaultConfig() Config {
 			Language:       "auto",
 			MaxDurationMin: 120,
 			Concurrency:    1,
+		},
+		OCR: OCR{
+			MinConfidencePercent: 60,
+			MaxFramesPerClip:     20,
 		},
 		Faces: Faces{
 			Model:             "buffalo_l",

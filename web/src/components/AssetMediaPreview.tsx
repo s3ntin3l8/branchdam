@@ -5,6 +5,7 @@ import Thumbnail from "./Thumbnail";
 import { formatMediaTime, isPreviewableVideo } from "../lib/videoMetadata";
 import type { Asset, LineageResponse } from "../api/types";
 import AssetTranscriptPanel from "./AssetTranscriptPanel";
+import AssetOcrPanel from "./AssetOcrPanel";
 
 interface AssetMediaPreviewProps {
   asset: Asset;
@@ -218,6 +219,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
         <p className="text-sm text-neutral-400">Transcript match at {formatMediaTime(startMs)}</p>
       )}
       {hasTranscriptFormat && <AssetTranscriptPanel assetId={asset.id} onSeek={canSeek ? seek : undefined} />}
+      <AssetOcrPanel assetId={asset.id} onSeek={canSeek ? seek : undefined} />
 
       {/* Lightbox for full-resolution inspection: the only place the
           image master itself is streamed. */}

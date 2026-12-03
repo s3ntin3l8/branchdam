@@ -1,0 +1,51 @@
+{
+  "logId": "6f1c2a52-2d7f-4eb7-8a0b-3d4f1e2a9c10",
+  "errorCode": 0,
+  "errorMsg": "Success",
+  "result": {
+    "ocrResults": [
+      {
+        "prunedResult": {
+          "model_settings": {
+            "use_doc_preprocessor": false,
+            "use_textline_orientation": false
+          },
+          "dt_polys": [
+            [[182, 210], [1024, 206], [1025, 292], [183, 296]],
+            [[190, 330], [1002, 327], [1003, 405], [191, 408]],
+            [[196, 442], [612, 440], [613, 512], [197, 514]]
+          ],
+          "text_det_params": {
+            "limit_side_len": 64,
+            "limit_type": "min",
+            "thresh": 0.3,
+            "max_side_limit": 4000,
+            "box_thresh": 0.6,
+            "unclip_ratio": 1.5
+          },
+          "rec_texts": [
+            "SZENE 12 TAKE 3",
+            "AUSSENAUFNAHME HAFEN",
+            "KAMERA B"
+          ],
+          "rec_scores": [0.9871, 0.9342, 0.8155],
+          "rec_polys": [
+            [[182, 210], [1024, 206], [1025, 292], [183, 296]],
+            [[190, 330], [1002, 327], [1003, 405], [191, 408]],
+            [[196, 442], [612, 440], [613, 512], [197, 514]]
+          ],
+          "rec_boxes": [
+            [182, 206, 1025, 296],
+            [190, 327, 1003, 408],
+            [196, 440, 613, 514]
+          ]
+        }
+      }
+    ],
+    "dataInfo": {
+      "width": 1280,
+      "height": 720,
+      "type": "image"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "logId": "9b7e4d10-60c1-4f5e-b3a4-0a5c8d2f1e77",
+  "errorCode": 0,
+  "errorMsg": "Success",
+  "result": {
+    "ocrResults": [
+      {
+        "prunedResult": {
+          "model_settings": {
+            "use_doc_preprocessor": false,
+            "use_textline_orientation": false
+          },
+          "dt_polys": [
+            [[142, 168], [1136, 165], [1137, 238], [143, 241]],
+            [[150, 276], [868, 274], [869, 346], [151, 348]],
+            [[154, 384], [1018, 381], [1019, 451], [155, 454]]
+          ],
+          "text_det_params": {
+            "limit_side_len": 64,
+            "limit_type": "min",
+            "thresh": 0.3,
+            "max_side_limit": 4000,
+            "box_thresh": 0.6,
+            "unclip_ratio": 1.5
+          },
+          "rec_texts": [
+            "HARBOR STREET COFFEE",
+            "SCENE 4 TAKE 2",
+            "214 HARBOR STREET"
+          ],
+          "rec_scores": [0.9914, 0.9568, 0.9023],
+          "rec_polys": [
+            [[142, 168], [1136, 165], [1137, 238], [143, 241]],
+            [[150, 276], [868, 274], [869, 346], [151, 348]],
+            [[154, 384], [1018, 381], [1019, 451], [155, 454]]
+          ],
+          "rec_boxes": [
+            [142, 165, 1137, 241],
+            [150, 274, 869, 348],
+            [154, 381, 1019, 454]
+          ]
+        }
+      }
+    ],
+    "dataInfo": {
+      "width": 1280,
+      "height": 720,
+      "type": "image"
+    }
+  }
+}

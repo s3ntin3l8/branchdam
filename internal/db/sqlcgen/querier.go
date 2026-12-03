@@ -164,6 +164,8 @@ type Querier interface {
 	// [id, score] pairs from the transcript index, with a proxy already
 	// resolved to its master's hit); NULL when q is blank.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
+	// How many nodes ListOcrScanCandidates would still return (status).
+	CountOcrScanBacklog(ctx context.Context, arg CountOcrScanBacklogParams) (int64, error)
 	// Last-admin guard for DisableUser / SetAdmin(false): the number of
 	// enabled source='local' admins other than ?1. Only source='local' rows
 	// count -- they are the accounts that can log in with a password and
@@ -397,6 +399,7 @@ type Querier interface {
 	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
 	DeleteNodeReferencesByNode(ctx context.Context, nodeID int64) error
 	DeleteNodeTrack(ctx context.Context, nodeID int64) error
+	DeleteOcrLines(ctx context.Context, nodeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
@@ -592,6 +595,7 @@ type Querier interface {
 	// Read-back for tests and diagnostics.
 	GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error)
 	GetNodeUUIDAlias(ctx context.Context, aliasUuid string) (NodeUuidAlias, error)
+	GetOcrScan(ctx context.Context, nodeID int64) (OcrScan, error)
 	// Confirm-time lookup: scan the active-token index for a specific
 	// token_hash. The active-partial unique index keeps the candidate
 	// set small. The handler iterates and finds the row whose hash
@@ -760,6 +764,7 @@ type Querier interface {
 	// existing node (see migration 00038). First writer wins: an alias never
 	// changes target once recorded.
 	InsertNodeUUIDAlias(ctx context.Context, arg InsertNodeUUIDAliasParams) error
+	InsertOcrLine(ctx context.Context, arg InsertOcrLineParams) error
 	InsertPairingAudit(ctx context.Context, arg InsertPairingAuditParams) error
 	InsertPeopleLineage(ctx context.Context) (int64, error)
 	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
@@ -1259,6 +1264,34 @@ type Querier interface {
 	// source_path_hash, added by 00015_source_path_hash.sql) so sqlc maps this
 	// to the shared MediaNode struct instead of minting a one-off Row type.
 	ListNodesByIDs(ctx context.Context, dollar_1 string) ([]MediaNode, error)
+	// Nodes whose recognised text matches an FTS query (the asset list's q=),
+	// with the FTS5 rank. One FTS row per node (rowid = media_nodes.id), so a
+	// node appears at most once and terms may match in different lines of the
+	// same asset; the ocr_scans triggers rebuild that row once per scan write.
+	// A proxy is not listed: the handler maps a hit to its proxies, like CLIP
+	// search and spoken-word search do.
+	ListOcrFTSHits(ctx context.Context, ftsQuery string) ([]ListOcrFTSHitsRow, error)
+	ListOcrLines(ctx context.Context, nodeID int64) ([]ListOcrLinesRow, error)
+	// Lines of the given nodes, for annotating one asset-list page.
+	ListOcrLinesForNodes(ctx context.Context, nodeIds string) ([]ListOcrLinesForNodesRow, error)
+	// On-screen text recognition (internal/ocr, docs/ocr.md): the worker's
+	// candidates and bookkeeping, the recognised lines, and the full-text index
+	// over them. ASCII only.
+	// Nodes the OCR worker still has to scan, in node-id order after after_id
+	// (keyset): live video and still images on any tier (masters and exports
+	// alike) that are not the target of an active, accepted PROXY_OF edge (a
+	// proxy is scanned through its master). The extension set is a JSON array
+	// from mediatype.OcrExtensions, so the registry stays the single source of
+	// truth.
+	// Rescanned when the file changed (stamp is mtime_unix:size_bytes) or a
+	// clip skipped by a cap became eligible after the live frame cap grew or
+	// the live confidence threshold dropped; a FAILED scan is retried until it
+	// has failed max_attempts times for the same stamp.
+	ListOcrScanCandidates(ctx context.Context, arg ListOcrScanCandidatesParams) ([]ListOcrScanCandidatesRow, error)
+	// Every OCR scan row (tests and diagnostics).
+	ListOcrScansForTest(ctx context.Context) ([]OcrScan, error)
+	// Scan outcomes (status: done and failed counts).
+	ListOcrStates(ctx context.Context) ([]ListOcrStatesRow, error)
 	// Exports cascade-trashed with master ?1 that have not been restored since.
 	// pipeline.RestoreTrashedAsset restores only these, so an export the user
 	// trashed on its own stays in the trash when its master comes back.
@@ -2131,6 +2164,7 @@ type Querier interface {
 	// tier/resolver while keeping the old review_state -- that combination
 	// would itself be an inconsistent, self-contradicting row.
 	UpsertMediaEdge(ctx context.Context, arg UpsertMediaEdgeParams) (MediaEdge, error)
+	UpsertOcrScan(ctx context.Context, arg UpsertOcrScanParams) error
 	// Claims a node for push (or re-claims it): sets the target sync_status and
 	// bumps last_attempt_at/updated_at. On a re-claim of an existing PUSH_FAILED
 	// row, last_error is cleared and the existing remote_asset_id (if any) is

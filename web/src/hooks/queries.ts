@@ -1196,6 +1196,30 @@ export function useAssetTranscript(id: number, enabled: boolean) {
   });
 }
 
+export function useOcrStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+  return useQuery({
+    queryKey: ["ocr-status"],
+    queryFn: () => api.getOcrStatus(),
+    enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval,
+  });
+}
+
+export function useAssetOcr(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["asset-ocr", id],
+    queryFn: async () => {
+      try {
+        return await api.getAssetOcr(id);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    enabled,
+  });
+}
+
 export function useFaceClusters(params: import("../api/types").FaceClusterQuery = {}, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["face-clusters", params],

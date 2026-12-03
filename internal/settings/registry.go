@@ -1178,6 +1178,75 @@ func validateLLMModel(v any) error {
 	return nil
 }
 
+var ocrFields = []Field{
+	{
+		Key:      "ocr.enabled",
+		Type:     KindBool,
+		Label:    "Enable OCR",
+		Group:    "OCR",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.OCR.Enabled },
+		Set:      func(cfg *config.Config, v any) error { cfg.OCR.Enabled = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Recognise slates, signs and on-screen text so q= finds it. Off by default; sampled frames are sent only to the engine at ocr.url.",
+	},
+	{
+		Key:      "ocr.url",
+		Type:     KindString,
+		Label:    "OCR Engine URL",
+		Group:    "OCR",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.OCR.URL },
+		Set:      func(cfg *config.Config, v any) error { cfg.OCR.URL = v.(string); return nil },
+		Validate: validateOcrURL,
+		Editable: true,
+		Doc:      "Base URL of a PaddleOCR serving endpoint, e.g. http://branchdam-ocr:8080 (the compose `ocr` profile). It has no authentication and receives frames of your footage: keep it on the internal network.",
+	},
+	{
+		Key:      "ocr.minConfidence",
+		Type:     KindInt,
+		Label:    "Minimum Confidence (%)",
+		Group:    "OCR",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.OCR.MinConfidencePercent },
+		Set:      func(cfg *config.Config, v any) error { cfg.OCR.MinConfidencePercent = v.(int); return nil },
+		Validate: percentInt,
+		Editable: true,
+		Doc:      "Recognised lines below this confidence (1-99, default 60) are dropped. Lowering it re-scans assets that found no text above the previous threshold.",
+	},
+	{
+		Key:      "ocr.maxFramesPerClip",
+		Type:     KindInt,
+		Label:    "Maximum Frames per Clip",
+		Group:    "OCR",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.OCR.MaxFramesPerClip },
+		Set:      func(cfg *config.Config, v any) error { cfg.OCR.MaxFramesPerClip = v.(int); return nil },
+		Validate: ocrFramesInt,
+		Editable: true,
+		Doc:      "Frames sampled from one video (1-200, default 20): the first five seconds densely for slates, then every thirty seconds. Raising it re-scans skipped clips.",
+	},
+}
+
+func validateOcrURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return immich.ValidateAPIURL(s)
+}
+
+func ocrFramesInt(v any) error {
+	n, ok := v.(int)
+	if !ok || n < 1 || n > 200 {
+		return fmt.Errorf("must be between 1 and 200")
+	}
+	return nil
+}
+
 // validateTranscribeModel accepts a Hugging Face-style engine model id such
 // as Systran/faster-whisper-large-v3-turbo. Unlike the CLIP model name in
 // validateFacesModel, a slash is required in practice, so it is allowed;
@@ -1339,7 +1408,7 @@ func validateMapTileURL(v any) error {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, ocrFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)

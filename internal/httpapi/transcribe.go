@@ -185,9 +185,10 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 	return out, nil
 }
 
-// transcriptHit is one asset found through its spoken words. SourceID is
-// the node whose transcript matched: the asset itself, or a proxy's master.
-type transcriptHit struct {
+// searchHit is one asset found through an auxiliary text index (spoken
+// words or on-screen text). SourceID is the node whose text matched: the
+// asset itself, or a proxy's master.
+type searchHit struct {
 	NodeID   int64
 	SourceID int64
 	Score    float64
@@ -196,7 +197,7 @@ type transcriptHit struct {
 // transcriptHits returns every asset whose spoken words match ftsQuery, with
 // the node -> transcript owner map the list annotation needs. A proxy is
 // resolved to its master's hit, like CLIP scores a proxy as its master.
-func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]transcriptHit, map[int64]int64, error) {
+func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]searchHit, map[int64]int64, error) {
 	if ftsQuery == "" || ftsQuery == `""` {
 		return nil, nil, nil
 	}
@@ -217,22 +218,22 @@ func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]transcr
 	}
 	// Best (most negative) rank per node: the query joins these rows, so a
 	// duplicate would duplicate an asset in the page.
-	best := make(map[int64]transcriptHit, len(rows))
+	best := make(map[int64]searchHit, len(rows))
 	sources := make(map[int64]int64, len(rows))
-	add := func(h transcriptHit) {
+	add := func(h searchHit) {
 		if cur, ok := best[h.NodeID]; !ok || h.Score < cur.Score {
 			best[h.NodeID] = h
 		}
 	}
 	for _, r := range rows {
-		add(transcriptHit{NodeID: r.NodeID, SourceID: r.NodeID, Score: r.Score})
+		add(searchHit{NodeID: r.NodeID, SourceID: r.NodeID, Score: r.Score})
 		sources[r.NodeID] = r.NodeID
 		for _, proxyID := range proxies[r.NodeID] {
-			add(transcriptHit{NodeID: proxyID, SourceID: r.NodeID, Score: r.Score})
+			add(searchHit{NodeID: proxyID, SourceID: r.NodeID, Score: r.Score})
 			sources[proxyID] = r.NodeID
 		}
 	}
-	hits := make([]transcriptHit, 0, len(best))
+	hits := make([]searchHit, 0, len(best))
 	for _, h := range best {
 		hits = append(hits, h)
 	}
@@ -242,7 +243,7 @@ func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]transcr
 
 // encodeTranscriptMatches turns the hits into the JSON array of [id, score]
 // pairs the asset list query joins, or SQL NULL when there are none.
-func encodeTranscriptMatches(hits []transcriptHit) (sql.NullString, error) {
+func encodeTranscriptMatches(hits []searchHit) (sql.NullString, error) {
 	if len(hits) == 0 {
 		return sql.NullString{}, nil
 	}

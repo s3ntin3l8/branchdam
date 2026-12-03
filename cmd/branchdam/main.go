@@ -43,6 +43,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
+	"github.com/s3ntin3l8/branchdam/internal/ocr"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -551,6 +552,15 @@ func main() {
 	settingsStore.Subscribe(func(_ *config.Config) { summaryWorker.Kick() })
 	summaryWorker.Start(ctx, 0)
 
+	// On-screen text (docs/ocr.md): opt-in (ocr.enabled), a PaddleOCR
+	// serving endpoint on the private network. Frame sampling shares the
+	// face worker's decoder; the HTTP call runs outside transactions.
+	ocrCfg := func() ocr.Config { return ocrConfig(settingsStore.Effective()) }
+	ocrWorker := ocr.NewWorker(database, guard, faces.NewMediaFrames(prober, faceDecoder), ocrCfg,
+		1, log, ocr.WithNotify(hub.Broadcast))
+	settingsStore.Subscribe(func(_ *config.Config) { ocrWorker.Kick() })
+	ocrWorker.Start(ctx, 0)
+
 	// The one-off capture-time zone backfill (docs/configuration.md): started
 	// from Settings, joined before the database closes. Its edge
 	// re-resolution is the scan's own, so human edge reviews still win.
@@ -796,7 +806,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -844,7 +854,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -997,6 +1007,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 			*dbUnsafeToClose = true
 		}
 	}
+	if ocrWorker != nil {
+		// Same shape as the transcription worker: each in-flight scan ends
+		// with one short writer transaction.
+		if !waitBounded(joinCtx, log, "ocrWorker.Wait()", ocrWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
 	if tzBackfillWorker != nil {
 		// Each page of the capture-time backfill ends with one short writer
 		// transaction; Wait also refuses new jobs.
@@ -1114,6 +1131,17 @@ func transcribeConfig(c *config.Config) transcribe.Config {
 	return transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
 		Language: c.Transcribe.Language, MaxDurationMin: maxDuration,
+	}
+}
+
+// ocrConfig converts the settings view into the worker's config. config.yaml
+// values bypass the registry validators, so an out-of-range confidence or
+// frame cap falls back to the documented default in ocr.Config.
+func ocrConfig(c *config.Config) ocr.Config {
+	return ocr.Config{
+		Enabled: c.OCR.Enabled, URL: c.OCR.URL,
+		MinConfidencePercent: c.OCR.MinConfidencePercent,
+		MaxFramesPerClip:     c.OCR.MaxFramesPerClip,
 	}
 }
 
