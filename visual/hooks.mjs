@@ -13,6 +13,22 @@ const BLANK_TILE_PNG = Buffer.from(
 );
 
 export async function beforeScene({ context, scene }) {
+  if (scene.name === "storage-health") {
+    // Exercise the watcher warnings without making the demo's filesystem watcher fail.
+    await context.route("**/api/v1/storage-health", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const locations = body.locations.map((loc) => loc.name === "archive" ? {
+        ...loc,
+        watch: true,
+        watcherBacklog: 12,
+        watcherDroppedEvents: 4,
+        watcherRestartCount: 2,
+        watcherLastError: `watch ${loc.rootPath}: too many open files`,
+      } : loc);
+      await route.fulfill({ response, json: { ...body, locations } });
+    });
+  }
   if (scene.name === "asset-quality-disabled") {
     // Keep the seeded scores available while simulating a disabled worker in the SPA.
     await context.route("**/api/v1/smart-search/status", async (route) => {

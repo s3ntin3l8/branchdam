@@ -457,9 +457,13 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
   );
 }
 
+const locationWarningClass = "rounded bg-red-950/50 text-red-300 border border-red-900/50";
+
 function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
   const percentUsed = loc.totalBytes > 0 ? Math.min(100, Math.round((loc.usedBytes / loc.totalBytes) * 100)) : 0;
   const [editing, setEditing] = useState(false);
+  const showCapacity = !loc.isVirtual && !loc.isDegraded;
+  const droppedEvents = loc.watcherDroppedEvents ?? 0;
 
   return (
     <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-5 shadow-sm space-y-4">
@@ -547,53 +551,76 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
           </div>
         </div>
       ) : loc.isDegraded ? (
-        <div className="rounded bg-red-950/50 p-3 text-xs text-red-300 border border-red-900/50">
+        <div className={`${locationWarningClass} p-3 text-xs`}>
           <p className="font-semibold">Location Access Failed</p>
           <p className="mt-0.5 font-mono text-neutral-400">{loc.degradedMessage || "Failed to query filesystem stats via statfs"}</p>
         </div>
       ) : (
-        <>
-          <div>
-            <div className="flex justify-between text-xs text-neutral-400 mb-1.5">
-              <span>Capacity Used: {percentUsed}%</span>
-              <span>
-                {formatBytes(loc.usedBytes)} / {formatBytes(loc.totalBytes)}
-              </span>
-            </div>
-            <div className="h-2.5 w-full rounded-full bg-neutral-800 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-300 ${
-                  percentUsed > 90 ? "bg-red-500" : percentUsed > 75 ? "bg-amber-500" : "bg-indigo-500"
-                }`}
-                style={{ width: `${percentUsed}%` }}
-              />
-            </div>
+        <div>
+          <div className="flex justify-between text-xs text-neutral-400 mb-1.5">
+            <span>Capacity Used: {percentUsed}%</span>
+            <span>
+              {formatBytes(loc.usedBytes)} / {formatBytes(loc.totalBytes)}
+            </span>
           </div>
+          <div className="h-2.5 w-full rounded-full bg-neutral-800 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-300 ${
+                percentUsed > 90 ? "bg-red-500" : percentUsed > 75 ? "bg-amber-500" : "bg-indigo-500"
+              }`}
+              style={{ width: `${percentUsed}%` }}
+            />
+          </div>
+        </div>
+      )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-neutral-800 text-center text-xs">
-            <div>
-              <span className="block text-neutral-400">Indexed Nodes</span>
-              <span className="font-semibold text-neutral-200">{loc.nodeCount.toLocaleString()}</span>
+      {(showCapacity || loc.watch) && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-neutral-800 text-center text-xs">
+          {showCapacity && (
+            <div className={loc.watch ? "col-span-full grid grid-cols-2 sm:grid-cols-3 gap-2" : "contents"}>
+              <div>
+                <span className="block text-neutral-400">Indexed Nodes</span>
+                <span className="font-semibold text-neutral-200">{loc.nodeCount.toLocaleString()}</span>
+              </div>
+              <div>
+                <span className="block text-neutral-400">Used Space</span>
+                <span className="font-semibold text-neutral-200">{formatBytes(loc.usedBytes)}</span>
+              </div>
+              <div>
+                <span className="block text-neutral-400">Free Space</span>
+                <span className="font-semibold text-neutral-200">{formatBytes(loc.freeBytes)}</span>
+              </div>
             </div>
-            <div>
-              <span className="block text-neutral-400">Used Space</span>
-              <span className="font-semibold text-neutral-200">{formatBytes(loc.usedBytes)}</span>
-            </div>
-            <div>
-              <span className="block text-neutral-400">Free Space</span>
-              <span className="font-semibold text-neutral-200">{formatBytes(loc.freeBytes)}</span>
-            </div>
-            {/* maxConcurrentReads is config-only (not one of the seven safe
-                override fields), so it is display-only here: the cap the
-                scan producer is actually enforcing for this location. */}
-            <div>
-              <span className="block text-neutral-400">Max Concurrent Reads</span>
-              <span className="font-semibold text-neutral-200">
-                {loc.maxConcurrentReads ? loc.maxConcurrentReads : "Unlimited"}
-              </span>
-            </div>
+          )}
+          {/* The scan producer enforces this config-only cap. */}
+          <div>
+            <span className="block text-neutral-400">Max Concurrent Reads</span>
+            <span className="font-semibold text-neutral-200">{loc.maxConcurrentReads || "Unlimited"}</span>
           </div>
-        </>
+          {loc.watch && (
+            <>
+              <div>
+                <span className="block text-neutral-400">Watcher Backlog</span>
+                <span className="font-semibold text-neutral-200">{(loc.watcherBacklog ?? 0).toLocaleString()}</span>
+              </div>
+              <div className={droppedEvents > 0 ? locationWarningClass : "text-neutral-400"}>
+                <span className="block">Dropped Events</span>
+                <span className="font-semibold text-neutral-200">{droppedEvents.toLocaleString()}</span>
+              </div>
+              <div>
+                <span className="block text-neutral-400">Watcher Restarts</span>
+                <span className="font-semibold text-neutral-200">{(loc.watcherRestartCount ?? 0).toLocaleString()}</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {loc.watch && loc.watcherLastError && (
+        <div className={`${locationWarningClass} p-3 text-xs`}>
+          <p className="font-semibold">Last Watcher Error</p>
+          <p className="mt-0.5 font-mono text-neutral-400 whitespace-pre-wrap wrap-anywhere">{loc.watcherLastError}</p>
+        </div>
       )}
 
       {loc.prunable && (
