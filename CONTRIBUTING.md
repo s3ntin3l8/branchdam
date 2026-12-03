@@ -72,7 +72,8 @@ The screenshots and the per-change visual check run in a pinned
   pull request carries this reminder in its description.
 - **Speed:** `"workers": 3` in `scenes.json` renders three shots at once against the one demo; a scene whose steps
   change the demo's data needs `"serial": true` (it then renders alone, after the rest). Every push to `main` renders
-  that commit once and caches it, so a pull request whose merge base is cached renders only its own side.
+  that commit as the base and caches it (the run also renders it as the head, so it costs two renders,
+  s3ntin3l8/visual-kit#54), and a pull request whose merge base is cached renders only its own side.
 - **Expected changes:** put `<!-- visual-expect: scene-a, scene-b -->` (scene names from `scenes.json`) in the pull
   request description or in the issue it closes. The check's comment then sorts the changed scenes into expected,
   unexpected and expected-but-unchanged; an unexpected change needs a reason in the pull request or a fix.
