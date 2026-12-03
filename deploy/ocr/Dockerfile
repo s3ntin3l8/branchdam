@@ -4,8 +4,12 @@
 # PaddleOCR's documented PaddleX serving commands.
 #
 # The base image is pinned by digest (the manifest list, so both linux/amd64
-# and linux/arm64 resolve) and every Python package by exact version, so two
-# builds of the same commit produce the same engine and response shape.
+# and linux/arm64 resolve) and the engine packages below by exact version, so
+# two builds of the same commit get the same engine and response shape. The
+# `paddlex[serving]` extra still resolves its own serving dependencies
+# (uvicorn, fastapi, starlette, aiohttp, ...) from open ranges, so their
+# versions can drift between builds; the base image and the engine packages
+# are what pin the response shape.
 # `paddlex[serving]==3.7.2` is what `paddlex --install serving` would install,
 # minus its build-time resolution of the plugin version. Models are not baked
 # in; the first start downloads them into /root/.paddlex (mount it as a
