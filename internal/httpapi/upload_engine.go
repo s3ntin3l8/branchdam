@@ -201,14 +201,11 @@ func locationRelativePath(root sql.NullString, filePath string) string {
 		return ""
 	}
 	rel, err := filepath.Rel(filepath.Clean(root.String), filepath.Clean(filePath))
-	if err != nil || rel == "." || filepath.IsAbs(rel) {
+	// filepath.IsLocal accepts "." (the root itself), which names no file.
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
 		return ""
 	}
-	rel = filepath.ToSlash(rel)
-	if rel == ".." || strings.HasPrefix(rel, "../") {
-		return ""
-	}
-	return rel
+	return filepath.ToSlash(rel)
 }
 
 // nodeRelativePath is the location-relative path of a node found by full
