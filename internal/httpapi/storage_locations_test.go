@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -166,6 +167,92 @@ func TestPutStorageLocationUnsetRemovesOverride(t *testing.T) {
 	}
 	if ov, ok := overrides["/data/tier1"]; ok && ov.Watch != nil {
 		t.Errorf("Watch override = %v, want nil after unset", ov.Watch)
+	}
+}
+
+func TestPutStorageLocationSetsAndUnsetsWriteSidecars(t *testing.T) {
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-location-sidecars.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+
+	base := config.Config{
+		StorageLocations: []config.StorageLocation{
+			{Name: "Photos", RootPath: "/data/photos", Tier: "TIER2_EXPORTS", WriteSidecars: config.WriteSidecarsMerge},
+		},
+	}
+	store, err := settings.NewStore(context.Background(), database, base, settingsTestKey(t), nil)
+	if err != nil {
+		t.Fatalf("settings.NewStore: %v", err)
+	}
+	srv := New(Deps{Settings: store, DB: database, Hub: sse.New(), Version: "test", agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey)})
+	id := seedTestStorageLocation(t, srv, "Photos", "/data/photos", "TIER2_EXPORTS", false)
+
+	writeSidecars := func(t *testing.T) (mode string, overridden []string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/storage-health", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/storage-health: %d %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Locations []struct {
+				WriteSidecars    string   `json:"writeSidecars"`
+				OverriddenFields []string `json:"overriddenFields"`
+			} `json:"locations"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Locations) != 1 {
+			t.Fatalf("decode storage-health: %v (%s)", err, rec.Body.String())
+		}
+		return body.Locations[0].WriteSidecars, body.Locations[0].OverriddenFields
+	}
+
+	if mode, _ := writeSidecars(t); mode != config.WriteSidecarsMerge {
+		t.Fatalf("initial writeSidecars = %q, want %q from config", mode, config.WriteSidecarsMerge)
+	}
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/storage-locations/"+itoa(id),
+		settingsGetJSON(map[string]any{"set": map[string]any{"writeSidecars": config.WriteSidecarsCreate}})))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	mode, overridden := writeSidecars(t)
+	if mode != config.WriteSidecarsCreate {
+		t.Errorf("writeSidecars = %q, want the override %q", mode, config.WriteSidecarsCreate)
+	}
+	if !slices.Contains(overridden, "writeSidecars") {
+		t.Errorf("overriddenFields = %v, want writeSidecars listed", overridden)
+	}
+
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/storage-locations/"+itoa(id),
+		settingsGetJSON(map[string]any{"unset": []string{"writeSidecars"}})))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT (unset) status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	mode, overridden = writeSidecars(t)
+	if mode != config.WriteSidecarsMerge {
+		t.Errorf("writeSidecars = %q, want config's %q after unset", mode, config.WriteSidecarsMerge)
+	}
+	if slices.Contains(overridden, "writeSidecars") {
+		t.Errorf("overriddenFields = %v, want writeSidecars gone after unset", overridden)
+	}
+}
+
+func TestPutStorageLocationRejectsInvalidWriteSidecars(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
+	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
+
+	for _, value := range []any{"rewrite", "CREATE", float64(1)} {
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/storage-locations/"+itoa(id), settingsGetJSON(map[string]any{
+			"set": map[string]any{"writeSidecars": value},
+		})))
+		if rr.Code != http.StatusUnprocessableEntity {
+			t.Errorf("writeSidecars %v: status = %d, want %d, body=%s", value, rr.Code, http.StatusUnprocessableEntity, rr.Body.String())
+		}
 	}
 }
 

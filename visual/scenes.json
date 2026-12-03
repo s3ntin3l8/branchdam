@@ -365,6 +365,34 @@
       ]
     },
     {
+      "name": "storage-health-edit",
+      "path": "/storage-health",
+      "tags": ["check"],
+      "steps": [{ "click": "div.rounded-lg:has(h3:text-is(\"exports\")) button:text-is(\"Edit\")" }],
+      "settle": "text=Sidecar write-back",
+      "target": "div.rounded-lg:has(h3:text-is(\"exports\"))",
+      "padding": 8,
+      "mask": [
+        "div.flex.justify-between.text-xs:has(> span:text-matches(\"^Capacity Used\"))",
+        "div.h-2\\.5.w-full.rounded-full",
+        "div.grid > div:has(> span:text-matches(\"^(Used Space|Free Space)$\"))"
+      ]
+    },
+    {
+      "name": "storage-health-edit-read-only",
+      "path": "/storage-health",
+      "tags": ["check"],
+      "steps": [{ "click": "div.rounded-lg:has(h3:text-is(\"archive\")) button:text-is(\"Edit\")" }],
+      "settle": "text=Read-only locations never write sidecars.",
+      "target": "div.rounded-lg:has(h3:text-is(\"archive\"))",
+      "padding": 8,
+      "mask": [
+        "div.flex.justify-between.text-xs:has(> span:text-matches(\"^Capacity Used\"))",
+        "div.h-2\\.5.w-full.rounded-full",
+        "div.grid > div:has(> span:text-matches(\"^(Used Space|Free Space)$\"))"
+      ]
+    },
+    {
       "name": "settings-places",
       "path": "/settings#places",
       "tags": ["presentation", "check", "audit"],

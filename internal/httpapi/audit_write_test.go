@@ -204,7 +204,8 @@ func TestHandlePutSettings_AuditSkippedWhenNotConfigured(t *testing.T) {
 
 // TestHandlePutStorageLocation_WritesActorAudit: PUT on a storage
 // location writes actor_audit('storage_location.upserted'). The
-// name from the seeded row is the resource_id.
+// name from the seeded row is the resource_id, and the details carry the
+// safe-field edit -- including a writeSidecars mode change.
 func TestHandlePutStorageLocation_WritesActorAudit(t *testing.T) {
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storloc-audit.db"))
 	if err != nil {
@@ -232,7 +233,7 @@ func TestHandlePutStorageLocation_WritesActorAudit(t *testing.T) {
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/storage-locations/"+itoa(locID),
 		settingsGetJSON(map[string]any{
-			"set": map[string]any{"watch": true, "sweepIntervalSecs": float64(600)},
+			"set": map[string]any{"watch": true, "sweepIntervalSecs": float64(600), "writeSidecars": "create"},
 		})))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", rr.Code, rr.Body.String())
@@ -241,6 +242,19 @@ func TestHandlePutStorageLocation_WritesActorAudit(t *testing.T) {
 	_, _, ok := findActorAuditRow(t, srv, audit.EventStorageLocationPut)
 	if !ok {
 		t.Error("no storage_location.upserted actor_audit row after PUT")
+	}
+	rows, err := srv.db.Reader.ListActorAudit(context.Background(), sqlcgen.ListActorAuditParams{Limit: 200, Offset: 0})
+	if err != nil {
+		t.Fatalf("ListActorAudit: %v", err)
+	}
+	for _, r := range rows {
+		if r.Event != audit.EventStorageLocationPut {
+			continue
+		}
+		if !strings.Contains(r.DetailsJson, `"writeSidecars":"create"`) {
+			t.Errorf("audit details do not record the writeSidecars edit: %s", r.DetailsJson)
+		}
+		break
 	}
 }
 

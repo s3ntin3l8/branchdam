@@ -722,7 +722,9 @@ type StorageLocation struct {
 	// sidecar where none exists, and keep refreshing the ones branchDAM wrote)
 	// or "merge" (additionally update the branchDAM-owned properties of a
 	// sidecar another tool wrote, leaving every other property alone).
-	// Original files are never written. config.yaml only; see
+	// Original files are never written. The config.yaml value is the
+	// default; the Storage Health page can override it per location (a
+	// storageLocation.* app_settings row, applied on the next write). See
 	// docs/configuration.md.
 	WriteSidecars string `yaml:"writeSidecars"`
 }

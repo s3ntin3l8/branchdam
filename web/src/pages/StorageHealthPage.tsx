@@ -3,12 +3,14 @@ import { useDeleteAgentTelemetry, usePruneCache, usePutStorageLocation, useStora
 import type { AgentScratchHealth, PruneCandidate, StorageLocationHealth, StorageLocationSafeField } from "../api/types";
 import { FieldRow } from "../components/form/FieldRow";
 import { NumberField } from "../components/form/NumberField";
+import { SelectField, type SelectOption } from "../components/form/SelectField";
 import { TextField } from "../components/form/TextField";
 import { ToggleField } from "../components/form/ToggleField";
 import { RestartToApplyButton } from "../components/RestartServerButton";
 import { DirtyFormContext, useDirtyFormProvider, useDirtyGuard } from "../hooks/useDirtyFormGuard";
 import { formatBytes } from "../lib/formatBytes";
 import Dialog from "../components/Dialog";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 function formatRelativeTime(unixSecs: number): string {
   if (unixSecs <= 0) return "never";
@@ -175,7 +177,7 @@ function PruneControl({ locationId }: { locationId: number }) {
   );
 }
 
-// StorageLocationDraft holds the five non-enabled safe fields as one unit --
+// StorageLocationDraft holds the non-enabled safe fields as one unit --
 // unlike SettingsFieldEditor (one field, one Save), this form batches an
 // edit across several fields into a single PUT, so "dirty" and the
 // baseline-resync check operate on the whole object rather than per-field.
@@ -185,7 +187,22 @@ interface StorageLocationDraft {
   sweep: boolean;
   sweepIntervalSecs: number;
   cacheTtlHours: number;
+  writeSidecars: SidecarMode;
 }
+
+type SidecarMode = "off" | "create" | "merge";
+
+const SIDECAR_MODE_OPTIONS: SelectOption[] = [
+  { value: "off", label: "off" },
+  { value: "create", label: "create" },
+  { value: "merge", label: "merge" },
+];
+
+// One line per mode, rendered under the select so the choice is explained
+// without opening it. Kept in sync with docs/operations.md's write-back
+// section.
+const SIDECAR_MODE_DOC =
+  "off — never write a sidecar · create — write one where none exists and keep branchDAM's own fresh · merge — also update the branchDAM-owned fields of a sidecar another tool wrote.";
 
 function draftFromLoc(loc: StorageLocationHealth): StorageLocationDraft {
   return {
@@ -194,6 +211,7 @@ function draftFromLoc(loc: StorageLocationHealth): StorageLocationDraft {
     sweep: loc.sweep,
     sweepIntervalSecs: loc.sweepIntervalSecs,
     cacheTtlHours: loc.cacheTtlHours,
+    writeSidecars: loc.writeSidecars ?? "off",
   };
 }
 
@@ -201,12 +219,13 @@ function isOverridden(loc: StorageLocationHealth, field: StorageLocationSafeFiel
   return loc.overriddenFields.includes(field);
 }
 
-// StorageLocationEditForm edits the six safe fields inline on
-// LocationGaugeCard. useStorageHealth polls every 10s and useEventStream
-// invalidates it on every SSE nudge, so the draft must survive a background
-// refetch while the form is open -- same baseline-resync-during-render
-// pattern as SettingsFieldEditor (SettingsPage.tsx), applied to the whole
-// draft object at once via a JSON key rather than per field.
+// StorageLocationEditForm edits the safe fields inline on LocationGaugeCard
+// (enable/disable is its own immediate action, see below). useStorageHealth
+// polls every 10s and useEventStream invalidates it on every SSE nudge, so
+// the draft must survive a background refetch while the form is open --
+// same baseline-resync-during-render pattern as SettingsFieldEditor
+// (SettingsPage.tsx), applied to the whole draft object at once via a JSON
+// key rather than per field.
 function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth; onClose: () => void }) {
   const { register } = useContext(DirtyFormContext);
   const { markDirty, markClean } = useMemo(() => register(`storage-location-${loc.id}`), [register, loc.id]);
@@ -217,6 +236,9 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
   const [draft, setDraft] = useState<StorageLocationDraft>(baseline);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Switching to merge edits sidecars other tools wrote, so the select
+  // stages the choice behind a confirmation instead of applying on change.
+  const [confirmMerge, setConfirmMerge] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -242,6 +264,20 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
   const sweepSecsInvalid = Number.isNaN(draft.sweepIntervalSecs) || draft.sweepIntervalSecs < 0;
   const cacheTtlInvalid = Number.isNaN(draft.cacheTtlHours) || draft.cacheTtlHours < 0;
   const canSave = dirty && !nameInvalid && !sweepSecsInvalid && !cacheTtlInvalid;
+  const sidecarsDisabled = loc.readOnly || (loc.isVirtual ?? false);
+  const sidecarsDisabledReason = loc.isVirtual
+    ? "Virtual locations never write sidecars."
+    : loc.readOnly
+      ? "Read-only locations never write sidecars."
+      : undefined;
+
+  const handleSidecarModeChange = (mode: string) => {
+    if (mode === "merge" && draft.writeSidecars !== "merge") {
+      setConfirmMerge(true);
+      return;
+    }
+    update("writeSidecars", mode as SidecarMode);
+  };
 
   const handleSave = () => {
     const set: Partial<Record<StorageLocationSafeField, unknown>> = {};
@@ -250,6 +286,7 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
     if (draft.sweep !== baseline.sweep) set.sweep = draft.sweep;
     if (draft.sweepIntervalSecs !== baseline.sweepIntervalSecs) set.sweepIntervalSecs = draft.sweepIntervalSecs;
     if (loc.prunable && draft.cacheTtlHours !== baseline.cacheTtlHours) set.cacheTtlHours = draft.cacheTtlHours;
+    if (draft.writeSidecars !== baseline.writeSidecars) set.writeSidecars = draft.writeSidecars;
     if (Object.keys(set).length === 0) {
       setDirty(false);
       markClean();
@@ -327,6 +364,20 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
         </FieldRow>
       )}
 
+      <FieldRow
+        label="Sidecar write-back"
+        source={isOverridden(loc, "writeSidecars") ? "override" : "config"}
+        doc={SIDECAR_MODE_DOC}
+        readOnlyReason={sidecarsDisabledReason}
+      >
+        <SelectField
+          value={draft.writeSidecars}
+          options={SIDECAR_MODE_OPTIONS}
+          onChange={handleSidecarModeChange}
+          disabled={sidecarsDisabled}
+        />
+      </FieldRow>
+
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div className="flex flex-wrap gap-2">
           <button
@@ -359,7 +410,7 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
             of the batched Save above -- the server rejects disabling the
             last enabled location with a 422. Disabled while dirty: it fires
             its own PUT with only {enabled}, which would silently drop any
-            unsaved edits to the other five fields sitting in the form. */}
+            unsaved edits to the other six fields sitting in the form. */}
         <div className="flex flex-col items-end gap-1">
           <button
             type="button"
@@ -381,6 +432,27 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
           </p>
         </div>
       </div>
+
+      {confirmMerge && (
+        <ConfirmDialog
+          title="Use merge mode?"
+          body={
+            <>
+              <strong>merge</strong> also updates the branchDAM-owned fields of a sidecar another tool wrote
+              (Lightroom, Resolve, darktable), keeping every other property. <strong>create</strong> never touches a
+              sidecar another tool wrote.
+            </>
+          }
+          confirmLabel="Use merge"
+          pendingLabel="Saving…"
+          isPending={false}
+          onConfirm={() => {
+            update("writeSidecars", "merge");
+            setConfirmMerge(false);
+          }}
+          onCancel={() => setConfirmMerge(false)}
+        />
+      )}
     </div>
   );
 }
@@ -511,7 +583,7 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
               <span className="block text-neutral-400">Free Space</span>
               <span className="font-semibold text-neutral-200">{formatBytes(loc.freeBytes)}</span>
             </div>
-            {/* maxConcurrentReads is config-only (not one of the six safe
+            {/* maxConcurrentReads is config-only (not one of the seven safe
                 override fields), so it is display-only here: the cap the
                 scan producer is actually enforcing for this location. */}
             <div>

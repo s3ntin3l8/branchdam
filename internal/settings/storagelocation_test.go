@@ -24,7 +24,7 @@ func writeRawAppSetting(t *testing.T, database *db.DB, key, jsonValue string) {
 }
 
 func TestIsStorageLocationField(t *testing.T) {
-	for _, f := range []string{"name", "watch", "sweep", "sweepIntervalSecs", "cacheTtlHours", "enabled"} {
+	for _, f := range []string{"name", "watch", "sweep", "sweepIntervalSecs", "cacheTtlHours", "enabled", "writeSidecars"} {
 		if !IsStorageLocationField(f) {
 			t.Errorf("IsStorageLocationField(%q) = false, want true", f)
 		}
@@ -42,6 +42,7 @@ func TestLoadStorageLocationOverrides(t *testing.T) {
 	writeRawAppSetting(t, database, "storageLocation./data/tier1.name", `"Renamed Tier 1"`)
 	writeRawAppSetting(t, database, "storageLocation./data/tier1.watch", `true`)
 	writeRawAppSetting(t, database, "storageLocation./data/tier1.sweepIntervalSecs", `120`)
+	writeRawAppSetting(t, database, "storageLocation./data/tier1.writeSidecars", `"merge"`)
 	writeRawAppSetting(t, database, "storageLocation./data/tier2.enabled", `false`)
 
 	overrides, err := LoadStorageLocationOverrides(ctx, database.Reader)
@@ -64,6 +65,9 @@ func TestLoadStorageLocationOverrides(t *testing.T) {
 	}
 	if tier1.Sweep != nil {
 		t.Errorf("tier1.Sweep = %v, want nil (never set)", tier1.Sweep)
+	}
+	if tier1.WriteSidecars == nil || *tier1.WriteSidecars != config.WriteSidecarsMerge {
+		t.Errorf("tier1.WriteSidecars = %v, want %q", tier1.WriteSidecars, config.WriteSidecarsMerge)
 	}
 
 	tier2, ok := overrides["/data/tier2"]
@@ -89,6 +93,20 @@ func TestLoadStorageLocationOverridesIgnoresUnrelatedKeys(t *testing.T) {
 	}
 }
 
+func TestLoadStorageLocationOverridesIgnoresInvalidWriteSidecars(t *testing.T) {
+	ctx := context.Background()
+	database := testDB(t)
+	writeRawAppSetting(t, database, "storageLocation./data/tier1.writeSidecars", `"rewrite"`)
+
+	overrides, err := LoadStorageLocationOverrides(ctx, database.Reader)
+	if err != nil {
+		t.Fatalf("LoadStorageLocationOverrides: %v", err)
+	}
+	if ov := overrides["/data/tier1"]; ov.WriteSidecars != nil {
+		t.Errorf("WriteSidecars = %q, want nil (invalid mode must fall back to config)", *ov.WriteSidecars)
+	}
+}
+
 func TestResolveStorageLocationsAppliesOverrides(t *testing.T) {
 	base := []config.StorageLocation{
 		{Name: "Tier 1", RootPath: "/data/tier1", Tier: "TIER1_WORKING", Prunable: true, Watch: false, Sweep: false},
@@ -97,8 +115,9 @@ func TestResolveStorageLocationsAppliesOverrides(t *testing.T) {
 	watch := true
 	sweepSecs := 300
 	ttl := 48
+	sidecarMode := config.WriteSidecarsCreate
 	overrides := map[string]StorageLocationOverride{
-		"/data/tier1": {Name: &name, Watch: &watch, SweepIntervalSecs: &sweepSecs, CacheTTLHours: &ttl},
+		"/data/tier1": {Name: &name, Watch: &watch, SweepIntervalSecs: &sweepSecs, CacheTTLHours: &ttl, WriteSidecars: &sidecarMode},
 	}
 
 	got := ResolveStorageLocations(base, overrides, slog.New(slog.DiscardHandler))
@@ -116,6 +135,9 @@ func TestResolveStorageLocationsAppliesOverrides(t *testing.T) {
 	}
 	if got[0].CacheTTLHours != 48 {
 		t.Errorf("CacheTTLHours = %d, want 48", got[0].CacheTTLHours)
+	}
+	if got[0].WriteSidecars != config.WriteSidecarsCreate {
+		t.Errorf("WriteSidecars = %q, want %q", got[0].WriteSidecars, config.WriteSidecarsCreate)
 	}
 	// RootPath is not part of any override -- must survive untouched.
 	if got[0].RootPath != "/data/tier1" {
@@ -198,7 +220,7 @@ func TestEffectiveStorageLocation(t *testing.T) {
 		// below: the helper must use the argument, not base.Prunable.
 		Prunable: false,
 	}
-	baseVals := StorageLocationValues{Name: "Tier 1", Watch: true, SweepIntervalSecs: 600, CacheTTLHours: 12}
+	baseVals := StorageLocationValues{Name: "Tier 1", Watch: true, SweepIntervalSecs: 600, CacheTTLHours: 12, WriteSidecars: config.WriteSidecarsOff}
 
 	tests := []struct {
 		name         string
@@ -213,9 +235,10 @@ func TestEffectiveStorageLocation(t *testing.T) {
 			ov: StorageLocationOverride{
 				Name: str("Renamed"), Watch: boolp(false), Sweep: boolp(true),
 				SweepIntervalSecs: intp(30), CacheTTLHours: intp(48), Enabled: boolp(false),
+				WriteSidecars: str(config.WriteSidecarsMerge),
 			},
 			prunable: true,
-			want:     StorageLocationValues{Name: "Renamed", Sweep: true, SweepIntervalSecs: 30, CacheTTLHours: 48, Disabled: true},
+			want:     StorageLocationValues{Name: "Renamed", Sweep: true, SweepIntervalSecs: 30, CacheTTLHours: 48, Disabled: true, WriteSidecars: config.WriteSidecarsMerge},
 		},
 		{
 			name: "enabled=true is not disabled", ov: StorageLocationOverride{Enabled: boolp(true)},
@@ -224,7 +247,7 @@ func TestEffectiveStorageLocation(t *testing.T) {
 		{
 			name: "zero cacheTtlHours is valid on a non-prunable location", ov: StorageLocationOverride{CacheTTLHours: intp(0)},
 			prunable: false,
-			want:     StorageLocationValues{Name: "Tier 1", Watch: true, SweepIntervalSecs: 600},
+			want:     StorageLocationValues{Name: "Tier 1", Watch: true, SweepIntervalSecs: 600, WriteSidecars: config.WriteSidecarsOff},
 		},
 		{
 			name: "positive cacheTtlHours on a non-prunable location is rejected", ov: StorageLocationOverride{CacheTTLHours: intp(24)},

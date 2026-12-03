@@ -56,6 +56,12 @@ func normalizeStorageLocationValue(field string, v any) (any, error) {
 			return nil, fmt.Errorf("must be >= 0")
 		}
 		return int(n), nil
+	case "writeSidecars":
+		s, ok := v.(string)
+		if !ok || !settings.ValidSidecarMode(s) {
+			return nil, fmt.Errorf("must be one of off, create, merge")
+		}
+		return s, nil
 	default:
 		return nil, fmt.Errorf("unknown field %q", field)
 	}
@@ -173,6 +179,12 @@ func (s *Server) handlePutStorageLocation(ctx context.Context, in *PutStorageLoc
 	if err != nil {
 		return nil, huma.Error500InternalServerError("apply storage location override", err)
 	}
+
+	// The sidecar writer caches the override set (it would otherwise re-read
+	// the whole app_settings table per field/tag change), so drop the cache
+	// before the broadcast: the next write-back must see this edit. Nil-safe
+	// for a Server built without a sidecar writer.
+	s.sidecars.invalidateOverrides()
 
 	if err := s.reloadGuardLocations(ctx); err != nil {
 		s.log.Warn("storage: failed to reload guard after location update", "err", err)

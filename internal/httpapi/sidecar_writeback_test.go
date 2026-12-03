@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
@@ -87,9 +90,12 @@ func newSidecarFixture(t *testing.T, mode string, readOnly bool, files ...string
 		ID: fx.locID, Name: "photos", RootPath: dir, Tier: "TIER2_EXPORTS", ReadOnly: readOnly,
 	}})
 	fx.srv = New(Deps{
-		Config: &config.Config{StorageLocations: []config.StorageLocation{{
-			Name: "photos", RootPath: dir, Tier: "TIER2_EXPORTS", ReadOnly: readOnly, WriteSidecars: mode,
-		}}},
+		Config: &config.Config{
+			Authz: config.Authz{Groups: []string{"dam-admins"}},
+			StorageLocations: []config.StorageLocation{{
+				Name: "photos", RootPath: dir, Tier: "TIER2_EXPORTS", ReadOnly: readOnly, WriteSidecars: mode,
+			}},
+		},
 		Log: slog.New(slog.DiscardHandler), DB: database, Guard: guard, Audit: auditSvc,
 		Hub: sse.New(), Version: "test", Prober: probe.New(),
 	})
@@ -201,6 +207,66 @@ func TestSidecarWriteBackOffAndReadOnlyNeverWrite(t *testing.T) {
 			assert.Empty(t, fx.auditRows(t))
 		})
 	}
+}
+
+func TestSidecarWriteBackUsesLiveStorageLocationOverride(t *testing.T) {
+	// Config says off; the operator opts in from the Storage Health page
+	// after boot. The next write-back must honour it without a restart.
+	fx := newSidecarFixture(t, config.WriteSidecarsOff, false, "IMG_live.CR2")
+	require.NoError(t, settings.ApplyStorageLocationOverride(context.Background(), fx.db, fx.dir,
+		map[string]any{"writeSidecars": config.WriteSidecarsCreate}, nil, "tester"))
+
+	fx.tag(t, "IMG_live.CR2", "river")
+
+	require.True(t, fx.exists("IMG_live.CR2.xmp"), "a live writeSidecars override must take effect on the next write")
+	assert.Contains(t, fx.read(t, "IMG_live.CR2.xmp"), "<rdf:li>river</rdf:li>")
+	require.Len(t, fx.auditRows(t), 1)
+}
+
+// TestSidecarWriteBackCacheInvalidatedByStorageLocationPut pins the wiring
+// that makes a live override live: the writer caches the override set, and
+// the PUT handler must drop that cache after a successful write. Without the
+// invalidation the writer would keep serving config's off until a restart.
+func TestSidecarWriteBackCacheInvalidatedByStorageLocationPut(t *testing.T) {
+	fx := newSidecarFixture(t, config.WriteSidecarsOff, false, "IMG_put.CR2")
+	// Warm the cache while the config mode is still off, the way an earlier
+	// edit would have.
+	fx.srv.markSidecars(fx.nodeIDs["IMG_put.CR2"])
+	fx.srv.sidecars.flush(context.Background())
+	require.False(t, fx.srv.sidecars.anyEnabled(), "the warmed cache must still see config's off")
+
+	rr := httptest.NewRecorder()
+	fx.srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/storage-locations/"+itoa(fx.locID),
+		settingsGetJSON(map[string]any{"set": map[string]any{"writeSidecars": config.WriteSidecarsCreate}})))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.True(t, fx.srv.sidecars.anyEnabled(), "the PUT must invalidate the cached override set")
+
+	fx.tag(t, "IMG_put.CR2", "river")
+	require.True(t, fx.exists("IMG_put.CR2.xmp"), "the next write-back must use the mode just saved")
+}
+
+func TestSidecarWriteBackReadOnlyLocationRefusesLiveOverride(t *testing.T) {
+	// A readOnly location must never write, even with writeSidecars
+	// overridden to create: storage.Guard is the backstop and refuses
+	// before any syscall.
+	fx := newSidecarFixture(t, config.WriteSidecarsOff, true, "IMG_ro.CR2")
+	require.NoError(t, settings.ApplyStorageLocationOverride(context.Background(), fx.db, fx.dir,
+		map[string]any{"writeSidecars": config.WriteSidecarsCreate}, nil, "tester"))
+
+	// Prove the override actually resolves to create first: the fixture's
+	// config mode is off, so a writer that ignored the override would write
+	// nothing and the no-write assertion below would pass for the wrong
+	// reason (the mode, not the Guard, having refused it).
+	ctx := context.Background()
+	overrides, err := settings.LoadStorageLocationOverrides(ctx, fx.db.Reader)
+	require.NoError(t, err)
+	require.Equal(t, config.WriteSidecarsCreate, fx.srv.sidecars.locationMode(ctx, fx.locID, overrides),
+		"the override must resolve to create, so only storage.Guard can explain the missing write")
+
+	fx.tag(t, "IMG_ro.CR2", "river")
+
+	assert.False(t, fx.exists("IMG_ro.CR2.xmp"), "a read-only location must never write a sidecar")
+	assert.Empty(t, fx.auditRows(t))
 }
 
 const foreignSidecar = `<x:xmpmeta xmlns:x="adobe:ns:meta/">

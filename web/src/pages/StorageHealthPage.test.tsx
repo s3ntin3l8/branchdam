@@ -53,6 +53,7 @@ function baseLocation(overrides: Partial<import("../api/types").StorageLocationH
     sweep: false,
     sweepIntervalSecs: 300,
     cacheTtlHours: 24,
+    writeSidecars: "off" as const,
     disabled: false,
     overriddenFields: [],
     nodeCount: 1500,
@@ -338,6 +339,90 @@ describe("StorageHealthPage", () => {
     await waitFor(() =>
       expect(api.putStorageLocation).toHaveBeenCalledWith(1, { set: { name: "Renamed" } }),
     );
+  });
+
+  it("asks for confirmation before switching a location to merge", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.putStorageLocation).mockClear();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ writeSidecars: "create" })],
+      queues: emptyQueues(),
+    });
+    vi.mocked(api.putStorageLocation).mockResolvedValueOnce({ ok: true });
+
+    renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getByText("Scratch Mount")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    const select = screen.getByLabelText("Sidecar write-back");
+    await user.selectOptions(select, "merge");
+
+    // The choice is staged, not applied: the dialog explains what merge
+    // does to another tool's sidecar.
+    expect(await screen.findByRole("dialog", { name: "Use merge mode?" })).toBeInTheDocument();
+    expect((select as HTMLSelectElement).value).toBe("create");
+
+    await user.click(screen.getByRole("button", { name: "Use merge" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect((select as HTMLSelectElement).value).toBe("merge");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.putStorageLocation).toHaveBeenCalledWith(1, { set: { writeSidecars: "merge" } }),
+    );
+  });
+
+  it("leaves the sidecar mode unchanged when the merge confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.putStorageLocation).mockClear();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ writeSidecars: "off" })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getByText("Scratch Mount")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    const select = screen.getByLabelText("Sidecar write-back");
+    await user.selectOptions(select, "merge");
+    await screen.findByRole("dialog", { name: "Use merge mode?" });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect((select as HTMLSelectElement).value).toBe("off");
+    // Nothing was staged, so saving would not send a writeSidecars change.
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.putStorageLocation).not.toHaveBeenCalled();
+  });
+
+  it("disables the sidecar mode on a read-only location and says why", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ readOnly: true, tier: "TIER3_MASTER_ARCHIVE", prunable: false })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getByText("Scratch Mount")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    expect(screen.getByLabelText("Sidecar write-back")).toBeDisabled();
+    expect(screen.getByText("Read-only locations never write sidecars.")).toBeInTheDocument();
+  });
+
+  it("disables the sidecar mode on a virtual location and says why", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ readOnly: true, isVirtual: true, tier: "TIER0_LOCAL_STAGING", prunable: false })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getByText("Scratch Mount")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    expect(screen.getByLabelText("Sidecar write-back")).toBeDisabled();
+    expect(screen.getByText("Virtual locations never write sidecars.")).toBeInTheDocument();
   });
 
   it("only offers Reset to config when the location has a live override", async () => {

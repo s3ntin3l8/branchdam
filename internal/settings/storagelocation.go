@@ -41,9 +41,22 @@ const StorageLocationKeyPrefix = "storageLocation."
 var storageLocationFields = map[string]bool{
 	"name": true, "watch": true, "sweep": true,
 	"sweepIntervalSecs": true, "cacheTtlHours": true, "enabled": true,
+	"writeSidecars": true,
 }
 
-// IsStorageLocationField reports whether field is one of the six safe,
+// ValidSidecarMode reports whether v is one of the three sidecar write-back
+// modes. Shared by the loader (a stored value that can no longer be applied
+// is ignored) and internal/httpapi's PUT validation, so the two acceptance
+// rules cannot drift from config's own validate().
+func ValidSidecarMode(v string) bool {
+	switch v {
+	case config.WriteSidecarsOff, config.WriteSidecarsCreate, config.WriteSidecarsMerge:
+		return true
+	}
+	return false
+}
+
+// IsStorageLocationField reports whether field is one of the seven safe,
 // overridable storage-location fields -- internal/httpapi uses this to
 // reject an unrecognized key in a PUT body's set/unset instead of silently
 // ignoring it.
@@ -62,6 +75,11 @@ type StorageLocationOverride struct {
 	SweepIntervalSecs *int
 	CacheTTLHours     *int
 	Enabled           *bool
+	// WriteSidecars is one of config.WriteSidecarsOff/Create/Merge. An
+	// unrecognized stored value is ignored on load (base's mode stands),
+	// the same fall-back the rest of this namespace uses for a value that
+	// can no longer be applied.
+	WriteSidecars *string
 }
 
 func storageLocationOverrideKey(rootPath, field string) string {
@@ -122,6 +140,11 @@ func LoadStorageLocationOverrides(ctx context.Context, lister appSettingsLister)
 			if json.Unmarshal([]byte(row.Value), &v) == nil {
 				ov.Enabled = &v
 			}
+		case "writeSidecars":
+			var v string
+			if json.Unmarshal([]byte(row.Value), &v) == nil && ValidSidecarMode(v) {
+				ov.WriteSidecars = &v
+			}
 		default:
 			continue // unrecognized field name, ignore
 		}
@@ -142,6 +165,9 @@ type StorageLocationValues struct {
 	CacheTTLHours     int
 	// Disabled is true when the override sets enabled=false.
 	Disabled bool
+	// WriteSidecars is the effective sidecar write-back mode (one of
+	// config.WriteSidecarsOff/Create/Merge).
+	WriteSidecars string
 }
 
 // EffectiveStorageLocation is the one base+override merge rule for a
@@ -169,6 +195,7 @@ func EffectiveStorageLocation(base config.StorageLocation, ov StorageLocationOve
 		Sweep:             base.Sweep,
 		SweepIntervalSecs: base.SweepIntervalSecs,
 		CacheTTLHours:     base.CacheTTLHours,
+		WriteSidecars:     base.SidecarMode(),
 		Disabled:          ov.Enabled != nil && !*ov.Enabled,
 	}
 	if ov.Name != nil {
@@ -182,6 +209,9 @@ func EffectiveStorageLocation(base config.StorageLocation, ov StorageLocationOve
 	}
 	if ov.SweepIntervalSecs != nil {
 		v.SweepIntervalSecs = *ov.SweepIntervalSecs
+	}
+	if ov.WriteSidecars != nil {
+		v.WriteSidecars = *ov.WriteSidecars
 	}
 	if ov.CacheTTLHours != nil {
 		if *ov.CacheTTLHours < 0 || (*ov.CacheTTLHours > 0 && !prunable) {
@@ -246,6 +276,7 @@ func ResolveStorageLocations(base []config.StorageLocation, overrides map[string
 		loc.Sweep = v.Sweep
 		loc.SweepIntervalSecs = v.SweepIntervalSecs
 		loc.CacheTTLHours = v.CacheTTLHours
+		loc.WriteSidecars = v.WriteSidecars
 		out = append(out, loc)
 	}
 	return out
