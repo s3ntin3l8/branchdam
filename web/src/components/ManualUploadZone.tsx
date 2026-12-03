@@ -467,7 +467,6 @@ export default function ManualUploadZone() {
           ref={folderInputRef}
           type="file"
           multiple
-          // @ts-expect-error webkitdirectory is standard for folder pickers
           webkitdirectory="true"
           onChange={handleFolderSelect}
           className="hidden"
