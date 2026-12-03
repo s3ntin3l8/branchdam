@@ -170,7 +170,9 @@ export async function settle({ page, scene }) {
   // its fallback. Only one that is still loading has to be waited for.
   await page
     .waitForFunction(() => [...document.images].every((img) => img.complete), null, {
-      timeout: 30_000,
+      // 60 s: with `workers` > 1 the demo generates thumbnails for three pages at once, and on a 2-CPU CI runner the
+      // audit queue's 33 tiles once took longer than 30 s.
+      timeout: 60_000,
       polling: 250,
     })
     .catch(async () => {
@@ -178,7 +180,7 @@ export async function settle({ page, scene }) {
         [...document.images].filter((img) => !img.complete).map((img) => img.currentSrc || img.src),
       );
       throw new Error(
-        `${scene.name}: ${loading.length} image(s) still loading after 30s (${loading.slice(0, 2).join(", ")})`,
+        `${scene.name}: ${loading.length} image(s) still loading after 60s (${loading.slice(0, 2).join(", ")})`,
       );
     });
 
