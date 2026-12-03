@@ -3797,9 +3797,13 @@ type AgentCheckContentResult struct {
 	// same content: a fast-hash (and, if supplied, size) hit for a fast-only
 	// request, or the same value as Found for a full-hash request. A client
 	// seeing possibleMatch without found must confirm with fullHash.
-	PossibleMatch  bool   `json:"possibleMatch"`
-	NodeUUID       string `json:"nodeUuid,omitempty"`
-	FilePath       string `json:"filePath,omitempty"`
+	PossibleMatch bool   `json:"possibleMatch"`
+	NodeUUID      string `json:"nodeUuid,omitempty"`
+	FilePath      string `json:"filePath,omitempty"`
+	// RelativePath is FilePath relative to its storage location root,
+	// slash-separated (the same value an upload reports as relativePath).
+	// Set only when Found and the path lies inside the location root.
+	RelativePath   string `json:"relativePath,omitempty"`
 	LifecycleState string `json:"lifecycleState,omitempty"`
 	IndexingStatus string `json:"indexingStatus,omitempty"`
 }
@@ -3865,6 +3869,7 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 			PossibleMatch:  true,
 			NodeUUID:       node.NodeUuid,
 			FilePath:       node.FilePath,
+			RelativePath:   s.nodeRelativePath(node),
 			LifecycleState: node.LifecycleState,
 			IndexingStatus: node.IndexingStatus,
 		},

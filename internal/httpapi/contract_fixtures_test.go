@@ -216,6 +216,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		PossibleMatch:  true,
 		NodeUUID:       fxNodeUUID,
 		FilePath:       "/data/archive/2025/2025-10-16/A001_C002.MOV",
+		RelativePath:   "2025/2025-10-16/A001_C002.MOV",
 		LifecycleState: "ACTIVE",
 		IndexingStatus: "INDEXED_FULL",
 	}

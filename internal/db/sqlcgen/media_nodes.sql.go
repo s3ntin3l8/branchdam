@@ -679,24 +679,32 @@ func (q *Queries) GetMediaNodeByFilePath(ctx context.Context, filePath string) (
 }
 
 const getMediaNodeByFullHash = `-- name: GetMediaNodeByFullHash :one
-SELECT id, node_uuid, file_path, lifecycle_state, indexing_status, size_bytes
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.file_path, media_nodes.lifecycle_state,
+       media_nodes.indexing_status, media_nodes.size_bytes, media_nodes.storage_location_id,
+       storage_locations.root_path AS location_root_path
 FROM media_nodes
-WHERE full_hash = ?1
-  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+LEFT JOIN storage_locations ON storage_locations.id = media_nodes.storage_location_id
+WHERE media_nodes.full_hash = ?1
+  AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 LIMIT 1
 `
 
 type GetMediaNodeByFullHashRow struct {
-	ID             int64
-	NodeUuid       string
-	FilePath       string
-	LifecycleState string
-	IndexingStatus string
-	SizeBytes      int64
+	ID                int64
+	NodeUuid          string
+	FilePath          string
+	LifecycleState    string
+	IndexingStatus    string
+	SizeBytes         int64
+	StorageLocationID int64
+	LocationRootPath  sql.NullString
 }
 
 // Strict dedup: find an active or hidden node with the given BLAKE3 full_hash.
 // Excludes ARCHIVED and MISSING nodes so re-ingesting removed content creates a fresh node.
+// location_root_path is the node's storage location root, so a caller can
+// report the location-relative path (upload dedup, check-content). LEFT JOIN:
+// a missing location row must not turn a dedup hit into a miss.
 func (q *Queries) GetMediaNodeByFullHash(ctx context.Context, fullHash *string) (GetMediaNodeByFullHashRow, error) {
 	row := q.db.QueryRowContext(ctx, getMediaNodeByFullHash, fullHash)
 	var i GetMediaNodeByFullHashRow
@@ -707,6 +715,8 @@ func (q *Queries) GetMediaNodeByFullHash(ctx context.Context, fullHash *string) 
 		&i.LifecycleState,
 		&i.IndexingStatus,
 		&i.SizeBytes,
+		&i.StorageLocationID,
+		&i.LocationRootPath,
 	)
 	return i, err
 }
