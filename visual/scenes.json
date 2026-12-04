@@ -17,8 +17,7 @@
     {
       "name": "assets",
       "path": "/assets",
-      "tags": ["presentation", "check", "audit"],
-      "baseline": true
+      "tags": ["presentation", "check", "audit"]
     },
     {
       "name": "assets-export-menu",
@@ -164,7 +163,6 @@
       "name": "asset-graph",
       "path": "/assets",
       "tags": ["presentation", "check", "audit"],
-      "baseline": true,
       "steps": [
         {
           "click": "text=DSC01101.ARW"
@@ -318,8 +316,7 @@
     {
       "name": "audit-queue",
       "path": "/audit",
-      "tags": ["presentation", "check", "audit"],
-      "baseline": true
+      "tags": ["presentation", "check", "audit"]
     },
     {
       "name": "audit-queue-locations",
@@ -413,7 +410,6 @@
       "name": "settings-places",
       "path": "/settings#places",
       "tags": ["presentation", "check", "audit"],
-      "baseline": true,
       "settle": "ul[aria-label=\"Named places\"], p:has-text(\"Failed to load places.\"), p:has-text(\"No named places yet.\")"
     },
     {

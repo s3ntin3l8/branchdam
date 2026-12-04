@@ -47,7 +47,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 - Use `clock.Real()` for deadlines, timeouts, durations, rate-limit windows and nonces. A frozen demo clock never advances, so using `Now` there hangs or breaks those.
 - Use `clock.NewV7()`, never `uuid.NewV7()`. With the clock frozen, it produces deterministic, ordered UUIDs.
 - `forbidigo` rejects `time.Now` and `uuid.NewV7` outside `internal/clock`. `_test.go` files are exempt, so this lint doesn't catch test helpers that leak into production code.
-- Determinism matters because the asset list and audit queue are ordered by id, and the demo's visual baselines depend on a scan with one hash worker producing the same node and edge order on every run. Don't add concurrency or randomness to the scan's insert order.
+- Determinism matters because the asset list and audit queue are ordered by id, and the demo's visual check (and the drift check on `main`) depends on a scan with one hash worker producing the same node and edge order on every run. Don't add concurrency or randomness to the scan's insert order.
 
 ## 5. Lineage edges: human review wins
 

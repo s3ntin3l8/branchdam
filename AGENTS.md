@@ -56,7 +56,6 @@ sqlc generate           # after editing migrations or queries; commit internal/d
 make contract-fixtures  # after changing an agent API DTO; commit docs/contract/fixtures
 make demo                        # throwaway instance on :3975; DEMO_NOW=<ISO date-time> freezes its clock
 make visual-check ROUTES=assets  # before/after of the pages a UI change touches (REPEAT=2: determinism)
-make visual-baseline             # regenerate visual/baselines (or comment /update-baselines on the PR)
 make screenshots                 # docs/screenshots (README); see CONTRIBUTING.md for the landing/audit sets
 ```
 
@@ -74,8 +73,9 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 
 - **Determinism:** after changing the demo or a scene, `make visual-check REPEAT=2` must report no determinism
   failure. It relies on `DEMO_NOW` + `internal/clock` (skill §4) and one hash worker ordering the scan.
-- **Baselines:** scenes flagged `"baseline": true` have committed shots in `visual/baselines/`; regenerate them in
-  the PR that moves those pages.
+- **Review:** the merge base decides every verdict; no rendered image or report is committed under `visual/`.
+  Reviewers read the CI comment (its changed shots, and the full report on the repo's GitHub Pages site), not image
+  diffs in the PR.
 - **README/landing screenshots:** regenerate them when a screen they show changes (`TMPDIR=/tmp make screenshots`).
   CONTRIBUTING.md covers the weekly refresh, `baseHarness` and the `storage-health` exclusion.
 
