@@ -73,7 +73,7 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 
 - **Determinism:** after changing the demo or a scene, `make visual-check REPEAT=2` must report no determinism
   failure. It relies on `DEMO_NOW` + `internal/clock` (skill §4) and one hash worker ordering the scan.
-- **Review:** the merge base decides every verdict; nothing is committed under `visual/`. Reviewers read the CI
+- **Review:** the merge base decides every verdict; no rendered image or report is committed under `visual/`. Reviewers read the CI
   comment (its changed shots, and the full report on the repo's GitHub Pages site), not image diffs in the PR.
 - **README/landing screenshots:** regenerate them when a screen they show changes (`TMPDIR=/tmp make screenshots`).
   CONTRIBUTING.md covers the weekly refresh, `baseHarness` and the `storage-health` exclusion.
