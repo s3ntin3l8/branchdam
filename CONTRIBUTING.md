@@ -72,8 +72,7 @@ The screenshots and the per-change visual check run in a pinned
   pull request carries this reminder in its description.
 - **Speed:** `"workers": 3` in `scenes.json` renders three shots at once against the one demo; a scene whose steps
   change the demo's data needs `"serial": true` (it then renders alone, after the rest). Every push to `main` renders
-  that commit as the base and caches it (the run also renders it as the head, so it costs two renders,
-  s3ntin3l8/visual-kit#54), and a pull request whose merge base is cached renders only its own side.
+  that commit once and caches it as the base, and a pull request whose merge base is cached renders only its own side. That run also checks the commit against its parent: a changed scene that the merged PR neither showed in its visual check nor declared in `visual-expect` is drift, flagged by a red `drift` check on the commit and a comment on the PR. Every report from a branch in this repository is published on its GitHub Pages site (`pr-<n>/`, `main/`), and the PR comment shows the changed shots with a link to it.
 - **Expected changes:** put `<!-- visual-expect: scene-a, scene-b -->` (scene names from `scenes.json`) in the pull
   request description or in the issue it closes. The check's comment then sorts the changed scenes into expected,
   unexpected and expected-but-unchanged; an unexpected change needs a reason in the pull request or a fix.
