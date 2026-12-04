@@ -596,7 +596,12 @@ branchDAM reads these `Upload-Metadata` keys (all tus base64-encoded values):
 | `blake3` | pre-computed 64-character hex BLAKE3 of the whole file; the server verifies it at completion and responds `400` on a mismatch. A hash that already exists in the library still short-circuits to `DEDUPLICATED`. |
 | `sourcePathHash` | SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`. |
 
-The response is `201 Created` with a `Location` header pointing at the upload resource.
+The response is `201 Created` with a `Location` header pointing at the upload resource. The
+`Location` is host-relative -- a path such as `/api/v1/agent/uploads/tus/<id>`, never a
+`scheme://host` URL -- which tus 1.0.0 allows. Resolve it against the base URL you sent the `POST`
+to, so behind a TLS-terminating proxy it stays on the `https://` origin you used; the server does
+not need to trust `X-Forwarded-*` headers for that. The browser mount answers the same way
+(`/api/v1/uploads/tus/<id>`).
 
 **Resume** -- `HEAD <Location>` returns the current `Upload-Offset`; `PATCH <Location>` with
 `Upload-Offset` and `Content-Type: application/offset+octet-stream` appends from there. Any number of
