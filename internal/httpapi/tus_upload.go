@@ -163,6 +163,9 @@ func (w *relativeLocationWriter) FlushError() error {
 	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
+// Flush keeps the http.Flusher contract for callers that type-assert it.
+func (w *relativeLocationWriter) Flush() { _ = w.FlushError() }
+
 func (w *relativeLocationWriter) beforeImplicitHeader() {
 	if !w.wroteHeader {
 		w.relativize()

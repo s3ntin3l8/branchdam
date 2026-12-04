@@ -755,6 +755,14 @@ func TestRelativeLocationWriter(t *testing.T) {
 		for name, send := range map[string]func(w *relativeLocationWriter){
 			"WriteHeader": func(w *relativeLocationWriter) { w.WriteHeader(http.StatusCreated) },
 			"Flush":       func(w *relativeLocationWriter) { require.NoError(t, http.NewResponseController(w).Flush()) },
+			"Flusher":     func(w *relativeLocationWriter) { w.Flush() },
+			// An informational response first: the final status must still
+			// go out with the relative form.
+			"104 then 201": func(w *relativeLocationWriter) {
+				w.WriteHeader(104)
+				w.Header().Set("Location", in)
+				w.WriteHeader(http.StatusCreated)
+			},
 		} {
 			rec := httptest.NewRecorder()
 			w := &relativeLocationWriter{ResponseWriter: rec}
