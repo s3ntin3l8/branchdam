@@ -57,16 +57,13 @@ The screenshots and the per-change visual check run in a pinned
 | `make screenshots-landing OUT=<dir>` | the landing-page stills and the asset-graph loop for personal-landing's `npm run assets:sync branchdam` |
 | `make screenshots-audit AUDIT=YYYY-MM-<scope>-<topic>` | desktop, tablet and phone stills of every page into `docs/audit/assets/` (local only) |
 | `make visual-check [ROUTES=a,b] [BASE=ref]` | renders the merge base and your working tree and reports what changed (`visual/.out/check/report/`); `REPEAT=2` also proves the capture repeats |
-| `make visual-baseline` | regenerates `visual/baselines/`, the committed check shots of the scenes flagged `"baseline": true` |
 
 - **On a pull request** the visual check runs for UI changes (advisory) and posts its report as a comment, with a
   separate `visual / health` check for new console errors and serious axe findings.
-- **`/update-baselines`**: comment it on a pull request (write access, branch in this repository) and CI regenerates
-  `visual/baselines/` and pushes one commit of the images that really changed to that branch.
 - **Weekly refresh** (`visual-refresh.yml`, Mondays, or run it from the Actions tab): regenerates the README images
-  and the baselines and, only when one changed by more than the pixel tolerance, opens or updates one pull request
-  for both (`bot/refresh-visuals`, a table per folder). Merging it moves the baselines together with the screenshots,
-  so the visual check never compares against a stale reference. Review the images, then merge or close it.
+  and, only when one changed by more than the pixel tolerance, opens or updates one pull request
+  (`bot/refresh-visuals`). Review the images, then merge or close it. The visual check needs no committed reference:
+  it compares with the merge base, and the drift check on `main` (below) catches what lands without a check.
 - **`/refresh-visuals`** (or the older `/refresh-screenshots`): comment it on a pull request (write access) to run that
   same refresh on demand, so a stale refresh pull request can be regenerated without waiting for Monday. The refresh
   pull request carries this reminder in its description.

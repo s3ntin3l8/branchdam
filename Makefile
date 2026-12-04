@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data tz-data dev dev-api dev-web dev-all dev-config \
-	demo screenshots screenshots-landing screenshots-audit visual-check visual-baseline test-demo \
+	demo screenshots screenshots-landing screenshots-audit visual-check test-demo \
 	test test-coverage lint fmt vet tidy vulncheck build build-embed golangci-lint \
 	web-lint web-typecheck web-build web-test check check-web sqlc-generate sqlc-diff clean
 
@@ -122,9 +122,6 @@ endif
 
 visual-check: visual/.kit/run.sh ## Before/after of the routes a UI change touches (ROUTES=assets,/jobs) against BASE (default: merge base); REPEAT=N also recaptures the head N-1 times and fails if it is not deterministic
 	$(VISUAL_RUN) check $(if $(ROUTES),--routes "$(ROUTES)") $(if $(BASE),--base "$(BASE)") $(if $(FORCE),--force) $(if $(REPEAT_N),--repeat "$(REPEAT_N)")
-
-visual-baseline: visual/.kit/run.sh ## Regenerate the committed baselines (visual/baselines): the scenes flagged "baseline": true
-	$(VISUAL_RUN) baseline $(if $(FORCE),--force)
 
 test-demo: ## Tests for the demo's isolation guard
 	node --test scripts/demo/*.test.mjs
