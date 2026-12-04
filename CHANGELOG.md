@@ -1,5 +1,92 @@
 # Changelog
 
+## [0.30.0](https://github.com/s3ntin3l8/branchdam/compare/v0.29.0...v0.30.0) (2026-12-04)
+
+
+### Features
+
+* **api:** a per-camera clock offset, so a camera without a timezone still matches ([8f81df3](https://github.com/s3ntin3l8/branchdam/commit/8f81df3fc593b1307135d87ca3159e613c13b96d))
+* **api:** auto tags from text prompts ([2191eb6](https://github.com/s3ntin3l8/branchdam/commit/2191eb61d33c31a84abb76980be0dcbd7cc17eb3))
+* **api:** automatic location tagging from GPS ([#675](https://github.com/s3ntin3l8/branchdam/issues/675)) ([077be31](https://github.com/s3ntin3l8/branchdam/commit/077be3159bde2e8517302617e4769c885416faeb))
+* **api:** background backfill of missing full hashes ([391603a](https://github.com/s3ntin3l8/branchdam/commit/391603aca725eecd5459527a08396b2b334ec64e))
+* **api:** correct capture times with per-camera clock offsets ([0d33987](https://github.com/s3ntin3l8/branchdam/commit/0d33987c7e166e45ebaf5762745997b204e8bcf1))
+* **api:** decode webp, tiff and bmp, and apply EXIF orientation to thumbnails and pHash ([740f2f9](https://github.com/s3ntin3l8/branchdam/commit/740f2f97684d61788ccbfbbbe6cc94b10b272152))
+* **api:** detect and recognise faces in footage ([#698](https://github.com/s3ntin3l8/branchdam/issues/698)) ([78a7a2c](https://github.com/s3ntin3l8/branchdam/commit/78a7a2c7881ff654ecd40c2417b3ae04fc0f92f0))
+* **api:** editable rating, label, title, caption, creator and copyright with source precedence ([a974429](https://github.com/s3ntin3l8/branchdam/commit/a97442910311d8530f64154e16e6a8ebb2fd37a4))
+* **api:** export curated metadata as CSV and XMP ([f30d030](https://github.com/s3ntin3l8/branchdam/commit/f30d0302566fe715816e1639d4a49c4a6149a0ee))
+* **api:** expose quality score on the asset DTO and round-trip minQuality in web collection params ([67c791d](https://github.com/s3ntin3l8/branchdam/commit/67c791d841f65d51e45b38accf5e90ba75210638))
+* **api:** filter assets by capture date, rating and label; search embedded keywords ([#705](https://github.com/s3ntin3l8/branchdam/issues/705)) ([945ac83](https://github.com/s3ntin3l8/branchdam/commit/945ac833f720827ba2c4ee5ce16f6a06c57332df))
+* **api:** fps and HDR filters in the asset list ([ef18704](https://github.com/s3ntin3l8/branchdam/commit/ef18704d648c861e7bf439192c06c59ad388cf1c))
+* **api:** full DJI flight track and per-frame telemetry ([#787](https://github.com/s3ntin3l8/branchdam/issues/787)) ([01a71fe](https://github.com/s3ntin3l8/branchdam/commit/01a71fee090aa7ff829c48d423f700414ada888d))
+* **api:** multilingual (German + English) smart search model option ([764940a](https://github.com/s3ntin3l8/branchdam/commit/764940a7ebea22e625685317e791c79d70976f25))
+* **api:** OCR of slates and on-screen text ([0ead6e9](https://github.com/s3ntin3l8/branchdam/commit/0ead6e9e8e356a8fdb2b847f3d073c9fa3d7c421))
+* **api:** opt-in LLM summaries and chapters for transcripts ([0ae512d](https://github.com/s3ntin3l8/branchdam/commit/0ae512d4ab49a36bfee154eae58e3521817d4f8d))
+* **api:** opt-in sidecar write-back with a branchDAM provenance namespace ([f1a20f0](https://github.com/s3ntin3l8/branchdam/commit/f1a20f0866699e80df5adea07fec146af2f23e3f))
+* **api:** perceptual hash for video from a sampled frame ([9154b56](https://github.com/s3ntin3l8/branchdam/commit/9154b566b717bc69fff3b0003182e7dfd086b2cf))
+* **api:** permanently delete trashed assets ([#795](https://github.com/s3ntin3l8/branchdam/issues/795)) ([6e79032](https://github.com/s3ntin3l8/branchdam/commit/6e79032489c3fe1fae4d007956c0cc0842d341bf))
+* **api:** quality scores for culling — blur, exposure, face quality — as a sort and facet ([59a2c2d](https://github.com/s3ntin3l8/branchdam/commit/59a2c2d4d86de46fdb1d13e4ad9a91a9427152b1))
+* **api:** record and report byte-identical copies, and stop re-hashing them ([6861ff7](https://github.com/s3ntin3l8/branchdam/commit/6861ff74b9a52fce8984bc2feab3e03a99fd89e6))
+* **api:** semantic mode for similar assets and find_similar ([56aa46d](https://github.com/s3ntin3l8/branchdam/commit/56aa46d235cb21dbbe2469120ec8ca13d30bd144))
+* **api:** semantic search over footage (CLIP) ([23ee864](https://github.com/s3ntin3l8/branchdam/commit/23ee864c9585325e0ee61868c73f33354c6ef0c9))
+* **api:** smart collections — saved searches that fill themselves ([e93119d](https://github.com/s3ntin3l8/branchdam/commit/e93119d343db6d650e036c0cd88adeb6acf50298))
+* **api:** smart collections store the capture-date, rating and label filters ([3c7e910](https://github.com/s3ntin3l8/branchdam/commit/3c7e910ea8b95028015cad511fe444c56cf8873b))
+* **api:** smart collections store the semantic search (smart=) filter ([759fde4](https://github.com/s3ntin3l8/branchdam/commit/759fde4e8ce047d0c427cf2461c34dea3fc52088))
+* **api:** stamp a node's own resolved place into its file once the geotag worker resolves it ([9037150](https://github.com/s3ntin3l8/branchdam/commit/9037150ad0cdd7fe817c816b703459cfa1917260))
+* **api:** suggest locations for GPS-less footage from clips shot alongside ([7e421ce](https://github.com/s3ntin3l8/branchdam/commit/7e421ce29c6ce544e674941cebf69b14afa972f3))
+* **api:** tag sources — embedded keywords, lineage and machine tags; removed tags stay removed ([01262e7](https://github.com/s3ntin3l8/branchdam/commit/01262e7f47dc7e7400bcd53293388e8b0546cc8e))
+* **api:** tag-rule suggestions from a zero-shot vocabulary sweep ([d035fd1](https://github.com/s3ntin3l8/branchdam/commit/d035fd112127af78a0af4f3e5b73e87cd7feb2f1))
+* **api:** transcribe speech in footage with a private whisper engine ([733365e](https://github.com/s3ntin3l8/branchdam/commit/733365e2de8ec5dabc9838db87fb82c58debf1be))
+* **api:** video production fields — fps, start timecode, rotation, HDR/log, bit depth, audio channels, reel/scene/take ([91988ea](https://github.com/s3ntin3l8/branchdam/commit/91988ea8cd8aff2f7e6028bab651a5437914ad46))
+* **api:** write resolved place names into XMP on metadata inheritance ([1252adc](https://github.com/s3ntin3l8/branchdam/commit/1252adc421d14476e6f6b85ab4cfa02de0598120))
+* **graph:** CLIP-assisted lineage proposals that always land in review ([11b9fa2](https://github.com/s3ntin3l8/branchdam/commit/11b9fa26abcb48fe722d6cdb551fd771205f1465))
+* **mcp:** set_note tool, undescribed asset filter and describe-next prompt ([9850e73](https://github.com/s3ntin3l8/branchdam/commit/9850e7361733789c3a96866142ac5a63b815239c))
+* **mcp:** suggest a face name as a review item only ([c89e87f](https://github.com/s3ntin3l8/branchdam/commit/c89e87f6d0ea1c4b0600fe2eaa1d5423aedbaa82))
+* **sync:** import recognised people from Immich ([789a671](https://github.com/s3ntin3l8/branchdam/commit/789a671c1d7f604512cc946f5d2a773fa99c4129))
+* **upload:** report relativePath on tus completion and in check-content ([c89f87c](https://github.com/s3ntin3l8/branchdam/commit/c89f87cb7dfa50919c30373983994312cdd15da6))
+* **upload:** resumable uploads over tus ([9a499f6](https://github.com/s3ntin3l8/branchdam/commit/9a499f60eadbca27e04a4558cdf305a8f727239f))
+* **web:** bulk metadata edit across pages ([93b2a72](https://github.com/s3ntin3l8/branchdam/commit/93b2a72d23831610fcab87dae6f232c463001689))
+* **web:** configure sidecar write-back per storage location ([73c55cf](https://github.com/s3ntin3l8/branchdam/commit/73c55cfcec4b4515c5555b684ebd03176d04727b))
+* **web:** describe-it search and smart search status ([346e6d3](https://github.com/s3ntin3l8/branchdam/commit/346e6d3c58d7717dbdf906a2e88ab038b1f25be4))
+* **web:** location filter, asset location panel and named places ([53a09b2](https://github.com/s3ntin3l8/branchdam/commit/53a09b27dac2dd1ca4ddfec5ebd0ca3ed9b0b91d))
+* **web:** map view of asset locations ([a31e22e](https://github.com/s3ntin3l8/branchdam/commit/a31e22e69529112b0a348d1a6c59ef103c849bcb))
+* **web:** people page, face review and asset face strip ([9c257c5](https://github.com/s3ntin3l8/branchdam/commit/9c257c53a3c50c24c8a99c58dc3e57088ceace4d))
+* **web:** show capture-time source and time zone in the capture time card ([e1d5c7e](https://github.com/s3ntin3l8/branchdam/commit/e1d5c7e49377d24582d3ef6f2c67a9be79dd5a90))
+* **web:** show sidecar vs embedded metadata conflicts ([42956fb](https://github.com/s3ntin3l8/branchdam/commit/42956fb7300aca58b3f106850f1e1684e049f1bd))
+* **web:** show watcher health on storage health ([e9df24e](https://github.com/s3ntin3l8/branchdam/commit/e9df24e40ac7e264444289d808a4285c3a1eed0b))
+* **web:** sort and filter by quality score ([ccbfe2e](https://github.com/s3ntin3l8/branchdam/commit/ccbfe2eff28665c19ab3c9b30b802be283c46121))
+* **web:** tag rules editor with live preview ([91a2e51](https://github.com/s3ntin3l8/branchdam/commit/91a2e51050d3edc14160cdbe1cb986a1b14e5948))
+* **web:** transcript panel and time-coded spoken-word search hits ([224c5fa](https://github.com/s3ntin3l8/branchdam/commit/224c5fa0d8aed8e71e60cfd7bb5c06fcdf8f7b24))
+* **web:** undescribed filter on the asset list and in saved collections ([44ab6f2](https://github.com/s3ntin3l8/branchdam/commit/44ab6f26947b388088ed351205b699d240473165))
+
+
+### Bug Fixes
+
+* **api:** camera make and model for videos from QuickTime Encoder and Android tags ([605e3d9](https://github.com/s3ntin3l8/branchdam/commit/605e3d9c11f6764b8367ccaf1261fd94c8067329))
+* **api:** curate remaining border-place country overrides ([3b45e53](https://github.com/s3ntin3l8/branchdam/commit/3b45e538736d8075fbb641756580ac6d7523f6cc))
+* **api:** editing a sidecar refreshes its RAW; detect darktable-style X.CR2.xmp ([e8d070d](https://github.com/s3ntin3l8/branchdam/commit/e8d070d0b15b66700eaeca3ea6f58694bb01b511))
+* **api:** give a border place a correction circle that covers its own town ([0f1609f](https://github.com/s3ntin3l8/branchdam/commit/0f1609f62ebdf85129325ca0247fd7c06d56fa3d))
+* **api:** hide trashed and archived assets from filtered asset lists by default ([#792](https://github.com/s3ntin3l8/branchdam/issues/792)) ([ada2a8f](https://github.com/s3ntin3l8/branchdam/commit/ada2a8f13868f871a497675e323dad08a6ebe000))
+* **api:** link late arrivals — re-resolve agent nodes and manifests when their master appears ([06e0fb3](https://github.com/s3ntin3l8/branchdam/commit/06e0fb3cf1855b951d18ff7c19e3016de2affd06))
+* **api:** name the right country near borders with country polygons ([ce14007](https://github.com/s3ntin3l8/branchdam/commit/ce14007184c0c6bb8134d5ea3987614cc6a90f14))
+* **api:** override the boundary polygon for the places it names the wrong country ([8caafed](https://github.com/s3ntin3l8/branchdam/commit/8caafededb2deb3135a96ad0db63be0a18ff136d))
+* **api:** read video capture time from QuickTime, Keys, XMP and Sony XML tags ([06211b0](https://github.com/s3ntin3l8/branchdam/commit/06211b0db99f0e881cd77c8bdb5924c621afd10d))
+* **api:** retry FAILED/UNSUPPORTED thumbnails after a capability change, with backoff ([67cef1f](https://github.com/s3ntin3l8/branchdam/commit/67cef1f25fb9433340f9b2ed03810d7aac66c416))
+* **api:** the watcher heals itself — sweep on overflow, restart with backoff ([7fe10a9](https://github.com/s3ntin3l8/branchdam/commit/7fe10a92d44df7af2c907bc680301a2e2c726a0f))
+* **api:** zone-less capture times use GPS timezone, per-camera timezone, then a default timezone ([c4450ef](https://github.com/s3ntin3l8/branchdam/commit/c4450ef94ec08823e59ef30e62845256721822d5))
+* **geotag:** mark the stamped location suggestions exactly, instead of re-queueing the last day ([ac1abf1](https://github.com/s3ntin3l8/branchdam/commit/ac1abf1379e80608bfef74eca9387007aba5d66f))
+* **httpapi:** asset stream downloads are cut off by the server write timeout ([80e04c5](https://github.com/s3ntin3l8/branchdam/commit/80e04c5719b9464d9691bee7b54b693a4dbb0123))
+* **upload:** send a host-relative tus Location ([#842](https://github.com/s3ntin3l8/branchdam/issues/842)) ([e6b5456](https://github.com/s3ntin3l8/branchdam/commit/e6b5456576ba89c90a5f9d88c0b88bbd79902d8a))
+* **upload:** stage uploads as .part, keep the real mtime, share the scan pipeline ([ea0e04c](https://github.com/s3ntin3l8/branchdam/commit/ea0e04cd805b8f8edfeebca4603ab59a7da3164d))
+* **web:** load the theme bootstrap from a file so the CSP stops blocking it ([#716](https://github.com/s3ntin3l8/branchdam/issues/716)) ([20f495c](https://github.com/s3ntin3l8/branchdam/commit/20f495cccd029449bf71c11dbd4b7ebc5a09f0e0))
+* **web:** raise the muted-text token and amber buttons to WCAG AA in both themes ([#717](https://github.com/s3ntin3l8/branchdam/issues/717)) ([408b451](https://github.com/s3ntin3l8/branchdam/commit/408b4517ee796fa27489996dd067d3aa4c9f8d3a))
+
+
+### Performance Improvements
+
+* **api:** one persistent exiftool process instead of one per file ([87619df](https://github.com/s3ntin3l8/branchdam/commit/87619dfb1aa3ee97cc241374e255bf4e221d88bc))
+* **api:** separate hashing and probing pools, with per-location limits ([758bc1c](https://github.com/s3ntin3l8/branchdam/commit/758bc1c324ba8ef7f5d9abae37f6256f960c5277))
+* **api:** thumbnail worker drains a full backlog without waiting for the next tick ([a89dcf8](https://github.com/s3ntin3l8/branchdam/commit/a89dcf8f72b3f26a7714e7dde77055de4fdfee90))
+
 ## [0.29.0](https://github.com/s3ntin3l8/branchdam/compare/v0.28.0...v0.29.0) (2026-11-26)
 
 
