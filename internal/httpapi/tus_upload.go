@@ -118,7 +118,76 @@ func (s *Server) newTUSHandler(basePath string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return http.StripPrefix(basePath, h), nil
+	return relativeTUSLocation(http.StripPrefix(basePath, h)), nil
+}
+
+// relativeTUSLocation makes the Location tusd sends on create host-relative.
+// With a path-only BasePath, tusd builds an absolute URL from r.TLS and r.Host,
+// so behind a TLS-terminating proxy it would hand out http://<host>/...; a
+// client that refuses upload URLs outside its configured origin (the agent and
+// mobile clients do, so the API key never leaves it) then cannot resume. A
+// path-only Location is valid under tus 1.0.0 and resolves against whatever
+// origin the client actually used, without trusting forwarded headers.
+func relativeTUSLocation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(&relativeLocationWriter{ResponseWriter: w}, r)
+	})
+}
+
+// relativeLocationWriter strips the scheme and host from an absolute Location
+// header just before the headers go out, on every status (a 1xx would also be
+// rewritten, should tusd's experimental IETF-draft protocol ever be enabled)
+// and on a flush, so no path sends the absolute form.
+type relativeLocationWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *relativeLocationWriter) WriteHeader(code int) {
+	w.relativize()
+	if code >= 200 {
+		w.wroteHeader = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *relativeLocationWriter) Write(b []byte) (int, error) {
+	w.beforeImplicitHeader()
+	return w.ResponseWriter.Write(b)
+}
+
+// FlushError is what http.ResponseController.Flush calls; without it the flush
+// would reach the inner writer through Unwrap and send unrewritten headers.
+func (w *relativeLocationWriter) FlushError() error {
+	w.beforeImplicitHeader()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Flush keeps the http.Flusher contract for callers that type-assert it.
+func (w *relativeLocationWriter) Flush() { _ = w.FlushError() }
+
+func (w *relativeLocationWriter) beforeImplicitHeader() {
+	if !w.wroteHeader {
+		w.relativize()
+		w.wroteHeader = true
+	}
+}
+
+// Unwrap lets tusd's http.ResponseController reach the real writer for read
+// and write deadlines.
+func (w *relativeLocationWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *relativeLocationWriter) relativize() {
+	h := w.Header()
+	loc := h.Get("Location")
+	if loc == "" {
+		return
+	}
+	u, err := url.Parse(loc)
+	if err != nil || !u.IsAbs() {
+		return
+	}
+	h.Set("Location", u.RequestURI())
 }
 
 // tusAuthGuard authenticates and authorises every tus method. It runs instead

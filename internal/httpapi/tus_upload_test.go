@@ -25,6 +25,7 @@ import (
 	"github.com/tus/tusd/v2/pkg/handler"
 	"github.com/zeebo/blake3"
 
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -75,7 +76,13 @@ func tusCreateUpload(t *testing.T, endpoint, user string, payloadLen int64, meta
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", body)
 	location := resp.Header.Get("Location")
 	require.NotEmpty(t, location)
-	return location
+	// The server sends a host-relative Location; resolve it against the
+	// endpoint the way a tus client resolves it against its base URL.
+	base, err := url.Parse(endpoint)
+	require.NoError(t, err)
+	ref, err := url.Parse(location)
+	require.NoError(t, err)
+	return base.ResolveReference(ref).String()
 }
 
 // tusPatch appends chunk at offset and returns the response.
@@ -687,4 +694,81 @@ func TestTUSPreFinish_OmitsEmptyRelativePath(t *testing.T) {
 	assert.Equal(t, "", escapeRelativePathHeader(""))
 	assert.Equal(t, "a/b%20c", escapeRelativePathHeader("a/b c"))
 	assert.Equal(t, "a%3Fb/%25", escapeRelativePathHeader("a?b/%"))
+}
+
+// TestTUSCreate_LocationIsHostRelative covers a create that arrives over plain
+// HTTP from a TLS-terminating proxy (r.TLS == nil): tusd would build
+// http://<host>/..., which a client pinned to its https:// base URL refuses.
+// Both mounts must answer with a path-only Location instead.
+func TestTUSCreate_LocationIsHostRelative(t *testing.T) {
+	srv, loc, _ := setupTUSUploadServer(t)
+
+	for _, base := range tusUploadBasePaths {
+		t.Run(base, func(t *testing.T) {
+			h, err := srv.newTUSHandler(base)
+			require.NoError(t, err)
+			guarded := srv.tusAuthGuard(h)
+
+			req := httptest.NewRequest(http.MethodPost, "http://dam.example.com"+base, nil)
+			require.Nil(t, req.TLS)
+			req.Header.Set("Tus-Resumable", "1.0.0")
+			req.Header.Set("Upload-Length", "10")
+			req.Header.Set("Upload-Metadata", tusMeta("filename", "proxied.jpg",
+				"storageLocationId", strconv.FormatInt(loc.ID, 10)))
+			req = req.WithContext(auth.WithPrincipal(req.Context(),
+				auth.Principal{Kind: auth.KindMachine, Name: "device-1"}))
+
+			rec := httptest.NewRecorder()
+			guarded.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusCreated, rec.Code, "%s", rec.Body.String())
+
+			location := rec.Header().Get("Location")
+			assert.False(t, strings.HasPrefix(location, "http://"), "Location %q is http-absolute", location)
+			u, err := url.Parse(location)
+			require.NoError(t, err)
+			assert.False(t, u.IsAbs(), "Location %q must be host-relative", location)
+			assert.Empty(t, u.Host)
+			assert.Regexp(t, "^"+base+"/[0-9a-f]+$", location)
+
+			// Against the client's public base URL it resolves to the https
+			// origin the client used.
+			public, err := url.Parse("https://dam.example.org")
+			require.NoError(t, err)
+			assert.Equal(t, "https://dam.example.org"+location, public.ResolveReference(u).String())
+		})
+	}
+}
+
+func TestRelativeLocationWriter(t *testing.T) {
+	cases := map[string]string{
+		"http://dam.internal:8080/api/v1/uploads/tus/abc":  "/api/v1/uploads/tus/abc",
+		"https://dam.example.org/api/v1/uploads/tus/abc?x": "/api/v1/uploads/tus/abc?x",
+		"/api/v1/uploads/tus/abc":                          "/api/v1/uploads/tus/abc",
+	}
+	for in, want := range cases {
+		rec := httptest.NewRecorder()
+		w := &relativeLocationWriter{ResponseWriter: rec}
+		w.Header().Set("Location", in)
+		_, _ = w.Write([]byte("x"))
+		assert.Equal(t, want, rec.Header().Get("Location"), "Write: %s", in)
+
+		for name, send := range map[string]func(w *relativeLocationWriter){
+			"WriteHeader": func(w *relativeLocationWriter) { w.WriteHeader(http.StatusCreated) },
+			"Flush":       func(w *relativeLocationWriter) { require.NoError(t, http.NewResponseController(w).Flush()) },
+			"Flusher":     func(w *relativeLocationWriter) { w.Flush() },
+			// An informational response first: the final status must still
+			// go out with the relative form.
+			"104 then 201": func(w *relativeLocationWriter) {
+				w.WriteHeader(104)
+				w.Header().Set("Location", in)
+				w.WriteHeader(http.StatusCreated)
+			},
+		} {
+			rec := httptest.NewRecorder()
+			w := &relativeLocationWriter{ResponseWriter: rec}
+			w.Header().Set("Location", in)
+			send(w)
+			assert.Equal(t, want, rec.Header().Get("Location"), "%s: %s", name, in)
+		}
+	}
 }
