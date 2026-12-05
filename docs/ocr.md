@@ -38,9 +38,13 @@ ocr:
 ```
 
 The image is built from `deploy/ocr/Dockerfile` by
-`.github/workflows/ocr-image.yml`, separately from branchDAM's own releases:
-it runs when `deploy/ocr/` changes on `main` and on manual dispatch, and
-publishes the engine tag named in `compose.yaml`.
+`.github/workflows/ocr-image.yml`, separately from branchDAM's own releases.
+It runs on pushes to `main` and on pull requests that touch `deploy/ocr/`,
+`compose.yaml`, the tag script or the workflow, and on manual dispatch. It
+first checks that `compose.yaml`'s engine tag matches `deploy/ocr/` and fails
+on a mismatch. It builds the image only when the engine or the workflow
+changed, and publishes only from `main` (or a dispatch), under the engine
+tag named in `compose.yaml`.
 
 That tag is derived from `deploy/ocr/` by `scripts/ocr-image-tag.sh`:
 `ppocr<version>-<language>-<paddleocr version>`, e.g. `ppocrv5-latin-3.7.0`.
@@ -52,7 +56,7 @@ The model part comes from the recognition model in `ocr_config.yaml`
 The tag is immutable, so the workflow never overwrites a published one. An
 engine change that moves neither part (the detector, a system package, a
 serving dependency) needs a manual `-r<N>` suffix in `compose.yaml`, starting
-at `-r2`; a pull request that changes `deploy/ocr/` without a new tag fails
+at `-r2` (the script refuses `-r1`); a pull request that changes `deploy/ocr/` without a new tag fails
 before merge. The suffix is dropped again when the derived part changes.
 
 To build the engine yourself, uncomment the `build:` block in `compose.yaml`

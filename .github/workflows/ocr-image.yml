@@ -28,6 +28,7 @@ on:
       - "deploy/ocr/**"
       - "compose.yaml"
       - "scripts/ocr-image-tag.sh"
+      - "scripts/ocr-image-tag.test.sh"
       - ".github/workflows/ocr-image.yml"
   # compose.yaml too, so a tag bump is validated before merge; the image is
   # only built on a pull request that changes the engine or this workflow.
@@ -36,6 +37,7 @@ on:
       - "deploy/ocr/**"
       - "compose.yaml"
       - "scripts/ocr-image-tag.sh"
+      - "scripts/ocr-image-tag.test.sh"
       - ".github/workflows/ocr-image.yml"
   workflow_dispatch:
     inputs:
@@ -70,7 +72,9 @@ jobs:
           persist-credentials: false
 
       - name: Check the engine tag matches deploy/ocr/
-        run: scripts/ocr-image-tag.sh --check
+        run: |
+          scripts/ocr-image-tag.test.sh
+          scripts/ocr-image-tag.sh --check
 
       - name: Read the engine tag from compose.yaml
         id: tag
@@ -101,7 +105,7 @@ jobs:
           filters: |
             engine:
               - 'deploy/ocr/**'
-            # Every pull_request path except compose.yaml and the tag script: those
+            # Every pull_request path except compose.yaml and the tag scripts: those
             # only validate the tag, without building. Keep in step with `on:`.
             build:
               - 'deploy/ocr/**'

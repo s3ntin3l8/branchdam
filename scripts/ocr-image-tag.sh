@@ -17,17 +17,21 @@
 #        scripts/ocr-image-tag.sh --write    rewrite compose.yaml to match
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+# OCR_TAG_ROOT points the script at another tree (scripts/ocr-image-tag.test.sh).
+root="${OCR_TAG_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 dockerfile="$root/deploy/ocr/Dockerfile"
 config="$root/deploy/ocr/ocr_config.yaml"
 compose="$root/compose.yaml"
-image="ghcr.io/s3ntin3l8/branchdam-ocr"
 
 die() { echo "ocr-image-tag: $*" >&2; exit 1; }
 
-version=$(grep -oE 'paddleocr==[0-9][0-9A-Za-z.]*' "$dockerfile" | head -n1 | cut -d= -f3) ||
-  die "no paddleocr==<version> pin in deploy/ocr/Dockerfile"
-[ -n "$version" ] || die "no paddleocr==<version> pin in deploy/ocr/Dockerfile"
+# Comment lines are skipped: the Dockerfile discusses versions in comments,
+# and a `paddleocr==` there must never become the tag.
+versions=$(grep -vE '^[[:space:]]*#' "$dockerfile" | grep -oE '(^|[^A-Za-z0-9_.-])paddleocr==[0-9][0-9A-Za-z.]*' | sed -E 's/.*paddleocr==//' | sort -u || true)
+[ -n "$versions" ] || die "no paddleocr==<version> pin in deploy/ocr/Dockerfile"
+[ "$(printf '%s\n' "$versions" | wc -l | tr -d ' ')" -eq 1 ] ||
+  die "deploy/ocr/Dockerfile pins paddleocr more than once: $(printf '%s ' $versions)"
+version="$versions"
 
 # The model_name that ends in _rec is the recognition model.
 rec=$(sed -nE 's/^[[:space:]]*model_name:[[:space:]]*([A-Za-z0-9_-]+_rec)[[:space:]]*(#.*)?$/\1/p' "$config" | head -n1)
@@ -39,15 +43,19 @@ fi
 model=$(printf 'ppocr%s-%s' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')
 base="${model}-${version}"
 
-line=$(grep -nE "^[[:space:]]+image:[[:space:]]*${image}:" "$compose" || true)
-[ "$(printf '%s' "$line" | grep -c .)" -eq 1 ] || die "compose.yaml needs exactly one 'image: ${image}:<tag>' line"
+# The registry path is whatever compose.yaml names (forks, renames); only
+# the image name and the tag are fixed here.
+line=$(grep -nE '^[[:space:]]+image:[[:space:]]*[^[:space:]]*/branchdam-ocr:[^[:space:]]+' "$compose" || true)
+[ "$(printf '%s' "$line" | grep -c .)" -eq 1 ] || die "compose.yaml needs exactly one 'image: <registry>/branchdam-ocr:<tag>' line"
 lineno="${line%%:*}"
-current="${line#*"${image}:"}"
-current="${current%%[[:space:]]*}"
+ref=$(printf '%s' "${line#*:}" | sed -E 's/^[[:space:]]*image:[[:space:]]*//; s/[[:space:]].*$//')
+image="${ref%:*}"
+current="${ref##*:}"
 
-# Keep a manual -rN on an unchanged base; anything else becomes the base.
+# Keep a manual -rN (N >= 2) on an unchanged base; a changed base drops it.
 expected="$base"
-if [[ "$current" =~ ^${base//./\\.}-r([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 2 ]; then
+if [[ "$current" =~ ^${base//./\\.}-r([0-9]+)$ ]]; then
+  [ "${BASH_REMATCH[1]}" -ge 2 ] || die "compose.yaml engine tag '${current}': the revision suffix starts at -r2 (-r1 is the plain '${base}')"
   expected="$current"
 fi
 
