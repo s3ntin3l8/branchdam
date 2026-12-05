@@ -26,9 +26,12 @@ on:
       - "deploy/ocr/**"
       - "compose.yaml"
       - ".github/workflows/ocr-image.yml"
+  # compose.yaml too, so a tag bump is validated before merge; the image is
+  # only built on a pull request that changes the engine or this workflow.
   pull_request:
     paths:
       - "deploy/ocr/**"
+      - "compose.yaml"
       - ".github/workflows/ocr-image.yml"
   workflow_dispatch:
     inputs:
@@ -56,6 +59,7 @@ jobs:
       image: ${{ steps.tag.outputs.image }}
       tag: ${{ steps.tag.outputs.tag }}
       publish: ${{ steps.decide.outputs.publish }}
+      pr-build: ${{ steps.changes.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +94,9 @@ jobs:
           filters: |
             engine:
               - 'deploy/ocr/**'
+            build:
+              - 'deploy/ocr/**'
+              - '.github/workflows/ocr-image.yml'
 
       # A fork's pull request has no registry access, so it skips the tag check.
       - name: Log in to the Container registry
@@ -133,7 +140,7 @@ jobs:
             exit 1
           fi
           if [ "$exists" = true ] && [ "$ENGINE_CHANGED" = true ] && [ "$EVENT" != workflow_dispatch ]; then
-            echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Bump the branchdam-ocr tag in compose.yaml."
+            echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Bump the branchdam-ocr tag in compose.yaml, and the tag named in docs/ocr.md and internal/ocr/testdata/README.md."
             exit 1
           fi
           publish=true
@@ -157,7 +164,7 @@ jobs:
   build:
     name: Build engine image
     needs: [plan]
-    if: ${{ github.event_name == 'pull_request' || needs.plan.outputs.publish == 'true' }}
+    if: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.pr-build == 'true') || needs.plan.outputs.publish == 'true' }}
     permissions:
       contents: read
       packages: write
@@ -195,6 +202,8 @@ jobs:
       # docker-publish tags every edge build `sha-<first 7 of github.sha>`
       # (docker/metadata-action type=sha), so this resolves to exactly the
       # digest this run built, even if another run moved :edge meanwhile.
+      # The 7 is metadata-action's default short length: a cross-repo contract
+      # with docker-publish.yml, which sets no DOCKER_METADATA_SHORT_SHA_LENGTH.
       - name: Point the engine tag at this build
         env:
           IMAGE: ${{ needs.plan.outputs.image }}
@@ -202,7 +211,11 @@ jobs:
         run: |
           set -euo pipefail
           src="${IMAGE}:sha-${GITHUB_SHA::7}"
-          want=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          if ! want=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}' 2>&1); then
+            echo "::error::${src} not found (${want##*$'\n'}). docker-publish.yml's sha- tag length may no longer be 7."
+            exit 1
+          fi
+          want=$(tr -d '"' <<< "$want")
           docker buildx imagetools create -t "${IMAGE}:${TAG}" "${IMAGE}@${want}"
           got=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
           if [ "$got" != "$want" ]; then
