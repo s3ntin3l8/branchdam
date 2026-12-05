@@ -40,8 +40,10 @@ The image is built from `deploy/ocr/Dockerfile` by
 `.github/workflows/ocr-image.yml`, separately from branchDAM's own releases:
 it runs when `deploy/ocr/` changes on `main` and on manual dispatch, and
 publishes the engine tag named in `compose.yaml`. That tag is immutable, so
-an engine change has to bump it in `compose.yaml`; the workflow fails rather
-than overwrite it. To build the engine yourself, uncomment the `build:`
+an engine change has to bump it in `compose.yaml` (and the tag named here and
+in `internal/ocr/testdata/README.md`). The workflow fails rather than
+overwrite it. A pull request that changes `deploy/ocr/` without bumping an
+already published tag fails the same check before merge. To build the engine yourself, uncomment the `build:`
 block in `compose.yaml` and run `docker compose --profile ocr build`, or
 `docker build -f deploy/ocr/Dockerfile .` from the repository root.
 

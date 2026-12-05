@@ -94,6 +94,8 @@ jobs:
           filters: |
             engine:
               - 'deploy/ocr/**'
+            # Every pull_request path except compose.yaml: a compose-only PR
+            # validates the tag without building. Keep in step with `on:`.
             build:
               - 'deploy/ocr/**'
               - '.github/workflows/ocr-image.yml'
