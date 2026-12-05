@@ -10,9 +10,9 @@ name: OCR engine image
 # service (e.g. `ppocrv5-latin-3.7.0`). It is immutable: branchDAM's client is
 # tested against that build's /ocr response, and the `paddlex[serving]` extra
 # resolves some dependencies from open ranges, so a rebuild is not
-# byte-identical. A push that changes deploy/ocr/ without bumping the tag
-# fails instead of overwriting it; a dispatch with `overwrite` replaces it on
-# purpose.
+# byte-identical. A pull request or push that changes deploy/ocr/ without
+# bumping an existing tag fails instead of overwriting it; a dispatch with
+# `overwrite` replaces it on purpose.
 #
 # Why a build job plus a retag job: the shared docker-publish workflow only
 # emits `edge`, `sha-<short>` and semver tags, so it builds and signs the
@@ -84,51 +84,65 @@ jobs:
 
       - name: Did the engine change?
         id: changes
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
             engine:
               - 'deploy/ocr/**'
 
+      # A fork's pull request has no registry access, so it skips the tag check.
       - name: Log in to the Container registry
-        if: ${{ github.event_name != 'pull_request' }}
+        id: login
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         env:
           ACTOR: ${{ github.actor }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      # A failed lookup counts as "absent" (the first run has no package yet,
-      # which GHCR may report as denied rather than not found); the message is
-      # logged so a real registry error stays visible.
+      # Fails closed: only a registry "not found" answer counts as absent. Any
+      # other lookup error (auth, outage) stops the run rather than risk
+      # replacing the pinned tag; a dispatch with `overwrite` gets past it.
+      # A pull request that changes the engine without bumping an existing tag
+      # fails here, before merge, instead of turning main red afterwards.
       - name: Decide whether to publish
         id: decide
         env:
           EVENT: ${{ github.event_name }}
+          LOGGED_IN: ${{ steps.login.outcome == 'success' }}
           OVERWRITE: ${{ inputs.overwrite }}
           ENGINE_CHANGED: ${{ steps.changes.outputs.engine }}
           IMAGE: ${{ steps.tag.outputs.image }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = pull_request ]; then
-            echo "Pull request: build only."
+          if [ "$LOGGED_IN" != true ]; then
+            echo "Fork pull request: build only, tag not checked."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if out=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" 2>&1); then
             exists=true
-          else
+          elif grep -Eqi 'not found|manifest unknown|name unknown' <<< "$out"; then
             exists=false
-            echo "${IMAGE}:${TAG} not found (${out##*$'\n'})"
+          elif [ "$OVERWRITE" = true ]; then
+            echo "::warning::Could not look up ${IMAGE}:${TAG}; publishing anyway (overwrite): ${out##*$'\n'}"
+            exists=false
+          else
+            echo "::error::Could not look up ${IMAGE}:${TAG}: ${out##*$'\n'}. Re-run, or dispatch with overwrite to publish regardless."
+            exit 1
+          fi
+          if [ "$exists" = true ] && [ "$ENGINE_CHANGED" = true ] && [ "$EVENT" != workflow_dispatch ]; then
+            echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Bump the branchdam-ocr tag in compose.yaml."
+            exit 1
           fi
           publish=true
-          if [ "$exists" = true ]; then
-            if [ "$EVENT" = workflow_dispatch ] && [ "$OVERWRITE" = true ]; then
+          if [ "$EVENT" = pull_request ]; then
+            echo "Pull request: build only."
+            publish=false
+          elif [ "$exists" = true ]; then
+            if [ "$OVERWRITE" = true ]; then
               echo "::warning::Overwriting the existing ${IMAGE}:${TAG} on request."
-            elif [ "$EVENT" = push ] && [ "$ENGINE_CHANGED" = true ]; then
-              echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Bump the branchdam-ocr tag in compose.yaml (or dispatch with overwrite)."
-              exit 1
             else
               echo "::notice::${IMAGE}:${TAG} already exists; nothing to publish."
               publish=false
@@ -137,7 +151,7 @@ jobs:
           echo "publish=${publish}" >> "$GITHUB_OUTPUT"
 
       - name: Log out of the Container registry
-        if: ${{ always() && github.event_name != 'pull_request' }}
+        if: ${{ always() && steps.login.outcome == 'success' }}
         run: docker logout ghcr.io || true
 
   build:

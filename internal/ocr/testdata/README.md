@@ -2,15 +2,15 @@
 
 `ocr_de.json` and `ocr_en.json` are **recorded** from the pinned PaddleOCR
 serving container built by `deploy/ocr/Dockerfile`
-(`ghcr.io/s3ntin3l8/branchdam-ocr:ppocrv5-latin-3.7.0`, PaddleX 3.7.2, PP-OCRv5 server
-detector + Latin mobile recogniser). The inputs are the committed
+(`branchdam-ocr:ppocrv5-latin-3.7.0`, built locally before CI published
+it; PaddleX 3.7.2, PP-OCRv5 server detector + Latin mobile recogniser). The inputs are the committed
 `frame-de.jpg` and `frame-en.jpg`: white 1280x720 JPEGs with three black
 lines of large German and English text, rendered once with Pillow (DejaVu
 Sans Bold) and committed as the exact frames so re-recording needs no
 generator. The responses are exactly what `POST /ocr` returned (plus the
 trailing newline the repo's end-of-file hook requires).
 
-To re-record them, start the container and run:
+To re-record them, start the published container and run:
 
 ```sh
 docker run -d --name branchdam-ocr -p 18080:8080 ghcr.io/s3ntin3l8/branchdam-ocr:ppocrv5-latin-3.7.0
