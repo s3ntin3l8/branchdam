@@ -3148,7 +3148,51 @@ type AgentHandshakeOutput struct {
 		// key isn't the newest active key for this agent_id -- a device
 		// already on the newest key gets nothing here, not a re-hint.
 		PendingRotation *pendingRotationDTO `json:"pendingRotation,omitempty"`
+		// StorageLocations lists the active, non-virtual TIER3_MASTER_ARCHIVE
+		// and TIER0_LOCAL_STAGING locations, ordered by id, so a device can
+		// offer an upload target (X-Storage-Location-Id / tus
+		// storageLocationId) or map a local folder onto a server root.
+		// Read-only Tier-3 locations are listed with readOnly true; an
+		// upload naming one is refused.
+		StorageLocations []agentStorageLocationDTO `json:"storageLocations"`
 	}
+}
+
+// agentStorageLocationDTO is one entry of the handshake's storageLocations.
+type agentStorageLocationDTO struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Tier     string `json:"tier"`
+	RootPath string `json:"rootPath"`
+	ReadOnly bool   `json:"readOnly"`
+}
+
+// agentHandshakeStorageLocations returns the handshake's storageLocations:
+// active, non-virtual Tier-3 and Tier-0 locations in id order, read through
+// the same ListStorageLocations source as resolveTargetStorageLocation.
+// Never nil, so the field is always a JSON array.
+func (s *Server) agentHandshakeStorageLocations(ctx context.Context) ([]agentStorageLocationDTO, error) {
+	locs, err := s.db.Reader.ListStorageLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []agentStorageLocationDTO{}
+	for _, loc := range locs {
+		if loc.IsActive == 0 || loc.IsVirtual != 0 {
+			continue
+		}
+		if loc.Tier != "TIER3_MASTER_ARCHIVE" && loc.Tier != "TIER0_LOCAL_STAGING" {
+			continue
+		}
+		out = append(out, agentStorageLocationDTO{
+			ID:       loc.ID,
+			Name:     loc.Name,
+			Tier:     loc.Tier,
+			RootPath: loc.RootPath,
+			ReadOnly: loc.ReadOnly != 0,
+		})
+	}
+	return out, nil
 }
 
 type pendingRotationDTO struct {
@@ -3214,6 +3258,12 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	out.Body.AcknowledgedEventUUID = ackUUID
 	out.Body.PendingEventsCount = pendingCount
 	out.Body.NamingTemplate = namingTpl
+
+	locs, err := s.agentHandshakeStorageLocations(ctx)
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "list storage locations", err)
+	}
+	out.Body.StorageLocations = locs
 
 	// currentKeyId + pendingRotation (S13): the service resolves the key
 	// this request authenticated with and, when its pairing has a newer

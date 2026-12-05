@@ -86,6 +86,11 @@ func contractFixtures(t *testing.T) map[string]any {
 		SealedAPIKey:         "v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		PreviousKeyExpiresAt: 1760086400,
 	}
+	hsOut.Body.StorageLocations = []agentStorageLocationDTO{
+		// Writable: readOnly false is its wire value (contractZeroOK).
+		{ID: 3, Name: "Master Archive", Tier: "TIER3_MASTER_ARCHIVE", RootPath: "/data/archive", ReadOnly: false},
+		{ID: 4, Name: "Old Archive", Tier: "TIER3_MASTER_ARCHIVE", RootPath: "/data/old-archive", ReadOnly: true},
+	}
 	fx["handshake_response"] = hsOut.Body
 
 	// Event payloads: the inner JSON each eventType carries, double-encoded
@@ -291,6 +296,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		"Blake3Hash":       fxFullHash,
 		"SourcePathHash":   fxPathHash,
 		"CaptureTimestamp": "1759990000",
+		"StorageLocation":  "3",
 	}
 	headers := map[string]string{}
 	hv := reflect.ValueOf(agentUploadHeaders)
@@ -351,6 +357,8 @@ func queryFixture(t *testing.T, v any) map[string]any {
 // fixture shows them as the server actually sends them.
 var contractZeroOK = map[string]string{
 	"handshake_response.PendingRotation.APIKey": "always empty: the rotated key is only ever sent sealed",
+	// The writable entry; the second entry pins readOnly true.
+	"handshake_response.StorageLocations[0].ReadOnly": "a writable location sends readOnly false",
 	// The drainer refuses an edge event that sets either id
 	// (ErrMalformedPayload, internal/agent/types.go): agents send node
 	// UUIDs only, and the omitempty ids are absent on the wire.

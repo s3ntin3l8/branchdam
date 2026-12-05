@@ -56,6 +56,7 @@ graph TD
      - `X-Capture-Timestamp`: EXIF capture Unix timestamp.
      - `X-Blake3-Hash`: optional pre-computed BLAKE3 hash for end-to-end integrity.
      - `X-Source-Path-Hash`: optional SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`.
+     - `X-Storage-Location-Id`: optional target Tier-3 `storage_locations.id` from the handshake's `storageLocations` (omitted or `0` = the first writable Tier-3 location).
    - The server streams bytes directly to disk in `TIER3_MASTER_ARCHIVE`, calculates its BLAKE3 hash during the stream write, resolves the folder structure according to the active naming template, records the `media_nodes` row, and returns `201` with status `UPLOADED` and the verified `blake3Hash` (or `200` with status `DEDUPLICATED` when a live node already holds the same content).
 
 4. **Instant Zero-Storage Immich Display**:
