@@ -213,11 +213,16 @@ jobs:
         run: |
           set -euo pipefail
           src="${IMAGE}:sha-${GITHUB_SHA::7}"
-          if ! want=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}' 2>&1); then
-            echo "::error::${src} not found (${want##*$'\n'}). docker-publish.yml's sha- tag length may no longer be 7."
+          # stderr goes to a file so a buildx warning can never end up in the digest.
+          if ! want=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}' 2>inspect.err); then
+            echo "::error::${src} not found ($(tail -n1 inspect.err)). docker-publish.yml's sha- tag length may no longer be 7."
             exit 1
           fi
           want=$(tr -d '"' <<< "$want")
+          if ! [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::unexpected digest for ${src}: ${want}"
+            exit 1
+          fi
           docker buildx imagetools create -t "${IMAGE}:${TAG}" "${IMAGE}@${want}"
           got=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
           if [ "$got" != "$want" ]; then
