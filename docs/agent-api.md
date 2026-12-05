@@ -133,7 +133,11 @@ compatibility and ignored: the server identifies the key from the request's `X-A
     "apiKey": "",
     "sealedApiKey": "v1:3q2+7w8Ab...",
     "previousKeyExpiresAtUnix": 1724071400
-  }
+  },
+  "storageLocations": [
+    {"id": 1, "name": "Staging", "tier": "TIER0_LOCAL_STAGING", "rootPath": "/data/staging", "readOnly": false},
+    {"id": 3, "name": "Master Archive", "tier": "TIER3_MASTER_ARCHIVE", "rootPath": "/data/archive", "readOnly": false}
+  ]
 }
 ```
 
@@ -141,6 +145,14 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 paired-device key this request authenticated with (omitted for any other caller).
 `pendingRotation` is omitted unless a newer active key exists for the device than the one the
 request used.
+
+`storageLocations` lists the server's active `TIER3_MASTER_ARCHIVE` and `TIER0_LOCAL_STAGING`
+locations, ordered by `id` (always an array, empty when there are none). Each entry has `id`,
+`name`, `tier`, `rootPath` (the server-side absolute root) and `readOnly`. A read-only Tier-3
+location is listed with `readOnly: true`; an upload naming it is refused. Inactive and virtual
+locations and every other tier are left out. A device uses an entry's `id` as the upload target
+(`X-Storage-Location-Id` on the single-request upload, `storageLocationId` in tus
+`Upload-Metadata`) and its `rootPath` to map a local folder onto the server's path.
 
 ### Key rotation delivery
 
@@ -530,6 +542,10 @@ server's Master Archive without intermediate staging mounts.
 - `X-Camera-Model`: Optional device model (e.g. `Pixel 9 Pro`).
 - `X-Capture-Timestamp`: Optional EXIF capture Unix timestamp.
 - `X-Blake3-Hash`: Optional pre-computed 64-character BLAKE3 hex digest for integrity verification.
+- `X-Storage-Location-Id`: Optional target `storage_locations.id` (a positive integer; see the
+  handshake's `storageLocations`). Omitted = the first writable `TIER3_MASTER_ARCHIVE`. A read-only,
+  inactive or non-Tier-3 location is refused before the body is read (`403 READ_ONLY_TARGET` for a
+  read-only one, `400 VALIDATION_FAILED` otherwise, as is a malformed value).
 - `X-API-Key`: Machine API key.
 
 **Request Body:** Raw binary octet stream.
