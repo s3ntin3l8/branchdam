@@ -12,9 +12,9 @@ the deployment's private network (`compose.yaml`'s `ocr` profile).
 
 ## Engine
 
-`compose.yaml`'s `ocr` profile builds and runs a pinned PaddleOCR serving
-image (`deploy/ocr/Dockerfile`) on a private `ocr` network, with no
-published port:
+`compose.yaml`'s `ocr` profile pulls and runs a pinned PaddleOCR serving
+image, `ghcr.io/s3ntin3l8/branchdam-ocr:ppocrv5-latin-3.7.0` (linux/amd64
+and linux/arm64), on a private `ocr` network, with no published port:
 
 ```sh
 docker compose --profile ocr up -d
@@ -35,6 +35,15 @@ ocr:
   enabled: true
   url: http://branchdam-ocr:8080
 ```
+
+The image is built from `deploy/ocr/Dockerfile` by
+`.github/workflows/ocr-image.yml`, separately from branchDAM's own releases:
+it runs when `deploy/ocr/` changes on `main` and on manual dispatch, and
+publishes the engine tag named in `compose.yaml`. That tag is immutable, so
+an engine change has to bump it in `compose.yaml`; the workflow fails rather
+than overwrite it. To build the engine yourself, uncomment the `build:`
+block in `compose.yaml` and run `docker compose --profile ocr build`, or
+`docker build -f deploy/ocr/Dockerfile .` from the repository root.
 
 The engine is CPU-only in this profile. A GPU deployment can build the same
 image with a `paddlepaddle-gpu` base and pass `--device gpu:0`; the client

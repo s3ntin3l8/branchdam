@@ -237,8 +237,8 @@ model and GPU image tags.
 
 ### Optional: on-screen text (OCR)
 
-`docker compose --profile ocr up -d` builds and starts a pinned PaddleOCR
-serving engine on a private network (no published port). Then set
+`docker compose --profile ocr up -d` pulls and starts a pinned PaddleOCR
+serving engine (`ghcr.io/s3ntin3l8/branchdam-ocr`) on a private network (no published port). Then set
 `ocr.enabled: true` and `ocr.url: http://branchdam-ocr:8080`. See
 [ocr.md](ocr.md) for the German/English model, frame sampling, the slate
 proposal and the API.

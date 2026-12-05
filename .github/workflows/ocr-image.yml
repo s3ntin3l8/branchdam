@@ -1,0 +1,202 @@
+name: OCR engine image
+
+# Publishes the PaddleOCR serving engine behind compose.yaml's `ocr` profile
+# (docs/ocr.md) as ghcr.io/<owner>/branchdam-ocr, for linux/amd64 and
+# linux/arm64. The engine is pinned independently of branchDAM's version, so
+# this runs only when the engine (or its tag in compose.yaml) changes, plus on
+# manual dispatch -- never on an app release.
+#
+# The tag lives in ONE place: the `image:` of compose.yaml's `branchdam-ocr`
+# service (e.g. `ppocrv5-latin-3.7.0`). It is immutable: branchDAM's client is
+# tested against that build's /ocr response, and the `paddlex[serving]` extra
+# resolves some dependencies from open ranges, so a rebuild is not
+# byte-identical. A push that changes deploy/ocr/ without bumping the tag
+# fails instead of overwriting it; a dispatch with `overwrite` replaces it on
+# purpose.
+#
+# Why a build job plus a retag job: the shared docker-publish workflow only
+# emits `edge`, `sha-<short>` and semver tags, so it builds and signs the
+# image as `:edge` + `:sha-<short>`, and the `tag` job points the engine tag
+# at that exact `sha-` digest (same digest, so the cosign signature covers
+# it). Pull requests build both architectures without pushing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/ocr/**"
+      - "compose.yaml"
+      - ".github/workflows/ocr-image.yml"
+  pull_request:
+    paths:
+      - "deploy/ocr/**"
+      - ".github/workflows/ocr-image.yml"
+  workflow_dispatch:
+    inputs:
+      overwrite:
+        description: "Replace the engine tag if it already exists"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Publishing runs one at a time so `sha-` -> engine tag never races another
+# build; pull request runs cancel their own superseded runs.
+concurrency:
+  group: ocr-image-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Resolve engine tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+      tag: ${{ steps.tag.outputs.tag }}
+      publish: ${{ steps.decide.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the engine tag from compose.yaml
+        id: tag
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          ref=$(yq -r '.services["branchdam-ocr"].image' compose.yaml)
+          image="ghcr.io/${OWNER,,}/branchdam-ocr"
+          tag="${ref#"${image}:"}"
+          if [ "$tag" = "$ref" ]; then
+            echo "::error file=compose.yaml::branchdam-ocr image '${ref}' is not ${image}:<tag>"
+            exit 1
+          fi
+          if ! [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || [ "$tag" = latest ] || [ "$tag" = edge ] || [[ "$tag" == sha-* ]]; then
+            echo "::error file=compose.yaml::'${tag}' is not a usable engine tag (latest, edge and sha-* belong to the build)"
+            exit 1
+          fi
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Engine image: ${image}:${tag}"
+
+      - name: Did the engine change?
+        id: changes
+        if: ${{ github.event_name == 'push' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            engine:
+              - 'deploy/ocr/**'
+
+      - name: Log in to the Container registry
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      # A failed lookup counts as "absent" (the first run has no package yet,
+      # which GHCR may report as denied rather than not found); the message is
+      # logged so a real registry error stays visible.
+      - name: Decide whether to publish
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          OVERWRITE: ${{ inputs.overwrite }}
+          ENGINE_CHANGED: ${{ steps.changes.outputs.engine }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            echo "Pull request: build only."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if out=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" 2>&1); then
+            exists=true
+          else
+            exists=false
+            echo "${IMAGE}:${TAG} not found (${out##*$'\n'})"
+          fi
+          publish=true
+          if [ "$exists" = true ]; then
+            if [ "$EVENT" = workflow_dispatch ] && [ "$OVERWRITE" = true ]; then
+              echo "::warning::Overwriting the existing ${IMAGE}:${TAG} on request."
+            elif [ "$EVENT" = push ] && [ "$ENGINE_CHANGED" = true ]; then
+              echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Bump the branchdam-ocr tag in compose.yaml (or dispatch with overwrite)."
+              exit 1
+            else
+              echo "::notice::${IMAGE}:${TAG} already exists; nothing to publish."
+              publish=false
+            fi
+          fi
+          echo "publish=${publish}" >> "$GITHUB_OUTPUT"
+
+      - name: Log out of the Container registry
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        run: docker logout ghcr.io || true
+
+  build:
+    name: Build engine image
+    needs: [plan]
+    if: ${{ github.event_name == 'pull_request' || needs.plan.outputs.publish == 'true' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: s3ntin3l8/.github/.github/workflows/docker-publish.yml@main
+    with:
+      image-name: ${{ github.repository_owner }}/branchdam-ocr
+      # The shared workflow always builds from the repo root; the Dockerfile
+      # copies its files with repo-relative paths for that reason.
+      dockerfile: deploy/ocr/Dockerfile
+      # Pushes :edge and :sha-<short> (signed); the `tag` job adds the engine tag.
+      push-edge: ${{ needs.plan.outputs.publish == 'true' }}
+      # Both architectures on pull requests too: arm64 is part of the contract.
+      platforms: linux/amd64,linux/arm64
+    secrets:
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  tag:
+    name: Tag engine image
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to the Container registry
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      # docker-publish tags every edge build `sha-<first 7 of github.sha>`
+      # (docker/metadata-action type=sha), so this resolves to exactly the
+      # digest this run built, even if another run moved :edge meanwhile.
+      - name: Point the engine tag at this build
+        env:
+          IMAGE: ${{ needs.plan.outputs.image }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          src="${IMAGE}:sha-${GITHUB_SHA::7}"
+          want=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          docker buildx imagetools create -t "${IMAGE}:${TAG}" "${IMAGE}@${want}"
+          got=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          if [ "$got" != "$want" ]; then
+            echo "::error::${IMAGE}:${TAG} resolves to ${got}, not the built ${want}"
+            exit 1
+          fi
+          echo "Published ${IMAGE}:${TAG} (${want})" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of the Container registry
+        if: ${{ always() }}
+        run: docker logout ghcr.io || true

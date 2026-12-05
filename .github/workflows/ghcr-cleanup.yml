@@ -15,3 +15,12 @@ jobs:
     uses: s3ntin3l8/.github/.github/workflows/ghcr-cleanup.yml@main
     with:
       package-name: branchdam
+
+  # The OCR engine image (ocr-image.yml). Only dangling digests and old
+  # `sha-*` build tags are pruned; the pinned engine tag compose.yaml pulls
+  # (e.g. `ppocrv5-latin-3.7.0`) is never matched. A pruned `sha-*` tag on the
+  # engine's digest only unlinks that tag.
+  cleanup-ocr:
+    uses: s3ntin3l8/.github/.github/workflows/ghcr-cleanup.yml@main
+    with:
+      package-name: branchdam-ocr
