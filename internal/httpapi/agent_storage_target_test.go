@@ -108,7 +108,7 @@ func regularFiles(t *testing.T, root string) []string {
 // TestAgentUpload_StorageLocationHeader: X-Storage-Location-Id picks the
 // target Tier-3 location; an unusable or malformed id is refused with a
 // problem document before any byte is stored; no header keeps the first
-// writable Tier-3 location.
+// writable Tier-3 location, as does an explicit 0.
 func TestAgentUpload_StorageLocationHeader(t *testing.T) {
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	_, firstRoot := addStorageLocation(t, database, "first-t3", "TIER3_MASTER_ARCHIVE", false, true, false)
@@ -147,7 +147,6 @@ func TestAgentUpload_StorageLocationHeader(t *testing.T) {
 		{"Tier-2", strconv.FormatInt(idByName["exports"], 10), http.StatusBadRequest, "VALIDATION_FAILED"},
 		{"unknown id", "999999", http.StatusBadRequest, "VALIDATION_FAILED"},
 		{"non-numeric", "archive", http.StatusBadRequest, "VALIDATION_FAILED"},
-		{"zero", "0", http.StatusBadRequest, "VALIDATION_FAILED"},
 		{"negative", "-3", http.StatusBadRequest, "VALIDATION_FAILED"},
 	}
 	for _, tc := range refusals {
@@ -198,4 +197,12 @@ func TestAgentUpload_StorageLocationHeader(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, idByName["first-t3"], node.StorageLocationID)
 	assert.True(t, strings.HasPrefix(node.FilePath, firstRoot+string(filepath.Separator)), node.FilePath)
+
+	// An explicit 0 means the default target, as tus's storageLocationId does.
+	rec = upload("zero.jpg", "0", []byte("bytes for the zero-id default"))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	node, err = database.Reader.GetMediaNodeByUUID(context.Background(), resp.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, idByName["first-t3"], node.StorageLocationID)
 }

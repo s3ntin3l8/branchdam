@@ -150,7 +150,8 @@ request used.
 locations, ordered by `id` (always an array, empty when there are none). Each entry has `id`,
 `name`, `tier`, `rootPath` (the server-side absolute root) and `readOnly`. A read-only Tier-3
 location is listed with `readOnly: true`; an upload naming it is refused. Inactive and virtual
-locations and every other tier are left out. A device uses an entry's `id` as the upload target
+locations and every other tier are left out. Only `TIER3_MASTER_ARCHIVE` entries are valid upload
+targets; `TIER0_LOCAL_STAGING` entries are listed for path mapping. A device uses a Tier-3 entry's `id` as the upload target
 (`X-Storage-Location-Id` on the single-request upload, `storageLocationId` in tus
 `Upload-Metadata`) and its `rootPath` to map a local folder onto the server's path.
 
@@ -542,8 +543,8 @@ server's Master Archive without intermediate staging mounts.
 - `X-Camera-Model`: Optional device model (e.g. `Pixel 9 Pro`).
 - `X-Capture-Timestamp`: Optional EXIF capture Unix timestamp.
 - `X-Blake3-Hash`: Optional pre-computed 64-character BLAKE3 hex digest for integrity verification.
-- `X-Storage-Location-Id`: Optional target `storage_locations.id` (a positive integer; see the
-  handshake's `storageLocations`). Omitted = the first writable `TIER3_MASTER_ARCHIVE`. A read-only,
+- `X-Storage-Location-Id`: Optional target `storage_locations.id` (see the handshake's
+  `storageLocations`). Omitted, empty or `0` = the first writable `TIER3_MASTER_ARCHIVE`. A read-only,
   inactive or non-Tier-3 location is refused before the body is read (`403 READ_ONLY_TARGET` for a
   read-only one, `400 VALIDATION_FAILED` otherwise, as is a malformed value).
 - `X-API-Key`: Machine API key.

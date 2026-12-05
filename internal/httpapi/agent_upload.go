@@ -80,21 +80,24 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// X-Storage-Location-Id: optional upload target, absent or empty = 0
-	// (the first writable Tier-3 location). A named target is resolved
+	// X-Storage-Location-Id: optional upload target, absent, empty or 0 =
+	// the first writable Tier-3 location (0 matches tus's storageLocationId,
+	// so a client can keep one value for both transfers). A named target is resolved
 	// before the body is read -- and before the pre-write dedup check --
 	// so an unusable one is refused exactly as the tus creation refuses it.
 	var storageLocationID int64
 	if v := r.Header.Get(agentUploadHeaders.StorageLocation); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || id <= 0 {
+		if err != nil || id < 0 {
 			writeUploadProblem(w, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed,
-				agentUploadHeaders.StorageLocation+" must be a positive integer"))
+				agentUploadHeaders.StorageLocation+" must be a non-negative integer"))
 			return
 		}
-		if _, _, err := s.resolveTargetStorageLocation(r.Context(), id); err != nil {
-			s.writeUploadError(w, err)
-			return
+		if id > 0 {
+			if _, _, err := s.resolveTargetStorageLocation(r.Context(), id); err != nil {
+				s.writeUploadError(w, err)
+				return
+			}
 		}
 		storageLocationID = id
 	}
