@@ -1,7 +1,12 @@
 # Pinned PaddleOCR serving engine for branchDAM's opt-in OCR feature
-# (docs/ocr.md). Built and run by compose.yaml's `ocr` profile; there is no
-# official image for the plain OCR pipeline, so this builds one from
-# PaddleOCR's documented PaddleX serving commands.
+# (docs/ocr.md). Published as ghcr.io/s3ntin3l8/branchdam-ocr by
+# .github/workflows/ocr-image.yml and pulled by compose.yaml's `ocr` profile;
+# there is no official image for the plain OCR pipeline, so this builds one
+# from PaddleOCR's documented PaddleX serving commands.
+#
+# The build context is the repository root (the shared docker-publish
+# workflow always builds from `.`), so paths below are repo-relative:
+#   docker build -f deploy/ocr/Dockerfile .
 #
 # The base image is pinned by digest (the manifest list, so both linux/amd64
 # and linux/arm64 resolve) and the engine packages below by exact version, so
@@ -30,7 +35,7 @@ RUN python -m pip install --no-cache-dir \
       paddleocr==3.7.0 \
       "paddlex[serving]==3.7.2"
 
-COPY ocr_config.yaml /app/ocr_config.yaml
+COPY deploy/ocr/ocr_config.yaml /app/ocr_config.yaml
 
 EXPOSE 8080
 CMD ["paddlex", "--serve", "--pipeline", "/app/ocr_config.yaml", "--device", "cpu", "--host", "0.0.0.0", "--port", "8080"]
