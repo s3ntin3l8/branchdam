@@ -186,8 +186,9 @@ services:
   # models on first use.) Pinned: branchDAM's client is tested against this
   # build's /ocr response. The image covers German and English with
   # PP-OCRv5's Latin recognition model (deploy/ocr/ocr_config.yaml).
-  # CI publishes it from deploy/ocr/ (.github/workflows/ocr-image.yml), which
-  # reads the tag below: bump it whenever the engine changes. To build the
+  # CI publishes it from deploy/ocr/ (.github/workflows/ocr-image.yml) under
+  # the tag below, which scripts/ocr-image-tag.sh derives from deploy/ocr/
+  # (the pre-commit hook rewrites it; docs/ocr.md "Engine"). To build the
   # engine locally instead, uncomment `build:` and run
   # `docker compose --profile ocr build`.
   branchdam-ocr:
