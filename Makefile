@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data tz-data dev dev-api dev-web dev-all dev-config \
+.PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data tz-data ocr-tag test-ocr-tag dev dev-api dev-web dev-all dev-config \
 	demo screenshots screenshots-landing screenshots-audit visual-check test-demo \
 	test test-coverage lint fmt vet tidy vulncheck build build-embed golangci-lint \
 	web-lint web-typecheck web-build web-test check check-web sqlc-generate sqlc-diff clean
@@ -172,7 +172,7 @@ web-build: web/node_modules ## Typecheck + production build web/ -> web/dist/
 web-test: web/node_modules ## Run vitest on web/
 	cd web && npm run test
 
-check: lint test test-demo build golangci-lint ## Backend pre-PR gate (NOTE: lint/gofmt hooks rewrite files in the working tree)
+check: lint test test-demo test-ocr-tag build golangci-lint ## Backend pre-PR gate (NOTE: lint/gofmt hooks rewrite files in the working tree)
 check-web: web-lint web-typecheck web-test web-build ## Frontend pre-PR gate
 
 contract-fixtures: web-stub ## Regenerate docs/contract/fixtures (agent API wire shapes) from the server DTOs
@@ -187,6 +187,12 @@ geo-data: ## Regenerate geo places, countries, curated overrides and disagreemen
 tz-data: ## Regenerate internal/tz/data/timezones.bin.gz from the timezone-boundary-builder combined-with-oceans.json (TZ_GEOJSON); bump tz.Version after
 	@test -n "$(TZ_GEOJSON)" || { echo "set TZ_GEOJSON to combined-with-oceans.json from timezones-with-oceans.geojson.zip (https://github.com/evansiroky/timezone-boundary-builder/releases)"; exit 2; }
 	go run ./scripts/tz-data -in "$(TZ_GEOJSON)" -out internal/tz/data/timezones.bin.gz
+
+ocr-tag: ## Rewrite compose.yaml's OCR engine image tag from deploy/ocr/ (pre-commit does this too; docs/ocr.md)
+	scripts/ocr-image-tag.sh --write
+
+test-ocr-tag: ## Table test for scripts/ocr-image-tag.sh (the OCR engine tag contract CI relies on)
+	scripts/ocr-image-tag.test.sh
 
 sqlc-generate: ## Regenerate internal/db/sqlcgen from internal/db/queries
 	sqlc generate

@@ -13,8 +13,9 @@ the deployment's private network (`compose.yaml`'s `ocr` profile).
 ## Engine
 
 `compose.yaml`'s `ocr` profile pulls and runs a pinned PaddleOCR serving
-image, `ghcr.io/s3ntin3l8/branchdam-ocr:ppocrv5-latin-3.7.0` (linux/amd64
-and linux/arm64), on a private `ocr` network, with no published port:
+image, `ghcr.io/s3ntin3l8/branchdam-ocr` at the engine tag named there
+(linux/amd64 and linux/arm64), on a private `ocr` network, with no published
+port:
 
 ```sh
 docker compose --profile ocr up -d
@@ -37,14 +38,29 @@ ocr:
 ```
 
 The image is built from `deploy/ocr/Dockerfile` by
-`.github/workflows/ocr-image.yml`, separately from branchDAM's own releases:
-it runs when `deploy/ocr/` changes on `main` and on manual dispatch, and
-publishes the engine tag named in `compose.yaml`. That tag is immutable, so
-an engine change has to bump it in `compose.yaml` (and the tag named here and
-in `internal/ocr/testdata/README.md`). The workflow fails rather than
-overwrite it. A pull request that changes `deploy/ocr/` without bumping an
-already published tag fails the same check before merge. To build the engine yourself, uncomment the `build:`
-block in `compose.yaml` and run `docker compose --profile ocr build`, or
+`.github/workflows/ocr-image.yml`, separately from branchDAM's own releases.
+It runs on pushes to `main` and on pull requests that touch `deploy/ocr/`,
+`compose.yaml`, the tag script or the workflow, and on manual dispatch. It
+first checks that `compose.yaml`'s engine tag matches `deploy/ocr/` and fails
+on a mismatch. It builds the image only when the engine or the workflow
+changed, and publishes only from `main` (or a dispatch), under the engine
+tag named in `compose.yaml`.
+
+That tag is derived from `deploy/ocr/` by `scripts/ocr-image-tag.sh`:
+`ppocr<version>-<language>-<paddleocr version>`, e.g. `ppocrv5-latin-3.7.0`.
+The model part comes from the recognition model in `ocr_config.yaml`
+(`latin_PP-OCRv5_mobile_rec`), the version from the Dockerfile's
+`paddleocr==` pin. The pre-commit hook (or `make ocr-tag`) rewrites
+`compose.yaml` when either changes, and the workflow fails on a mismatch.
+
+The tag is immutable, so the workflow never overwrites a published one. An
+engine change that moves neither part (the detector, a system package, a
+serving dependency) needs a manual `-r<N>` suffix in `compose.yaml`, starting
+at `-r2` (the script refuses `-r1`); a pull request that changes `deploy/ocr/` without a new tag fails
+before merge. The suffix is dropped again when the derived part changes.
+
+To build the engine yourself, uncomment the `build:` block in `compose.yaml`
+and run `docker compose --profile ocr build`, or
 `docker build -f deploy/ocr/Dockerfile .` from the repository root.
 
 The engine is CPU-only in this profile. A GPU deployment can build the same

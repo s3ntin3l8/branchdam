@@ -35,6 +35,16 @@ repos:
         types: [go]
         pass_filenames: false
 
+      # Keeps compose.yaml's OCR engine tag derived from deploy/ocr/
+      # (scripts/ocr-image-tag.sh, docs/ocr.md "Engine"). A fixer: it rewrites
+      # compose.yaml, so the commit stops for you to stage the change.
+      - id: ocr-image-tag
+        name: OCR engine image tag (compose.yaml)
+        entry: scripts/ocr-image-tag.sh --write
+        language: system
+        files: ^(deploy/ocr/(Dockerfile|ocr_config\.yaml)|compose\.yaml|scripts/ocr-image-tag\.sh)$
+        pass_filenames: false
+
       - id: sqlc-diff
         name: sqlc diff (generated code up to date)
         entry: bash -c 'command -v sqlc >/dev/null 2>&1 && sqlc diff || true'

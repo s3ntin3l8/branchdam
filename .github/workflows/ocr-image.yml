@@ -7,11 +7,13 @@ name: OCR engine image
 # manual dispatch -- never on an app release.
 #
 # The tag lives in ONE place: the `image:` of compose.yaml's `branchdam-ocr`
-# service (e.g. `ppocrv5-latin-3.7.0`). It is immutable: branchDAM's client is
+# service (e.g. `ppocrv5-latin-3.7.0`), derived from deploy/ocr/ by
+# scripts/ocr-image-tag.sh (pre-commit / `make ocr-tag` rewrite it; `plan`
+# fails on a mismatch). It is immutable: branchDAM's client is
 # tested against that build's /ocr response, and the `paddlex[serving]` extra
 # resolves some dependencies from open ranges, so a rebuild is not
 # byte-identical. A pull request or push that changes deploy/ocr/ without
-# bumping an existing tag fails instead of overwriting it; a dispatch with
+# a new tag (a version or model change, or a manual `-r<N>`) fails instead of overwriting it; a dispatch with
 # `overwrite` replaces it on purpose.
 #
 # Why a build job plus a retag job: the shared docker-publish workflow only
@@ -25,6 +27,8 @@ on:
     paths:
       - "deploy/ocr/**"
       - "compose.yaml"
+      - "scripts/ocr-image-tag.sh"
+      - "scripts/ocr-image-tag.test.sh"
       - ".github/workflows/ocr-image.yml"
   # compose.yaml too, so a tag bump is validated before merge; the image is
   # only built on a pull request that changes the engine or this workflow.
@@ -32,6 +36,8 @@ on:
     paths:
       - "deploy/ocr/**"
       - "compose.yaml"
+      - "scripts/ocr-image-tag.sh"
+      - "scripts/ocr-image-tag.test.sh"
       - ".github/workflows/ocr-image.yml"
   workflow_dispatch:
     inputs:
@@ -65,6 +71,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the engine tag matches deploy/ocr/
+        run: |
+          scripts/ocr-image-tag.test.sh
+          scripts/ocr-image-tag.sh --check
+
       - name: Read the engine tag from compose.yaml
         id: tag
         env:
@@ -94,8 +105,8 @@ jobs:
           filters: |
             engine:
               - 'deploy/ocr/**'
-            # Every pull_request path except compose.yaml: a compose-only PR
-            # validates the tag without building. Keep in step with `on:`.
+            # Every pull_request path except compose.yaml and the tag scripts: those
+            # only validate the tag, without building. Keep in step with `on:`.
             build:
               - 'deploy/ocr/**'
               - '.github/workflows/ocr-image.yml'
@@ -142,7 +153,7 @@ jobs:
             exit 1
           fi
           if [ "$exists" = true ] && [ "$ENGINE_CHANGED" = true ] && [ "$EVENT" != workflow_dispatch ]; then
-            echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Bump the branchdam-ocr tag in compose.yaml, and the tag named in docs/ocr.md and internal/ocr/testdata/README.md."
+            echo "::error file=compose.yaml::deploy/ocr/ changed but ${IMAGE}:${TAG} already exists. Give it a new tag: add or raise the -r<N> suffix of the branchdam-ocr tag in compose.yaml (scripts/ocr-image-tag.sh)."
             exit 1
           fi
           publish=true

@@ -10,10 +10,11 @@ Sans Bold) and committed as the exact frames so re-recording needs no
 generator. The responses are exactly what `POST /ocr` returned (plus the
 trailing newline the repo's end-of-file hook requires).
 
-To re-record them, start the published container and run:
+To re-record them, start the published container (the engine tag is the
+one in `compose.yaml`) from the repository root and run:
 
 ```sh
-docker run -d --name branchdam-ocr -p 18080:8080 ghcr.io/s3ntin3l8/branchdam-ocr:ppocrv5-latin-3.7.0
+docker run -d --name branchdam-ocr -p 18080:8080 "ghcr.io/s3ntin3l8/branchdam-ocr:$(scripts/ocr-image-tag.sh)"
 curl -s http://127.0.0.1:18080/health
 
 cd internal/ocr/testdata
