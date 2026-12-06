@@ -53,12 +53,14 @@ func addStorageLocation(t *testing.T, database *db.DB, name, tier string, readOn
 }
 
 // TestAgentHandshake_StorageLocations: the handshake lists exactly the
-// active, non-virtual Tier-3 and Tier-0 locations in id order, read-only
-// Tier-3 included with its flag.
+// active Tier-0 locations (virtual by default, so listed regardless) and the
+// active non-virtual Tier-3 locations in id order, read-only Tier-3 included
+// with its flag.
 func TestAgentHandshake_StorageLocations(t *testing.T) {
 	// serverWithGuard seeds staging (Tier-0), exports (Tier-2) and a
 	// read-only Tier-3 archive.
 	srv, database, _, staging, _, archive := serverWithGuard(t)
+	virtualT0, virtualT0Root := addStorageLocation(t, database, "virtual-t0", "TIER0_LOCAL_STAGING", false, true, true)
 	writable, writableRoot := addStorageLocation(t, database, "writable-t3", "TIER3_MASTER_ARCHIVE", false, true, false)
 	addStorageLocation(t, database, "inactive-t3", "TIER3_MASTER_ARCHIVE", false, false, false)
 	addStorageLocation(t, database, "scratch-t1", "TIER1_LOCAL_SCRATCH", false, true, false)
@@ -85,6 +87,7 @@ func TestAgentHandshake_StorageLocations(t *testing.T) {
 	assert.Equal(t, []agentStorageLocationDTO{
 		{ID: idByName["staging"], Name: "staging", Tier: "TIER0_LOCAL_STAGING", RootPath: staging, ReadOnly: false},
 		{ID: idByName["archive"], Name: "archive", Tier: "TIER3_MASTER_ARCHIVE", RootPath: archive, ReadOnly: true},
+		{ID: virtualT0.ID, Name: "virtual-t0", Tier: "TIER0_LOCAL_STAGING", RootPath: virtualT0Root, ReadOnly: false},
 		{ID: writable.ID, Name: "writable-t3", Tier: "TIER3_MASTER_ARCHIVE", RootPath: writableRoot, ReadOnly: false},
 	}, res.StorageLocations)
 }

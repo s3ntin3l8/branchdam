@@ -149,8 +149,10 @@ request used.
 `storageLocations` lists the server's active `TIER3_MASTER_ARCHIVE` and `TIER0_LOCAL_STAGING`
 locations, ordered by `id` (always an array, empty when there are none). Each entry has `id`,
 `name`, `tier`, `rootPath` (the server-side absolute root) and `readOnly`. A read-only Tier-3
-location is listed with `readOnly: true`; an upload naming it is refused. Inactive and virtual
-locations and every other tier are left out. Only `TIER3_MASTER_ARCHIVE` entries are valid upload
+location is listed with `readOnly: true`; an upload naming it is refused. A `TIER0_LOCAL_STAGING`
+location is listed even though it is virtual by default (its `rootPath` is the registration
+namespace for `offline.tier0ContainerRoot`). Inactive locations, virtual locations of any other
+tier and every other tier are left out. Only `TIER3_MASTER_ARCHIVE` entries are valid upload
 targets; `TIER0_LOCAL_STAGING` entries are listed for path mapping. A device uses a Tier-3 entry's `id` as the upload target
 (`X-Storage-Location-Id` on the single-request upload, `storageLocationId` in tus
 `Upload-Metadata`) and its `rootPath` to map a local folder onto the server's path.

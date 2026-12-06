@@ -3168,7 +3168,9 @@ type agentStorageLocationDTO struct {
 }
 
 // agentHandshakeStorageLocations returns the handshake's storageLocations:
-// active, non-virtual Tier-3 and Tier-0 locations in id order, read through
+// active Tier-3 locations that are not virtual plus active Tier-0 locations
+// (virtual by default, and listed anyway: the agent needs the rootPath as the
+// registration namespace for tier0ContainerRoot), in id order, read through
 // the same ListStorageLocations source as resolveTargetStorageLocation.
 // Never nil, so the field is always a JSON array.
 func (s *Server) agentHandshakeStorageLocations(ctx context.Context) ([]agentStorageLocationDTO, error) {
@@ -3178,10 +3180,17 @@ func (s *Server) agentHandshakeStorageLocations(ctx context.Context) ([]agentSto
 	}
 	out := []agentStorageLocationDTO{}
 	for _, loc := range locs {
-		if loc.IsActive == 0 || loc.IsVirtual != 0 {
+		if loc.IsActive == 0 {
 			continue
 		}
-		if loc.Tier != "TIER3_MASTER_ARCHIVE" && loc.Tier != "TIER0_LOCAL_STAGING" {
+		switch loc.Tier {
+		case "TIER0_LOCAL_STAGING":
+			// Listed whether or not it is virtual.
+		case "TIER3_MASTER_ARCHIVE":
+			if loc.IsVirtual != 0 {
+				continue
+			}
+		default:
 			continue
 		}
 		out = append(out, agentStorageLocationDTO{
