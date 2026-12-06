@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.31.0](https://github.com/s3ntin3l8/branchdam/compare/v0.30.0...v0.31.0) (2026-12-06)
+
+
+### Features
+
+* **agent:** list storage locations in the handshake and accept a target on the single-request upload ([9126f2f](https://github.com/s3ntin3l8/branchdam/commit/9126f2fab4e309dee2c3d2b5ceda41025bffd995))
+
+
+### Bug Fixes
+
+* **agent:** handshake storageLocations omits Tier-0 locations because they default to virtual ([6444f4b](https://github.com/s3ntin3l8/branchdam/commit/6444f4b9f78fce6e26e0b0f084d1f27c526826c3))
+
 ## [0.30.0](https://github.com/s3ntin3l8/branchdam/compare/v0.29.0...v0.30.0) (2026-12-04)
 
 
