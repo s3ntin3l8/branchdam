@@ -3148,8 +3148,9 @@ type AgentHandshakeOutput struct {
 		// key isn't the newest active key for this agent_id -- a device
 		// already on the newest key gets nothing here, not a re-hint.
 		PendingRotation *pendingRotationDTO `json:"pendingRotation,omitempty"`
-		// StorageLocations lists the active, non-virtual TIER3_MASTER_ARCHIVE
-		// and TIER0_LOCAL_STAGING locations, ordered by id, so a device can
+		// StorageLocations lists the active non-virtual TIER3_MASTER_ARCHIVE
+		// locations plus the active TIER0_LOCAL_STAGING locations (listed
+		// whether or not they are virtual), ordered by id, so a device can
 		// offer an upload target (X-Storage-Location-Id / tus
 		// storageLocationId) or map a local folder onto a server root.
 		// Read-only Tier-3 locations are listed with readOnly true; an
@@ -3168,7 +3169,9 @@ type agentStorageLocationDTO struct {
 }
 
 // agentHandshakeStorageLocations returns the handshake's storageLocations:
-// active, non-virtual Tier-3 and Tier-0 locations in id order, read through
+// active Tier-3 locations that are not virtual plus active Tier-0 locations
+// (virtual by default, and listed anyway: the agent needs the rootPath as the
+// registration namespace for tier0ContainerRoot), in id order, read through
 // the same ListStorageLocations source as resolveTargetStorageLocation.
 // Never nil, so the field is always a JSON array.
 func (s *Server) agentHandshakeStorageLocations(ctx context.Context) ([]agentStorageLocationDTO, error) {
@@ -3178,10 +3181,17 @@ func (s *Server) agentHandshakeStorageLocations(ctx context.Context) ([]agentSto
 	}
 	out := []agentStorageLocationDTO{}
 	for _, loc := range locs {
-		if loc.IsActive == 0 || loc.IsVirtual != 0 {
+		if loc.IsActive == 0 {
 			continue
 		}
-		if loc.Tier != "TIER3_MASTER_ARCHIVE" && loc.Tier != "TIER0_LOCAL_STAGING" {
+		switch loc.Tier {
+		case "TIER0_LOCAL_STAGING":
+			// Listed whether or not it is virtual.
+		case "TIER3_MASTER_ARCHIVE":
+			if loc.IsVirtual != 0 {
+				continue
+			}
+		default:
 			continue
 		}
 		out = append(out, agentStorageLocationDTO{
