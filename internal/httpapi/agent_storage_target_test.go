@@ -63,6 +63,7 @@ func TestAgentHandshake_StorageLocations(t *testing.T) {
 	virtualT0, virtualT0Root := addStorageLocation(t, database, "virtual-t0", "TIER0_LOCAL_STAGING", false, true, true)
 	writable, writableRoot := addStorageLocation(t, database, "writable-t3", "TIER3_MASTER_ARCHIVE", false, true, false)
 	addStorageLocation(t, database, "inactive-t3", "TIER3_MASTER_ARCHIVE", false, false, false)
+	addStorageLocation(t, database, "inactive-t0", "TIER0_LOCAL_STAGING", false, false, true)
 	addStorageLocation(t, database, "scratch-t1", "TIER1_LOCAL_SCRATCH", false, true, false)
 	addStorageLocation(t, database, "virtual-t3", "TIER3_MASTER_ARCHIVE", false, true, true)
 

@@ -3148,8 +3148,9 @@ type AgentHandshakeOutput struct {
 		// key isn't the newest active key for this agent_id -- a device
 		// already on the newest key gets nothing here, not a re-hint.
 		PendingRotation *pendingRotationDTO `json:"pendingRotation,omitempty"`
-		// StorageLocations lists the active, non-virtual TIER3_MASTER_ARCHIVE
-		// and TIER0_LOCAL_STAGING locations, ordered by id, so a device can
+		// StorageLocations lists the active non-virtual TIER3_MASTER_ARCHIVE
+		// locations plus the active TIER0_LOCAL_STAGING locations (listed
+		// whether or not they are virtual), ordered by id, so a device can
 		// offer an upload target (X-Storage-Location-Id / tus
 		// storageLocationId) or map a local folder onto a server root.
 		// Read-only Tier-3 locations are listed with readOnly true; an
