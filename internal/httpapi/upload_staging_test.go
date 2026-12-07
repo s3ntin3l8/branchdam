@@ -456,6 +456,7 @@ func TestUpload_LongFilenameNearNameMaxSucceeds(t *testing.T) {
 
 func TestAgentUpload_ResolveNodeEdges_NoStemEdgeOrCycleWarning(t *testing.T) {
 	srv, database, _, _, _, _ := serverWithGuard(t)
+	srv.cfg().Immich.AutoExport = true
 
 	var logBuf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logBuf, nil))
