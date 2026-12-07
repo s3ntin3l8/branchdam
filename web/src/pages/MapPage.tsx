@@ -83,8 +83,9 @@ export default function MapPage() {
       attribution: mapConfig.attribution,
       maxZoom: 19,
       // The app sends Referrer-Policy: no-referrer, but OpenStreetMap's tile
-      // servers reject Referer-less requests with a 403 "Access blocked"
-      // image. Send only the origin (never a path or query) to the tile host.
+      // usage policy requires a Referer and may answer requests without one
+      // with a 403 "Access blocked" image. Send only the origin (never a path
+      // or query) to the tile host.
       referrerPolicy: "origin",
     }).addTo(map);
     const layerGroup = L.layerGroup().addTo(map);
