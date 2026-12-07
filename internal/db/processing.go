@@ -83,8 +83,7 @@ func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID 
 	return 0, fmt.Errorf("unknown processing worker %q", worker)
 }
 
-// ListFailed pages one worker's failed items in node id order. A negative
-// limit returns all of them.
+// ListFailed pages one worker's failed items in node id order.
 func ListFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID sql.NullInt64, s FailedScope, limit, offset int64) ([]FailedItem, error) {
 	switch worker {
 	case WorkerTranscription:
@@ -132,40 +131,29 @@ func failedItems[T any](rows []T, err error, item func(T) FailedItem) ([]FailedI
 // RetryFailedTx re-queues one worker's failed items (all of them, or one
 // node's) and returns how many. It only clears the attempt cap or backoff
 // timestamp, so the row stays failed until the worker reaches it. q must be
-// a writer transaction (DB.InTx).
+// a writer transaction (DB.InTx); each worker is a single UPDATE so a mass
+// failure does not hold the writer for a statement per row.
 func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID sql.NullInt64, s FailedScope) (int64, error) {
-	var retry func(context.Context, int64) (int64, error)
 	switch worker {
 	case WorkerTranscription:
-		retry = q.RetryTranscript
+		return q.RetryTranscript(ctx, sqlcgen.RetryTranscriptParams{NodeID: nodeID, Model: s.TranscribeModel, Exts: s.TranscribeExts})
 	case WorkerOCR:
-		retry = q.RetryOcr
+		return q.RetryOcr(ctx, sqlcgen.RetryOcrParams{NodeID: nodeID, Exts: s.OCRExts})
 	case WorkerSmartSearch:
-		retry = q.RetryClip
+		return q.RetryClip(ctx, sqlcgen.RetryClipParams{NodeID: nodeID, Model: s.ClipModel})
 	case WorkerFaces:
-		retry = q.RetryFace
+		return q.RetryFace(ctx, sqlcgen.RetryFaceParams{NodeID: nodeID, Model: s.FaceModel})
 	case WorkerSummaries:
-		retry = q.RetrySummary
+		return q.RetrySummary(ctx, sqlcgen.RetrySummaryParams{NodeID: nodeID, Model: s.SummaryModel})
 	case WorkerThumbnails:
-		retry = q.RetryThumbnail
+		return q.RetryThumbnail(ctx, nodeID)
 	case WorkerHashBackfill:
-		retry = q.RetryHashBackfill
-	case WorkerRehash:
-		retry = q.RetryRehash
-	default:
-		return 0, fmt.Errorf("unknown processing worker %q", worker)
-	}
-	items, err := ListFailed(ctx, q, worker, nodeID, s, -1, 0)
-	if err != nil {
-		return 0, err
-	}
-	var total int64
-	for _, item := range items {
-		n, err := retry(ctx, item.NodeID)
-		if err != nil {
-			return 0, err
+		if s.HashDisabled {
+			return 0, nil
 		}
-		total += n
+		return q.RetryHashBackfill(ctx, sqlcgen.RetryHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers})
+	case WorkerRehash:
+		return q.RetryRehash(ctx, nodeID)
 	}
-	return total, nil
+	return 0, fmt.Errorf("unknown processing worker %q", worker)
 }

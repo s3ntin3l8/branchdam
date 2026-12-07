@@ -197,7 +197,7 @@ type Deps struct {
 	CaptureTZBackfill CaptureTZBackfiller
 	// Summaries, if set, is asked for a pass after a transcript summary is
 	// re-queued (summarize.Worker).
-	Summaries SummaryKicker
+	Summaries Kicker
 	// Transcriber, OCR and ClipWorker, if set, are asked for a pass after
 	// their failed items are re-queued (POST /api/v1/processing/retry).
 	Transcriber Kicker
@@ -217,12 +217,6 @@ type Deps struct {
 // background (smartsearch.Worker).
 type TagRuleSweeper interface {
 	RequestRuleSweep()
-}
-
-// SummaryKicker asks the transcript summary worker for a pass soon
-// (summarize.Worker.Kick).
-type SummaryKicker interface {
-	Kick()
 }
 
 // Kicker asks a background worker for a pass soon (its Kick method).
@@ -329,7 +323,7 @@ type Server struct {
 	tagRules     TagRuleSweeper
 	tagSuggest   TagRuleSuggester
 	captureTZ    CaptureTZBackfiller
-	summaries    SummaryKicker
+	summaries    Kicker
 	transcriber  Kicker
 	ocrWorker    Kicker
 	clipWorker   Kicker

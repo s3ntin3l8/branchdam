@@ -235,8 +235,10 @@ type CountFailedTranscriptParams struct {
 // POST /api/v1/processing/retry, internal/db/processing.go). For each
 // worker a count and a page of the failed rows its claim query would take
 // up again if the attempt cap or backoff allowed it (live node, current
-// model and file version, same eligibility), and a per-node reset. Keep the
-// predicates in step with the claim queries. ASCII only.
+// model and file version, same eligibility), and one set-based reset of
+// those rows (all, or one node's): it runs on the single writer connection,
+// so it must not be a statement per row. Keep the count, list and reset
+// predicates in step with each other and with the claim queries. ASCII only.
 func (q *Queries) CountFailedTranscript(ctx context.Context, arg CountFailedTranscriptParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFailedTranscript, arg.NodeID, arg.Model, arg.Exts)
 	var count int64
@@ -808,11 +810,35 @@ func (q *Queries) ListFailedTranscript(ctx context.Context, arg ListFailedTransc
 
 const retryClip = `-- name: RetryClip :execrows
 UPDATE clip_scan_state SET attempts = 0
-WHERE node_id = ?1 AND state = 'FAILED'
+WHERE state = 'FAILED' AND node_id IN (
+    SELECT n.id
+    FROM clip_scan_state s
+    JOIN media_nodes n ON n.id = s.node_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND s.state = 'FAILED'
+      AND s.model = ?2
+      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+      AND lower(ltrim(n.file_ext, '.')) IN (
+          'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+          'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+          'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+          '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges e
+          WHERE e.target_node_id = n.id AND e.is_active = 1
+            AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+            AND e.relationship_type IN ('PROXY_OF')))
 `
 
-func (q *Queries) RetryClip(ctx context.Context, nodeID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryClip, nodeID)
+type RetryClipParams struct {
+	NodeID sql.NullInt64
+	Model  string
+}
+
+func (q *Queries) RetryClip(ctx context.Context, arg RetryClipParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryClip, arg.NodeID, arg.Model)
 	if err != nil {
 		return 0, err
 	}
@@ -821,11 +847,37 @@ func (q *Queries) RetryClip(ctx context.Context, nodeID int64) (int64, error) {
 
 const retryFace = `-- name: RetryFace :execrows
 UPDATE face_scan_state SET attempts = 0
-WHERE node_id = ?1 AND state = 'FAILED'
+WHERE state = 'FAILED' AND node_id IN (
+    SELECT n.id
+    FROM face_scan_state s
+    JOIN media_nodes n ON n.id = s.node_id
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND s.state = 'FAILED'
+      AND s.model = ?2
+      AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+      AND l.tier <> 'TIER2_EXPORTS'
+      AND lower(ltrim(n.file_ext, '.')) IN (
+          'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+          'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+          'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+          '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges e
+          WHERE e.target_node_id = n.id AND e.is_active = 1
+            AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+            AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT')))
 `
 
-func (q *Queries) RetryFace(ctx context.Context, nodeID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryFace, nodeID)
+type RetryFaceParams struct {
+	NodeID sql.NullInt64
+	Model  string
+}
+
+func (q *Queries) RetryFace(ctx context.Context, arg RetryFaceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryFace, arg.NodeID, arg.Model)
 	if err != nil {
 		return 0, err
 	}
@@ -834,11 +886,30 @@ func (q *Queries) RetryFace(ctx context.Context, nodeID int64) (int64, error) {
 
 const retryHashBackfill = `-- name: RetryHashBackfill :execrows
 UPDATE hash_backfill_attempts SET retry_at = 0
-WHERE node_id = ?1 AND state IN ('ERROR', 'CHANGED')
+WHERE state IN ('ERROR', 'CHANGED') AND node_id IN (
+    SELECT n.id
+    FROM hash_backfill_attempts a
+    JOIN media_nodes n ON n.id = a.node_id
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND a.state IN ('ERROR', 'CHANGED')
+      AND a.size_bytes = n.size_bytes
+      AND a.mtime_unix = n.mtime_unix
+      AND n.full_hash IS NULL
+      AND l.is_virtual = 0
+      AND l.is_active = 1
+      AND (l.tier = 'TIER3_MASTER_ARCHIVE' OR CAST(?2 AS INTEGER) = 1))
 `
 
-func (q *Queries) RetryHashBackfill(ctx context.Context, nodeID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryHashBackfill, nodeID)
+type RetryHashBackfillParams struct {
+	NodeID   sql.NullInt64
+	AllTiers int64
+}
+
+func (q *Queries) RetryHashBackfill(ctx context.Context, arg RetryHashBackfillParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryHashBackfill, arg.NodeID, arg.AllTiers)
 	if err != nil {
 		return 0, err
 	}
@@ -847,11 +918,31 @@ func (q *Queries) RetryHashBackfill(ctx context.Context, nodeID int64) (int64, e
 
 const retryOcr = `-- name: RetryOcr :execrows
 UPDATE ocr_scans SET attempts = 0
-WHERE node_id = ?1 AND state = 'FAILED'
+WHERE state = 'FAILED' AND node_id IN (
+    SELECT n.id
+    FROM ocr_scans o
+    JOIN media_nodes n ON n.id = o.node_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND o.state = 'FAILED'
+      AND o.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+      AND lower(ltrim(n.file_ext, '.')) IN (
+          SELECT value FROM json_each(CAST(?2 AS TEXT)))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges e
+          WHERE e.target_node_id = n.id AND e.is_active = 1
+            AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+            AND e.relationship_type IN ('PROXY_OF')))
 `
 
-func (q *Queries) RetryOcr(ctx context.Context, nodeID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryOcr, nodeID)
+type RetryOcrParams struct {
+	NodeID sql.NullInt64
+	Exts   string
+}
+
+func (q *Queries) RetryOcr(ctx context.Context, arg RetryOcrParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryOcr, arg.NodeID, arg.Exts)
 	if err != nil {
 		return 0, err
 	}
@@ -862,12 +953,23 @@ const retryRehash = `-- name: RetryRehash :execrows
 UPDATE full_hash_provenance
 SET rehash_checked_at = CASE WHEN rehash_state = 'ERROR' THEN 0 ELSE rehash_checked_at END,
     rehash_retry_at = CASE WHEN rehash_state = 'MISMATCH' THEN 0 ELSE rehash_retry_at END
-WHERE node_id = ?1 AND source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH')
+WHERE source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH') AND node_id IN (
+    SELECT n.id
+    FROM full_hash_provenance p
+    JOIN media_nodes n ON n.id = p.node_id
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND p.source = 'AGENT'
+      AND p.rehash_state IN ('ERROR', 'MISMATCH')
+      AND p.full_hash = n.full_hash
+      AND l.tier = 'TIER3_MASTER_ARCHIVE')
 `
 
 // ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 // that one timestamp moves. Never source, full_hash, state or counters.
-func (q *Queries) RetryRehash(ctx context.Context, nodeID int64) (int64, error) {
+func (q *Queries) RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, retryRehash, nodeID)
 	if err != nil {
 		return 0, err
@@ -877,11 +979,28 @@ func (q *Queries) RetryRehash(ctx context.Context, nodeID int64) (int64, error) 
 
 const retrySummary = `-- name: RetrySummary :execrows
 UPDATE transcript_summaries SET attempts = 0
-WHERE node_id = ?1 AND state = 'FAILED'
+WHERE state = 'FAILED' AND node_id IN (
+    SELECT n.id
+    FROM transcript_summaries s
+    JOIN media_nodes n ON n.id = s.node_id
+    JOIN transcripts t ON t.node_id = s.node_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND s.state = 'FAILED'
+      AND s.model = ?2
+      AND t.state = 'DONE'
+      AND s.stamp = t.stamp || '|' || t.model || '|' || CAST(t.updated_at AS TEXT)
+      AND EXISTS (SELECT 1 FROM transcript_segments g WHERE g.node_id = s.node_id))
 `
 
-func (q *Queries) RetrySummary(ctx context.Context, nodeID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retrySummary, nodeID)
+type RetrySummaryParams struct {
+	NodeID sql.NullInt64
+	Model  string
+}
+
+func (q *Queries) RetrySummary(ctx context.Context, arg RetrySummaryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retrySummary, arg.NodeID, arg.Model)
 	if err != nil {
 		return 0, err
 	}
@@ -892,11 +1011,19 @@ const retryThumbnail = `-- name: RetryThumbnail :execrows
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', updated_at = unixepoch()
-WHERE id = ?1 AND thumb_state = 'FAILED'
+WHERE thumb_state = 'FAILED' AND id IN (
+    SELECT n.id
+    FROM media_nodes n
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND n.thumb_state = 'FAILED'
+      AND l.tier <> 'TIER0_LOCAL_STAGING')
 `
 
-func (q *Queries) RetryThumbnail(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryThumbnail, id)
+func (q *Queries) RetryThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryThumbnail, nodeID)
 	if err != nil {
 		return 0, err
 	}
@@ -905,11 +1032,33 @@ func (q *Queries) RetryThumbnail(ctx context.Context, id int64) (int64, error) {
 
 const retryTranscript = `-- name: RetryTranscript :execrows
 UPDATE transcripts SET attempts = 0
-WHERE node_id = ?1 AND state = 'FAILED'
+WHERE state = 'FAILED' AND node_id IN (
+    SELECT n.id
+    FROM transcripts t
+    JOIN media_nodes n ON n.id = t.node_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND t.state = 'FAILED'
+      AND t.model = ?2
+      AND t.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+      AND lower(ltrim(n.file_ext, '.')) IN (
+          SELECT value FROM json_each(CAST(?3 AS TEXT)))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges e
+          WHERE e.target_node_id = n.id AND e.is_active = 1
+            AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+            AND e.relationship_type IN ('PROXY_OF')))
 `
 
-func (q *Queries) RetryTranscript(ctx context.Context, nodeID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryTranscript, nodeID)
+type RetryTranscriptParams struct {
+	NodeID sql.NullInt64
+	Model  string
+	Exts   string
+}
+
+func (q *Queries) RetryTranscript(ctx context.Context, arg RetryTranscriptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryTranscript, arg.NodeID, arg.Model, arg.Exts)
 	if err != nil {
 		return 0, err
 	}

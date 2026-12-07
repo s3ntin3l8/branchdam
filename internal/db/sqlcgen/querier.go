@@ -138,8 +138,10 @@ type Querier interface {
 	// POST /api/v1/processing/retry, internal/db/processing.go). For each
 	// worker a count and a page of the failed rows its claim query would take
 	// up again if the attempt cap or backoff allowed it (live node, current
-	// model and file version, same eligibility), and a per-node reset. Keep the
-	// predicates in step with the claim queries. ASCII only.
+	// model and file version, same eligibility), and one set-based reset of
+	// those rows (all, or one node's): it runs on the single writer connection,
+	// so it must not be a statement per row. Keep the count, list and reset
+	// predicates in step with each other and with the claim queries. ASCII only.
 	CountFailedTranscript(ctx context.Context, arg CountFailedTranscriptParams) (int64, error)
 	// Storage health's backlog: every node ListHashBackfillCandidates would
 	// ever claim, including the ones waiting out a retry -- they block pruning
@@ -1920,16 +1922,16 @@ type Querier interface {
 	// skipped, matching RevokeAllKeysForPairing and the table's
 	// revoked_at <= expires_at CHECK.
 	RetireKeysOlderThan(ctx context.Context, arg RetireKeysOlderThanParams) (int64, error)
-	RetryClip(ctx context.Context, nodeID int64) (int64, error)
-	RetryFace(ctx context.Context, nodeID int64) (int64, error)
-	RetryHashBackfill(ctx context.Context, nodeID int64) (int64, error)
-	RetryOcr(ctx context.Context, nodeID int64) (int64, error)
+	RetryClip(ctx context.Context, arg RetryClipParams) (int64, error)
+	RetryFace(ctx context.Context, arg RetryFaceParams) (int64, error)
+	RetryHashBackfill(ctx context.Context, arg RetryHashBackfillParams) (int64, error)
+	RetryOcr(ctx context.Context, arg RetryOcrParams) (int64, error)
 	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 	// that one timestamp moves. Never source, full_hash, state or counters.
-	RetryRehash(ctx context.Context, nodeID int64) (int64, error)
-	RetrySummary(ctx context.Context, nodeID int64) (int64, error)
-	RetryThumbnail(ctx context.Context, id int64) (int64, error)
-	RetryTranscript(ctx context.Context, nodeID int64) (int64, error)
+	RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	RetrySummary(ctx context.Context, arg RetrySummaryParams) (int64, error)
+	RetryThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	RetryTranscript(ctx context.Context, arg RetryTranscriptParams) (int64, error)
 	ReviewFaceNameSuggestion(ctx context.Context, arg ReviewFaceNameSuggestionParams) error
 	// Also drops any sealed rotation copy (00043): a revoked pairing's keys
 	// must never be delivered.

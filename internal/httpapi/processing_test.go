@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -386,6 +387,43 @@ func TestProcessingRetryLeavesOtherRowsAlone(t *testing.T) {
 	for worker, k := range kick {
 		if worker != db.WorkerTranscription && k.n != 1 {
 			t.Fatalf("%s kicks = %d, want 1", worker, k.n)
+		}
+	}
+}
+
+func TestProcessingRetryOneAsset(t *testing.T) {
+	states := map[string]string{db.WorkerHashBackfill: "ERROR", db.WorkerRehash: "ERROR"}
+	for _, worker := range db.ProcessingWorkers() {
+		t.Run(worker, func(t *testing.T) {
+			f := newProcFixture(t, nil)
+			state := states[worker]
+			if state == "" {
+				state = "FAILED"
+			}
+			picked, other := f.seed(worker, state), f.seed(worker, state)
+			if n := f.retry(fmt.Sprintf(`{"worker":%q,"assetId":%d}`, worker, picked.ID)); n != 1 {
+				t.Fatalf("requeued = %d, want 1", n)
+			}
+			if !f.claimed(worker, picked.ID) || f.claimed(worker, other.ID) {
+				t.Fatal("assetId retry re-queued the wrong rows")
+			}
+		})
+	}
+}
+
+// Struct tags must be literals, so pin them to the Go list.
+func TestProcessingWorkerEnumTags(t *testing.T) {
+	body, ok := reflect.TypeOf(ProcessingRetryInput{}).FieldByName("Body")
+	if !ok {
+		t.Fatal("ProcessingRetryInput has no Body")
+	}
+	for _, typ := range []reflect.Type{reflect.TypeOf(ProcessingFailuresInput{}), body.Type} {
+		field, ok := typ.FieldByName("Worker")
+		if !ok {
+			t.Fatalf("%s has no Worker", typ)
+		}
+		if got := strings.Split(field.Tag.Get("enum"), ","); !slices.Equal(got, db.ProcessingWorkers()) {
+			t.Fatalf("%s enum = %v, want %v", typ, got, db.ProcessingWorkers())
 		}
 	}
 }
