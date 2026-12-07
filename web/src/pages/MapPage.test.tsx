@@ -164,6 +164,7 @@ describe("MapPage", () => {
       expect(L.tileLayer).toHaveBeenCalledWith("https://tiles.example.com/{z}/{x}/{y}.png", {
         attribution: "© Custom Tiles",
         maxZoom: 19,
+        referrerPolicy: "origin",
       });
     });
 
