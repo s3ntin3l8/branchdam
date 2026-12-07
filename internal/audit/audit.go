@@ -74,6 +74,7 @@ const (
 	EventAssetRestored       = "asset.restored"
 	EventAssetTrashed        = "asset.trashed"
 	EventAssetPurged         = "asset.purged"
+	EventAgentDeleteIgnored  = "agent.deletion_ignored"
 	EventUserCreated         = "user.created"
 	EventUserDisabled        = "user.disabled"
 	EventUserUpdated         = "user.updated"

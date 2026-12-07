@@ -452,6 +452,20 @@ var httpFields = []Field{
 
 var agentFields = []Field{
 	{
+		Key:   "agent.trashOnDeviceDeletion",
+		Type:  KindBool,
+		Label: "Trash on device deletion",
+		Group: "Agent",
+		Apply: ApplyLive,
+		Get:   func(cfg *config.Config) any { return cfg.Agent.TrashOnDeviceDeletion },
+		Set: func(cfg *config.Config, v any) error {
+			cfg.Agent.TrashOnDeviceDeletion = v.(bool)
+			return nil
+		},
+		Editable: true,
+		Doc:      "Allow a device deletion to trash the server asset and linked exports. Off by default to preserve backups.",
+	},
+	{
 		Key:   "agent.signedRequests",
 		Type:  KindBool,
 		Label: "Signed Requests",

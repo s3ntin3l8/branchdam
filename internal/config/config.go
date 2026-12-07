@@ -683,10 +683,11 @@ func validateClock(cfg Config) error {
 // implementation so the config mirrors the code path
 // (internal/auth.AgentConfig) that consumes them.
 type Agent struct {
-	SignedRequests     bool     `yaml:"signedRequests"`
-	ReplayWindowSecs   int      `yaml:"replayWindowSecs"`
-	SignedMaxBodyBytes int64    `yaml:"signedMaxBodyBytes"`
-	SkipSignaturePaths []string `yaml:"skipSignaturePaths"`
+	SignedRequests        bool     `yaml:"signedRequests"`
+	ReplayWindowSecs      int      `yaml:"replayWindowSecs"`
+	SignedMaxBodyBytes    int64    `yaml:"signedMaxBodyBytes"`
+	SkipSignaturePaths    []string `yaml:"skipSignaturePaths"`
+	TrashOnDeviceDeletion bool     `yaml:"trashOnDeviceDeletion"`
 }
 
 // ReplayWindow returns the configured replay window as a time.Duration.

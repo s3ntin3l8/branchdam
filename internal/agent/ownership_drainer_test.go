@@ -43,7 +43,7 @@ func nodeState(t *testing.T, database *db.DB, nodeUUID string) sqlcgen.MediaNode
 
 func TestDrainer_CreatorIsRecordedAndOtherDeviceCannotMoveOrDelete(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 	ctx := context.Background()
 
 	nodeUUID := uuid.New().String()

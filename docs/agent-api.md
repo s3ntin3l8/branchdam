@@ -465,15 +465,19 @@ always stands.
 
 ### 3.4. `EVENT_NODE_DELETED`
 
-Processing `EVENT_NODE_DELETED` triggers a safe, multi-step soft delete:
+Only the device that created a node may report its deletion. With
+[`agent.trashOnDeviceDeletion`](configuration.md#agent) off (the default), a valid
+deletion of a device-owned node is marked `PROCESSED`. The server leaves the node,
+its file, and linked exports untouched and records an `agent.deletion_ignored`
+activity audit entry with the device ID and server asset ID.
+
+With the setting on, processing the event applies the existing soft delete:
 - Sets `media_nodes.lifecycle_state = 'TRASHED'` (user-initiated; `MISSING` is reserved for
-  scan-detected disappearance) and purges `remote_sync_state`. Only the device that created the
-  node may do this.
-- Safely relocates the master file to `.trash/<rel_path-stem>.<node-uuid><ext>` in the storage
-  location (the full node UUID keeps two nodes that trashed the same path distinct; copies
-  trashed before this naming still restore), retaining it for 30 days (`trash.retentionDays`,
-  counted from the trash time recorded in `node_trash_times`, not from the file's mtime)
-  before automated prune unlinks it.
+  scan-detected disappearance) and purges `remote_sync_state`.
+- Trashes Tier-3 and read-only assets logically, leaving their files at the original paths.
+  For files eligible for a move, the server uses `.trash/<rel_path-stem>.<node-uuid><ext>`
+  in the storage location. Automated pruning ages those copies from the trash time in
+  `node_trash_times`, using `trash.retentionDays` (30 days by default).
 - Purges linked Tier 2 Immich exports immediately (moving export files into `.trash/` and deleting
   sync state) and triggers an Immich library rescan so the asset disappears from galleries right away.
   Only exports linked by an `AUTO_ACCEPTED` or `CONFIRMED` `FINAL_EXPORT` / `immich_export` edge are
