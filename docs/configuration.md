@@ -343,7 +343,7 @@ worker. No restart of the branchDAM process itself is needed for an Immich chang
 | `autoExport` | bool | `true` | Automatically export eligible new uploads into the `immich/` subdirectory of a writable Tier 2 exports location. Set to `false` to skip automatic exports on subsequent uploads. |
 
 When a hardlink fails and branchDAM falls back to copying the file, it logs a warning with the
-export destination. A byte copy uses additional disk space, for example when the archive and
+configured exports root. A byte copy uses additional disk space, for example when the archive and
 exports location are on different filesystems.
 
 ## `pathRewrites`

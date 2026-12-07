@@ -350,15 +350,20 @@ func TestAgentUploadImmichExportCopyWarning(t *testing.T) {
 	}
 
 	data := []byte("JPEG to copy across filesystems")
+	const filename = "private-upload.JPG"
+	const cameraModel = "Private Camera"
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(data))
 	req.Header.Set("X-API-Key", routeTestAgentKey)
-	req.Header.Set("X-Filename", "copy.JPG")
+	req.Header.Set("X-Filename", filename)
+	req.Header.Set("X-Camera-Model", cameraModel)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
 	var resp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Contains(t, resp.RelativePath, filename)
+	assert.Contains(t, resp.RelativePath, cameraModel)
 	exportPath := filepath.Join(exportsLoc.RootPath, "immich", resp.RelativePath)
 	content, err := os.ReadFile(exportPath)
 	require.NoError(t, err)
@@ -370,10 +375,12 @@ func TestAgentUploadImmichExportCopyWarning(t *testing.T) {
 	assert.False(t, os.SameFile(archiveInfo, exportInfo))
 
 	warning := `"level":"WARN","msg":"Immich export hardlink failed, falling back to byte copy"`
-	loggedPath, err := json.Marshal(exportPath)
+	loggedRoot, err := json.Marshal(exportsLoc.RootPath)
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(logs.String(), warning))
-	assert.Contains(t, logs.String(), warning+`,"path":`+string(loggedPath))
+	assert.Contains(t, logs.String(), warning+`,"export_root":`+string(loggedRoot))
+	assert.NotContains(t, logs.String(), filename)
+	assert.NotContains(t, logs.String(), cameraModel)
 }
 
 func TestAgentUploadConcurrentSameFilenameNoTOCTOU(t *testing.T) {

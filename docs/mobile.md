@@ -61,7 +61,7 @@ graph TD
 
 4. **Automatic Immich Export**:
    - With `immich.autoExport` enabled (the default), displayable images and videos (`.jpg`, `.jpeg`, `.heic`, `.png`, `.webp`, `.mp4`, `.mov`) are exported into a writable `TIER2_EXPORTS/immich/` under the matching folder structure. Set `immich.autoExport` to `false` to skip exports on subsequent uploads.
-   - Exports are hardlinked when possible. If branchDAM falls back to a byte copy, for example across filesystems, the copy uses additional disk space and branchDAM logs a warning with the export destination.
+   - Exports are hardlinked when possible. If branchDAM falls back to a byte copy, for example across filesystems, the copy uses additional disk space and branchDAM logs a warning with the configured exports root.
    - Each export is linked to its archive node by a `FINAL_EXPORT` edge for lineage.
    - For the Immich integration's prerequisites and operational caveats (external-library-only, matching `exportPath`, etc.), see [`integrations.md` §4](integrations.md#4-immich-external-library-push).
 

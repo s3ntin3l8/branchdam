@@ -691,7 +691,7 @@ func (s *Server) createImmichExport(
 	if _, statErr := os.Lstat(exportDest); statErr == nil {
 		return
 	}
-	if err := s.linkOrCopyFile(targetPath, exportDest); err != nil {
+	if err := s.linkOrCopyFile(targetPath, exportDest, safeExportDir); err != nil {
 		if s.log != nil {
 			s.log.Warn("failed to create Immich export hardlink or copy", "err", sanitizeForLog(err.Error()))
 		}
@@ -779,7 +779,7 @@ func isStandaloneDisplayable(ext string) bool {
 	}
 }
 
-func (s *Server) linkOrCopyFile(src, dst string) error {
+func (s *Server) linkOrCopyFile(src, dst, exportRoot string) error {
 	if s.guard == nil {
 		return errNoGuard
 	}
@@ -806,7 +806,8 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 	}
 
 	if s.log != nil {
-		s.log.Warn("Immich export hardlink failed, falling back to byte copy", "path", sanitizeForLog(cleanDst))
+		// The relative destination can include upload header values.
+		s.log.Warn("Immich export hardlink failed, falling back to byte copy", "export_root", sanitizeForLog(exportRoot))
 	}
 
 	// Fallback to staged non-truncating copy on cross-device link failure:
