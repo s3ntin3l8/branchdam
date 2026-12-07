@@ -456,6 +456,8 @@ func TestUpload_LongFilenameNearNameMaxSucceeds(t *testing.T) {
 
 func TestAgentUpload_ResolveNodeEdges_NoStemEdgeOrCycleWarning(t *testing.T) {
 	srv, database, _, _, _, _ := serverWithGuard(t)
+	// serverWithGuard builds a bare config, so defaulted-on settings are off here.
+	// Setting it this way works because its static provider returns the same pointer.
 	srv.cfg().Immich.AutoExport = true
 
 	var logBuf bytes.Buffer
