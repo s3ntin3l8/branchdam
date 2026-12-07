@@ -1,0 +1,473 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/clock"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+)
+
+// installUploadExiftoolDouble installs a test double for exiftool on PATH
+// before probe.New() resolves it. The double reads TAG=VALUE lines from the
+// probed file (including .part staging files) and emits a single JSON row.
+// If the file contains "FAIL_PROBE=1", the double exits with status 1.
+func installUploadExiftoolDouble(t *testing.T) {
+	t.Helper()
+	binDir := t.TempDir()
+	script := `#!/bin/sh
+path=""
+seen=0
+for arg in "$@"; do
+  if [ "$seen" = 1 ]; then
+    path="$arg"
+    break
+  fi
+  if [ "$arg" = "--" ]; then
+    seen=1
+  fi
+done
+if [ -z "$path" ] || [ ! -f "$path" ]; then
+  exit 1
+fi
+tags=""
+while IFS= read -r line; do
+  case "$line" in
+    FAIL_PROBE=1)
+      exit 1
+      ;;
+    *:*=*)
+      name="${line%%=*}"
+      value="${line#*=}"
+      escaped=$(printf '%s' "$value" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      tags="${tags},\"${name}\":\"${escaped}\""
+      ;;
+  esac
+done < "$path"
+printf '[{"SourceFile":"%s"%s}]\n' "$path" "$tags"
+`
+	binPath := filepath.Join(binDir, "exiftool")
+	require.NoError(t, os.WriteFile(binPath, []byte(script), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func assertNoPartFiles(t *testing.T, root string) {
+	t.Helper()
+	var partFiles []string
+	require.NoError(t, filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !d.IsDir() && strings.HasSuffix(strings.ToLower(d.Name()), ".part") {
+			partFiles = append(partFiles, p)
+		}
+		return nil
+	}))
+	assert.Empty(t, partFiles, "no .part staging files may remain in %s", root)
+}
+
+func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{})
+
+	videoPayload := []byte("QuickTime:Encoder=DJI NEO2\nQuickTime:CreateDate=2026:08:15 12:34:56\n")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(videoPayload))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "DJI_0001.MP4")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var videoResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &videoResp))
+	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.MP4", videoResp.RelativePath)
+
+	// Upload the matching .SRT without camera model or timestamp: it must land
+	// in the same directory as its master and gain a PROXY_OF edge.
+	srtPayload := []byte("1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n")
+	srtReq := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(srtPayload))
+	srtReq.Header.Set("X-API-Key", routeTestAgentKey)
+	srtReq.Header.Set("X-Filename", "DJI_0001.SRT")
+	srtRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(srtRec, srtReq)
+	require.Equal(t, http.StatusCreated, srtRec.Code, srtRec.Body.String())
+
+	var srtResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(srtRec.Body.Bytes(), &srtResp))
+	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.SRT", srtResp.RelativePath)
+
+	// Upload the matching .LRF proxy even with a different client camera model:
+	// companion placement must still keep it in the master's directory.
+	lrfPayload := []byte("lrf-proxy-bytes\n")
+	lrfReq := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(lrfPayload))
+	lrfReq.Header.Set("X-API-Key", routeTestAgentKey)
+	lrfReq.Header.Set("X-Filename", "DJI_0001.LRF")
+	lrfReq.Header.Set("X-Camera-Model", "SomeOtherCam")
+	lrfRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(lrfRec, lrfReq)
+	require.Equal(t, http.StatusCreated, lrfRec.Code, lrfRec.Body.String())
+
+	var lrfResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(lrfRec.Body.Bytes(), &lrfResp))
+	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.LRF", lrfResp.RelativePath)
+
+	ctx := context.Background()
+	videoNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, videoResp.NodeUUID)
+	require.NoError(t, err)
+	srtNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, srtResp.NodeUUID)
+	require.NoError(t, err)
+
+	edges, err := srv.db.Reader.ListEdgesForNodes(ctx, "["+strconv.FormatInt(videoNode.ID, 10)+","+strconv.FormatInt(srtNode.ID, 10)+"]")
+	require.NoError(t, err)
+	var foundProxyEdge bool
+	for _, e := range edges {
+		if e.SourceNodeID == videoNode.ID && e.TargetNodeID == srtNode.ID && e.RelationshipType == "PROXY_OF" {
+			foundProxyEdge = true
+		}
+	}
+	assert.True(t, foundProxyEdge, "expected PROXY_OF edge from master video to .SRT companion, got %+v", edges)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	srv.prober = probe.New()
+	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{})
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	tusAgentUpload := func(filename string, payload []byte) (string, string) {
+		req, err := http.NewRequest(http.MethodPost, ts.URL+tusAgentBasePath, nil)
+		require.NoError(t, err)
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("Tus-Resumable", "1.0.0")
+		req.Header.Set("Upload-Length", strconv.Itoa(len(payload)))
+		req.Header.Set("Upload-Metadata", tusMeta("filename", filename, "storageLocationId", strconv.FormatInt(loc.ID, 10)))
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+
+		base, err := url.Parse(ts.URL + tusAgentBasePath)
+		require.NoError(t, err)
+		ref, err := url.Parse(resp.Header.Get("Location"))
+		require.NoError(t, err)
+		uploadURL := base.ResolveReference(ref).String()
+
+		patchReq, err := http.NewRequest(http.MethodPatch, uploadURL, bytes.NewReader(payload))
+		require.NoError(t, err)
+		patchReq.ContentLength = int64(len(payload))
+		patchReq.Header.Set("X-API-Key", routeTestAgentKey)
+		patchReq.Header.Set("Tus-Resumable", "1.0.0")
+		patchReq.Header.Set("Upload-Offset", "0")
+		patchReq.Header.Set("Content-Type", "application/offset+octet-stream")
+		patchResp, err := http.DefaultClient.Do(patchReq)
+		require.NoError(t, err)
+		defer func() { _ = patchResp.Body.Close() }()
+		body, _ := io.ReadAll(patchResp.Body)
+		require.Equal(t, http.StatusNoContent, patchResp.StatusCode, "%s", body)
+		return patchResp.Header.Get("X-Node-Uuid"), patchResp.Header.Get("X-Relative-Path")
+	}
+
+	videoUUID, videoRel := tusAgentUpload("DJI_0002.MP4", []byte("QuickTime:Encoder=DJI NEO2\nQuickTime:CreateDate=2026:08:16 09:10:11\n"))
+	assert.Equal(t, "2026/2026-08-16_NEO2/DJI_0002.MP4", videoRel)
+
+	srtUUID, srtRel := tusAgentUpload("DJI_0002.SRT", []byte("1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n"))
+	assert.Equal(t, "2026/2026-08-16_NEO2/DJI_0002.SRT", srtRel)
+
+	ctx := context.Background()
+	videoNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, videoUUID)
+	require.NoError(t, err)
+	srtNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, srtUUID)
+	require.NoError(t, err)
+
+	edges, err := srv.db.Reader.ListEdgesForNodes(ctx, "["+strconv.FormatInt(videoNode.ID, 10)+","+strconv.FormatInt(srtNode.ID, 10)+"]")
+	require.NoError(t, err)
+	var foundProxyEdge bool
+	for _, e := range edges {
+		if e.SourceNodeID == videoNode.ID && e.TargetNodeID == srtNode.ID && e.RelationshipType == "PROXY_OF" {
+			foundProxyEdge = true
+		}
+	}
+	assert.True(t, foundProxyEdge, "expected PROXY_OF edge from tus master video to .SRT companion, got %+v", edges)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestAgentUpload_ClientCameraAndTimestampWinOverProbe(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+
+	payload := []byte("QuickTime:Encoder=DJI NEO2\nQuickTime:CreateDate=2026:08:15 12:34:56\n")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "DJI_0003.MP4")
+	req.Header.Set("X-Camera-Model", "ClientCam")
+	req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC).Unix(), 10))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, "2025/2025-01-02_ClientCam/DJI_0003.MP4", resp.RelativePath)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestAgentUpload_CompanionIsolatedByDeviceIdentity(t *testing.T) {
+	srv, _, archiveDir := setupUploadTestArchive(t)
+
+	const keyA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const keyB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	srv.agentKeyLookup = NewStubAgentKeyLookup(map[string]string{
+		keyA: "device-a",
+		keyB: "device-b",
+	})
+
+	uploadAs := func(key, filename, cam string, ts time.Time, body string) AgentUploadResponse {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader(body))
+		req.Header.Set("X-API-Key", key)
+		req.Header.Set("X-Filename", filename)
+		if cam != "" {
+			req.Header.Set("X-Camera-Model", cam)
+		}
+		if !ts.IsZero() {
+			req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(ts.Unix(), 10))
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp
+	}
+
+	// Device A and Device B both upload IMG_1000.ARW under different folders.
+	masterA := uploadAs(keyA, "IMG_1000.ARW", "Alpha1", time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), "raw-a")
+	assert.Equal(t, "2026/2026-01-10_Alpha1/IMG_1000.ARW", masterA.RelativePath)
+
+	masterB := uploadAs(keyB, "IMG_1000.ARW", "Beta2", time.Date(2026, 2, 20, 12, 0, 0, 0, time.UTC), "raw-b")
+	assert.Equal(t, "2026/2026-02-20_Beta2/IMG_1000.ARW", masterB.RelativePath)
+
+	// Device B uploads IMG_1000.ARW.xmp -> must go to Device B's folder, not A's.
+	xmpB := uploadAs(keyB, "IMG_1000.ARW.xmp", "", time.Time{}, "<x:xmpmeta/>-b")
+	assert.Equal(t, "2026/2026-02-20_Beta2/IMG_1000.ARW.xmp", xmpB.RelativePath)
+
+	// Device A has ONLY_A.ARW; Device B uploads ONLY_A.xmp with no master of its own
+	// -> must NOT be pulled into Device A's directory.
+	onlyA := uploadAs(keyA, "ONLY_A.ARW", "Alpha1", time.Date(2026, 1, 11, 12, 0, 0, 0, time.UTC), "only-a")
+	assert.Equal(t, "2026/2026-01-11_Alpha1/ONLY_A.ARW", onlyA.RelativePath)
+
+	frozen := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(frozen)
+	defer clock.Unfreeze()
+	xmpOnlyB := uploadAs(keyB, "ONLY_A.xmp", "", time.Time{}, "<x:xmpmeta/>-only-b")
+	assert.Equal(t, "2026/2026-03-01_unknown_camera/ONLY_A.xmp", xmpOnlyB.RelativePath)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestAgentUpload_ProbeMissingOrFailingOrHostileExif(t *testing.T) {
+	frozen := time.Date(2026, 4, 5, 6, 7, 8, 0, time.UTC)
+	clock.Freeze(frozen)
+	defer clock.Unfreeze()
+
+	t.Run("missing exiftool falls back to unknown_camera and clock.Now", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		srv, _, archiveDir := setupUploadTestArchive(t)
+		srv.prober = probe.New()
+		require.False(t, srv.prober.HasExiftool())
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("no-exiftool"))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", "clip.mp4")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "2026/2026-04-05_unknown_camera/clip.mp4", resp.RelativePath)
+		assertNoPartFiles(t, archiveDir)
+	})
+
+	t.Run("failing exiftool probe does not fail upload", func(t *testing.T) {
+		installUploadExiftoolDouble(t)
+		srv, _, archiveDir := setupUploadTestArchive(t)
+		srv.prober = probe.New()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("FAIL_PROBE=1\n"))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", "broken.mp4")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "2026/2026-04-05_unknown_camera/broken.mp4", resp.RelativePath)
+		assertNoPartFiles(t, archiveDir)
+	})
+
+	t.Run("hostile EXIF model with slashes and dots is sanitized", func(t *testing.T) {
+		installUploadExiftoolDouble(t)
+		srv, _, archiveDir := setupUploadTestArchive(t)
+		srv.prober = probe.New()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("EXIF:Model=../../evil/cam\n"))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", "hostile.jpg")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "2026/2026-04-05_.._.._evil_cam/hostile.jpg", resp.RelativePath)
+		assertNoPartFiles(t, archiveDir)
+	})
+}
+
+func TestUpload_EXDEVFallbackCopiesThroughPartAndNeverOverwrites(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+
+	frozen := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(frozen)
+	defer clock.Unfreeze()
+
+	// Pre-populate the initial target path so collision handling must advance
+	// to _1 even when the cross-mount EXDEV fallback triggers.
+	existingDir := filepath.Join(archiveDir, "2026", "2026-07-01_unknown_camera")
+	require.NoError(t, os.MkdirAll(existingDir, 0o755))
+	existingFile := filepath.Join(existingDir, "crossmount.mp4")
+	existingBytes := []byte("do-not-overwrite")
+	require.NoError(t, os.WriteFile(existingFile, existingBytes, 0o644))
+
+	exdevTriggered := false
+	srv.linkUploadFile = func(src, dst string) error {
+		if filepath.Dir(src) != filepath.Dir(dst) {
+			exdevTriggered = true
+			return &os.LinkError{Op: "link", Old: src, New: dst, Err: syscall.EXDEV}
+		}
+		return srv.guard.Link(src, dst)
+	}
+
+	uploadBytes := []byte("cross-mount-payload")
+	res, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "crossmount.mp4",
+		Body:                bytes.NewReader(uploadBytes),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: true,
+	})
+	require.NoError(t, err)
+	assert.True(t, exdevTriggered, "expected cross-directory Link to trigger EXDEV fallback")
+	assert.Equal(t, "crossmount_1.mp4", res.FileName)
+
+	gotExisting, err := os.ReadFile(existingFile)
+	require.NoError(t, err)
+	assert.Equal(t, existingBytes, gotExisting)
+
+	gotUploaded, err := os.ReadFile(res.FilePath)
+	require.NoError(t, err)
+	assert.Equal(t, uploadBytes, gotUploaded)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestUpload_CompanionMatchesUploaderUserAndNewestNode(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+
+	var user42, user99 int64
+	require.NoError(t, srv.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		var err error
+		user42, err = q.CreateAttributionUser(context.Background(), sqlcgen.CreateAttributionUserParams{
+			AuthProvider: "authentik",
+			ExternalUid:  "user-42",
+			Username:     "user42",
+			Email:        sql.NullString{String: "user42@example.com", Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		user99, err = q.CreateAttributionUser(context.Background(), sqlcgen.CreateAttributionUserParams{
+			AuthProvider: "authentik",
+			ExternalUid:  "user-99",
+			Username:     "user99",
+			Email:        sql.NullString{String: "user99@example.com", Valid: true},
+		})
+		return err
+	}))
+
+	// Upload two masters with the same stem under the same user identity at
+	// different timestamps; the companion must follow the newest node id.
+	m1, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "IMG_2000.ARW",
+		Body:                strings.NewReader("first-master"),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: true,
+		CameraModel:         "CamOne",
+		CapturedAtUnix:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix(),
+		UserID:              user42,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "2026/2026-01-01_CamOne/IMG_2000.ARW", m1.RelativePath)
+
+	m2, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "IMG_2000.ARW",
+		Body:                strings.NewReader("second-master"),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: true,
+		CameraModel:         "CamTwo",
+		CapturedAtUnix:      time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC).Unix(),
+		UserID:              user42,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "2026/2026-02-02_CamTwo/IMG_2000.ARW", m2.RelativePath)
+
+	// Another user (user99) uploading IMG_2000.xmp must NOT match user42's masters.
+	clock.Freeze(time.Date(2026, 5, 5, 0, 0, 0, 0, time.UTC))
+	defer clock.Unfreeze()
+	otherXMP, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "IMG_2000.xmp",
+		Body:                strings.NewReader("other-user-xmp"),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: true,
+		UserID:              user99,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "2026/2026-05-05_unknown_camera/IMG_2000.xmp", otherXMP.RelativePath)
+
+	// Same user (user42) uploading IMG_2000.xmp must follow m2 (newest node id).
+	sameUserXMP, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "IMG_2000.xmp",
+		Body:                strings.NewReader("same-user-xmp"),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: true,
+		UserID:              user42,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "2026/2026-02-02_CamTwo/IMG_2000.xmp", sameUserXMP.RelativePath)
+	assertNoPartFiles(t, archiveDir)
+}

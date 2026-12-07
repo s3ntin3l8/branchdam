@@ -358,6 +358,9 @@ type Server struct {
 
 	// linkImmichExport overrides the initial Guard.Link attempt in tests.
 	linkImmichExport func(src, dst string) error
+
+	// linkUploadFile overrides Guard.Link during staged upload placement in tests.
+	linkUploadFile func(src, dst string) error
 }
 
 // cfg returns the current effective config -- config.yaml/.env as loaded,

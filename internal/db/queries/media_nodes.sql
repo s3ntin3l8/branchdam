@@ -741,6 +741,31 @@ FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
 
+-- name: ListCompanionMastersByCreatorAgent :many
+-- Upload companion placement: live nodes in the target location whose
+-- filename_stem matches the companion (or inner master name for name.ext.xmp)
+-- and that were created by the same paired device, newest node id first.
+SELECT m.id, m.file_path, m.file_name
+FROM media_nodes m
+JOIN node_creators nc ON nc.node_uuid = m.node_uuid
+WHERE m.storage_location_id = sqlc.arg(storage_location_id)
+  AND m.filename_stem IN (sqlc.arg(stem1), sqlc.arg(stem2))
+  AND m.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND nc.agent_id = sqlc.arg(agent_id)
+ORDER BY m.id DESC;
+
+-- name: ListCompanionMastersByUploaderUser :many
+-- Upload companion placement: live nodes in the target location whose
+-- filename_stem matches the companion (or inner master name for name.ext.xmp)
+-- and that were uploaded by the same user, newest node id first.
+SELECT m.id, m.file_path, m.file_name
+FROM media_nodes m
+WHERE m.storage_location_id = sqlc.arg(storage_location_id)
+  AND m.filename_stem IN (sqlc.arg(stem1), sqlc.arg(stem2))
+  AND m.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND m.uploaded_by_user_id = sqlc.arg(user_id)
+ORDER BY m.id DESC;
+
 -- name: ListTier3Candidates :many
 -- Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 -- a camera serial, or a model when one serial is missing, within the

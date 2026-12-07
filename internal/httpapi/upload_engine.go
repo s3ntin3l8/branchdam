@@ -23,6 +23,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -31,6 +32,8 @@ import (
 
 // DefaultMaxUploadSizeBytes defines the default upper limit for uploaded files (50 GiB).
 const DefaultMaxUploadSizeBytes int64 = 50 * 1024 * 1024 * 1024
+
+const uploadExifProbeTimeout = 30 * time.Second
 
 // errNoGuard is returned when an upload write is attempted without a
 // storage.Guard: every storage write must route through it (AGENTS.md
@@ -283,94 +286,78 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, err
 	}
 
-	cameraModel, err := normalizeCameraModel(params.CameraModel)
-	if err != nil {
-		return nil, err
-	}
-
-	capturedAtUnix := params.CapturedAtUnix
-	if capturedAtUnix == 0 {
-		capturedAtUnix = clock.Now().Unix()
-	}
-	capturedAt := time.Unix(capturedAtUnix, 0).UTC()
-
-	var relPath string
-	if params.ApplyNamingTemplate {
-		namingTpl := naming.DefaultPathTemplate
-		if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
-			namingTpl = cfg.Ingest.NamingTemplate
-		}
-		relPath = naming.RenderPath(namingTpl, naming.TemplateVars{
-			CapturedAt:   capturedAt,
-			CameraModel:  cameraModel,
-			OriginalName: cleanFilename,
-		})
-	} else if params.RelativePath != "" {
-		relPath, err = resolveUploadRelativePath(params.RelativePath, cleanFilename)
-		if err != nil {
+	clientCameraModel := strings.TrimSpace(params.CameraModel)
+	if clientCameraModel != "" {
+		if _, err := normalizeCameraModel(clientCameraModel); err != nil {
 			return nil, err
 		}
-	} else {
-		relPath = cleanFilename
-	}
-
-	cleanRel := filepath.Clean(relPath)
-	if !filepath.IsLocal(cleanRel) {
-		return nil, fmt.Errorf("%w: invalid rendered path", ErrInvalidPath)
 	}
 
 	safeArchiveDir, err := filepath.Abs(targetLoc.RootPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve archive root: %w", err)
 	}
-
-	targetPath := filepath.Join(safeArchiveDir, cleanRel)
-	rel, err := filepath.Rel(safeArchiveDir, targetPath)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil, ErrPathEscapes
-	}
-	targetPath = filepath.Join(safeArchiveDir, rel)
-
-	if err := s.mkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-		return nil, fmt.Errorf("failed to create directory: %w", err)
+	if s.guard == nil {
+		return nil, errNoGuard
 	}
 
-	targetFileName := filepath.Base(targetPath)
-	ext := filepath.Ext(targetFileName)
-	stem := strings.TrimSuffix(targetFileName, ext)
-	baseDirRel := filepath.Dir(cleanRel)
-	collisionCount := 0
+	var (
+		relPath        string
+		cleanRel       string
+		targetPath     string
+		targetFileName string
+		outFile        *os.File
+		partPath       string
+	)
 
-	var outFile *os.File
-	var partPath string
-	for {
-		if s.guard == nil {
-			return nil, errNoGuard
+	if !params.ApplyNamingTemplate {
+		if params.RelativePath != "" {
+			relPath, err = resolveUploadRelativePath(params.RelativePath, cleanFilename)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			relPath = cleanFilename
 		}
-		exists, existsErr := s.guard.Exists(targetPath)
-		if existsErr != nil {
-			return nil, fmt.Errorf("failed to check target path: %w", existsErr)
+		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+		if err != nil {
+			return nil, err
 		}
-		if !exists {
-			candidatePart := filepath.Join(filepath.Dir(targetPath), ".upload-"+stagingToken()+".part")
-			f, createErr := s.guard.CreateExcl(candidatePart, 0o644)
-			if createErr == nil {
-				outFile = f
-				partPath = candidatePart
+		if err := s.mkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+			return nil, fmt.Errorf("failed to create directory: %w", err)
+		}
+
+		targetFileName = filepath.Base(targetPath)
+		ext := filepath.Ext(targetFileName)
+		stem := strings.TrimSuffix(targetFileName, ext)
+		baseDirRel := filepath.Dir(cleanRel)
+		collisionCount := 0
+		for {
+			exists, existsErr := s.guard.Exists(targetPath)
+			if existsErr != nil {
+				return nil, fmt.Errorf("failed to check target path: %w", existsErr)
+			}
+			if !exists {
+				outFile, partPath, err = s.createStagingPart(filepath.Dir(targetPath))
+				if err != nil {
+					return nil, err
+				}
 				break
 			}
-			if !errors.Is(createErr, os.ErrExist) {
-				return nil, fmt.Errorf("failed to create staging file: %w", createErr)
+			collisionCount++
+			var advErr error
+			cleanRel, targetPath, _, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+			if advErr != nil {
+				return nil, advErr
 			}
-			// A random-token collision means another staging file collided, not
-			// targetPath; retry with a fresh token without advancing collisionCount.
-			continue
 		}
-		collisionCount++
-		var advErr error
-		cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
-		if advErr != nil {
-			return nil, advErr
+	} else {
+		if err := s.mkdirAll(safeArchiveDir, 0o755); err != nil {
+			return nil, fmt.Errorf("failed to create archive root directory: %w", err)
+		}
+		outFile, partPath, err = s.createStagingPart(safeArchiveDir)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -422,50 +409,75 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, fmt.Errorf("failed to close staging file: %w", err)
 	}
 
-	// Atomically claim targetPath without overwriting a concurrent writer:
-	// Guard.Link uses os.Link, which fails with os.ErrExist if targetPath
-	// appeared between the staging CreateExcl and placement. On filesystems
-	// without hard-link support (exFAT, some SMB/FUSE mounts), fall back to
-	// guarded Exists + Rename. Note that the Exists + Rename fallback is not
-	// atomic (a concurrent writer could race between Exists and Rename).
-	useRenameFallback := false
-	for {
-		if !useRenameFallback {
-			linkErr := s.guard.Link(partPath, targetPath)
-			if linkErr == nil {
-				_ = s.removeFile(partPath)
-				break
-			}
-			if !errors.Is(linkErr, os.ErrExist) {
-				if !isLinkUnsupportedErr(linkErr) {
-					_ = s.removeFile(partPath)
-					return nil, fmt.Errorf("failed to place staged file: %w", linkErr)
-				}
-				useRenameFallback = true
+	cameraModel := clientCameraModel
+	capturedAtUnix := params.CapturedAtUnix
+	var capturedAt time.Time
+
+	if params.ApplyNamingTemplate {
+		if isCompanionFile(cleanFilename) {
+			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.CreatorAgentID, params.UserID); ok {
+				relPath = filepath.Clean(filepath.Join(masterDirRel, cleanFilename))
 			}
 		}
-		if useRenameFallback {
-			exists, existsErr := s.guard.Exists(targetPath)
-			if existsErr != nil {
-				_ = s.removeFile(partPath)
-				return nil, fmt.Errorf("failed to check target path: %w", existsErr)
+		if relPath == "" {
+			var exifRes *probe.ExifResult
+			if cameraModel == "" || capturedAtUnix == 0 {
+				exifRes = s.probeStagedExif(ctx, partPath)
 			}
-			if !exists {
-				if renameErr := s.guard.Rename(partPath, targetPath); renameErr != nil {
-					_ = s.removeFile(partPath)
-					return nil, fmt.Errorf("failed to rename staged file: %w", renameErr)
+			if cameraModel == "" && exifRes != nil {
+				cameraModel = strings.TrimSpace(exifRes.Model)
+			}
+			if capturedAtUnix == 0 && exifRes != nil && exifRes.CapturedAt != nil && !exifRes.CapturedAt.IsZero() {
+				capturedAt = exifRes.CapturedAt.UTC()
+			}
+			if cameraModel == "" {
+				cameraModel = "unknown_camera"
+			}
+			if capturedAt.IsZero() {
+				if capturedAtUnix != 0 {
+					capturedAt = time.Unix(capturedAtUnix, 0).UTC()
+				} else {
+					capturedAt = time.Unix(clock.Now().Unix(), 0).UTC()
 				}
-				break
 			}
+			namingTpl := naming.DefaultPathTemplate
+			if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
+				namingTpl = cfg.Ingest.NamingTemplate
+			}
+			relPath = naming.RenderPath(namingTpl, naming.TemplateVars{
+				CapturedAt:   capturedAt,
+				CameraModel:  cameraModel,
+				OriginalName: cleanFilename,
+			})
 		}
-		collisionCount++
-		var advErr error
-		cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
-		if advErr != nil {
+
+		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+		if err != nil {
 			_ = s.removeFile(partPath)
-			return nil, advErr
+			return nil, err
+		}
+		if err := s.mkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+			_ = s.removeFile(partPath)
+			return nil, fmt.Errorf("failed to create directory: %w", err)
 		}
 	}
+
+	if cameraModel == "" {
+		cameraModel = "unknown_camera"
+	}
+	if capturedAt.IsZero() {
+		if capturedAtUnix != 0 {
+			capturedAt = time.Unix(capturedAtUnix, 0).UTC()
+		} else {
+			capturedAt = time.Unix(clock.Now().Unix(), 0).UTC()
+		}
+	}
+
+	cleanRel, targetPath, targetFileName, err = s.placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel)
+	if err != nil {
+		return nil, err
+	}
+	ext := filepath.Ext(targetFileName)
 
 	info, err := os.Lstat(targetPath)
 	if err != nil {
@@ -880,4 +892,275 @@ func isLinkUnsupportedErr(err error) bool {
 	return errors.Is(err, syscall.ENOTSUP) ||
 		errors.Is(err, syscall.ENOSYS) ||
 		errors.Is(err, syscall.EPERM)
+}
+
+func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath string, err error) {
+	cleanRel = filepath.Clean(relPath)
+	if !filepath.IsLocal(cleanRel) {
+		return "", "", fmt.Errorf("%w: invalid rendered path", ErrInvalidPath)
+	}
+	targetPath = filepath.Join(safeArchiveDir, cleanRel)
+	rel, err := filepath.Rel(safeArchiveDir, targetPath)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", "", ErrPathEscapes
+	}
+	return cleanRel, filepath.Join(safeArchiveDir, rel), nil
+}
+
+func (s *Server) createStagingPart(dir string) (*os.File, string, error) {
+	for {
+		candidatePart := filepath.Join(dir, ".upload-"+stagingToken()+".part")
+		f, createErr := s.guard.CreateExcl(candidatePart, 0o644)
+		if createErr == nil {
+			return f, candidatePart, nil
+		}
+		if !errors.Is(createErr, os.ErrExist) {
+			return nil, "", fmt.Errorf("failed to create staging file: %w", createErr)
+		}
+	}
+}
+
+func (s *Server) probeStagedExif(ctx context.Context, partPath string) *probe.ExifResult {
+	if s.prober == nil || !s.prober.HasExiftool() {
+		return nil
+	}
+	exifCtx, cancel := context.WithTimeout(ctx, uploadExifProbeTimeout)
+	defer cancel()
+	res, err := s.prober.Exif(exifCtx, partPath)
+	if err != nil {
+		if s.log != nil {
+			s.log.Debug("upload: exif probe failed on staged file, falling back", "err", sanitizeForLog(err.Error()))
+		}
+		return nil
+	}
+	return res
+}
+
+func isCompanionFile(filename string) bool {
+	ext := filepath.Ext(filename)
+	return mediatype.IsSidecar(ext) || strings.EqualFold(ext, ".lrf")
+}
+
+func companionMasterNameMatches(masterName, companionName string) bool {
+	companionExt := filepath.Ext(companionName)
+	companionBase := strings.TrimSuffix(companionName, companionExt)
+	masterBase := strings.TrimSuffix(masterName, filepath.Ext(masterName))
+	if strings.EqualFold(masterBase, companionBase) {
+		return true
+	}
+	// name.ext.xmp carries the full master filename before .xmp.
+	if strings.EqualFold(companionExt, ".xmp") && strings.EqualFold(masterName, companionBase) {
+		return true
+	}
+	return false
+}
+
+func (s *Server) targetRelativePath(targetLoc *storage.StorageLocationRow, filePath string) string {
+	if rel := locationRelativePath(sql.NullString{String: targetLoc.RootPath, Valid: true}, filePath); rel != "" {
+		return rel
+	}
+	if s.guard == nil {
+		return ""
+	}
+	for _, loc := range s.guard.Locations() {
+		if loc.ID == targetLoc.ID {
+			return locationRelativePath(sql.NullString{String: loc.RootPath, Valid: true}, filePath)
+		}
+	}
+	return ""
+}
+
+func (s *Server) findCompanionMasterDir(
+	ctx context.Context,
+	targetLoc *storage.StorageLocationRow,
+	companionFilename, creatorAgentID string,
+	userID int64,
+) (string, bool) {
+	if s.db == nil || targetLoc == nil {
+		return "", false
+	}
+	stem1 := naming.Stem(companionFilename)
+	stem2 := stem1
+	if strings.EqualFold(filepath.Ext(companionFilename), ".xmp") {
+		inner := strings.TrimSuffix(companionFilename, filepath.Ext(companionFilename))
+		if innerStem := naming.Stem(inner); innerStem != "" {
+			stem2 = innerStem
+		}
+	}
+	if stem1 == "" && stem2 == "" {
+		return "", false
+	}
+
+	if creatorAgentID != "" {
+		rows, err := s.db.Reader.ListCompanionMastersByCreatorAgent(ctx, sqlcgen.ListCompanionMastersByCreatorAgentParams{
+			StorageLocationID: targetLoc.ID,
+			Stem1:             sql.NullString{String: stem1, Valid: stem1 != ""},
+			Stem2:             sql.NullString{String: stem2, Valid: stem2 != ""},
+			AgentID:           creatorAgentID,
+		})
+		if err != nil {
+			return "", false
+		}
+		for _, row := range rows {
+			if isCompanionFile(row.FileName) || !companionMasterNameMatches(row.FileName, companionFilename) {
+				continue
+			}
+			if rel := s.targetRelativePath(targetLoc, row.FilePath); rel != "" {
+				return filepath.Dir(rel), true
+			}
+		}
+		return "", false
+	}
+
+	if userID != 0 {
+		rows, err := s.db.Reader.ListCompanionMastersByUploaderUser(ctx, sqlcgen.ListCompanionMastersByUploaderUserParams{
+			StorageLocationID: targetLoc.ID,
+			Stem1:             sql.NullString{String: stem1, Valid: stem1 != ""},
+			Stem2:             sql.NullString{String: stem2, Valid: stem2 != ""},
+			UserID:            sql.NullInt64{Int64: userID, Valid: true},
+		})
+		if err != nil {
+			return "", false
+		}
+		for _, row := range rows {
+			if isCompanionFile(row.FileName) || !companionMasterNameMatches(row.FileName, companionFilename) {
+				continue
+			}
+			if rel := s.targetRelativePath(targetLoc, row.FilePath); rel != "" {
+				return filepath.Dir(rel), true
+			}
+		}
+	}
+	return "", false
+}
+
+func (s *Server) linkStagedFile(src, dst string) error {
+	if s.linkUploadFile != nil {
+		return s.linkUploadFile(src, dst)
+	}
+	return s.guard.Link(src, dst)
+}
+
+func (s *Server) copyStagedToDir(srcPart, targetDir string) (string, error) {
+	srcFile, err := s.guard.OpenRead(srcPart)
+	if err != nil {
+		return "", fmt.Errorf("open staged file for cross-mount copy: %w", err)
+	}
+	defer func() { _ = srcFile.Close() }()
+
+	dstFile, dstPart, err := s.createStagingPart(targetDir)
+	if err != nil {
+		return "", fmt.Errorf("create staged file in target directory: %w", err)
+	}
+	if _, err := io.Copy(dstFile, srcFile); err != nil {
+		_ = dstFile.Close()
+		_ = s.removeFile(dstPart)
+		return "", fmt.Errorf("copy staged file to target directory: %w", err)
+	}
+	if err := dstFile.Sync(); err != nil {
+		_ = dstFile.Close()
+		_ = s.removeFile(dstPart)
+		return "", fmt.Errorf("sync copied staged file: %w", err)
+	}
+	if err := dstFile.Close(); err != nil {
+		_ = s.removeFile(dstPart)
+		return "", fmt.Errorf("close copied staged file: %w", err)
+	}
+	return dstPart, nil
+}
+
+// placeStagedFile atomically claims targetPath without overwriting a concurrent
+// writer: Guard.Link uses os.Link, which fails with os.ErrExist if targetPath
+// appeared between Exists and Link. On cross-device links (EXDEV), it copies
+// through a .part in targetPath's directory first; on filesystems without
+// hard-link support (exFAT, some SMB/FUSE mounts), it falls back to guarded
+// Exists + Rename.
+func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel string) (string, string, string, error) {
+	targetFileName := filepath.Base(targetPath)
+	ext := filepath.Ext(targetFileName)
+	stem := strings.TrimSuffix(targetFileName, ext)
+	baseDirRel := filepath.Dir(cleanRel)
+	collisionCount := 0
+	useRenameFallback := false
+	copiedToTargetDir := false
+
+	for {
+		exists, existsErr := s.guard.Exists(targetPath)
+		if existsErr != nil {
+			_ = s.removeFile(partPath)
+			return "", "", "", fmt.Errorf("failed to check target path: %w", existsErr)
+		}
+		if exists {
+			collisionCount++
+			var advErr error
+			cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+			if advErr != nil {
+				_ = s.removeFile(partPath)
+				return "", "", "", advErr
+			}
+			continue
+		}
+
+		if !useRenameFallback {
+			linkErr := s.linkStagedFile(partPath, targetPath)
+			if linkErr == nil {
+				_ = s.removeFile(partPath)
+				return cleanRel, targetPath, targetFileName, nil
+			}
+			if errors.Is(linkErr, os.ErrExist) {
+				collisionCount++
+				var advErr error
+				cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+				if advErr != nil {
+					_ = s.removeFile(partPath)
+					return "", "", "", advErr
+				}
+				continue
+			}
+			if errors.Is(linkErr, syscall.EXDEV) && !copiedToTargetDir {
+				finalPart, copyErr := s.copyStagedToDir(partPath, filepath.Dir(targetPath))
+				if copyErr != nil {
+					_ = s.removeFile(partPath)
+					return "", "", "", copyErr
+				}
+				_ = s.removeFile(partPath)
+				partPath = finalPart
+				copiedToTargetDir = true
+				continue
+			}
+			if !isLinkUnsupportedErr(linkErr) {
+				_ = s.removeFile(partPath)
+				return "", "", "", fmt.Errorf("failed to place staged file: %w", linkErr)
+			}
+			useRenameFallback = true
+		}
+
+		renameErr := s.guard.Rename(partPath, targetPath)
+		if renameErr == nil {
+			return cleanRel, targetPath, targetFileName, nil
+		}
+		if errors.Is(renameErr, os.ErrExist) {
+			collisionCount++
+			var advErr error
+			cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+			if advErr != nil {
+				_ = s.removeFile(partPath)
+				return "", "", "", advErr
+			}
+			continue
+		}
+		if errors.Is(renameErr, syscall.EXDEV) && !copiedToTargetDir {
+			finalPart, copyErr := s.copyStagedToDir(partPath, filepath.Dir(targetPath))
+			if copyErr != nil {
+				_ = s.removeFile(partPath)
+				return "", "", "", copyErr
+			}
+			_ = s.removeFile(partPath)
+			partPath = finalPart
+			copiedToTargetDir = true
+			continue
+		}
+		_ = s.removeFile(partPath)
+		return "", "", "", fmt.Errorf("failed to rename staged file: %w", renameErr)
+	}
 }
