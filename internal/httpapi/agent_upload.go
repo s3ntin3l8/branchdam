@@ -95,7 +95,7 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if id > 0 {
 			if _, _, err := s.resolveTargetStorageLocation(r.Context(), id); err != nil {
-				s.writeUploadError(w, err)
+				s.writeUploadError(r.Context(), w, err)
 				return
 			}
 		}
@@ -144,7 +144,7 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 		UserID:              agentUserID,
 	})
 	if err != nil {
-		s.writeUploadError(w, err)
+		s.writeUploadError(r.Context(), w, err)
 		return
 	}
 

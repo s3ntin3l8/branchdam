@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+
+	"github.com/mattn/go-sqlite3"
 
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -54,7 +58,7 @@ func (e *StorageLocationReadOnlyError) Is(target error) bool {
 // apierr problem+json body with a stable code (plus the legacy "error"
 // field). Shared by the agent upload and the browser upload; statuses and
 // messages are unchanged.
-func (s *Server) writeUploadError(w http.ResponseWriter, err error) {
+func (s *Server) writeUploadError(ctx context.Context, w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	code := apierr.CodeInternal
 	userMsg := "upload processing failed"
@@ -94,9 +98,33 @@ func (s *Server) writeUploadError(w http.ResponseWriter, err error) {
 			if err != nil {
 				errMessage = sanitizeForLog(err.Error())
 			}
-			s.log.Error("upload internal processing failure", "err", errMessage)
+			if isUploadCancellation(ctx, err) {
+				s.log.Debug("upload cancelled by client", "err", errMessage)
+			} else {
+				s.log.Error("upload internal processing failure", "err", errMessage)
+			}
 		}
 	}
 
 	writeUploadProblem(w, apierr.New(status, code, userMsg))
+}
+
+// isUploadCancellation reports whether err is a client cancellation or a
+// truncated request body read. Disk, database and Guard errors return false
+// even when ctx is also done.
+func isUploadCancellation(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	if ctx == nil || ctx.Err() == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var sqliteErr sqlite3.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code == sqlite3.ErrInterrupt
 }

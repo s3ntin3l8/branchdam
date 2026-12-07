@@ -380,7 +380,7 @@ func (s *Server) completeTUSUpload(ctx context.Context, params tusupload.Params,
 		CreatorAgentID:      params.CreatorAgentID,
 	})
 	if err != nil {
-		return nil, s.tusIngestError(err)
+		return nil, s.tusIngestError(ctx, err)
 	}
 	status := "UPLOADED"
 	if res.IsDedup {
@@ -427,13 +427,17 @@ func tusTargetError(err error) error {
 // in the body, which both leaks server paths (a failed mkdir names the target
 // directory) and turns a permanent failure -- a checksum mismatch, an invalid
 // path, a read-only target -- into a retryable-looking 5xx.
-func (s *Server) tusIngestError(err error) error {
+func (s *Server) tusIngestError(ctx context.Context, err error) error {
 	// Every branch below answers with a fixed message, so the original error
 	// would otherwise be discarded here and nowhere else on the ingest path
 	// logs it. Log it once before the switch: an operator needs the location,
 	// tier and target path that the client is deliberately not told.
 	if s.log != nil {
-		s.log.Error("tus: upload ingest failed", "err", sanitizeForLog(err.Error()))
+		if isUploadCancellation(ctx, err) {
+			s.log.Debug("tus: upload ingest cancelled", "err", sanitizeForLog(err.Error()))
+		} else {
+			s.log.Error("tus: upload ingest failed", "err", sanitizeForLog(err.Error()))
+		}
 	}
 	var readOnly *StorageLocationReadOnlyError
 	var readOnlyTier *storage.ErrReadOnlyTier

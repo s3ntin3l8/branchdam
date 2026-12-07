@@ -15,9 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/s3ntin3l8/branchdam/internal/clock"
+	"github.com/mattn/go-sqlite3"
 
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 )
 
 // KeyLookupResult is what AgentConfig.LookupKey returns for an
@@ -199,7 +200,11 @@ func AgentChainWithConfig(cfg AgentConfig, log *slog.Logger) func(http.Handler) 
 			// is a genuine DB failure and propagates as 500.
 			result, lookupErr := cfg.LookupKey(r.Context(), provided)
 			if lookupErr != nil {
-				log.Error("auth: agent key lookup failed", "remoteAddr", r.RemoteAddr, "method", r.Method, "path", sanitizeForLog(r.URL.Path), "err", lookupErr.Error())
+				if isCancelledLookupError(r.Context(), lookupErr) {
+					log.Debug("auth: agent key lookup cancelled", "remoteAddr", r.RemoteAddr, "method", r.Method, "path", sanitizeForLog(r.URL.Path), "err", sanitizeForLog(lookupErr.Error()))
+				} else {
+					log.Error("auth: agent key lookup failed", "remoteAddr", r.RemoteAddr, "method", r.Method, "path", sanitizeForLog(r.URL.Path), "err", sanitizeForLog(lookupErr.Error()))
+				}
 				apierr.Write(w, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "internal error"))
 				return
 			}
@@ -370,4 +375,18 @@ func constantTimeEqual(a, b string) bool {
 func sanitizeForLog(s string) string {
 	s = strings.ReplaceAll(s, "\r", `\r`)
 	return strings.ReplaceAll(s, "\n", `\n`)
+}
+
+// isCancelledLookupError reports whether err is a direct consequence of ctx
+// being cancelled or timed out (including SQLite's interrupt error). Genuine
+// DB or I/O failures return false even when ctx is also done.
+func isCancelledLookupError(ctx context.Context, err error) bool {
+	if ctx == nil || ctx.Err() == nil || err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var sqliteErr sqlite3.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code == sqlite3.ErrInterrupt
 }

@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -54,6 +57,8 @@ func setupUploadTestArchive(t *testing.T) (*Server, *sqlcgen.StorageLocation, st
 
 func TestUploadRoute_ClientDisconnectLeavesNoFinalOrPartFile(t *testing.T) {
 	srv, _, archiveDir := setupUploadTestArchive(t)
+	logCapture := &uploadLogCaptureHandler{}
+	srv.log = slog.New(logCapture)
 
 	handlerDone := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +108,148 @@ func TestUploadRoute_ClientDisconnectLeavesNoFinalOrPartFile(t *testing.T) {
 	nodes, err := srv.db.Reader.ListMediaNodesFiltered(context.Background(), sqlcgen.ListMediaNodesFilteredParams{Limit: 10})
 	require.NoError(t, err)
 	assert.Empty(t, nodes, "disconnect mid-body must not index any media node")
+	assert.Zero(t, logCapture.countLevel(slog.LevelError), "client disconnect mid-body must not log an ERROR record")
+}
+
+type uploadLogCaptureHandler struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (h *uploadLogCaptureHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *uploadLogCaptureHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, r.Clone())
+	return nil
+}
+
+func (h *uploadLogCaptureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *uploadLogCaptureHandler) WithGroup(string) slog.Handler      { return h }
+
+func (h *uploadLogCaptureHandler) countLevel(level slog.Level) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.records {
+		if r.Level == level {
+			n++
+		}
+	}
+	return n
+}
+
+func TestWriteUploadError_NonCancellationStillLogsError(t *testing.T) {
+	srv, _, _ := setupUploadTestArchive(t)
+
+	for _, tc := range []struct {
+		name      string
+		cancelCtx bool
+		err       error
+		wantError int
+		wantDebug int
+	}{
+		{
+			name:      "disk error with live context logs error",
+			err:       errors.New("failed to write stream: no space left on device"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "disk error even with cancelled context still logs error",
+			cancelCtx: true,
+			err:       errors.New("failed to write stream: no space left on device"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "context.Canceled with live context still logs error",
+			err:       context.Canceled,
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "truncated body read logs debug not error",
+			err:       fmt.Errorf("failed to write stream: %w", io.ErrUnexpectedEOF),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "cancelled context with context.Canceled logs debug not error",
+			cancelCtx: true,
+			err:       fmt.Errorf("resolve location: %w", context.Canceled),
+			wantError: 0,
+			wantDebug: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logCapture := &uploadLogCaptureHandler{}
+			srv.log = slog.New(logCapture)
+
+			ctx := context.Background()
+			if tc.cancelCtx {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+
+			rec := httptest.NewRecorder()
+			srv.writeUploadError(ctx, rec, tc.err)
+			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+			assert.Equal(t, tc.wantError, logCapture.countLevel(slog.LevelError))
+			assert.Equal(t, tc.wantDebug, logCapture.countLevel(slog.LevelDebug))
+		})
+	}
+}
+
+func TestTUSIngestError_CancellationVsServerErrorLogging(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+
+	for _, tc := range []struct {
+		name      string
+		cancelCtx bool
+		err       error
+		wantError int
+		wantDebug int
+	}{
+		{
+			name:      "cancelled context with context.Canceled logs debug not error",
+			cancelCtx: true,
+			err:       fmt.Errorf("resolve location: %w", context.Canceled),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "disk error with cancelled context still logs error",
+			cancelCtx: true,
+			err:       errors.New("failed to create directory: permission denied"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "disk error with live context logs error",
+			err:       errors.New("failed to create directory: permission denied"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logCapture := &uploadLogCaptureHandler{}
+			srv.log = slog.New(logCapture)
+
+			ctx := context.Background()
+			if tc.cancelCtx {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+
+			_ = srv.tusIngestError(ctx, tc.err)
+			assert.Equal(t, tc.wantError, logCapture.countLevel(slog.LevelError))
+			assert.Equal(t, tc.wantDebug, logCapture.countLevel(slog.LevelDebug))
+		})
+	}
 }
 
 func TestUpload_StoresRealStatMtimeAfterRename(t *testing.T) {
