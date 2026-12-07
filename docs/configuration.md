@@ -206,7 +206,7 @@ reported per stage by `GET /api/v1/progress` and `GET /api/v1/jobs` under `queue
 
 ## `map`
 
-Configures the `/map` view in the web UI. By default, the browser loads raster map tiles directly from OpenStreetMap's tile servers, which exposes the viewer's IP address and viewport to OpenStreetMap. Set `enabled: false` to disable the map view and omit the tile host from `Content-Security-Policy`, or point `tileUrl` at a self-hosted tile server. All three fields are live-editable via the settings API.
+Configures the `/map` view in the web UI. By default, the browser loads raster map tiles directly from OpenStreetMap's tile servers, which exposes the viewer's IP address and viewport to OpenStreetMap. Tile requests also send this instance's origin (scheme, host and port, never a path) as the `Referer` to whichever host `tileUrl` names, because OpenStreetMap blocks requests without one; the rest of the app sends no referrer. Set `enabled: false` to disable the map view and omit the tile host from `Content-Security-Policy`, or point `tileUrl` at a self-hosted tile server. All three fields are live-editable via the settings API.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
