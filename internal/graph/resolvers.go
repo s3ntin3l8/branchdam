@@ -184,8 +184,9 @@ const indexMatchConfidenceCap = 0.89
 // see indexMatchConfidenceCap's doc comment for how corroboration still
 // reaches AUTO_ACCEPTED.
 //
-// Identical basenames that end in the Finder " N" form retain ordinary
-// matching and scoring. The pair shares the full name, including the number.
+// Pairs that share a Finder-numbered basename retain ordinary matching,
+// direction, and scoring. Only the extension and trailing role suffixes
+// are removed for this comparison, so the number remains part of the name.
 //
 // A shared stem from stripping a "role" suffix (_edit, _edit_N, _proxy,
 // _vN, " copy") is unaffected by any of this: collapsing role-suffixed
@@ -218,8 +219,8 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		return nil, err
 	}
 
-	childKind := naming.Kind(child.FileName)
-	childSpaceBase := naming.SpaceIndexedBase(child.FileName)
+	childSuffix := naming.Kind(child.FileName)
+	childSpaceBase, childRole := naming.SpaceIndexedBase(child.FileName)
 
 	var candidates []Candidate
 	for _, parent := range parents {
@@ -227,11 +228,14 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			continue
 		}
 
-		parentKind := naming.Kind(parent.FileName)
-		indexGated := childKind == naming.SuffixIndex || parentKind == naming.SuffixIndex
-		if childSpaceBase != "" && strings.EqualFold(childSpaceBase, naming.SpaceIndexedBase(parent.FileName)) {
-			indexGated = false
+		childKind, parentKind := childSuffix, naming.Kind(parent.FileName)
+		if childSpaceBase != "" {
+			parentSpaceBase, parentRole := naming.SpaceIndexedBase(parent.FileName)
+			if strings.EqualFold(childSpaceBase, parentSpaceBase) {
+				childKind, parentKind = childRole, parentRole
+			}
 		}
+		indexGated := childKind == naming.SuffixIndex || parentKind == naming.SuffixIndex
 		if indexGated && (childKind != naming.SuffixIndex || parentKind != naming.SuffixNone) {
 			// Either side stripped an index suffix, but the pair doesn't
 			// satisfy the anchor+direction rules above -- e.g. the parent

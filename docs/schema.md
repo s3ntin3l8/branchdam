@@ -254,9 +254,10 @@ Every migration after `00001_init.sql`, in order:
 - `internal/graph.FilenameStemResolver` requires a live, bare parent for matches that depend on
   stripping an index suffix. The index forms are `-N` and ` N` (one or two digits) and `(N)`
   (any digit count). These matches are capped at `0.89`, below Tier 2's `0.90` auto-accept
-  threshold, unless corroborated by another resolver. Identical basenames ending in ` N`
-  (case-insensitive, excluding the extension) use ordinary scoring because the full names match.
-  Role suffixes (`_edit`, `_edit_N`, `_proxy`, `_vN`, ` copy`) can match on the shared stem.
+  threshold, unless corroborated by another resolver. Pairs that share a ` N` basename
+  (case-insensitive, excluding the extension and trailing role suffixes) use ordinary direction
+  and scoring because they retain the same number. Role suffixes (`_edit`, `_edit_N`, `_proxy`,
+  `_vN`, ` copy`) can match on the shared stem.
 - At startup, a batched backfill updates stored non-NULL stems to the current normalization.
 - Migration `00006_downgrade_index_suffix_stem_edges.sql` is the matching one-time data correction
   for historical edges. `CONFIRMED`/`REJECTED` rows are never touched, migrations included.

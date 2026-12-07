@@ -528,27 +528,30 @@ func TestFilenameStemIndexAnchorNeedsReview(t *testing.T) {
 	}
 }
 
-func TestFilenameStemNumberedEditAndFinderRawExport(t *testing.T) {
-	for _, names := range []struct{ raw, export string }{
-		{"x.dng", "x_edit_1.jpg"},
-		{"x 2.dng", "X 2.jpg"},
+func TestFilenameStemNumberedDerivations(t *testing.T) {
+	for _, names := range []struct{ source, derived, relationship string }{
+		{"x.dng", "x_edit_1.jpg", "FINAL_EXPORT"},
+		{"x 2.dng", "X 2.jpg", "FINAL_EXPORT"},
+		{"x 2.dng", "x 2_edit.jpg", "FINAL_EXPORT"},
+		{"x 2.dng", "x 2 copy.jpg", "FINAL_EXPORT"},
+		{"x 2.mp4", "x 2_proxy.mp4", "PROXY_OF"},
+		{"x 2.jpg", "x 2_edit_1.jpg", "DERIVED_FROM"},
 	} {
-		for _, rawFirst := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/rawFirst=%t", names.export, rawFirst), func(t *testing.T) {
+		for _, sourceFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/sourceFirst=%t", names.derived, sourceFirst), func(t *testing.T) {
 				database := openTestDB(t)
 				locationID := seedLocation(t, database)
 				capturedAt := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
-				raw := seedNode(t, database, locationID, nodeFixture{
-					Path: "/photos/" + names.raw, FileName: names.raw, FileExt: "dng",
-					CapturedAt: &capturedAt, CameraModel: "camera",
-				})
-				export := seedNode(t, database, locationID, nodeFixture{
-					Path: "/photos/" + names.export, FileName: names.export, FileExt: "jpg",
-					CapturedAt: &capturedAt, CameraModel: "camera",
-				})
-				order := []sqlcgen.MediaNode{export, raw}
-				if rawFirst {
-					order[0], order[1] = raw, export
+				seed := func(name string) sqlcgen.MediaNode {
+					return seedNode(t, database, locationID, nodeFixture{
+						Path: "/photos/" + name, FileName: name, FileExt: strings.TrimPrefix(filepath.Ext(name), "."),
+						CapturedAt: &capturedAt, CameraModel: "camera",
+					})
+				}
+				source, derived := seed(names.source), seed(names.derived)
+				order := []sqlcgen.MediaNode{derived, source}
+				if sourceFirst {
+					order[0], order[1] = source, derived
 				}
 				engine := newEngine(database)
 				for _, row := range order {
@@ -556,9 +559,9 @@ func TestFilenameStemNumberedEditAndFinderRawExport(t *testing.T) {
 					if err != nil {
 						t.Fatalf("ResolveAndCommit(%s): %v", row.FileName, err)
 					}
-					if len(edges) != 1 || edges[0].SourceNodeID != raw.ID || edges[0].TargetNodeID != export.ID ||
-						edges[0].RelationshipType != "FINAL_EXPORT" || edges[0].Confidence != 0.90 {
-						t.Fatalf("ResolveAndCommit(%s) = %+v, want one FINAL_EXPORT from RAW %d to export %d at 0.90", row.FileName, edges, raw.ID, export.ID)
+					if len(edges) != 1 || edges[0].SourceNodeID != source.ID || edges[0].TargetNodeID != derived.ID ||
+						edges[0].RelationshipType != names.relationship || edges[0].Confidence != 0.90 || edges[0].ReviewState != "AUTO_ACCEPTED" {
+						t.Fatalf("ResolveAndCommit(%s) = %+v, want one auto-accepted %s from %d to %d at 0.90", row.FileName, edges, names.relationship, source.ID, derived.ID)
 					}
 				}
 			})
@@ -578,6 +581,7 @@ func TestFilenameStemFinderIndexRequiresBareAnchor(t *testing.T) {
 	}
 	child := seed("x 2.jpg")
 	seed("x 3.jpg")
+	seed("x 3_edit.jpg")
 	engine := newEngine(database)
 	edges, _, err := engine.ResolveAndCommit(t.Context(), asGraphNode(child))
 	if err != nil || len(edges) != 0 {

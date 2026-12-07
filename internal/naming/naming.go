@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // SuffixKind classifies the suffix Analyze stripped off a filename, if any.
@@ -91,15 +92,26 @@ func Kind(fileName string) SuffixKind {
 	return kind
 }
 
-// SpaceIndexedBase returns the full basename without its extension if it ends
-// with a Finder duplicate marker. Its case and suffix are preserved for exact
-// name comparisons.
-func SpaceIndexedBase(fileName string) string {
+// SpaceIndexedBase returns the basename through its Finder duplicate marker
+// and the kind of any trailing role suffix, for comparisons that keep the
+// number as part of the name. An empty base means there is no such match.
+func SpaceIndexedBase(fileName string) (string, SuffixKind) {
 	base, _ := splitBase(fileName)
-	if strings.HasPrefix(indexSuffixRe.FindString(strings.TrimSpace(base)), " ") {
-		return base
+	roleBase := strings.TrimRightFunc(base, unicode.IsSpace)
+	kind := SuffixNone
+	for {
+		match := roleSuffixRe.FindStringIndex(roleBase)
+		if match == nil {
+			break
+		}
+		base = roleBase[:match[0]]
+		roleBase = base
+		kind = SuffixRole
 	}
-	return ""
+	if strings.HasPrefix(indexSuffixRe.FindString(strings.TrimSpace(base)), " ") {
+		return base, kind
+	}
+	return "", SuffixNone
 }
 
 // HasSpaceIndex reports whether normalization stripped a Finder duplicate
