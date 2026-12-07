@@ -222,6 +222,18 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 			}
 		}
 
+		blocked, err := q.PairHasBlockingFinalExport(ctx, sqlcgen.PairHasBlockingFinalExportParams{
+			ParentID:         c.ParentID,
+			ChildID:          c.ChildID,
+			RelationshipType: c.Rel,
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("check blocking final export %d->%d: %w", c.ParentID, c.ChildID, err)
+		}
+		if blocked {
+			continue
+		}
+
 		wouldCycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
 			ChildNodeID:  c.ChildID,
 			ParentNodeID: c.ParentID,

@@ -1669,6 +1669,11 @@ type Querier interface {
 	// reverse-lineage pass (graph.Engine.ResolveDependents), so a master that
 	// arrives later still gets its deterministic match.
 	NodeOnlyHasClipProposals(ctx context.Context, id int64) (bool, error)
+	// Reports whether (parent_id, child_id) is already joined in either direction
+	// by an active FINAL_EXPORT edge in AUTO_ACCEPTED or CONFIRMED, excluding a
+	// candidate with the exact same direction and FINAL_EXPORT type so it can
+	// still refresh that edge.
+	PairHasBlockingFinalExport(ctx context.Context, arg PairHasBlockingFinalExportParams) (bool, error)
 	// Bootstrap-specific variant of PromoteUserToAdmin: sets is_admin = 1
 	// AND clears disabled_at for the ansible-bootstrap service account.
 	// Reactivation is correct HERE and only here: the operator re-running

@@ -1,9 +1,11 @@
 package graph
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1091,7 +1093,9 @@ func TestCycleRejected(t *testing.T) {
 		t.Fatalf("seed A->B edge: %v", err)
 	}
 
-	engine := NewEngine(database, nil, fixedCandidateResolver{Candidate{
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, nil))
+	engine := NewEngine(database, log, fixedCandidateResolver{Candidate{
 		ParentID: b.ID, ChildID: a.ID, Rel: "DERIVED_FROM", Confidence: 0.99, Tier: 1,
 		Resolver: "cycle-fixture", Evidence: map[string]any{},
 	}})
@@ -1101,6 +1105,9 @@ func TestCycleRejected(t *testing.T) {
 	}
 	if len(edges) != 0 {
 		t.Fatalf("cycle-closing candidate was committed: %+v", edges)
+	}
+	if !strings.Contains(logBuf.String(), "would close a cycle") {
+		t.Errorf("expected cycle warning in log, got %q", logBuf.String())
 	}
 
 	rows, err := database.Reader.ListEdgesBySource(ctx, b.ID)
@@ -2673,5 +2680,173 @@ func TestResolveEvidenceReferences_AppliesPathRewrites(t *testing.T) {
 	}
 	if len(edges) != 1 || edges[0].SourceNodeID != target.ID || edges[0].RelationshipType != "PROJECT_SIDECAR" {
 		t.Fatalf("unexpected edges: %+v (want source %d)", edges, target.ID)
+	}
+}
+
+func TestFinalExportSuppressesOtherPairCandidates(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database)
+
+	master := seedNode(t, database, locationID, nodeFixture{Path: "/master.jpg", FileName: "master.jpg", FileExt: "jpg", FastHash: strings.Repeat("1", 16)})
+	export := seedNode(t, database, locationID, nodeFixture{Path: "/export.jpg", FileName: "export.jpg", FileExt: "jpg", FastHash: strings.Repeat("2", 16)})
+	other := seedNode(t, database, locationID, nodeFixture{Path: "/other.jpg", FileName: "other.jpg", FileExt: "jpg", FastHash: strings.Repeat("3", 16)})
+
+	seedFinalExport := func(src, dst int64, state string) sqlcgen.MediaEdge {
+		t.Helper()
+		var edge sqlcgen.MediaEdge
+		err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			edge, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: src, TargetNodeID: dst, RelationshipType: "FINAL_EXPORT",
+				Confidence: 0.90, Tier: 1, Resolver: "immich_export", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			})
+			if err != nil {
+				return err
+			}
+			switch state {
+			case "CONFIRMED":
+				if _, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{ID: edge.ID}); err != nil {
+					return err
+				}
+			case "REJECTED":
+				if _, err := q.RejectMediaEdge(ctx, sqlcgen.RejectMediaEdgeParams{ID: edge.ID}); err != nil {
+					return err
+				}
+			}
+			if state != "AUTO_ACCEPTED" {
+				edge, err = q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+					SourceNodeID: src, TargetNodeID: dst, RelationshipType: "FINAL_EXPORT",
+				})
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatalf("seed FINAL_EXPORT (%s): %v", state, err)
+		}
+		return edge
+	}
+
+	// 1. AUTO_ACCEPTED FINAL_EXPORT (master -> export) suppresses DERIVED_FROM
+	// in same direction, any candidate in reverse direction, and logs no warning,
+	// while still allowing same-direction FINAL_EXPORT refresh and unrelated pairs.
+	seedFinalExport(master.ID, export.ID, "AUTO_ACCEPTED")
+
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, nil))
+	eng := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: master.ID, ChildID: export.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := eng.ResolveAndCommit(ctx, asGraphNode(export)); err != nil {
+		t.Fatalf("ResolveAndCommit same-dir DERIVED_FROM: %v", err)
+	} else if len(edges) != 0 || created != 0 {
+		t.Fatalf("expected same-dir DERIVED_FROM to be skipped, got edges=%+v created=%d", edges, created)
+	}
+
+	engRev := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: export.ID, ChildID: master.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engRev.ResolveAndCommit(ctx, asGraphNode(master)); err != nil {
+		t.Fatalf("ResolveAndCommit reverse DERIVED_FROM: %v", err)
+	} else if len(edges) != 0 || created != 0 {
+		t.Fatalf("expected reverse DERIVED_FROM to be skipped, got edges=%+v created=%d", edges, created)
+	}
+
+	engRevExport := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: export.ID, ChildID: master.ID, Rel: "FINAL_EXPORT", Confidence: 0.95, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engRevExport.ResolveAndCommit(ctx, asGraphNode(master)); err != nil {
+		t.Fatalf("ResolveAndCommit reverse FINAL_EXPORT: %v", err)
+	} else if len(edges) != 0 || created != 0 {
+		t.Fatalf("expected reverse FINAL_EXPORT to be skipped, got edges=%+v created=%d", edges, created)
+	}
+
+	if logBuf.Len() != 0 {
+		t.Errorf("expected no log warnings for skipped candidates, got %q", logBuf.String())
+	}
+
+	// Same-direction FINAL_EXPORT may still refresh the existing AUTO_ACCEPTED edge.
+	engRefresh := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: master.ID, ChildID: export.ID, Rel: "FINAL_EXPORT", Confidence: 0.99, Tier: 1,
+		Resolver: "immich_export", Evidence: map[string]any{"refreshed": true},
+	}})
+	if edges, created, err := engRefresh.ResolveAndCommit(ctx, asGraphNode(export)); err != nil {
+		t.Fatalf("ResolveAndCommit same-dir FINAL_EXPORT refresh: %v", err)
+	} else if len(edges) != 1 || created != 0 || edges[0].Confidence != 0.99 {
+		t.Fatalf("expected refreshed FINAL_EXPORT edge, got edges=%+v created=%d", edges, created)
+	}
+
+	// Unrelated pair (master -> other) is not suppressed.
+	engOther := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: master.ID, ChildID: other.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engOther.ResolveAndCommit(ctx, asGraphNode(other)); err != nil {
+		t.Fatalf("ResolveAndCommit unrelated pair: %v", err)
+	} else if len(edges) != 1 || created != 1 {
+		t.Fatalf("expected unrelated pair edge to commit, got edges=%+v created=%d", edges, created)
+	}
+
+	// 2. CONFIRMED FINAL_EXPORT (other -> export) suppresses other candidates,
+	// and leaves the human CONFIRMED row unchanged.
+	confirmedEdge := seedFinalExport(other.ID, export.ID, "CONFIRMED")
+	engConfirmed := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: other.ID, ChildID: export.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engConfirmed.ResolveAndCommit(ctx, asGraphNode(export)); err != nil {
+		t.Fatalf("ResolveAndCommit under CONFIRMED FINAL_EXPORT: %v", err)
+	} else if len(edges) != 0 || created != 0 {
+		t.Fatalf("expected candidate under CONFIRMED FINAL_EXPORT to be skipped, got edges=%+v created=%d", edges, created)
+	}
+	engConfirmedRefresh := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: other.ID, ChildID: export.ID, Rel: "FINAL_EXPORT", Confidence: 0.99, Tier: 1,
+		Resolver: "other_resolver", Evidence: map[string]any{},
+	}})
+	if _, _, err := engConfirmedRefresh.ResolveAndCommit(ctx, asGraphNode(export)); err != nil {
+		t.Fatalf("ResolveAndCommit same-dir FINAL_EXPORT on CONFIRMED: %v", err)
+	}
+	gotConfirmed, err := database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+		SourceNodeID: other.ID, TargetNodeID: export.ID, RelationshipType: "FINAL_EXPORT",
+	})
+	if err != nil {
+		t.Fatalf("GetMediaEdgeBySourceTargetRel CONFIRMED: %v", err)
+	}
+	if gotConfirmed.ReviewState != "CONFIRMED" || gotConfirmed.Confidence != confirmedEdge.Confidence || gotConfirmed.Resolver != confirmedEdge.Resolver {
+		t.Errorf("CONFIRMED edge was mutated: got %+v, want %+v", gotConfirmed, confirmedEdge)
+	}
+
+	// 3. REJECTED FINAL_EXPORT (rejectedSrc -> rejectedDst) does NOT suppress other
+	// candidates, and the human REJECTED row remains unchanged.
+	rejectedSrc := seedNode(t, database, locationID, nodeFixture{Path: "/rej_src.jpg", FileName: "rej_src.jpg", FileExt: "jpg", FastHash: strings.Repeat("4", 16)})
+	rejectedDst := seedNode(t, database, locationID, nodeFixture{Path: "/rej_dst.jpg", FileName: "rej_dst.jpg", FileExt: "jpg", FastHash: strings.Repeat("5", 16)})
+	rejectedEdge := seedFinalExport(rejectedSrc.ID, rejectedDst.ID, "REJECTED")
+	engUnderRejected := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: rejectedSrc.ID, ChildID: rejectedDst.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engUnderRejected.ResolveAndCommit(ctx, asGraphNode(rejectedDst)); err != nil {
+		t.Fatalf("ResolveAndCommit under REJECTED FINAL_EXPORT: %v", err)
+	} else if len(edges) != 1 || created != 1 {
+		t.Fatalf("expected candidate under REJECTED FINAL_EXPORT to commit, got edges=%+v created=%d", edges, created)
+	}
+	engRejectedRefresh := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: rejectedSrc.ID, ChildID: rejectedDst.ID, Rel: "FINAL_EXPORT", Confidence: 0.99, Tier: 1,
+		Resolver: "other_resolver", Evidence: map[string]any{},
+	}})
+	if _, _, err := engRejectedRefresh.ResolveAndCommit(ctx, asGraphNode(rejectedDst)); err != nil {
+		t.Fatalf("ResolveAndCommit same-dir FINAL_EXPORT on REJECTED: %v", err)
+	}
+	gotRejected, err := database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+		SourceNodeID: rejectedSrc.ID, TargetNodeID: rejectedDst.ID, RelationshipType: "FINAL_EXPORT",
+	})
+	if err != nil {
+		t.Fatalf("GetMediaEdgeBySourceTargetRel REJECTED: %v", err)
+	}
+	if gotRejected.ReviewState != "REJECTED" || gotRejected.Confidence != rejectedEdge.Confidence || gotRejected.Resolver != rejectedEdge.Resolver {
+		t.Errorf("REJECTED edge was mutated: got %+v, want %+v", gotRejected, rejectedEdge)
 	}
 }
