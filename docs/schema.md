@@ -251,12 +251,14 @@ Every migration after `00001_init.sql`, in order:
 - Added `ListTier3Candidates` query in `internal/db/queries/media_nodes.sql`.
 
 ### Issue #132 (index-suffix `filename_stem` matches capped below auto-accept)
-- `internal/graph.FilenameStemResolver` now requires a live, bare anchor node before emitting a
-  candidate at all, and caps an index-suffix-derived match (`-N`/`(N)`, e.g. `trip-1.jpg`) at
-  `0.89` — strictly below Tier 2's `0.90` auto-accept threshold — so it always lands in the audit
-  queue unless corroborated by a non-`filename_stem` resolver. Role suffixes (`_edit`, `_proxy`,
-  `_vN`, ` copy`) are unaffected; collapsing those siblings to a shared stem remains the
-  resolver's intended case.
+- `internal/graph.FilenameStemResolver` requires a live, bare parent for matches that depend on
+  stripping an index suffix. The index forms are `-N` and ` N` (one or two digits) and `(N)`
+  (any digit count). These matches are capped at `0.89`, below Tier 2's `0.90` auto-accept
+  threshold, unless corroborated by another resolver. Pairs that share a ` N` basename
+  (case-insensitive, excluding the extension and trailing role suffixes) use ordinary direction
+  and scoring because they retain the same number. Role suffixes (`_edit`, `_edit_N`, `_proxy`,
+  `_vN`, ` copy`) can match on the shared stem.
+- At startup, a batched backfill updates stored non-NULL stems to the current normalization.
 - Migration `00006_downgrade_index_suffix_stem_edges.sql` is the matching one-time data correction
   for historical edges. `CONFIRMED`/`REJECTED` rows are never touched, migrations included.
 

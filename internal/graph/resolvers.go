@@ -143,7 +143,7 @@ func (XMPOriginalDocumentIDResolver) Resolve(ctx context.Context, child Node, lo
 }
 
 // indexMatchConfidenceCap bounds a filename_stem match that involves an
-// "index" suffix (naming.SuffixIndex -- "-N"/"(N)") strictly below
+// stripped index suffix (naming.SuffixIndex) strictly below
 // AutoAcceptThresholdForTier(2) (0.90), so such a match can never reach
 // AUTO_ACCEPTED on filename alone -- see FilenameStemResolver's doc
 // comment and issue #132. mergeCandidates (engine.go) already takes the
@@ -155,7 +155,7 @@ func (XMPOriginalDocumentIDResolver) Resolve(ctx context.Context, child Node, lo
 const indexMatchConfidenceCap = 0.89
 
 // FilenameStemResolver matches candidate parents sharing the child's
-// normalized filename stem (computed once at index time by
+// normalized filename stem (stored at index time using
 // internal/naming.Stem, so both sides of the comparison are already
 // normalized). Base confidence 0.60, +0.15 same capture day, +0.10 same
 // camera_model, +0.10 same directory, clamped to 0.90 -- the build plan's
@@ -163,7 +163,7 @@ const indexMatchConfidenceCap = 0.89
 // with all three boosts DOES reach AUTO_ACCEPTED on filename alone.
 //
 // Issue #132: a shared stem can come from two very different sources --
-// naming.Analyze tells them apart. An "index" suffix ("-N", "(N)")
+// naming.Analyze tells them apart. An "index" suffix ("-N", "(N)", " N")
 // asserts "I am a duplicate of some other file," which only makes sense
 // if that other, bare file actually exists; a shared stem from stripping
 // one is therefore gated on two rules before it is even scored:
@@ -184,8 +184,12 @@ const indexMatchConfidenceCap = 0.89
 // see indexMatchConfidenceCap's doc comment for how corroboration still
 // reaches AUTO_ACCEPTED.
 //
-// A shared stem from stripping a "role" suffix (_edit, _proxy, _vN,
-// " copy") is unaffected by any of this: collapsing role-suffixed
+// Pairs that share a Finder-numbered basename retain ordinary matching,
+// direction, and scoring. Only the extension and trailing role suffixes
+// are removed for this comparison, so the number remains part of the name.
+//
+// A shared stem from stripping a "role" suffix (_edit, _edit_N, _proxy,
+// _vN, " copy") is unaffected by any of this: collapsing role-suffixed
 // siblings to a shared stem is the resolver's original intended case, not
 // something #132 changes.
 //
@@ -215,7 +219,8 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		return nil, err
 	}
 
-	childKind := naming.Kind(child.FileName)
+	childSuffix := naming.Kind(child.FileName)
+	childSpaceBase, childRole := naming.SpaceIndexedBase(child.FileName)
 
 	var candidates []Candidate
 	for _, parent := range parents {
@@ -223,7 +228,13 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			continue
 		}
 
-		parentKind := naming.Kind(parent.FileName)
+		childKind, parentKind := childSuffix, naming.Kind(parent.FileName)
+		if childSpaceBase != "" {
+			parentSpaceBase, parentRole := naming.SpaceIndexedBase(parent.FileName)
+			if strings.EqualFold(childSpaceBase, parentSpaceBase) {
+				childKind, parentKind = childRole, parentRole
+			}
+		}
 		indexGated := childKind == naming.SuffixIndex || parentKind == naming.SuffixIndex
 		if indexGated && (childKind != naming.SuffixIndex || parentKind != naming.SuffixNone) {
 			// Either side stripped an index suffix, but the pair doesn't
@@ -681,6 +692,8 @@ func (r *ProjectSidecarResolver) ResolveWithReferences(ctx context.Context, chil
 		}
 		stemsToTry := []string{stem}
 		nameWithoutXmp := strings.TrimSuffix(strings.ToLower(child.FileName), ".xmp")
+		finderIndex := naming.HasSpaceIndex(child.FileName)
+		finderDoubleExt := filepath.Ext(nameWithoutXmp) != "" && naming.HasSpaceIndex(nameWithoutXmp)
 		if altStem := naming.Stem(nameWithoutXmp); altStem != "" && altStem != stem {
 			stemsToTry = append(stemsToTry, altStem)
 		}
@@ -701,17 +714,14 @@ func (r *ProjectSidecarResolver) ResolveWithReferences(ctx context.Context, chil
 				if filepath.Dir(n.FilePath) != childDir {
 					continue
 				}
-				// A sibling whose own filename carries an index suffix ("-2", "(1)")
-				// only matched this stem because naming.Stem stripped that suffix --
-				// e.g. "IMG_1234.xmp" stem-matching "IMG_1234-2.CR3". That suffix means
-				// "second copy", not "same asset", so unlike an exact non-suffixed
-				// sibling this pairing must not auto-accept (mirrors the
-				// indexMatchConfidenceCap safeguard in FilenameStemResolver, #132).
-				// Only admit it when the xmp's own name literally matches the
-				// sibling's base name including that suffix (no stripping involved).
-				if naming.Kind(n.FileName) == naming.SuffixIndex {
-					rawBase := strings.TrimSuffix(strings.ToLower(n.FileName), "."+strings.ToLower(n.FileExt))
-					if rawBase != nameWithoutXmp {
+				// Keep the full numbered name for automatic sidecar links. A
+				// Finder-numbered XMP can otherwise pick up the bare sibling
+				// through its newly shortened stem (x 2.xmp -> x.dng).
+				if finderIndex || finderDoubleExt || naming.Kind(n.FileName) == naming.SuffixIndex {
+					rawName := strings.ToLower(n.FileName)
+					rawBase := strings.TrimSuffix(rawName, "."+strings.ToLower(n.FileExt))
+					matchesFullName := finderDoubleExt && rawName == nameWithoutXmp
+					if rawBase != nameWithoutXmp && !matchesFullName {
 						continue
 					}
 				}

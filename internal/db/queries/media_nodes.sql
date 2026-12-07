@@ -709,6 +709,17 @@ FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
 
+-- name: ListFilenameStemsForBackfill :many
+SELECT id, file_name, filename_stem
+FROM media_nodes
+WHERE id > sqlc.arg(after_id) AND filename_stem IS NOT NULL
+ORDER BY id LIMIT sqlc.arg(batch_size);
+
+-- name: UpdateBackfilledFilenameStem :execrows
+UPDATE media_nodes SET filename_stem = sqlc.arg(new_stem)
+WHERE id = sqlc.arg(id) AND file_name = sqlc.arg(file_name)
+  AND filename_stem = sqlc.arg(old_stem);
+
 -- name: ListLiveNodesByFilenameStem :many
 -- Tier-2 filenameStem resolver: candidate parents sharing a normalized
 -- filename stem with the child, scored further by capture day / camera /

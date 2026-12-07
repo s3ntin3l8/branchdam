@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // SuffixKind classifies the suffix Analyze stripped off a filename, if any.
@@ -27,57 +28,42 @@ const (
 	// SuffixNone means fileName's stem is the filename itself (after
 	// extension/case/whitespace normalization) -- nothing was stripped.
 	SuffixNone SuffixKind = iota
-	// SuffixIndex means the stripped suffix was a "-N" or "(N)" duplicate
+	// SuffixIndex means the stripped suffix was a "-N", "(N)", or " N" duplicate
 	// index (OS auto-rename, or an unpadded camera/human counter).
 	SuffixIndex
-	// SuffixRole means the stripped suffix was a "_edit"/"_proxy"/"_vN"/
-	// " copy" derivation-role marker.
+	// SuffixRole means the stripped suffix was an "_edit", "_edit_N",
+	// "_proxy", "_vN", or " copy" derivation-role marker.
 	SuffixRole
 )
 
-// indexSuffixRe matches a single trailing duplicate-index marker: "-N"
-// (bounded to 1-2 digits -- see the H3 fix, PR #134/commit bd0490c: an
-// unbounded -\d+ also strips a camera's own hyphen-numbered default names,
-// Sony's DSC-0001.JPG down to "dsc") or "(N)" (any digit count -- an OS
-// duplicate-index suffix like "file (12).jpg" is not camera-generated, so
-// there's no equivalent false-positive to guard against by bounding
-// digits). Leaving "(N)" unbounded is only safe because what stops the
-// over-collapse bug class now is internal/graph's anchor+direction gate
-// on SuffixIndex, not a digit bound on either marker -- see
-// FilenameStemResolver's doc comment.
-var indexSuffixRe = regexp.MustCompile(`(?i)(-\d{1,2}|\(\d+\))$`)
+// indexSuffixRe matches a trailing "-N" or Finder " N" marker (1-2 digits)
+// or "(N)" (any digit count). The digit bound preserves camera frame numbers
+// such as DSC-0001 and names with years such as Photo 2026.
+var indexSuffixRe = regexp.MustCompile(`(?i)(-\d{1,2}|\(\d+\)| \d{1,2})$`)
 
 // roleSuffixRe matches a single trailing derivation-role marker.
-var roleSuffixRe = regexp.MustCompile(`(?i)(_edit|_proxy|_v\d+| copy)$`)
+var roleSuffixRe = regexp.MustCompile(`(?i)(_edit(_\d+)?|_proxy|_v\d+| copy)$`)
 
-// Analyze normalizes fileName the same way Stem always has (strip the
-// extension at the last '.', lowercase, trim whitespace) and repeatedly
-// strips one trailing index-or-role marker at a time -- exactly the old
-// versionSuffixRe's "(...)+ $" loop, just split into two alternatives so
-// the caller can tell which kind fired. When a filename strips markers of
+// Analyze strips the extension, lowercases, trims whitespace, and repeatedly
+// strips one trailing index or role marker at a time. When it strips markers of
 // both kinds ("photo-2_edit.jpg"), the returned SuffixKind is SuffixIndex:
 // index ambiguity (does an anchor exist?) dominates over role ambiguity,
 // since index is the one that changes resolver behavior.
-//
-// Issue #132: this is deliberately NOT a fix to what gets stripped -- the
-// stored stem's content is unchanged from before (an unpadded 1-2 digit
-// hyphen-numbering scheme still collapses to a shared stem here, exactly
-// as it always has). What changed is that callers now get told WHICH kind
-// of suffix produced that shorter stem, so internal/graph's
-// FilenameStemResolver can require an anchor file (and cap confidence)
-// before trusting an index-derived match, without needing a backfill
-// migration or a scan-order-dependent commit-time check.
 func Analyze(fileName string) (string, SuffixKind) {
-	stem := fileName
-	if i := strings.LastIndex(stem, "."); i > 0 {
-		stem = stem[:i]
-	}
-	stem = strings.ToLower(strings.TrimSpace(stem))
+	stem, kind, _ := analyze(fileName)
+	return stem, kind
+}
+
+func analyze(fileName string) (string, SuffixKind, bool) {
+	base, _ := splitBase(fileName)
+	stem := strings.ToLower(strings.TrimSpace(base))
 
 	kind := SuffixNone
+	spaceIndex := false
 	for {
-		if stripped := indexSuffixRe.ReplaceAllString(stem, ""); stripped != stem {
-			stem = stripped
+		if match := indexSuffixRe.FindStringIndex(stem); match != nil {
+			spaceIndex = spaceIndex || stem[match[0]] == ' '
+			stem = stem[:match[0]]
 			kind = SuffixIndex
 			continue
 		}
@@ -90,12 +76,10 @@ func Analyze(fileName string) (string, SuffixKind) {
 		}
 		break
 	}
-	return stem, kind
+	return stem, kind, spaceIndex
 }
 
-// Stem returns fileName's normalized filename stem -- byte-identical to
-// internal/pipeline's former filenameStem, now computed here so
-// internal/pipeline and internal/graph share one definition.
+// Stem returns fileName's normalized filename stem.
 func Stem(fileName string) string {
 	stem, _ := Analyze(fileName)
 	return stem
@@ -106,6 +90,35 @@ func Stem(fileName string) string {
 func Kind(fileName string) SuffixKind {
 	_, kind := Analyze(fileName)
 	return kind
+}
+
+// SpaceIndexedBase returns the basename through its Finder duplicate marker
+// and the kind of any trailing role suffix, for comparisons that keep the
+// number as part of the name. An empty base means there is no such match.
+func SpaceIndexedBase(fileName string) (string, SuffixKind) {
+	base, _ := splitBase(fileName)
+	roleBase := strings.TrimRightFunc(base, unicode.IsSpace)
+	kind := SuffixNone
+	for {
+		match := roleSuffixRe.FindStringIndex(roleBase)
+		if match == nil {
+			break
+		}
+		base = roleBase[:match[0]]
+		roleBase = base
+		kind = SuffixRole
+	}
+	if strings.HasPrefix(indexSuffixRe.FindString(strings.TrimSpace(base)), " ") {
+		return base, kind
+	}
+	return "", SuffixNone
+}
+
+// HasSpaceIndex reports whether normalization stripped a Finder duplicate
+// marker, including one followed by another recognized suffix.
+func HasSpaceIndex(fileName string) bool {
+	_, _, spaceIndex := analyze(fileName)
+	return spaceIndex
 }
 
 // DefaultPathTemplate is the canonical folder and file naming template.

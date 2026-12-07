@@ -1081,6 +1081,47 @@ func (q *Queries) ListCameraModelFacets(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listFilenameStemsForBackfill = `-- name: ListFilenameStemsForBackfill :many
+SELECT id, file_name, filename_stem
+FROM media_nodes
+WHERE id > ?1 AND filename_stem IS NOT NULL
+ORDER BY id LIMIT ?2
+`
+
+type ListFilenameStemsForBackfillParams struct {
+	AfterID   int64
+	BatchSize int64
+}
+
+type ListFilenameStemsForBackfillRow struct {
+	ID           int64
+	FileName     string
+	FilenameStem sql.NullString
+}
+
+func (q *Queries) ListFilenameStemsForBackfill(ctx context.Context, arg ListFilenameStemsForBackfillParams) ([]ListFilenameStemsForBackfillRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFilenameStemsForBackfill, arg.AfterID, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilenameStemsForBackfillRow{}
+	for rows.Next() {
+		var i ListFilenameStemsForBackfillRow
+		if err := rows.Scan(&i.ID, &i.FileName, &i.FilenameStem); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveNodeIDsUnderPrefix = `-- name: ListLiveNodeIDsUnderPrefix :many
 SELECT id FROM media_nodes
 WHERE file_path >= ?1 AND file_path < ?2
@@ -2864,6 +2905,32 @@ UPDATE media_nodes SET lifecycle_state = 'ACTIVE', updated_at = unixepoch() WHER
 func (q *Queries) UntrashNode(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, untrashNode, id)
 	return err
+}
+
+const updateBackfilledFilenameStem = `-- name: UpdateBackfilledFilenameStem :execrows
+UPDATE media_nodes SET filename_stem = ?1
+WHERE id = ?2 AND file_name = ?3
+  AND filename_stem = ?4
+`
+
+type UpdateBackfilledFilenameStemParams struct {
+	NewStem  sql.NullString
+	ID       int64
+	FileName string
+	OldStem  sql.NullString
+}
+
+func (q *Queries) UpdateBackfilledFilenameStem(ctx context.Context, arg UpdateBackfilledFilenameStemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateBackfilledFilenameStem,
+		arg.NewStem,
+		arg.ID,
+		arg.FileName,
+		arg.OldStem,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateMediaNodeFullHash = `-- name: UpdateMediaNodeFullHash :exec
