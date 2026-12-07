@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mattn/go-sqlite3"
-
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 )
@@ -378,15 +376,13 @@ func sanitizeForLog(s string) string {
 }
 
 // isCancelledLookupError reports whether err is a direct consequence of ctx
-// being cancelled or timed out (including SQLite's interrupt error). Genuine
-// DB or I/O failures return false even when ctx is also done.
+// being cancelled or timed out. With the pinned mattn/go-sqlite3 driver,
+// interrupted context-bound statements surface ctx.Err() directly rather
+// than sqlite3.ErrInterrupt. Genuine DB or I/O failures return false even
+// when ctx is also done.
 func isCancelledLookupError(ctx context.Context, err error) bool {
 	if ctx == nil || ctx.Err() == nil || err == nil {
 		return false
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var sqliteErr sqlite3.Error
-	return errors.As(err, &sqliteErr) && sqliteErr.Code == sqlite3.ErrInterrupt
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

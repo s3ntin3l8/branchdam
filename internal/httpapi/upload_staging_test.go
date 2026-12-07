@@ -56,59 +56,72 @@ func setupUploadTestArchive(t *testing.T) (*Server, *sqlcgen.StorageLocation, st
 }
 
 func TestUploadRoute_ClientDisconnectLeavesNoFinalOrPartFile(t *testing.T) {
-	srv, _, archiveDir := setupUploadTestArchive(t)
-	logCapture := &uploadLogCaptureHandler{}
-	srv.log = slog.New(logCapture)
+	for _, reset := range []bool{false, true} {
+		name := "graceful_FIN"
+		if reset {
+			name = "tcp_RST"
+		}
+		t.Run(name, func(t *testing.T) {
+			srv, _, archiveDir := setupUploadTestArchive(t)
+			logCapture := &uploadLogCaptureHandler{}
+			srv.log = slog.New(logCapture)
 
-	handlerDone := make(chan struct{})
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer close(handlerDone)
-		srv.Handler().ServeHTTP(w, r)
-	}))
-	defer ts.Close()
+			handlerDone := make(chan struct{})
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(handlerDone)
+				srv.Handler().ServeHTTP(w, r)
+			}))
+			defer ts.Close()
 
-	addr := strings.TrimPrefix(ts.URL, "http://")
-	conn, err := net.Dial("tcp", addr)
-	require.NoError(t, err)
+			addr := strings.TrimPrefix(ts.URL, "http://")
+			conn, err := net.Dial("tcp", addr)
+			require.NoError(t, err)
 
-	// Advertise 10,000 bytes, send only 256, then close the socket mid-body.
-	reqHeaders := fmt.Sprintf(
-		"POST /api/v1/agent/upload HTTP/1.1\r\n"+
-			"Host: %s\r\n"+
-			"X-API-Key: %s\r\n"+
-			"X-Filename: disconnected.jpg\r\n"+
-			"Content-Length: 10000\r\n"+
-			"\r\n",
-		addr, routeTestAgentKey,
-	)
-	_, err = conn.Write([]byte(reqHeaders))
-	require.NoError(t, err)
-	_, err = conn.Write(bytes.Repeat([]byte("a"), 256))
-	require.NoError(t, err)
-	require.NoError(t, conn.Close())
+			// Advertise 10,000 bytes, send only 256, then close (or RST) the socket mid-body.
+			reqHeaders := fmt.Sprintf(
+				"POST /api/v1/agent/upload HTTP/1.1\r\n"+
+					"Host: %s\r\n"+
+					"X-API-Key: %s\r\n"+
+					"X-Filename: disconnected.jpg\r\n"+
+					"Content-Length: 10000\r\n"+
+					"\r\n",
+				addr, routeTestAgentKey,
+			)
+			_, err = conn.Write([]byte(reqHeaders))
+			require.NoError(t, err)
+			_, err = conn.Write(bytes.Repeat([]byte("a"), 256))
+			require.NoError(t, err)
+			if reset {
+				tcpConn, ok := conn.(*net.TCPConn)
+				require.True(t, ok)
+				require.NoError(t, tcpConn.SetLinger(0))
+			}
+			require.NoError(t, conn.Close())
 
-	select {
-	case <-handlerDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("upload handler did not finish after client disconnect")
+			select {
+			case <-handlerDone:
+			case <-time.After(5 * time.Second):
+				t.Fatal("upload handler did not finish after client disconnect")
+			}
+
+			var leftoverFiles []string
+			require.NoError(t, filepath.WalkDir(archiveDir, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if !d.IsDir() {
+					leftoverFiles = append(leftoverFiles, path)
+				}
+				return nil
+			}))
+			assert.Empty(t, leftoverFiles, "disconnect mid-body must leave neither final nor .part file")
+
+			nodes, err := srv.db.Reader.ListMediaNodesFiltered(context.Background(), sqlcgen.ListMediaNodesFilteredParams{Limit: 10})
+			require.NoError(t, err)
+			assert.Empty(t, nodes, "disconnect mid-body must not index any media node")
+			assert.Zero(t, logCapture.countLevel(slog.LevelError), "client disconnect mid-body must not log an ERROR record")
+		})
 	}
-
-	var leftoverFiles []string
-	require.NoError(t, filepath.WalkDir(archiveDir, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if !d.IsDir() {
-			leftoverFiles = append(leftoverFiles, path)
-		}
-		return nil
-	}))
-	assert.Empty(t, leftoverFiles, "disconnect mid-body must leave neither final nor .part file")
-
-	nodes, err := srv.db.Reader.ListMediaNodesFiltered(context.Background(), sqlcgen.ListMediaNodesFilteredParams{Limit: 10})
-	require.NoError(t, err)
-	assert.Empty(t, nodes, "disconnect mid-body must not index any media node")
-	assert.Zero(t, logCapture.countLevel(slog.LevelError), "client disconnect mid-body must not log an ERROR record")
 }
 
 type uploadLogCaptureHandler struct {
@@ -182,6 +195,20 @@ func TestWriteUploadError_NonCancellationStillLogsError(t *testing.T) {
 			wantError: 0,
 			wantDebug: 1,
 		},
+		{
+			name:      "cancelled context with ECONNRESET logs debug not error",
+			cancelCtx: true,
+			err:       fmt.Errorf("failed to write stream: %w", syscall.ECONNRESET),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "cancelled context with net.ErrClosed logs debug not error",
+			cancelCtx: true,
+			err:       fmt.Errorf("failed to write stream: %w", net.ErrClosed),
+			wantError: 0,
+			wantDebug: 1,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logCapture := &uploadLogCaptureHandler{}
@@ -217,6 +244,20 @@ func TestTUSIngestError_CancellationVsServerErrorLogging(t *testing.T) {
 			name:      "cancelled context with context.Canceled logs debug not error",
 			cancelCtx: true,
 			err:       fmt.Errorf("resolve location: %w", context.Canceled),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "cancelled context with ECONNRESET logs debug not error",
+			cancelCtx: true,
+			err:       fmt.Errorf("failed to write stream: %w", syscall.ECONNRESET),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "cancelled context with net.ErrClosed logs debug not error",
+			cancelCtx: true,
+			err:       fmt.Errorf("failed to write stream: %w", net.ErrClosed),
 			wantError: 0,
 			wantDebug: 1,
 		},

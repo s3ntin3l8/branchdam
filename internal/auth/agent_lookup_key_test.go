@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/mattn/go-sqlite3"
 )
 
 // TestAgentChainLookupKeyHit verifies the device-pairing authentication
@@ -146,13 +144,6 @@ func TestAgentChainLookupKeyCancelledContextLogging(t *testing.T) {
 			name:      "deadline exceeded context with DeadlineExceeded logs debug not error",
 			deadline:  true,
 			lookupErr: fmt.Errorf("lookup key: %w", context.DeadlineExceeded),
-			wantError: 0,
-			wantDebug: 1,
-		},
-		{
-			name:      "cancelled context with sqlite3.ErrInterrupt logs debug not error",
-			cancelReq: true,
-			lookupErr: fmt.Errorf("lookup key: %w", sqlite3.Error{Code: sqlite3.ErrInterrupt}),
 			wantError: 0,
 			wantDebug: 1,
 		},

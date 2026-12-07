@@ -194,8 +194,8 @@ func (m *PATMiddleware) RequirePAT(next http.Handler) http.Handler {
 				http.Error(w, "invalid personal access token", http.StatusUnauthorized)
 				return
 			}
-			// Real DB failure -- log and 500. Same posture as AgentChain
-			// when LookupKey returns a non-NoRows error. Deliberately
+			// Real DB failure -- log and 500. (Client-cancelled PAT lookups
+			// are not yet downgraded to debug; tracked in #909.) Deliberately
 			// no request-derived fields (method/path): CodeQL flags
 			// log entries built from user input, and the lookup error
 			// already carries the diagnostic value.
