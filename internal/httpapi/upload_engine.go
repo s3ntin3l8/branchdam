@@ -475,10 +475,12 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	perceptualHashEnabled := true
 	autoInheritEnabled := true
+	autoExportEnabled := true
 	fullHashPolicy := ""
 	if cfg := s.cfg(); cfg != nil {
 		perceptualHashEnabled = cfg.Workers.PerceptualHash
 		autoInheritEnabled = cfg.Metadata.AutoInherit
+		autoExportEnabled = cfg.Immich.AutoExport
 		fullHashPolicy = cfg.Workers.FullHashPolicy
 	}
 	scanDeps := pipeline.ScanDeps{
@@ -553,8 +555,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, fmt.Errorf("failed to load committed media node: %w", err)
 	}
 
-	// Hardlink non-RAW standalone photos into Tier 2 Immich exports
-	if exportLoc != nil && isStandaloneDisplayable(ext) {
+	if autoExportEnabled && exportLoc != nil && isStandaloneDisplayable(ext) {
 		s.createImmichExport(ctx, exportLoc, cleanRel, targetPath, targetFileName, procResult, insertedNode, params.UserID)
 	}
 
@@ -785,7 +786,11 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 	cleanSrc := filepath.Clean(src)
 	cleanDst := filepath.Clean(dst)
 
-	linkErr := s.guard.Link(cleanSrc, cleanDst)
+	link := s.guard.Link
+	if s.linkImmichExport != nil {
+		link = s.linkImmichExport
+	}
+	linkErr := link(cleanSrc, cleanDst)
 	if linkErr == nil {
 		return nil
 	}
@@ -798,6 +803,10 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 	var unknownErr *storage.ErrUnknownLocation
 	if errors.As(linkErr, &roErr) || errors.As(linkErr, &unknownErr) {
 		return linkErr
+	}
+
+	if s.log != nil {
+		s.log.Warn("Immich export hardlink failed, falling back to byte copy", "path", sanitizeForLog(cleanDst))
 	}
 
 	// Fallback to staged non-truncating copy on cross-device link failure:

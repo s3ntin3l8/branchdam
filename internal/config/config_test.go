@@ -45,8 +45,22 @@ func TestLoadDefaults(t *testing.T) {
 	if !cfg.Metadata.AutoInherit {
 		t.Error("Metadata.AutoInherit default = false, want true")
 	}
+	if !cfg.Immich.AutoExport {
+		t.Error("Immich.AutoExport default = false, want true")
+	}
 	if cfg.MCP.Enabled {
 		t.Error("MCP.Enabled default = true, want false")
+	}
+}
+
+func TestLoadImmichAutoExportDisabled(t *testing.T) {
+	path := writeConfig(t, "immich:\n  autoExport: false\n")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Immich.AutoExport {
+		t.Error("Immich.AutoExport = true, want false")
 	}
 }
 

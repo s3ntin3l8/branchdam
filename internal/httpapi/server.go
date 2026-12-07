@@ -355,6 +355,9 @@ type Server struct {
 
 	// bulkInheritTimeBudget overrides maxBulkInheritDuration in tests.
 	bulkInheritTimeBudget time.Duration
+
+	// linkImmichExport overrides the initial Guard.Link attempt in tests.
+	linkImmichExport func(src, dst string) error
 }
 
 // cfg returns the current effective config -- config.yaml/.env as loaded,

@@ -31,7 +31,7 @@ graph TD
     Daemon -->|Raw-Octet Streaming Upload| UploadAPI
     UploadAPI --> NamingEngine
     NamingEngine -->|Persist Master File| MasterArchive
-    NamingEngine -.->|Zero-Storage Hardlink| ImmichExports
+    NamingEngine -.->|Automatic Export| ImmichExports
     UploadAPI -->|BLAKE3 Checksum Verified| Daemon
     Daemon -->|Proof of Backup| ReclaimEngine
     ReclaimEngine -.->|Safely Free Space| CameraRoll
@@ -59,9 +59,10 @@ graph TD
      - `X-Storage-Location-Id`: optional target Tier-3 `storage_locations.id` from the handshake's `storageLocations` (omitted or `0` = the first writable Tier-3 location).
    - The server streams bytes directly to disk in `TIER3_MASTER_ARCHIVE`, calculates its BLAKE3 hash during the stream write, resolves the folder structure according to the active naming template, records the `media_nodes` row, and returns `201` with status `UPLOADED` and the verified `blake3Hash` (or `200` with status `DEDUPLICATED` when a live node already holds the same content).
 
-4. **Instant Zero-Storage Immich Display**:
-   - Non-RAW displayable images and videos (`.jpg`, `.heic`, `.png`, `.webp`, `.mp4`, `.mov`) are automatically hardlinked into `TIER2_EXPORTS/immich/` under the matching folder structure.
-   - A `FINAL_EXPORT` edge is registered in `media_edges`, giving instant access in Immich galleries without taking up duplicate disk space.
+4. **Automatic Immich Export**:
+   - With `immich.autoExport` enabled (the default), displayable images and videos (`.jpg`, `.jpeg`, `.heic`, `.png`, `.webp`, `.mp4`, `.mov`) are exported into a writable `TIER2_EXPORTS/immich/` under the matching folder structure. Set `immich.autoExport` to `false` to skip exports on subsequent uploads.
+   - Exports are hardlinked when possible. If branchDAM falls back to a byte copy, for example across filesystems, the copy uses additional disk space and branchDAM logs a warning with the export destination.
+   - Each export is linked to its archive node by a `FINAL_EXPORT` edge for lineage.
    - For the Immich integration's prerequisites and operational caveats (external-library-only, matching `exportPath`, etc.), see [`integrations.md` §4](integrations.md#4-immich-external-library-push).
 
 5. **Safe Space Reclaim**:

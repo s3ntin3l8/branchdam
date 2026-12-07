@@ -51,7 +51,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 
 `applyMode` per registered field (authoritative: `internal/settings/registry.go`):
 
-- `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`,
+- `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`, `immich.autoExport`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`, `agent.trashOnDeviceDeletion`,
   `metadata.autoInherit`, `metadata.defaultTimezone`, `cameraClockOffsets`, `cameraTimezones`.
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
@@ -321,16 +321,16 @@ Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_U
 
 ## `immich`
 
-Configures the external-library scan-trigger client (`internal/immich`) and its sync worker
+Configures automatic upload exports, the external-library scan-trigger client (`internal/immich`), and its sync worker
 (`internal/sync`). The API URL and library ID enable the worker; the export path and optional
 library path prefix control how imported people are matched to branchDAM assets.
 
-All five Immich fields are `applyMode: "live"` in the settings registry. A
-`PUT /api/v1/settings` changing any of them runs synchronously inside `internal/sync.Supervisor`'s
+All Immich fields are `applyMode: "live"` in the settings registry. A
+`PUT /api/v1/settings` changing the scan-trigger configuration runs synchronously inside `internal/sync.Supervisor`'s
 `Reload` (registered via `settingsStore.Subscribe` in `cmd/branchdam/main.go`), which stops the
 currently running worker, waits for it to fully exit, and starts a replacement built from the new
 client config — or leaves it stopped, per the off-switch rules below. `Reload` no-ops when a
-settings write changed something unrelated (e.g. `logLevel`), so unrelated writes don't bounce the
+settings write changes only `autoExport` or an unrelated field (e.g. `logLevel`), so those writes don't bounce the
 worker. No restart of the branchDAM process itself is needed for an Immich change to take effect.
 
 | Key | Type | Default | Effect |
@@ -340,6 +340,11 @@ worker. No restart of the branchDAM process itself is needed for an Immich chang
 | `libraryId` | string | — | Immich external-library ID to trigger scans against. **Also disables the worker if empty or unresolved** — an empty library ID would otherwise call `POST /api/libraries//scan` and 404 forever, retrying until the per-row retry bound trips and the row is stuck `PUSH_FAILED` with no recovery short of a config fix. branchDAM refuses to start the worker rather than run one that can only fail. |
 | `exportPath` | string | `/storage/exports/immich` | Container path where Immich's external-library mount indexes; the worker enqueues live nodes under this path. |
 | `libraryPathPrefix` | string | empty | Absolute external-library mount path as seen by Immich. Empty uses `exportPath`. People imports replace this prefix with `exportPath` to find branchDAM nodes; relative prefixes are rejected by settings and disable the worker at startup. |
+| `autoExport` | bool | `true` | Automatically export eligible new uploads into the `immich/` subdirectory of a writable Tier 2 exports location. Set to `false` to skip automatic exports on subsequent uploads. |
+
+When a hardlink fails and branchDAM falls back to copying the file, it logs a warning with the
+export destination. A byte copy uses additional disk space, for example when the archive and
+exports location are on different filesystems.
 
 ## `pathRewrites`
 
