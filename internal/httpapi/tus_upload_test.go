@@ -506,7 +506,7 @@ func TestTUSIngestErrorMapping(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var tusErr handler.Error
-			require.True(t, errors.As(srv.tusIngestError(tc.err), &tusErr))
+			require.True(t, errors.As(srv.tusIngestError(context.Background(), tc.err), &tusErr))
 			assert.Equal(t, tc.status, tusErr.HTTPResponse.StatusCode)
 			assert.Equal(t, tc.code, tusErr.ErrorCode)
 			assert.NotContains(t, tusErr.Message, "/data/", "the message must not leak a server path")

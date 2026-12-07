@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -89,6 +92,121 @@ func TestAgentChainLookupKeyDBError(t *testing.T) {
 	}
 	if handlerCalled {
 		t.Error("handler was called despite a LookupKey DB error")
+	}
+}
+
+type capturedLogHandler struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (h *capturedLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *capturedLogHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, r.Clone())
+	return nil
+}
+
+func (h *capturedLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *capturedLogHandler) WithGroup(string) slog.Handler      { return h }
+
+func (h *capturedLogHandler) countLevel(level slog.Level) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.records {
+		if r.Level == level {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAgentChainLookupKeyCancelledContextLogging(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cancelReq bool
+		deadline  bool
+		lookupErr error
+		wantError int
+		wantDebug int
+	}{
+		{
+			name:      "cancelled context with context.Canceled logs debug not error",
+			cancelReq: true,
+			lookupErr: fmt.Errorf("lookup key: %w", context.Canceled),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "deadline exceeded context with DeadlineExceeded logs debug not error",
+			deadline:  true,
+			lookupErr: fmt.Errorf("lookup key: %w", context.DeadlineExceeded),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "cancelled context with real DB error still logs error",
+			cancelReq: true,
+			lookupErr: errors.New("simulated DB failure"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "live context with real DB error logs error",
+			lookupErr: errors.New("simulated DB failure"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "live context with context.Canceled still logs error",
+			lookupErr: context.Canceled,
+			wantError: 1,
+			wantDebug: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &capturedLogHandler{}
+			handlerCalled := false
+			chain := AgentChainWithConfig(AgentConfig{
+				LookupKey: func(ctx context.Context, presented string) (KeyLookupResult, error) {
+					return KeyLookupResult{}, tc.lookupErr
+				},
+			}, slog.New(handler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				handlerCalled = true
+			}))
+
+			ctx := context.Background()
+			if tc.cancelReq {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			} else if tc.deadline {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Now().Add(-time.Second))
+				defer cancel()
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/hello", nil).WithContext(ctx)
+			req.Header.Set(apiKeyHeader, "any-non-empty-key")
+			rr := httptest.NewRecorder()
+			chain.ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", rr.Code)
+			}
+			if handlerCalled {
+				t.Error("handler was called despite a LookupKey error")
+			}
+			if got := handler.countLevel(slog.LevelError); got != tc.wantError {
+				t.Errorf("ERROR log count = %d, want %d", got, tc.wantError)
+			}
+			if got := handler.countLevel(slog.LevelDebug); got != tc.wantDebug {
+				t.Errorf("DEBUG log count = %d, want %d", got, tc.wantDebug)
+			}
+		})
 	}
 }
 

@@ -66,7 +66,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 		if parsed, parseErr := strconv.ParseInt(locIDStr, 10, 64); parseErr == nil {
 			storageLocationID = parsed
 		} else {
-			s.writeUploadError(w, ErrInvalidStorageLocation)
+			s.writeUploadError(r.Context(), w, ErrInvalidStorageLocation)
 			return
 		}
 	}
@@ -115,7 +115,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 			})
 			_ = part.Close()
 			if procErr != nil {
-				s.writeUploadError(w, procErr)
+				s.writeUploadError(r.Context(), w, procErr)
 				return
 			}
 			result = res
@@ -136,7 +136,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 				if locID, parseErr := strconv.ParseInt(val, 10, 64); parseErr == nil {
 					storageLocationID = locID
 				} else {
-					s.writeUploadError(w, ErrInvalidStorageLocation)
+					s.writeUploadError(r.Context(), w, ErrInvalidStorageLocation)
 					return
 				}
 			}
