@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/settings"
 )
 
 func TestAgentUploadStreaming(t *testing.T) {
@@ -166,7 +170,8 @@ func TestAgentUploadAuthForbidden(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
-func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
+func agentUploadArchiveAndExports(t *testing.T) (*Server, *db.DB, sqlcgen.StorageLocation, sqlcgen.StorageLocation) {
+	t.Helper()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -203,9 +208,44 @@ func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
 	require.NoError(t, err)
 
 	syncGuardFromDB(t, srv, database)
+	return srv, database, archiveLoc, exportsLoc
+}
 
+func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
+	srv, database, archiveLoc, exportsLoc := agentUploadArchiveAndExports(t)
+	archiveDir, exportsDir := archiveLoc.RootPath, exportsLoc.RootPath
+
+	ctx := t.Context()
+	base := *srv.cfg()
+	base.Immich.AutoExport = true
+	store, err := settings.NewStore(ctx, database, base, nil, nil)
+	require.NoError(t, err)
+	srv.cfgProvider = store
 	handler := srv.Handler()
 
+	require.NoError(t, store.Apply(ctx, map[string]any{"immich.autoExport": false}, nil, "test"))
+	disabledReq := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("JPEG with export disabled"))
+	disabledReq.Header.Set("X-API-Key", routeTestAgentKey)
+	disabledReq.Header.Set("X-Filename", "disabled.JPG")
+	disabledRec := httptest.NewRecorder()
+	handler.ServeHTTP(disabledRec, disabledReq)
+	require.Equal(t, http.StatusCreated, disabledRec.Code, disabledRec.Body.String())
+	var disabledResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(disabledRec.Body.Bytes(), &disabledResp))
+	assert.FileExists(t, filepath.Join(archiveDir, disabledResp.RelativePath))
+	entries, err := os.ReadDir(exportsDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+	count, err := database.Reader.CountMediaNodes(ctx)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
+	disabledNode, err := database.Reader.GetMediaNodeByUUID(ctx, disabledResp.NodeUUID)
+	require.NoError(t, err)
+	disabledEdges, err := database.Reader.ListEdgesBySource(ctx, disabledNode.ID)
+	require.NoError(t, err)
+	assert.Empty(t, disabledEdges)
+
+	require.NoError(t, store.Apply(ctx, nil, []string{"immich.autoExport"}, "test"))
 	data := []byte("JPEG image binary content for testing standalone upload")
 	hasher := blake3.New()
 	_, err = hasher.Write(data)
@@ -244,6 +284,11 @@ func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
 	exportContent, err := os.ReadFile(exportFile)
 	require.NoError(t, err)
 	assert.Equal(t, data, exportContent)
+	archiveInfo, err := os.Stat(archiveFile)
+	require.NoError(t, err)
+	exportInfo, err := os.Stat(exportFile)
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(archiveInfo, exportInfo))
 
 	// Verify both nodes and edge in database
 	archiveNode, err := database.Reader.GetMediaNodeByUUID(context.Background(), resp.NodeUUID)
@@ -293,6 +338,72 @@ func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
 	rawExportFile := filepath.Join(exportsDir, "immich", respRaw.RelativePath)
 	_, statErr := os.Stat(rawExportFile)
 	assert.True(t, os.IsNotExist(statErr), "RAW files should not be linked to Immich exports")
+}
+
+func TestAgentUploadImmichExportCopyWarning(t *testing.T) {
+	t.Run("copy succeeds", func(t *testing.T) {
+		testAgentUploadImmichExportCopyWarning(t, false)
+	})
+	t.Run("destination appears during copy", func(t *testing.T) {
+		testAgentUploadImmichExportCopyWarning(t, true)
+	})
+}
+
+func testAgentUploadImmichExportCopyWarning(t *testing.T, destinationExists bool) {
+	t.Helper()
+	srv, _, archiveLoc, exportsLoc := agentUploadArchiveAndExports(t)
+	srv.cfg().Immich.AutoExport = true
+	var logs bytes.Buffer
+	srv.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	srv.linkImmichExport = func(src, dst string) error {
+		if destinationExists {
+			// Simulate a competing writer after the route has checked the destination.
+			require.NoError(t, srv.guard.MkdirAll(dst, 0o755))
+		}
+		return &os.LinkError{Op: "link", Old: src, New: dst, Err: syscall.EXDEV}
+	}
+
+	data := []byte("JPEG to copy across filesystems")
+	const filename = "private-upload.JPG"
+	const cameraModel = "Private Camera"
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(data))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", filename)
+	req.Header.Set("X-Camera-Model", cameraModel)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Contains(t, resp.RelativePath, filename)
+	assert.Contains(t, resp.RelativePath, cameraModel)
+	exportPath := filepath.Join(exportsLoc.RootPath, "immich", resp.RelativePath)
+	archiveInfo, err := os.Stat(filepath.Join(archiveLoc.RootPath, resp.RelativePath))
+	require.NoError(t, err)
+
+	warning := `"level":"WARN","msg":"Immich export hardlink failed, falling back to byte copy"`
+	loggedRoot, err := json.Marshal(exportsLoc.RootPath)
+	require.NoError(t, err)
+	loggedExport := `,"export_root":` + string(loggedRoot) + `,"node_uuid":"` + resp.NodeUUID + `"`
+	assert.Equal(t, 1, strings.Count(logs.String(), warning))
+	assert.Contains(t, logs.String(), warning+loggedExport)
+	assert.NotContains(t, logs.String(), filename)
+	assert.NotContains(t, logs.String(), cameraModel)
+
+	failureWarning := `"level":"WARN","msg":"failed to create Immich export hardlink or copy"`
+	if destinationExists {
+		assert.DirExists(t, exportPath)
+		assert.Contains(t, logs.String(), failureWarning+loggedExport+`,"err":"`+syscall.EEXIST.Error()+`"`)
+		return
+	}
+	assert.NotContains(t, logs.String(), failureWarning)
+	content, err := os.ReadFile(exportPath)
+	require.NoError(t, err)
+	assert.Equal(t, data, content)
+	exportInfo, err := os.Stat(exportPath)
+	require.NoError(t, err)
+	assert.False(t, os.SameFile(archiveInfo, exportInfo))
 }
 
 func TestAgentUploadConcurrentSameFilenameNoTOCTOU(t *testing.T) {

@@ -475,10 +475,12 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	perceptualHashEnabled := true
 	autoInheritEnabled := true
+	autoExportEnabled := true
 	fullHashPolicy := ""
 	if cfg := s.cfg(); cfg != nil {
 		perceptualHashEnabled = cfg.Workers.PerceptualHash
 		autoInheritEnabled = cfg.Metadata.AutoInherit
+		autoExportEnabled = cfg.Immich.AutoExport
 		fullHashPolicy = cfg.Workers.FullHashPolicy
 	}
 	scanDeps := pipeline.ScanDeps{
@@ -553,8 +555,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, fmt.Errorf("failed to load committed media node: %w", err)
 	}
 
-	// Hardlink non-RAW standalone photos into Tier 2 Immich exports
-	if exportLoc != nil && isStandaloneDisplayable(ext) {
+	if autoExportEnabled && exportLoc != nil && isStandaloneDisplayable(ext) {
 		s.createImmichExport(ctx, exportLoc, cleanRel, targetPath, targetFileName, procResult, insertedNode, params.UserID)
 	}
 
@@ -690,9 +691,16 @@ func (s *Server) createImmichExport(
 	if _, statErr := os.Lstat(exportDest); statErr == nil {
 		return
 	}
-	if err := s.linkOrCopyFile(targetPath, exportDest); err != nil {
+	if err := s.linkOrCopyFile(targetPath, exportDest, safeExportDir, archiveNode.NodeUuid); err != nil {
 		if s.log != nil {
-			s.log.Warn("failed to create Immich export hardlink or copy", "err", sanitizeForLog(err.Error()))
+			// Filesystem and Guard errors can include the upload-derived path.
+			reason := "storage operation failed"
+			var errno syscall.Errno
+			if errors.As(err, &errno) {
+				reason = errno.Error()
+			}
+			s.log.Warn("failed to create Immich export hardlink or copy",
+				"export_root", sanitizeForLog(safeExportDir), "node_uuid", archiveNode.NodeUuid, "err", reason)
 		}
 		return
 	}
@@ -778,14 +786,18 @@ func isStandaloneDisplayable(ext string) bool {
 	}
 }
 
-func (s *Server) linkOrCopyFile(src, dst string) error {
+func (s *Server) linkOrCopyFile(src, dst, exportRoot, nodeUUID string) error {
 	if s.guard == nil {
 		return errNoGuard
 	}
 	cleanSrc := filepath.Clean(src)
 	cleanDst := filepath.Clean(dst)
 
-	linkErr := s.guard.Link(cleanSrc, cleanDst)
+	link := s.guard.Link
+	if s.linkImmichExport != nil {
+		link = s.linkImmichExport
+	}
+	linkErr := link(cleanSrc, cleanDst)
 	if linkErr == nil {
 		return nil
 	}
@@ -800,39 +812,45 @@ func (s *Server) linkOrCopyFile(src, dst string) error {
 		return linkErr
 	}
 
+	if s.log != nil {
+		// The relative destination can include upload header values.
+		s.log.Warn("Immich export hardlink failed, falling back to byte copy",
+			"export_root", sanitizeForLog(exportRoot), "node_uuid", nodeUUID)
+	}
+
 	// Fallback to staged non-truncating copy on cross-device link failure:
 	// stage as .part (ignored by indexer walkers), sync, then atomically link
 	// into place so a crash mid-copy never leaves a truncated asset under its
 	// final name.
 	srcFile, err := s.guard.OpenRead(cleanSrc)
 	if err != nil {
-		return fmt.Errorf("link error: %w, open src error: %v", linkErr, err)
+		return fmt.Errorf("open export source: %w", err)
 	}
 	defer func() { _ = srcFile.Close() }()
 
 	partDst := filepath.Join(filepath.Dir(cleanDst), ".upload-"+stagingToken()+".part")
 	dstFile, err := s.guard.CreateExcl(partDst, 0o644)
 	if err != nil {
-		return fmt.Errorf("link error: %w, create dst error: %v", linkErr, err)
+		return fmt.Errorf("create staged export: %w", err)
 	}
 
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
 		_ = dstFile.Close()
 		_ = s.guard.Remove(partDst)
-		return fmt.Errorf("link error: %w, copy error: %v", linkErr, err)
+		return fmt.Errorf("copy export: %w", err)
 	}
 	if err := dstFile.Sync(); err != nil {
 		_ = dstFile.Close()
 		_ = s.guard.Remove(partDst)
-		return fmt.Errorf("link error: %w, sync error: %v", linkErr, err)
+		return fmt.Errorf("sync staged export: %w", err)
 	}
 	if err := dstFile.Close(); err != nil {
 		_ = s.guard.Remove(partDst)
-		return fmt.Errorf("link error: %w, close error: %v", linkErr, err)
+		return fmt.Errorf("close staged export: %w", err)
 	}
 	if err := s.guard.Link(partDst, cleanDst); err != nil {
 		_ = s.guard.Remove(partDst)
-		return fmt.Errorf("link error: %w, place dst error: %v", linkErr, err)
+		return fmt.Errorf("place staged export: %w", err)
 	}
 	_ = s.guard.Remove(partDst)
 	return nil
