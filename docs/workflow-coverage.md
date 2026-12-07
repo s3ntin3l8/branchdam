@@ -52,7 +52,7 @@ Three things follow from that:
 | 10 | Child export inherits parent EXIF/GPS | Works | `POST /api/v1/assets/{id}/inherit-metadata` — a manual call, not triggered automatically when an export is detected |
 | 11 | Immich indexes the export | Works, with prerequisites | Requires a new **external** library in Immich; see §6 |
 | 12 | Local scratch pruned once the master is verified | Built, agent-orchestrated (Option 3 / #266) | Ephemeral NLE render caches (`CacheClip/`) and proxies are pruned client-side by `branchdam-agent` once `POST /api/v1/agent/node-status` confirms Tier-3 masters are live and hash-verified. Camera originals on `LocalEditRoot` remain user-governed. Storage metrics are reported via `POST /api/v1/agent/telemetry` |
-| 13 | 30-Day Trash Buffer & Gallery Deletion Sync | Built (`EVENT_NODE_DELETED`) | Master files moved to `.trash/<rel_path>` with automated 30-day retention pruning; linked Immich exports unlinked immediately and rescan triggered; see [`docs/mobile.md`](mobile.md) |
+| 13 | 30-Day Trash Buffer & Gallery Deletion Sync | Built (`EVENT_NODE_DELETED`) | By default, the server acknowledges and audits device-owned deletions. Enable `agent.trashOnDeviceDeletion` to trash masters and linked Immich exports, trigger a rescan, and apply retention to files moved into `.trash/`. [Mobile deletion behavior](mobile.md#3-deletion--30-day-trash-buffer) |
 | 14 | Google Photos push | No-go by decision | See [`google-photos.md`](google-photos.md) — the sync layer carries no file path, so no byte transfer is possible without reshaping it |
 
 ## 3. The folder-mirror requirement

@@ -14,9 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/s3ntin3l8/branchdam/internal/clock"
-
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
