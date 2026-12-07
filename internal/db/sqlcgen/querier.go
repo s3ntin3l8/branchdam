@@ -127,6 +127,20 @@ type Querier interface {
 	CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error)
 	CountFaceReviewQueue(ctx context.Context) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	CountFailedClip(ctx context.Context, arg CountFailedClipParams) (int64, error)
+	CountFailedFace(ctx context.Context, arg CountFailedFaceParams) (int64, error)
+	CountFailedHashBackfill(ctx context.Context, arg CountFailedHashBackfillParams) (int64, error)
+	CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error)
+	CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	CountFailedSummary(ctx context.Context, arg CountFailedSummaryParams) (int64, error)
+	CountFailedThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	// Failed background-worker items (GET /api/v1/processing/failures and
+	// POST /api/v1/processing/retry, internal/db/processing.go). For each
+	// worker a count and a page of the failed rows its claim query would take
+	// up again if the attempt cap or backoff allowed it (live node, current
+	// model and file version, same eligibility), and a per-node reset. Keep the
+	// predicates in step with the claim queries. ASCII only.
+	CountFailedTranscript(ctx context.Context, arg CountFailedTranscriptParams) (int64, error)
 	// Storage health's backlog: every node ListHashBackfillCandidates would
 	// ever claim, including the ones waiting out a retry -- they block pruning
 	// just the same.
@@ -1037,6 +1051,14 @@ type Querier interface {
 	// until it has failed 3 times for the same stamp and model. .lrf is a DJI
 	// low-res proxy and is left out.
 	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
+	ListFailedClip(ctx context.Context, arg ListFailedClipParams) ([]ListFailedClipRow, error)
+	ListFailedFace(ctx context.Context, arg ListFailedFaceParams) ([]ListFailedFaceRow, error)
+	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
+	ListFailedOcr(ctx context.Context, arg ListFailedOcrParams) ([]ListFailedOcrRow, error)
+	ListFailedRehash(ctx context.Context, arg ListFailedRehashParams) ([]ListFailedRehashRow, error)
+	ListFailedSummary(ctx context.Context, arg ListFailedSummaryParams) ([]ListFailedSummaryRow, error)
+	ListFailedThumbnail(ctx context.Context, arg ListFailedThumbnailParams) ([]ListFailedThumbnailRow, error)
+	ListFailedTranscript(ctx context.Context, arg ListFailedTranscriptParams) ([]ListFailedTranscriptRow, error)
 	// The embedded field keys (internal/fields) of the given nodes; both
 	// arguments are JSON arrays.
 	ListFieldMetadata(ctx context.Context, arg ListFieldMetadataParams) ([]ListFieldMetadataRow, error)
@@ -1898,6 +1920,16 @@ type Querier interface {
 	// skipped, matching RevokeAllKeysForPairing and the table's
 	// revoked_at <= expires_at CHECK.
 	RetireKeysOlderThan(ctx context.Context, arg RetireKeysOlderThanParams) (int64, error)
+	RetryClip(ctx context.Context, nodeID int64) (int64, error)
+	RetryFace(ctx context.Context, nodeID int64) (int64, error)
+	RetryHashBackfill(ctx context.Context, nodeID int64) (int64, error)
+	RetryOcr(ctx context.Context, nodeID int64) (int64, error)
+	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
+	// that one timestamp moves. Never source, full_hash, state or counters.
+	RetryRehash(ctx context.Context, nodeID int64) (int64, error)
+	RetrySummary(ctx context.Context, nodeID int64) (int64, error)
+	RetryThumbnail(ctx context.Context, id int64) (int64, error)
+	RetryTranscript(ctx context.Context, nodeID int64) (int64, error)
 	ReviewFaceNameSuggestion(ctx context.Context, arg ReviewFaceNameSuggestionParams) error
 	// Also drops any sealed rotation copy (00043): a revoked pairing's keys
 	// must never be delivered.

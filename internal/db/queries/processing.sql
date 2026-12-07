@@ -1,0 +1,348 @@
+-- Failed background-worker items (GET /api/v1/processing/failures and
+-- POST /api/v1/processing/retry, internal/db/processing.go). For each
+-- worker a count and a page of the failed rows its claim query would take
+-- up again if the attempt cap or backoff allowed it (live node, current
+-- model and file version, same eligibility), and a per-node reset. Keep the
+-- predicates in step with the claim queries. ASCII only.
+
+-- name: CountFailedTranscript :one
+SELECT COUNT(*)
+FROM transcripts t
+JOIN media_nodes n ON n.id = t.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND t.state = 'FAILED'
+  AND t.model = sqlc.arg('model')
+  AND t.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF'));
+
+-- name: ListFailedTranscript :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(t.error AS TEXT) AS error,
+       CAST(t.attempts AS INTEGER) AS attempts,
+       CAST(t.updated_at AS INTEGER) AS last_attempt_at
+FROM transcripts t
+JOIN media_nodes n ON n.id = t.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND t.state = 'FAILED'
+  AND t.model = sqlc.arg('model')
+  AND t.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF'))
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryTranscript :execrows
+UPDATE transcripts SET attempts = 0
+WHERE node_id = ?1 AND state = 'FAILED';
+
+-- name: CountFailedOcr :one
+SELECT COUNT(*)
+FROM ocr_scans o
+JOIN media_nodes n ON n.id = o.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND o.state = 'FAILED'
+  AND o.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF'));
+
+-- name: ListFailedOcr :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(o.error AS TEXT) AS error,
+       CAST(o.attempts AS INTEGER) AS attempts,
+       CAST(o.updated_at AS INTEGER) AS last_attempt_at
+FROM ocr_scans o
+JOIN media_nodes n ON n.id = o.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND o.state = 'FAILED'
+  AND o.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF'))
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryOcr :execrows
+UPDATE ocr_scans SET attempts = 0
+WHERE node_id = ?1 AND state = 'FAILED';
+
+-- name: CountFailedClip :one
+SELECT COUNT(*)
+FROM clip_scan_state s
+JOIN media_nodes n ON n.id = s.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND s.state = 'FAILED'
+  AND s.model = sqlc.arg('model')
+  AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF'));
+
+-- name: ListFailedClip :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(s.reason AS TEXT) AS error,
+       CAST(s.attempts AS INTEGER) AS attempts,
+       CAST(s.scanned_at AS INTEGER) AS last_attempt_at
+FROM clip_scan_state s
+JOIN media_nodes n ON n.id = s.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND s.state = 'FAILED'
+  AND s.model = sqlc.arg('model')
+  AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF'))
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryClip :execrows
+UPDATE clip_scan_state SET attempts = 0
+WHERE node_id = ?1 AND state = 'FAILED';
+
+-- name: CountFailedFace :one
+SELECT COUNT(*)
+FROM face_scan_state s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND s.state = 'FAILED'
+  AND s.model = sqlc.arg('model')
+  AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND l.tier <> 'TIER2_EXPORTS'
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'));
+
+-- name: ListFailedFace :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(s.reason AS TEXT) AS error,
+       CAST(s.attempts AS INTEGER) AS attempts,
+       CAST(s.scanned_at AS INTEGER) AS last_attempt_at
+FROM face_scan_state s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND s.state = 'FAILED'
+  AND s.model = sqlc.arg('model')
+  AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+  AND l.tier <> 'TIER2_EXPORTS'
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryFace :execrows
+UPDATE face_scan_state SET attempts = 0
+WHERE node_id = ?1 AND state = 'FAILED';
+
+-- name: CountFailedSummary :one
+SELECT COUNT(*)
+FROM transcript_summaries s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN transcripts t ON t.node_id = s.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND s.state = 'FAILED'
+  AND s.model = sqlc.arg('model')
+  AND t.state = 'DONE'
+  AND s.stamp = t.stamp || '|' || t.model || '|' || CAST(t.updated_at AS TEXT)
+  AND EXISTS (SELECT 1 FROM transcript_segments g WHERE g.node_id = s.node_id);
+
+-- name: ListFailedSummary :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(s.error AS TEXT) AS error,
+       CAST(s.attempts AS INTEGER) AS attempts,
+       CAST(s.created_at AS INTEGER) AS last_attempt_at
+FROM transcript_summaries s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN transcripts t ON t.node_id = s.node_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND s.state = 'FAILED'
+  AND s.model = sqlc.arg('model')
+  AND t.state = 'DONE'
+  AND s.stamp = t.stamp || '|' || t.model || '|' || CAST(t.updated_at AS TEXT)
+  AND EXISTS (SELECT 1 FROM transcript_segments g WHERE g.node_id = s.node_id)
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetrySummary :execrows
+UPDATE transcript_summaries SET attempts = 0
+WHERE node_id = ?1 AND state = 'FAILED';
+
+-- name: CountFailedThumbnail :one
+SELECT COUNT(*)
+FROM media_nodes n
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND n.thumb_state = 'FAILED'
+  AND l.tier <> 'TIER0_LOCAL_STAGING';
+
+-- name: ListFailedThumbnail :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(n.thumb_state AS TEXT) AS error,
+       CAST(n.thumb_attempts AS INTEGER) AS attempts,
+       CAST(0 AS INTEGER) AS last_attempt_at
+FROM media_nodes n
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND n.thumb_state = 'FAILED'
+  AND l.tier <> 'TIER0_LOCAL_STAGING'
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryThumbnail :execrows
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
+WHERE id = ?1 AND thumb_state = 'FAILED';
+
+-- name: CountFailedHashBackfill :one
+SELECT COUNT(*)
+FROM hash_backfill_attempts a
+JOIN media_nodes n ON n.id = a.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND a.state IN ('ERROR', 'CHANGED')
+  AND a.size_bytes = n.size_bytes
+  AND a.mtime_unix = n.mtime_unix
+  AND n.full_hash IS NULL
+  AND l.is_virtual = 0
+  AND l.is_active = 1
+  AND (l.tier = 'TIER3_MASTER_ARCHIVE' OR CAST(sqlc.arg('all_tiers') AS INTEGER) = 1);
+
+-- name: ListFailedHashBackfill :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(a.state AS TEXT) AS error,
+       CAST(a.attempts AS INTEGER) AS attempts,
+       CAST(a.checked_at AS INTEGER) AS last_attempt_at
+FROM hash_backfill_attempts a
+JOIN media_nodes n ON n.id = a.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND a.state IN ('ERROR', 'CHANGED')
+  AND a.size_bytes = n.size_bytes
+  AND a.mtime_unix = n.mtime_unix
+  AND n.full_hash IS NULL
+  AND l.is_virtual = 0
+  AND l.is_active = 1
+  AND (l.tier = 'TIER3_MASTER_ARCHIVE' OR CAST(sqlc.arg('all_tiers') AS INTEGER) = 1)
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryHashBackfill :execrows
+UPDATE hash_backfill_attempts SET retry_at = 0
+WHERE node_id = ?1 AND state IN ('ERROR', 'CHANGED');
+
+-- name: CountFailedRehash :one
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND p.source = 'AGENT'
+  AND p.rehash_state IN ('ERROR', 'MISMATCH')
+  AND p.full_hash = n.full_hash
+  AND l.tier = 'TIER3_MASTER_ARCHIVE';
+
+-- name: ListFailedRehash :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(p.rehash_state AS TEXT) AS error,
+       CAST(p.rehash_attempts AS INTEGER) AS attempts,
+       CAST(COALESCE(p.rehash_checked_at, 0) AS INTEGER) AS last_attempt_at
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND p.source = 'AGENT'
+  AND p.rehash_state IN ('ERROR', 'MISMATCH')
+  AND p.full_hash = n.full_hash
+  AND l.tier = 'TIER3_MASTER_ARCHIVE'
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryRehash :execrows
+-- ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
+-- that one timestamp moves. Never source, full_hash, state or counters.
+UPDATE full_hash_provenance
+SET rehash_checked_at = CASE WHEN rehash_state = 'ERROR' THEN 0 ELSE rehash_checked_at END,
+    rehash_retry_at = CASE WHEN rehash_state = 'MISMATCH' THEN 0 ELSE rehash_retry_at END
+WHERE node_id = ?1 AND source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH');
