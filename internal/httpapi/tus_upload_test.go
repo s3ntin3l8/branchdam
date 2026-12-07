@@ -868,3 +868,84 @@ func TestListUploads(t *testing.T) {
 	assert.Equal(t, 0, listed.Total)
 	assert.Empty(t, listed.Uploads)
 }
+
+func TestListUploads_AgentDeviceLabel(t *testing.T) {
+	srv, _, pairSvc, _ := newPairingUploadTestServer(t)
+	store, err := tusupload.NewStore(tusupload.Config{
+		Root:    filepath.Join(t.TempDir(), "tus"),
+		MaxSize: DefaultMaxUploadSizeBytes,
+	})
+	require.NoError(t, err)
+	store.SetComplete(srv.completeTUSUpload)
+	srv.tus = store
+
+	ctx := context.Background()
+	_, key, err := pairSvc.CreatePairing(ctx, "Field Rig", "test-admin", 0, stubQRPayloadForAttrTest)
+	require.NoError(t, err)
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Create and partially PATCH an upload through the agent tus mount.
+	createReq, err := http.NewRequest(http.MethodPost, ts.URL+tusAgentBasePath, nil)
+	require.NoError(t, err)
+	createReq.Header.Set("Tus-Resumable", "1.0.0")
+	createReq.Header.Set("Upload-Length", "10")
+	createReq.Header.Set("Upload-Metadata", tusMeta("filename", "clip_agent.mp4"))
+	createReq.Header.Set("X-API-Key", key.Plaintext)
+	createResp, err := http.DefaultClient.Do(createReq)
+	require.NoError(t, err)
+	body, _ := io.ReadAll(createResp.Body)
+	_ = createResp.Body.Close()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode, "%s", body)
+
+	base, err := url.Parse(ts.URL + tusAgentBasePath)
+	require.NoError(t, err)
+	ref, err := url.Parse(createResp.Header.Get("Location"))
+	require.NoError(t, err)
+	loc := base.ResolveReference(ref).String()
+
+	patchReq, err := http.NewRequest(http.MethodPatch, loc, bytes.NewReader([]byte("abcd")))
+	require.NoError(t, err)
+	patchReq.Header.Set("Tus-Resumable", "1.0.0")
+	patchReq.Header.Set("Upload-Offset", "0")
+	patchReq.Header.Set("Content-Type", "application/offset+octet-stream")
+	patchReq.Header.Set("X-API-Key", key.Plaintext)
+	patchResp, err := http.DefaultClient.Do(patchReq)
+	require.NoError(t, err)
+	_ = patchResp.Body.Close()
+	require.Equal(t, http.StatusNoContent, patchResp.StatusCode)
+
+	// Stage a second agent upload whose agent ID has no pairing row.
+	_, err = store.NewUpload(tusupload.WithOwner(ctx, "agent:unknown-agent"), handler.FileInfo{
+		Size:    6,
+		Storage: map[string]string{tusupload.StorageKeyParams: `{"filename":"orphan.mp4"}`},
+	})
+	require.NoError(t, err)
+
+	resp, err := http.Get(ts.URL + "/api/v1/uploads")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var listed struct {
+		Uploads []InFlightUploadDTO `json:"uploads"`
+		Total   int                 `json:"total"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&listed))
+	require.Equal(t, 2, listed.Total)
+
+	byName := make(map[string]InFlightUploadDTO, len(listed.Uploads))
+	for _, u := range listed.Uploads {
+		byName[u.Filename] = u
+	}
+	assert.Equal(t, "agent", byName["clip_agent.mp4"].Source)
+	assert.Equal(t, "Field Rig", byName["clip_agent.mp4"].Device)
+	assert.Equal(t, int64(4), byName["clip_agent.mp4"].Offset)
+	assert.Equal(t, int64(10), byName["clip_agent.mp4"].Size)
+
+	assert.Equal(t, "agent", byName["orphan.mp4"].Source)
+	assert.Empty(t, byName["orphan.mp4"].Device)
+	assert.Equal(t, int64(0), byName["orphan.mp4"].Offset)
+	assert.Equal(t, int64(6), byName["orphan.mp4"].Size)
+}

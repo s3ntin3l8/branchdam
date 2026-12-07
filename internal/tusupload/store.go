@@ -144,9 +144,6 @@ type Config struct {
 	// have staged at once. Zero means DefaultMaxUploadsPerOwner; a negative
 	// value disables the bound.
 	MaxUploadsPerOwner int
-	// Notify is called when partial uploads are created, receive bytes or are
-	// terminated, throttled across all uploads to NotifyInterval.
-	Notify func()
 	// NotifyInterval is the minimum interval between Notify calls. Zero means
 	// DefaultNotifyInterval.
 	NotifyInterval time.Duration
@@ -183,6 +180,8 @@ type Store struct {
 	notify         func()
 	notifyInterval time.Duration
 	lastNotifyAt   time.Time
+	notifyPending  bool
+	notifyTimer    *time.Timer
 
 	activeMu sync.Mutex
 	active   map[string]int
@@ -233,7 +232,6 @@ func NewStore(cfg Config) (*Store, error) {
 		partialTTL:         cfg.PartialTTL,
 		cleanupInterval:    cfg.CleanupInterval,
 		maxUploadsPerOwner: cfg.MaxUploadsPerOwner,
-		notify:             cfg.Notify,
 		notifyInterval:     cfg.NotifyInterval,
 		log:                log,
 		locker:             memorylocker.New(),
@@ -274,6 +272,13 @@ func (s *Store) completer() CompleteFunc {
 func (s *Store) SetNotify(fn func()) {
 	s.notifyMu.Lock()
 	s.notify = fn
+	if fn == nil {
+		s.notifyPending = false
+		if s.notifyTimer != nil {
+			s.notifyTimer.Stop()
+			s.notifyTimer = nil
+		}
+	}
 	s.notifyMu.Unlock()
 }
 
@@ -285,13 +290,56 @@ func (s *Store) nudge() {
 		return
 	}
 	now := clock.Real()
+	if s.lastNotifyAt.IsZero() || now.Sub(s.lastNotifyAt) >= s.notifyInterval {
+		s.lastNotifyAt = now
+		s.notifyPending = false
+		if s.notifyTimer != nil {
+			s.notifyTimer.Stop()
+			s.notifyTimer = nil
+		}
+		s.notifyMu.Unlock()
+		fn()
+		return
+	}
+	if !s.notifyPending {
+		s.notifyPending = true
+		remaining := s.notifyInterval - now.Sub(s.lastNotifyAt)
+		s.notifyTimer = time.AfterFunc(remaining, s.flushNotify)
+	}
+	s.notifyMu.Unlock()
+}
+
+func (s *Store) flushNotify() {
+	s.notifyMu.Lock()
+	if !s.notifyPending || s.notify == nil {
+		s.notifyPending = false
+		s.notifyTimer = nil
+		s.notifyMu.Unlock()
+		return
+	}
+	now := clock.Real()
 	if !s.lastNotifyAt.IsZero() && now.Sub(s.lastNotifyAt) < s.notifyInterval {
+		remaining := s.notifyInterval - now.Sub(s.lastNotifyAt)
+		s.notifyTimer = time.AfterFunc(remaining, s.flushNotify)
 		s.notifyMu.Unlock()
 		return
 	}
 	s.lastNotifyAt = now
+	s.notifyPending = false
+	s.notifyTimer = nil
+	fn := s.notify
 	s.notifyMu.Unlock()
 	fn()
+}
+
+func (s *Store) stopNotifyTimer() {
+	s.notifyMu.Lock()
+	s.notifyPending = false
+	if s.notifyTimer != nil {
+		s.notifyTimer.Stop()
+		s.notifyTimer = nil
+	}
+	s.notifyMu.Unlock()
 }
 
 // List returns all incomplete partial uploads currently staged in the store.
@@ -957,7 +1005,10 @@ func (s *Store) Start(ctx context.Context, interval time.Duration) {
 	s.startOnce.Do(func() {
 		s.wg.Add(1)
 		go func() {
-			defer s.wg.Done()
+			defer func() {
+				s.stopNotifyTimer()
+				s.wg.Done()
+			}()
 			timer := time.NewTimer(0)
 			defer timer.Stop()
 			for {

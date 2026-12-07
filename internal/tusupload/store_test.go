@@ -3,10 +3,12 @@ package tusupload
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -426,15 +428,71 @@ func TestStoreList(t *testing.T) {
 	assert.Equal(t, int64(3), byName["staged.jpg"].Offset)
 }
 
+type blockingReader struct {
+	data    []byte
+	started chan struct{}
+	once    sync.Once
+	release chan struct{}
+}
+
+func (r *blockingReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.started) })
+	<-r.release
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, nil
+}
+
+func TestStoreList_ActiveUpload(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+
+	ctx := WithOwner(context.Background(), "user:forward:alice")
+	u, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    5,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"streaming.mp4"}`},
+	})
+	require.NoError(t, err)
+
+	reader := &blockingReader{
+		data:    []byte("hello"),
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := u.WriteChunk(ctx, 0, reader)
+		writeDone <- err
+	}()
+
+	<-reader.started
+	items, err := store.List()
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.True(t, items[0].Active, "upload with a chunk write in flight must report Active=true")
+
+	close(reader.release)
+	require.NoError(t, <-writeDone)
+
+	items, err = store.List()
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.False(t, items[0].Active, "upload must report Active=false after WriteChunk returns")
+}
+
 func TestStoreNotifyThrottled(t *testing.T) {
 	var calls atomic.Int32
 	interval := 40 * time.Millisecond
 	store, err := NewStore(Config{
 		Root:           t.TempDir(),
-		Notify:         func() { calls.Add(1) },
 		NotifyInterval: interval,
 	})
 	require.NoError(t, err)
+	store.SetNotify(func() { calls.Add(1) })
+	t.Cleanup(func() { store.SetNotify(nil) })
 
 	ctx := WithOwner(context.Background(), "user:forward:alice")
 	u, err := store.NewUpload(ctx, handler.FileInfo{
@@ -452,10 +510,23 @@ func TestStoreNotifyThrottled(t *testing.T) {
 		_, err = u.WriteChunk(ctx, i*2, strings.NewReader("ab"))
 		require.NoError(t, err)
 	}
-	assert.Equal(t, int32(1), calls.Load(), "many chunk writes inside the window must fire once")
+	assert.Equal(t, int32(1), calls.Load(), "many chunk writes inside the window must fire leading edge once")
 
-	// After the window elapses, Terminate fires again.
+	// The suppressed trailing writes must still flush once after the window elapses.
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*interval, 5*time.Millisecond,
+		"trailing-edge notify must announce the final chunk write")
+
+	// Terminate immediately after a fresh NewUpload inside the window: the
+	// trailing edge ensures the removal is still announced.
 	time.Sleep(interval + 15*time.Millisecond)
-	require.NoError(t, store.AsTerminatableUpload(u).Terminate(ctx))
-	assert.Equal(t, int32(2), calls.Load(), "Terminate after window should fire notify")
+	calls.Store(0)
+	u2, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    10,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"short.mov"}`},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load())
+	require.NoError(t, store.AsTerminatableUpload(u2).Terminate(ctx))
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*interval, 5*time.Millisecond,
+		"Terminate inside the throttle window must still fire via trailing edge")
 }
