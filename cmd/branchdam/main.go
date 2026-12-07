@@ -419,6 +419,7 @@ func main() {
 	drainer := agent.NewDrainer(database, guard, log,
 		agent.WithNudge(func() { hub.Broadcast() }),
 		agent.WithEngine(engine),
+		agent.WithTrashOnDeviceDeletion(func() bool { return settingsStore.Effective().Agent.TrashOnDeviceDeletion }),
 		agent.WithImmichScanner(immichSupervisor))
 	drainer.Start(ctx, 0)
 

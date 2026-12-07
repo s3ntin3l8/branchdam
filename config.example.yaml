@@ -73,6 +73,7 @@ ingest:
   probeWorkers: 0
 
 agent:
+  trashOnDeviceDeletion: false   # preserve server assets when their device copies are deleted
   # Per-device pairing is the only auth path for /api/v1/agent/* routes.
   # Paired devices bypass Authentik ForwardAuth at the Traefik layer
   # (see docs/forward-auth.md). No shared key — each device gets its own.

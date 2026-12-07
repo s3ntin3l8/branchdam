@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
-
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -55,9 +55,10 @@ type Drainer struct {
 	// agent-created node sits graph_status='UNLINKED' forever. Both nil by
 	// default (existing NewDrainer call sites, mostly tests, are
 	// unaffected); set via WithNudge/WithEngine.
-	nudge         func()
-	engine        *graph.Engine
-	immichScanner ImmichScanner
+	nudge                 func()
+	engine                *graph.Engine
+	immichScanner         ImmichScanner
+	trashOnDeviceDeletion func() bool
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -98,6 +99,12 @@ func WithClock(now func() time.Time) DrainerOption {
 // WithImmichScanner sets the ImmichScanner client used to trigger library rescans on asset deletion.
 func WithImmichScanner(scanner ImmichScanner) DrainerOption {
 	return func(d *Drainer) { d.immichScanner = scanner }
+}
+
+// WithTrashOnDeviceDeletion supplies the current deletion policy. A nil
+// callback leaves device-reported deletions disabled.
+func WithTrashOnDeviceDeletion(enabled func() bool) DrainerOption {
+	return func(d *Drainer) { d.trashOnDeviceDeletion = enabled }
 }
 
 // NewDrainer creates an agent event queue drainer. guard and log may be
@@ -931,10 +938,23 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 			"nodeUuid", p.NodeUUID, "canonicalUuid", node.NodeUuid)
 		return nil
 	}
-	// A device may only trash nodes it created itself: this physically
-	// moves the file into .trash and it is purged after the retention period.
+	// A device may only delete nodes it created itself.
 	if err := RequireNodeOwner(ctx, q, ev.AgentID, p.NodeUUID); err != nil {
 		return err
+	}
+	if d.trashOnDeviceDeletion == nil || !d.trashOnDeviceDeletion() {
+		// Commit the audit row together with marking the event processed.
+		if err := q.InsertActorAudit(ctx, sqlcgen.InsertActorAuditParams{
+			ActorKind:    audit.ActorKindMachine,
+			ActorName:    ev.AgentID,
+			Event:        audit.EventAgentDeleteIgnored,
+			ResourceType: "asset",
+			ResourceID:   sql.NullString{String: strconv.FormatInt(node.ID, 10), Valid: true},
+			DetailsJson:  "{}",
+		}); err != nil {
+			return fmt.Errorf("audit ignored device deletion: %w", err)
+		}
+		return nil
 	}
 
 	// EVENT_NODE_DELETED is a deliberate user-initiated delete from the

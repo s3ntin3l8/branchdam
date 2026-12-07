@@ -23,7 +23,7 @@ import (
 // canonical node, which belongs to whoever created it.
 func TestDrainer_ContentDedupRecordsAliasAndFollowUpEventsResolveIt(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 	ctx := context.Background()
 
 	hash := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

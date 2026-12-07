@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -14,11 +15,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
@@ -467,7 +471,7 @@ func TestDrainer_EdgeAttached_ConfidenceGatesReviewState(t *testing.T) {
 
 func TestDrainer_NodeMoved_And_Deleted(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 	ctx := context.Background()
 
 	nodeUUID := uuid.New().String()
@@ -1282,7 +1286,7 @@ func TestDrainer_NodeDeleted_PurgesRemoteSyncStateAndTriggersImmichScan(t *testi
 	require.NoError(t, err)
 
 	scanner := &mockImmichScanner{}
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 
 	enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{
 		NodeUUID: nodeUUID,
@@ -1307,7 +1311,7 @@ func TestDrainer_NodeDeleted_PurgesRemoteSyncStateAndTriggersImmichScan(t *testi
 func TestDrainer_NodeDeleted_MovesToTrashAndUnlinksImmichExport(t *testing.T) {
 	env := setupTestDB(t)
 	scanner := &mockImmichScanner{}
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 
 	// Setup physical files on disk
 	masterFile := filepath.Join(env.staging, "2026", "08", "IMG_0042.JPG")
@@ -1436,7 +1440,7 @@ func TestDrainer_NodeDeleted_MovesToTrashAndUnlinksImmichExport(t *testing.T) {
 
 func TestDrainer_NodeDeleted_AvoidsOverwritingExistingTrashFile(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default())
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 
 	// Pre-create an unrelated file at the canonical .trash/<rel> path so we
 	// can verify the trash routine does NOT clobber it: the new scheme is
@@ -1652,60 +1656,80 @@ func TestDrainer_NodeCreated_ContentDedup_AllowsReingestAfterMissing(t *testing.
 	})
 }
 
-func TestDrainer_NodeDeleted_Tier3MasterNeverTargetedForDeletion(t *testing.T) {
-	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default())
+func TestDrainer_NodeDeleted_Tier3Master(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(strconv.FormatBool(enabled), func(t *testing.T) {
+			ctx := context.Background()
+			env := setupTestDB(t)
+			configPath := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(configPath, []byte("{}"), 0o600))
+			cfg, err := config.Load(configPath)
+			require.NoError(t, err)
+			store, err := settings.NewStore(ctx, env.db, cfg, nil, nil)
+			require.NoError(t, err)
+			scanner := &mockImmichScanner{}
+			drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithImmichScanner(scanner),
+				agent.WithTrashOnDeviceDeletion(func() bool { return store.Effective().Agent.TrashOnDeviceDeletion }))
+			if enabled {
+				require.NoError(t, store.Apply(ctx, map[string]any{"agent.trashOnDeviceDeletion": true}, nil, "admin"))
+			}
 
-	// Create a master file inside Tier 3 archive
-	tier3File := filepath.Join(env.archive, "2026", "09", "RAW_0099.ARW")
-	require.NoError(t, os.MkdirAll(filepath.Dir(tier3File), 0o755))
-	require.NoError(t, os.WriteFile(tier3File, []byte("tier 3 protected raw bytes"), 0o644))
+			filePath := filepath.Join(env.archive, "RAW_0099.ARW")
+			data := []byte("tier 3 protected raw bytes")
+			require.NoError(t, os.WriteFile(filePath, data, 0o644))
+			nodeUUID := uuid.New().String()
+			require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+				_, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+					NodeUuid:          nodeUUID,
+					StorageLocationID: env.locID3,
+					FilePath:          filePath,
+					FileName:          filepath.Base(filePath),
+					FileExt:           ".ARW",
+					SizeBytes:         int64(len(data)),
+					IndexingStatus:    "INDEXED_FULL",
+					GraphStatus:       "UNLINKED",
+					LifecycleState:    "ACTIVE",
+				})
+				return err
+			}))
+			before := nodeState(t, env.db, nodeUUID)
 
-	tier3UUID := uuid.New().String()
-	var nodeID int64
-	err := env.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
-			NodeUuid:          tier3UUID,
-			StorageLocationID: env.locID3,
-			FilePath:          tier3File,
-			FileName:          "RAW_0099.ARW",
-			FileExt:           ".ARW",
-			SizeBytes:         26,
-			MtimeUnix:         time.Now().Unix(),
-			IndexingStatus:    "INDEXED_FULL",
-			GraphStatus:       "UNLINKED",
-			LifecycleState:    "ACTIVE",
+			ev := enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{NodeUUID: nodeUUID})
+			stats, err := drainer.DrainAll(ctx)
+			require.NoError(t, err)
+			require.Equal(t, 1, stats.Processed)
+			require.Zero(t, stats.Failed)
+			processed, err := env.db.Reader.GetAgentEventByUUID(ctx, ev.EventUuid)
+			require.NoError(t, err)
+			require.Equal(t, "PROCESSED", processed.Status)
+			require.Zero(t, processed.RetryCount)
+
+			node := nodeState(t, env.db, nodeUUID)
+			got, err := os.ReadFile(filePath)
+			require.NoError(t, err)
+			require.Equal(t, data, got)
+			require.NoDirExists(t, filepath.Join(env.archive, ".trash"))
+
+			entries, total, err := audit.NewService(env.db, nil).ListActivity(ctx, audit.Filter{}, 10, 0)
+			require.NoError(t, err)
+			if enabled {
+				require.Equal(t, "TRASHED", node.LifecycleState)
+				require.True(t, scanner.scanned)
+				require.Zero(t, total)
+			} else {
+				require.Equal(t, before, node)
+				require.False(t, scanner.scanned)
+				require.EqualValues(t, 1, total)
+				require.Len(t, entries, 1)
+				entry := entries[0]
+				require.Equal(t, audit.EventAgentDeleteIgnored, entry.Event)
+				require.Equal(t, audit.ActorKindMachine, entry.ActorKind)
+				require.Equal(t, "agent-test", entry.ActorName)
+				require.Equal(t, "asset", entry.ResourceType)
+				require.Equal(t, sql.NullString{String: strconv.FormatInt(node.ID, 10), Valid: true}, entry.ResourceID)
+			}
 		})
-		if err == nil {
-			nodeID = n.ID
-		}
-		return err
-	})
-	require.NoError(t, err)
-
-	// Delete node via event queue
-	enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{
-		NodeUUID: tier3UUID,
-	})
-
-	stats, err := drainer.ProcessPending(context.Background(), 10)
-	require.NoError(t, err)
-	require.Equal(t, 1, stats.Processed)
-
-	// DB row is marked TRASHED
-	node, err := env.db.Reader.GetMediaNodeByID(context.Background(), nodeID)
-	require.NoError(t, err)
-	require.Equal(t, "TRASHED", node.LifecycleState)
-
-	// Tier 3 physical file must remain completely untouched (NOT moved to .trash, NOT removed)
-	data, err := os.ReadFile(tier3File)
-	require.NoError(t, err, "Tier 3 physical file must remain on disk untouched")
-	require.Equal(t, []byte("tier 3 protected raw bytes"), data)
-
-	// No .trash directory created inside archive
-	trashDir := filepath.Join(env.archive, ".trash")
-	_, statErr := os.Stat(trashDir)
-	require.True(t, os.IsNotExist(statErr), "no .trash directory should be created in read-only Tier 3")
+	}
 }
 
 func TestDrainer_NodeDeleted_ImmichExportInReadOnlyTier_RefusedByGuard(t *testing.T) {
@@ -1766,7 +1790,7 @@ func TestDrainer_NodeDeleted_ImmichExportInReadOnlyTier_RefusedByGuard(t *testin
 	})
 	require.NoError(t, err)
 
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default())
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
 
 	enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{
 		NodeUUID: masterUUID,
