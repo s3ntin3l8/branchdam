@@ -57,6 +57,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 - `confidence` only ever goes up (`MAX`). A later resolve must not lower it.
 - Run the cycle check (`ErrWouldCreateCycle`) before every edge insert, on the writer connection, in the same transaction. The schema has no DAG constraint.
 - An index-suffixed stem node may never be the parent of a stem match (#132). Index-suffix stem matches are capped below auto-accept.
+- A pair already joined in either direction by an active `AUTO_ACCEPTED`/`CONFIRMED` `FINAL_EXPORT` never gains another relationship type from a resolver, except a same-direction `FINAL_EXPORT` refresh.
 
 ## 6. Prune and "verified": only server-computed hashes count
 

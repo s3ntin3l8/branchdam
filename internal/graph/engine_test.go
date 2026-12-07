@@ -2697,9 +2697,17 @@ func TestFinalExportSuppressesOtherPairCandidates(t *testing.T) {
 		var edge sqlcgen.MediaEdge
 		err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 			var err error
+			createState := "AUTO_ACCEPTED"
+			if state == "NEEDS_REVIEW" {
+				createState = "NEEDS_REVIEW"
+			}
+			resolver := "immich_export"
+			if state == "INACTIVE" {
+				resolver = "resolve_project_db"
+			}
 			edge, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
 				SourceNodeID: src, TargetNodeID: dst, RelationshipType: "FINAL_EXPORT",
-				Confidence: 0.90, Tier: 1, Resolver: "immich_export", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+				Confidence: 0.90, Tier: 1, Resolver: resolver, EvidenceJson: "{}", ReviewState: createState,
 			})
 			if err != nil {
 				return err
@@ -2713,8 +2721,12 @@ func TestFinalExportSuppressesOtherPairCandidates(t *testing.T) {
 				if _, err := q.RejectMediaEdge(ctx, sqlcgen.RejectMediaEdgeParams{ID: edge.ID}); err != nil {
 					return err
 				}
+			case "INACTIVE":
+				if err := q.InactivateResolveEdge(ctx, edge.ID); err != nil {
+					return err
+				}
 			}
-			if state != "AUTO_ACCEPTED" {
+			if state != "AUTO_ACCEPTED" && state != "NEEDS_REVIEW" {
 				edge, err = q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
 					SourceNodeID: src, TargetNodeID: dst, RelationshipType: "FINAL_EXPORT",
 				})
@@ -2848,5 +2860,33 @@ func TestFinalExportSuppressesOtherPairCandidates(t *testing.T) {
 	}
 	if gotRejected.ReviewState != "REJECTED" || gotRejected.Confidence != rejectedEdge.Confidence || gotRejected.Resolver != rejectedEdge.Resolver {
 		t.Errorf("REJECTED edge was mutated: got %+v, want %+v", gotRejected, rejectedEdge)
+	}
+
+	// 4. Active NEEDS_REVIEW FINAL_EXPORT does NOT suppress other candidates.
+	nrSrc := seedNode(t, database, locationID, nodeFixture{Path: "/nr_src.jpg", FileName: "nr_src.jpg", FileExt: "jpg", FastHash: strings.Repeat("6", 16)})
+	nrDst := seedNode(t, database, locationID, nodeFixture{Path: "/nr_dst.jpg", FileName: "nr_dst.jpg", FileExt: "jpg", FastHash: strings.Repeat("7", 16)})
+	seedFinalExport(nrSrc.ID, nrDst.ID, "NEEDS_REVIEW")
+	engUnderNR := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: nrSrc.ID, ChildID: nrDst.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engUnderNR.ResolveAndCommit(ctx, asGraphNode(nrDst)); err != nil {
+		t.Fatalf("ResolveAndCommit under NEEDS_REVIEW FINAL_EXPORT: %v", err)
+	} else if len(edges) != 1 || created != 1 {
+		t.Fatalf("expected candidate under NEEDS_REVIEW FINAL_EXPORT to commit, got edges=%+v created=%d", edges, created)
+	}
+
+	// 5. Deactivated (is_active = 0) AUTO_ACCEPTED FINAL_EXPORT does NOT suppress other candidates.
+	inactSrc := seedNode(t, database, locationID, nodeFixture{Path: "/inact_src.jpg", FileName: "inact_src.jpg", FileExt: "jpg", FastHash: strings.Repeat("8", 16)})
+	inactDst := seedNode(t, database, locationID, nodeFixture{Path: "/inact_dst.jpg", FileName: "inact_dst.jpg", FileExt: "jpg", FastHash: strings.Repeat("9", 16)})
+	seedFinalExport(inactSrc.ID, inactDst.ID, "INACTIVE")
+	engUnderInactive := NewEngine(database, log, fixedCandidateResolver{Candidate{
+		ParentID: inactSrc.ID, ChildID: inactDst.ID, Rel: "DERIVED_FROM", Confidence: 0.85, Tier: 2,
+		Resolver: "filename_stem", Evidence: map[string]any{},
+	}})
+	if edges, created, err := engUnderInactive.ResolveAndCommit(ctx, asGraphNode(inactDst)); err != nil {
+		t.Fatalf("ResolveAndCommit under inactive FINAL_EXPORT: %v", err)
+	} else if len(edges) != 1 || created != 1 {
+		t.Fatalf("expected candidate under inactive FINAL_EXPORT to commit, got edges=%+v created=%d", edges, created)
 	}
 }
