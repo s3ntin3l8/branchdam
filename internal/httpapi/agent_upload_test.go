@@ -341,11 +341,25 @@ func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
 }
 
 func TestAgentUploadImmichExportCopyWarning(t *testing.T) {
+	t.Run("copy succeeds", func(t *testing.T) {
+		testAgentUploadImmichExportCopyWarning(t, false)
+	})
+	t.Run("destination appears during copy", func(t *testing.T) {
+		testAgentUploadImmichExportCopyWarning(t, true)
+	})
+}
+
+func testAgentUploadImmichExportCopyWarning(t *testing.T, destinationExists bool) {
+	t.Helper()
 	srv, _, archiveLoc, exportsLoc := agentUploadArchiveAndExports(t)
 	srv.cfg().Immich.AutoExport = true
 	var logs bytes.Buffer
 	srv.log = slog.New(slog.NewJSONHandler(&logs, nil))
 	srv.linkImmichExport = func(src, dst string) error {
+		if destinationExists {
+			// Simulate a competing writer after the route has checked the destination.
+			require.NoError(t, srv.guard.MkdirAll(dst, 0o755))
+		}
 		return &os.LinkError{Op: "link", Old: src, New: dst, Err: syscall.EXDEV}
 	}
 
@@ -365,22 +379,31 @@ func TestAgentUploadImmichExportCopyWarning(t *testing.T) {
 	assert.Contains(t, resp.RelativePath, filename)
 	assert.Contains(t, resp.RelativePath, cameraModel)
 	exportPath := filepath.Join(exportsLoc.RootPath, "immich", resp.RelativePath)
-	content, err := os.ReadFile(exportPath)
-	require.NoError(t, err)
-	assert.Equal(t, data, content)
 	archiveInfo, err := os.Stat(filepath.Join(archiveLoc.RootPath, resp.RelativePath))
 	require.NoError(t, err)
-	exportInfo, err := os.Stat(exportPath)
-	require.NoError(t, err)
-	assert.False(t, os.SameFile(archiveInfo, exportInfo))
 
 	warning := `"level":"WARN","msg":"Immich export hardlink failed, falling back to byte copy"`
 	loggedRoot, err := json.Marshal(exportsLoc.RootPath)
 	require.NoError(t, err)
+	loggedExport := `,"export_root":` + string(loggedRoot) + `,"node_uuid":"` + resp.NodeUUID + `"`
 	assert.Equal(t, 1, strings.Count(logs.String(), warning))
-	assert.Contains(t, logs.String(), warning+`,"export_root":`+string(loggedRoot))
+	assert.Contains(t, logs.String(), warning+loggedExport)
 	assert.NotContains(t, logs.String(), filename)
 	assert.NotContains(t, logs.String(), cameraModel)
+
+	failureWarning := `"level":"WARN","msg":"failed to create Immich export hardlink or copy"`
+	if destinationExists {
+		assert.DirExists(t, exportPath)
+		assert.Contains(t, logs.String(), failureWarning+loggedExport+`,"err":"`+syscall.EEXIST.Error()+`"`)
+		return
+	}
+	assert.NotContains(t, logs.String(), failureWarning)
+	content, err := os.ReadFile(exportPath)
+	require.NoError(t, err)
+	assert.Equal(t, data, content)
+	exportInfo, err := os.Stat(exportPath)
+	require.NoError(t, err)
+	assert.False(t, os.SameFile(archiveInfo, exportInfo))
 }
 
 func TestAgentUploadConcurrentSameFilenameNoTOCTOU(t *testing.T) {
