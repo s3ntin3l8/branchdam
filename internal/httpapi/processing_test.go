@@ -464,6 +464,21 @@ func TestProcessingFailuresExclusions(t *testing.T) {
 	}
 }
 
+func TestProcessingHashBackfillDisabled(t *testing.T) {
+	f := newProcFixture(t, func(d *Deps) { d.HashBackfillPolicy = "never" })
+	n := f.seed(db.WorkerHashBackfill, "ERROR")
+	if got := f.list(""); got.Total != 0 || got.Counts[db.WorkerHashBackfill] != 0 {
+		t.Fatalf("list = %+v, want nothing while the worker is off", got)
+	}
+	if requeued := f.retry(`{"worker":"hashBackfill"}`); requeued != 0 {
+		t.Fatalf("requeued = %d, want 0", requeued)
+	}
+	row, err := f.srv.db.Reader.GetHashBackfillAttempt(context.Background(), n.ID)
+	if err != nil || row.RetryAt != procFarFuture {
+		t.Fatalf("attempt = %+v, err=%v", row, err)
+	}
+}
+
 func TestProcessingFailuresPagingAndFilters(t *testing.T) {
 	f := newProcFixture(t, nil)
 	a := f.seed(db.WorkerTranscription, "FAILED")

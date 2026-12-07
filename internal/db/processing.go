@@ -42,6 +42,9 @@ type FailedScope struct {
 	OCRExts        string
 	// HashAllTiers is hashbackfill.AllTiers of the full hash policy.
 	HashAllTiers int64
+	// HashDisabled is hashbackfill.Disabled of that policy: no worker
+	// reads the rows, so none of them is listed or re-queued.
+	HashDisabled bool
 }
 
 // FailedItem is one failed row. LastAttemptAt is 0 where the worker stores
@@ -70,6 +73,9 @@ func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID 
 	case WorkerThumbnails:
 		return q.CountFailedThumbnail(ctx, nodeID)
 	case WorkerHashBackfill:
+		if s.HashDisabled {
+			return 0, nil
+		}
 		return q.CountFailedHashBackfill(ctx, sqlcgen.CountFailedHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers})
 	case WorkerRehash:
 		return q.CountFailedRehash(ctx, nodeID)
@@ -100,6 +106,9 @@ func ListFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID s
 		rows, err := q.ListFailedThumbnail(ctx, sqlcgen.ListFailedThumbnailParams{NodeID: nodeID, Lim: limit, Off: offset})
 		return failedItems(rows, err, func(r sqlcgen.ListFailedThumbnailRow) FailedItem { return FailedItem(r) })
 	case WorkerHashBackfill:
+		if s.HashDisabled {
+			return nil, nil
+		}
 		rows, err := q.ListFailedHashBackfill(ctx, sqlcgen.ListFailedHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers, Lim: limit, Off: offset})
 		return failedItems(rows, err, func(r sqlcgen.ListFailedHashBackfillRow) FailedItem { return FailedItem(r) })
 	case WorkerRehash:

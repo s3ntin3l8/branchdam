@@ -74,6 +74,7 @@ func (s *Server) failedScope() db.FailedScope {
 		}
 	}
 	scope.HashAllTiers = hashbackfill.AllTiers(policy)
+	scope.HashDisabled = hashbackfill.Disabled(policy)
 	return scope
 }
 
