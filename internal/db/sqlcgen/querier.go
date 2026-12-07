@@ -1040,6 +1040,7 @@ type Querier interface {
 	// The embedded field keys (internal/fields) of the given nodes; both
 	// arguments are JSON arrays.
 	ListFieldMetadata(ctx context.Context, arg ListFieldMetadataParams) ([]ListFieldMetadataRow, error)
+	ListFilenameStemsForBackfill(ctx context.Context, arg ListFilenameStemsForBackfillParams) ([]ListFilenameStemsForBackfillRow, error)
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
@@ -2025,6 +2026,7 @@ type Querier interface {
 	// Replaces the oldest assistant note on a node. Only source = 'assistant'
 	// rows are touched, so a user note is never overwritten.
 	UpdateAssistantNote(ctx context.Context, arg UpdateAssistantNoteParams) (AssetAnnotation, error)
+	UpdateBackfilledFilenameStem(ctx context.Context, arg UpdateBackfilledFilenameStemParams) (int64, error)
 	// Refresh the cached QR SVG and sealed pairing URL after a key rotation
 	// (or during the boot backfill that seals legacy plaintext SVGs). Both
 	// values are computed/sealed outside the transaction (in pairing.Service)

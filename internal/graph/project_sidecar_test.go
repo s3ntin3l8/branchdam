@@ -257,6 +257,34 @@ func TestProjectSidecarResolver_ResolveXMP(t *testing.T) {
 			t.Errorf("expected ParentID %d, got %+v", idxRawNode.ID, candidates[0])
 		}
 	})
+
+	for _, pair := range []struct{ name, rawName string }{
+		{"X 2.xmp", "x 2.dng"},
+		{"X 2.DNG.xmp", "x 2.dng"},
+		{"X 2_edit.xmp", "x 2_edit.dng"},
+		{"X 2_edit.DNG.xmp", "x 2_edit.dng"},
+	} {
+		name := pair.name
+		t.Run(name+" only links to the numbered sibling", func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, []byte(xmpContent), 0644); err != nil {
+				t.Fatalf("write xmp: %v", err)
+			}
+			lookup := &mockLookup{nodesByFilenameStem: map[string][]graph.Node{
+				"x": {
+					{ID: 1, FilePath: filepath.Join(dir, "x.dng"), FileName: "x.dng", FileExt: "dng"},
+					{ID: 2, FilePath: filepath.Join(dir, pair.rawName), FileName: pair.rawName, FileExt: "dng"},
+					{ID: 3, FilePath: filepath.Join(dir, "x 3.dng"), FileName: "x 3.dng", FileExt: "dng"},
+				},
+			}}
+			child := graph.Node{ID: 4, FilePath: path, FileName: name, FileExt: "xmp"}
+			candidates, err := resolver.Resolve(t.Context(), child, lookup)
+			if err != nil || len(candidates) != 1 || candidates[0].ParentID != 2 || candidates[0].Rel != "PROJECT_SIDECAR" {
+				t.Fatalf("Resolve(%s) = %+v, %v, want only a PROJECT_SIDECAR edge from %s", name, candidates, err, pair.rawName)
+			}
+		})
+	}
 }
 
 func TestProjectSidecarResolver_SetRewrites(t *testing.T) {

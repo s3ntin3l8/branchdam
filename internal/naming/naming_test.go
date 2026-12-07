@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// TestStem moved here from internal/pipeline/commit_test.go's TestFilenameStem
-// (issue #132 criterion 3) when the stem/suffix-classification logic moved
-// into this leaf package. Case-for-case identical to the pre-move table --
-// Stem's output is unchanged by #132; only TestSuffixKind below is new.
 func TestStem(t *testing.T) {
 	cases := map[string]string{
 		"DSC01234.ARW":        "dsc01234",
@@ -20,6 +16,13 @@ func TestStem(t *testing.T) {
 		"IMG_0001(1).jpg":     "img_0001",
 		"plain.jpg":           "plain",
 		"no_extension_at_all": "no_extension_at_all",
+		"x_edit_1.jpg":        "x",
+		"x_edit_12.jpg":       "x",
+		"x_edit_123.jpg":      "x",
+		"x 2.jpg":             "x",
+		"x copy 2.jpg":        "x",
+		"Photo 2026.jpg":      "photo 2026",
+		"IMG 1234.jpg":        "img 1234",
 
 		// H3 regression: a camera's own hyphen-numbered default naming
 		// (Sony DSC-NNNN, some IMG-NNNN variants) must NOT collapse to a
@@ -67,15 +70,22 @@ func TestSuffixKind(t *testing.T) {
 		"photo-12.jpg":    SuffixIndex,
 		"IMG_0001-2.jpg":  SuffixIndex,
 		"IMG_0001(1).jpg": SuffixIndex,
+		"x 2.jpg":         SuffixIndex,
+		"x copy 2.jpg":    SuffixIndex,
 
 		// role markers -- derivation-role suffixes
 		"render_v1_proxy.jpg": SuffixRole,
 		"IMG_0001 copy.jpg":   SuffixRole,
+		"x_edit_1.jpg":        SuffixRole,
+		"x_edit_12.jpg":       SuffixRole,
+		"x_edit_123.jpg":      SuffixRole,
 
 		// nothing stripped
-		"DSC-0001.JPG":  SuffixNone,
-		"plain.jpg":     SuffixNone,
-		"photo-123.jpg": SuffixNone,
+		"DSC-0001.JPG":   SuffixNone,
+		"plain.jpg":      SuffixNone,
+		"photo-123.jpg":  SuffixNone,
+		"Photo 2026.jpg": SuffixNone,
+		"IMG 1234.jpg":   SuffixNone,
 
 		// mixed: both an index and a role marker stripped -- index
 		// ambiguity dominates, since that's the one the resolver gates on,

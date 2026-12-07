@@ -528,6 +528,77 @@ func TestFilenameStemIndexAnchorNeedsReview(t *testing.T) {
 	}
 }
 
+func TestFilenameStemNumberedEditAndFinderRawExport(t *testing.T) {
+	for _, names := range []struct{ raw, export string }{
+		{"x.dng", "x_edit_1.jpg"},
+		{"x 2.dng", "X 2.jpg"},
+	} {
+		for _, rawFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/rawFirst=%t", names.export, rawFirst), func(t *testing.T) {
+				database := openTestDB(t)
+				locationID := seedLocation(t, database)
+				capturedAt := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
+				raw := seedNode(t, database, locationID, nodeFixture{
+					Path: "/photos/" + names.raw, FileName: names.raw, FileExt: "dng",
+					CapturedAt: &capturedAt, CameraModel: "camera",
+				})
+				export := seedNode(t, database, locationID, nodeFixture{
+					Path: "/photos/" + names.export, FileName: names.export, FileExt: "jpg",
+					CapturedAt: &capturedAt, CameraModel: "camera",
+				})
+				order := []sqlcgen.MediaNode{export, raw}
+				if rawFirst {
+					order[0], order[1] = raw, export
+				}
+				engine := newEngine(database)
+				for _, row := range order {
+					edges, _, err := engine.ResolveAndCommit(t.Context(), asGraphNode(row))
+					if err != nil {
+						t.Fatalf("ResolveAndCommit(%s): %v", row.FileName, err)
+					}
+					if len(edges) != 1 || edges[0].SourceNodeID != raw.ID || edges[0].TargetNodeID != export.ID ||
+						edges[0].RelationshipType != "FINAL_EXPORT" || edges[0].Confidence != 0.90 {
+						t.Fatalf("ResolveAndCommit(%s) = %+v, want one FINAL_EXPORT from RAW %d to export %d at 0.90", row.FileName, edges, raw.ID, export.ID)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestFilenameStemFinderIndexRequiresBareAnchor(t *testing.T) {
+	database := openTestDB(t)
+	locationID := seedLocation(t, database)
+	capturedAt := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
+	seed := func(name string) sqlcgen.MediaNode {
+		return seedNode(t, database, locationID, nodeFixture{
+			Path: "/photos/" + name, FileName: name, FileExt: "jpg",
+			CapturedAt: &capturedAt, CameraModel: "camera",
+		})
+	}
+	child := seed("x 2.jpg")
+	seed("x 3.jpg")
+	engine := newEngine(database)
+	edges, _, err := engine.ResolveAndCommit(t.Context(), asGraphNode(child))
+	if err != nil || len(edges) != 0 {
+		t.Fatalf("ResolveAndCommit without anchor = %+v, %v, want no edges", edges, err)
+	}
+	anchor := seed("x.jpg")
+	edges, _, err = engine.ResolveAndCommit(t.Context(), asGraphNode(anchor))
+	if err != nil || len(edges) != 0 {
+		t.Fatalf("ResolveAndCommit of anchor = %+v, %v, want no reverse edges", edges, err)
+	}
+	edges, _, err = engine.ResolveAndCommit(t.Context(), asGraphNode(child))
+	if err != nil || len(edges) != 1 {
+		t.Fatalf("ResolveAndCommit with anchor = %+v, %v, want one edge", edges, err)
+	}
+	edge := edges[0]
+	if edge.SourceNodeID != anchor.ID || edge.TargetNodeID != child.ID ||
+		edge.Confidence != indexMatchConfidenceCap || edge.ReviewState != "NEEDS_REVIEW" {
+		t.Errorf("edge = %+v, want %d -> %d at %.2f and NEEDS_REVIEW", edge, anchor.ID, child.ID, indexMatchConfidenceCap)
+	}
+}
+
 // TestFilenameStemIndexSuffixNeverParent: the direction rule -- an
 // index-suffixed node is never treated as a candidate PARENT. Resolving
 // the bare "photo.jpg" (not "photo-2.jpg") against a "photo-2.jpg" sibling
@@ -908,9 +979,10 @@ func TestFilenameStemProxyExtNeverOverridesIndexAnchorInvariant(t *testing.T) {
 func TestFilenameStemDJISRTLinking(t *testing.T) {
 	capturedAt := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
 
-	t.Run("valid DJI telemetry srt links to video as PROXY_OF", func(t *testing.T) {
+	assertTelemetryPair := func(t *testing.T, videoName, srtName string) {
+		t.Helper()
 		dir := t.TempDir()
-		srtPath := filepath.Join(dir, "DJI_0001.SRT")
+		srtPath := filepath.Join(dir, srtName)
 		srtContent := "1\n00:00:00,000 --> 00:00:01,000\n[iso: 100] [latitude: 30.123456] [longitude: -81.123456]\n"
 		if err := os.WriteFile(srtPath, []byte(srtContent), 0o644); err != nil {
 			t.Fatalf("write srt: %v", err)
@@ -921,12 +993,12 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 		locationID := seedLocation(t, database)
 
 		video := seedNode(t, database, locationID, nodeFixture{
-			Path: filepath.Join(dir, "DJI_0001.MP4"), FileName: "DJI_0001.MP4", FileExt: "mp4",
-			CapturedAt: &capturedAt, FastHash: strings.Repeat("1", 16),
+			Path: filepath.Join(dir, videoName), FileName: videoName, FileExt: "mp4",
+			CapturedAt: &capturedAt, FastHash: strings.Repeat("1", 16), CameraModel: "DJI",
 		})
 		srtNode := seedNode(t, database, locationID, nodeFixture{
-			Path: srtPath, FileName: "DJI_0001.SRT", FileExt: "srt",
-			CapturedAt: &capturedAt, FastHash: strings.Repeat("2", 16),
+			Path: srtPath, FileName: srtName, FileExt: "srt",
+			CapturedAt: &capturedAt, FastHash: strings.Repeat("2", 16), CameraModel: "DJI",
 		})
 
 		engine := newEngine(database)
@@ -945,6 +1017,9 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 		if edges[0].RelationshipType != "PROXY_OF" {
 			t.Errorf("relationship_type = %q, want PROXY_OF", edges[0].RelationshipType)
 		}
+		if edges[0].Confidence != 0.90 || edges[0].ReviewState != "AUTO_ACCEPTED" {
+			t.Errorf("telemetry match got confidence %v and state %q, want 0.90 and AUTO_ACCEPTED", edges[0].Confidence, edges[0].ReviewState)
+		}
 
 		// Resolving video in sequence converges on the same edge without cycle error.
 		secondEdges, _, err := engine.ResolveAndCommit(ctx, asGraphNode(video))
@@ -954,6 +1029,12 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 		if len(secondEdges) != 1 || secondEdges[0].ID != edges[0].ID {
 			t.Errorf("second resolve failed to converge on same edge: %+v", secondEdges)
 		}
+	}
+	t.Run("valid DJI telemetry srt links to video as PROXY_OF", func(t *testing.T) {
+		assertTelemetryPair(t, "DJI_0001.MP4", "DJI_0001.SRT")
+	})
+	t.Run("identical numbered basenames pair without an anchor", func(t *testing.T) {
+		assertTelemetryPair(t, "x 2.MP4", "X 2.SRT")
 	})
 
 	t.Run("standard movie subtitle srt emits zero edges", func(t *testing.T) {

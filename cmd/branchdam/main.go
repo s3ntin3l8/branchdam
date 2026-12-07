@@ -222,6 +222,22 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Finish normalization before any resolver can query a mix of old and
+	// new stems. The signal context also cancels this synchronous startup step.
+	updatedStems, err := database.BackfillFilenameStems(ctx)
+	if ctx.Err() != nil {
+		closeDatabase(log, database, false)
+		return
+	}
+	if err != nil {
+		log.Error("backfill filename stems", "err", err)
+		closeDatabase(log, database, false)
+		os.Exit(1)
+	}
+	if updatedStems > 0 {
+		log.Info("backfilled filename stems", "nodes", updatedStems)
+	}
+
 	// A single unresolvable mount (M6) does not abort startup -- see
 	// storage.LoadGuard's doc comment. skippedLocationIDs are the
 	// locations LoadGuard excluded; deactivateStorageLocations persists
