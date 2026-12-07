@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { useJobs, useCancelJob, useStorageLocations } from "../hooks/queries";
+import { useJobs, useCancelJob, useStorageLocations, useUploads } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { formatBytes } from "../lib/formatBytes";
 import type { ScanJob } from "../api/types";
 
 function formatUnixTime(unix?: number): string {
@@ -115,6 +116,15 @@ export default function IngestJobsPage() {
     state: state || undefined,
   });
 
+  const {
+    data: uploadsData,
+    isLoading: uploadsLoading,
+    isError: uploadsError,
+    error: uploadsErr,
+  } = useUploads();
+  const uploads = uploadsData?.uploads ?? [];
+  const uploadsTotal = uploadsData?.total ?? uploads.length;
+
   // Location names for the jobs table; a job whose location isn't in the
   // list (or before the list loads) shows its id.
   const { data: locationList } = useStorageLocations();
@@ -168,6 +178,59 @@ export default function IngestJobsPage() {
           </button>
         )}
       </div>
+
+      {/* IN-FLIGHT UPLOADS */}
+      <section aria-labelledby="uploads-heading" className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="uploads-heading" className="text-sm font-semibold text-neutral-100">
+            Uploads
+          </h2>
+          {uploadsTotal > 0 && (
+            <div className="text-xs text-neutral-400 font-mono">
+              {uploadsTotal} {uploadsTotal === 1 ? "file" : "files"} · {formatBytes(uploadsData?.totalOffsetBytes ?? 0)}{" "}
+              of {formatBytes(uploadsData?.totalSizeBytes ?? 0)}
+            </div>
+          )}
+        </div>
+
+        {uploadsLoading ? (
+          <div className="text-xs text-neutral-400">Loading uploads…</div>
+        ) : uploadsError ? (
+          <div className="text-xs text-red-400">Failed to load uploads: {String(uploadsErr)}</div>
+        ) : uploads.length === 0 ? (
+          <div className="text-xs text-neutral-500 py-2">No uploads in progress.</div>
+        ) : (
+          <div className="divide-y divide-neutral-800/80">
+            {uploads.map((u) => {
+              const pct = u.size > 0 ? Math.min(100, Math.round((u.offset / u.size) * 100)) : 0;
+              const sourceLabel = u.source === "agent" ? (u.device ? `Agent (${u.device})` : "Agent") : "Browser";
+              return (
+                <div key={u.id} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono font-medium text-neutral-200 truncate">{u.filename}</span>
+                      <span className="rounded px-1.5 py-0.5 text-[11px] border border-neutral-700 bg-neutral-800 text-neutral-300">
+                        {sourceLabel}
+                      </span>
+                      {u.active && (
+                        <span className="rounded px-1.5 py-0.5 text-[11px] border border-blue-800 bg-blue-950 text-blue-300 animate-pulse">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-neutral-400 whitespace-nowrap">
+                      {formatBytes(u.offset)} / {u.size > 0 ? `${formatBytes(u.size)} (${pct}%)` : "Unknown size"}
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-neutral-800 overflow-hidden">
+                    <div className="h-full bg-blue-500 transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* FILTER BAR */}
       <div className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs space-y-3">

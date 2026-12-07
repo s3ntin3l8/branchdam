@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"sync"
 	"time"
 
@@ -51,6 +52,11 @@ const (
 	// until the TTL sweep, so a client stuck in a create/retry loop would fill
 	// the /data volume without this bound.
 	DefaultMaxUploadsPerOwner = 8
+
+	// DefaultNotifyInterval bounds how often the store's progress callback
+	// fires across all uploads. Each nudge wakes the SSE hub and triggers SPA
+	// query refetches, so chunk writes are coalesced into this window.
+	DefaultNotifyInterval = 2 * time.Second
 
 	stateFile = "meta.json"
 	dataFile  = "data"
@@ -138,8 +144,25 @@ type Config struct {
 	// have staged at once. Zero means DefaultMaxUploadsPerOwner; a negative
 	// value disables the bound.
 	MaxUploadsPerOwner int
+	// Notify is called when partial uploads are created, receive bytes or are
+	// terminated, throttled across all uploads to NotifyInterval.
+	Notify func()
+	// NotifyInterval is the minimum interval between Notify calls. Zero means
+	// DefaultNotifyInterval.
+	NotifyInterval time.Duration
 	// Log is the logger for sweep and ingest failures. Nil discards.
 	Log *slog.Logger
+}
+
+// UploadInfo describes one incomplete partial upload in the staging store.
+type UploadInfo struct {
+	ID          string
+	Owner       string
+	Filename    string
+	Offset      int64
+	Size        int64
+	UpdatedUnix int64
+	Active      bool
 }
 
 // Store is a tusd handler.DataStore and handler.TerminaterDataStore backed by
@@ -155,6 +178,11 @@ type Store struct {
 
 	completeMu sync.Mutex
 	complete   CompleteFunc
+
+	notifyMu       sync.Mutex
+	notify         func()
+	notifyInterval time.Duration
+	lastNotifyAt   time.Time
 
 	activeMu sync.Mutex
 	active   map[string]int
@@ -192,6 +220,9 @@ func NewStore(cfg Config) (*Store, error) {
 	if cfg.MaxUploadsPerOwner == 0 {
 		cfg.MaxUploadsPerOwner = DefaultMaxUploadsPerOwner
 	}
+	if cfg.NotifyInterval <= 0 {
+		cfg.NotifyInterval = DefaultNotifyInterval
+	}
 	log := cfg.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -202,6 +233,8 @@ func NewStore(cfg Config) (*Store, error) {
 		partialTTL:         cfg.PartialTTL,
 		cleanupInterval:    cfg.CleanupInterval,
 		maxUploadsPerOwner: cfg.MaxUploadsPerOwner,
+		notify:             cfg.Notify,
+		notifyInterval:     cfg.NotifyInterval,
 		log:                log,
 		locker:             memorylocker.New(),
 		active:             make(map[string]int),
@@ -234,6 +267,78 @@ func (s *Store) completer() CompleteFunc {
 	s.completeMu.Lock()
 	defer s.completeMu.Unlock()
 	return s.complete
+}
+
+// SetNotify sets (or clears) the throttled progress callback. Safe to call
+// after NewStore (for example, once the SSE hub is constructed).
+func (s *Store) SetNotify(fn func()) {
+	s.notifyMu.Lock()
+	s.notify = fn
+	s.notifyMu.Unlock()
+}
+
+func (s *Store) nudge() {
+	s.notifyMu.Lock()
+	fn := s.notify
+	if fn == nil {
+		s.notifyMu.Unlock()
+		return
+	}
+	now := clock.Real()
+	if !s.lastNotifyAt.IsZero() && now.Sub(s.lastNotifyAt) < s.notifyInterval {
+		s.notifyMu.Unlock()
+		return
+	}
+	s.lastNotifyAt = now
+	s.notifyMu.Unlock()
+	fn()
+}
+
+// List returns all incomplete partial uploads currently staged in the store.
+// Completed uploads are excluded, and directories whose state or data file
+// cannot be read (for example, an upload being created, finished or removed
+// concurrently) are skipped without failing the listing. Never calls GetInfo,
+// so listing never triggers an ingest.
+func (s *Store) List() ([]UploadInfo, error) {
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	out := make([]UploadInfo, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() || !validID(entry.Name()) {
+			continue
+		}
+		id := entry.Name()
+		dir := filepath.Join(s.root, id)
+		st, err := readState(dir)
+		if err != nil || st.Completed {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, dataFile))
+		if err != nil {
+			continue
+		}
+		out = append(out, UploadInfo{
+			ID:          id,
+			Owner:       st.Owner,
+			Filename:    st.Params.Filename,
+			Offset:      info.Size(),
+			Size:        st.Size,
+			UpdatedUnix: st.UpdatedUnix,
+			Active:      s.isActive(id),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].UpdatedUnix != out[j].UpdatedUnix {
+			return out[i].UpdatedUnix > out[j].UpdatedUnix
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
 }
 
 // UseIn registers the store as the core and terminatable store of a tusd
@@ -408,6 +513,7 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 		s.releaseOwnerSlot(owner, id)
 		return nil, err
 	}
+	s.nudge()
 	return &upload{store: s, id: id, dir: dir, state: st}, nil
 }
 
@@ -546,7 +652,7 @@ func (u *upload) WriteChunk(_ context.Context, offset int64, src io.Reader) (int
 		_ = f.Close()
 		return 0, err
 	}
-	n, copyErr := io.Copy(f, src)
+	n, copyErr := io.Copy(f, &notifyReader{r: src, nudge: u.store.nudge})
 	closeErr := f.Close()
 	if copyErr != nil {
 		return n, copyErr
@@ -559,7 +665,21 @@ func (u *upload) WriteChunk(_ context.Context, offset int64, src io.Reader) (int
 	if err := writeState(u.dir, &u.state); err != nil {
 		return n, err
 	}
+	u.store.nudge()
 	return n, nil
+}
+
+type notifyReader struct {
+	r     io.Reader
+	nudge func()
+}
+
+func (nr *notifyReader) Read(p []byte) (int, error) {
+	n, err := nr.r.Read(p)
+	if n > 0 {
+		nr.nudge()
+	}
+	return n, err
 }
 
 // GetReader implements handler.Upload. Downloads are disabled on the route;
@@ -626,6 +746,7 @@ func (u *upload) finish(ctx context.Context) error {
 	if err := os.Remove(u.dataPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		u.store.log.Warn("tusupload: remove staging data after ingest", "id", u.id, "err", err)
 	}
+	u.store.nudge()
 	return nil
 }
 
@@ -638,6 +759,7 @@ func (u *upload) Terminate(_ context.Context) error {
 	// released it when it was ingested, and releaseOwnerSlot is keyed by
 	// upload ID, so this cannot free a newer upload's slot.
 	u.store.releaseOwnerSlot(u.state.Owner, u.id)
+	u.store.nudge()
 	return nil
 }
 

@@ -155,6 +155,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/tag-rules/suggestions/{prompt}/accept", s.handleAcceptTagRuleSuggestion)
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
+	huma.Get(api, "/api/v1/uploads", s.handleListUploads)
 	huma.Register(api, huma.Operation{
 		Method:      http.MethodPost,
 		Path:        "/api/v1/jobs/{id}/cancel",

@@ -302,6 +302,29 @@ export async function startDemo({ keep = false } = {}) {
     const counts = generateMedia(dirs);
     console.log(`[demo] media: ${JSON.stringify(counts)}`);
 
+    // Seed one partial tus upload on disk so the Jobs page shows an in-flight
+    // upload. The tus routes refuse creation because the demo's only Tier-3
+    // location is read-only.
+    const tusId = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    const tusDir = path.join(dirs.data, "tus", tusId);
+    mkdirSync(tusDir, { recursive: true });
+    const uploadUnix = demoNow ? Math.floor(Date.parse(serverInstant(demoNow)) / 1000) : Math.floor(Date.now() / 1000);
+    writeFileSync(path.join(tusDir, "data"), Buffer.alloc(4 * 1024 * 1024));
+    writeFileSync(
+      path.join(tusDir, "meta.json"),
+      JSON.stringify({
+        id: tusId,
+        size: 10 * 1024 * 1024,
+        owner: "user:forward:demo",
+        params: {
+          filename: "DJI_0099.MP4",
+          applyNamingTemplate: true,
+        },
+        createdUnix: uploadUnix,
+        updatedUnix: uploadUnix,
+      }),
+    );
+
     server = spawn(binary, ["-config", configPath], {
       cwd: dirs.run,
       env,

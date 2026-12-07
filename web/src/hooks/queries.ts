@@ -753,6 +753,14 @@ export function useJobs(params: import("../api/types").JobsQueryParams = {}) {
   });
 }
 
+export function useUploads() {
+  return useQuery({
+    queryKey: ["uploads"],
+    queryFn: () => api.listUploads(),
+    refetchInterval: 15_000,
+  });
+}
+
 export function useCancelJob() {
   const queryClient = useQueryClient();
   return useMutation({

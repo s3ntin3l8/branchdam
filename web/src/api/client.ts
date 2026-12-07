@@ -49,6 +49,7 @@ import type {
   CreatePatInput,
   CreatePatResponse,
   InheritMetadataResponse,
+  InFlightUploadList,
   JobsQueryParams,
   LineageResponse,
   ListPairingsResponse,
@@ -551,6 +552,7 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/jobs/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
     }),
+  listUploads: () => request<InFlightUploadList>("/api/v1/uploads"),
 
   getStorageHealth: () => request<StorageHealth>("/api/v1/storage-health"),
   deleteAgentTelemetry: (agentId: string) =>

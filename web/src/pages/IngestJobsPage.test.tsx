@@ -10,6 +10,7 @@ vi.mock("../api/client", () => ({
     listJobs: vi.fn(),
     cancelJob: vi.fn(),
     listStorageLocations: vi.fn(() => Promise.resolve({ locations: [] })),
+    listUploads: vi.fn(() => Promise.resolve({ uploads: [], total: 0, totalOffsetBytes: 0, totalSizeBytes: 0 })),
   },
 }));
 
@@ -222,5 +223,67 @@ describe("IngestJobsPage: location and timestamps", () => {
     // A location missing from the list falls back to its id.
     expect(within(running).getByText("#9")).toBeInTheDocument();
     expect(within(running).getByText("Running")).toBeInTheDocument();
+  });
+});
+
+describe("IngestJobsPage: in-flight uploads", () => {
+  it("renders an empty state when no uploads are in flight", async () => {
+    vi.mocked(api.listJobs).mockResolvedValueOnce({ jobs: [], total: 0 });
+    vi.mocked(api.listUploads).mockResolvedValueOnce({
+      uploads: [],
+      total: 0,
+      totalOffsetBytes: 0,
+      totalSizeBytes: 0,
+    });
+
+    renderWithClient(<IngestJobsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Uploads" })).toBeInTheDocument();
+    expect(await screen.findByText("No uploads in progress.")).toBeInTheDocument();
+  });
+
+  it("renders in-flight upload rows with source, progress, count and byte totals", async () => {
+    vi.mocked(api.listJobs).mockResolvedValueOnce({ jobs: [], total: 0 });
+    vi.mocked(api.listUploads).mockResolvedValueOnce({
+      uploads: [
+        {
+          id: "0123456789abcdef0123456789abcdef",
+          filename: "DJI_0042.MP4",
+          source: "agent",
+          device: "Field Laptop",
+          offset: 512 * 1024,
+          size: 1024 * 1024,
+          updatedAt: 1700000100,
+          active: true,
+        },
+        {
+          id: "fedcba9876543210fedcba9876543210",
+          filename: "DSC0999.ARW",
+          source: "browser",
+          device: "",
+          offset: 256 * 1024,
+          size: 1024 * 1024,
+          updatedAt: 1700000050,
+          active: false,
+        },
+      ],
+      total: 2,
+      totalOffsetBytes: 768 * 1024,
+      totalSizeBytes: 2 * 1024 * 1024,
+    });
+
+    renderWithClient(<IngestJobsPage />);
+
+    const uploadsSection = (await screen.findByRole("heading", { name: "Uploads" })).closest("section")!;
+    expect(await within(uploadsSection).findByText("DJI_0042.MP4")).toBeInTheDocument();
+    expect(within(uploadsSection).getByText("Agent (Field Laptop)")).toBeInTheDocument();
+    expect(within(uploadsSection).getByText("ACTIVE")).toBeInTheDocument();
+    expect(within(uploadsSection).getByText("512 KB / 1 MB (50%)")).toBeInTheDocument();
+
+    expect(within(uploadsSection).getByText("DSC0999.ARW")).toBeInTheDocument();
+    expect(within(uploadsSection).getByText("Browser")).toBeInTheDocument();
+    expect(within(uploadsSection).getByText("256 KB / 1 MB (25%)")).toBeInTheDocument();
+
+    expect(within(uploadsSection).getByText(/2 files · 768 KB of 2 MB/)).toBeInTheDocument();
   });
 });
