@@ -105,6 +105,23 @@ SELECT EXISTS(
     WHERE source_node_id = ?1 AND target_node_id = ?2 AND relationship_type = ?3 AND is_active = 1
 ) AS edge_exists;
 
+-- name: PairHasBlockingFinalExport :one
+-- Reports whether (parent_id, child_id) is already joined in either direction
+-- by an active FINAL_EXPORT edge in AUTO_ACCEPTED or CONFIRMED, excluding a
+-- candidate with the exact same direction and FINAL_EXPORT type so it can
+-- still refresh that edge.
+SELECT EXISTS(
+    SELECT 1 FROM media_edges
+    WHERE is_active = 1
+      AND relationship_type = 'FINAL_EXPORT'
+      AND review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND (
+          (source_node_id = sqlc.arg(parent_id) AND target_node_id = sqlc.arg(child_id) AND CAST(sqlc.arg(relationship_type) AS TEXT) <> 'FINAL_EXPORT')
+          OR
+          (source_node_id = sqlc.arg(child_id) AND target_node_id = sqlc.arg(parent_id))
+      )
+) AS blocked;
+
 -- name: ConfirmMediaEdge :one
 -- RETURNING target_node_id (rather than plain :exec) doubles as the
 -- existence check: sql.ErrNoRows means id didn't match any row, which the

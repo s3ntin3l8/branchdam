@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -3089,5 +3090,57 @@ func TestManifestScannedBeforeMasterLinkedAcrossPasses(t *testing.T) {
 	}
 	if edges[0].SourceNodeID != master.ID || edges[0].RelationshipType != "PROJECT_SIDECAR" || edges[0].ReviewState != "AUTO_ACCEPTED" {
 		t.Fatalf("unexpected edge: %+v", edges[0])
+	}
+}
+
+func TestResolveNodeEdges_AutoInheritParentOnlyNoErrorLog(t *testing.T) {
+	root := t.TempDir()
+	rawPath := filepath.Join(root, "IMG_0001.ARW")
+	jpgPath := filepath.Join(root, "IMG_0001.jpg")
+	writeFile(t, rawPath, "raw master bytes")
+	writeFile(t, jpgPath, "jpg child bytes")
+
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedPipelineLocation(t, database, root)
+
+	// Seed the child export first, then the root master, with matching
+	// camera/timestamp so FilenameStemResolver produces an AUTO_ACCEPTED
+	// FINAL_EXPORT edge where the root master is only the SourceNodeID (parent)
+	// and has no parent of its own.
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	deps := scanTestDeps(t, database, root, locationID)
+	deps.Engine = graph.NewEngine(database, log, graph.FilenameStemResolver{})
+	deps.AutoInheritMetadata = true
+	deps.Log = log
+
+	loc := storage.Location{ID: locationID, Name: "test", RootPath: root, Tier: "TIER2_EXPORTS"}
+	capturedAt := time.Unix(1700000000, 0).UTC()
+	for _, p := range []string{jpgPath, rawPath} {
+		info, err := os.Lstat(p)
+		if err != nil {
+			t.Fatalf("lstat %s: %v", p, err)
+		}
+		res, err := ProcessFile(ctx, deps, loc, indexer.Record{Path: p, Size: info.Size(), ModTime: info.ModTime()})
+		if err != nil {
+			t.Fatalf("ProcessFile %s: %v", p, err)
+		}
+		res.CameraModel = "TestCam"
+		res.CapturedAt = &capturedAt
+		if _, err := Commit(ctx, database, locationID, []Result{*res}, 0); err != nil {
+			t.Fatalf("Commit %s: %v", p, err)
+		}
+	}
+
+	ResolveNodeEdges(ctx, deps, rawPath, nil)
+
+	logs := logBuf.String()
+	if strings.Contains(logs, "level=ERROR") {
+		t.Fatalf("expected no ERROR logs for root master auto-inherit skip, got:\n%s", logs)
+	}
+	if !strings.Contains(logs, "pipeline: auto-inherit metadata skipped") {
+		t.Errorf("expected debug log for expected auto-inherit skip, got:\n%s", logs)
 	}
 }

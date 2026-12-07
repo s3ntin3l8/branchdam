@@ -3,10 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zeebo/blake3"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -449,4 +452,89 @@ func TestUpload_LongFilenameNearNameMaxSucceeds(t *testing.T) {
 	assert.Equal(t, longName, res.FileName)
 	_, statErr := os.Stat(filepath.Join(archiveDir, longName))
 	assert.NoError(t, statErr)
+}
+
+func TestAgentUpload_ResolveNodeEdges_NoStemEdgeOrCycleWarning(t *testing.T) {
+	srv, database, _, _, _, _ := serverWithGuard(t)
+
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, nil))
+	srv.engine = graph.NewEngine(srv.db, log, graph.FilenameStemResolver{})
+
+	tmpDir := t.TempDir()
+	archiveDir := filepath.Join(tmpDir, "archive")
+	exportsDir := filepath.Join(tmpDir, "exports")
+	require.NoError(t, os.MkdirAll(archiveDir, 0o755))
+	require.NoError(t, os.MkdirAll(exportsDir, 0o755))
+
+	err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		if _, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name:     "MasterArchive",
+			RootPath: archiveDir,
+			Tier:     "TIER3_MASTER_ARCHIVE",
+			ReadOnly: 0,
+			Prunable: 0,
+		}); err != nil {
+			return err
+		}
+		_, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name:     "Exports",
+			RootPath: exportsDir,
+			Tier:     "TIER2_EXPORTS",
+			ReadOnly: 0,
+			Prunable: 0,
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	syncGuardFromDB(t, srv, database)
+
+	data := []byte("JPEG image binary content for testing stem suppression")
+	hasher := blake3.New()
+	_, err = hasher.Write(data)
+	require.NoError(t, err)
+	expectedHash := hex.EncodeToString(hasher.Sum(nil))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(data))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "IMG_2026.JPG")
+	req.Header.Set("X-Camera-Model", "Pixel 9 Pro")
+	req.Header.Set("X-Capture-Timestamp", "1787998200")
+	req.Header.Set("X-Blake3-Hash", expectedHash)
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+
+	ctx := context.Background()
+	archiveFile := filepath.Join(archiveDir, resp.RelativePath)
+	exportFile := filepath.Join(exportsDir, "immich", resp.RelativePath)
+
+	archiveNode, err := database.Reader.GetLiveNodeByPath(ctx, archiveFile)
+	require.NoError(t, err)
+	exportNode, err := database.Reader.GetLiveNodeByPath(ctx, exportFile)
+	require.NoError(t, err)
+
+	scanDeps := pipeline.ScanDeps{
+		DB:     srv.db,
+		Guard:  srv.guard,
+		Prober: srv.prober,
+		Engine: srv.engine,
+		Log:    log,
+	}
+	pipeline.ResolveNodeEdges(ctx, scanDeps, archiveFile, nil)
+	pipeline.ResolveNodeEdges(ctx, scanDeps, exportFile, nil)
+
+	edges, err := database.Reader.ListEdgesForNodes(ctx, fmt.Sprintf("[%d,%d]", archiveNode.ID, exportNode.ID))
+	require.NoError(t, err)
+	require.Len(t, edges, 1, "expected exactly one edge between archive master and export copy, got %+v", edges)
+	assert.Equal(t, archiveNode.ID, edges[0].SourceNodeID)
+	assert.Equal(t, exportNode.ID, edges[0].TargetNodeID)
+	assert.Equal(t, "FINAL_EXPORT", edges[0].RelationshipType)
+	assert.Equal(t, "immich_export", edges[0].Resolver)
+	assert.NotContains(t, logBuf.String(), "would close a cycle")
 }

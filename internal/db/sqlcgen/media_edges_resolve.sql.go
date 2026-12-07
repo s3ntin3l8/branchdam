@@ -112,6 +112,37 @@ func (q *Queries) MediaEdgeExists(ctx context.Context, arg MediaEdgeExistsParams
 	return edge_exists, err
 }
 
+const pairHasBlockingFinalExport = `-- name: PairHasBlockingFinalExport :one
+SELECT EXISTS(
+    SELECT 1 FROM media_edges
+    WHERE is_active = 1
+      AND relationship_type = 'FINAL_EXPORT'
+      AND review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND (
+          (source_node_id = ?1 AND target_node_id = ?2 AND CAST(?3 AS TEXT) <> 'FINAL_EXPORT')
+          OR
+          (source_node_id = ?2 AND target_node_id = ?1)
+      )
+) AS blocked
+`
+
+type PairHasBlockingFinalExportParams struct {
+	ParentID         int64
+	ChildID          int64
+	RelationshipType string
+}
+
+// Reports whether (parent_id, child_id) is already joined in either direction
+// by an active FINAL_EXPORT edge in AUTO_ACCEPTED or CONFIRMED, excluding a
+// candidate with the exact same direction and FINAL_EXPORT type so it can
+// still refresh that edge.
+func (q *Queries) PairHasBlockingFinalExport(ctx context.Context, arg PairHasBlockingFinalExportParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, pairHasBlockingFinalExport, arg.ParentID, arg.ChildID, arg.RelationshipType)
+	var blocked bool
+	err := row.Scan(&blocked)
+	return blocked, err
+}
+
 const rejectMediaEdge = `-- name: RejectMediaEdge :one
 UPDATE media_edges
 SET review_state = 'REJECTED', reviewed_at = unixepoch(), reviewed_by = ?2,
