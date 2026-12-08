@@ -101,7 +101,11 @@ func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListC
 }
 
 const setNodeCapturedAt = `-- name: SetNodeCapturedAt :exec
-UPDATE media_nodes SET captured_at_unix = ?2, updated_at = unixepoch() WHERE id = ?1
+UPDATE media_nodes
+SET captured_at_unix = ?2,
+    upload_captured_at_unix = CASE WHEN captured_at_unix IS NOT ?2 THEN NULL ELSE upload_captured_at_unix END,
+    updated_at = unixepoch()
+WHERE id = ?1
 `
 
 type SetNodeCapturedAtParams struct {

@@ -190,3 +190,68 @@ func TestCaptureTZBackfillRoute(t *testing.T) {
 	}))
 	require.Equal(t, http.StatusConflict, post(adminCookie).Code)
 }
+
+func TestCaptureTZBackfill_InvalidatesUploadCapturedAtWhenChanged(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "tzadmin2", true, "local")
+
+	var locID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "tz-upload", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		locID = loc.ID
+		return err
+	}))
+
+	wall := time.Date(2017, 7, 22, 15, 23, 29, 0, time.UTC)
+	uploadTs := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
+	results := []pipeline.Result{
+		{
+			Path: "/shifted.mov", FileName: "shifted.mov", FileExt: "mov", Size: 1, ModTime: wall,
+			FastHash: "bbbbbbbbbbbbbbb1", CapturedAt: &wall, CapturedAtSource: probe.CaptureSourceExifLocal,
+			SerialNumber: "SHIFT", CameraModel: "CamA", UploadCameraModel: "CamA", UploadCapturedAtUnix: &uploadTs,
+		},
+		{
+			Path: "/unchanged.mov", FileName: "unchanged.mov", FileExt: "mov", Size: 1, ModTime: wall,
+			FastHash: "bbbbbbbbbbbbbbb2", CapturedAt: &wall, CapturedAtSource: probe.CaptureSourceExifLocal,
+			SerialNumber: "UTC_CAM", CameraModel: "CamB", UploadCameraModel: "CamB", UploadCapturedAtUnix: &uploadTs,
+		},
+	}
+	_, err := pipeline.Commit(ctx, database, locID, results, 0)
+	require.NoError(t, err)
+
+	zs := pipeline.ZoneSettings{
+		Cameras: []config.CameraTimezone{{Camera: "UTC_CAM", Timezone: "UTC"}},
+		Default: "Europe/Berlin",
+	}
+	worker := tzbackfill.New(database, nil, func() pipeline.ZoneSettings { return zs }, nil, tzbackfill.WithBatchSize(10))
+	worker.Start(ctx)
+	t.Cleanup(worker.Wait)
+	srv.captureTZ = worker
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/metadata/capture-timezone/backfill", adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var body struct {
+		JobID int64 `json:"jobId"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Eventually(t, func() bool {
+		job, err := database.Reader.GetScanJob(ctx, body.JobID)
+		require.NoError(t, err)
+		return job.State == "COMPLETED"
+	}, 10*time.Second, 20*time.Millisecond)
+
+	shifted, err := database.Reader.GetLiveNodeByPath(ctx, "/shifted.mov")
+	require.NoError(t, err)
+	require.Equal(t, wall.Unix()-2*3600, shifted.CapturedAtUnix.Int64)
+	require.False(t, shifted.UploadCapturedAtUnix.Valid)
+
+	unchanged, err := database.Reader.GetLiveNodeByPath(ctx, "/unchanged.mov")
+	require.NoError(t, err)
+	require.Equal(t, wall.Unix(), unchanged.CapturedAtUnix.Int64)
+	require.True(t, unchanged.UploadCapturedAtUnix.Valid)
+	require.Equal(t, uploadTs, unchanged.UploadCapturedAtUnix.Int64)
+}

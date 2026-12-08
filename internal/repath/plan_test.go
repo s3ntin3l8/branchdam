@@ -49,12 +49,14 @@ func createLocation(t *testing.T, database *db.DB, name, root, tier string, read
 }
 
 type nodeSeed struct {
-	relPath        string
-	lifecycleState string
-	capturedAt     *int64
-	cameraMake     string
-	cameraModel    string
-	createOnDisk   bool
+	relPath           string
+	lifecycleState    string
+	capturedAt        *int64
+	cameraMake        string
+	cameraModel       string
+	uploadCapturedAt  *int64
+	uploadCameraModel string
+	createOnDisk      bool
 }
 
 func seedNode(t *testing.T, database *db.DB, loc sqlcgen.StorageLocation, s nodeSeed) sqlcgen.MediaNode {
@@ -80,23 +82,34 @@ func seedNode(t *testing.T, database *db.DB, loc sqlcgen.StorageLocation, s node
 		modelNull = sql.NullString{String: s.cameraModel, Valid: true}
 	}
 
+	var uploadCapAt sql.NullInt64
+	if s.uploadCapturedAt != nil {
+		uploadCapAt = sql.NullInt64{Int64: *s.uploadCapturedAt, Valid: true}
+	}
+	var uploadModelNull sql.NullString
+	if s.uploadCameraModel != "" {
+		uploadModelNull = sql.NullString{String: s.uploadCameraModel, Valid: true}
+	}
+
 	var node sqlcgen.MediaNode
 	err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
 		var err error
 		node, err = q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
-			NodeUuid:          "uuid-" + s.relPath + "-" + state,
-			StorageLocationID: loc.ID,
-			FilePath:          abs,
-			FileName:          filepath.Base(abs),
-			FileExt:           filepath.Ext(abs),
-			SizeBytes:         4,
-			MtimeUnix:         1700000000,
-			IndexingStatus:    "INDEXED_FULL",
-			GraphStatus:       "UNLINKED",
-			LifecycleState:    state,
-			CapturedAtUnix:    capAt,
-			CameraMake:        makeNull,
-			CameraModel:       modelNull,
+			NodeUuid:             "uuid-" + s.relPath + "-" + state,
+			StorageLocationID:    loc.ID,
+			FilePath:             abs,
+			FileName:             filepath.Base(abs),
+			FileExt:              filepath.Ext(abs),
+			SizeBytes:            4,
+			MtimeUnix:            1700000000,
+			IndexingStatus:       "INDEXED_FULL",
+			GraphStatus:          "UNLINKED",
+			LifecycleState:       state,
+			CapturedAtUnix:       capAt,
+			CameraMake:           makeNull,
+			CameraModel:          modelNull,
+			UploadCapturedAtUnix: uploadCapAt,
+			UploadCameraModel:    uploadModelNull,
 		})
 		return err
 	})
@@ -461,4 +474,97 @@ func TestPlan_RespectsContextDeadline(t *testing.T) {
 	defer cancel()
 	_, err := Plan(ctx, database.Reader, PlanParams{Location: loc})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestPlan_UploadNamingPrecedenceAndMetadataEdits(t *testing.T) {
+	database := openTestDB(t)
+	root := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(root, 0o755))
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+
+	probedTs := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC).Unix()
+	uploadTs := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
+	editedTs := time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC).Unix()
+
+	// 1. Uploaded with naming inputs that differ from probed EXIF: already in place.
+	uploaded := seedNode(t, database, loc, nodeSeed{
+		relPath:           "2025/2025-01-02_ClientCam/IMG_0001.JPG",
+		capturedAt:        int64Ptr(probedTs),
+		cameraMake:        "Sony",
+		cameraModel:       "EXIFCam",
+		uploadCapturedAt:  int64Ptr(uploadTs),
+		uploadCameraModel: "ClientCam",
+		createOnDisk:      true,
+	})
+
+	// 2. Pre-fix existing node without stored upload naming inputs: remains plannable.
+	legacy := seedNode(t, database, loc, nodeSeed{
+		relPath:      "inbox/LEGACY.JPG",
+		capturedAt:   int64Ptr(probedTs),
+		cameraMake:   "Sony",
+		cameraModel:  "EXIFCam",
+		createOnDisk: true,
+	})
+
+	tpl := "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}"
+	res, err := Plan(context.Background(), database.Reader, PlanParams{
+		Location:       loc,
+		NamingTemplate: tpl,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Counts{Move: 1}, res.Counts)
+	require.Len(t, res.Items, 1)
+	assert.Equal(t, Item{
+		NodeID: legacy.ID,
+		From:   "inbox/LEGACY.JPG",
+		To:     "2026/2026-08-15_EXIFCam/LEGACY.JPG",
+		Status: StatusMove,
+	}, res.Items[0])
+
+	// 3. Reconciling unchanged promoted columns preserves upload naming inputs.
+	require.NoError(t, database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.UpdateMediaNodePromotedColumns(context.Background(), sqlcgen.UpdateMediaNodePromotedColumnsParams{
+			ID:             uploaded.ID,
+			CameraMake:     sql.NullString{String: "Sony", Valid: true},
+			CameraModel:    sql.NullString{String: "EXIFCam", Valid: true},
+			CapturedAtUnix: sql.NullInt64{Int64: probedTs, Valid: true},
+		})
+	}))
+	res, err = Plan(context.Background(), database.Reader, PlanParams{Location: loc, NamingTemplate: tpl})
+	require.NoError(t, err)
+	require.Len(t, res.Items, 1)
+	assert.Equal(t, legacy.ID, res.Items[0].NodeID)
+
+	// 4. Explicit capture-time correction via SetNodeCapturedAt clears upload_captured_at_unix.
+	require.NoError(t, database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.SetNodeCapturedAt(context.Background(), sqlcgen.SetNodeCapturedAtParams{
+			ID:             uploaded.ID,
+			CapturedAtUnix: sql.NullInt64{Int64: editedTs, Valid: true},
+		})
+	}))
+	res, err = Plan(context.Background(), database.Reader, PlanParams{Location: loc, NamingTemplate: tpl})
+	require.NoError(t, err)
+	assert.Equal(t, Counts{Move: 2}, res.Counts)
+	byID := map[int64]Item{}
+	for _, it := range res.Items {
+		byID[it.NodeID] = it
+	}
+	assert.Equal(t, "2024/2024-05-06_ClientCam/IMG_0001.JPG", byID[uploaded.ID].To)
+
+	// 5. Explicit camera_model correction via UpdateMediaNodePromotedColumns clears upload_camera_model.
+	require.NoError(t, database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.UpdateMediaNodePromotedColumns(context.Background(), sqlcgen.UpdateMediaNodePromotedColumnsParams{
+			ID:             uploaded.ID,
+			CameraMake:     sql.NullString{String: "Sony", Valid: true},
+			CameraModel:    sql.NullString{String: "CorrectedCam", Valid: true},
+			CapturedAtUnix: sql.NullInt64{Int64: editedTs, Valid: true},
+		})
+	}))
+	res, err = Plan(context.Background(), database.Reader, PlanParams{Location: loc, NamingTemplate: tpl})
+	require.NoError(t, err)
+	byID = map[int64]Item{}
+	for _, it := range res.Items {
+		byID[it.NodeID] = it
+	}
+	assert.Equal(t, "2024/2024-05-06_CorrectedCam/IMG_0001.JPG", byID[uploaded.ID].To)
 }

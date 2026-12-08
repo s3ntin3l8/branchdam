@@ -30,4 +30,8 @@ SELECT captured_at_unix FROM media_nodes WHERE id = ?1;
 -- name: SetNodeCapturedAt :exec
 -- Backfill write: only the capture time, so a concurrent scan's promoted
 -- columns are not rewritten from a stale read.
-UPDATE media_nodes SET captured_at_unix = ?2, updated_at = unixepoch() WHERE id = ?1;
+UPDATE media_nodes
+SET captured_at_unix = ?2,
+    upload_captured_at_unix = CASE WHEN captured_at_unix IS NOT ?2 THEN NULL ELSE upload_captured_at_unix END,
+    updated_at = unixepoch()
+WHERE id = ?1;

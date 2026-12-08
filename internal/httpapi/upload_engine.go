@@ -423,10 +423,12 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	}
 	defer releaseRewrite()
 
+	placedWithMaster := false
 	if params.ApplyNamingTemplate {
 		if isCompanionFile(cleanFilename) {
 			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.CreatorAgentID, params.UserID); ok {
 				relPath = filepath.Clean(filepath.Join(masterDirRel, cleanFilename))
+				placedWithMaster = true
 			}
 		}
 		if relPath == "" {
@@ -547,6 +549,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	if procResult.CapturedAt == nil || procResult.CapturedAt.IsZero() {
 		t := capturedAt
 		procResult.CapturedAt = &t
+	}
+	if params.ApplyNamingTemplate && !placedWithMaster {
+		procResult.UploadCameraModel = cameraModel
+		uploadTs := capturedAt.Unix()
+		procResult.UploadCapturedAtUnix = &uploadTs
 	}
 	if params.SourcePathHash != "" {
 		h := strings.ToLower(strings.TrimSpace(params.SourcePathHash))

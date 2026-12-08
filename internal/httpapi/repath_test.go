@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 
@@ -19,6 +20,8 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 )
 
@@ -353,4 +356,105 @@ func TestRepathPlanRoute_TimeoutCanceledAndBudget(t *testing.T) {
 	assert.Equal(t, 3*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 5}}))
 	assert.Equal(t, 10*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 15}}))
 	assert.Equal(t, 10*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 60}}))
+}
+
+func TestRepathPlan_PreservesUploadNamingOverDisagreeingEXIF(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, loc, _ := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+
+	tpl := "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}"
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Ingest: config.Ingest{NamingTemplate: tpl},
+	}}
+
+	headerTs := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	probedTs := time.Date(2026, 8, 15, 12, 34, 56, 0, time.UTC)
+
+	// 1. Upload with X-Camera-Model and X-Capture-Timestamp differing from EXIF.
+	payload1 := []byte("EXIF:Make=Sony\nEXIF:Model=EXIFCam\nEXIF:LensModel=FE 24-70mm\nEXIF:DateTimeOriginal=2026:08:15 12:34:56\n")
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload1))
+	req1.Header.Set("X-API-Key", routeTestAgentKey)
+	req1.Header.Set("X-Filename", "IMG_0001.JPG")
+	req1.Header.Set("X-Camera-Model", "HeaderCam")
+	req1.Header.Set("X-Capture-Timestamp", strconv.FormatInt(headerTs.Unix(), 10))
+	rec1 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec1, req1)
+	require.Equal(t, http.StatusCreated, rec1.Code, rec1.Body.String())
+
+	var up1 AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &up1))
+	assert.Equal(t, "2025/2025-01-02_HeaderCam/IMG_0001.JPG", up1.RelativePath)
+
+	// Probed metadata on media_nodes is preserved (not overwritten by headers).
+	node1, err := srv.db.Reader.GetMediaNodeByUUID(context.Background(), up1.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "EXIFCam", node1.CameraModel.String)
+	assert.Equal(t, probedTs.Unix(), node1.CapturedAtUnix.Int64)
+	assert.Equal(t, "HeaderCam", node1.UploadCameraModel.String)
+	assert.Equal(t, headerTs.Unix(), node1.UploadCapturedAtUnix.Int64)
+
+	// 2. Upload with no headers uses probed values.
+	payload2 := []byte("EXIF:Make=Canon\nEXIF:Model=ProbedCam\nEXIF:DateTimeOriginal=2026:08:15 12:34:56\n")
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload2))
+	req2.Header.Set("X-API-Key", routeTestAgentKey)
+	req2.Header.Set("X-Filename", "IMG_0002.JPG")
+	rec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec2, req2)
+	require.Equal(t, http.StatusCreated, rec2.Code, rec2.Body.String())
+
+	var up2 AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &up2))
+	assert.Equal(t, "2026/2026-08-15_ProbedCam/IMG_0002.JPG", up2.RelativePath)
+
+	// Dry run with the same template omits both uploaded files as already in place.
+	rrPlan := postRepathPlan(t, srv, adminHeaders(), map[string]any{
+		"storageLocationId": loc.ID,
+	})
+	require.Equal(t, http.StatusOK, rrPlan.Code, rrPlan.Body.String())
+	var planResp repathPlanResp
+	require.NoError(t, json.Unmarshal(rrPlan.Body.Bytes(), &planResp))
+	assert.Empty(t, planResp.Items)
+	assert.Equal(t, 0, planResp.Counts.Move)
+
+	// 3. Explicit metadata correction on node1 via pipeline.Commit (exercising
+	// reconcilePromotedColumns) is reflected in the planned target while
+	// preserving unrelated promoted columns such as LensModel and CameraMake.
+	editedTs := time.Date(2024, 4, 5, 6, 7, 8, 0, time.UTC)
+	require.NotNil(t, node1.FastHash)
+	require.NotNil(t, node1.FullHash)
+	_, err = pipeline.Commit(context.Background(), srv.db, loc.ID, []pipeline.Result{{
+		Path:        node1.FilePath,
+		FileName:    node1.FileName,
+		FileExt:     node1.FileExt,
+		Size:        node1.SizeBytes,
+		ModTime:     time.Unix(node1.MtimeUnix, 0).UTC(),
+		FastHash:    *node1.FastHash,
+		FullHash:    *node1.FullHash,
+		ExifProbed:  true,
+		CameraModel: "CorrectedCam",
+		CapturedAt:  &editedTs,
+	}}, 0)
+	require.NoError(t, err)
+
+	updated1, err := srv.db.Reader.GetMediaNodeByUUID(context.Background(), up1.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "Sony", updated1.CameraMake.String)
+	assert.Equal(t, "FE 24-70mm", updated1.LensModel.String)
+	assert.Equal(t, "CorrectedCam", updated1.CameraModel.String)
+	assert.Equal(t, editedTs.Unix(), updated1.CapturedAtUnix.Int64)
+	assert.False(t, updated1.UploadCameraModel.Valid)
+	assert.False(t, updated1.UploadCapturedAtUnix.Valid)
+
+	rrEdited := postRepathPlan(t, srv, adminHeaders(), map[string]any{
+		"storageLocationId": loc.ID,
+	})
+	require.Equal(t, http.StatusOK, rrEdited.Code, rrEdited.Body.String())
+	var editedResp repathPlanResp
+	require.NoError(t, json.Unmarshal(rrEdited.Body.Bytes(), &editedResp))
+	require.Len(t, editedResp.Items, 1)
+	assert.Equal(t, node1.ID, editedResp.Items[0].NodeID)
+	assert.Equal(t, "2025/2025-01-02_HeaderCam/IMG_0001.JPG", editedResp.Items[0].From)
+	assert.Equal(t, "2024/2024-04-05_CorrectedCam/IMG_0001.JPG", editedResp.Items[0].To)
+	assert.Equal(t, "move", editedResp.Items[0].Status)
 }
