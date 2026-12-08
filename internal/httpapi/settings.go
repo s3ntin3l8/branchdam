@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 )
@@ -162,6 +165,63 @@ func (s *Server) buildSettingsOutput(ctx context.Context) (*GetSettingsOutput, e
 
 func (s *Server) handleGetSettings(ctx context.Context, _ *struct{}) (*GetSettingsOutput, error) {
 	return s.buildSettingsOutput(ctx)
+}
+
+type NamingTemplatePreviewInput struct {
+	Body struct {
+		Template string `json:"template"`
+	}
+}
+
+type NamingTemplatePreviewOutput struct {
+	Body struct {
+		Tokens  []naming.TemplateToken `json:"tokens"`
+		Errors  []string               `json:"errors"`
+		Paths   []string               `json:"paths"`
+		Example bool                   `json:"example"`
+	}
+}
+
+func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemplatePreviewInput) (*NamingTemplatePreviewOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	tpl := in.Body.Template
+	out := &NamingTemplatePreviewOutput{}
+	out.Body.Tokens = naming.SupportedTokens()
+	out.Body.Errors = naming.ValidatePathTemplate(tpl)
+	out.Body.Paths = []string{}
+	if len(out.Body.Errors) > 0 {
+		return out, nil
+	}
+
+	assets, err := s.listAssetPage(ctx, assetFilters{sortKey: "created_desc"}, 5, 0)
+	if err != nil {
+		return nil, err
+	}
+	if len(assets) == 0 {
+		out.Body.Example = true
+		out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.ExampleTemplateVars()))
+	}
+	now := clock.Now()
+	for _, asset := range assets {
+		capturedAt := now
+		switch {
+		case asset.UploadCapturedAtUnix.Valid && asset.UploadCapturedAtUnix.Int64 != 0:
+			capturedAt = time.Unix(asset.UploadCapturedAtUnix.Int64, 0)
+		case asset.CapturedAtUnix.Valid && asset.CapturedAtUnix.Int64 != 0:
+			capturedAt = time.Unix(asset.CapturedAtUnix.Int64, 0)
+		}
+		cameraModel := asset.CameraModel.String
+		if asset.UploadCameraModel.Valid && asset.UploadCameraModel.String != "" {
+			cameraModel = asset.UploadCameraModel.String
+		}
+		out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.TemplateVars{
+			CapturedAt: capturedAt, CameraMake: asset.CameraMake.String, CameraModel: cameraModel,
+			LensModel: asset.LensModel.String, OriginalName: asset.FileName,
+		}))
+	}
+	return out, nil
 }
 
 type PutSettingsInput struct {

@@ -1,9 +1,10 @@
 import { Fragment, useContext, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useMutation } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
 import type { CameraClockOffset, CameraTimezone, SettingsField } from "../api/types";
 import { DirtyFormContext, useDirtyFormProvider, useDirtyGuard } from "../hooks/useDirtyFormGuard";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { FieldRow } from "../components/form/FieldRow";
 import { NumberField } from "../components/form/NumberField";
 import { StringListField } from "../components/form/StringListField";
@@ -23,6 +24,7 @@ import TranscribeStatusCard from "../components/settings/TranscribeStatusCard";
 import LLMStatusCard from "../components/settings/LLMStatusCard";
 import OcrStatusCard from "../components/settings/OcrStatusCard";
 import RepathCard from "../components/settings/RepathCard";
+import { NamingTemplateBuilder } from "../components/settings/NamingTemplateBuilder";
 import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
@@ -174,14 +176,17 @@ function SettingsFieldEditor({
 }) {
   const { register } = useContext(DirtyFormContext);
   const { markDirty, markClean } = register(field.key);
+  const isNamingTemplate = field.editable && field.key === "ingest.namingTemplate";
   const baseline = field.secret ? "" : field.value;
   const [prevBaseline, setPrevBaseline] = useState(baseline);
+  const [prevSource, setPrevSource] = useState(field.source);
   const [draft, setDraft] = useState<unknown>(baseline);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(null);
 
-  if (baseline !== prevBaseline) {
+  if (baseline !== prevBaseline || (isNamingTemplate && field.source !== prevSource)) {
     setPrevBaseline(baseline);
+    setPrevSource(field.source);
     if (!dirty || draft === baseline) {
       setDraft(baseline);
       setDirty(false);
@@ -190,9 +195,11 @@ function SettingsFieldEditor({
 
   const handleChange = (value: unknown) => {
     setDraft(value);
-    setDirty(true);
+    const changed = !isNamingTemplate || value !== baseline;
+    setDirty(changed);
     setStatus(null);
-    markDirty();
+    if (changed) markDirty();
+    else markClean();
   };
 
   const secretEmpty = field.secret && draft === "";
@@ -202,7 +209,19 @@ function SettingsFieldEditor({
   // off it with a 400; the field shows why instead.
   const modelInvalid =
     field.key === "smartSearch.model" && typeof draft === "string" && smartSearchModelError(draft) !== null;
-  const canSave = field.editable && dirty && !secretEmpty && !secretBlocked && !numberInvalid && !modelInvalid;
+  const template = isNamingTemplate ? String(draft ?? "") : "";
+  const debouncedTemplate = useDebouncedValue(template);
+  const preview = useQuery({
+    queryKey: ["settings", "namingTemplatePreview", isNamingTemplate ? debouncedTemplate : null],
+    queryFn: ({ signal }) => api.previewNamingTemplate(debouncedTemplate, signal),
+    enabled: isNamingTemplate,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const previewCurrent = template === debouncedTemplate && !preview.isPlaceholderData;
+  const templateValid = previewCurrent && preview.isSuccess && preview.data.errors.length === 0;
+  const canSave = field.editable && dirty && !secretEmpty && !secretBlocked && !numberInvalid && !modelInvalid
+    && (!isNamingTemplate || templateValid);
 
   return (
     <FieldRow
@@ -214,12 +233,23 @@ function SettingsFieldEditor({
       readOnlyReason={field.readOnlyReason}
       // renderInput gives a non-editable field a ReadOnlyValue <p>, not a
       // control, so its row must not render a <label htmlFor>.
-      hasControl={field.editable}
+      hasControl={field.editable && !isNamingTemplate}
     >
-      <div className="flex items-start gap-2">
-        <div className="flex-1">{renderInput(field, draft, handleChange, secretsAvailable)}</div>
+      <div className={isNamingTemplate ? "space-y-3" : "flex items-start gap-2"}>
+        <div className="flex-1">
+          {isNamingTemplate ? (
+            <NamingTemplateBuilder
+              value={template}
+              onChange={handleChange}
+              preview={preview.data}
+              checking={!previewCurrent || preview.isPending}
+              failed={previewCurrent && preview.isError}
+              retry={() => void preview.refetch()}
+            />
+          ) : renderInput(field, draft, handleChange, secretsAvailable)}
+        </div>
         <div className="flex shrink-0 gap-1 pt-0.5">
-          {canSave && (
+          {(canSave || isNamingTemplate) && (
             <button
               type="button"
               onClick={() => {
@@ -238,7 +268,7 @@ function SettingsFieldEditor({
                   },
                 });
               }}
-              disabled={saving}
+              disabled={saving || !canSave}
               className="rounded bg-indigo-600 px-2 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               Save

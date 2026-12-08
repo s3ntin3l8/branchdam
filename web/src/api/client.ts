@@ -112,6 +112,7 @@ import type {
   RotateCompanionPairingResponse,
   ScanJob,
   SettingsResponse,
+  NamingTemplatePreview,
   SetupAdminInput,
   SetupStatus,
   SourceStatusResult,
@@ -629,6 +630,12 @@ export const api = {
   getRepathStatus: () => request<RepathStatus>("/api/v1/repath/status"),
 
   getSettings: () => request<SettingsResponse>("/api/v1/settings"),
+  previewNamingTemplate: (template: string, signal?: AbortSignal) =>
+    request<NamingTemplatePreview>("/api/v1/settings/naming-template/preview", {
+      method: "POST",
+      body: JSON.stringify({ template }),
+      signal,
+    }),
   putSettings: (input: PutSettingsRequest) =>
     request<SettingsResponse>("/api/v1/settings", {
       method: "PUT",

@@ -10,6 +10,7 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/immich"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 )
 
 // Kind is the wire/storage type of a Field's value.
@@ -114,12 +116,13 @@ type Field struct {
 	// (see Resolve) -- Set must assign, never mutate a slice/map in place,
 	// or it would alias the original config.Config's storage.
 	Set func(cfg *config.Config, value any) error
-	// Validate rejects a value before it is ever persisted or applied --
+	// Validate checks a value before it is persisted or a stored override is loaded.
 	// config.Load itself performs no validation at all (see
-	// internal/config's doc comment), so this is the first validation any
-	// of these fields get. A nil Validate means any value of the right Kind
-	// is accepted.
+	// internal/config's doc comment). A nil Validate accepts any value of the right Kind.
 	Validate func(value any) error
+	// ValidateOnWriteOnly keeps existing overrides in effect when introducing
+	// validation to an existing field whose values can still be applied.
+	ValidateOnWriteOnly bool
 
 	// EmptyMeansUnset opts this field into treating a literal, unexpanded
 	// "${VAR}" base value the same as an empty one (see
@@ -604,18 +607,23 @@ var pathRewriteFields = []Field{
 
 var ingestFields = []Field{
 	{
-		Key:      "ingest.namingTemplate",
-		Type:     KindString,
-		Label:    "Naming Template",
-		Group:    "Ingest & Archive",
-		Apply:    ApplyLive,
-		Get:      func(cfg *config.Config) any { return cfg.Ingest.NamingTemplate },
-		Set:      func(cfg *config.Config, v any) error { cfg.Ingest.NamingTemplate = v.(string); return nil },
-		Editable: true,
-		Doc: "The ingest path template accepts {yyyy}, {mm}, {dd}, {hh}, {min}, {ss} (UTC), " +
-			"{camera_make}, {camera_model}, {media_type} (video, photo or other), {lens_model} (unknown_lens if missing), " +
-			"{original_name}, {stem} and {ext}. Devices receive the template in the handshake. Older desktop agents lack support " +
-			"for camera make, time, media type and lens tokens.",
+		Key:   "ingest.namingTemplate",
+		Type:  KindString,
+		Label: "Naming Template",
+		Group: "Ingest & Archive",
+		Apply: ApplyLive,
+		Get:   func(cfg *config.Config) any { return cfg.Ingest.NamingTemplate },
+		Set:   func(cfg *config.Config, v any) error { cfg.Ingest.NamingTemplate = v.(string); return nil },
+		Validate: func(v any) error {
+			problems := naming.ValidatePathTemplate(v.(string))
+			if len(problems) > 0 {
+				return errors.New(strings.Join(problems, " "))
+			}
+			return nil
+		},
+		ValidateOnWriteOnly: true,
+		Editable:            true,
+		Doc:                 "Applies to new uploads only. Use Re-organise archive to re-path existing files.",
 	},
 	{
 		Key:      "ingest.hashBackfillConcurrency",

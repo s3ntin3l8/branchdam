@@ -290,6 +290,14 @@
       "padding": 24
     },
     {
+      "name": "settings-naming-template",
+      "path": "/settings#maintenance",
+      "tags": ["check"],
+      "settle": "[data-testid=\"naming-template-paths\"] li",
+      "target": "[data-testid=\"field-row-ingest.namingTemplate\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-maintenance",
       "path": "/settings#maintenance",
       "tags": ["check"],

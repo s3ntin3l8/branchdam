@@ -197,7 +197,7 @@ func (s *Store) reload(ctx context.Context) error {
 			continue
 		}
 
-		if field.Validate != nil {
+		if field.Validate != nil && !field.ValidateOnWriteOnly {
 			if err := field.Validate(val); err != nil {
 				s.log.Warn("settings: stored override fails validation, falling back to config/env value", "key", row.Key, "err", err)
 				continue

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -16,6 +16,7 @@ vi.mock("../api/client", async (importOriginal) => {
       config: vi.fn(),
       listPathRewrites: vi.fn(),
       getSettings: vi.fn(),
+      previewNamingTemplate: vi.fn(),
       putSettings: vi.fn(),
       postRestart: vi.fn(),
       retryFailedThumbnails: vi.fn(),
@@ -141,6 +142,79 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 describe("SettingsPage", () => {
+  it("builds the naming template, preserves raw text, and blocks invalid saves", async () => {
+    const saved = "Shots--/{original_name}";
+    const good = "Shots--/Cut_{original_name}";
+    const bad = "Shots--/Cut_";
+    const tokens = [
+      { name: "original_name", label: "Original filename", example: "DSC01234.ARW" },
+      { name: "yyyy", label: "Year", example: "2025" },
+    ];
+    const responseFor = (value: string) => settingsResponse({
+      fields: [field({
+        key: "ingest.namingTemplate",
+        label: "Naming Template",
+        group: "Ingest & Archive",
+        value,
+      })],
+    });
+    vi.mocked(api.config).mockResolvedValue({ version: "v1" });
+    vi.mocked(api.getSettings).mockResolvedValue(responseFor(saved));
+    vi.mocked(api.putSettings).mockClear().mockResolvedValue(responseFor(good));
+    vi.mocked(api.previewNamingTemplate).mockImplementation(async (template) => {
+      if (template === "Shots--/") throw new Error("Preview unavailable");
+      return {
+        tokens,
+        errors: template === bad ? ["The final segment must include {original_name} or {stem}."] : [],
+        paths: template === good ? ["Shots--/Cut_DSC01234.ARW"] : ["Shots--/DSC01234.ARW"],
+        example: true,
+      };
+    });
+
+    const user = userEvent.setup();
+    renderWithClient(<SettingsPage />);
+    const row = within(await screen.findByTestId("field-row-ingest.namingTemplate"));
+    const toggle = row.getByRole("button", { name: "Edit as text" });
+    const save = row.getByRole("button", { name: "Save" });
+    await row.findByText("Shots--/DSC01234.ARW");
+    await user.click(toggle);
+    expect(row.getByRole("textbox", { name: "Naming Template" })).toHaveValue(saved);
+    await user.click(toggle);
+    expect(save).toBeDisabled();
+
+    await user.click(row.getByRole("button", { name: "Add Year" }));
+    const year = row.getByRole("group", { name: "Year, position 6 of 6" });
+    year.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(row.getByRole("group", { name: "Year, position 5 of 6" })).toHaveFocus();
+    await user.keyboard("{Delete}");
+    expect(row.getByRole("group", { name: "Original filename, position 5 of 5" })).toHaveFocus();
+
+    await user.click(row.getByRole("button", { name: "Remove Original filename, position 5 of 5" }));
+    expect(await row.findByRole("alert")).toHaveTextContent("Couldn’t load the preview.");
+    expect(row.getByRole("button", { name: "Add Original filename" })).toBeEnabled();
+    expect(save).toBeDisabled();
+    await user.type(row.getByRole("textbox", { name: "Free text" }), "Cut");
+    await user.click(row.getByRole("button", { name: "Add text" }));
+    await user.click(row.getByRole("button", { name: "Add Underscore" }));
+    expect(save).toBeDisabled();
+    expect(await row.findByRole("alert")).toHaveTextContent("The final segment must include");
+    expect(save).toBeDisabled();
+    expect(api.putSettings).not.toHaveBeenCalled();
+
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    const layout = row.getByRole("group", { name: "Path layout" });
+    fireEvent.dragStart(row.getByRole("button", { name: "Add Original filename" }), { dataTransfer });
+    fireEvent.dragOver(layout, { dataTransfer });
+    fireEvent.drop(layout, { dataTransfer });
+    await row.findByText("Shots--/Cut_DSC01234.ARW");
+    await user.click(toggle);
+    expect(row.getByRole("textbox", { name: "Naming Template" })).toHaveValue(good);
+    await user.click(toggle);
+    await user.click(save);
+    await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith({ set: { "ingest.namingTemplate": good } }));
+  });
+
   // Vite's `define` DOES substitute __BRANCHDAM_BUILD__ in vitest (we
   // verified that explicitly -- it ends up inlined as the git short
   // sha + dirty marker from vite.config.ts's resolveBuildId()), so

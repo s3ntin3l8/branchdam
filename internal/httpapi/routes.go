@@ -54,6 +54,7 @@ func (s *Server) registerRoutes(api huma.API) {
 
 	huma.Get(api, "/api/v1/settings", s.handleGetSettings)
 	huma.Put(api, "/api/v1/settings", s.handlePutSettings)
+	huma.Post(api, "/api/v1/settings/naming-template/preview", s.handleNamingTemplatePreview)
 	huma.Post(api, "/api/v1/settings/retry-failed-thumbnails", s.handleRetryFailedThumbnails)
 	huma.Post(api, "/api/v1/restart", s.handlePostRestart)
 

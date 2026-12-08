@@ -39,7 +39,7 @@ rather than through `config.Load`, which already blanks an unresolved `immich.ap
 
 `GET`/`PUT /api/v1/settings` (gated to an authenticated admin user, same `authz.groups`
 membership every other write route uses — never a machine/agent principal, on either method) is
-the API this drives; a UI page on top of it lands in a follow-up PR. It exposes every registered
+the API behind the Settings page. It exposes every registered
 field's current value, whether it's overridden or coming from `config.yaml`/`.env`
 (`source: "override" | "config"`), and whether it takes effect immediately or needs a restart
 (`applyMode: "live" | "restart"`) — see `internal/settings/registry.go` for the authoritative list.
@@ -190,6 +190,18 @@ The two stages share one per-path in-flight set, so the same file submitted twic
 scans (a full scan and a differential sweep, say) is still processed once. Both queue depths are
 reported per stage by `GET /api/v1/progress` and `GET /api/v1/jobs` under `queues.hash` /
 `queues.probe` (`queued`, `inFlight`, `capacity`, `workers`).
+
+In **Settings → Maintenance → Ingest & Archive**, build the naming template by dragging
+tokens, folder separators (`/`), hyphens, underscores, and free text into place. Click a palette
+chip to append it. Focus a layout chip and press Left or Right to move it, or Delete to remove
+it. **Edit as text** opens the same template as a raw string. The preview shows paths calculated
+by the server for up to five recent assets, or a sample asset if the library is empty.
+
+Settings saves reject unknown `{...}` tokens, a leading `/`, and path segments equal to `.`
+or `..`. The last segment must include `{original_name}` or `{stem}`. An empty template uses
+the default. Existing templates from `config.yaml` or saved Settings overrides stay in effect.
+The preview shows any validation errors so you can correct the template before saving.
+Changes apply to new uploads only. Use **Re-organise archive** to re-path existing files.
 
 ## `pruning`
 
