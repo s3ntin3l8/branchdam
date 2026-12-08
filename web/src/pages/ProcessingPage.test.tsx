@@ -36,6 +36,12 @@ const items: ProcessingFailure[] = [
   { worker: "ocr", assetId: 8, path: "/archive/b.arw", error: "timeout", attempts: 0, lastAttemptAt: null },
 ];
 
+const ocrStatus = {
+  enabled: true, configured: true, reachable: true, minConfidence: 50, maxFramesPerClip: 10,
+  scanned: 21, backlog: 22, failed: 2, skipped: 23,
+};
+const enableWorkerHint = "Turn this worker on in Settings to process failed items.";
+
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -56,10 +62,7 @@ describe("ProcessingPage", () => {
     vi.mocked(api.getTranscribeStatus).mockResolvedValue({
       enabled: true, configured: true, reachable: true, model: "m", transcribed: 11, backlog: 12, failed: 0, skipped: 13,
     });
-    vi.mocked(api.getOcrStatus).mockResolvedValue({
-      enabled: true, configured: true, reachable: true, minConfidence: 50, maxFramesPerClip: 10,
-      scanned: 21, backlog: 22, failed: 2, skipped: 23,
-    });
+    vi.mocked(api.getOcrStatus).mockResolvedValue(ocrStatus);
     vi.mocked(api.getSmartSearchStatus).mockResolvedValue({
       enabled: true, configured: true, reachable: true, model: "m", reindexing: false,
       indexed: 31, backlog: 32, failed: 0, skipped: 33,
@@ -98,6 +101,38 @@ describe("ProcessingPage", () => {
     await waitFor(() => expect(cells("ocr")).toEqual(["21", "22", "23", "2"]));
     await waitFor(() => expect(cells("summaries")).toEqual(["41", "42", "—", "0"]));
     expect(cells("thumbnails")).toEqual(["—", "—", "—", "1"]);
+  });
+
+  it.each([true, false])("explains retry availability when OCR enabled is %s", async (enabled) => {
+    vi.mocked(api.getOcrStatus).mockResolvedValue({ ...ocrStatus, enabled });
+    renderPage();
+    const ocrRow = within(screen.getByTestId("processing-worker-ocr"));
+    await ocrRow.findByText("21");
+    if (enabled) {
+      expect(ocrRow.queryByText("Off")).not.toBeInTheDocument();
+      expect(ocrRow.queryByText(enableWorkerHint)).not.toBeInTheDocument();
+    } else {
+      expect(ocrRow.getByText("Off")).toBeInTheDocument();
+      expect(ocrRow.getByText(enableWorkerHint)).toBeInTheDocument();
+      expect(ocrRow.getByRole("rowheader", { name: /^OCR Off\b/ })).toBeInTheDocument();
+    }
+    expect(await ocrRow.findByRole("button", { name: "Retry all failed: OCR" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Retry OCR for /archive/a.arw" })).toBeEnabled();
+  });
+
+  it("does not mark OCR off while its status is loading", async () => {
+    vi.mocked(api.getOcrStatus).mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await screen.findByRole("link", { name: "/archive/a.arw" });
+    expect(screen.getByRole("region", { name: "Worker status" })).toHaveAttribute("data-figures-loading");
+    expect(within(screen.getByTestId("processing-worker-ocr")).queryByText("Off")).not.toBeInTheDocument();
+  });
+
+  it("does not mark OCR off when its status fails to load", async () => {
+    vi.mocked(api.getOcrStatus).mockRejectedValue(new Error("status unavailable"));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Some worker status figures could not be loaded.");
+    expect(within(screen.getByTestId("processing-worker-ocr")).queryByText("Off")).not.toBeInTheDocument();
   });
 
   it("filters by worker", async () => {

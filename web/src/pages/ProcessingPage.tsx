@@ -21,13 +21,14 @@ interface Figures {
   done?: number;
   backlog?: number;
   skipped?: number;
+  off: boolean;
 }
 
 const buttonClass =
   "rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800";
 
-// useWorkerFigures collects done/backlog/skipped from the status routes the
-// Settings cards use. A figure a route does not return stays undefined.
+// useWorkerFigures collects counts and whether each worker is off from
+// the same status routes as the Settings cards.
 function useWorkerFigures(enabled: boolean) {
   const options = { enabled, refetchInterval: POLL_MS };
   const transcribe = useTranscribeStatus(options);
@@ -42,11 +43,30 @@ function useWorkerFigures(enabled: boolean) {
       done: transcribe.data.transcribed,
       backlog: transcribe.data.backlog,
       skipped: transcribe.data.skipped,
+      off: !transcribe.isError && transcribe.data.enabled === false,
     },
-    ocr: ocr.data && { done: ocr.data.scanned, backlog: ocr.data.backlog, skipped: ocr.data.skipped },
-    smartSearch: smart.data && { done: smart.data.indexed, backlog: smart.data.backlog, skipped: smart.data.skipped },
-    faces: faces.data && { done: faces.data.scans.DONE ?? 0, skipped: faces.data.scans.SKIPPED ?? 0 },
-    summaries: llm.data && { done: llm.data.summarized, backlog: llm.data.backlog },
+    ocr: ocr.data && {
+      done: ocr.data.scanned,
+      backlog: ocr.data.backlog,
+      skipped: ocr.data.skipped,
+      off: !ocr.isError && ocr.data.enabled === false,
+    },
+    smartSearch: smart.data && {
+      done: smart.data.indexed,
+      backlog: smart.data.backlog,
+      skipped: smart.data.skipped,
+      off: !smart.isError && smart.data.enabled === false,
+    },
+    faces: faces.data && {
+      done: faces.data.scans.DONE ?? 0,
+      skipped: faces.data.scans.SKIPPED ?? 0,
+      off: !faces.isError && faces.data.enabled === false,
+    },
+    summaries: llm.data && {
+      done: llm.data.summarized,
+      backlog: llm.data.backlog,
+      off: !llm.isError && (llm.data.enabled === false || llm.data.summariesEnabled === false),
+    },
   };
   return {
     figures,
@@ -128,14 +148,26 @@ export default function ProcessingPage() {
             <tbody className="divide-y divide-neutral-900">
               {PROCESSING_WORKERS.map((w) => {
                 const failed = data?.counts[w];
+                const figures = status.figures[w];
                 return (
                   <tr key={w} data-testid={`processing-worker-${w}`}>
                     <th scope="row" className="py-2 pr-4 font-medium text-neutral-200">
                       {PROCESSING_WORKER_LABELS[w]}
+                      {figures?.off && (
+                        <>
+                          {" "}
+                          <span className="ml-1 rounded bg-neutral-800 px-1.5 py-0.5 text-xs text-neutral-300">Off</span>
+                        </>
+                      )}
+                      {figures?.off && Boolean(failed) && (
+                        <p className="mt-1 max-w-44 text-xs font-normal text-neutral-400">
+                          Turn this worker on in Settings to process failed items.
+                        </p>
+                      )}
                     </th>
-                    <td className="py-2 pr-4 text-right text-neutral-300">{status.figures[w]?.done ?? "—"}</td>
-                    <td className="py-2 pr-4 text-right text-neutral-300">{status.figures[w]?.backlog ?? "—"}</td>
-                    <td className="py-2 pr-4 text-right text-neutral-300">{status.figures[w]?.skipped ?? "—"}</td>
+                    <td className="py-2 pr-4 text-right text-neutral-300">{figures?.done ?? "—"}</td>
+                    <td className="py-2 pr-4 text-right text-neutral-300">{figures?.backlog ?? "—"}</td>
+                    <td className="py-2 pr-4 text-right text-neutral-300">{figures?.skipped ?? "—"}</td>
                     <td className={`py-2 pr-4 text-right ${failed ? "font-semibold text-red-400" : "text-neutral-300"}`}>
                       {failed ?? "—"}
                     </td>
