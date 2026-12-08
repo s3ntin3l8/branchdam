@@ -243,6 +243,7 @@ Every migration after `00001_init.sql`, in order:
 | `00073_transcription.sql` | `transcripts` (`node_id` PK FK RESTRICT, detected `language`, `model`, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_duration_min`), `transcript_segments` (`node_id` FK RESTRICT, `start_ms`/`end_ms`, `text`), and `transcript_fts` (FTS5, one row per node rebuilt from its segments once per transcript write) with its transcripts-upsert and segment-delete/update triggers | Spoken-word search ([transcription.md](transcription.md)). Auxiliary tables: a retranscription deletes and replaces a node's segments, and a proxy has no rows of its own but resolves to its master's transcript. Down drops the triggers, index and tables |
 | `00074_transcript_summaries.sql` | Auxiliary `transcript_summaries` (`node_id` PK FK RESTRICT, `summary`, `chapters` JSON, LLM `model`, `stamp` = the transcript version (its `stamp`, `model` and `updated_at`) it was made from, `state` CHECK DONE/FAILED/DELETED, `error`, `attempts`, `created_at`) | Opt-in LLM summaries and chapters of transcripts ([llm.md](llm.md)). `DELETED` is the tombstone a user removal leaves so the worker does not regenerate it for the same transcript; a re-queue deletes the row. Down drops the index and table |
 | `00075_ocr.sql` | `ocr_scans` (`node_id` PK FK RESTRICT, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_frames`, `min_confidence`), `ocr_lines` (`node_id` FK RESTRICT, `frame_ms`, `text`, `confidence`), and `ocr_fts` (FTS5, one row per node rebuilt from its lines once per scan write) with its scan-upsert and line-delete/update triggers | On-screen text search ([ocr.md](ocr.md)). Auxiliary tables: a re-scan deletes and replaces a node's lines, and a proxy resolves to its master's lines. `max_frames`/`min_confidence` record the settings that made a SKIPPED scan, so changing either re-queues it. Down drops the triggers, index and tables |
+| `00076_worker_fingerprints.sql` | Auxiliary `worker_fingerprints` (`worker` TEXT PK, `fingerprint` TEXT NOT NULL, `updated_at` INTEGER NOT NULL DEFAULT (unixepoch())) | One digest per enrichment worker of the last-seen usable engine/tool config; Down drops the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -1058,3 +1059,16 @@ without anyone adding it.
   the assets that pass the other filters and use the same capped match set. The assets default
   to relevance order. Both endpoints return 503 when smart search is unavailable, including
   when it is disabled. The collections list can still show the saved queries.
+
+### Worker fingerprints (migration 00076)
+
+`worker_fingerprints` (`worker TEXT PRIMARY KEY`, `fingerprint TEXT NOT NULL`,
+`updated_at INTEGER NOT NULL DEFAULT (unixepoch())`) stores one SHA-256 digest
+of the last-seen usable engine and tool configuration per enrichment worker
+(`transcription`, `ocr`, `smartSearch`, `faces`, `summaries`). At the start of
+each usable `Run`, if a stored fingerprint differs from the current one, one
+writer transaction resets that worker's `FAILED` rows (`attempts = 0`) and
+updates the fingerprint atomically. On the first run after upgrade (no stored
+row), the fingerprint is stored without re-queueing. For `summaries`, the API
+key enters as an HMAC-SHA256 under `BRANCHDAM_SECRET_KEY` when set, or presence
+only (`set`/`none`) otherwise; no secret or unkeyed hash is stored.

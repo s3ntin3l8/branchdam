@@ -2,6 +2,7 @@ package smartsearch
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -433,5 +434,88 @@ func TestWorkerIndexedHook(t *testing.T) {
 	}
 	if _, err := w.Run(ctx); err != nil || len(got) != 1 {
 		t.Fatalf("second pass: calls %v, err %v", got, err)
+	}
+}
+
+type failingEncoder struct {
+	calls atomic.Int64
+	err   error
+}
+
+func (f *failingEncoder) Ping(context.Context) error { return nil }
+func (f *failingEncoder) EncodeImage(context.Context, []byte) ([]float32, error) {
+	f.calls.Add(1)
+	return nil, f.err
+}
+func (f *failingEncoder) EncodeText(context.Context, string) ([]float32, error) {
+	return nil, f.err
+}
+
+func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := filepath.Join(e.root, "archive", "still.png")
+	writePNG(t, p)
+	id := e.node(p, e.locID)
+
+	// Disabled worker writes nothing.
+	e.cfgMu.Lock()
+	e.cfg.Enabled = false
+	e.cfgMu.Unlock()
+	w := e.worker()
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Reader.GetWorkerFingerprint(ctx, db.WorkerSmartSearch); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("disabled worker GetWorkerFingerprint err = %v, want sql.ErrNoRows", err)
+	}
+
+	// Enable with a failing encoder and hit MaxAttempts.
+	e.cfgMu.Lock()
+	e.cfg.Enabled = true
+	e.cfg.MLURL = "http://wrong-ml.invalid:3003"
+	e.cfgMu.Unlock()
+	failEnc := &failingEncoder{err: errors.New("http 401 unauthorized")}
+	prober := probe.New()
+	guard := storage.NewGuard([]storage.Location{
+		{ID: e.locID, Name: "archive", RootPath: filepath.Join(e.root, "archive"), Tier: "TIER3_MASTER_ARCHIVE"},
+	})
+	cache := thumbs.New(t.TempDir(), guard, prober, 0)
+	wFail := NewWorker(e.db, guard, prober, cache, e.idx, e.config, 1, nil,
+		WithEncoder(func(Config) Encoder { return failEnc }))
+	for range 3 {
+		stats, err := wFail.Run(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.Failed != 1 {
+			t.Fatalf("stats.Failed = %d, want 1", stats.Failed)
+		}
+	}
+
+	// Unchanged config on a fresh Worker (restart) re-queues nothing.
+	failEnc.calls.Store(0)
+	wRestart := NewWorker(e.db, guard, prober, cache, e.idx, e.config, 1, nil,
+		WithEncoder(func(Config) Encoder { return failEnc }))
+	if stats, err := wRestart.Run(ctx); err != nil {
+		t.Fatal(err)
+	} else if stats.Done != 0 || stats.Failed != 0 || failEnc.calls.Load() != 0 {
+		t.Fatalf("restart with unchanged config ran engine: stats=%+v calls=%d", stats, failEnc.calls.Load())
+	}
+
+	// Change MLURL to the working fakeEngine: Run re-queues and indexes the node.
+	e.cfgMu.Lock()
+	e.cfg.MLURL = e.engine.srv.URL
+	e.cfgMu.Unlock()
+	wFixed := e.worker()
+	stats, err := wFixed.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after URL change, want 1", stats.Done)
+	}
+	if st := e.states()[id]; st.State != "DONE" {
+		t.Fatalf("state = %q, want DONE", st.State)
 	}
 }

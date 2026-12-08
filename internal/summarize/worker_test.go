@@ -1,11 +1,18 @@
 package summarize
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -17,6 +24,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
+	"github.com/s3ntin3l8/branchdam/internal/secrets"
 )
 
 // fakeChat answers every chat call with reply (or err) and records the
@@ -582,5 +590,156 @@ func TestChunksRespectBudget(t *testing.T) {
 	got := Chunks(segs, 22)
 	if len(got) != 2 || got[0] != "[0] aaaa\n[10] bbbb\n" {
 		t.Errorf("chunks = %q", got)
+	}
+}
+
+func testSecretBox(t *testing.T) *secrets.Box {
+	t.Helper()
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.NewBox(base64.StdEncoding.EncodeToString(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box
+}
+
+func TestFingerprintRequeuesOnURLAndKeyChange(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	id := e.transcribed("/archive/clip.mp4")
+
+	// Disabled worker writes nothing.
+	e.setConfig(func(c *llm.Config) { c.Enabled = false })
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, nil))
+	box := testSecretBox(t)
+	w := NewWorker(e.db, e.config, log,
+		WithChatter(func(llm.Config) Chatter { return e.chat }),
+		WithSecretBox(box))
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Reader.GetWorkerFingerprint(ctx, db.WorkerSummaries); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("disabled worker GetWorkerFingerprint err = %v, want sql.ErrNoRows", err)
+	}
+
+	// Enable with secret key "sk-wrong-secret" and fail to MaxAttempts.
+	const wrongKey = "sk-wrong-secret-value"
+	const rightKey = "sk-right-secret-value"
+	e.setConfig(func(c *llm.Config) {
+		c.Enabled = true
+		c.APIKey = wrongKey
+	})
+	e.chat.err = errors.New("http 401 unauthorized")
+	for range MaxAttempts {
+		stats, err := w.Run(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.Failed != 1 {
+			t.Fatalf("stats.Failed = %d, want 1", stats.Failed)
+		}
+	}
+
+	// Unchanged config on a fresh Worker (restart) re-queues nothing.
+	e.chat.pings = 0
+	e.chat.requests = nil
+	wRestart := NewWorker(e.db, e.config, log,
+		WithChatter(func(llm.Config) Chatter { return e.chat }),
+		WithSecretBox(box))
+	if stats, err := wRestart.Run(ctx); err != nil {
+		t.Fatal(err)
+	} else if stats.Done != 0 || stats.Failed != 0 || len(e.chat.requests) != 0 {
+		t.Fatalf("restart with unchanged config ran engine: stats=%+v reqs=%d", stats, len(e.chat.requests))
+	}
+
+	// With secret box configured, changing ONLY the API key re-queues and succeeds.
+	e.chat.err = nil
+	e.setConfig(func(c *llm.Config) { c.APIKey = rightKey })
+	stats, err := wRestart.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after API key change, want 1", stats.Done)
+	}
+	if s, ok := e.summary(id); !ok || s.State != "DONE" {
+		t.Fatalf("summary = %+v ok=%v, want DONE", s, ok)
+	}
+
+	// Neither worker_fingerprints nor logs may contain any key or unkeyed SHA-256 of it.
+	storedFP, err := e.db.Reader.GetWorkerFingerprint(ctx, db.WorkerSummaries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{wrongKey, rightKey} {
+		sum := sha256.Sum256([]byte(secret))
+		plainHash := hex.EncodeToString(sum[:])
+		for _, hay := range []string{storedFP, logBuf.String()} {
+			if strings.Contains(hay, secret) || strings.Contains(hay, plainHash) {
+				t.Fatalf("secret material or unkeyed hash leaked into %q", hay)
+			}
+		}
+	}
+}
+
+func TestFingerprintWithoutSecretBoxTracksKeyPresenceOnly(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	id := e.transcribed("/archive/clip2.mp4")
+
+	e.setConfig(func(c *llm.Config) { c.APIKey = "sk-first" })
+	w := NewWorker(e.db, e.config, nil, WithChatter(func(llm.Config) Chatter { return e.chat }))
+	e.chat.err = errors.New("http 401 unauthorized")
+	for range MaxAttempts {
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Without a secret box, rotating between two non-empty keys does NOT re-queue.
+	e.chat.err = nil
+	e.setConfig(func(c *llm.Config) { c.APIKey = "sk-second" })
+	if stats, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	} else if stats.Done != 0 {
+		t.Fatalf("stats.Done = %d without secret box on key rotation, want 0", stats.Done)
+	}
+
+	// Removing the key changes presence state ("set" -> "none") and DOES re-queue.
+	e.setConfig(func(c *llm.Config) { c.APIKey = "" })
+	stats, err := w.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after removing API key, want 1", stats.Done)
+	}
+	if s, ok := e.summary(id); !ok || s.State != "DONE" {
+		t.Fatalf("summary = %+v ok=%v, want DONE", s, ok)
+	}
+
+	// Changing BaseURL also re-queues.
+	id2 := e.transcribed("/archive/clip3.mp4")
+	e.chat.err = errors.New("http 404")
+	for range MaxAttempts {
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.chat.err = nil
+	e.setConfig(func(c *llm.Config) { c.BaseURL = "http://llm-fixed.invalid:8000" })
+	stats, err = w.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after BaseURL change, want 1", stats.Done)
+	}
+	if s, ok := e.summary(id2); !ok || s.State != "DONE" {
+		t.Fatalf("summary = %+v ok=%v, want DONE", s, ok)
 	}
 }

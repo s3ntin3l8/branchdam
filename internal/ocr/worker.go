@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -248,6 +249,17 @@ type Stats struct {
 	Done, Skipped, Failed int
 }
 
+func (w *Worker) fingerprint(cfg Config) string {
+	hasFFmpeg := true
+	if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok {
+		hasFFmpeg = t.HasFFmpeg()
+	}
+	return db.DigestFingerprint(
+		strings.TrimSpace(cfg.URL),
+		strconv.FormatBool(hasFFmpeg),
+	)
+}
+
 // Run recognises every current candidate once. It returns ErrUnavailable
 // (and records nothing for the affected node) when the engine is down.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
@@ -255,6 +267,16 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	cfg := w.cfg()
 	if !cfg.Usable() || w.db == nil || w.frames == nil {
 		return stats, nil
+	}
+	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerOCR, w.fingerprint(cfg), db.FailedScope{
+		OCRExts: CandidateExtensionsJSON(),
+	})
+	if err != nil {
+		return stats, err
+	}
+	if requeued > 0 {
+		w.log.Info("ocr: re-queued failed items after config change", "count", requeued)
+		w.notify()
 	}
 	eng := w.engine(cfg)
 	if err := eng.Ping(ctx); err != nil {

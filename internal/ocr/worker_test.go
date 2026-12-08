@@ -3,6 +3,7 @@ package ocr
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"image"
@@ -26,6 +27,7 @@ type fakeRecognizer struct {
 	mu            sync.Mutex
 	down          bool
 	recognizeDown bool
+	err           error
 	lines         []Line
 	calls         int
 	usedURL       string
@@ -48,6 +50,9 @@ func (f *fakeRecognizer) Recognize(_ context.Context, _ []byte) ([]Line, error) 
 	f.recognize++
 	if f.down || f.recognizeDown {
 		return nil, fmt.Errorf("engine: %w", ErrUnavailable)
+	}
+	if f.err != nil {
+		return nil, f.err
 	}
 	return append([]Line(nil), f.lines...), nil
 }
@@ -534,5 +539,63 @@ func TestSlateSceneTake(t *testing.T) {
 		if ok != tc.ok || scene != tc.scene || take != tc.take {
 			t.Errorf("SlateSceneTake(%q) = %q, %q, %v; want %q, %q, %v", tc.text, scene, take, ok, tc.scene, tc.take, tc.ok)
 		}
+	}
+}
+
+func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
+	ctx := context.Background()
+	e := newOcrEnv(t)
+	p := filepath.Join(e.root, "archive", "slate.mp4")
+	e.write(p)
+	id := e.node(p, 5)
+
+	// Disabled worker writes nothing.
+	e.setConfig(func(c *Config) { c.Enabled = false })
+	w := e.worker(e.frames)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Reader.GetWorkerFingerprint(ctx, db.WorkerOCR); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("disabled worker GetWorkerFingerprint err = %v, want sql.ErrNoRows", err)
+	}
+
+	// Enable and fail the node to MaxAttempts.
+	e.setConfig(func(c *Config) { c.Enabled = true })
+	e.engine.err = errors.New("http 401 unauthorized")
+	for range MaxAttempts {
+		stats, err := w.Run(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.Failed != 1 {
+			t.Fatalf("stats.Failed = %d, want 1", stats.Failed)
+		}
+	}
+
+	// Unchanged config on a fresh Worker (restart) re-queues nothing.
+	e.engine.recognize = 0
+	w2 := e.worker(e.frames)
+	if stats, err := w2.Run(ctx); err != nil {
+		t.Fatal(err)
+	} else if stats.Done != 0 || stats.Failed != 0 || e.engine.recognize != 0 {
+		t.Fatalf("restart with unchanged config ran engine: stats=%+v recognize=%d", stats, e.engine.recognize)
+	}
+
+	// Fix engine URL and response: Run re-queues and scans the node.
+	e.engine.err = nil
+	e.setConfig(func(c *Config) { c.URL = "http://ocr-fixed.invalid:8080" })
+	stats, err := w2.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after URL change, want 1", stats.Done)
+	}
+	scan, err := e.db.Reader.GetOcrScan(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scan.State != "DONE" {
+		t.Fatalf("state = %q, want DONE", scan.State)
 	}
 }

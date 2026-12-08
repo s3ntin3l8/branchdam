@@ -2,6 +2,7 @@ package transcribe
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -593,5 +594,68 @@ func TestTranscriptFTSIsIndependentOfMetadata(t *testing.T) {
 	e.tx(func(q *sqlcgen.Queries) error { return q.DeleteTranscriptSegments(ctx, id) })
 	if hits(`"Hafen"*`) != 0 {
 		t.Fatal("deleted segments still match")
+	}
+}
+
+func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	p := filepath.Join(e.root, "archive", "clip.mp4")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("mp4"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := e.node(p, MediaInfo{DurationSeconds: 10, HasAudio: true})
+
+	// Disabled worker writes nothing.
+	e.setConfig(func(c *Config) { c.Enabled = false })
+	w := e.worker()
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Reader.GetWorkerFingerprint(ctx, db.WorkerTranscription); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("disabled worker GetWorkerFingerprint err = %v, want sql.ErrNoRows", err)
+	}
+
+	// Enable and fail the node to MaxAttempts.
+	e.setConfig(func(c *Config) { c.Enabled = true })
+	e.engine.transcribeErr = errors.New("http 401 unauthorized")
+	for range MaxAttempts {
+		stats, err := w.Run(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.Failed != 1 {
+			t.Fatalf("stats.Failed = %d, want 1", stats.Failed)
+		}
+	}
+
+	// Unchanged config on a fresh Worker (restart) re-queues nothing.
+	e.engine.calls = 0
+	w2 := e.worker()
+	if stats, err := w2.Run(ctx); err != nil {
+		t.Fatal(err)
+	} else if stats.Done != 0 || stats.Failed != 0 || e.engine.calls != 0 {
+		t.Fatalf("restart with unchanged config ran engine: stats=%+v calls=%d", stats, e.engine.calls)
+	}
+
+	// Fix engine URL and response: Run re-queues and transcribes the node.
+	e.engine.transcribeErr = nil
+	e.setConfig(func(c *Config) { c.URL = "http://whisper-fixed.invalid:8000" })
+	stats, err := w2.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after URL change, want 1", stats.Done)
+	}
+	tr, err := e.db.Reader.GetTranscript(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.State != "DONE" {
+		t.Fatalf("state = %q, want DONE", tr.State)
 	}
 }

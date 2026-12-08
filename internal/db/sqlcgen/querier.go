@@ -707,6 +707,7 @@ type Querier interface {
 	GetUserPATByHash(ctx context.Context, hashedKey string) (GetUserPATByHashRow, error)
 	// One collection by id if the caller (?2) owns it or it is shared.
 	GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSavedSearchParams) (GetVisibleSavedSearchRow, error)
+	GetWorkerFingerprint(ctx context.Context, worker string) (string, error)
 	// Backs the fast-only pre-screen of GET /api/v1/agent/check-content:
 	// does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash
 	// (served by the partial index ix_media_nodes_fast_hash)? size_bytes = 0
@@ -2245,6 +2246,7 @@ type Querier interface {
 	// overwritten: a removal that landed during the LLM call wins.
 	UpsertTranscriptSummary(ctx context.Context, arg UpsertTranscriptSummaryParams) (int64, error)
 	UpsertUserAssetField(ctx context.Context, arg UpsertUserAssetFieldParams) (AssetField, error)
+	UpsertWorkerFingerprint(ctx context.Context, arg UpsertWorkerFingerprintParams) error
 	// Walk the proposed child's descendants; if the proposed PARENT is already a
 	// descendant of the proposed CHILD, the new edge would close a cycle. Used
 	// by internal/graph (PR 7) inside the same write transaction as the edge

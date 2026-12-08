@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -271,6 +272,23 @@ type Stats struct {
 	Done, Skipped, Failed int
 }
 
+func (w *Worker) fingerprint(cfg Config) string {
+	hasFFProbe := true
+	if t, ok := w.media.(interface{ HasFFProbe() bool }); ok {
+		hasFFProbe = t.HasFFProbe()
+	}
+	hasFFmpeg := true
+	if t, ok := w.audio.(interface{ HasFFmpeg() bool }); ok {
+		hasFFmpeg = t.HasFFmpeg()
+	}
+	return db.DigestFingerprint(
+		strings.TrimSpace(cfg.URL),
+		strings.TrimSpace(cfg.Model),
+		strconv.FormatBool(hasFFProbe),
+		strconv.FormatBool(hasFFmpeg),
+	)
+}
+
 // Run transcribes every current candidate once. It returns ErrUnavailable
 // (and records nothing for the affected node) when the engine is down.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
@@ -278,6 +296,17 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	cfg := w.cfg()
 	if !cfg.Usable() || w.db == nil {
 		return stats, nil
+	}
+	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerTranscription, w.fingerprint(cfg), db.FailedScope{
+		TranscribeModel: cfg.Model,
+		TranscribeExts:  CandidateExtensionsJSON(),
+	})
+	if err != nil {
+		return stats, err
+	}
+	if requeued > 0 {
+		w.log.Info("transcribe: re-queued failed items after config change", "count", requeued)
+		w.notify()
 	}
 	eng := w.engine(cfg)
 	if err := eng.Ping(ctx); err != nil {
@@ -497,6 +526,10 @@ type probeMedia struct {
 	prober *probe.Prober
 }
 
+func (p probeMedia) HasFFProbe() bool {
+	return p.prober != nil && p.prober.HasFFProbe()
+}
+
 func (p probeMedia) Probe(ctx context.Context, path string) (MediaInfo, error) {
 	if p.prober == nil {
 		return MediaInfo{}, fmt.Errorf("%w: ffprobe", probe.ErrToolUnavailable)
@@ -517,6 +550,10 @@ func (p probeMedia) Probe(ctx context.Context, path string) (MediaInfo, error) {
 type probeAudio struct {
 	prober *probe.Prober
 	dir    string
+}
+
+func (p probeAudio) HasFFmpeg() bool {
+	return p.prober != nil && p.prober.HasFFmpeg()
 }
 
 func (p probeAudio) ExtractAudio(ctx context.Context, path string) (string, error) {
