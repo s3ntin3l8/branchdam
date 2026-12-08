@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -280,14 +280,21 @@ describe("SettingsPage: Re-organise archive", () => {
     expect(prefixInput).toBeDisabled();
     expect(within(card).getByRole("button", { name: "Previewing…" })).toBeDisabled();
 
-    resolvePlan({
-      items: [{ nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move" }],
-      counts: { move: 1, collision: 0, read_only: 0, skipped: 0 },
+    // Force a scope change past the disabled attribute to prove the generation guard drops the stale response.
+    fireEvent.change(select, { target: { value: String(readOnlyArchive.id) } });
+
+    await act(async () => {
+      resolvePlan({
+        items: [{ nodeId: 1, from: "old/a.arw", to: "new/a.arw", status: "move" }],
+        counts: { move: 1, collision: 0, read_only: 0, skipped: 0 },
+      });
+      await Promise.resolve();
     });
 
     await waitFor(() => expect(select).toBeEnabled());
     expect(prefixInput).toBeEnabled();
-    expect(within(card).getByRole("button", { name: "Apply re-path" })).toBeEnabled();
+    expect(within(card).queryByText("old/a.arw")).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Apply re-path" })).toBeDisabled();
   });
 
   it("disables apply for read-only locations", async () => {
