@@ -22,6 +22,7 @@ import SmartSearchStatusCard from "../components/settings/SmartSearchStatusCard"
 import TranscribeStatusCard from "../components/settings/TranscribeStatusCard";
 import LLMStatusCard from "../components/settings/LLMStatusCard";
 import OcrStatusCard from "../components/settings/OcrStatusCard";
+import RepathCard from "../components/settings/RepathCard";
 import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
@@ -1327,6 +1328,7 @@ export default function SettingsPage() {
               </div>
             </div>
           ))}
+          <RepathCard />
           <ThumbnailRetryCard />
           <RestartServerCard />
         </section>

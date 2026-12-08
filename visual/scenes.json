@@ -298,6 +298,17 @@
       "padding": 24
     },
     {
+      "name": "repath",
+      "path": "/settings#maintenance",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[data-testid=\"repath-card\"] button:has-text(\"Preview\")" }
+      ],
+      "settle": "[data-testid=\"repath-counts\"]",
+      "target": "[data-testid=\"repath-card\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-tag-rules",
       "path": "/settings#tag-rules",
       "tags": ["check", "audit"],

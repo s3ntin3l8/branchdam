@@ -28,6 +28,8 @@ vi.mock("../api/client", async (importOriginal) => {
       updatePlace: vi.fn(),
       deletePlace: vi.fn(),
       listTagRules: vi.fn().mockResolvedValue({ rules: [] }),
+      listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
+      getRepathStatus: vi.fn().mockResolvedValue({ running: false, total: 0, moved: 0, skipped: 0, skippedItems: [] }),
     },
   };
 });

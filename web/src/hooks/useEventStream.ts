@@ -147,6 +147,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // The Processing page. The asset page's block is in
         // ASSET_DETAIL_QUERY_KEYS above.
         void queryClient.invalidateQueries({ queryKey: ["processing-failures"] });
+        void queryClient.invalidateQueries({ queryKey: ["repath-status"] });
       }, 200);
     };
 
