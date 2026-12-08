@@ -510,6 +510,23 @@ type RemoteSyncState struct {
 	RetryCount    int64
 }
 
+type RepathMove struct {
+	ID                int64
+	StorageLocationID int64
+	NodeID            sql.NullInt64
+	FromPath          string
+	ToPath            string
+	SizeBytes         int64
+	MtimeNs           int64
+	State             string
+	CreatedAt         int64
+}
+
+type RepathRun struct {
+	StorageLocationID int64
+	StartedAt         int64
+}
+
 type ResolveTimelineScope struct {
 	AgentID        string
 	ScopeID        string

@@ -49,6 +49,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/prune"
 	"github.com/s3ntin3l8/branchdam/internal/rehash"
+	"github.com/s3ntin3l8/branchdam/internal/repath"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
@@ -379,6 +380,12 @@ func main() {
 	captureZones := func() pipeline.ZoneSettings {
 		return pipeline.ZoneSettingsFromConfig(*settingsStore.Effective())
 	}
+	// Finish or roll back archive re-path moves a crash interrupted, before
+	// any scan or watcher can see a file under two names.
+	if err := repath.NewRunner(database, guard, log, nil, nil).RecoverAtStartup(ctx); err != nil {
+		log.Error("repath: recovery incomplete; scans of the affected location stay blocked until it succeeds", "err", err)
+	}
+
 	var supervisor *pipeline.WatcherSupervisor
 	if len(watched) > 0 {
 		watchedLocs, err := resolveWatchedLocations(ctx, database, watched)
@@ -827,7 +834,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, srv.WaitSidecars, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)

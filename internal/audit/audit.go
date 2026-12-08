@@ -156,6 +156,9 @@ const (
 	// EventCaptureTZBackfillRun is an admin starting the capture-time zone
 	// backfill job (docs/configuration.md "Capture-time zones").
 	EventCaptureTZBackfillRun = "metadata.capture_tz_backfill_run"
+
+	// EventRepathApplied records one finished archive re-path run.
+	EventRepathApplied = "repath.applied"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

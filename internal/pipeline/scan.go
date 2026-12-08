@@ -282,6 +282,11 @@ func startScanAsync(ctx context.Context, deps ScanDeps, location storage.Locatio
 // permanently strand a location behind this guard.
 var ErrScanAlreadyRunning = errors.New("a scan is already running for this storage location")
 
+// ErrRepathInProgress is returned by createScanJob while an archive re-path
+// run holds the location, or left unfinished moves on it: a scan would mark
+// moved files MISSING or index their second names as new.
+var ErrRepathInProgress = errors.New("an archive re-path is running or unfinished for this storage location; wait for it, or restart the server to finish it")
+
 // createScanJob inserts the scan_jobs row for a new pass. Shared by
 // startScanAsync (FULL_SCAN/INCREMENTAL, fire-and-forget) and
 // SweeperSupervisor.runOneSweep (INCREMENTAL, synchronous). The
@@ -319,6 +324,13 @@ var ErrScanAlreadyRunning = errors.New("a scan is already running for this stora
 func createScanJob(ctx context.Context, deps ScanDeps, location storage.Location, kind string) (sqlcgen.ScanJob, error) {
 	var job sqlcgen.ScanJob
 	err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+		blocks, err := q.CountRepathBlocks(ctx, location.ID)
+		if err != nil {
+			return fmt.Errorf("check re-path: %w", err)
+		}
+		if blocks > 0 {
+			return ErrRepathInProgress
+		}
 		if kind == "FULL_SCAN" || kind == "INCREMENTAL" {
 			// Checked inside the same transaction as the insert below so the
 			// check-then-create is one atomic unit -- the writer pool being
@@ -345,7 +357,7 @@ func createScanJob(ctx context.Context, deps ScanDeps, location storage.Location
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, ErrScanAlreadyRunning) {
+		if errors.Is(err, ErrScanAlreadyRunning) || errors.Is(err, ErrRepathInProgress) {
 			return sqlcgen.ScanJob{}, err
 		}
 		return sqlcgen.ScanJob{}, fmt.Errorf("create scan job: %w", err)

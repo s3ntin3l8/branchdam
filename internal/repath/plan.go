@@ -1,5 +1,6 @@
-// Package repath plans (and in a future change, applies) archive
-// reorganisations against ingest.namingTemplate without mutating disk or DB.
+// Package repath plans and applies archive reorganisations against
+// ingest.namingTemplate. Plan mutates neither disk nor DB; Runner applies a
+// previewed plan.
 package repath
 
 import (
@@ -63,6 +64,11 @@ type Counts struct {
 type PlanResult struct {
 	Items  []Item
 	Counts Counts
+
+	// groups splits Items into stem groups, which apply moves as one unit.
+	// stored holds each node row's file_path as stored, by item From.
+	groups [][]Item
+	stored map[string]string
 }
 
 // PlanParams configures a dry-run re-path plan for one location.
@@ -236,7 +242,8 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 
 	// Pass 2: check collisions and read-only status across all moving groups.
 	res := &PlanResult{
-		Items: make([]Item, 0),
+		Items:  make([]Item, 0),
+		stored: make(map[string]string),
 	}
 	readOnly := params.Location.ReadOnly != 0
 
@@ -257,10 +264,12 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 			}
 		}
 
+		first := len(res.Items)
 		for _, m := range g.members {
 			var nodeID int64
 			if m.node != nil {
 				nodeID = m.node.ID
+				res.stored[m.from] = m.node.FilePath
 			}
 			res.Items = append(res.Items, Item{
 				NodeID: nodeID,
@@ -280,6 +289,7 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 				res.Counts.Skipped++
 			}
 		}
+		res.groups = append(res.groups, res.Items[first:len(res.Items):len(res.Items)])
 	}
 
 	return res, nil
