@@ -9,6 +9,9 @@ import type { AssetDetail, StorageLocation } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
+    me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
+    listProcessingFailures: vi.fn(),
+    retryProcessing: vi.fn(),
     getAsset: vi.fn(),
     getSimilarAssets: vi.fn().mockResolvedValue({ assets: [] }),
     getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
@@ -882,5 +885,58 @@ describe("AssetDetailPage similar", () => {
     const link = await screen.findByRole("link", { name: /twin\.jpg/i });
     expect(link).toHaveAttribute("href", "/assets/7");
     expect(screen.getByText("distance 3")).toBeInTheDocument();
+  });
+});
+
+describe("AssetDetailPage processing failures", () => {
+  const counts = {
+    transcription: 0, ocr: 1, smartSearch: 0, faces: 0, summaries: 0, thumbnails: 0, hashBackfill: 0, rehash: 0,
+  };
+  const admin = { kind: "user", authenticated: true, isAdmin: true } as const;
+
+  function arrange(me: { kind: "user"; authenticated: boolean; isAdmin: boolean }) {
+    vi.mocked(api.me).mockResolvedValue(me);
+    vi.mocked(api.getAsset).mockResolvedValue(asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValue({ rootId: 42, nodes: [], edges: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [prunableLocation] });
+    vi.mocked(api.listProcessingFailures).mockClear();
+  }
+
+  it("lists this asset's failed steps and retries one", async () => {
+    arrange(admin);
+    vi.mocked(api.listProcessingFailures).mockResolvedValue({
+      items: [{ worker: "ocr", assetId: 42, path: asset.filePath, error: "engine said no", attempts: 3, lastAttemptAt: null }],
+      total: 1,
+      counts,
+    });
+    vi.mocked(api.retryProcessing).mockResolvedValue({ requeued: 1 });
+    const user = userEvent.setup();
+    renderWithClient();
+
+    expect(await screen.findByText("engine said no")).toBeInTheDocument();
+    expect(api.listProcessingFailures).toHaveBeenCalledWith({ assetId: 42 });
+    await user.click(screen.getByRole("button", { name: "Retry OCR" }));
+    await waitFor(() => expect(api.retryProcessing).toHaveBeenCalledWith({ worker: "ocr", assetId: 42 }));
+  });
+
+  it("renders nothing without failures", async () => {
+    arrange(admin);
+    vi.mocked(api.listProcessingFailures).mockResolvedValue({ items: [], total: 0, counts });
+    renderWithClient();
+
+    await screen.findByRole("heading", { name: "proxy.jpg" });
+    await waitFor(() => expect(api.listProcessingFailures).toHaveBeenCalled());
+    expect(screen.queryByText("Failed processing steps")).not.toBeInTheDocument();
+  });
+
+  it("renders nothing and requests nothing for a non-admin", async () => {
+    arrange({ ...admin, isAdmin: false });
+    renderWithClient();
+
+    await screen.findByRole("heading", { name: "proxy.jpg" });
+    await waitFor(() => expect(api.me).toHaveBeenCalled());
+    await act(async () => {});
+    expect(api.listProcessingFailures).not.toHaveBeenCalled();
+    expect(screen.queryByText("Failed processing steps")).not.toBeInTheDocument();
   });
 });

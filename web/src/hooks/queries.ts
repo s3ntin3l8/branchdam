@@ -7,7 +7,7 @@ import { ApiError, api } from "../api/client";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people", "asset-processing-failures"] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -1304,3 +1304,43 @@ export const useReviewFaceNameSuggestion = () =>
   useFaceMutation(({ id, action }: { id: number; action: "accept" | "dismiss" }) => api.reviewFaceNameSuggestion(id, action));
 export const useRescanFaces = () => useFaceMutation(() => api.rescanFaces());
 export const useWipeFaces = () => useFaceMutation(() => api.wipeFaces());
+
+// useProcessingFailures backs the Processing page. The route is admin-only:
+// pass enabled: false for anyone else. Not every worker broadcasts on SSE as
+// it works through a retry, so the caller may also poll.
+export function useProcessingFailures(
+  params: import("../api/types").ProcessingFailuresParams,
+  options: { enabled: boolean; refetchInterval?: number },
+) {
+  return useQuery({
+    queryKey: ["processing-failures", params],
+    queryFn: () => api.listProcessingFailures(params),
+    enabled: options.enabled,
+    refetchInterval: options.refetchInterval,
+    // Keep the current page on screen while a filter or page change loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+// useAssetProcessingFailures lists one asset's failed steps. Its own key
+// namespace (in ASSET_DETAIL_QUERY_KEYS) so the page-wide key above does not
+// share a cache entry with it. Admin-only, like the route.
+export function useAssetProcessingFailures(assetId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["asset-processing-failures", assetId],
+    // One row per worker at most, so a single page holds them all.
+    queryFn: () => api.listProcessingFailures({ assetId }),
+    enabled,
+  });
+}
+
+export function useRetryProcessing() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import("../api/types").ProcessingRetryInput) => api.retryProcessing(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["processing-failures"] });
+      void queryClient.invalidateQueries({ queryKey: ["asset-processing-failures"] });
+    },
+  });
+}

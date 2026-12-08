@@ -21,6 +21,7 @@ import AssetMediaPreview from "../components/AssetMediaPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
+import AssetProcessingPanel from "../components/AssetProcessingPanel";
 import AssetFieldsPanel from "../components/AssetFieldsPanel";
 import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
@@ -705,6 +706,8 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           </ul>
         </section>
       )}
+
+      <AssetProcessingPanel assetId={asset.id} />
 
       <AssetFieldsPanel assetId={asset.id} />
 
