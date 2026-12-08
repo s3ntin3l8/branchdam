@@ -551,7 +551,11 @@ server's Master Archive without intermediate staging mounts.
 - `X-Camera-Model`: Optional device model (e.g. `Pixel 9 Pro`). When omitted or empty and
   `ingest.namingTemplate` applies, the server probes the staged file with `exiftool` (falling back
   to `unknown_camera`). Client-supplied values win, except for companion files (`.xmp`, `.srt`,
-  `.lrf`), which are placed in their matching master's directory regardless of camera model.
+  `.lrf`), which are placed in their matching master's directory regardless of camera model. A
+  matching master is an already-uploaded, live, non-companion file in the same storage location
+  uploaded by the same device (or user, for non-agent uploads) whose stem (or full filename for
+  `<name>.<ext>.xmp`) matches case-insensitively (newest node ID wins; if none matches, the
+  normal template applies).
 - `X-Capture-Timestamp`: Optional EXIF capture Unix timestamp. When omitted or `0` and
   `ingest.namingTemplate` applies, the server probes the staged file's capture timestamp in UTC
   (falling back to the current UTC time). Client-supplied values win, except for companion files

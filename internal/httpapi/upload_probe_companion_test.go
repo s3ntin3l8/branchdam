@@ -471,3 +471,45 @@ func TestUpload_CompanionMatchesUploaderUserAndNewestNode(t *testing.T) {
 	assert.Equal(t, "2026/2026-02-02_CamTwo/IMG_2000.xmp", sameUserXMP.RelativePath)
 	assertNoPartFiles(t, archiveDir)
 }
+
+func TestUpload_RenameNoReplaceFallbackNeverOverwrites(t *testing.T) {
+	srv, loc, archiveDir := setupUploadTestArchive(t)
+
+	frozen := time.Date(2026, 7, 2, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(frozen)
+	defer clock.Unfreeze()
+
+	targetFile := filepath.Join(archiveDir, "2026", "2026-07-02_unknown_camera", "race.mp4")
+	concurrentBytes := []byte("concurrent-writer-won")
+
+	// Simulate a filesystem without hard links (EPERM) where a concurrent writer
+	// creates targetFile between Exists and the rename fallback.
+	raced := false
+	srv.linkUploadFile = func(src, dst string) error {
+		if !raced && dst == targetFile {
+			raced = true
+			require.NoError(t, os.WriteFile(dst, concurrentBytes, 0o644))
+		}
+		return &os.LinkError{Op: "link", Old: src, New: dst, Err: syscall.EPERM}
+	}
+
+	uploadBytes := []byte("second-writer-payload")
+	res, err := srv.processUploadedStream(context.Background(), UploadParams{
+		Filename:            "race.mp4",
+		Body:                bytes.NewReader(uploadBytes),
+		StorageLocationID:   loc.ID,
+		ApplyNamingTemplate: true,
+	})
+	require.NoError(t, err)
+	assert.True(t, raced)
+	assert.Equal(t, "race_1.mp4", res.FileName)
+
+	gotConcurrent, err := os.ReadFile(targetFile)
+	require.NoError(t, err)
+	assert.Equal(t, concurrentBytes, gotConcurrent)
+
+	gotUploaded, err := os.ReadFile(res.FilePath)
+	require.NoError(t, err)
+	assert.Equal(t, uploadBytes, gotUploaded)
+	assertNoPartFiles(t, archiveDir)
+}

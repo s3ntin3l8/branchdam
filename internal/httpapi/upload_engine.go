@@ -894,6 +894,24 @@ func isLinkUnsupportedErr(err error) bool {
 		errors.Is(err, syscall.EPERM)
 }
 
+// isRenameNoReplaceUnsupportedErr reports whether err indicates that the
+// filesystem or OS does not support renameat2(RENAME_NOREPLACE). Guard policy
+// errors are excluded so callers never fall back on a refused location.
+func isRenameNoReplaceUnsupportedErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var roErr *storage.ErrReadOnlyTier
+	var unknownErr *storage.ErrUnknownLocation
+	if errors.As(err, &roErr) || errors.As(err, &unknownErr) {
+		return false
+	}
+	return errors.Is(err, syscall.ENOSYS) ||
+		errors.Is(err, syscall.EINVAL) ||
+		errors.Is(err, syscall.EOPNOTSUPP) ||
+		errors.Is(err, syscall.ENOTSUP)
+}
+
 func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath string, err error) {
 	cleanRel = filepath.Clean(relPath)
 	if !filepath.IsLocal(cleanRel) {
@@ -999,6 +1017,11 @@ func (s *Server) findCompanionMasterDir(
 			AgentID:           creatorAgentID,
 		})
 		if err != nil {
+			if s.log != nil {
+				s.log.Warn("upload: companion master lookup failed",
+					"err", sanitizeForLog(err.Error()),
+					"filename", sanitizeForLog(companionFilename))
+			}
 			return "", false
 		}
 		for _, row := range rows {
@@ -1020,6 +1043,11 @@ func (s *Server) findCompanionMasterDir(
 			UserID:            sql.NullInt64{Int64: userID, Valid: true},
 		})
 		if err != nil {
+			if s.log != nil {
+				s.log.Warn("upload: companion master lookup failed",
+					"err", sanitizeForLog(err.Error()),
+					"filename", sanitizeForLog(companionFilename))
+			}
 			return "", false
 		}
 		for _, row := range rows {
@@ -1069,12 +1097,41 @@ func (s *Server) copyStagedToDir(srcPart, targetDir string) (string, error) {
 	return dstPart, nil
 }
 
+func (s *Server) copyStagedToTargetExcl(partPath, targetPath string) error {
+	srcFile, err := s.guard.OpenRead(partPath)
+	if err != nil {
+		return fmt.Errorf("open staged file for exclusive copy: %w", err)
+	}
+	defer func() { _ = srcFile.Close() }()
+
+	dstFile, err := s.guard.CreateExcl(targetPath, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dstFile, srcFile); err != nil {
+		_ = dstFile.Close()
+		_ = s.removeFile(targetPath)
+		return fmt.Errorf("copy staged file to target path: %w", err)
+	}
+	if err := dstFile.Sync(); err != nil {
+		_ = dstFile.Close()
+		_ = s.removeFile(targetPath)
+		return fmt.Errorf("sync target file: %w", err)
+	}
+	if err := dstFile.Close(); err != nil {
+		_ = s.removeFile(targetPath)
+		return fmt.Errorf("close target file: %w", err)
+	}
+	return nil
+}
+
 // placeStagedFile atomically claims targetPath without overwriting a concurrent
 // writer: Guard.Link uses os.Link, which fails with os.ErrExist if targetPath
 // appeared between Exists and Link. On cross-device links (EXDEV), it copies
 // through a .part in targetPath's directory first; on filesystems without
-// hard-link support (exFAT, some SMB/FUSE mounts), it falls back to guarded
-// Exists + Rename.
+// hard-link support (exFAT, some SMB/FUSE mounts), it falls back to
+// Guard.RenameNoReplace (renameat2 with RENAME_NOREPLACE), and if that is
+// unsupported by the filesystem or OS, to Guard.CreateExcl + copy.
 func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel string) (string, string, string, error) {
 	targetFileName := filepath.Base(targetPath)
 	ext := filepath.Ext(targetFileName)
@@ -1082,6 +1139,7 @@ func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel 
 	baseDirRel := filepath.Dir(cleanRel)
 	collisionCount := 0
 	useRenameFallback := false
+	useExclCopyFallback := false
 	copiedToTargetDir := false
 
 	for {
@@ -1101,7 +1159,7 @@ func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel 
 			continue
 		}
 
-		if !useRenameFallback {
+		if !useRenameFallback && !useExclCopyFallback {
 			linkErr := s.linkStagedFile(partPath, targetPath)
 			if linkErr == nil {
 				_ = s.removeFile(partPath)
@@ -1135,11 +1193,45 @@ func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel 
 			useRenameFallback = true
 		}
 
-		renameErr := s.guard.Rename(partPath, targetPath)
-		if renameErr == nil {
+		if !useExclCopyFallback {
+			renameErr := s.guard.RenameNoReplace(partPath, targetPath)
+			if renameErr == nil {
+				return cleanRel, targetPath, targetFileName, nil
+			}
+			if errors.Is(renameErr, os.ErrExist) {
+				collisionCount++
+				var advErr error
+				cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
+				if advErr != nil {
+					_ = s.removeFile(partPath)
+					return "", "", "", advErr
+				}
+				continue
+			}
+			if errors.Is(renameErr, syscall.EXDEV) && !copiedToTargetDir {
+				finalPart, copyErr := s.copyStagedToDir(partPath, filepath.Dir(targetPath))
+				if copyErr != nil {
+					_ = s.removeFile(partPath)
+					return "", "", "", copyErr
+				}
+				_ = s.removeFile(partPath)
+				partPath = finalPart
+				copiedToTargetDir = true
+				continue
+			}
+			if !isRenameNoReplaceUnsupportedErr(renameErr) {
+				_ = s.removeFile(partPath)
+				return "", "", "", fmt.Errorf("failed to rename staged file: %w", renameErr)
+			}
+			useExclCopyFallback = true
+		}
+
+		copyErr := s.copyStagedToTargetExcl(partPath, targetPath)
+		if copyErr == nil {
+			_ = s.removeFile(partPath)
 			return cleanRel, targetPath, targetFileName, nil
 		}
-		if errors.Is(renameErr, os.ErrExist) {
+		if errors.Is(copyErr, os.ErrExist) {
 			collisionCount++
 			var advErr error
 			cleanRel, targetPath, targetFileName, advErr = advanceCollisionPath(safeArchiveDir, baseDirRel, stem, ext, collisionCount)
@@ -1149,18 +1241,7 @@ func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel 
 			}
 			continue
 		}
-		if errors.Is(renameErr, syscall.EXDEV) && !copiedToTargetDir {
-			finalPart, copyErr := s.copyStagedToDir(partPath, filepath.Dir(targetPath))
-			if copyErr != nil {
-				_ = s.removeFile(partPath)
-				return "", "", "", copyErr
-			}
-			_ = s.removeFile(partPath)
-			partPath = finalPart
-			copiedToTargetDir = true
-			continue
-		}
 		_ = s.removeFile(partPath)
-		return "", "", "", fmt.Errorf("failed to rename staged file: %w", renameErr)
+		return "", "", "", fmt.Errorf("failed to copy staged file: %w", copyErr)
 	}
 }
