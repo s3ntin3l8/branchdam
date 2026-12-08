@@ -145,6 +145,7 @@ describe("useEventStream", () => {
       ["ocr-status"],
       ["asset-ocr"],
       ["processing-failures"],
+      ["repath-status"],
     ]);
   });
 
@@ -178,7 +179,7 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges.
-    expect(spy).toHaveBeenCalledTimes(49);
+    expect(spy).toHaveBeenCalledTimes(50);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));
