@@ -199,8 +199,9 @@ by the server for up to five recent assets, or a sample asset if the library is 
 
 Settings saves reject unknown `{...}` tokens, a leading `/`, and path segments equal to `.`
 or `..`. The last segment must include `{original_name}` or `{stem}`. An empty template uses
-the default. These checks do not prevent the server from starting with a template already in
-`config.yaml`. Changes apply to new uploads only. Use **Re-organise archive** to re-path existing files.
+the default. Existing templates from `config.yaml` or saved Settings overrides stay in effect.
+The preview shows any validation errors so you can correct the template before saving.
+Changes apply to new uploads only. Use **Re-organise archive** to re-path existing files.
 
 ## `pruning`
 

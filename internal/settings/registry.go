@@ -116,12 +116,13 @@ type Field struct {
 	// (see Resolve) -- Set must assign, never mutate a slice/map in place,
 	// or it would alias the original config.Config's storage.
 	Set func(cfg *config.Config, value any) error
-	// Validate rejects a value before it is ever persisted or applied --
+	// Validate checks a value before it is persisted or a stored override is loaded.
 	// config.Load itself performs no validation at all (see
-	// internal/config's doc comment), so this is the first validation any
-	// of these fields get. A nil Validate means any value of the right Kind
-	// is accepted.
+	// internal/config's doc comment). A nil Validate accepts any value of the right Kind.
 	Validate func(value any) error
+	// ValidateOnWriteOnly keeps existing overrides in effect when introducing
+	// validation to an existing field whose values can still be applied.
+	ValidateOnWriteOnly bool
 
 	// EmptyMeansUnset opts this field into treating a literal, unexpanded
 	// "${VAR}" base value the same as an empty one (see
@@ -620,8 +621,9 @@ var ingestFields = []Field{
 			}
 			return nil
 		},
-		Editable: true,
-		Doc:      "Applies to new uploads only. Use Re-organise archive to re-path existing files.",
+		ValidateOnWriteOnly: true,
+		Editable:            true,
+		Doc:                 "Applies to new uploads only. Use Re-organise archive to re-path existing files.",
 	},
 	{
 		Key:      "ingest.hashBackfillConcurrency",

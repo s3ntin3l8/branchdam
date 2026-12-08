@@ -161,12 +161,15 @@ describe("SettingsPage", () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1" });
     vi.mocked(api.getSettings).mockResolvedValue(responseFor(saved));
     vi.mocked(api.putSettings).mockClear().mockResolvedValue(responseFor(good));
-    vi.mocked(api.previewNamingTemplate).mockImplementation(async (template) => ({
-      tokens,
-      errors: template === bad ? ["The final segment must include {original_name} or {stem}."] : [],
-      paths: template === good ? ["Shots--/Cut_DSC01234.ARW"] : ["Shots--/DSC01234.ARW"],
-      example: true,
-    }));
+    vi.mocked(api.previewNamingTemplate).mockImplementation(async (template) => {
+      if (template === "Shots--/") throw new Error("Preview unavailable");
+      return {
+        tokens,
+        errors: template === bad ? ["The final segment must include {original_name} or {stem}."] : [],
+        paths: template === good ? ["Shots--/Cut_DSC01234.ARW"] : ["Shots--/DSC01234.ARW"],
+        example: true,
+      };
+    });
 
     const user = userEvent.setup();
     renderWithClient(<SettingsPage />);
@@ -188,6 +191,9 @@ describe("SettingsPage", () => {
     expect(row.getByRole("group", { name: "Original filename, position 5 of 5" })).toHaveFocus();
 
     await user.click(row.getByRole("button", { name: "Remove Original filename, position 5 of 5" }));
+    expect(await row.findByRole("alert")).toHaveTextContent("Couldn’t load the preview.");
+    expect(row.getByRole("button", { name: "Add Original filename" })).toBeEnabled();
+    expect(save).toBeDisabled();
     await user.type(row.getByRole("textbox", { name: "Free text" }), "Cut");
     await user.click(row.getByRole("button", { name: "Add text" }));
     await user.click(row.getByRole("button", { name: "Add Underscore" }));

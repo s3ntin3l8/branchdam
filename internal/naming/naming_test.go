@@ -1,6 +1,7 @@
 package naming
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,46 @@ func TestSuffixKind(t *testing.T) {
 		if got := Kind(in); got != want {
 			t.Errorf("Kind(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+func TestValidatePathTemplate(t *testing.T) {
+	const dotError = "Path segments \".\" and \"..\" are forbidden."
+	const filenameError = "The final segment must include {original_name} or {stem}."
+	cases := []struct {
+		name     string
+		template string
+		want     []string
+	}{
+		{name: "default"},
+		{"middle dot", "photos/./{original_name}", []string{dotError}},
+		{"middle dot-dot", "photos/../{original_name}", []string{dotError}},
+		{"final dot", "photos/{stem}/.", []string{dotError, filenameError}},
+		{"final dot-dot", "photos/{stem}/..", []string{dotError, filenameError}},
+		{"trailing slash", "photos/{stem}/", []string{filenameError}},
+		{"repeated unknown token", "{camera}/{camera}/{original_name}", []string{`Unknown token "{camera}".`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ValidatePathTemplate(tc.template); !slices.Equal(got, tc.want) {
+				t.Errorf("ValidatePathTemplate(%q) = %q, want %q", tc.template, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSupportedTokensValidateAndRender(t *testing.T) {
+	var placeholders, examples []string
+	for _, token := range SupportedTokens() {
+		placeholders = append(placeholders, "{"+token.Name+"}")
+		examples = append(examples, token.Example)
+	}
+	template := strings.Join(placeholders, "-")
+	if problems := ValidatePathTemplate(template); len(problems) != 0 {
+		t.Fatalf("the full token catalog should validate: %v", problems)
+	}
+	if got, want := RenderPath(template, ExampleTemplateVars()), strings.Join(examples, "-"); got != want {
+		t.Errorf("RenderPath(%q) = %q, want %q", template, got, want)
 	}
 }
 

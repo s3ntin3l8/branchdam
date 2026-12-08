@@ -42,6 +42,7 @@ export function NamingTemplateBuilder({ value, onChange, preview, checking, fail
   const [announcement, setAnnouncement] = useState("");
   const [drag, setDrag] = useState<DragSource | null>(null);
   const [insertion, setInsertion] = useState<number | null>(null);
+  const [lastTokens, setLastTokens] = useState(preview?.tokens);
   const nextId = useRef(0);
   const layout = useRef<HTMLDivElement>(null);
   const focusChip = useRef<number | null | undefined>(undefined);
@@ -53,6 +54,11 @@ export function NamingTemplateBuilder({ value, onChange, preview, checking, fail
     setChips(parseTemplate(value));
   }
 
+  // Each response carries the same catalog, even when the template is invalid.
+  if (preview?.tokens && preview.tokens !== lastTokens) {
+    setLastTokens(preview.tokens);
+  }
+
   useLayoutEffect(() => {
     if (focusChip.current === undefined) return;
     const target = layout.current?.querySelector<HTMLElement>(`[data-chip-id="${focusChip.current}"]`) ?? layout.current;
@@ -61,7 +67,7 @@ export function NamingTemplateBuilder({ value, onChange, preview, checking, fail
   }, [chips]);
 
   const palette = [
-    ...(preview?.tokens ?? []).map((token) => ({ ...token, value: `{${token.name}}` })),
+    ...(lastTokens ?? []).map((token) => ({ ...token, value: `{${token.name}}` })),
     ...separators,
   ];
   const labels = new Map(palette.map((item) => [item.value, item.label]));
