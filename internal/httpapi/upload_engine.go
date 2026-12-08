@@ -415,8 +415,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	// A companion goes next to its master, so an archive re-path must not
 	// move that master between the lookup and the placement.
+	placeWithMaster := params.ApplyNamingTemplate && naming.IsCompanion(cleanFilename)
 	releaseRewrite := func() {}
-	if params.ApplyNamingTemplate && isCompanionFile(cleanFilename) {
+	if placeWithMaster {
 		pipeline.FileRewriteLock.RLock()
 		releaseRewrite = sync.OnceFunc(pipeline.FileRewriteLock.RUnlock)
 	}
@@ -424,7 +425,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	placedWithMaster := false
 	if params.ApplyNamingTemplate {
-		if naming.IsCompanion(cleanFilename) {
+		if placeWithMaster {
 			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.CreatorAgentID, params.UserID); ok {
 				relPath = filepath.Clean(filepath.Join(masterDirRel, cleanFilename))
 				placedWithMaster = true
