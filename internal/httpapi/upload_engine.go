@@ -437,12 +437,14 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				namingTpl = cfg.Ingest.NamingTemplate
 			}
 			var exifRes *probe.ExifResult
-			if cameraModel == "" || capturedAtUnix == 0 || strings.Contains(namingTpl, "{camera_make}") {
+			if cameraModel == "" || capturedAtUnix == 0 ||
+				strings.Contains(namingTpl, "{camera_make}") || strings.Contains(namingTpl, "{lens_model}") {
 				exifRes = s.probeStagedExif(ctx, partPath)
 			}
-			cameraMake := ""
+			var cameraMake, lensModel string
 			if exifRes != nil {
 				cameraMake = strings.TrimSpace(exifRes.Make)
+				lensModel = exifRes.LensModel
 			}
 			if cameraModel == "" && exifRes != nil {
 				cameraModel = strings.TrimSpace(exifRes.Model)
@@ -464,6 +466,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				CapturedAt:   capturedAt,
 				CameraMake:   cameraMake,
 				CameraModel:  cameraModel,
+				LensModel:    lensModel,
 				OriginalName: cleanFilename,
 			})
 		}

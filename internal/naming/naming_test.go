@@ -152,6 +152,35 @@ func TestRenderPath(t *testing.T) {
 	}
 }
 
+func TestRenderPathTimeMediaTypeAndLens(t *testing.T) {
+	capturedAt := time.Date(2026, time.August, 30, 1, 2, 3, 0, time.FixedZone("UTC+2", 2*60*60))
+	const tpl = "{yyyy}-{mm}-{dd}/{hh}-{min}-{ss}/{media_type}/{lens_model}/{original_name}"
+	for _, tc := range []struct {
+		name     string
+		lens     string
+		wantTail string
+	}{
+		{"clip.MP4", "24/70mm", "video/24_70mm/clip.MP4"},
+		{"clip.R3D", "", "video/unknown_lens/clip.R3D"},
+		{"photo.JPG", "../..", "photo/.._../photo.JPG"},
+		{"photo.ARW", "  ", "photo/unknown_lens/photo.ARW"},
+		{"clip.SRT", "", "other/unknown_lens/clip.SRT"},
+		{"untitled", "", "other/unknown_lens/untitled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := RenderPath(tpl, TemplateVars{
+				CapturedAt:   capturedAt,
+				LensModel:    tc.lens,
+				OriginalName: tc.name,
+			})
+			want := "2026-08-29/23-02-03/" + tc.wantTail
+			if got != want {
+				t.Errorf("RenderPath = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // TestRenderPathRejectsRelativeSegments: a rendered path must never
 // contain a ".." segment. The camera model comes from EXIF metadata,
 // which the file's author controls, and the naming template is

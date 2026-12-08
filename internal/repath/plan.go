@@ -420,6 +420,7 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) {
 		CapturedAt:   time.Unix(capturedAtUnix.Int64, 0).UTC(),
 		CameraMake:   primary.node.CameraMake.String,
 		CameraModel:  cameraModel,
+		LensModel:    primary.node.LensModel.String,
 		OriginalName: primary.fileName,
 	})
 	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))

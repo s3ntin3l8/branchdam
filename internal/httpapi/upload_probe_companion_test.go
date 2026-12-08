@@ -27,6 +27,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/repath"
 )
 
 // installUploadExiftoolDouble installs a test double for exiftool on PATH
@@ -203,6 +204,88 @@ func TestAgentUpload_CameraMakeTemplateAndCompanion(t *testing.T) {
 	require.NoError(t, json.Unmarshal(noMakeRec.Body.Bytes(), &noMakeResp))
 	assert.Equal(t, "2026/unknown_make/MysteryCam/IMG_0003.JPG", noMakeResp.RelativePath)
 	assertNoPartFiles(t, archiveDir)
+}
+
+func TestAgentUpload_TimeMediaTypeAndLensTemplate(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+	const template = "{media_type}/{lens_model}/{yyyy}-{mm}-{dd}/{hh}-{min}-{ss}/{original_name}"
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Ingest: config.Ingest{NamingTemplate: template},
+	}}
+
+	upload := func(server *Server, filename, payload string, captureTime *time.Time) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader(payload))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", filename)
+		if captureTime != nil {
+			req.Header.Set("X-Camera-Model", "ClientCam")
+			req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(captureTime.Unix(), 10))
+		}
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp.RelativePath
+	}
+
+	// Complete client metadata still leaves the lens to the staged-file probe.
+	capturedAt := time.Date(2026, time.August, 15, 1, 2, 3, 0, time.UTC)
+	video := "EXIF:LensModel=DJI 24mm/2.8\n"
+	videoPath := upload(srv, "DJI_0004.MP4", video, &capturedAt)
+	assert.Equal(t, "video/DJI 24mm_2.8/2026-08-15/01-02-03/DJI_0004.MP4", videoPath)
+
+	srt := "1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n"
+	srtPath := upload(srv, "DJI_0004.SRT", srt, nil)
+	assert.Equal(t, filepath.Join(filepath.Dir(videoPath), "DJI_0004.SRT"), srtPath)
+
+	photo := "EXIF:Model=Alpha1\nEXIF:LensModel=FE 35mm\nEXIF:DateTimeOriginal=2026:08:16 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n"
+	photoPath := upload(srv, "IMG_0004.JPG", photo, nil)
+	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0004.JPG", photoPath)
+	for _, rel := range []string{videoPath, srtPath, photoPath} {
+		assert.FileExists(t, filepath.Join(archiveDir, rel))
+	}
+}
+
+func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	legacy, loc, _ := setupUploadTestArchive(t)
+	legacy.prober = probe.New()
+	current, _, _ := setupUploadTestArchive(t)
+	current.prober = probe.New()
+	const template = "{media_type}/{lens_model}/{yyyy}-{mm}-{dd}/{hh}-{min}-{ss}/{original_name}"
+	current.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Ingest: config.Ingest{NamingTemplate: template},
+	}}
+
+	const src = "EXIF:Model=Alpha1\nEXIF:LensModel=FE 35mm\nEXIF:DateTimeOriginal=2026:08:16 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n"
+	upload := func(srv *Server) *UploadResult {
+		t.Helper()
+		res, err := srv.processUploadedStream(context.Background(), UploadParams{
+			Filename:            "IMG_0005.JPG",
+			Body:                strings.NewReader(src),
+			ApplyNamingTemplate: true,
+		})
+		require.NoError(t, err)
+		return res
+	}
+	stored := upload(legacy)
+	newUpload := upload(current)
+	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0005.JPG", newUpload.RelativePath)
+	plan, err := repath.Plan(context.Background(), legacy.db.Reader, repath.PlanParams{
+		Location:       *loc,
+		NamingTemplate: template,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []repath.Item{{
+		NodeID: stored.NodeID,
+		From:   stored.RelativePath,
+		To:     newUpload.RelativePath,
+		Status: repath.StatusMove,
+	}}, plan.Items)
 }
 
 func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {

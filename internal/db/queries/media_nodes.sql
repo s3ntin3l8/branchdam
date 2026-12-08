@@ -1404,7 +1404,7 @@ LIMIT ?2;
 -- Lists all non-archived media nodes on a storage location for re-path planning.
 -- Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
 SELECT id, file_path, file_name, file_ext, lifecycle_state,
-       captured_at_unix, camera_make, camera_model,
+       captured_at_unix, camera_make, camera_model, lens_model,
        upload_captured_at_unix, upload_camera_model
 FROM media_nodes
 WHERE storage_location_id = ?1

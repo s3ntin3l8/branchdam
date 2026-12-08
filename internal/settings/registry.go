@@ -612,7 +612,10 @@ var ingestFields = []Field{
 		Get:      func(cfg *config.Config) any { return cfg.Ingest.NamingTemplate },
 		Set:      func(cfg *config.Config, v any) error { cfg.Ingest.NamingTemplate = v.(string); return nil },
 		Editable: true,
-		Doc:      "Naming and folder path template for ingested files (e.g. {yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}).",
+		Doc: "The ingest path template accepts {yyyy}, {mm}, {dd}, {hh}, {min}, {ss} (UTC), " +
+			"{camera_make}, {camera_model}, {media_type} (video, photo or other), {lens_model} (unknown_lens if missing), " +
+			"{original_name}, {stem} and {ext}. Devices receive the template in the handshake. Older desktop agents lack support " +
+			"for camera make, time, media type and lens tokens.",
 	},
 	{
 		Key:      "ingest.hashBackfillConcurrency",

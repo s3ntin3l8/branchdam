@@ -2301,7 +2301,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 
 const listMediaNodesForRepath = `-- name: ListMediaNodesForRepath :many
 SELECT id, file_path, file_name, file_ext, lifecycle_state,
-       captured_at_unix, camera_make, camera_model,
+       captured_at_unix, camera_make, camera_model, lens_model,
        upload_captured_at_unix, upload_camera_model
 FROM media_nodes
 WHERE storage_location_id = ?1
@@ -2320,6 +2320,7 @@ type ListMediaNodesForRepathRow struct {
 	CapturedAtUnix       sql.NullInt64
 	CameraMake           sql.NullString
 	CameraModel          sql.NullString
+	LensModel            sql.NullString
 	UploadCapturedAtUnix sql.NullInt64
 	UploadCameraModel    sql.NullString
 }
@@ -2344,6 +2345,7 @@ func (q *Queries) ListMediaNodesForRepath(ctx context.Context, storageLocationID
 			&i.CapturedAtUnix,
 			&i.CameraMake,
 			&i.CameraModel,
+			&i.LensModel,
 			&i.UploadCapturedAtUnix,
 			&i.UploadCameraModel,
 		); err != nil {
