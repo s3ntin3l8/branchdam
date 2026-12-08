@@ -96,6 +96,8 @@ import type {
   RetryFailedThumbnailsResponse,
   PruneRequest,
   PruneResponse,
+  RepathPlanRequest,
+  RepathPlanResponse,
   PutSettingsRequest,
   PutStorageLocationRequest,
   RenameCompanionPairingRequest,
@@ -609,6 +611,11 @@ export const api = {
 
   pruneCache: (input: PruneRequest) =>
     request<PruneResponse>("/api/v1/prune", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  planRepath: (input: RepathPlanRequest) =>
+    request<RepathPlanResponse>("/api/v1/repath/plan", {
       method: "POST",
       body: JSON.stringify(input),
     }),

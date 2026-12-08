@@ -2268,6 +2268,62 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 	return items, nil
 }
 
+const listMediaNodesForRepath = `-- name: ListMediaNodesForRepath :many
+SELECT id, file_path, file_name, file_ext, lifecycle_state,
+       captured_at_unix, camera_make, camera_model
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state <> 'ARCHIVED'
+ORDER BY file_path ASC,
+         CASE WHEN lifecycle_state = 'TRASHED' THEN 1 ELSE 0 END ASC,
+         id DESC
+`
+
+type ListMediaNodesForRepathRow struct {
+	ID             int64
+	FilePath       string
+	FileName       string
+	FileExt        string
+	LifecycleState string
+	CapturedAtUnix sql.NullInt64
+	CameraMake     sql.NullString
+	CameraModel    sql.NullString
+}
+
+// Lists all non-archived media nodes on a storage location for re-path planning.
+// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
+func (q *Queries) ListMediaNodesForRepath(ctx context.Context, storageLocationID int64) ([]ListMediaNodesForRepathRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMediaNodesForRepath, storageLocationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMediaNodesForRepathRow{}
+	for rows.Next() {
+		var i ListMediaNodesForRepathRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FilePath,
+			&i.FileName,
+			&i.FileExt,
+			&i.LifecycleState,
+			&i.CapturedAtUnix,
+			&i.CameraMake,
+			&i.CameraModel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMissingNodesByFastHash = `-- name: ListMissingNodesByFastHash :many
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,

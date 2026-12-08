@@ -1276,6 +1276,9 @@ type Querier interface {
 	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 	// unfiltered path; those two are listed only when asked for by name.
 	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error)
+	// Lists all non-archived media nodes on a storage location for re-path planning.
+	// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
+	ListMediaNodesForRepath(ctx context.Context, storageLocationID int64) ([]ListMediaNodesForRepathRow, error)
 	// Pillar 5 move detection: a file vanished (lifecycle_state='MISSING') and
 	// a new file elsewhere hashes the same -- likely the same file, moved.
 	// Returns a few candidates (oldest first); the caller decides which one is
