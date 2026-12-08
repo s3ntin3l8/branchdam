@@ -919,6 +919,24 @@ describe("AssetDetailPage processing failures", () => {
     await waitFor(() => expect(api.retryProcessing).toHaveBeenCalledWith({ worker: "ocr", assetId: 42 }));
   });
 
+  it("keeps the confirmation when the retried step leaves the list", async () => {
+    arrange(admin);
+    vi.mocked(api.listProcessingFailures)
+      .mockResolvedValueOnce({
+        items: [{ worker: "thumbnails", assetId: 42, path: asset.filePath, error: "FAILED", attempts: 3, lastAttemptAt: null }],
+        total: 1,
+        counts,
+      })
+      .mockResolvedValue({ items: [], total: 0, counts });
+    vi.mocked(api.retryProcessing).mockResolvedValue({ requeued: 1 });
+    const user = userEvent.setup();
+    renderWithClient();
+
+    await user.click(await screen.findByRole("button", { name: "Retry Thumbnails" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry Thumbnails" })).not.toBeInTheDocument());
+    expect(screen.getByText("Re-queued 1 item.")).toBeInTheDocument();
+  });
+
   it("renders nothing without failures", async () => {
     arrange(admin);
     vi.mocked(api.listProcessingFailures).mockResolvedValue({ items: [], total: 0, counts });

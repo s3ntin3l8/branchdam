@@ -1124,8 +1124,13 @@ function invalidateFaceQueries(queryClient: QueryClient) {
   }
 }
 
-export function useFaceStatus(options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: ["face-status"], queryFn: api.getFaceStatus, enabled: options.enabled ?? true });
+export function useFaceStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+  return useQuery({
+    queryKey: ["face-status"],
+    queryFn: api.getFaceStatus,
+    enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval,
+  });
 }
 
 // The smart search status (docs/smart-search.md): whether it is on, whether
@@ -1331,6 +1336,8 @@ export function useAssetProcessingFailures(assetId: number, enabled: boolean) {
     // One row per worker at most, so a single page holds them all.
     queryFn: () => api.listProcessingFailures({ assetId }),
     enabled,
+    // A worker failing again does not broadcast, so poll while rows are shown.
+    refetchInterval: (query) => (query.state.data?.items.length ? 10_000 : false),
   });
 }
 

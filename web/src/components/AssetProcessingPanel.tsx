@@ -11,18 +11,20 @@ export default function AssetProcessingPanel({ assetId }: { assetId: number }) {
 
   if (!isAdmin) return null;
   const items = data?.items ?? [];
-  if (!isError && items.length === 0) return null;
+  // The confirmation outlives the last row (a retried thumbnail leaves the list).
+  if (!isError && items.length === 0 && !retry.isSuccess) return null;
 
   return (
     <section aria-labelledby="asset-processing-heading">
       <h2 id="asset-processing-heading" className="mb-2 text-sm font-medium text-neutral-400">
         Failed processing steps
       </h2>
-      {items.length === 0 ? (
+      {isError && items.length === 0 && (
         <p role="alert" className="text-sm text-red-400">
           Couldn't load processing failures.
         </p>
-      ) : (
+      )}
+      {items.length > 0 && (
         <ul className="divide-y divide-neutral-800 rounded border border-neutral-800 px-3 text-sm">
           {items.map((item) => (
             <li key={item.worker} className="flex items-start justify-between gap-4 py-2">

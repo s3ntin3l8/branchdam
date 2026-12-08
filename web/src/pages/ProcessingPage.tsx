@@ -34,7 +34,7 @@ function useWorkerFigures(enabled: boolean) {
   const ocr = useOcrStatus(options);
   const smart = useSmartSearchStatus(options);
   const llm = useLLMStatus(options);
-  const faces = useFaceStatus({ enabled });
+  const faces = useFaceStatus(options);
   const queries = [transcribe, ocr, smart, llm, faces];
 
   const figures: Partial<Record<ProcessingWorker, Figures>> = {

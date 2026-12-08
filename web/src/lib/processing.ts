@@ -23,8 +23,8 @@ export const PROCESSING_WORKER_LABELS: Record<ProcessingWorker, string> = {
   rehash: "Rehash",
 };
 
-// A retry resets the attempt count while the item stays listed until the
-// worker reaches it.
+// A retry of most workers resets the attempt count while the item stays
+// listed until the worker reaches it. Hash backfill and rehash keep theirs.
 export function processingAttemptsLabel(item: ProcessingFailure): string {
   return item.attempts === 0 ? "Queued" : String(item.attempts);
 }
