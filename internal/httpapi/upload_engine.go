@@ -1019,8 +1019,8 @@ func (s *Server) findCompanionMasterDir(
 		if err != nil {
 			if s.log != nil {
 				s.log.Warn("upload: companion master lookup failed",
-					"err", sanitizeForLog(err.Error()),
-					"filename", sanitizeForLog(companionFilename))
+					"storageLocationID", targetLoc.ID,
+					"err", sanitizeForLog(err.Error()))
 			}
 			return "", false
 		}
@@ -1045,8 +1045,8 @@ func (s *Server) findCompanionMasterDir(
 		if err != nil {
 			if s.log != nil {
 				s.log.Warn("upload: companion master lookup failed",
-					"err", sanitizeForLog(err.Error()),
-					"filename", sanitizeForLog(companionFilename))
+					"storageLocationID", targetLoc.ID,
+					"err", sanitizeForLog(err.Error()))
 			}
 			return "", false
 		}
