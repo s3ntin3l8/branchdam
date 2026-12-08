@@ -9,6 +9,7 @@
 package naming
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -16,6 +17,40 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
+
+// IsCompanion reports whether a filename is a sidecar or DJI proxy.
+func IsCompanion(filename string) bool {
+	ext := path.Ext(filename)
+	return mediatype.IsSidecar(ext) || strings.EqualFold(ext, ".lrf")
+}
+
+// PreferredCompanionMatch marks an explicit XMP master filename or a video
+// matching a DJI companion.
+const PreferredCompanionMatch = 2
+
+// CompanionMasterPriority returns 0 for no match, 1 for a matching stem,
+// or PreferredCompanionMatch for a stronger match.
+func CompanionMasterPriority(masterName, companionName string) int {
+	if IsCompanion(masterName) {
+		return 0
+	}
+	companionExt := path.Ext(companionName)
+	companionBase := strings.TrimSuffix(companionName, companionExt)
+	masterExt := path.Ext(masterName)
+	if strings.EqualFold(companionExt, ".xmp") && strings.EqualFold(masterName, companionBase) {
+		return PreferredCompanionMatch
+	}
+	if !strings.EqualFold(strings.TrimSuffix(masterName, masterExt), companionBase) {
+		return 0
+	}
+	switch strings.ToLower(companionExt) {
+	case ".srt", ".lrf":
+		if mediatype.IsVideo(masterExt) {
+			return PreferredCompanionMatch
+		}
+	}
+	return 1
+}
 
 // SuffixKind classifies the suffix Analyze stripped off a filename, if any.
 // This is what internal/graph's FilenameStemResolver gates on: an "index"

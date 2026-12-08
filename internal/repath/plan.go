@@ -1,6 +1,5 @@
-// Package repath plans and applies archive reorganisations against
-// ingest.namingTemplate. Plan mutates neither disk nor DB; Runner applies a
-// previewed plan.
+// Package repath plans (and in a future change, applies) archive
+// reorganisations against ingest.namingTemplate without mutating disk or DB.
 package repath
 
 import (
@@ -64,11 +63,6 @@ type Counts struct {
 type PlanResult struct {
 	Items  []Item
 	Counts Counts
-
-	// groups splits Items into stem groups, which apply moves as one unit.
-	// stored holds each node row's file_path as stored, by item From.
-	groups [][]Item
-	stored map[string]string
 }
 
 // PlanParams configures a dry-run re-path plan for one location.
@@ -228,22 +222,22 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 		sort.Slice(g.members, func(i, j int) bool {
 			return g.members[i].from < g.members[j].from
 		})
-		evaluateGroup(locRoot, realRoot, g, tpl)
-		if g.inPlace {
-			continue
-		}
-		if g.moving {
-			for _, m := range g.members {
-				targetCounts[m.to]++
+		for _, targetGroup := range evaluateGroup(locRoot, realRoot, g, tpl) {
+			if targetGroup.inPlace {
+				continue
 			}
+			if targetGroup.moving {
+				for _, m := range targetGroup.members {
+					targetCounts[m.to]++
+				}
+			}
+			orderedGroups = append(orderedGroups, targetGroup)
 		}
-		orderedGroups = append(orderedGroups, g)
 	}
 
 	// Pass 2: check collisions and read-only status across all moving groups.
 	res := &PlanResult{
-		Items:  make([]Item, 0),
-		stored: make(map[string]string),
+		Items: make([]Item, 0),
 	}
 	readOnly := params.Location.ReadOnly != 0
 
@@ -264,12 +258,10 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 			}
 		}
 
-		first := len(res.Items)
 		for _, m := range g.members {
 			var nodeID int64
 			if m.node != nil {
 				nodeID = m.node.ID
-				res.stored[m.from] = m.node.FilePath
 			}
 			res.Items = append(res.Items, Item{
 				NodeID: nodeID,
@@ -289,7 +281,6 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 				res.Counts.Skipped++
 			}
 		}
-		res.groups = append(res.groups, res.Items[first:len(res.Items):len(res.Items)])
 	}
 
 	return res, nil
@@ -374,77 +365,126 @@ func walkDisk(ctx context.Context, locRoot, walkRoot string, diskFiles map[strin
 	})
 }
 
-func evaluateGroup(locRoot, realRoot string, g *group, tpl string) {
+func evaluateGroup(locRoot, realRoot string, g *group, tpl string) []*group {
+	primary, reason := groupPrimary(g)
+	if reason != "" {
+		g.status, g.reason = StatusSkipped, reason
+		return []*group{g}
+	}
+
+	type target struct {
+		dir    string
+		reason string
+	}
+	rendered := make(map[*member]target)
+	for _, m := range g.members {
+		if m == primary || (m.node != nil && mediaRank(m.fileName) < 5 && !naming.IsCompanion(m.fileName)) {
+			dir, reason := renderTargetDir(tpl, m)
+			rendered[m] = target{dir: dir, reason: reason}
+		}
+	}
+
+	// Assign members in source order so group splits preserve deterministic pagination.
+	var groups []*group
+	byTarget := make(map[target]*group)
+	for _, m := range g.members {
+		dest, ok := rendered[m]
+		if !ok {
+			master := primary
+			if naming.IsCompanion(m.fileName) {
+				master = selectCompanionMaster(g.members, m, primary)
+			}
+			dest = rendered[master]
+		}
+		dstGroup, ok := byTarget[dest]
+		if !ok {
+			dstGroup = &group{key: g.key}
+			switch {
+			case dest.reason != "":
+				dstGroup.status, dstGroup.reason = StatusSkipped, dest.reason
+			case dest.dir == g.key.dir:
+				dstGroup.inPlace = true
+			default:
+				if reason := validateTargetDir(locRoot, realRoot, dest.dir); reason != "" {
+					dstGroup.status, dstGroup.reason = StatusSkipped, reason
+				} else {
+					dstGroup.moving = true
+				}
+			}
+			byTarget[dest] = dstGroup
+			groups = append(groups, dstGroup)
+		}
+		if dstGroup.moving {
+			m.to = path.Join(dest.dir, m.fileName)
+		}
+		dstGroup.members = append(dstGroup.members, m)
+	}
+	return groups
+}
+
+func groupPrimary(g *group) (*member, string) {
 	for _, m := range g.members {
 		if isProjectFile(m.fileName) {
-			g.status = StatusSkipped
-			g.reason = fmt.Sprintf("group contains project file %s", m.fileName)
-			return
+			return nil, fmt.Sprintf("group contains project file %s", m.fileName)
 		}
 	}
 	for _, m := range g.members {
 		if m.node != nil && m.node.LifecycleState != "ACTIVE" && m.node.LifecycleState != "HIDDEN" {
-			g.status = StatusSkipped
-			g.reason = fmt.Sprintf("member %s has lifecycle state %s", m.fileName, m.node.LifecycleState)
-			return
+			return nil, fmt.Sprintf("member %s has lifecycle state %s", m.fileName, m.node.LifecycleState)
 		}
 	}
 
 	primary := selectPrimaryMember(g.members)
 	if primary == nil {
-		g.status = StatusSkipped
-		g.reason = "no primary media file in group"
-		return
+		return nil, "no primary media file in group"
 	}
 	if primary.node == nil {
-		g.status = StatusSkipped
-		g.reason = "primary media file is not indexed"
-		return
+		return nil, "primary media file is not indexed"
 	}
-	capturedAtUnix := primary.node.CapturedAtUnix
-	if primary.node.UploadCapturedAtUnix.Valid && primary.node.UploadCapturedAtUnix.Int64 != 0 {
-		capturedAtUnix = primary.node.UploadCapturedAtUnix
+	return primary, ""
+}
+
+func selectCompanionMaster(members []*member, companion, primary *member) *member {
+	best := primary
+	bestPriority := naming.CompanionMasterPriority(primary.fileName, companion.fileName)
+	for _, candidate := range members {
+		if candidate.node == nil || mediaRank(candidate.fileName) >= 5 {
+			continue
+		}
+		priority := naming.CompanionMasterPriority(candidate.fileName, companion.fileName)
+		// Prefer the newest explicit filename or video match, as upload does.
+		if priority > bestPriority ||
+			(priority == naming.PreferredCompanionMatch && priority == bestPriority && candidate.node.ID > best.node.ID) {
+			best, bestPriority = candidate, priority
+		}
+	}
+	return best
+}
+
+func renderTargetDir(tpl string, m *member) (dir, reason string) {
+	capturedAtUnix := m.node.CapturedAtUnix
+	if m.node.UploadCapturedAtUnix.Valid && m.node.UploadCapturedAtUnix.Int64 != 0 {
+		capturedAtUnix = m.node.UploadCapturedAtUnix
 	}
 	if !capturedAtUnix.Valid || capturedAtUnix.Int64 == 0 {
-		g.status = StatusSkipped
-		g.reason = "missing capture time"
-		return
+		return "", "missing capture time"
 	}
-
-	cameraModel := primary.node.CameraModel.String
-	if primary.node.UploadCameraModel.Valid && primary.node.UploadCameraModel.String != "" {
-		cameraModel = primary.node.UploadCameraModel.String
+	cameraModel := m.node.CameraModel.String
+	if m.node.UploadCameraModel.Valid && m.node.UploadCameraModel.String != "" {
+		cameraModel = m.node.UploadCameraModel.String
 	}
-
 	rendered := naming.RenderPath(tpl, naming.TemplateVars{
 		CapturedAt:   time.Unix(capturedAtUnix.Int64, 0).UTC(),
-		CameraMake:   primary.node.CameraMake.String,
+		CameraMake:   m.node.CameraMake.String,
 		CameraModel:  cameraModel,
-		LensModel:    primary.node.LensModel.String,
-		OriginalName: primary.fileName,
+		LensModel:    m.node.LensModel.String,
+		OriginalName: m.fileName,
 	})
 	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))
 	if !filepath.IsLocal(filepath.FromSlash(cleanRel)) {
-		g.status = StatusSkipped
-		g.reason = "rendered target path escapes location root"
-		return
+		return "", "rendered target path escapes location root"
 	}
-
-	targetDir := dirOf(cleanRel)
-	if targetDir == g.key.dir {
-		g.inPlace = true
-		return
-	}
-	if reason := validateTargetDir(locRoot, realRoot, targetDir); reason != "" {
-		g.status = StatusSkipped
-		g.reason = reason
-		return
-	}
-
-	for _, m := range g.members {
-		m.to = path.Join(targetDir, m.fileName)
-	}
-	g.moving = true
+	return dirOf(cleanRel), ""
 }
 
 func checkGroupCollision(locRoot string, g *group, targetCounts map[string]int, livePaths map[string]bool) string {
@@ -490,17 +530,17 @@ func preferMember(a, b *member) bool {
 
 func mediaRank(fileName string) int {
 	ext := strings.ToLower(path.Ext(fileName))
+	if ext == ".lrf" {
+		return 4
+	}
 	if mediatype.IsRaw(ext) {
 		return 1
 	}
 	if mediatype.IsVideo(ext) {
-		if ext == ".lrf" {
-			return 3
-		}
 		return 2
 	}
 	if mediatype.IsImage(ext) {
-		return 4
+		return 3
 	}
 	return 5
 }

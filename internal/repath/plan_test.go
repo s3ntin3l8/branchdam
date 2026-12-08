@@ -129,7 +129,8 @@ func TestPlan_GroupingAndPrimarySelection(t *testing.T) {
 	ts := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC).Unix()
 	tsOther := time.Date(2025, 6, 16, 12, 0, 0, 0, time.UTC).Unix()
 
-	// RAW + JPEG + .CR2.xmp + unindexed .srt on disk -> RAW is primary.
+	// RAW and JPEG render from their own metadata. The XMP and the
+	// unindexed SRT (with no video match) follow the RAW.
 	rawNode := seedNode(t, database, loc, nodeSeed{
 		relPath:      "unsorted/IMG_001.CR2",
 		capturedAt:   int64Ptr(ts),
@@ -211,7 +212,7 @@ func TestPlan_GroupingAndPrimarySelection(t *testing.T) {
 	assert.Equal(t, Item{
 		NodeID: jpgNode.ID,
 		From:   "unsorted/IMG_001.JPG",
-		To:     "2025/2025-06-15_EOS R5/IMG_001.JPG",
+		To:     "2025/2025-06-16_Other/IMG_001.JPG",
 		Status: StatusMove,
 	}, byFrom["unsorted/IMG_001.JPG"])
 	assert.Equal(t, Item{

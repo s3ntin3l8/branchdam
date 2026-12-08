@@ -238,21 +238,30 @@ func TestAgentUpload_TimeMediaTypeAndLensTemplate(t *testing.T) {
 	videoPath := upload(srv, "DJI_0004.MP4", video, &capturedAt)
 	assert.Equal(t, "video/DJI 24mm_2.8/2026-08-15/01-02-03/DJI_0004.MP4", videoPath)
 
+	// DJI footage and stills can share a stem. The newer still must not
+	// take the video's flight log or low-resolution proxy.
+	photo := "EXIF:Model=Alpha1\nEXIF:LensModel=FE 35mm\nEXIF:DateTimeOriginal=2026:08:16 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n"
+	photoPath := upload(srv, "DJI_0004.JPG", photo, nil)
+	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/DJI_0004.JPG", photoPath)
+
 	srt := "1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n"
 	srtPath := upload(srv, "DJI_0004.SRT", srt, nil)
 	assert.Equal(t, filepath.Join(filepath.Dir(videoPath), "DJI_0004.SRT"), srtPath)
+	lrfPath := upload(srv, "DJI_0004.LRF", "low-resolution proxy", nil)
+	assert.Equal(t, filepath.Join(filepath.Dir(videoPath), "DJI_0004.LRF"), lrfPath)
 
-	photo := "EXIF:Model=Alpha1\nEXIF:LensModel=FE 35mm\nEXIF:DateTimeOriginal=2026:08:16 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n"
-	photoPath := upload(srv, "IMG_0004.JPG", photo, nil)
-	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0004.JPG", photoPath)
-	for _, rel := range []string{videoPath, srtPath, photoPath} {
+	// An explicit master filename wins over a newer stem-only match.
+	upload(srv, "DJI_0004.JPG.MP4", "different video", &capturedAt)
+	xmpPath := upload(srv, "DJI_0004.JPG.xmp", "<xmp/>", nil)
+	assert.Equal(t, filepath.Join(filepath.Dir(photoPath), "DJI_0004.JPG.xmp"), xmpPath)
+	for _, rel := range []string{videoPath, photoPath, srtPath, lrfPath, xmpPath} {
 		assert.FileExists(t, filepath.Join(archiveDir, rel))
 	}
 }
 
 func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 	installUploadExiftoolDouble(t)
-	legacy, loc, _ := setupUploadTestArchive(t)
+	legacy, loc, root := setupUploadTestArchive(t)
 	legacy.prober = probe.New()
 	current, _, _ := setupUploadTestArchive(t)
 	current.prober = probe.New()
@@ -261,31 +270,70 @@ func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 		Ingest: config.Ingest{NamingTemplate: template},
 	}}
 
-	const src = "EXIF:Model=Alpha1\nEXIF:LensModel=FE 35mm\nEXIF:DateTimeOriginal=2026:08:16 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n"
-	upload := func(srv *Server) *UploadResult {
+	const metadata = "EXIF:Model=Alpha1\nEXIF:DateTimeOriginal=2026:08:16 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n"
+	upload := func(srv *Server, filename, payload string) *UploadResult {
 		t.Helper()
 		res, err := srv.processUploadedStream(context.Background(), UploadParams{
-			Filename:            "IMG_0005.JPG",
-			Body:                strings.NewReader(src),
+			Filename:            filename,
+			Body:                strings.NewReader(payload),
 			ApplyNamingTemplate: true,
+			CreatorAgentID:      "repath-test-agent",
 		})
 		require.NoError(t, err)
 		return res
 	}
-	stored := upload(legacy)
-	newUpload := upload(current)
-	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0005.JPG", newUpload.RelativePath)
+	storedOlderVideo := upload(legacy, "IMG_0005.MOV", metadata+"EXIF:LensModel=FE 50mm\n")
+	storedPhoto := upload(legacy, "IMG_0005.JPG", metadata+"EXIF:LensModel=FE 35mm\n")
+	storedVideo := upload(legacy, "IMG_0005.MP4", metadata+"EXIF:LensModel=FE 24mm\n")
+	sourceDir := filepath.Dir(storedPhoto.RelativePath)
+	require.Equal(t, sourceDir, filepath.Dir(storedVideo.RelativePath))
+	require.Equal(t, sourceDir, filepath.Dir(storedOlderVideo.RelativePath))
+	newOlderVideo := upload(current, "IMG_0005.MOV", metadata+"EXIF:LensModel=FE 50mm\n")
+	newPhoto := upload(current, "IMG_0005.JPG", metadata+"EXIF:LensModel=FE 35mm\n")
+	newVideo := upload(current, "IMG_0005.MP4", metadata+"EXIF:LensModel=FE 24mm\n")
+	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0005.JPG", newPhoto.RelativePath)
+	assert.Equal(t, "video/FE 24mm/2026-08-16/04-05-06/IMG_0005.MP4", newVideo.RelativePath)
+
+	want := []repath.Item{
+		{NodeID: storedOlderVideo.NodeID, From: storedOlderVideo.RelativePath, To: newOlderVideo.RelativePath, Status: repath.StatusMove},
+		{NodeID: storedPhoto.NodeID, From: storedPhoto.RelativePath, To: newPhoto.RelativePath, Status: repath.StatusMove},
+		{NodeID: storedVideo.NodeID, From: storedVideo.RelativePath, To: newVideo.RelativePath, Status: repath.StatusMove},
+	}
+	for _, companion := range []struct{ name, payload string }{
+		{"IMG_0005.SRT", "1\n00:00:00,000 --> 00:00:01,000\nflight log\n"},
+		{"IMG_0005.JPG.xmp", "<xmp/>"},
+	} {
+		from := filepath.Join(sourceDir, companion.name)
+		require.NoError(t, os.WriteFile(filepath.Join(root, from), []byte(companion.payload), 0o644))
+		newUpload := upload(current, companion.name, companion.payload)
+		want = append(want, repath.Item{From: from, To: newUpload.RelativePath, Status: repath.StatusMove})
+	}
 	plan, err := repath.Plan(context.Background(), legacy.db.Reader, repath.PlanParams{
 		Location:       *loc,
 		NamingTemplate: template,
 	})
 	require.NoError(t, err)
-	require.Equal(t, []repath.Item{{
-		NodeID: stored.NodeID,
-		From:   stored.RelativePath,
-		To:     newUpload.RelativePath,
-		Status: repath.StatusMove,
-	}}, plan.Items)
+	require.ElementsMatch(t, want, plan.Items)
+
+	// A collision blocks the photo and its XMP together. The same-stem
+	// video and flight log still have a clear destination.
+	occupied := filepath.Join(root, newPhoto.RelativePath)
+	require.NoError(t, os.MkdirAll(filepath.Dir(occupied), 0o755))
+	require.NoError(t, os.WriteFile(occupied, []byte("occupied"), 0o644))
+	plan, err = repath.Plan(context.Background(), legacy.db.Reader, repath.PlanParams{
+		Location:       *loc,
+		NamingTemplate: template,
+		PathPrefix:     sourceDir,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, repath.Counts{Move: 3, Collision: 2}, plan.Counts)
+	for _, item := range plan.Items {
+		if filepath.Dir(item.To) == filepath.Dir(newPhoto.RelativePath) {
+			assert.Equal(t, repath.StatusCollision, item.Status, item.From)
+		} else {
+			assert.Equal(t, repath.StatusMove, item.Status, item.From)
+		}
+	}
 }
 
 func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {
