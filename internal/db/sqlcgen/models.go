@@ -317,6 +317,8 @@ type MediaNode struct {
 	CaptureClockOffsetSeconds int64
 	CapturedAtCorrectedUnix   sql.NullInt64
 	CameraMake                sql.NullString
+	UploadCameraModel         sql.NullString
+	UploadCapturedAtUnix      sql.NullInt64
 }
 
 type MediaNodesFt struct {

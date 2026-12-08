@@ -401,16 +401,25 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) {
 		g.reason = "primary media file is not indexed"
 		return
 	}
-	if !primary.node.CapturedAtUnix.Valid || primary.node.CapturedAtUnix.Int64 == 0 {
+	capturedAtUnix := primary.node.CapturedAtUnix
+	if primary.node.UploadCapturedAtUnix.Valid && primary.node.UploadCapturedAtUnix.Int64 != 0 {
+		capturedAtUnix = primary.node.UploadCapturedAtUnix
+	}
+	if !capturedAtUnix.Valid || capturedAtUnix.Int64 == 0 {
 		g.status = StatusSkipped
 		g.reason = "missing capture time"
 		return
 	}
 
+	cameraModel := primary.node.CameraModel.String
+	if primary.node.UploadCameraModel.Valid && primary.node.UploadCameraModel.String != "" {
+		cameraModel = primary.node.UploadCameraModel.String
+	}
+
 	rendered := naming.RenderPath(tpl, naming.TemplateVars{
-		CapturedAt:   time.Unix(primary.node.CapturedAtUnix.Int64, 0).UTC(),
+		CapturedAt:   time.Unix(capturedAtUnix.Int64, 0).UTC(),
 		CameraMake:   primary.node.CameraMake.String,
-		CameraModel:  primary.node.CameraModel.String,
+		CameraModel:  cameraModel,
 		OriginalName: primary.fileName,
 	})
 	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))

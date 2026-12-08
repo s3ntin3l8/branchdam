@@ -193,10 +193,23 @@ symlinked directory or a path under a regular file) or escapes the location root
 (derived from `http.writeTimeoutSecs` and capped at `10s`; exceeding it answers `504`).
 
 **Target calculation.** Each group's target directory is rendered with
-`naming.RenderPath(ingest.namingTemplate, ...)` from the primary node's stored
-`captured_at_unix` in UTC (without camera clock offsets), `camera_make`, `camera_model`, and
-`file_name`. A primary without a capture time is marked `skipped` (never substituted with the
-current time).
+`naming.RenderPath(ingest.namingTemplate, ...)` from the primary node's effective capture time in UTC
+(without camera clock offsets), `camera_make`, effective camera model, and `file_name`:
+
+- **Precedence:** for nodes placed by an upload using `ingest.namingTemplate`, the planner prefers
+  the stored upload naming inputs (`upload_captured_at_unix`, `upload_camera_model`) over the probed
+  `captured_at_unix` and `camera_model` columns. This keeps freshly uploaded files whose client-supplied
+  `X-Camera-Model` or `X-Capture-Timestamp` headers disagreed with embedded EXIF in place on a dry run
+  with the same template, while preserving the probed EXIF values on `media_nodes`.
+- **Existing and scanned nodes:** nodes created before `upload_*` columns existed, nodes indexed by a
+  directory scan, and uploads that did not use `ingest.namingTemplate` have `NULL` upload naming inputs
+  and fall back directly to `captured_at_unix` and `camera_model`.
+- **Explicit metadata corrections:** when `camera_model` or `captured_at_unix` is later updated (for
+  example via `reconcilePromotedColumns` after an EXIF edit or `inherit-metadata`, or via
+  capture-timezone backfill), the corresponding `upload_*` column is cleared so the planner reflects
+  the corrected metadata.
+
+A primary without a capture time is marked `skipped` (never substituted with the current time).
 
 **Grouping rules.** Files in the same directory sharing a case-insensitive stem (filename without
 extension, plus `<name>.<ext>.xmp` sidecars) are merged from disk and the database into one group,

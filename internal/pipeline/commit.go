@@ -631,12 +631,16 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 		FilenameStem:       nullString(naming.Stem(r.FileName)),
 		SourcePathHash:     sourcePathHash,
 		UploadedByUserID:   sql.NullInt64{Int64: uploadedByUserID, Valid: uploadedByUserID != 0},
+		UploadCameraModel:  nullString(r.UploadCameraModel),
 	}
 	if r.PHash != nil {
 		params.Phash = sql.NullInt64{Int64: *r.PHash, Valid: true}
 	}
 	if r.CapturedAt != nil {
 		params.CapturedAtUnix = sql.NullInt64{Int64: r.CapturedAt.Unix(), Valid: true}
+	}
+	if r.UploadCapturedAtUnix != nil {
+		params.UploadCapturedAtUnix = sql.NullInt64{Int64: *r.UploadCapturedAtUnix, Valid: true}
 	}
 
 	node, err := q.InsertMediaNode(ctx, params)
