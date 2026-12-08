@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -36,15 +36,37 @@ const items: ProcessingFailure[] = [
   { worker: "ocr", assetId: 8, path: "/archive/b.arw", error: "timeout", attempts: 0, lastAttemptAt: null },
 ];
 
+const ocrStatus = {
+  enabled: true, configured: true, reachable: true, minConfidence: 50, maxFramesPerClip: 10,
+  scanned: 21, backlog: 22, failed: 2, skipped: 23,
+};
+const transcribeStatus = {
+  enabled: true, configured: true, reachable: true, model: "m", transcribed: 11, backlog: 12, failed: 0, skipped: 13,
+};
+const smartSearchStatus = {
+  enabled: true, configured: true, reachable: true, model: "m", reindexing: false,
+  indexed: 31, backlog: 32, failed: 0, skipped: 33,
+};
+const llmStatus = {
+  enabled: true, summariesEnabled: true, configured: true, reachable: true, model: "m", host: "h",
+  privateEndpoint: true, summarized: 41, backlog: 42, failed: 0,
+};
+const faceStatus = {
+  enabled: true, configured: true, reachable: true, model: "m", modelMismatch: false,
+  scans: { DONE: 51, SKIPPED: 53 }, review: 0,
+};
+const enableWorkerHint = "Turn this worker on in Settings to process failed items.";
+
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <ProcessingPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 describe("ProcessingPage", () => {
@@ -53,25 +75,11 @@ describe("ProcessingPage", () => {
     vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true });
     vi.mocked(api.listProcessingFailures).mockResolvedValue({ items, total: 2, counts });
     vi.mocked(api.retryProcessing).mockResolvedValue({ requeued: 1 });
-    vi.mocked(api.getTranscribeStatus).mockResolvedValue({
-      enabled: true, configured: true, reachable: true, model: "m", transcribed: 11, backlog: 12, failed: 0, skipped: 13,
-    });
-    vi.mocked(api.getOcrStatus).mockResolvedValue({
-      enabled: true, configured: true, reachable: true, minConfidence: 50, maxFramesPerClip: 10,
-      scanned: 21, backlog: 22, failed: 2, skipped: 23,
-    });
-    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({
-      enabled: true, configured: true, reachable: true, model: "m", reindexing: false,
-      indexed: 31, backlog: 32, failed: 0, skipped: 33,
-    });
-    vi.mocked(api.getLLMStatus).mockResolvedValue({
-      enabled: true, summariesEnabled: true, configured: true, reachable: true, model: "m", host: "h",
-      privateEndpoint: true, summarized: 41, backlog: 42, failed: 0,
-    });
-    vi.mocked(api.getFaceStatus).mockResolvedValue({
-      enabled: true, configured: true, reachable: true, model: "m", modelMismatch: false,
-      scans: { DONE: 51, SKIPPED: 53 }, review: 0,
-    });
+    vi.mocked(api.getTranscribeStatus).mockResolvedValue(transcribeStatus);
+    vi.mocked(api.getOcrStatus).mockResolvedValue(ocrStatus);
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue(smartSearchStatus);
+    vi.mocked(api.getLLMStatus).mockResolvedValue(llmStatus);
+    vi.mocked(api.getFaceStatus).mockResolvedValue(faceStatus);
   });
 
   it("lists failed items with their error, attempts and asset link", async () => {
@@ -98,6 +106,77 @@ describe("ProcessingPage", () => {
     await waitFor(() => expect(cells("ocr")).toEqual(["21", "22", "23", "2"]));
     await waitFor(() => expect(cells("summaries")).toEqual(["41", "42", "—", "0"]));
     expect(cells("thumbnails")).toEqual(["—", "—", "—", "1"]);
+  });
+
+  it.each([true, false])("explains retry availability when OCR enabled is %s", async (enabled) => {
+    vi.mocked(api.getOcrStatus).mockResolvedValue({ ...ocrStatus, enabled });
+    renderPage();
+    const ocrRow = within(screen.getByTestId("processing-worker-ocr"));
+    await ocrRow.findByText("21");
+    if (enabled) {
+      expect(ocrRow.queryByText("Off")).not.toBeInTheDocument();
+      expect(ocrRow.queryByText(enableWorkerHint)).not.toBeInTheDocument();
+    } else {
+      expect(ocrRow.getByText("Off")).toBeInTheDocument();
+      expect(ocrRow.getByText(enableWorkerHint)).toBeInTheDocument();
+      expect(ocrRow.getByRole("rowheader", { name: /^OCR Off\b/ })).toBeInTheDocument();
+    }
+    expect(await ocrRow.findByRole("button", { name: "Retry all failed: OCR" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Retry OCR for /archive/a.arw" })).toBeEnabled();
+  });
+
+  it("does not mark OCR off while its status is loading", async () => {
+    vi.mocked(api.getOcrStatus).mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await screen.findByRole("link", { name: "/archive/a.arw" });
+    expect(screen.getByRole("region", { name: "Worker status" })).toHaveAttribute("data-figures-loading");
+    expect(within(screen.getByTestId("processing-worker-ocr")).queryByText("Off")).not.toBeInTheDocument();
+  });
+
+  it.each(["enabled", "summariesEnabled"] as const)("marks summaries off with %s disabled", async (flag) => {
+    vi.mocked(api.getLLMStatus).mockResolvedValue({ ...llmStatus, [flag]: false });
+    vi.mocked(api.listProcessingFailures).mockResolvedValue({ items, total: 2, counts: { ...counts, summaries: 1 } });
+    renderPage();
+    const row = within(screen.getByTestId("processing-worker-summaries"));
+    expect(await row.findByText("Off")).toBeInTheDocument();
+    expect(await row.findByText(enableWorkerHint)).toBeInTheDocument();
+  });
+
+  it("marks disabled transcription, smart search and faces off without a hint when they have no failures", async () => {
+    vi.mocked(api.getTranscribeStatus).mockResolvedValue({ ...transcribeStatus, enabled: false });
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ ...smartSearchStatus, enabled: false });
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ ...faceStatus, enabled: false });
+    renderPage();
+    await screen.findByRole("link", { name: "/archive/a.arw" });
+    for (const worker of ["transcription", "smartSearch", "faces"]) {
+      const row = within(screen.getByTestId(`processing-worker-${worker}`));
+      expect(await row.findByText("Off")).toBeInTheDocument();
+      expect(row.queryByText(enableWorkerHint)).not.toBeInTheDocument();
+    }
+  });
+
+  it("does not mark OCR off when its status fails to load", async () => {
+    vi.mocked(api.getOcrStatus).mockRejectedValue(new Error("status unavailable"));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Some worker status figures could not be loaded.");
+    expect(within(screen.getByTestId("processing-worker-ocr")).queryByText("Off")).not.toBeInTheDocument();
+  });
+
+  it("keeps the last OCR status and hint when refreshing its status fails", async () => {
+    vi.mocked(api.getOcrStatus).mockResolvedValue({ ...ocrStatus, enabled: false });
+    const queryClient = renderPage();
+    const row = within(screen.getByTestId("processing-worker-ocr"));
+    expect(await row.findByText(enableWorkerHint)).toBeInTheDocument();
+
+    vi.mocked(api.getOcrStatus).mockRejectedValue(new Error("status unavailable"));
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["ocr-status"] });
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Some worker status figures could not be loaded.");
+    expect(row.getByText("21")).toBeInTheDocument();
+    expect(row.getByText("Off")).toBeInTheDocument();
+    expect(row.getByText(enableWorkerHint)).toBeInTheDocument();
   });
 
   it("filters by worker", async () => {
