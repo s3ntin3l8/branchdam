@@ -378,7 +378,7 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) []*group {
 	}
 	rendered := make(map[*member]target)
 	for _, m := range g.members {
-		if m == primary || (m.node != nil && mediaRank(m.fileName) < 5 && !naming.IsCompanion(m.fileName)) {
+		if m == primary || (m.node != nil && !naming.IsCompanion(m.fileName)) {
 			dir, reason := renderTargetDir(tpl, m)
 			rendered[m] = target{dir: dir, reason: reason}
 		}
@@ -448,13 +448,13 @@ func selectCompanionMaster(members []*member, companion, primary *member) *membe
 	best := primary
 	bestPriority := naming.CompanionMasterPriority(primary.fileName, companion.fileName)
 	for _, candidate := range members {
-		if candidate.node == nil || mediaRank(candidate.fileName) >= 5 {
+		if candidate.node == nil {
 			continue
 		}
 		priority := naming.CompanionMasterPriority(candidate.fileName, companion.fileName)
-		// Prefer the newest explicit filename or video match, as upload does.
+		// Prefer the newest node among equally good matches, as upload does.
 		if priority > bestPriority ||
-			(priority == naming.PreferredCompanionMatch && priority == bestPriority && candidate.node.ID > best.node.ID) {
+			(priority > 0 && priority == bestPriority && candidate.node.ID > best.node.ID) {
 			best, bestPriority = candidate, priority
 		}
 	}

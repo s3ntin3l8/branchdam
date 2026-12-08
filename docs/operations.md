@@ -192,9 +192,10 @@ symlinked directory or a path under a regular file) or escapes the location root
 `422`. For large archives, pass `pathPrefix` to scope the plan within the request timeout
 (derived from `http.writeTimeoutSecs` and capped at `10s`; exceeding it answers `504`).
 
-**Target calculation.** Each indexed master renders its target directory with
-`naming.RenderPath(ingest.namingTemplate, ...)` using its effective capture time in UTC
-(without camera clock offsets), `camera_make`, effective camera model, `lens_model`, and `file_name`.
+**Target calculation.** In each eligible group, the primary file and each indexed non-companion
+render their target directories with `naming.RenderPath(ingest.namingTemplate, ...)` using their
+effective capture time in UTC (without camera clock offsets), `camera_make`, effective camera model,
+`lens_model`, and `file_name`.
 The filename also determines the media type.
 
 - **Precedence:** for nodes placed by an upload using `ingest.namingTemplate`, the planner prefers
@@ -212,18 +213,18 @@ The filename also determines the media type.
   (`POST /api/v1/metadata/capture-timezone/backfill`) similarly invalidates a header-supplied
   `upload_captured_at_unix` whenever it changes `captured_at_unix`.
 
-A master without a capture time and the files that follow it are marked `skipped`.
+A file without a capture time and the files that follow it are marked `skipped`.
 
 **Grouping rules.** Files in the same directory sharing a case-insensitive stem (filename without
 extension, plus `<name>.<ext>.xmp` sidecars) are merged from disk and the database into one group,
 so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with their master:
 
 - **Companion placement:** an XMP sidecar with an explicit master filename follows that file.
-  DJI `.srt` and `.lrf` companions prefer a video. Ties among these preferred matches use the
-  newest indexed node by ID. Remaining files without their own target
-  follow the group's primary media file (still RAW, then video, then still image, then a
-  standalone `.lrf`). Masters with different destinations split into separate groups with
-  their companions. Each file keeps its filename.
+  DJI `.srt` and `.lrf` companions prefer a video. Ties among matches of equal priority use the
+  newest indexed node by ID. Files that have neither a target nor a match follow the group's
+  primary media file (still RAW, then video, then still image, then a standalone `.lrf`). Files
+  with different destinations split into separate groups with their companions. Each file keeps
+  its filename.
 - **Whole-group skips:** a stem group containing a project file (`.drp`, `.fcpxml`, `.edl`,
   `.prproj`, `.dam.json`), a member whose `lifecycle_state` is not `ACTIVE` or `HIDDEN`, no primary
   media file, or an unindexed primary is marked `skipped`. Each resulting target group is also

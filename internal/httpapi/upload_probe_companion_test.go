@@ -285,27 +285,34 @@ func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 	storedOlderVideo := upload(legacy, "IMG_0005.MOV", metadata+"EXIF:LensModel=FE 50mm\n")
 	storedPhoto := upload(legacy, "IMG_0005.JPG", metadata+"EXIF:LensModel=FE 35mm\n")
 	storedVideo := upload(legacy, "IMG_0005.MP4", metadata+"EXIF:LensModel=FE 24mm\n")
+	storedAudio := upload(legacy, "IMG_0005.WAV", metadata+"voice note\n")
 	sourceDir := filepath.Dir(storedPhoto.RelativePath)
 	require.Equal(t, sourceDir, filepath.Dir(storedVideo.RelativePath))
 	require.Equal(t, sourceDir, filepath.Dir(storedOlderVideo.RelativePath))
+	require.Equal(t, sourceDir, filepath.Dir(storedAudio.RelativePath))
 	newOlderVideo := upload(current, "IMG_0005.MOV", metadata+"EXIF:LensModel=FE 50mm\n")
 	newPhoto := upload(current, "IMG_0005.JPG", metadata+"EXIF:LensModel=FE 35mm\n")
 	newVideo := upload(current, "IMG_0005.MP4", metadata+"EXIF:LensModel=FE 24mm\n")
+	newAudio := upload(current, "IMG_0005.WAV", metadata+"voice note\n")
 	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0005.JPG", newPhoto.RelativePath)
 	assert.Equal(t, "video/FE 24mm/2026-08-16/04-05-06/IMG_0005.MP4", newVideo.RelativePath)
+	assert.Equal(t, "other/unknown_lens/2026-08-16/04-05-06/IMG_0005.WAV", newAudio.RelativePath)
 
 	want := []repath.Item{
 		{NodeID: storedOlderVideo.NodeID, From: storedOlderVideo.RelativePath, To: newOlderVideo.RelativePath, Status: repath.StatusMove},
 		{NodeID: storedPhoto.NodeID, From: storedPhoto.RelativePath, To: newPhoto.RelativePath, Status: repath.StatusMove},
 		{NodeID: storedVideo.NodeID, From: storedVideo.RelativePath, To: newVideo.RelativePath, Status: repath.StatusMove},
+		{NodeID: storedAudio.NodeID, From: storedAudio.RelativePath, To: newAudio.RelativePath, Status: repath.StatusMove},
 	}
-	for _, companion := range []struct{ name, payload string }{
-		{"IMG_0005.SRT", "1\n00:00:00,000 --> 00:00:01,000\nflight log\n"},
-		{"IMG_0005.JPG.xmp", "<xmp/>"},
+	for _, companion := range []struct{ name, payload, masterPath string }{
+		{"IMG_0005.SRT", "1\n00:00:00,000 --> 00:00:01,000\nflight log\n", newVideo.RelativePath},
+		{"IMG_0005.JPG.xmp", "<xmp/>", newPhoto.RelativePath},
+		{"IMG_0005.xmp", "<xmp>plain stem</xmp>", newAudio.RelativePath},
 	} {
 		from := filepath.Join(sourceDir, companion.name)
 		require.NoError(t, os.WriteFile(filepath.Join(root, from), []byte(companion.payload), 0o644))
 		newUpload := upload(current, companion.name, companion.payload)
+		assert.Equal(t, filepath.Join(filepath.Dir(companion.masterPath), companion.name), newUpload.RelativePath)
 		want = append(want, repath.Item{From: from, To: newUpload.RelativePath, Status: repath.StatusMove})
 	}
 	plan, err := repath.Plan(context.Background(), legacy.db.Reader, repath.PlanParams{
@@ -315,8 +322,8 @@ func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, want, plan.Items)
 
-	// A collision blocks the photo and its XMP together. The same-stem
-	// video and flight log still have a clear destination.
+	// A collision blocks the photo and its explicit XMP. The other
+	// same-stem files still have clear destinations.
 	occupied := filepath.Join(root, newPhoto.RelativePath)
 	require.NoError(t, os.MkdirAll(filepath.Dir(occupied), 0o755))
 	require.NoError(t, os.WriteFile(occupied, []byte("occupied"), 0o644))
@@ -326,7 +333,7 @@ func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 		PathPrefix:     sourceDir,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, repath.Counts{Move: 3, Collision: 2}, plan.Counts)
+	assert.Equal(t, repath.Counts{Move: 5, Collision: 2}, plan.Counts)
 	for _, item := range plan.Items {
 		if filepath.Dir(item.To) == filepath.Dir(newPhoto.RelativePath) {
 			assert.Equal(t, repath.StatusCollision, item.Status, item.From)
