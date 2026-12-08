@@ -20,6 +20,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 )
@@ -371,7 +372,7 @@ func TestRepathPlan_PreservesUploadNamingOverDisagreeingEXIF(t *testing.T) {
 	probedTs := time.Date(2026, 8, 15, 12, 34, 56, 0, time.UTC)
 
 	// 1. Upload with X-Camera-Model and X-Capture-Timestamp differing from EXIF.
-	payload1 := []byte("EXIF:Make=Sony\nEXIF:Model=EXIFCam\nEXIF:DateTimeOriginal=2026:08:15 12:34:56\n")
+	payload1 := []byte("EXIF:Make=Sony\nEXIF:Model=EXIFCam\nEXIF:LensModel=FE 24-70mm\nEXIF:DateTimeOriginal=2026:08:15 12:34:56\n")
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload1))
 	req1.Header.Set("X-API-Key", routeTestAgentKey)
 	req1.Header.Set("X-Filename", "IMG_0001.JPG")
@@ -416,16 +417,34 @@ func TestRepathPlan_PreservesUploadNamingOverDisagreeingEXIF(t *testing.T) {
 	assert.Empty(t, planResp.Items)
 	assert.Equal(t, 0, planResp.Counts.Move)
 
-	// 3. Explicit metadata correction on node1 is reflected in the planned target.
+	// 3. Explicit metadata correction on node1 via pipeline.Commit (exercising
+	// reconcilePromotedColumns) is reflected in the planned target while
+	// preserving unrelated promoted columns such as LensModel and CameraMake.
 	editedTs := time.Date(2024, 4, 5, 6, 7, 8, 0, time.UTC)
-	require.NoError(t, srv.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		return q.UpdateMediaNodePromotedColumns(context.Background(), sqlcgen.UpdateMediaNodePromotedColumnsParams{
-			ID:             node1.ID,
-			CameraMake:     node1.CameraMake,
-			CameraModel:    sql.NullString{String: "CorrectedCam", Valid: true},
-			CapturedAtUnix: sql.NullInt64{Int64: editedTs.Unix(), Valid: true},
-		})
-	}))
+	require.NotNil(t, node1.FastHash)
+	require.NotNil(t, node1.FullHash)
+	_, err = pipeline.Commit(context.Background(), srv.db, loc.ID, []pipeline.Result{{
+		Path:        node1.FilePath,
+		FileName:    node1.FileName,
+		FileExt:     node1.FileExt,
+		Size:        node1.SizeBytes,
+		ModTime:     time.Unix(node1.MtimeUnix, 0).UTC(),
+		FastHash:    *node1.FastHash,
+		FullHash:    *node1.FullHash,
+		ExifProbed:  true,
+		CameraModel: "CorrectedCam",
+		CapturedAt:  &editedTs,
+	}}, 0)
+	require.NoError(t, err)
+
+	updated1, err := srv.db.Reader.GetMediaNodeByUUID(context.Background(), up1.NodeUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "Sony", updated1.CameraMake.String)
+	assert.Equal(t, "FE 24-70mm", updated1.LensModel.String)
+	assert.Equal(t, "CorrectedCam", updated1.CameraModel.String)
+	assert.Equal(t, editedTs.Unix(), updated1.CapturedAtUnix.Int64)
+	assert.False(t, updated1.UploadCameraModel.Valid)
+	assert.False(t, updated1.UploadCapturedAtUnix.Valid)
 
 	rrEdited := postRepathPlan(t, srv, adminHeaders(), map[string]any{
 		"storageLocationId": loc.ID,

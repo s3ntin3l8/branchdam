@@ -204,10 +204,12 @@ symlinked directory or a path under a regular file) or escapes the location root
 - **Existing and scanned nodes:** nodes created before `upload_*` columns existed, nodes indexed by a
   directory scan, and uploads that did not use `ingest.namingTemplate` have `NULL` upload naming inputs
   and fall back directly to `captured_at_unix` and `camera_model`.
-- **Explicit metadata corrections:** when `camera_model` or `captured_at_unix` is later updated (for
-  example via `reconcilePromotedColumns` after an EXIF edit or `inherit-metadata`, or via
-  capture-timezone backfill), the corresponding `upload_*` column is cleared so the planner reflects
-  the corrected metadata.
+- **Explicit metadata corrections and timezone backfill:** when `camera_model` or `captured_at_unix`
+  is later updated (for example via `reconcilePromotedColumns` after an EXIF edit or
+  `inherit-metadata`), the corresponding `upload_*` column is cleared so the planner reflects the
+  corrected metadata. Running the capture-timezone backfill
+  (`POST /api/v1/metadata/capture-timezone/backfill`) similarly invalidates a header-supplied
+  `upload_captured_at_unix` whenever it changes `captured_at_unix`.
 
 A primary without a capture time is marked `skipped` (never substituted with the current time).
 
