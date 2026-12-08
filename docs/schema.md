@@ -1058,3 +1058,16 @@ without anyone adding it.
   the assets that pass the other filters and use the same capped match set. The assets default
   to relevance order. Both endpoints return 503 when smart search is unavailable, including
   when it is disabled. The collections list can still show the saved queries.
+
+### Worker fingerprints (migration 00076)
+
+`worker_fingerprints` (`worker TEXT PRIMARY KEY`, `fingerprint TEXT NOT NULL`,
+`updated_at INTEGER NOT NULL DEFAULT (unixepoch())`) stores one SHA-256 digest
+of the last-seen usable engine and tool configuration per enrichment worker
+(`transcription`, `ocr`, `smartSearch`, `faces`, `summaries`). At the start of
+each usable `Run`, if a stored fingerprint differs from the current one, one
+writer transaction resets that worker's `FAILED` rows (`attempts = 0`) and
+updates the fingerprint atomically. On the first run after upgrade (no stored
+row), the fingerprint is stored without re-queueing. For `summaries`, the API
+key enters as an HMAC-SHA256 under `BRANCHDAM_SECRET_KEY` when set, or presence
+only (`set`/`none`) otherwise; no secret or unkeyed hash is stored.

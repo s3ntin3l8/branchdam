@@ -29,6 +29,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
+	"github.com/s3ntin3l8/branchdam/internal/secrets"
 )
 
 // DefaultInterval is the idle wait between passes (and the retry wait
@@ -73,6 +74,7 @@ type Worker struct {
 	db        *db.DB
 	cfg       func() llm.Config
 	chatter   func(llm.Config) Chatter
+	box       *secrets.Box
 	log       *slog.Logger
 	notify    func()
 	batchSize int
@@ -101,6 +103,12 @@ func WithBatchSize(n int) Option {
 			w.batchSize = n
 		}
 	}
+}
+
+// WithSecretBox sets the Box used to HMAC-fingerprint the API key without
+// storing or logging it.
+func WithSecretBox(box *secrets.Box) Option {
+	return func(w *Worker) { w.box = box }
 }
 
 // NewWorker creates the worker. cfg is read live before every pass, node
@@ -188,6 +196,22 @@ type Stats struct {
 // one the pass started with (switched off, or another endpoint or model).
 var errConfigChanged = errors.New("llm config changed")
 
+func (w *Worker) fingerprint(cfg llm.Config) string {
+	keyState := "none"
+	if cfg.APIKey != "" {
+		if w.box != nil {
+			keyState = "hmac:" + w.box.HMAC(cfg.APIKey)
+		} else {
+			keyState = "set"
+		}
+	}
+	return db.DigestFingerprint(
+		strings.TrimSpace(cfg.BaseURL),
+		strings.TrimSpace(cfg.Model),
+		keyState,
+	)
+}
+
 // Run summarises every current candidate once. It returns ErrUnavailable
 // (and records nothing for the affected node) when the endpoint is down.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
@@ -195,6 +219,16 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	cfg := w.cfg()
 	if !cfg.SummariesUsable() || w.db == nil {
 		return stats, nil
+	}
+	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerSummaries, w.fingerprint(cfg), db.FailedScope{
+		SummaryModel: cfg.Model,
+	})
+	if err != nil {
+		return stats, err
+	}
+	if requeued > 0 {
+		w.log.Info("summarize: re-queued failed items after config change", "count", requeued)
+		w.notify()
 	}
 	chat := w.chatter(cfg)
 	if err := chat.Ping(ctx); err != nil {

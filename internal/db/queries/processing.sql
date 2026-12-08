@@ -464,3 +464,15 @@ WHERE source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH') AND node_id IN 
       AND p.rehash_state IN ('ERROR', 'MISMATCH')
       AND p.full_hash = n.full_hash
       AND l.tier = 'TIER3_MASTER_ARCHIVE');
+
+-- name: GetWorkerFingerprint :one
+SELECT fingerprint
+FROM worker_fingerprints
+WHERE worker = sqlc.arg('worker');
+
+-- name: UpsertWorkerFingerprint :exec
+INSERT INTO worker_fingerprints (worker, fingerprint, updated_at)
+VALUES (sqlc.arg('worker'), sqlc.arg('fingerprint'), unixepoch())
+ON CONFLICT(worker) DO UPDATE SET
+    fingerprint = excluded.fingerprint,
+    updated_at = excluded.updated_at;

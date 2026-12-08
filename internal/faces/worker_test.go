@@ -893,3 +893,67 @@ func TestRenameIntoAnotherNameMerges(t *testing.T) {
 		t.Fatalf("kept %d want %d, people %v", kept, ca, e.people(b))
 	}
 }
+
+type failingDetector struct {
+	calls int
+	err   error
+}
+
+func (f *failingDetector) Ping(context.Context) error { return nil }
+func (f *failingDetector) Detect(context.Context, []byte) ([]Detection, error) {
+	f.calls++
+	return nil, f.err
+}
+
+func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id, _ := e.node(".jpg", e.locID, []int{1})
+
+	// Disabled worker writes nothing.
+	e.cfg.Enabled = false
+	w := e.worker()
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Reader.GetWorkerFingerprint(ctx, db.WorkerFaces); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("disabled worker GetWorkerFingerprint err = %v, want sql.ErrNoRows", err)
+	}
+
+	// Enable with a failing detector and hit maxAttempts.
+	e.cfg.Enabled = true
+	failDet := &failingDetector{err: errors.New("http 401 unauthorized")}
+	wFail := e.worker(WithDetector(func(Config) Detector { return failDet }))
+	for range maxAttempts {
+		stats, err := wFail.Run(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.Failed != 1 {
+			t.Fatalf("stats.Failed = %d, want 1", stats.Failed)
+		}
+	}
+
+	// Unchanged config on a fresh Worker (restart) re-queues nothing.
+	failDet.calls = 0
+	wRestart := e.worker(WithDetector(func(Config) Detector { return failDet }))
+	if stats, err := wRestart.Run(ctx); err != nil {
+		t.Fatal(err)
+	} else if stats.Done != 0 || stats.Failed != 0 || failDet.calls != 0 {
+		t.Fatalf("restart with unchanged config ran engine: stats=%+v calls=%d", stats, failDet.calls)
+	}
+
+	// Change MLURL and switch to working detector: Run re-queues and scans the node.
+	e.cfg.MLURL = "http://ml-fixed.invalid:3003"
+	wFixed := e.worker()
+	stats, err := wFixed.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("stats.Done = %d after URL change, want 1", stats.Done)
+	}
+	if apps := e.appearances(id); len(apps) != 1 {
+		t.Fatalf("appearances = %d, want 1", len(apps))
+	}
+}

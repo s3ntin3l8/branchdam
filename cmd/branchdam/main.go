@@ -566,7 +566,7 @@ func main() {
 	// writes nothing until llm.enabled and llm.summaries.enabled are on.
 	summaryWorker := summarize.NewWorker(database,
 		func() llm.Config { return llm.FromConfig(settingsStore.Effective()) }, log,
-		summarize.WithNotify(hub.Broadcast))
+		summarize.WithNotify(hub.Broadcast), summarize.WithSecretBox(secretBox))
 	settingsStore.Subscribe(func(_ *config.Config) { summaryWorker.Kick() })
 	summaryWorker.Start(ctx, 0)
 

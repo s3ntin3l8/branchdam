@@ -87,7 +87,9 @@ to its master, like transcripts and CLIP.
 
 A scan that finds nothing is `SKIPPED`; raising `ocr.maxFramesPerClip` or
 lowering `ocr.minConfidence` re-queues skipped assets. A failed scan
-is retried up to three times for the same file stamp. If the engine is
+is retried up to three times for the same file stamp; changing `ocr.url` or
+installing `ffmpeg` resets `FAILED` items' `attempts` to `0` at the start of
+the next usable pass (via `worker_fingerprints`). If the engine is
 unreachable the worker records nothing and tries again next pass.
 
 ## Settings

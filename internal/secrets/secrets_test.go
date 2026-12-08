@@ -164,3 +164,34 @@ func TestNilBoxSealBytesUnavailable(t *testing.T) {
 		t.Errorf("nil OpenBytes = %v, want ErrUnavailable", err)
 	}
 }
+
+func TestBoxHMAC(t *testing.T) {
+	var nilBox *Box
+	if got := nilBox.HMAC("secret"); got != "" {
+		t.Errorf("nil Box.HMAC = %q, want empty string", got)
+	}
+	box1, err := NewBox(testKey(t))
+	if err != nil {
+		t.Fatalf("NewBox: %v", err)
+	}
+	box2, err := NewBox(testKey(t))
+	if err != nil {
+		t.Fatalf("NewBox: %v", err)
+	}
+	a1 := box1.HMAC("sk-alpha")
+	a2 := box1.HMAC("sk-alpha")
+	b := box1.HMAC("sk-beta")
+	otherKey := box2.HMAC("sk-alpha")
+	if a1 == "" || a1 != a2 {
+		t.Fatalf("HMAC not deterministic: %q vs %q", a1, a2)
+	}
+	if a1 == b {
+		t.Error("distinct values produced identical HMAC")
+	}
+	if a1 == otherKey {
+		t.Error("distinct keys produced identical HMAC")
+	}
+	if a1 == "sk-alpha" {
+		t.Error("HMAC leaked plaintext")
+	}
+}

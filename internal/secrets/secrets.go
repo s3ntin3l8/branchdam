@@ -14,8 +14,11 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +50,7 @@ var ErrDecryptFailed = errors.New("secrets: decryption failed (wrong or rotated 
 // serving non-secret fields when no key is configured.
 type Box struct {
 	gcm cipher.AEAD
+	key []byte
 }
 
 // NewBox builds a Box from BRANCHDAM_SECRET_KEY's value. An empty string
@@ -70,7 +74,7 @@ func NewBox(base64Key string) (*Box, error) {
 	if err != nil {
 		return nil, fmt.Errorf("secrets: build GCM: %w", err)
 	}
-	return &Box{gcm: gcm}, nil
+	return &Box{gcm: gcm, key: key}, nil
 }
 
 // Seal encrypts plaintext into the versioned, storable string form.
@@ -143,4 +147,16 @@ func (b *Box) OpenBytes(stored []byte) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(s), nil
+}
+
+// HMAC returns the hex-encoded HMAC-SHA256 of value under the Box's key, or
+// "" when b is nil. Used to detect secret changes without storing or logging
+// the secret or an unkeyed hash of it.
+func (b *Box) HMAC(value string) string {
+	if b == nil || len(b.key) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, b.key)
+	mac.Write([]byte(value))
+	return hex.EncodeToString(mac.Sum(nil))
 }

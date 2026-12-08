@@ -43,6 +43,9 @@ and smart search):
 A file is retranscribed when its `mtime:size` stamp changes,
 `transcribe.model` changes, or it was skipped for length and
 `transcribe.maxDurationMin` grows past the cap that skipped it.
+Changing the engine URL (`transcribe.url`) or installing `ffmpeg`/`ffprobe`
+resets `FAILED` items' `attempts` to `0` at the start of the next usable pass
+(via `worker_fingerprints`) so configuration failures recover automatically.
 `transcribe.enabled`, `url`, `model`, `language` and `maxDurationMin` are
 live; `concurrency` applies on restart. The HTTP call's deadline scales with
 the clip (plus upload slack), so a long clip the cap allows is not cut off by

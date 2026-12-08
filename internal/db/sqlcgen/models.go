@@ -714,3 +714,9 @@ type VNodeClockOffset struct {
 	ID            int64
 	OffsetSeconds int64
 }
+
+type WorkerFingerprint struct {
+	Worker      string
+	Fingerprint string
+	UpdatedAt   int64
+}

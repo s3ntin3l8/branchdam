@@ -2,7 +2,10 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -156,4 +159,59 @@ func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeI
 		return q.RetryRehash(ctx, nodeID)
 	}
 	return 0, fmt.Errorf("unknown processing worker %q", worker)
+}
+
+// DigestFingerprint returns a stable hex-encoded SHA-256 digest of the
+// length-prefixed parts, so field boundaries cannot collide.
+func DigestFingerprint(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		_, _ = fmt.Fprintf(h, "%d:%s\n", len(p), p)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// SyncWorkerFingerprint compares fingerprint against the last-seen usable
+// fingerprint stored for worker. On the first run (no stored row), it stores
+// fingerprint and re-queues nothing. On a mismatch, it resets that worker's
+// FAILED items via RetryFailedTx and stores the new fingerprint atomically in
+// one writer transaction, returning how many rows were re-queued.
+func SyncWorkerFingerprint(ctx context.Context, database *DB, worker, fingerprint string, scope FailedScope) (int64, error) {
+	if database == nil {
+		return 0, nil
+	}
+	stored, err := database.Reader.GetWorkerFingerprint(ctx, worker)
+	if err == nil && stored == fingerprint {
+		return 0, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read worker fingerprint %s: %w", worker, err)
+	}
+
+	var requeued int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		stored, err := q.GetWorkerFingerprint(ctx, worker)
+		if errors.Is(err, sql.ErrNoRows) {
+			return q.UpsertWorkerFingerprint(ctx, sqlcgen.UpsertWorkerFingerprintParams{
+				Worker:      worker,
+				Fingerprint: fingerprint,
+			})
+		}
+		if err != nil {
+			return fmt.Errorf("read worker fingerprint %s: %w", worker, err)
+		}
+		if stored == fingerprint {
+			return nil
+		}
+		n, err := RetryFailedTx(ctx, q, worker, sql.NullInt64{}, scope)
+		if err != nil {
+			return fmt.Errorf("requeue failed %s: %w", worker, err)
+		}
+		requeued = n
+		return q.UpsertWorkerFingerprint(ctx, sqlcgen.UpsertWorkerFingerprintParams{
+			Worker:      worker,
+			Fingerprint: fingerprint,
+		})
+	})
+	return requeued, err
 }

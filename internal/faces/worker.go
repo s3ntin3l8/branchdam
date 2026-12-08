@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"log/slog"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -202,6 +203,18 @@ type Stats struct {
 	Done, Skipped, Failed int
 }
 
+func (w *Worker) fingerprint(cfg Config) string {
+	hasFFmpeg := true
+	if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok {
+		hasFFmpeg = t.HasFFmpeg()
+	}
+	return db.DigestFingerprint(
+		strings.TrimSpace(cfg.MLURL),
+		strings.TrimSpace(cfg.Model),
+		strconv.FormatBool(hasFFmpeg),
+	)
+}
+
 // Run scans every current candidate once. It returns ErrUnavailable (and
 // records nothing for the affected node) when the service is down.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
@@ -214,6 +227,16 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return stats, err
 	} else if n > 0 {
 		return stats, ErrModelMismatch
+	}
+	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerFaces, w.fingerprint(cfg), db.FailedScope{
+		FaceModel: cfg.Model,
+	})
+	if err != nil {
+		return stats, err
+	}
+	if requeued > 0 {
+		w.log.Info("faces: re-queued failed items after config change", "count", requeued)
+		w.notify()
 	}
 	det := w.detector(cfg)
 	if err := det.Ping(ctx); err != nil {

@@ -275,6 +275,18 @@ type Stats struct {
 	Done, Skipped, Failed int
 }
 
+func (w *Worker) fingerprint(cfg Config) string {
+	hasFFmpeg := true
+	if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok {
+		hasFFmpeg = t.HasFFmpeg()
+	}
+	return db.DigestFingerprint(
+		strings.TrimSpace(cfg.MLURL),
+		strings.TrimSpace(cfg.Model),
+		strconv.FormatBool(hasFFmpeg),
+	)
+}
+
 // Run embeds every current candidate once. It returns ErrUnavailable (and
 // records nothing for the affected node) when the service is down.
 func (w *Worker) Run(ctx context.Context) (Stats, error) {
@@ -286,6 +298,16 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	cfg := w.cfg()
 	if !cfg.Usable() || w.db == nil {
 		return stats, nil
+	}
+	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerSmartSearch, w.fingerprint(cfg), db.FailedScope{
+		ClipModel: cfg.Model,
+	})
+	if err != nil {
+		return stats, err
+	}
+	if requeued > 0 {
+		w.log.Info("smartsearch: re-queued failed items after config change", "count", requeued)
+		w.notify()
 	}
 	// The index follows the configured model before anything else, so a
 	// model switch stops serving the old vectors even with the engine down.

@@ -35,7 +35,9 @@ builds, and can be the one an existing Immich already runs.
 ## How it works
 
 1. **Candidates.** `faces.Worker` picks originals that have no scan yet or whose file changed
-   (`mtime:size`). A scan that failed is retried up to 3 times.
+   (`mtime:size`). A scan that failed is retried up to 3 times; changing `faces.mlUrl`,
+   `faces.model`, or installing `ffmpeg` resets `FAILED` items' `attempts` to `0` at the
+   start of the next usable pass (via `worker_fingerprints`).
    - Only a completed scan replaces an asset's faces. A failed or skipped one (unreadable
      file, missing ffmpeg, the engine refusing the frame) keeps what the last good scan found.
    - The worker re-reads `faces.enabled`, `mlUrl` and `model` before every asset, so turning

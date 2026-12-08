@@ -246,6 +246,19 @@ func (q *Queries) CountFailedTranscript(ctx context.Context, arg CountFailedTran
 	return count, err
 }
 
+const getWorkerFingerprint = `-- name: GetWorkerFingerprint :one
+SELECT fingerprint
+FROM worker_fingerprints
+WHERE worker = ?1
+`
+
+func (q *Queries) GetWorkerFingerprint(ctx context.Context, worker string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getWorkerFingerprint, worker)
+	var fingerprint string
+	err := row.Scan(&fingerprint)
+	return fingerprint, err
+}
+
 const listFailedClip = `-- name: ListFailedClip :many
 SELECT n.id AS node_id, n.file_path,
        CAST(s.reason AS TEXT) AS error,
@@ -1063,4 +1076,22 @@ func (q *Queries) RetryTranscript(ctx context.Context, arg RetryTranscriptParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const upsertWorkerFingerprint = `-- name: UpsertWorkerFingerprint :exec
+INSERT INTO worker_fingerprints (worker, fingerprint, updated_at)
+VALUES (?1, ?2, unixepoch())
+ON CONFLICT(worker) DO UPDATE SET
+    fingerprint = excluded.fingerprint,
+    updated_at = excluded.updated_at
+`
+
+type UpsertWorkerFingerprintParams struct {
+	Worker      string
+	Fingerprint string
+}
+
+func (q *Queries) UpsertWorkerFingerprint(ctx context.Context, arg UpsertWorkerFingerprintParams) error {
+	_, err := q.db.ExecContext(ctx, upsertWorkerFingerprint, arg.Worker, arg.Fingerprint)
+	return err
 }

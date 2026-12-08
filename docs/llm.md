@@ -95,7 +95,12 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
   prose is tolerated by stripping the fence or taking the outermost `{...}`;
   anything else records `FAILED`.
 - A transcript gets up to 3 attempts for the same transcript stamp and model;
-  after the third `FAILED` attempt it is not tried again.
+  after the third `FAILED` attempt it is not tried again. Changing `llm.baseUrl`,
+  `llm.model`, or the API key state resets `FAILED` items' `attempts` to `0` at
+  the start of the next usable pass (via `worker_fingerprints`): with
+  `BRANCHDAM_SECRET_KEY` set, the fingerprint includes an HMAC-SHA256 of the key
+  under it (so rotating between two keys re-queues); without it, only whether a
+  key is set. Neither the key nor an unkeyed hash is ever stored or logged.
   An endpoint that rejects the server (a redirect, 401, 403, 404 for an
   unknown model, 429 rate limit) records nothing: the pass stops and resumes
   once the endpoint is fixed or the limit lifts, so a bad key or a rate limit
