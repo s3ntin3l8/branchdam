@@ -187,8 +187,9 @@ filesystem event, indexes it once it has settled.
 (for example after changing the template or editing a node's camera make/model or capture date).
 It is admin-only (`requireSettingsAdmin`; machine principals are refused with `403`), accepts
 `{storageLocationId, pathPrefix?, limit?, offset?}`, and writes nothing to disk or the database.
-Non-Tier-3 or virtual locations and any `pathPrefix` that escapes the location root are refused
-with `422`.
+Non-Tier-3 or virtual locations and any `pathPrefix` that is not a directory or escapes the
+location root are refused with `422`. For large archives, pass `pathPrefix` to scope the plan
+within the request timeout.
 
 **Target calculation.** Each group's target directory is rendered with
 `naming.RenderPath(ingest.namingTemplate, ...)` from the primary node's stored

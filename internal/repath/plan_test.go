@@ -338,4 +338,70 @@ func TestPlan_ValidationErrors(t *testing.T) {
 		})
 		require.ErrorIs(t, err, ErrInvalidPathPrefix, "prefix %q", bad)
 	}
+
+	// A file-valued pathPrefix is refused so a group can never be truncated away from its companions.
+	require.NoError(t, os.MkdirAll(filepath.Join(archiveRoot, "inbox"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(archiveRoot, "inbox", "DJI_1.MP4"), []byte("mp4"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(archiveRoot, "inbox", "DJI_1.SRT"), []byte("srt"), 0o644))
+	_, err = Plan(context.Background(), database.Reader, PlanParams{
+		Location:   tier3,
+		PathPrefix: "inbox/DJI_1.MP4",
+	})
+	require.ErrorIs(t, err, ErrInvalidPathPrefix)
+}
+
+func TestPlan_TargetSymlinkEscapesRootSkipped(t *testing.T) {
+	database := openTestDB(t)
+	archiveRoot := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(archiveRoot, 0o755))
+	outsideDir := filepath.Join(t.TempDir(), "outside")
+	require.NoError(t, os.MkdirAll(outsideDir, 0o755))
+
+	// Case 1: target's immediate parent ("2025/Cam") is a symlink outside archiveRoot.
+	require.NoError(t, os.MkdirAll(filepath.Join(archiveRoot, "2025"), 0o755))
+	require.NoError(t, os.Symlink(outsideDir, filepath.Join(archiveRoot, "2025", "Cam")))
+	// Case 2: an intermediate ancestor ("2024") is a symlink outside archiveRoot.
+	require.NoError(t, os.Symlink(outsideDir, filepath.Join(archiveRoot, "2024")))
+
+	loc := createLocation(t, database, "Archive", archiveRoot, "TIER3_MASTER_ARCHIVE", false, false)
+
+	t2025 := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC).Unix()
+	t2024 := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC).Unix()
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "inbox/A.JPG",
+		capturedAt:   &t2025,
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "inbox/B.JPG",
+		capturedAt:   &t2024,
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
+
+	res, err := Plan(context.Background(), database.Reader, PlanParams{
+		Location:       loc,
+		PathPrefix:     "inbox",
+		NamingTemplate: "{yyyy}/{camera_model}/{original_name}",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Counts{Skipped: 2}, res.Counts)
+	require.Len(t, res.Items, 2)
+	for _, it := range res.Items {
+		assert.Equal(t, StatusSkipped, it.Status)
+		assert.Equal(t, "target escapes location root", it.Reason)
+	}
+}
+
+func TestPlan_RespectsContextDeadline(t *testing.T) {
+	database := openTestDB(t)
+	archiveRoot := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(archiveRoot, 0o755))
+	loc := createLocation(t, database, "Archive", archiveRoot, "TIER3_MASTER_ARCHIVE", false, false)
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	_, err := Plan(ctx, database.Reader, PlanParams{Location: loc})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

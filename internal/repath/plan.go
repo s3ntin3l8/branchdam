@@ -105,8 +105,12 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 	if _, err := os.Lstat(locRoot); err != nil {
 		return nil, fmt.Errorf("repath: stat location root: %w", err)
 	}
+	realRoot, err := filepath.EvalSymlinks(locRoot)
+	if err != nil {
+		return nil, fmt.Errorf("repath: resolve location root: %w", err)
+	}
 
-	cleanPrefix, walkRoot, prefixExists, err := validatePathPrefix(locRoot, params.PathPrefix)
+	cleanPrefix, walkRoot, prefixExists, err := validatePathPrefix(locRoot, realRoot, params.PathPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +123,9 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 	livePaths := make(map[string]bool, len(rows))
 	dbByRel := make(map[string]sqlcgen.ListMediaNodesForRepathRow, len(rows))
 	for _, r := range rows {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		rel, relErr := filepath.Rel(locRoot, filepath.Clean(r.FilePath))
 		if relErr != nil || !filepath.IsLocal(rel) {
 			continue
@@ -127,9 +134,8 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 		if relSlash == "." {
 			continue
 		}
-		if r.LifecycleState != "TRASHED" {
-			livePaths[relSlash] = true
-		}
+		// Match ux_media_nodes_live_path (lifecycle_state <> 'ARCHIVED').
+		livePaths[relSlash] = true
 		if _, exists := dbByRel[relSlash]; !exists {
 			dbByRel[relSlash] = r
 		}
@@ -208,11 +214,14 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 	targetCounts := make(map[string]int)
 	orderedGroups := make([]*group, 0, len(keys))
 	for _, k := range keys {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		g := groupsMap[k]
 		sort.Slice(g.members, func(i, j int) bool {
 			return g.members[i].from < g.members[j].from
 		})
-		evaluateGroup(g, tpl)
+		evaluateGroup(locRoot, realRoot, g, tpl)
 		if g.inPlace {
 			continue
 		}
@@ -231,6 +240,9 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 	readOnly := params.Location.ReadOnly != 0
 
 	for _, g := range orderedGroups {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		if g.moving {
 			if reason := checkGroupCollision(locRoot, g, targetCounts, livePaths); reason != "" {
 				g.status = StatusCollision
@@ -272,7 +284,7 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 	return res, nil
 }
 
-func validatePathPrefix(locRoot, rawPrefix string) (cleanPrefix, walkRoot string, exists bool, err error) {
+func validatePathPrefix(locRoot, realRoot, rawPrefix string) (cleanPrefix, walkRoot string, exists bool, err error) {
 	if rawPrefix == "" {
 		return "", locRoot, true, nil
 	}
@@ -291,19 +303,22 @@ func validatePathPrefix(locRoot, rawPrefix string) (cleanPrefix, walkRoot string
 	if relErr != nil || !filepath.IsLocal(rel) {
 		return "", "", false, fmt.Errorf("%w: %q", ErrInvalidPathPrefix, rawPrefix)
 	}
-	if _, lerr := os.Lstat(joined); lerr != nil {
+	info, lerr := os.Lstat(joined)
+	if lerr != nil {
 		if errors.Is(lerr, fs.ErrNotExist) {
 			return filepath.ToSlash(cleaned), joined, false, nil
 		}
 		return "", "", false, fmt.Errorf("repath: stat pathPrefix: %w", lerr)
 	}
-	realRoot, err1 := filepath.EvalSymlinks(locRoot)
 	realJoined, err2 := filepath.EvalSymlinks(joined)
-	if err1 == nil && err2 == nil {
+	if err2 == nil {
 		r, rErr := filepath.Rel(realRoot, realJoined)
 		if rErr != nil || (r != "." && !filepath.IsLocal(r)) {
 			return "", "", false, fmt.Errorf("%w: symlink escapes location root", ErrInvalidPathPrefix)
 		}
+	}
+	if !info.IsDir() {
+		return "", "", false, fmt.Errorf("%w: pathPrefix must be a directory", ErrInvalidPathPrefix)
 	}
 	return filepath.ToSlash(cleaned), joined, true, nil
 }
@@ -345,7 +360,7 @@ func walkDisk(ctx context.Context, locRoot, walkRoot string, diskFiles map[strin
 	})
 }
 
-func evaluateGroup(g *group, tpl string) {
+func evaluateGroup(locRoot, realRoot string, g *group, tpl string) {
 	for _, m := range g.members {
 		if isProjectFile(m.fileName) {
 			g.status = StatusSkipped
@@ -392,6 +407,11 @@ func evaluateGroup(g *group, tpl string) {
 	}
 
 	targetDir := dirOf(cleanRel)
+	if !targetDirWithinRoot(locRoot, realRoot, targetDir) {
+		g.status = StatusSkipped
+		g.reason = "target escapes location root"
+		return
+	}
 	if targetDir == g.key.dir {
 		g.inPlace = true
 		return
@@ -499,5 +519,33 @@ func matchesPrefix(relSlash, cleanPrefix string) bool {
 	if cleanPrefix == "" {
 		return true
 	}
-	return relSlash == cleanPrefix || strings.HasPrefix(relSlash, cleanPrefix+"/")
+	return strings.HasPrefix(relSlash, cleanPrefix+"/")
+}
+
+// targetDirWithinRoot verifies that the deepest existing ancestor of targetDir
+// under locRoot resolves (via EvalSymlinks) inside realRoot, preventing moves
+// through a symlinked directory that points outside the location root.
+func targetDirWithinRoot(locRoot, realRoot, targetDir string) bool {
+	if targetDir == "" {
+		return true
+	}
+	cur := filepath.Join(locRoot, filepath.FromSlash(targetDir))
+	for {
+		realCur, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			rel, relErr := filepath.Rel(realRoot, realCur)
+			return relErr == nil && (rel == "." || filepath.IsLocal(rel))
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+		if cur == locRoot {
+			return true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
 }

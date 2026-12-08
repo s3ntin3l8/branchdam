@@ -274,10 +274,10 @@ func TestRepathPlanRoute_ReadOnlyNonTier3AndPrefixEscape(t *testing.T) {
 	})
 	assert.Equal(t, http.StatusUnprocessableEntity, rrT1.Code, rrT1.Body.String())
 
-	// pathPrefix escapes are refused (lexical and symlink).
+	// pathPrefix escapes and non-directory prefixes are refused (lexical, symlink, and file).
 	outsideDir := t.TempDir()
 	require.NoError(t, os.Symlink(outsideDir, filepath.Join(roDir, "escape-link")))
-	for _, badPrefix := range []string{"../etc", "/etc", "raw/../../etc", "escape-link"} {
+	for _, badPrefix := range []string{"../etc", "/etc", "raw/../../etc", "escape-link", "raw/IMG_1.ARW"} {
 		rrBad := postRepathPlan(t, srv, adminHeaders(), map[string]any{
 			"storageLocationId": roLoc.ID,
 			"pathPrefix":        badPrefix,

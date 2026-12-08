@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -14,6 +16,9 @@ import (
 const (
 	defaultRepathPlanLimit = 100
 	maxRepathPlanLimit     = 1000
+	// repathPlanBudget keeps planning inside the server's 15s WriteTimeout;
+	// large archives should scope requests with pathPrefix.
+	repathPlanBudget = 10 * time.Second
 )
 
 type RepathPlanInput struct {
@@ -79,13 +84,19 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 		namingTpl = cfg.Ingest.NamingTemplate
 	}
 
-	plan, err := repath.Plan(ctx, s.db.Reader, repath.PlanParams{
+	planCtx, cancel := context.WithTimeout(ctx, repathPlanBudget)
+	defer cancel()
+
+	plan, err := repath.Plan(planCtx, s.db.Reader, repath.PlanParams{
 		Location:       loc,
 		PathPrefix:     in.Body.PathPrefix,
 		NamingTemplate: namingTpl,
 	})
 	if errors.Is(err, repath.ErrInvalidLocation) || errors.Is(err, repath.ErrInvalidPathPrefix) {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, huma.NewError(http.StatusGatewayTimeout, "repath plan timed out; scope the request with pathPrefix")
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("plan repath", err)
