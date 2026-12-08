@@ -324,10 +324,11 @@ WHERE (lifecycle_state = ?18
        OR (?18 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?19 OR ?19 IS NULL)
-  AND (graph_status = ?20 OR ?20 IS NULL)
-  AND (storage_location_id = ?21 OR ?21 IS NULL)
-  AND (uploaded_by_user_id = ?22 OR ?22 IS NULL)
+  AND (camera_make = ?19 OR ?19 IS NULL)
+  AND (camera_model = ?20 OR ?20 IS NULL)
+  AND (graph_status = ?21 OR ?21 IS NULL)
+  AND (storage_location_id = ?22 OR ?22 IS NULL)
+  AND (uploaded_by_user_id = ?23 OR ?23 IS NULL)
   AND superseded_by IS NULL
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -420,6 +421,7 @@ type ListMediaNodeIDsFilteredParams struct {
 	Undescribed          sql.NullInt64
 	Transcript           sql.NullString
 	LifecycleState       sql.NullString
+	CameraMake           sql.NullString
 	CameraModel          sql.NullString
 	GraphStatus          sql.NullString
 	StorageLocationID    sql.NullInt64
@@ -457,6 +459,7 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.Undescribed,
 		arg.Transcript,
 		arg.LifecycleState,
+		arg.CameraMake,
 		arg.CameraModel,
 		arg.GraphStatus,
 		arg.StorageLocationID,

@@ -115,6 +115,7 @@ func TestRenderPath(t *testing.T) {
 	capturedAt := time.Date(2026, time.August, 29, 14, 30, 0, 0, time.UTC)
 	vars := TemplateVars{
 		CapturedAt:   capturedAt,
+		CameraMake:   "Sony",
 		CameraModel:  "Sony ILCE-7M4",
 		OriginalName: "DSC01234.ARW",
 	}
@@ -125,16 +126,17 @@ func TestRenderPath(t *testing.T) {
 		t.Errorf("RenderPath default = %q, want %q", got, want)
 	}
 
-	customTpl := "{yyyy}/{mm}/{camera_model}/{stem}_processed.{ext}"
+	customTpl := "{yyyy}/{mm}/{camera_make}/{camera_model}/{stem}_processed.{ext}"
 	gotCustom := RenderPath(customTpl, vars)
-	wantCustom := "2026/08/Sony ILCE-7M4/DSC01234_processed.ARW"
+	wantCustom := "2026/08/Sony/Sony ILCE-7M4/DSC01234_processed.ARW"
 	if gotCustom != wantCustom {
 		t.Errorf("RenderPath custom = %q, want %q", gotCustom, wantCustom)
 	}
 
-	// Test fallback for missing camera model
+	// Test fallback for missing camera model and missing camera make
 	varsNoCam := TemplateVars{
 		CapturedAt:   capturedAt,
+		CameraMake:   "",
 		CameraModel:  "",
 		OriginalName: "IMG_001.JPG",
 	}
@@ -142,6 +144,11 @@ func TestRenderPath(t *testing.T) {
 	wantNoCam := "2026/2026-08-29_unknown_camera/IMG_001.JPG"
 	if gotNoCam != wantNoCam {
 		t.Errorf("RenderPath no camera = %q, want %q", gotNoCam, wantNoCam)
+	}
+	gotNoMake := RenderPath("{camera_make}/{original_name}", varsNoCam)
+	wantNoMake := "unknown_make/IMG_001.JPG"
+	if gotNoMake != wantNoMake {
+		t.Errorf("RenderPath no make = %q, want %q", gotNoMake, wantNoMake)
 	}
 }
 
@@ -165,6 +172,29 @@ func TestRenderPathRejectsRelativeSegments(t *testing.T) {
 			if seg == "." || seg == ".." {
 				t.Errorf("RenderPath with camera model %q = %q, which contains the relative segment %q",
 					model, got, seg)
+			}
+		}
+	}
+}
+
+func TestRenderPathRejectsHostileMake(t *testing.T) {
+	capturedAt := time.Date(2026, time.August, 29, 14, 30, 0, 0, time.UTC)
+	tpl := "{camera_make}/{original_name}"
+
+	for _, make := range []string{"..", ".", "...", "../..", ".. ", " ..", ". .", "DJI/Neo", `DJI\Neo`} {
+		got := RenderPath(tpl, TemplateVars{
+			CapturedAt:   capturedAt,
+			CameraMake:   make,
+			OriginalName: "IMG_001.JPG",
+		})
+		segs := strings.Split(got, "/")
+		if len(segs) != 2 {
+			t.Errorf("RenderPath with camera make %q = %q, expected 2 path segments", make, got)
+		}
+		for _, seg := range segs {
+			if seg == "." || seg == ".." {
+				t.Errorf("RenderPath with camera make %q = %q, which contains the relative segment %q",
+					make, got, seg)
 			}
 		}
 	}

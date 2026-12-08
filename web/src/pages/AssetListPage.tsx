@@ -98,6 +98,7 @@ type SearchMode = "words" | "smart";
 export default function AssetListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const cameraMake = searchParams.get("cameraMake") || "";
   const cameraModel = searchParams.get("cameraModel") || "";
   const graphStatus = (searchParams.get("graphStatus") as Asset["graphStatus"]) || "";
   const rawStorageLocationId = Number(searchParams.get("storageLocationId"));
@@ -166,6 +167,7 @@ export default function AssetListPage() {
   // The metadata export links to the same object without paging, so the
   // export always covers exactly what the list shows.
   const currentBulkFilter: BulkAssetFilter = {
+    cameraMake: cameraMake || undefined,
     cameraModel: cameraModel || undefined,
     graphStatus: graphStatus || undefined,
     storageLocationId,
@@ -207,6 +209,7 @@ export default function AssetListPage() {
   const { data: tagData } = useTagCounts();
   const { data: locationFacets } = useLocationFacets();
   const tagCounts = tagData?.tags ?? [];
+  const cameraMakes = facetsData?.cameraMakes ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
   const locations = locsData?.locations ?? [];
   const assets = useMemo(() => data?.assets ?? [], [data?.assets]);
@@ -549,7 +552,7 @@ export default function AssetListPage() {
   };
 
   const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hdr || fps || hasMetadataConflicts || cameraModel || graphStatus || storageLocationId || unlinkedOnly || undescribed || effectiveMyUploads || urlUploadedBy
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hdr || fps || hasMetadataConflicts || cameraMake || cameraModel || graphStatus || storageLocationId || unlinkedOnly || undescribed || effectiveMyUploads || urlUploadedBy
   );
   const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
   // "Empty trash" deletes every trashed asset the caller may delete, with
@@ -738,6 +741,24 @@ export default function AssetListPage() {
           </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+          {/* Camera Make */}
+          <div>
+            <label htmlFor="camera-make-filter" className="block text-neutral-400 mb-1">Camera Make</label>
+            <select
+              id="camera-make-filter"
+              value={cameraMake}
+              onChange={(e) => updateFilters({ cameraMake: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            >
+              <option value="">All Makes</option>
+              {cameraMakes.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Camera Model */}
           <div>
             <label htmlFor="camera-model-filter" className="block text-neutral-400 mb-1">Camera Model</label>
@@ -1298,7 +1319,7 @@ export default function AssetListPage() {
                       {a.lifecycleState}
                     </span>
                   </td>
-                  <td className="py-2 pr-4 text-neutral-400 text-xs">{a.cameraModel || "—"}</td>
+                  <td className="py-2 pr-4 text-neutral-400 text-xs">{[a.cameraMake, a.cameraModel].filter(Boolean).join(" ") || "—"}</td>
                   <td className="py-2 pr-4 text-neutral-400 text-xs">{a.indexingStatus}</td>
                   <td className={`py-2 pr-4 text-xs ${statusColor[a.graphStatus] ?? ""}`}>{a.graphStatus}</td>
                   <td className="py-2 pr-4 text-neutral-500 text-xs">{formatUploadedBy(a.uploadedByUserId)}</td>

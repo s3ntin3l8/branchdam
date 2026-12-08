@@ -780,6 +780,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           <Field label="Indexing status" value={asset.indexingStatus} />
           <Field label="Graph status" value={asset.graphStatus} />
           <Field label="Lifecycle" value={asset.lifecycleState} />
+          <Field label="Camera make" value={asset.cameraMake} />
           <Field label="Camera model" value={asset.cameraModel} />
           <Field label="Fast hash (xxHash64)" value={asset.fastHash} />
           <Field label="Full hash (BLAKE3-256)" value={asset.fullHash} />

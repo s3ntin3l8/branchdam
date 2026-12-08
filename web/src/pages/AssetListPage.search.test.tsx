@@ -88,7 +88,7 @@ function user(id: number, username: string): AttributionUser {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true });
-  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: [] });
+  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
   vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
   vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({})], total: 1 });
   vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });

@@ -54,6 +54,7 @@ function describeQuery(query: CollectionQuery): string {
   if (query.person) parts.push(query.person);
   if (query.location) parts.push(query.location);
   if (query.tag) parts.push(`#${query.tag}`);
+  if (query.cameraMake) parts.push(query.cameraMake);
   if (query.cameraModel) parts.push(query.cameraModel);
   if (query.graphStatus) parts.push(query.graphStatus.toLowerCase().replace("_", " "));
   if (query.lifecycleState) parts.push(query.lifecycleState.toLowerCase());

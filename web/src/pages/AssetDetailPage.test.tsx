@@ -958,3 +958,27 @@ describe("AssetDetailPage processing failures", () => {
     expect(screen.queryByText("Failed processing steps")).not.toBeInTheDocument();
   });
 });
+
+describe("AssetDetailPage camera fields", () => {
+  it("renders camera make alongside camera model", async () => {
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce({
+      ...asset,
+      cameraMake: "DJI",
+      cameraModel: "NEO2",
+    });
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: asset.id,
+      nodes: [],
+      edges: [],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "proxy.jpg" });
+    expect(screen.getByText("Camera make")).toBeInTheDocument();
+    expect(screen.getByText("DJI")).toBeInTheDocument();
+    expect(screen.getByText("Camera model")).toBeInTheDocument();
+    expect(screen.getByText("NEO2")).toBeInTheDocument();
+  });
+});

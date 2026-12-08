@@ -34,6 +34,7 @@ const (
 // BulkAssetFilter mirrors ListAssetsInput's filter parameters (without
 // paging or sort) for targeting assets by filter in POST /api/v1/assets/bulk.
 type BulkAssetFilter struct {
+	CameraMake           string   `json:"cameraMake,omitempty"`
 	CameraModel          string   `json:"cameraModel,omitempty"`
 	GraphStatus          string   `json:"graphStatus,omitempty"`
 	StorageLocationID    int64    `json:"storageLocationId,omitempty"`
@@ -245,6 +246,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	}
 
 	listIn := ListAssetsInput{
+		CameraMake:           filter.CameraMake,
 		CameraModel:          filter.CameraModel,
 		GraphStatus:          filter.GraphStatus,
 		StorageLocationID:    filter.StorageLocationID,
@@ -288,7 +290,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-			LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
+			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})

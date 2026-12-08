@@ -4595,14 +4595,16 @@ func TestFilteredAssetsAndFacets(t *testing.T) {
 		}
 		_, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 			StorageLocationID: loc.ID, NodeUuid: "uuid-c1", FilePath: "/scratch/c1.jpg", FileName: "c1.jpg", FileExt: ".jpg",
-			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE", CameraModel: sql.NullString{String: "Sony A7IV", Valid: true},
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			CameraMake: sql.NullString{String: "Sony", Valid: true}, CameraModel: sql.NullString{String: "Sony A7IV", Valid: true},
 		})
 		if err != nil {
 			return err
 		}
 		_, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 			StorageLocationID: loc.ID, NodeUuid: "uuid-c2", FilePath: "/scratch/c2.jpg", FileName: "c2.jpg", FileExt: ".jpg",
-			IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE", CameraModel: sql.NullString{String: "Canon R5", Valid: true},
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			CameraMake: sql.NullString{String: "Canon", Valid: true}, CameraModel: sql.NullString{String: "Canon R5", Valid: true},
 		})
 		return err
 	})
@@ -4616,13 +4618,17 @@ func TestFilteredAssetsAndFacets(t *testing.T) {
 		t.Fatalf("GET /api/v1/assets/facets status = %d, want 200", rrFacets.Code)
 	}
 	var facets struct {
+		CameraMakes  []string `json:"cameraMakes"`
 		CameraModels []string `json:"cameraModels"`
 	}
 	if err := json.Unmarshal(rrFacets.Body.Bytes(), &facets); err != nil {
 		t.Fatalf("unmarshal facets: %v", err)
 	}
+	if len(facets.CameraMakes) != 2 {
+		t.Errorf("got %d camera makes %v, want 2", len(facets.CameraMakes), facets.CameraMakes)
+	}
 	if len(facets.CameraModels) != 2 {
-		t.Errorf("got %d camera models, want 2", len(facets.CameraModels))
+		t.Errorf("got %d camera models %v, want 2", len(facets.CameraModels), facets.CameraModels)
 	}
 
 	// 2. Filtered assets: unlinkedOnly=true
@@ -4655,6 +4661,22 @@ func TestFilteredAssetsAndFacets(t *testing.T) {
 	}
 	if len(cameraRes.Assets) != 1 || cameraRes.Assets[0].CameraModel != "Canon R5" {
 		t.Errorf("camera filter got %+v, want Canon R5", cameraRes.Assets)
+	}
+
+	// 4. Filtered assets: cameraMake=Sony
+	rrMake := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/assets?cameraMake=Sony", nil)
+	if rrMake.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/assets?cameraMake=Sony status = %d, want 200", rrMake.Code)
+	}
+	var makeRes struct {
+		Assets []assetDTO `json:"assets"`
+		Total  int64      `json:"total"`
+	}
+	if err := json.Unmarshal(rrMake.Body.Bytes(), &makeRes); err != nil {
+		t.Fatalf("unmarshal make res: %v", err)
+	}
+	if len(makeRes.Assets) != 1 || makeRes.Assets[0].CameraMake != "Sony" {
+		t.Errorf("cameraMake filter got %+v, want Sony", makeRes.Assets)
 	}
 }
 

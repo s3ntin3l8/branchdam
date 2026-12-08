@@ -160,10 +160,11 @@ WHERE (lifecycle_state = ?19
        OR (?19 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?20 OR ?20 IS NULL)
-  AND (graph_status = ?21 OR ?21 IS NULL)
-  AND (storage_location_id = ?22 OR ?22 IS NULL)
-  AND (uploaded_by_user_id = ?23 OR ?23 IS NULL)
+  AND (camera_make = ?20 OR ?20 IS NULL)
+  AND (camera_model = ?21 OR ?21 IS NULL)
+  AND (graph_status = ?22 OR ?22 IS NULL)
+  AND (storage_location_id = ?23 OR ?23 IS NULL)
+  AND (uploaded_by_user_id = ?24 OR ?24 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -261,6 +262,7 @@ type CountMediaNodesFilteredParams struct {
 	Smart                sql.NullString
 	Transcript           sql.NullString
 	LifecycleState       sql.NullString
+	CameraMake           sql.NullString
 	CameraModel          sql.NullString
 	GraphStatus          sql.NullString
 	StorageLocationID    sql.NullInt64
@@ -301,6 +303,7 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.Smart,
 		arg.Transcript,
 		arg.LifecycleState,
+		arg.CameraMake,
 		arg.CameraModel,
 		arg.GraphStatus,
 		arg.StorageLocationID,
@@ -497,7 +500,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC
@@ -544,6 +547,7 @@ func (q *Queries) GetLatestNodeByPath(ctx context.Context, filePath string) (Med
 		&i.ThumbCapability,
 		&i.CaptureClockOffsetSeconds,
 		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
 	)
 	return i, err
 }
@@ -556,7 +560,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -603,6 +607,7 @@ func (q *Queries) GetLiveNodeByPath(ctx context.Context, filePath string) (Media
 		&i.ThumbCapability,
 		&i.CaptureClockOffsetSeconds,
 		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
 	)
 	return i, err
 }
@@ -630,7 +635,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -674,6 +679,7 @@ func (q *Queries) GetMediaNodeByFilePath(ctx context.Context, filePath string) (
 		&i.ThumbCapability,
 		&i.CaptureClockOffsetSeconds,
 		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
 	)
 	return i, err
 }
@@ -729,7 +735,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE id = ?1
 `
@@ -775,6 +781,7 @@ func (q *Queries) GetMediaNodeByID(ctx context.Context, id int64) (MediaNode, er
 		&i.ThumbCapability,
 		&i.CaptureClockOffsetSeconds,
 		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
 	)
 	return i, err
 }
@@ -819,7 +826,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE node_uuid = ?1
 `
@@ -863,6 +870,7 @@ func (q *Queries) GetMediaNodeByUUID(ctx context.Context, nodeUuid string) (Medi
 		&i.ThumbCapability,
 		&i.CaptureClockOffsetSeconds,
 		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
 	)
 	return i, err
 }
@@ -905,7 +913,7 @@ INSERT INTO media_nodes (
     size_bytes, mtime_unix, fast_hash, full_hash, phash,
     indexing_status, graph_status, lifecycle_state,
     original_document_id, document_id, derived_from_id,
-    captured_at_unix, camera_model, filename_stem,
+    captured_at_unix, camera_make, camera_model, filename_stem,
     camera_serial, lens_model, source_path_hash,
     uploaded_by_user_id, capture_clock_offset_seconds,
     first_seen_at, last_seen_at, created_at, updated_at
@@ -914,9 +922,9 @@ INSERT INTO media_nodes (
     ?6, ?7, ?8, ?9, ?10,
     ?11, ?12, ?13,
     ?14, ?15, ?16,
-    ?17, ?18, ?19, ?20, ?21, ?22,
-    ?23, COALESCE((SELECT offset_seconds FROM camera_clock_offsets
-                  WHERE camera = COALESCE(NULLIF(?20, ''), ?18)), 0),
+    ?17, ?18, ?19, ?20, ?21, ?22, ?23,
+    ?24, COALESCE((SELECT offset_seconds FROM camera_clock_offsets
+                  WHERE camera = COALESCE(NULLIF(?21, ''), ?19)), 0),
     unixepoch(), unixepoch(), unixepoch(), unixepoch()
 )
 RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -926,7 +934,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           captured_at_unix, camera_model, filename_stem,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-          uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+          uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 `
 
 type InsertMediaNodeParams struct {
@@ -947,6 +955,7 @@ type InsertMediaNodeParams struct {
 	DocumentID         sql.NullString
 	DerivedFromID      sql.NullString
 	CapturedAtUnix     sql.NullInt64
+	CameraMake         sql.NullString
 	CameraModel        sql.NullString
 	FilenameStem       sql.NullString
 	CameraSerial       sql.NullString
@@ -974,6 +983,7 @@ func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams
 		arg.DocumentID,
 		arg.DerivedFromID,
 		arg.CapturedAtUnix,
+		arg.CameraMake,
 		arg.CameraModel,
 		arg.FilenameStem,
 		arg.CameraSerial,
@@ -1018,6 +1028,7 @@ func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams
 		&i.ThumbCapability,
 		&i.CaptureClockOffsetSeconds,
 		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
 	)
 	return i, err
 }
@@ -1044,6 +1055,36 @@ WHERE id = ?1
 func (q *Queries) InvalidateThumbnail(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, invalidateThumbnail, id)
 	return err
+}
+
+const listCameraMakeFacets = `-- name: ListCameraMakeFacets :many
+SELECT DISTINCT COALESCE(camera_make, '') AS camera_make
+FROM media_nodes
+WHERE camera_make IS NOT NULL AND camera_make != '' AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+ORDER BY camera_make ASC
+`
+
+func (q *Queries) ListCameraMakeFacets(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCameraMakeFacets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var camera_make string
+		if err := rows.Scan(&camera_make); err != nil {
+			return nil, err
+		}
+		items = append(items, camera_make)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCameraModelFacets = `-- name: ListCameraModelFacets :many
@@ -1280,7 +1321,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1344,6 +1385,7 @@ func (q *Queries) ListLiveNodesByDocumentID(ctx context.Context, arg ListLiveNod
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -1366,7 +1408,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -1419,6 +1461,7 @@ func (q *Queries) ListLiveNodesByFastHash(ctx context.Context, fastHash *string)
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -1441,7 +1484,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1505,6 +1548,7 @@ func (q *Queries) ListLiveNodesByFileName(ctx context.Context, arg ListLiveNodes
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -1527,7 +1571,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1591,6 +1635,7 @@ func (q *Queries) ListLiveNodesByFilenameStem(ctx context.Context, arg ListLiveN
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -1684,7 +1729,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -1914,6 +1959,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -1954,7 +2000,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -1982,10 +2028,11 @@ WHERE (lifecycle_state = ?22
        OR (?22 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_model = ?23 OR ?23 IS NULL)
-  AND (graph_status = ?24 OR ?24 IS NULL)
-  AND (storage_location_id = ?25 OR ?25 IS NULL)
-  AND (uploaded_by_user_id = ?26 OR ?26 IS NULL)
+  AND (camera_make = ?23 OR ?23 IS NULL)
+  AND (camera_model = ?24 OR ?24 IS NULL)
+  AND (graph_status = ?25 OR ?25 IS NULL)
+  AND (storage_location_id = ?26 OR ?26 IS NULL)
+  AND (uploaded_by_user_id = ?27 OR ?27 IS NULL)
   AND superseded_by IS NULL
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
@@ -2107,6 +2154,7 @@ type ListMediaNodesFilteredParams struct {
 	Transcript           sql.NullString
 	Sort                 string
 	LifecycleState       sql.NullString
+	CameraMake           sql.NullString
 	CameraModel          sql.NullString
 	GraphStatus          sql.NullString
 	StorageLocationID    sql.NullInt64
@@ -2156,6 +2204,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.Transcript,
 		arg.Sort,
 		arg.LifecycleState,
+		arg.CameraMake,
 		arg.CameraModel,
 		arg.GraphStatus,
 		arg.StorageLocationID,
@@ -2204,6 +2253,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -2226,7 +2276,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -2283,6 +2333,7 @@ func (q *Queries) ListMissingNodesByFastHash(ctx context.Context, fastHash *stri
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -2508,7 +2559,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE (camera_serial = ?1
        OR (camera_model = ?2
@@ -2581,6 +2632,7 @@ func (q *Queries) ListTier3Candidates(ctx context.Context, arg ListTier3Candidat
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -2603,7 +2655,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make
 FROM media_nodes
 WHERE original_document_id = ?1
   AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -2670,6 +2722,7 @@ func (q *Queries) ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg
 			&i.ThumbCapability,
 			&i.CaptureClockOffsetSeconds,
 			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
 		); err != nil {
 			return nil, err
 		}
@@ -3101,12 +3154,13 @@ UPDATE media_nodes SET
     original_document_id = ?2,
     document_id = ?3,
     derived_from_id = ?4,
-    camera_model = ?5,
-    camera_serial = ?6,
-    lens_model = ?7,
-    captured_at_unix = ?8,
+    camera_make = ?5,
+    camera_model = ?6,
+    camera_serial = ?7,
+    lens_model = ?8,
+    captured_at_unix = ?9,
     capture_clock_offset_seconds = COALESCE((SELECT offset_seconds FROM camera_clock_offsets
-        WHERE camera = COALESCE(NULLIF(?6, ''), ?5)), 0),
+        WHERE camera = COALESCE(NULLIF(?7, ''), ?6)), 0),
     updated_at = unixepoch()
 WHERE id = ?1
 `
@@ -3116,6 +3170,7 @@ type UpdateMediaNodePromotedColumnsParams struct {
 	OriginalDocumentID sql.NullString
 	DocumentID         sql.NullString
 	DerivedFromID      sql.NullString
+	CameraMake         sql.NullString
 	CameraModel        sql.NullString
 	CameraSerial       sql.NullString
 	LensModel          sql.NullString
@@ -3156,6 +3211,7 @@ func (q *Queries) UpdateMediaNodePromotedColumns(ctx context.Context, arg Update
 		arg.OriginalDocumentID,
 		arg.DocumentID,
 		arg.DerivedFromID,
+		arg.CameraMake,
 		arg.CameraModel,
 		arg.CameraSerial,
 		arg.LensModel,

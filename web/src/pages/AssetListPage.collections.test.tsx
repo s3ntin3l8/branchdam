@@ -12,7 +12,7 @@ vi.mock("../api/client", () => ({
   api: {
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraModels: [] }),
+    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),

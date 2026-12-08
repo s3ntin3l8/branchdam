@@ -420,9 +420,17 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			}
 		}
 		if relPath == "" {
+			namingTpl := naming.DefaultPathTemplate
+			if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
+				namingTpl = cfg.Ingest.NamingTemplate
+			}
 			var exifRes *probe.ExifResult
-			if cameraModel == "" || capturedAtUnix == 0 {
+			if cameraModel == "" || capturedAtUnix == 0 || strings.Contains(namingTpl, "{camera_make}") {
 				exifRes = s.probeStagedExif(ctx, partPath)
+			}
+			cameraMake := ""
+			if exifRes != nil {
+				cameraMake = strings.TrimSpace(exifRes.Make)
 			}
 			if cameraModel == "" && exifRes != nil {
 				cameraModel = strings.TrimSpace(exifRes.Model)
@@ -440,12 +448,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 					capturedAt = time.Unix(clock.Now().Unix(), 0).UTC()
 				}
 			}
-			namingTpl := naming.DefaultPathTemplate
-			if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
-				namingTpl = cfg.Ingest.NamingTemplate
-			}
 			relPath = naming.RenderPath(namingTpl, naming.TemplateVars{
 				CapturedAt:   capturedAt,
+				CameraMake:   cameraMake,
 				CameraModel:  cameraModel,
 				OriginalName: cleanFilename,
 			})
@@ -756,6 +761,7 @@ func (s *Server) createImmichExport(
 			LifecycleState:    "ACTIVE",
 			FilenameStem:      sql.NullString{String: stem, Valid: stem != ""},
 			CapturedAtUnix:    sql.NullInt64{Int64: capturedAtUnix, Valid: capturedAtUnix > 0},
+			CameraMake:        sql.NullString{String: procResult.Make, Valid: procResult.Make != ""},
 			CameraModel:       sql.NullString{String: procResult.CameraModel, Valid: procResult.CameraModel != ""},
 			UploadedByUserID:  sql.NullInt64{Int64: userID, Valid: userID != 0},
 		})
