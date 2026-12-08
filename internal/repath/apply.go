@@ -602,8 +602,9 @@ func (r *Runner) settle(ctx context.Context, e sqlcgen.RepathMove) error {
 		// Nothing left to do.
 	case dropInfo != nil:
 		if dropInfo.Size() != e.SizeBytes || dropInfo.ModTime().UnixNano() != e.MtimeNs {
-			r.log.Warn("repath: file differs from the journal; leaving it", "path", drop)
-			break
+			// The row points at keep, which is gone: clearing the entry
+			// would let a scan mark the node MISSING and index drop as new.
+			return fmt.Errorf("repath: %s differs from the journal and %s is absent; move the file to %s, then restart or apply again", drop, keep, keep)
 		}
 		if err := r.place(drop, keep); err != nil {
 			return err

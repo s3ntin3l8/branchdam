@@ -451,3 +451,47 @@ func TestRepathRecoverAtStartup(t *testing.T) {
 		})
 	}
 }
+
+// A file left only under the name its row does not point at, and changed since
+// the move started, keeps its journal entry until the operator moves it back.
+func TestRepathRecover_KeepsEntryForChangedStrandedFile(t *testing.T) {
+	for _, stage := range []string{"linked", "committed"} {
+		t.Run(stage, func(t *testing.T) {
+			srv, loc, dir := setupUploadTestArchive(t)
+			ctx := context.Background()
+			seedTrio(t, srv, loc.ID, dir, "ACTIVE")
+			srv.repath.Fault = func(at string) error {
+				if at == stage {
+					return errors.New("crash")
+				}
+				return nil
+			}
+			applyAndWait(t, srv, loc.ID, previewMoves(t, srv, loc.ID))
+
+			keep := filepath.Join(dir, "inbox", "DJI_0001.MP4")
+			drop := filepath.Join(dir, repathTargetDir, "DJI_0001.MP4")
+			if stage == "committed" {
+				keep, drop = drop, keep
+			}
+			require.NoError(t, os.Remove(keep))
+			require.NoError(t, os.Chtimes(drop, time.Unix(1, 0), time.Unix(1, 0)))
+
+			runner := repath.NewRunner(srv.db, srv.guard, nil, nil, nil)
+			require.ErrorContains(t, runner.RecoverAtStartup(ctx), "differs from the journal")
+			assert.FileExists(t, drop)
+			assert.NoFileExists(t, keep)
+			rows, err := srv.db.Reader.ListRepathMoves(ctx)
+			require.NoError(t, err)
+			assert.Len(t, rows, 1)
+			blocks, err := srv.db.Reader.CountRepathBlocks(ctx, loc.ID)
+			require.NoError(t, err)
+			assert.NotZero(t, blocks)
+
+			require.NoError(t, os.Rename(drop, keep))
+			require.NoError(t, runner.RecoverAtStartup(ctx))
+			rows, err = srv.db.Reader.ListRepathMoves(ctx)
+			require.NoError(t, err)
+			assert.Empty(t, rows)
+		})
+	}
+}

@@ -257,7 +257,9 @@ If the server stops part-way, the next start (and the next apply) settles the jo
 paths were not yet saved is rolled back to its old names, one whose paths were saved is finished.
 Preview and apply again to move what was rolled back. If a journal entry cannot be settled (for
 example the archive is not mounted or was set read-only), it is kept, scans of that location stay refused, and the log
-says why; fix the mount or the setting and restart, or apply again.
+says why; fix the mount or the setting and restart, or apply again. The same happens when a file's
+only remaining name is not the one its path is saved under and its size or modification time changed
+since the move started: move it to the path named in the log, then restart or apply again.
 
 ## Exporting curated metadata
 
