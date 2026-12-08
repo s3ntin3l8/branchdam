@@ -257,6 +257,39 @@ describe("SettingsPage: Re-organise archive", () => {
     });
   });
 
+  it("disables location and prefix inputs while preview is in flight", async () => {
+    let resolvePlan!: (value: RepathPlanResponse) => void;
+    vi.mocked(api.planRepath).mockImplementation(
+      () =>
+        new Promise<RepathPlanResponse>((resolve) => {
+          resolvePlan = resolve;
+        }),
+    );
+
+    const user = userEvent.setup();
+    renderSettings();
+
+    const card = await screen.findByTestId("repath-card");
+    const select = await within(card).findByLabelText("Archive location");
+    const prefixInput = within(card).getByLabelText("Path prefix (optional)");
+    const previewBtn = within(card).getByRole("button", { name: "Preview" });
+
+    await user.click(previewBtn);
+
+    expect(select).toBeDisabled();
+    expect(prefixInput).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "Previewing…" })).toBeDisabled();
+
+    resolvePlan({
+      items: [{ nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move" }],
+      counts: { move: 1, collision: 0, read_only: 0, skipped: 0 },
+    });
+
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(prefixInput).toBeEnabled();
+    expect(within(card).getByRole("button", { name: "Apply re-path" })).toBeEnabled();
+  });
+
   it("disables apply for read-only locations", async () => {
     vi.mocked(api.planRepath).mockResolvedValue({
       items: [{ nodeId: 1, from: "a.arw", to: "new/a.arw", status: "read_only", reason: "location is read-only" }],

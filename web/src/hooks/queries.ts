@@ -1354,11 +1354,10 @@ export function useRetryProcessing() {
 
 // useRepathStatus reads the active or last archive re-path run. Admin-only.
 // Polls while a run is in progress; SSE also invalidates ["repath-status"].
-export function useRepathStatus(enabled = true) {
+export function useRepathStatus() {
   return useQuery({
     queryKey: ["repath-status"],
     queryFn: api.getRepathStatus,
-    enabled,
     refetchInterval: (query) => (query.state.data?.running ? 1_000 : false),
   });
 }

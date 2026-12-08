@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type {
@@ -180,6 +180,7 @@ export default function RepathCard() {
   const [previewScope, setPreviewScope] = useState<{ locationId: number; pathPrefix?: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const previewGenRef = useRef(0);
 
   const selectedLocation = useMemo(
     () =>
@@ -191,7 +192,7 @@ export default function RepathCard() {
   const effectiveLocationId = selectedLocation?.id ?? null;
 
   const previewMutation = useMutation({
-    mutationFn: (params: { storageLocationId: number; pathPrefix?: string; offset: number }) =>
+    mutationFn: (params: { storageLocationId: number; pathPrefix?: string; offset: number; gen: number }) =>
       api.planRepath({
         storageLocationId: params.storageLocationId,
         pathPrefix: params.pathPrefix,
@@ -199,6 +200,9 @@ export default function RepathCard() {
         offset: params.offset,
       }),
     onSuccess: (data, vars) => {
+      if (vars.gen !== previewGenRef.current) {
+        return;
+      }
       setPreview(data);
       setOffset(vars.offset);
       setPreviewScope({ locationId: vars.storageLocationId, pathPrefix: vars.pathPrefix });
@@ -239,6 +243,7 @@ export default function RepathCard() {
   });
 
   const handleLocationChange = (nextId: number) => {
+    previewGenRef.current += 1;
     setSelectedLocationId(nextId);
     setPreview(null);
     setPreviewScope(null);
@@ -249,6 +254,7 @@ export default function RepathCard() {
   };
 
   const handlePrefixChange = (nextPrefix: string) => {
+    previewGenRef.current += 1;
     setPathPrefix(nextPrefix);
     setPreview(null);
     setPreviewScope(null);
@@ -260,11 +266,13 @@ export default function RepathCard() {
 
   const runPreview = (nextOffset: number) => {
     if (effectiveLocationId === null) return;
+    const gen = ++previewGenRef.current;
     const trimmedPrefix = pathPrefix.trim() || undefined;
     previewMutation.mutate({
       storageLocationId: effectiveLocationId,
       pathPrefix: trimmedPrefix,
       offset: nextOffset,
+      gen,
     });
   };
 
@@ -273,6 +281,7 @@ export default function RepathCard() {
   const isRunning = Boolean(repathStatus?.running);
   const canApply =
     Boolean(preview) &&
+    previewScope?.locationId === effectiveLocationId &&
     moveCount > 0 &&
     Boolean(selectedLocation) &&
     !selectedLocation?.readOnly &&
@@ -315,7 +324,7 @@ export default function RepathCard() {
                 id="repath-location"
                 value={effectiveLocationId ?? ""}
                 onChange={(e) => handleLocationChange(Number(e.target.value))}
-                disabled={isRunning || applyMutation.isPending}
+                disabled={isRunning || applyMutation.isPending || previewMutation.isPending}
                 className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-neutral-500 focus:outline-none disabled:opacity-50"
               >
                 {tier3Locations.map((loc) => (
@@ -334,7 +343,7 @@ export default function RepathCard() {
                 type="text"
                 value={pathPrefix}
                 onChange={(e) => handlePrefixChange(e.target.value)}
-                disabled={isRunning || applyMutation.isPending}
+                disabled={isRunning || applyMutation.isPending || previewMutation.isPending}
                 placeholder="e.g. 2025/2025-08-10"
                 className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none disabled:opacity-50"
               />
