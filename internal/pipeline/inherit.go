@@ -643,6 +643,10 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 		if parent.NodeUuid != "" {
 			derivedFrom = sql.NullString{String: parent.NodeUuid, Valid: true}
 		}
+		cameraMake := child.CameraMake
+		if (!cameraMake.Valid || cameraMake.String == "") && exif.Make != "" {
+			cameraMake = sql.NullString{String: exif.Make, Valid: true}
+		}
 		cameraModel := child.CameraModel
 		if (!cameraModel.Valid || cameraModel.String == "") && exif.Model != "" {
 			cameraModel = sql.NullString{String: exif.Model, Valid: true}
@@ -665,6 +669,7 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 				OriginalDocumentID: child.OriginalDocumentID,
 				DocumentID:         child.DocumentID,
 				DerivedFromID:      derivedFrom,
+				CameraMake:         cameraMake,
 				CameraModel:        cameraModel,
 				CameraSerial:       cameraSerial,
 				LensModel:          lensModel,

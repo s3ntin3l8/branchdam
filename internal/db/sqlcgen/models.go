@@ -316,6 +316,7 @@ type MediaNode struct {
 	ThumbCapability           string
 	CaptureClockOffsetSeconds int64
 	CapturedAtCorrectedUnix   sql.NullInt64
+	CameraMake                sql.NullString
 }
 
 type MediaNodesFt struct {

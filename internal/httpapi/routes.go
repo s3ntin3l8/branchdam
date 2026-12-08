@@ -457,6 +457,7 @@ type assetDTO struct {
 	LifecycleState     string  `json:"lifecycleState"`
 	StorageLocationID  int64   `json:"storageLocationId"`
 	OriginalDocumentID string  `json:"originalDocumentId,omitempty"`
+	CameraMake         string  `json:"cameraMake,omitempty"`
 	CameraModel        string  `json:"cameraModel,omitempty"`
 	CameraSerial       string  `json:"cameraSerial,omitempty"`
 	CapturedAtUnix     *int64  `json:"capturedAtUnix,omitempty"`
@@ -550,6 +551,9 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 	if n.OriginalDocumentID.Valid {
 		dto.OriginalDocumentID = n.OriginalDocumentID.String
 	}
+	if n.CameraMake.Valid {
+		dto.CameraMake = n.CameraMake.String
+	}
 	if n.CameraModel.Valid {
 		dto.CameraModel = n.CameraModel.String
 	}
@@ -566,6 +570,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 type ListAssetsInput struct {
 	Limit             int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	Offset            int64  `query:"offset" default:"0" minimum:"0"`
+	CameraMake        string `query:"cameraMake"`
 	CameraModel       string `query:"cameraModel"`
 	GraphStatus       string `query:"graphStatus"`
 	StorageLocationID int64  `query:"storageLocationId"`
@@ -885,7 +890,7 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript:     f.transcript,
-				LifecycleState: f.lifecycleState, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
+				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
@@ -954,6 +959,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Hdr:                  f.meta.hdr,
 		Fps:                  f.meta.fps,
 		LifecycleState:       f.lifecycleState,
+		CameraMake:           f.cameraMake,
 		CameraModel:          f.cameraModel,
 		GraphStatus:          f.graphStatus,
 		StorageLocationID:    f.storageLocationID,
@@ -968,10 +974,10 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 // assetFilters is ListAssetsInput's filter params in the nullable shape
 // the list and count queries take.
 type assetFilters struct {
-	lifecycleState, graphStatus, cameraModel sql.NullString
-	storageLocationID, uploadedByUserID      sql.NullInt64
-	nameQuery, ftsQuery, tag, location       sql.NullString
-	person                                   sql.NullString
+	lifecycleState, graphStatus, cameraMake, cameraModel sql.NullString
+	storageLocationID, uploadedByUserID                  sql.NullInt64
+	nameQuery, ftsQuery, tag, location                   sql.NullString
+	person                                               sql.NullString
 	// smart is the encoded [[nodeID, score], ...] matches of a smart
 	// search, set by prepareAssetSearch after ranking; NULL otherwise.
 	smart sql.NullString
@@ -997,7 +1003,7 @@ type assetFilters struct {
 // unless lifecycleState names one, so adding a structured filter never
 // widens the lifecycle states listed; q and sort apply on both paths.
 func (f assetFilters) hasFilters() bool {
-	return f.lifecycleState.Valid || f.graphStatus.Valid || f.cameraModel.Valid || f.storageLocationID.Valid || f.uploadedByUserID.Valid
+	return f.lifecycleState.Valid || f.graphStatus.Valid || f.cameraMake.Valid || f.cameraModel.Valid || f.storageLocationID.Valid || f.uploadedByUserID.Valid
 }
 
 func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
@@ -1009,6 +1015,9 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 		f.graphStatus = sql.NullString{String: "UNLINKED", Valid: true}
 	} else if in.GraphStatus != "" {
 		f.graphStatus = sql.NullString{String: in.GraphStatus, Valid: true}
+	}
+	if in.CameraMake != "" {
+		f.cameraMake = sql.NullString{String: in.CameraMake, Valid: true}
 	}
 	if in.CameraModel != "" {
 		f.cameraModel = sql.NullString{String: in.CameraModel, Valid: true}
@@ -1070,6 +1079,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Hdr:                  f.meta.hdr,
 		Fps:                  f.meta.fps,
 		LifecycleState:       f.lifecycleState,
+		CameraMake:           f.cameraMake,
 		CameraModel:          f.cameraModel,
 		GraphStatus:          f.graphStatus,
 		StorageLocationID:    f.storageLocationID,
@@ -1081,16 +1091,22 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 
 type AssetFacetsOutput struct {
 	Body struct {
+		CameraMakes  []string `json:"cameraMakes"`
 		CameraModels []string `json:"cameraModels"`
 	}
 }
 
 func (s *Server) handleListAssetFacets(ctx context.Context, _ *struct{}) (*AssetFacetsOutput, error) {
+	makes, err := s.db.Reader.ListCameraMakeFacets(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list camera make facets", err)
+	}
 	models, err := s.db.Reader.ListCameraModelFacets(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list camera model facets", err)
 	}
 	out := &AssetFacetsOutput{}
+	out.Body.CameraMakes = makes
 	out.Body.CameraModels = models
 	return out, nil
 }

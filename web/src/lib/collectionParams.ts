@@ -5,7 +5,7 @@ import { localDayStart } from "./fileMetadata";
 // collection stores them typed (internal/httpapi validateListParams).
 // These two functions convert between the shapes.
 
-const STRING_KEYS = ["q", "smart", "tag", "person", "location", "label", "cameraModel", "graphStatus", "lifecycleState"] as const;
+const STRING_KEYS = ["q", "smart", "tag", "person", "location", "label", "cameraMake", "cameraModel", "graphStatus", "lifecycleState"] as const;
 
 function positiveInt(raw: string | null): number | undefined {
   if (!raw) return undefined;

@@ -453,7 +453,7 @@ export const api = {
   updateCollection: (id: number, body: CollectionInput) =>
     request<Collection>(`/api/v1/collections/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteCollection: (id: number) => request<{ ok: boolean }>(`/api/v1/collections/${id}`, { method: "DELETE" }),
-  getAssetFacets: () => request<{ cameraModels: string[] }>("/api/v1/assets/facets"),
+  getAssetFacets: () => request<{ cameraMakes: string[]; cameraModels: string[] }>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<AssetDetail>(`/api/v1/assets/${id}`),
   // mode omitted keeps the perceptual default (and the URL unchanged).
   getSimilarAssets: (id: number, mode?: SimilarMode) =>

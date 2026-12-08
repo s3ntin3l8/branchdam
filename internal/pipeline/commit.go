@@ -624,6 +624,7 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 		OriginalDocumentID: nullString(r.OriginalDocumentID),
 		DocumentID:         nullString(r.DocumentID),
 		DerivedFromID:      nullString(r.DerivedFromID),
+		CameraMake:         nullString(r.Make),
 		CameraModel:        nullString(r.CameraModel),
 		CameraSerial:       nullString(r.SerialNumber),
 		LensModel:          nullString(r.LensModel),
@@ -1030,6 +1031,7 @@ func reconcilePromotedColumns(ctx context.Context, q *sqlcgen.Queries, node sqlc
 	assign(r.OriginalDocumentID, node.OriginalDocumentID, &params.OriginalDocumentID)
 	assign(r.DocumentID, node.DocumentID, &params.DocumentID)
 	assign(r.DerivedFromID, node.DerivedFromID, &params.DerivedFromID)
+	assign(r.Make, node.CameraMake, &params.CameraMake)
 	assign(r.CameraModel, node.CameraModel, &params.CameraModel)
 	assign(r.SerialNumber, node.CameraSerial, &params.CameraSerial)
 	assign(r.LensModel, node.LensModel, &params.LensModel)

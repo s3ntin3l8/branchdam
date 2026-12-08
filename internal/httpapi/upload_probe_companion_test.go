@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -148,6 +149,59 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 		}
 	}
 	assert.True(t, foundProxyEdge, "expected PROXY_OF edge from master video to .SRT companion, got %+v", edges)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestAgentUpload_CameraMakeTemplateAndCompanion(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{})
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Ingest: config.Ingest{NamingTemplate: "{yyyy}/{camera_make}/{camera_model}/{original_name}"},
+	}}
+
+	// 1. Even when X-Camera-Model and X-Captured-At are sent, {camera_make}
+	// triggers probe-before-path and sanitizes a hostile make.
+	videoPayload := []byte("QuickTime:Make=DJI/Hostile\nQuickTime:Model=NEO2\nQuickTime:CreateDate=2026:08:15 12:34:56\n")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(videoPayload))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "DJI_0002.MP4")
+	req.Header.Set("X-Camera-Model", "NEO2")
+	req.Header.Set("X-Captured-At", "1786797296")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var videoResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &videoResp))
+	assert.Equal(t, "2026/DJI_Hostile/NEO2/DJI_0002.MP4", videoResp.RelativePath)
+
+	// 2. A following .SRT lands beside its video.
+	srtPayload := []byte("1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n")
+	srtReq := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(srtPayload))
+	srtReq.Header.Set("X-API-Key", routeTestAgentKey)
+	srtReq.Header.Set("X-Filename", "DJI_0002.SRT")
+	srtRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(srtRec, srtReq)
+	require.Equal(t, http.StatusCreated, srtRec.Code, srtRec.Body.String())
+
+	var srtResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(srtRec.Body.Bytes(), &srtResp))
+	assert.Equal(t, "2026/DJI_Hostile/NEO2/DJI_0002.SRT", srtResp.RelativePath)
+
+	// 3. A file without a make lands under unknown_make.
+	noMakePayload := []byte("EXIF:Model=MysteryCam\nEXIF:DateTimeOriginal=2026:08:15 12:34:56\n")
+	noMakeReq := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(noMakePayload))
+	noMakeReq.Header.Set("X-API-Key", routeTestAgentKey)
+	noMakeReq.Header.Set("X-Filename", "IMG_0003.JPG")
+	noMakeRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(noMakeRec, noMakeReq)
+	require.Equal(t, http.StatusCreated, noMakeRec.Code, noMakeRec.Body.String())
+
+	var noMakeResp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(noMakeRec.Body.Bytes(), &noMakeResp))
+	assert.Equal(t, "2026/unknown_make/MysteryCam/IMG_0003.JPG", noMakeResp.RelativePath)
 	assertNoPartFiles(t, archiveDir)
 }
 

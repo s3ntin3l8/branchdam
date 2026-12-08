@@ -13,7 +13,7 @@ vi.mock("../api/client", () => ({
     bulkAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraModels: ["Sony A7IV"] }),
+    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: ["Sony A7IV"] }),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -57,7 +57,7 @@ function makeAsset(id: number, overrides: Partial<Asset> = {}): Asset {
 describe("AssetListPage bulk metadata edit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraModels: ["Sony A7IV"] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: ["Sony A7IV"] });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [makeAsset(1), makeAsset(2)],

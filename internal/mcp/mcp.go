@@ -51,6 +51,7 @@ const (
 type SearchAssetsInput struct {
 	Q                    string   `json:"q,omitempty" jsonschema:"filename and metadata search; blank lists recent assets"`
 	Smart                string   `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, e.g. red car on a bridge, written in a language the active model supports (see the tool description); ranks by relevance and combines with the other filters; needs smart search enabled"`
+	CameraMake           string   `json:"cameraMake,omitempty" jsonschema:"exact camera make filter"`
 	CameraModel          string   `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
 	GraphStatus          string   `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
 	LifecycleState       string   `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`

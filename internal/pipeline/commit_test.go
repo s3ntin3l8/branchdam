@@ -1326,7 +1326,7 @@ func TestTouchPromotedColumnsEmptyFreshValueDoesNotClear(t *testing.T) {
 	first := Result{
 		Path: "/stable.jpg", FileName: "stable.jpg", FileExt: "jpg",
 		Size: 50, ModTime: time.Now(), FastHash: "ffffffffffffffff",
-		CameraModel: "ILCE-7M4",
+		Make: "SONY", CameraModel: "ILCE-7M4",
 	}
 	if stats, err := Commit(ctx, database, locationID, []Result{first}, 0); err != nil {
 		t.Fatalf("Commit (pass 1, insert): %v", err)
@@ -1348,6 +1348,9 @@ func TestTouchPromotedColumnsEmptyFreshValueDoesNotClear(t *testing.T) {
 		t.Fatalf("pass 2: stats = %+v, want PromotedColumnsRefreshed=0 (empty fresh values are a no-op, not a wipe)", stats)
 	}
 	got := mustGetLiveNode(t, database, "/stable.jpg")
+	if got.CameraMake.String != "SONY" {
+		t.Errorf("camera_make = %q, want %q (probe-less touch must not clear it)", got.CameraMake.String, "SONY")
+	}
 	if got.CameraModel.String != "ILCE-7M4" {
 		t.Errorf("camera_model = %q, want %q (probe-less touch must not clear it)", got.CameraModel.String, "ILCE-7M4")
 	}

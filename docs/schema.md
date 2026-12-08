@@ -244,6 +244,7 @@ Every migration after `00001_init.sql`, in order:
 | `00074_transcript_summaries.sql` | Auxiliary `transcript_summaries` (`node_id` PK FK RESTRICT, `summary`, `chapters` JSON, LLM `model`, `stamp` = the transcript version (its `stamp`, `model` and `updated_at`) it was made from, `state` CHECK DONE/FAILED/DELETED, `error`, `attempts`, `created_at`) | Opt-in LLM summaries and chapters of transcripts ([llm.md](llm.md)). `DELETED` is the tombstone a user removal leaves so the worker does not regenerate it for the same transcript; a re-queue deletes the row. Down drops the index and table |
 | `00075_ocr.sql` | `ocr_scans` (`node_id` PK FK RESTRICT, `stamp`, `state` CHECK DONE/FAILED/SKIPPED, `error`, `attempts`, `max_frames`, `min_confidence`), `ocr_lines` (`node_id` FK RESTRICT, `frame_ms`, `text`, `confidence`), and `ocr_fts` (FTS5, one row per node rebuilt from its lines once per scan write) with its scan-upsert and line-delete/update triggers | On-screen text search ([ocr.md](ocr.md)). Auxiliary tables: a re-scan deletes and replaces a node's lines, and a proxy resolves to its master's lines. `max_frames`/`min_confidence` record the settings that made a SKIPPED scan, so changing either re-queues it. Down drops the triggers, index and tables |
 | `00076_worker_fingerprints.sql` | Auxiliary `worker_fingerprints` (`worker` TEXT PK, `fingerprint` TEXT NOT NULL, `updated_at` INTEGER NOT NULL DEFAULT (unixepoch())) | One digest per enrichment worker of the last-seen usable engine/tool config; Down drops the table |
+| `00077_camera_make.sql` | `media_nodes.camera_make` (`TEXT`), partial index `ix_media_nodes_camera_make` | Promoted from `node_metadata` (`EXIF:Make`, preferring `exiftool` over `ffprobe`/`internal`, skipping empty/whitespace rows) for filtering, facets and `{camera_make}` template; Down drops index and column |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -1027,7 +1028,7 @@ matching assets, so opening one runs the live list query and new matching footag
 without anyone adding it.
 
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
-  `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
+  `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
   `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the

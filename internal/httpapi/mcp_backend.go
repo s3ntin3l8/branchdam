@@ -35,6 +35,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 	listIn := &ListAssetsInput{
 		Limit:                limit,
 		Offset:               in.Offset,
+		CameraMake:           in.CameraMake,
 		CameraModel:          in.CameraModel,
 		GraphStatus:          in.GraphStatus,
 		StorageLocationID:    in.StorageLocationID,

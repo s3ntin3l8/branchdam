@@ -906,6 +906,7 @@ type Querier interface {
 	// The auto rows of the given nodes (a JSON array of ids).
 	ListAutoTagsIn(ctx context.Context, nodeIds string) ([]ListAutoTagsInRow, error)
 	ListCameraClockOffsets(ctx context.Context) ([]CameraClockOffset, error)
+	ListCameraMakeFacets(ctx context.Context) ([]string, error)
 	// COALESCE is not a null-guard here -- the WHERE clause already excludes
 	// NULL/empty camera_model -- it exists so sqlc infers []string instead of
 	// []sql.NullString: camera_model is a nullable column (00001_init.sql), and

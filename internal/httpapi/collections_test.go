@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -469,4 +470,56 @@ func TestCollectionDTOQueryValid(t *testing.T) {
 	broken := toCollectionDTO(1, 1, "broken", `[1]`, 0, 0, 0, "a")
 	assert.False(t, broken.QueryValid)
 	assert.Equal(t, map[string]any{}, broken.Query)
+}
+
+func TestCollectionsCameraMakeRoundTrip(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	userSvc := srv.localAuth.users
+	aliceCookie, _ := mintSessionForUser(t, database, userSvc, "alice", false, "local")
+
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "col-make-loc", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198cccc-0000-7000-8000-000000000901", StorageLocationID: loc.ID,
+			FilePath: "/archive/dji.mp4", FileName: "dji.mp4", FileExt: "mp4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			CameraMake: sql.NullString{String: "DJI", Valid: true},
+		}); err != nil {
+			return err
+		}
+		_, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198cccc-0000-7000-8000-000000000902", StorageLocationID: loc.ID,
+			FilePath: "/archive/sony.jpg", FileName: "sony.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			CameraMake: sql.NullString{String: "Sony", Valid: true},
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	rr := doCollection(t, handler, withSessionCookie(http.MethodPost, "/api/v1/collections", aliceCookie, []byte(`{"name":"DJI","query":{"cameraMake":"DJI"}}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "create: %s", rr.Body.String())
+	var col collectionDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &col))
+	assert.Equal(t, map[string]any{"cameraMake": "DJI"}, col.Query)
+
+	rrCount := doCollection(t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/collections/%d/count", col.ID), aliceCookie, nil))
+	require.Equal(t, http.StatusOK, rrCount.Code)
+	var countOut collectionCountOut
+	require.NoError(t, json.Unmarshal(rrCount.Body.Bytes(), &countOut))
+	assert.Equal(t, int64(1), countOut.Total)
+
+	rrAssets := doCollection(t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/collections/%d/assets", col.ID), aliceCookie, nil))
+	require.Equal(t, http.StatusOK, rrAssets.Code)
+	var assetsOut collectionAssetsOut
+	require.NoError(t, json.Unmarshal(rrAssets.Body.Bytes(), &assetsOut))
+	require.Len(t, assetsOut.Assets, 1)
+	assert.Equal(t, "DJI", assetsOut.Assets[0].CameraMake)
 }

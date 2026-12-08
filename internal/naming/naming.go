@@ -127,6 +127,7 @@ const DefaultPathTemplate = "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_na
 // TemplateVars holds placeholder values for RenderPath.
 type TemplateVars struct {
 	CapturedAt   time.Time
+	CameraMake   string
 	CameraModel  string
 	OriginalName string
 }
@@ -181,6 +182,10 @@ func RenderPath(tpl string, vars TemplateVars) string {
 	if tpl == "" {
 		tpl = DefaultPathTemplate
 	}
+	cameraMake := vars.CameraMake
+	if cameraMake == "" {
+		cameraMake = "unknown_make"
+	}
 	cameraModel := vars.CameraModel
 	if cameraModel == "" {
 		cameraModel = "unknown_camera"
@@ -191,6 +196,7 @@ func RenderPath(tpl string, vars TemplateVars) string {
 		"{yyyy}", vars.CapturedAt.Format("2006"),
 		"{mm}", vars.CapturedAt.Format("01"),
 		"{dd}", vars.CapturedAt.Format("02"),
+		"{camera_make}", sanitizeSegment(cameraMake),
 		"{camera_model}", sanitizeSegment(cameraModel),
 		"{original_name}", sanitizeSegment(vars.OriginalName),
 		"{stem}", sanitizeSegment(stem),

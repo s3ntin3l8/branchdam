@@ -164,6 +164,7 @@ export interface Asset {
   lifecycleState: "ACTIVE" | "MISSING" | "ARCHIVED" | "HIDDEN" | "TRASHED";
   storageLocationId: number;
   originalDocumentId?: string;
+  cameraMake?: string;
   cameraModel?: string;
   cameraSerial?: string;
   capturedAtUnix?: number;
@@ -922,6 +923,7 @@ export interface PairingAuditResponse {
 export interface AssetQueryParams {
   limit?: number;
   offset?: number;
+  cameraMake?: string;
   cameraModel?: string;
   graphStatus?: Asset["graphStatus"];
   storageLocationId?: number;
@@ -1152,6 +1154,7 @@ export interface CollectionQuery {
   tag?: string;
   person?: string;
   location?: string;
+  cameraMake?: string;
   cameraModel?: string;
   graphStatus?: string;
   lifecycleState?: string;
