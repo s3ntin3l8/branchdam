@@ -4811,6 +4811,9 @@ func toStr(v int64) string {
 	return fmt.Sprintf("%d", v)
 }
 
+// serverWithGuard passes a bare &config.Config, not config.Load, so settings that
+// default to on (immich.autoExport, metadata.autoInherit) are off here. Set what
+// a test relies on.
 func serverWithGuard(t *testing.T) (*Server, *db.DB, *storage.Guard, string, string, string) {
 	t.Helper()
 	root := t.TempDir()
