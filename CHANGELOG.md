@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.32.0](https://github.com/s3ntin3l8/branchdam/compare/v0.31.0...v0.32.0) (2026-12-08)
+
+
+### Features
+
+* **api:** apply an archive re-path plan ([3d4e86b](https://github.com/s3ntin3l8/branchdam/commit/3d4e86bbd66ec5dbea2ede8df14c057f9cb8e012))
+* **api:** camera make as a template token, filter and UI field ([c7f53c3](https://github.com/s3ntin3l8/branchdam/commit/c7f53c3459b007f6a850b762f09a6605f8271a1b))
+* **api:** list failed enrichment items and retry them ([c3729c8](https://github.com/s3ntin3l8/branchdam/commit/c3729c89c2c25e14e91642f3aa941e36014d6915))
+* **api:** plan an archive re-path (dry run) ([6806a3b](https://github.com/s3ntin3l8/branchdam/commit/6806a3bb31b8f9f9a34f8b918f3d7cb313e5f6f7))
+* **upload:** list in-flight uploads on the Jobs page ([4a07fa0](https://github.com/s3ntin3l8/branchdam/commit/4a07fa0707b6e35ea545a0d74fd36cc8a0493592))
+* **upload:** setting to turn off automatic Immich export ([e974b09](https://github.com/s3ntin3l8/branchdam/commit/e974b0909dde4e92d753581485f2e8b656130789))
+* **upload:** time, media type and lens naming template tokens ([f408bca](https://github.com/s3ntin3l8/branchdam/commit/f408bca6406952f6c0eb0b2e2c680532c6773056))
+* **web:** drag-and-drop builder for the storage naming template ([27c2b2b](https://github.com/s3ntin3l8/branchdam/commit/27c2b2b70e65852d231b9c58e4b097f0cf5b4d3b))
+* **web:** processing status page with retry ([d4ce00a](https://github.com/s3ntin3l8/branchdam/commit/d4ce00aefef3ec269f9323721557834a5a3cb8f3))
+* **web:** re-path preview and apply ([2aa2f61](https://github.com/s3ntin3l8/branchdam/commit/2aa2f61e8eaebafc22cca70c81f444e257ac3a57))
+* **web:** say on /processing when a worker with failed items is off ([311e330](https://github.com/s3ntin3l8/branchdam/commit/311e33089a2854ea1f0b26f247cc4dc6e57d1c59))
+
+
+### Bug Fixes
+
+* **agent:** don't trash masters on device deletion by default ([5653b23](https://github.com/s3ntin3l8/branchdam/commit/5653b234fff79a3a806e8cf99c1f91a91cb31c95))
+* **api:** don't log client-cancelled requests as errors ([53f2240](https://github.com/s3ntin3l8/branchdam/commit/53f2240f6aa4ff46e671b70ce0604cdc9fa4e8f0))
+* **api:** re-queue failed items when engine config changes ([244894c](https://github.com/s3ntin3l8/branchdam/commit/244894ce68032afcfa962d0b0aaad4e23ae68d55))
+* **graph:** no stem edge between an export and its source; quiet root-master errors ([656c9a1](https://github.com/s3ntin3l8/branchdam/commit/656c9a153344743f6df3b94f92e53884e75809cb))
+* **graph:** stem-match _edit_N and macOS duplicate suffixes ([4d8dc94](https://github.com/s3ntin3l8/branchdam/commit/4d8dc94546c69507c59fd7ef2266e8bc3a6aa44b))
+* **upload:** derive camera and date before pathing, keeping sidecars with their master ([9049bbc](https://github.com/s3ntin3l8/branchdam/commit/9049bbc781a17eb9e08f2b0afe219c37ed8088f2))
+* **upload:** preserve upload naming metadata for archive re-path ([c1dd940](https://github.com/s3ntin3l8/branchdam/commit/c1dd9407a182ad196fa721cc537ea3cfe4fe9404))
+* **web:** send the site origin with map tile requests ([#854](https://github.com/s3ntin3l8/branchdam/issues/854)) ([1a192c6](https://github.com/s3ntin3l8/branchdam/commit/1a192c68dca9f7ddfa2be328bb9db34d7ab320ca))
+
 ## [0.31.0](https://github.com/s3ntin3l8/branchdam/compare/v0.30.0...v0.31.0) (2026-12-06)
 
 
