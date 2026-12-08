@@ -1,0 +1,341 @@
+package repath
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+)
+
+func openTestDB(t *testing.T) *db.DB {
+	t.Helper()
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "repath.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	return database
+}
+
+func createLocation(t *testing.T, database *db.DB, name, root, tier string, readOnly, isVirtual bool) sqlcgen.StorageLocation {
+	t.Helper()
+	var ro, virt int64
+	if readOnly {
+		ro = 1
+	}
+	if isVirtual {
+		virt = 1
+	}
+	var loc sqlcgen.StorageLocation
+	err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		var err error
+		loc, err = q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name:      name,
+			RootPath:  root,
+			Tier:      tier,
+			ReadOnly:  ro,
+			IsVirtual: virt,
+		})
+		return err
+	})
+	require.NoError(t, err)
+	return loc
+}
+
+type nodeSeed struct {
+	relPath        string
+	lifecycleState string
+	capturedAt     *int64
+	cameraMake     string
+	cameraModel    string
+	createOnDisk   bool
+}
+
+func seedNode(t *testing.T, database *db.DB, loc sqlcgen.StorageLocation, s nodeSeed) sqlcgen.MediaNode {
+	t.Helper()
+	abs := filepath.Join(loc.RootPath, filepath.FromSlash(s.relPath))
+	if s.createOnDisk {
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte("data"), 0o644))
+	}
+	state := s.lifecycleState
+	if state == "" {
+		state = "ACTIVE"
+	}
+	var capAt sql.NullInt64
+	if s.capturedAt != nil {
+		capAt = sql.NullInt64{Int64: *s.capturedAt, Valid: true}
+	}
+	var makeNull, modelNull sql.NullString
+	if s.cameraMake != "" {
+		makeNull = sql.NullString{String: s.cameraMake, Valid: true}
+	}
+	if s.cameraModel != "" {
+		modelNull = sql.NullString{String: s.cameraModel, Valid: true}
+	}
+
+	var node sqlcgen.MediaNode
+	err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		var err error
+		node, err = q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          "uuid-" + s.relPath + "-" + state,
+			StorageLocationID: loc.ID,
+			FilePath:          abs,
+			FileName:          filepath.Base(abs),
+			FileExt:           filepath.Ext(abs),
+			SizeBytes:         4,
+			MtimeUnix:         1700000000,
+			IndexingStatus:    "INDEXED_FULL",
+			GraphStatus:       "UNLINKED",
+			LifecycleState:    state,
+			CapturedAtUnix:    capAt,
+			CameraMake:        makeNull,
+			CameraModel:       modelNull,
+		})
+		return err
+	})
+	require.NoError(t, err)
+	return node
+}
+
+func int64Ptr(v int64) *int64 { return &v }
+
+func TestPlan_GroupingAndPrimarySelection(t *testing.T) {
+	database := openTestDB(t)
+	root := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(root, 0o755))
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+
+	// 2025-06-15 12:00:00 UTC
+	ts := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC).Unix()
+	tsOther := time.Date(2025, 6, 16, 12, 0, 0, 0, time.UTC).Unix()
+
+	// RAW + JPEG + .CR2.xmp + unindexed .srt on disk -> RAW is primary.
+	rawNode := seedNode(t, database, loc, nodeSeed{
+		relPath:      "unsorted/IMG_001.CR2",
+		capturedAt:   int64Ptr(ts),
+		cameraMake:   "Canon",
+		cameraModel:  "EOS R5",
+		createOnDisk: true,
+	})
+	jpgNode := seedNode(t, database, loc, nodeSeed{
+		relPath:      "unsorted/IMG_001.JPG",
+		capturedAt:   int64Ptr(tsOther),
+		cameraMake:   "Canon",
+		cameraModel:  "Other",
+		createOnDisk: true,
+	})
+	xmpNode := seedNode(t, database, loc, nodeSeed{
+		relPath:      "unsorted/IMG_001.CR2.xmp",
+		createOnDisk: true,
+	})
+	srtAbs := filepath.Join(root, "unsorted", "img_001.SRT")
+	require.NoError(t, os.WriteFile(srtAbs, []byte("1\n00:00:00,000 --> 00:00:01,000\n"), 0o644))
+
+	// Video (.MP4) + proxy (.LRF) + .SRT -> .MP4 beats .LRF.
+	mp4Node := seedNode(t, database, loc, nodeSeed{
+		relPath:      "drone/DJI_0001.MP4",
+		capturedAt:   int64Ptr(ts),
+		cameraMake:   "DJI",
+		cameraModel:  "Mavic 3",
+		createOnDisk: true,
+	})
+	lrfNode := seedNode(t, database, loc, nodeSeed{
+		relPath:      "drone/DJI_0001.LRF",
+		capturedAt:   int64Ptr(tsOther),
+		cameraModel:  "LRF_Cam",
+		createOnDisk: true,
+	})
+
+	// Already in place -> omitted.
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "2025/2025-06-15_Sony A7IV/INPLACE.ARW",
+		capturedAt:   int64Ptr(ts),
+		cameraMake:   "Sony",
+		cameraModel:  "Sony A7IV",
+		createOnDisk: true,
+	})
+
+	res, err := Plan(context.Background(), database.Reader, PlanParams{
+		Location:       loc,
+		NamingTemplate: "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, Counts{Move: 6}, res.Counts)
+	require.Len(t, res.Items, 6)
+
+	byFrom := make(map[string]Item, len(res.Items))
+	for _, it := range res.Items {
+		byFrom[it.From] = it
+	}
+
+	assert.Equal(t, Item{
+		NodeID: mp4Node.ID,
+		From:   "drone/DJI_0001.MP4",
+		To:     "2025/2025-06-15_Mavic 3/DJI_0001.MP4",
+		Status: StatusMove,
+	}, byFrom["drone/DJI_0001.MP4"])
+	assert.Equal(t, Item{
+		NodeID: lrfNode.ID,
+		From:   "drone/DJI_0001.LRF",
+		To:     "2025/2025-06-15_Mavic 3/DJI_0001.LRF",
+		Status: StatusMove,
+	}, byFrom["drone/DJI_0001.LRF"])
+
+	assert.Equal(t, Item{
+		NodeID: rawNode.ID,
+		From:   "unsorted/IMG_001.CR2",
+		To:     "2025/2025-06-15_EOS R5/IMG_001.CR2",
+		Status: StatusMove,
+	}, byFrom["unsorted/IMG_001.CR2"])
+	assert.Equal(t, Item{
+		NodeID: jpgNode.ID,
+		From:   "unsorted/IMG_001.JPG",
+		To:     "2025/2025-06-15_EOS R5/IMG_001.JPG",
+		Status: StatusMove,
+	}, byFrom["unsorted/IMG_001.JPG"])
+	assert.Equal(t, Item{
+		NodeID: xmpNode.ID,
+		From:   "unsorted/IMG_001.CR2.xmp",
+		To:     "2025/2025-06-15_EOS R5/IMG_001.CR2.xmp",
+		Status: StatusMove,
+	}, byFrom["unsorted/IMG_001.CR2.xmp"])
+	assert.Equal(t, Item{
+		NodeID: 0,
+		From:   "unsorted/img_001.SRT",
+		To:     "2025/2025-06-15_EOS R5/img_001.SRT",
+		Status: StatusMove,
+	}, byFrom["unsorted/img_001.SRT"])
+}
+
+func TestPlan_SkipsAndCollisionsAndReadOnly(t *testing.T) {
+	database := openTestDB(t)
+	root := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(root, 0o755))
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+
+	ts := time.Date(2025, 7, 1, 10, 0, 0, 0, time.UTC).Unix()
+
+	// 1. Missing capture time -> skipped.
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "inbox/NO_DATE.JPG",
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
+
+	// 2. Group with a project file -> whole group skipped.
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "proj/CLIP.MP4",
+		capturedAt:   int64Ptr(ts),
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
+	require.NoError(t, os.WriteFile(filepath.Join(root, "proj", "CLIP.drp"), []byte("<drp/>"), 0o644))
+
+	// 3. Group with a MISSING member -> whole group skipped.
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "missing/PAIR.CR2",
+		capturedAt:   int64Ptr(ts),
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
+	seedNode(t, database, loc, nodeSeed{
+		relPath:        "missing/PAIR.JPG",
+		lifecycleState: "MISSING",
+		createOnDisk:   false,
+	})
+
+	// 4. Occupied target on disk -> whole group collision.
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "dup_disk/OCC.JPG",
+		capturedAt:   int64Ptr(ts),
+		cameraMake:   "Sony",
+		cameraModel:  "A7",
+		createOnDisk: true,
+	})
+	occTarget := filepath.Join(root, "2025", "Sony", "A7", "OCC.JPG")
+	require.NoError(t, os.MkdirAll(filepath.Dir(occTarget), 0o755))
+	require.NoError(t, os.WriteFile(occTarget, []byte("occupied"), 0o644))
+
+	// 5. Two groups rendering to the same target -> both collision.
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "src1/SAME.JPG",
+		capturedAt:   int64Ptr(ts),
+		cameraMake:   "Sony",
+		cameraModel:  "A7",
+		createOnDisk: true,
+	})
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "src2/SAME.JPG",
+		capturedAt:   int64Ptr(ts),
+		cameraMake:   "Sony",
+		cameraModel:  "A7",
+		createOnDisk: true,
+	})
+
+	res, err := Plan(context.Background(), database.Reader, PlanParams{
+		Location:       loc,
+		NamingTemplate: "{yyyy}/{camera_make}/{camera_model}/{original_name}",
+	})
+	require.NoError(t, err)
+
+	// 5 skipped (NO_DATE.JPG, CLIP.MP4, CLIP.drp, PAIR.CR2, PAIR.JPG) + 3 collision (OCC.JPG, src1/SAME.JPG, src2/SAME.JPG) + 1 skipped unindexed occTarget?
+	// Note: occTarget on disk is unindexed -> "primary media file is not indexed" -> skipped!
+	byFrom := make(map[string]Item, len(res.Items))
+	for _, it := range res.Items {
+		byFrom[it.From] = it
+	}
+	assert.Equal(t, StatusSkipped, byFrom["inbox/NO_DATE.JPG"].Status)
+	assert.Equal(t, StatusSkipped, byFrom["proj/CLIP.MP4"].Status)
+	assert.Equal(t, StatusSkipped, byFrom["proj/CLIP.drp"].Status)
+	assert.Equal(t, StatusSkipped, byFrom["missing/PAIR.CR2"].Status)
+	assert.Equal(t, StatusSkipped, byFrom["missing/PAIR.JPG"].Status)
+	assert.Equal(t, StatusCollision, byFrom["dup_disk/OCC.JPG"].Status)
+	assert.Equal(t, StatusCollision, byFrom["src1/SAME.JPG"].Status)
+	assert.Equal(t, StatusCollision, byFrom["src2/SAME.JPG"].Status)
+
+	// Read-only location marks movable items read_only.
+	loc.ReadOnly = 1
+	roRes, err := Plan(context.Background(), database.Reader, PlanParams{
+		Location:       loc,
+		PathPrefix:     "src1",
+		NamingTemplate: "{yyyy}/{camera_make}/{camera_model}/{original_name}",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Counts{ReadOnly: 1}, roRes.Counts)
+	require.Len(t, roRes.Items, 1)
+	assert.Equal(t, StatusReadOnly, roRes.Items[0].Status)
+	assert.Equal(t, "2025/Sony/A7/SAME.JPG", roRes.Items[0].To)
+}
+
+func TestPlan_ValidationErrors(t *testing.T) {
+	database := openTestDB(t)
+	scratchRoot := filepath.Join(t.TempDir(), "scratch")
+	require.NoError(t, os.MkdirAll(scratchRoot, 0o755))
+	archiveRoot := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(archiveRoot, 0o755))
+
+	tier1 := createLocation(t, database, "Scratch", scratchRoot, "TIER1_LOCAL_SCRATCH", false, false)
+	_, err := Plan(context.Background(), database.Reader, PlanParams{Location: tier1})
+	require.ErrorIs(t, err, ErrInvalidLocation)
+
+	virt := createLocation(t, database, "Virtual", "/virtual/archive", "TIER3_MASTER_ARCHIVE", true, true)
+	_, err = Plan(context.Background(), database.Reader, PlanParams{Location: virt})
+	require.ErrorIs(t, err, ErrInvalidLocation)
+
+	tier3 := createLocation(t, database, "Archive", archiveRoot, "TIER3_MASTER_ARCHIVE", false, false)
+	for _, bad := range []string{"../outside", "/etc/passwd", "sub/../../outside"} {
+		_, err = Plan(context.Background(), database.Reader, PlanParams{
+			Location:   tier3,
+			PathPrefix: bad,
+		})
+		require.ErrorIs(t, err, ErrInvalidPathPrefix, "prefix %q", bad)
+	}
+}

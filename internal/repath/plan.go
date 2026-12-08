@@ -1,0 +1,503 @@
+// Package repath plans (and in a future change, applies) archive
+// reorganisations against ingest.namingTemplate without mutating disk or DB.
+package repath
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
+	"github.com/s3ntin3l8/branchdam/internal/projectfile"
+)
+
+// ErrInvalidLocation is returned when the target storage location is not a
+// physical TIER3_MASTER_ARCHIVE location.
+var ErrInvalidLocation = errors.New("repath: location must be a physical TIER3_MASTER_ARCHIVE")
+
+// ErrInvalidPathPrefix is returned when pathPrefix is absolute or escapes the
+// location root.
+var ErrInvalidPathPrefix = errors.New("repath: pathPrefix must stay within the location root")
+
+// Status classifies one planned file entry.
+type Status string
+
+const (
+	StatusMove      Status = "move"
+	StatusCollision Status = "collision"
+	StatusReadOnly  Status = "read_only"
+	StatusSkipped   Status = "skipped"
+)
+
+// Item is one file in the re-path plan. Paths are slash-separated and
+// relative to the storage location root. NodeID is 0 for unindexed
+// companions found on disk.
+type Item struct {
+	NodeID int64
+	From   string
+	To     string
+	Status Status
+	Reason string
+}
+
+// Counts holds totals per status over the whole plan (before pagination).
+type Counts struct {
+	Move      int
+	Collision int
+	ReadOnly  int
+	Skipped   int
+}
+
+// PlanResult is the full output of Plan.
+type PlanResult struct {
+	Items  []Item
+	Counts Counts
+}
+
+// PlanParams configures a dry-run re-path plan for one location.
+type PlanParams struct {
+	Location       sqlcgen.StorageLocation
+	PathPrefix     string
+	NamingTemplate string
+}
+
+type groupKey struct {
+	dir  string
+	stem string
+}
+
+type member struct {
+	fileName string
+	from     string
+	to       string
+	node     *sqlcgen.ListMediaNodesForRepathRow
+}
+
+type group struct {
+	key     groupKey
+	members []*member
+	status  Status
+	reason  string
+	inPlace bool
+	moving  bool
+}
+
+// Plan computes a read-only re-path plan for params.Location (optionally
+// scoped to params.PathPrefix) using params.NamingTemplate. It reads the
+// database and filesystem and writes nothing.
+func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*PlanResult, error) {
+	if params.Location.Tier != "TIER3_MASTER_ARCHIVE" || params.Location.IsVirtual != 0 {
+		return nil, fmt.Errorf("%w (got tier %s, virtual=%v)",
+			ErrInvalidLocation, params.Location.Tier, params.Location.IsVirtual != 0)
+	}
+
+	locRoot := filepath.Clean(params.Location.RootPath)
+	if _, err := os.Lstat(locRoot); err != nil {
+		return nil, fmt.Errorf("repath: stat location root: %w", err)
+	}
+
+	cleanPrefix, walkRoot, prefixExists, err := validatePathPrefix(locRoot, params.PathPrefix)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := reader.ListMediaNodesForRepath(ctx, params.Location.ID)
+	if err != nil {
+		return nil, fmt.Errorf("repath: list media nodes: %w", err)
+	}
+
+	livePaths := make(map[string]bool, len(rows))
+	dbByRel := make(map[string]sqlcgen.ListMediaNodesForRepathRow, len(rows))
+	for _, r := range rows {
+		rel, relErr := filepath.Rel(locRoot, filepath.Clean(r.FilePath))
+		if relErr != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		relSlash := filepath.ToSlash(rel)
+		if relSlash == "." {
+			continue
+		}
+		if r.LifecycleState != "TRASHED" {
+			livePaths[relSlash] = true
+		}
+		if _, exists := dbByRel[relSlash]; !exists {
+			dbByRel[relSlash] = r
+		}
+	}
+
+	diskFiles := make(map[string]bool)
+	if prefixExists {
+		if err := walkDisk(ctx, locRoot, walkRoot, diskFiles); err != nil {
+			return nil, err
+		}
+	}
+
+	// Merge disk files and DB rows under cleanPrefix into stem groups.
+	seen := make(map[string]bool, len(diskFiles)+len(dbByRel))
+	groupsMap := make(map[groupKey]*group)
+	addMember := func(relSlash string, node *sqlcgen.ListMediaNodesForRepathRow) {
+		if seen[relSlash] {
+			return
+		}
+		seen[relSlash] = true
+		dir := dirOf(relSlash)
+		name := path.Base(relSlash)
+		key := groupKey{dir: dir, stem: groupStem(name)}
+		g, ok := groupsMap[key]
+		if !ok {
+			g = &group{key: key}
+			groupsMap[key] = g
+		}
+		g.members = append(g.members, &member{
+			fileName: name,
+			from:     relSlash,
+			node:     node,
+		})
+	}
+
+	for relSlash := range diskFiles {
+		if !matchesPrefix(relSlash, cleanPrefix) {
+			continue
+		}
+		var nodePtr *sqlcgen.ListMediaNodesForRepathRow
+		if r, ok := dbByRel[relSlash]; ok {
+			rc := r
+			nodePtr = &rc
+		}
+		addMember(relSlash, nodePtr)
+	}
+	for relSlash, r := range dbByRel {
+		if !matchesPrefix(relSlash, cleanPrefix) {
+			continue
+		}
+		if r.LifecycleState == "TRASHED" && !diskFiles[relSlash] {
+			continue
+		}
+		rc := r
+		addMember(relSlash, &rc)
+	}
+
+	// Sort groups deterministically by (dir, stem), and members by from.
+	keys := make([]groupKey, 0, len(groupsMap))
+	for k := range groupsMap {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].dir != keys[j].dir {
+			return keys[i].dir < keys[j].dir
+		}
+		return keys[i].stem < keys[j].stem
+	})
+
+	tpl := params.NamingTemplate
+	if tpl == "" {
+		tpl = naming.DefaultPathTemplate
+	}
+
+	// Pass 1: evaluate each group's eligibility and render target paths.
+	targetCounts := make(map[string]int)
+	orderedGroups := make([]*group, 0, len(keys))
+	for _, k := range keys {
+		g := groupsMap[k]
+		sort.Slice(g.members, func(i, j int) bool {
+			return g.members[i].from < g.members[j].from
+		})
+		evaluateGroup(g, tpl)
+		if g.inPlace {
+			continue
+		}
+		if g.moving {
+			for _, m := range g.members {
+				targetCounts[m.to]++
+			}
+		}
+		orderedGroups = append(orderedGroups, g)
+	}
+
+	// Pass 2: check collisions and read-only status across all moving groups.
+	res := &PlanResult{
+		Items: make([]Item, 0),
+	}
+	readOnly := params.Location.ReadOnly != 0
+
+	for _, g := range orderedGroups {
+		if g.moving {
+			if reason := checkGroupCollision(locRoot, g, targetCounts, livePaths); reason != "" {
+				g.status = StatusCollision
+				g.reason = reason
+			} else if readOnly {
+				g.status = StatusReadOnly
+				g.reason = "storage location is read-only"
+			} else {
+				g.status = StatusMove
+				g.reason = ""
+			}
+		}
+
+		for _, m := range g.members {
+			var nodeID int64
+			if m.node != nil {
+				nodeID = m.node.ID
+			}
+			res.Items = append(res.Items, Item{
+				NodeID: nodeID,
+				From:   m.from,
+				To:     m.to,
+				Status: g.status,
+				Reason: g.reason,
+			})
+			switch g.status {
+			case StatusMove:
+				res.Counts.Move++
+			case StatusCollision:
+				res.Counts.Collision++
+			case StatusReadOnly:
+				res.Counts.ReadOnly++
+			case StatusSkipped:
+				res.Counts.Skipped++
+			}
+		}
+	}
+
+	return res, nil
+}
+
+func validatePathPrefix(locRoot, rawPrefix string) (cleanPrefix, walkRoot string, exists bool, err error) {
+	if rawPrefix == "" {
+		return "", locRoot, true, nil
+	}
+	if filepath.IsAbs(rawPrefix) || strings.HasPrefix(rawPrefix, "/") || strings.HasPrefix(rawPrefix, "\\") {
+		return "", "", false, fmt.Errorf("%w: absolute prefix is not allowed", ErrInvalidPathPrefix)
+	}
+	cleaned := filepath.Clean(filepath.FromSlash(rawPrefix))
+	if cleaned == "." {
+		return "", locRoot, true, nil
+	}
+	if !filepath.IsLocal(cleaned) {
+		return "", "", false, fmt.Errorf("%w: %q", ErrInvalidPathPrefix, rawPrefix)
+	}
+	joined := filepath.Join(locRoot, cleaned)
+	rel, relErr := filepath.Rel(locRoot, joined)
+	if relErr != nil || !filepath.IsLocal(rel) {
+		return "", "", false, fmt.Errorf("%w: %q", ErrInvalidPathPrefix, rawPrefix)
+	}
+	if _, lerr := os.Lstat(joined); lerr != nil {
+		if errors.Is(lerr, fs.ErrNotExist) {
+			return filepath.ToSlash(cleaned), joined, false, nil
+		}
+		return "", "", false, fmt.Errorf("repath: stat pathPrefix: %w", lerr)
+	}
+	realRoot, err1 := filepath.EvalSymlinks(locRoot)
+	realJoined, err2 := filepath.EvalSymlinks(joined)
+	if err1 == nil && err2 == nil {
+		r, rErr := filepath.Rel(realRoot, realJoined)
+		if rErr != nil || (r != "." && !filepath.IsLocal(r)) {
+			return "", "", false, fmt.Errorf("%w: symlink escapes location root", ErrInvalidPathPrefix)
+		}
+	}
+	return filepath.ToSlash(cleaned), joined, true, nil
+}
+
+func walkDisk(ctx context.Context, locRoot, walkRoot string, diskFiles map[string]bool) error {
+	return filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == walkRoot {
+				return fmt.Errorf("repath: walk disk: %w", err)
+			}
+			slog.Warn("repath: skipping unreadable path", "path", p, "err", err)
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if d.IsDir() {
+			if p != locRoot && (d.Name() == ".trash" || strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") || strings.HasSuffix(strings.ToLower(name), ".part") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(locRoot, p)
+		if relErr != nil || !filepath.IsLocal(rel) {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		if relSlash != "." {
+			diskFiles[relSlash] = true
+		}
+		return nil
+	})
+}
+
+func evaluateGroup(g *group, tpl string) {
+	for _, m := range g.members {
+		if isProjectFile(m.fileName) {
+			g.status = StatusSkipped
+			g.reason = fmt.Sprintf("group contains project file %s", m.fileName)
+			return
+		}
+	}
+	for _, m := range g.members {
+		if m.node != nil && m.node.LifecycleState != "ACTIVE" && m.node.LifecycleState != "HIDDEN" {
+			g.status = StatusSkipped
+			g.reason = fmt.Sprintf("member %s has lifecycle state %s", m.fileName, m.node.LifecycleState)
+			return
+		}
+	}
+
+	primary := selectPrimaryMember(g.members)
+	if primary == nil {
+		g.status = StatusSkipped
+		g.reason = "no primary media file in group"
+		return
+	}
+	if primary.node == nil {
+		g.status = StatusSkipped
+		g.reason = "primary media file is not indexed"
+		return
+	}
+	if !primary.node.CapturedAtUnix.Valid || primary.node.CapturedAtUnix.Int64 == 0 {
+		g.status = StatusSkipped
+		g.reason = "missing capture time"
+		return
+	}
+
+	rendered := naming.RenderPath(tpl, naming.TemplateVars{
+		CapturedAt:   time.Unix(primary.node.CapturedAtUnix.Int64, 0).UTC(),
+		CameraMake:   primary.node.CameraMake.String,
+		CameraModel:  primary.node.CameraModel.String,
+		OriginalName: primary.fileName,
+	})
+	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))
+	if !filepath.IsLocal(filepath.FromSlash(cleanRel)) {
+		g.status = StatusSkipped
+		g.reason = "rendered target path escapes location root"
+		return
+	}
+
+	targetDir := dirOf(cleanRel)
+	if targetDir == g.key.dir {
+		g.inPlace = true
+		return
+	}
+
+	for _, m := range g.members {
+		m.to = path.Join(targetDir, m.fileName)
+	}
+	g.moving = true
+}
+
+func checkGroupCollision(locRoot string, g *group, targetCounts map[string]int, livePaths map[string]bool) string {
+	for _, m := range g.members {
+		if targetCounts[m.to] > 1 {
+			return fmt.Sprintf("multiple groups render to %s", m.to)
+		}
+		if livePaths[m.to] {
+			return fmt.Sprintf("target %s occupied by a live node", m.to)
+		}
+		targetAbs := filepath.Join(locRoot, filepath.FromSlash(m.to))
+		if _, err := os.Lstat(targetAbs); err == nil {
+			return fmt.Sprintf("target %s already exists on disk", m.to)
+		}
+	}
+	return ""
+}
+
+func selectPrimaryMember(members []*member) *member {
+	var best *member
+	bestRank := 999
+	for _, m := range members {
+		r := mediaRank(m.fileName)
+		if r >= 5 {
+			continue
+		}
+		if best == nil || r < bestRank || (r == bestRank && preferMember(m, best)) {
+			best = m
+			bestRank = r
+		}
+	}
+	return best
+}
+
+func preferMember(a, b *member) bool {
+	aLive := a.node != nil && (a.node.LifecycleState == "ACTIVE" || a.node.LifecycleState == "HIDDEN")
+	bLive := b.node != nil && (b.node.LifecycleState == "ACTIVE" || b.node.LifecycleState == "HIDDEN")
+	if aLive != bLive {
+		return aLive
+	}
+	return a.from < b.from
+}
+
+func mediaRank(fileName string) int {
+	ext := strings.ToLower(path.Ext(fileName))
+	if mediatype.IsRaw(ext) {
+		return 1
+	}
+	if mediatype.IsVideo(ext) {
+		if ext == ".lrf" {
+			return 3
+		}
+		return 2
+	}
+	if mediatype.IsImage(ext) {
+		return 4
+	}
+	return 5
+}
+
+func isProjectFile(fileName string) bool {
+	if strings.EqualFold(path.Ext(fileName), ".xmp") {
+		return false
+	}
+	_, ok := projectfile.GetParser(fileName)
+	return ok
+}
+
+func groupStem(name string) string {
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".xmp") {
+		inner := lower[:len(lower)-len(".xmp")]
+		if ext := path.Ext(inner); ext != "" && len(inner) > len(ext) {
+			return inner[:len(inner)-len(ext)]
+		}
+		return inner
+	}
+	if strings.HasSuffix(lower, ".dam.json") && len(lower) > len(".dam.json") {
+		return lower[:len(lower)-len(".dam.json")]
+	}
+	if ext := path.Ext(lower); ext != "" && len(lower) > len(ext) {
+		return lower[:len(lower)-len(ext)]
+	}
+	return lower
+}
+
+func dirOf(relSlash string) string {
+	d := path.Dir(relSlash)
+	if d == "." {
+		return ""
+	}
+	return d
+}
+
+func matchesPrefix(relSlash, cleanPrefix string) bool {
+	if cleanPrefix == "" {
+		return true
+	}
+	return relSlash == cleanPrefix || strings.HasPrefix(relSlash, cleanPrefix+"/")
+}

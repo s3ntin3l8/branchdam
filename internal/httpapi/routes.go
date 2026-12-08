@@ -66,6 +66,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Delete(api, "/api/v1/storage-health/agents/{agentId}", s.handleDeleteAgentTelemetry)
 	huma.Put(api, "/api/v1/storage-locations/{id}", s.handlePutStorageLocation)
 	huma.Post(api, "/api/v1/prune", s.handlePrune)
+	huma.Post(api, "/api/v1/repath/plan", s.handleRepathPlan)
 
 	huma.Get(api, "/api/v1/assets", s.handleListAssets)
 	huma.Post(api, "/api/v1/assets/bulk", s.handleBulkAssets)

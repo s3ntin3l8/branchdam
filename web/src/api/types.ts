@@ -797,6 +797,35 @@ export interface PruneResponse {
   candidates: PruneCandidate[];
 }
 
+export type RepathPlanStatus = "move" | "collision" | "read_only" | "skipped";
+
+export interface RepathPlanRequest {
+  storageLocationId: number;
+  pathPrefix?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface RepathPlanItem {
+  nodeId?: number;
+  from: string;
+  to: string;
+  status: RepathPlanStatus;
+  reason?: string;
+}
+
+export interface RepathPlanCounts {
+  move: number;
+  collision: number;
+  read_only: number;
+  skipped: number;
+}
+
+export interface RepathPlanResponse {
+  items: RepathPlanItem[];
+  counts: RepathPlanCounts;
+}
+
 // Companion pairing: per-device API keys for /api/v1/agent/*.
 // Pairings are admin-managed via the SPA's /companion page. The
 // pairing model has one row per device (server-minted unique agent_id)

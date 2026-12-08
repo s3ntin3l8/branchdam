@@ -180,6 +180,42 @@ A scan or watch event that finds a file whose size/mtime changed *while it was b
 copy still in flight) skips it without counting a failure; the next scan, or the writer's next
 filesystem event, indexes it once it has settled.
 
+## Archive re-path planning
+
+`POST /api/v1/repath/plan` computes a read-only dry-run plan showing how files on a single
+`TIER3_MASTER_ARCHIVE` location would be reorganised under the current `ingest.namingTemplate`
+(for example after changing the template or editing a node's camera make/model or capture date).
+It is admin-only (`requireSettingsAdmin`; machine principals are refused with `403`), accepts
+`{storageLocationId, pathPrefix?, limit?, offset?}`, and writes nothing to disk or the database.
+Non-Tier-3 or virtual locations and any `pathPrefix` that escapes the location root are refused
+with `422`.
+
+**Target calculation.** Each group's target directory is rendered with
+`naming.RenderPath(ingest.namingTemplate, ...)` from the primary node's stored
+`captured_at_unix` in UTC (without camera clock offsets), `camera_make`, `camera_model`, and
+`file_name`. A primary without a capture time is marked `skipped` (never substituted with the
+current time).
+
+**Grouping rules.** Files in the same directory sharing a case-insensitive stem (filename without
+extension, plus `<name>.<ext>.xmp` sidecars) are merged from disk and the database into one group,
+so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with their master:
+
+- **Primary selection:** the group moves to the directory of its primary media file (camera RAW
+  first, else video, else still image), keeping every member's filename unchanged.
+- **Whole-group skips:** a group containing a project file (`.drp`, `.fcpxml`, `.edl`, `.prproj`,
+  `.dam.json`), a member whose `lifecycle_state` is not `ACTIVE` or `HIDDEN`, no primary media
+  file, or an unindexed primary is marked `skipped` as a whole.
+- **Collisions:** if any member's target is already occupied on disk or by a live database row,
+  or if two groups render to the same target, the whole group is marked `collision` and excluded
+  from `move`.
+- **In-place groups:** a group already in its target directory is omitted.
+
+**Response.** Returns `{items, counts}` where `items` is a paginated slice
+`{nodeId?, from, to, status, reason}` (paths relative to the location root; `nodeId` omitted for
+unindexed companions on disk) in a stable order, and `counts` reports totals over the whole plan
+for `move`, `collision`, `read_only`, and `skipped`. A `readOnly` archive still computes targets
+and marks movable groups `read_only`.
+
 ## Exporting curated metadata
 
 The metadata you curate in branchDAM (effective rating and label, title, caption, creator,
