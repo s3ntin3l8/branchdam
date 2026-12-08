@@ -320,3 +320,37 @@ func TestRepathPlanRoute_AuthzRequiresAdminAndRejectsMachine(t *testing.T) {
 	}, body)
 	assert.Equal(t, http.StatusOK, rrAdmin.Code, rrAdmin.Body.String())
 }
+
+func TestRepathPlanRoute_TimeoutCanceledAndBudget(t *testing.T) {
+	srv, loc, _ := setupUploadTestArchive(t)
+	raw, err := json.Marshal(map[string]any{"storageLocationId": loc.ID})
+	require.NoError(t, err)
+
+	postWithCtx := func(ctx context.Context) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/repath/plan", bytes.NewReader(raw)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range adminHeaders() {
+			req.Header.Set(k, v)
+		}
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+
+	expiredCtx, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	rrTimeout := postWithCtx(expiredCtx)
+	assert.Equal(t, http.StatusGatewayTimeout, rrTimeout.Code, rrTimeout.Body.String())
+
+	canceledCtx, cancelCanceled := context.WithCancel(context.Background())
+	cancelCanceled()
+	rrCanceled := postWithCtx(canceledCtx)
+	assert.Equal(t, 499, rrCanceled.Code, rrCanceled.Body.String())
+
+	assert.Equal(t, 10*time.Second, repathPlanBudget(nil))
+	assert.Equal(t, 10*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 0}}))
+	assert.Equal(t, 500*time.Millisecond, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 1}}))
+	assert.Equal(t, 3*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 5}}))
+	assert.Equal(t, 10*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 15}}))
+	assert.Equal(t, 10*time.Second, repathPlanBudget(&config.Config{HTTP: config.HTTP{WriteTimeoutSecs: 60}}))
+}

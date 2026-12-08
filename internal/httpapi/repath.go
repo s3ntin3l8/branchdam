@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/repath"
 )
@@ -16,10 +17,31 @@ import (
 const (
 	defaultRepathPlanLimit = 100
 	maxRepathPlanLimit     = 1000
-	// repathPlanBudget keeps planning inside the server's 15s WriteTimeout;
+	// defaultRepathPlanBudget caps planning when WriteTimeoutSecs is 0 or large;
 	// large archives should scope requests with pathPrefix.
-	repathPlanBudget = 10 * time.Second
+	defaultRepathPlanBudget = 10 * time.Second
 )
+
+func repathPlanBudget(cfg *config.Config) time.Duration {
+	if cfg == nil || cfg.HTTP.WriteTimeoutSecs <= 0 {
+		return defaultRepathPlanBudget
+	}
+	writeTimeout := time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second
+	if writeTimeout <= 2*time.Second {
+		return writeTimeout / 2
+	}
+	return min(defaultRepathPlanBudget, writeTimeout-2*time.Second)
+}
+
+func mapRepathContextErr(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return huma.NewError(http.StatusGatewayTimeout, "repath plan timed out; scope the request with pathPrefix")
+	}
+	if errors.Is(err, context.Canceled) {
+		return huma.NewError(499, "request canceled")
+	}
+	return nil
+}
 
 type RepathPlanInput struct {
 	Body struct {
@@ -75,6 +97,9 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("storage location not found")
 	}
+	if ctxErr := mapRepathContextErr(err); ctxErr != nil {
+		return nil, ctxErr
+	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("get storage location", err)
 	}
@@ -84,7 +109,7 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 		namingTpl = cfg.Ingest.NamingTemplate
 	}
 
-	planCtx, cancel := context.WithTimeout(ctx, repathPlanBudget)
+	planCtx, cancel := context.WithTimeout(ctx, repathPlanBudget(s.cfg()))
 	defer cancel()
 
 	plan, err := repath.Plan(planCtx, s.db.Reader, repath.PlanParams{
@@ -95,8 +120,8 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 	if errors.Is(err, repath.ErrInvalidLocation) || errors.Is(err, repath.ErrInvalidPathPrefix) {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, huma.NewError(http.StatusGatewayTimeout, "repath plan timed out; scope the request with pathPrefix")
+	if ctxErr := mapRepathContextErr(err); ctxErr != nil {
+		return nil, ctxErr
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("plan repath", err)

@@ -187,9 +187,10 @@ filesystem event, indexes it once it has settled.
 (for example after changing the template or editing a node's camera make/model or capture date).
 It is admin-only (`requireSettingsAdmin`; machine principals are refused with `403`), accepts
 `{storageLocationId, pathPrefix?, limit?, offset?}`, and writes nothing to disk or the database.
-Non-Tier-3 or virtual locations and any `pathPrefix` that is not a directory or escapes the
-location root are refused with `422`. For large archives, pass `pathPrefix` to scope the plan
-within the request timeout.
+Non-Tier-3 or virtual locations and any `pathPrefix` that is not a real directory (including a
+symlinked directory or a path under a regular file) or escapes the location root are refused with
+`422`. For large archives, pass `pathPrefix` to scope the plan within the request timeout
+(derived from `http.writeTimeoutSecs` and capped at `10s`; exceeding it answers `504`).
 
 **Target calculation.** Each group's target directory is rendered with
 `naming.RenderPath(ingest.namingTemplate, ...)` from the primary node's stored
@@ -205,7 +206,9 @@ so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with the
   first, else video, else still image), keeping every member's filename unchanged.
 - **Whole-group skips:** a group containing a project file (`.drp`, `.fcpxml`, `.edl`, `.prproj`,
   `.dam.json`), a member whose `lifecycle_state` is not `ACTIVE` or `HIDDEN`, no primary media
-  file, or an unindexed primary is marked `skipped` as a whole.
+  file, an unindexed primary, or a rendered target that escapes the location root (including via a
+  symlinked target directory), is blocked by a non-directory, or is inaccessible is marked
+  `skipped` as a whole.
 - **Collisions:** if any member's target is already occupied on disk or by a live database row,
   or if two groups render to the same target, the whole group is marked `collision` and excluded
   from `move`.

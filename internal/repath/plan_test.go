@@ -348,6 +348,22 @@ func TestPlan_ValidationErrors(t *testing.T) {
 		PathPrefix: "inbox/DJI_1.MP4",
 	})
 	require.ErrorIs(t, err, ErrInvalidPathPrefix)
+
+	// A pathPrefix whose parent component is a regular file (ENOTDIR) is refused as 422, not a 500.
+	require.NoError(t, os.WriteFile(filepath.Join(archiveRoot, "file-parent"), []byte("file"), 0o644))
+	_, err = Plan(context.Background(), database.Reader, PlanParams{
+		Location:   tier3,
+		PathPrefix: "file-parent/sub",
+	})
+	require.ErrorIs(t, err, ErrInvalidPathPrefix)
+
+	// A symlinked directory inside the root is also refused as pathPrefix.
+	require.NoError(t, os.Symlink(filepath.Join(archiveRoot, "inbox"), filepath.Join(archiveRoot, "inbox-link")))
+	_, err = Plan(context.Background(), database.Reader, PlanParams{
+		Location:   tier3,
+		PathPrefix: "inbox-link",
+	})
+	require.ErrorIs(t, err, ErrInvalidPathPrefix)
 }
 
 func TestPlan_TargetSymlinkEscapesRootSkipped(t *testing.T) {
@@ -362,11 +378,18 @@ func TestPlan_TargetSymlinkEscapesRootSkipped(t *testing.T) {
 	require.NoError(t, os.Symlink(outsideDir, filepath.Join(archiveRoot, "2025", "Cam")))
 	// Case 2: an intermediate ancestor ("2024") is a symlink outside archiveRoot.
 	require.NoError(t, os.Symlink(outsideDir, filepath.Join(archiveRoot, "2024")))
+	// Case 3: an ancestor ("2023") is a regular file blocking the target directory.
+	require.NoError(t, os.WriteFile(filepath.Join(archiveRoot, "2023"), []byte("not-a-dir"), 0o644))
+	// Case 4: the target directory itself ("2022/Cam") is a regular file.
+	require.NoError(t, os.MkdirAll(filepath.Join(archiveRoot, "2022"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(archiveRoot, "2022", "Cam"), []byte("not-a-dir"), 0o644))
 
 	loc := createLocation(t, database, "Archive", archiveRoot, "TIER3_MASTER_ARCHIVE", false, false)
 
 	t2025 := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC).Unix()
 	t2024 := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC).Unix()
+	t2023 := time.Date(2023, 6, 1, 12, 0, 0, 0, time.UTC).Unix()
+	t2022 := time.Date(2022, 6, 1, 12, 0, 0, 0, time.UTC).Unix()
 	seedNode(t, database, loc, nodeSeed{
 		relPath:      "inbox/A.JPG",
 		capturedAt:   &t2025,
@@ -379,6 +402,25 @@ func TestPlan_TargetSymlinkEscapesRootSkipped(t *testing.T) {
 		cameraModel:  "Cam",
 		createOnDisk: true,
 	})
+	// In-place group already at 2024/Cam/INPLACE.JPG (not moving, so omitted even though 2024 is a symlink).
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "2024/Cam/INPLACE.JPG",
+		capturedAt:   &t2024,
+		cameraModel:  "Cam",
+		createOnDisk: false,
+	})
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "inbox/C.JPG",
+		capturedAt:   &t2023,
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
+	seedNode(t, database, loc, nodeSeed{
+		relPath:      "inbox/D.JPG",
+		capturedAt:   &t2022,
+		cameraModel:  "Cam",
+		createOnDisk: true,
+	})
 
 	res, err := Plan(context.Background(), database.Reader, PlanParams{
 		Location:       loc,
@@ -386,11 +428,26 @@ func TestPlan_TargetSymlinkEscapesRootSkipped(t *testing.T) {
 		NamingTemplate: "{yyyy}/{camera_model}/{original_name}",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, Counts{Skipped: 2}, res.Counts)
-	require.Len(t, res.Items, 2)
+	assert.Equal(t, Counts{Skipped: 4}, res.Counts)
+	require.Len(t, res.Items, 4)
+	byFrom := make(map[string]Item, len(res.Items))
 	for _, it := range res.Items {
 		assert.Equal(t, StatusSkipped, it.Status)
-		assert.Equal(t, "target escapes location root", it.Reason)
+		byFrom[it.From] = it
+	}
+	assert.Equal(t, "target escapes location root", byFrom["inbox/A.JPG"].Reason)
+	assert.Equal(t, "target escapes location root", byFrom["inbox/B.JPG"].Reason)
+	assert.Equal(t, "target directory is blocked by a non-directory", byFrom["inbox/C.JPG"].Reason)
+	assert.Equal(t, "target directory is blocked by a non-directory", byFrom["inbox/D.JPG"].Reason)
+
+	// Without pathPrefix, 2024/Cam/INPLACE.JPG is still omitted as in-place.
+	resAll, err := Plan(context.Background(), database.Reader, PlanParams{
+		Location:       loc,
+		NamingTemplate: "{yyyy}/{camera_model}/{original_name}",
+	})
+	require.NoError(t, err)
+	for _, it := range resAll.Items {
+		assert.NotEqual(t, "2024/Cam/INPLACE.JPG", it.From)
 	}
 }
 

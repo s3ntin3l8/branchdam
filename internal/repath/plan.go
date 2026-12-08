@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -308,6 +309,9 @@ func validatePathPrefix(locRoot, realRoot, rawPrefix string) (cleanPrefix, walkR
 		if errors.Is(lerr, fs.ErrNotExist) {
 			return filepath.ToSlash(cleaned), joined, false, nil
 		}
+		if errors.Is(lerr, syscall.ENOTDIR) {
+			return "", "", false, fmt.Errorf("%w: pathPrefix must be a directory", ErrInvalidPathPrefix)
+		}
 		return "", "", false, fmt.Errorf("repath: stat pathPrefix: %w", lerr)
 	}
 	realJoined, err2 := filepath.EvalSymlinks(joined)
@@ -407,13 +411,13 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) {
 	}
 
 	targetDir := dirOf(cleanRel)
-	if !targetDirWithinRoot(locRoot, realRoot, targetDir) {
-		g.status = StatusSkipped
-		g.reason = "target escapes location root"
-		return
-	}
 	if targetDir == g.key.dir {
 		g.inPlace = true
+		return
+	}
+	if reason := validateTargetDir(locRoot, realRoot, targetDir); reason != "" {
+		g.status = StatusSkipped
+		g.reason = reason
 		return
 	}
 
@@ -522,29 +526,42 @@ func matchesPrefix(relSlash, cleanPrefix string) bool {
 	return strings.HasPrefix(relSlash, cleanPrefix+"/")
 }
 
-// targetDirWithinRoot verifies that the deepest existing ancestor of targetDir
-// under locRoot resolves (via EvalSymlinks) inside realRoot, preventing moves
-// through a symlinked directory that points outside the location root.
-func targetDirWithinRoot(locRoot, realRoot, targetDir string) bool {
+// validateTargetDir verifies that the deepest existing ancestor of targetDir
+// under locRoot is an accessible directory that resolves (via EvalSymlinks)
+// inside realRoot, preventing moves through a symlinked directory that points
+// outside the location root or into a non-directory path.
+func validateTargetDir(locRoot, realRoot, targetDir string) string {
 	if targetDir == "" {
-		return true
+		return ""
 	}
 	cur := filepath.Join(locRoot, filepath.FromSlash(targetDir))
 	for {
 		realCur, err := filepath.EvalSymlinks(cur)
 		if err == nil {
 			rel, relErr := filepath.Rel(realRoot, realCur)
-			return relErr == nil && (rel == "." || filepath.IsLocal(rel))
+			if relErr != nil || (rel != "." && !filepath.IsLocal(rel)) {
+				return "target escapes location root"
+			}
+			if info, statErr := os.Stat(realCur); statErr == nil && !info.IsDir() {
+				return "target directory is blocked by a non-directory"
+			}
+			return ""
+		}
+		if errors.Is(err, syscall.ENOTDIR) {
+			return "target directory is blocked by a non-directory"
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return "target directory is not accessible"
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return false
+			return "target directory cannot be resolved"
 		}
 		if cur == locRoot {
-			return true
+			return ""
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return false
+			return "target directory cannot be resolved"
 		}
 		cur = parent
 	}
