@@ -40,6 +40,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/repath"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
@@ -316,6 +317,7 @@ type Server struct {
 	geotag     *geotag.Worker
 	// sidecars is the opt-in sidecar write-back (issue #745).
 	sidecars     *sidecarWriter
+	repath       *repath.Runner
 	immichPeople peopleSyncer
 	faces        *faces.Worker
 	faceCrops    *faces.Crops
@@ -526,6 +528,11 @@ func New(d Deps) *Server {
 		}
 	}
 	s.sidecars = newSidecarWriter(s)
+	s.repath = repath.NewRunner(d.DB, d.Guard, log, func() {
+		if d.Hub != nil {
+			d.Hub.Broadcast()
+		}
+	}, d.Shutdown)
 	return s
 }
 

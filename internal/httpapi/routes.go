@@ -67,6 +67,15 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Put(api, "/api/v1/storage-locations/{id}", s.handlePutStorageLocation)
 	huma.Post(api, "/api/v1/prune", s.handlePrune)
 	huma.Post(api, "/api/v1/repath/plan", s.handleRepathPlan)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodPost,
+		Path:          "/api/v1/repath/apply",
+		OperationID:   "applyRepath",
+		Summary:       "Apply previewed archive re-path moves in the background",
+		DefaultStatus: http.StatusAccepted,
+		MaxBodyBytes:  maxRepathApplyBodyBytes,
+	}, s.handleRepathApply)
+	huma.Get(api, "/api/v1/repath/status", s.handleRepathStatus)
 
 	huma.Get(api, "/api/v1/assets", s.handleListAssets)
 	huma.Post(api, "/api/v1/assets/bulk", s.handleBulkAssets)
@@ -2775,6 +2784,9 @@ func (s *Server) handleStartScan(ctx context.Context, in *StartScanInput) (*Star
 	}
 	if errors.Is(err, pipeline.ErrScanAlreadyRunning) {
 		return nil, huma.Error409Conflict("a scan is already running for this storage location")
+	}
+	if errors.Is(err, pipeline.ErrRepathInProgress) {
+		return nil, huma.Error409Conflict(err.Error())
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("start scan", err)

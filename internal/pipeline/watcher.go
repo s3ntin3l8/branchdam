@@ -838,6 +838,8 @@ func (w *WatcherSupervisor) enqueueSidecarOwners(ctx context.Context, work *watc
 	}
 }
 
+var errNodePathChanged = errors.New("node path changed since it was read")
+
 // rebaseIfMoved recognizes a rename when the create event reaches the
 // consumer before the removal event does. Commit's own move detection only
 // matches nodes already marked MISSING, but here the old node is still
@@ -881,6 +883,16 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 		// scan. Fail-safe, never corrupting: the worst case is a deferred
 		// (re-)index, not a wrong row.
 		if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+			// The old name may be gone because the server itself moved the
+			// node (an archive re-path commits the new path before removing
+			// the old name): re-read before calling it a move.
+			current, err := q.GetMediaNodeByID(ctx, n.ID)
+			if err != nil {
+				return err
+			}
+			if current.FilePath != n.FilePath {
+				return errNodePathChanged
+			}
 			if err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
 				ID:                n.ID,
 				FilePath:          result.Path,
@@ -913,7 +925,9 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 			// No *Stats in scope here (inside an InTx closure returning bare
 			// error) -- reconcileAllMetadata logs the written count instead.
 			return reconcileAllMetadata(ctx, q, n, *result, nil, w.log)
-		}); err != nil {
+		}); errors.Is(err, errNodePathChanged) {
+			continue
+		} else if err != nil {
 			return false, fmt.Errorf("rebase moved node %d: %w", n.ID, err)
 		}
 		return true, nil

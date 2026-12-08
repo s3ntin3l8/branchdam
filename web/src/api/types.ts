@@ -826,6 +826,48 @@ export interface RepathPlanResponse {
   counts: RepathPlanCounts;
 }
 
+// One previewed move. A plan item can be sent back unchanged; the server
+// ignores status and reason.
+export interface RepathApplyItem {
+  nodeId?: number;
+  from: string;
+  to: string;
+  status?: RepathPlanStatus;
+  reason?: string;
+}
+
+// Applying moves archive files. Editing projects and other tools that point at
+// the old paths lose their media and need relinking; branchDAM does not update
+// them and there is no undo. The UI must say so before calling applyRepath.
+export interface RepathApplyRequest {
+  storageLocationId: number;
+  pathPrefix?: string;
+  // The previewed "move" items; a group moves only if all of its files are listed.
+  items: RepathApplyItem[];
+}
+
+export interface RepathSkippedItem {
+  nodeId?: number;
+  from: string;
+  to: string;
+  reason: string;
+}
+
+// The running re-path, or the last one since the server started. Counts are files.
+export interface RepathStatus {
+  running: boolean;
+  storageLocationId?: number;
+  pathPrefix?: string;
+  total: number;
+  moved: number;
+  skipped: number;
+  // At most 1000 entries; skipped counts them all.
+  skippedItems: RepathSkippedItem[];
+  error?: string;
+  startedAtUnix?: number;
+  finishedAtUnix?: number;
+}
+
 // Companion pairing: per-device API keys for /api/v1/agent/*.
 // Pairings are admin-managed via the SPA's /companion page. The
 // pairing model has one row per device (server-minted unique agent_id)

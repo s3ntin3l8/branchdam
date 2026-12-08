@@ -96,8 +96,10 @@ import type {
   RetryFailedThumbnailsResponse,
   PruneRequest,
   PruneResponse,
+  RepathApplyRequest,
   RepathPlanRequest,
   RepathPlanResponse,
+  RepathStatus,
   PutSettingsRequest,
   PutStorageLocationRequest,
   RenameCompanionPairingRequest,
@@ -619,6 +621,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  applyRepath: (input: RepathApplyRequest) =>
+    request<RepathStatus>("/api/v1/repath/apply", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getRepathStatus: () => request<RepathStatus>("/api/v1/repath/status"),
 
   getSettings: () => request<SettingsResponse>("/api/v1/settings"),
   putSettings: (input: PutSettingsRequest) =>

@@ -1061,6 +1061,16 @@ without anyone adding it.
   to relevance order. Both endpoints return 503 when smart search is unavailable, including
   when it is disabled. The collections list can still show the saved queries.
 
+### Archive re-path journal (migration 00078)
+
+| Table | Columns | Purpose |
+|---|---|---|
+| `repath_moves` | `storage_location_id`, `node_id` (NULL for an unindexed companion), `from_path`, `to_path`, `size_bytes`, `mtime_ns`, `state` (`PENDING`/`COMMITTED`), `created_at` | One row per file of a group being moved. `PENDING`: the node path is not updated, recovery rolls back. `COMMITTED`: it is (set in the same transaction), recovery finishes. Deleted once the file has one name again. |
+| `repath_runs` | `storage_location_id`, `started_at` | The location held by the apply run in progress. Cleared at startup. |
+
+A row in either table for a location stops any scan job from being created for it
+(`docs/operations.md` "Applying an archive re-path").
+
 ### Worker fingerprints (migration 00076)
 
 `worker_fingerprints` (`worker TEXT PRIMARY KEY`, `fingerprint TEXT NOT NULL`,

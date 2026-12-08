@@ -220,6 +220,45 @@ unindexed companions on disk) in a stable order, and `counts` reports totals ove
 for `move`, `collision`, `read_only`, and `skipped`. A `readOnly` archive still computes targets
 and marks movable groups `read_only`.
 
+## Applying an archive re-path
+
+> **Warning.** Moving archive files breaks everything outside branchDAM that points at the old
+> paths, above all editing projects (DaVinci Resolve, Final Cut Pro, Premiere, EDL): their media
+> goes offline until you relink it by hand. branchDAM does not rewrite project files, and there is
+> **no undo**. branchDAM's own lineage survives, because node ids do not change.
+
+`POST /api/v1/repath/apply` takes `{storageLocationId, pathPrefix?, items}`, where `items` are the
+`move` entries of a preview (`{nodeId?, from, to}`; page through the whole plan first, with the same
+`pathPrefix`). It answers `202` and runs in the background, one run at a time.
+`GET /api/v1/repath/status` reports `running`, `total`, `moved`, `skipped` (counted in files),
+`skippedItems` with reasons (first 1000) and a run-level `error`. The status is held in memory, so a
+restart clears it. Both routes are admin only. Each finished run writes one `repath.applied` audit
+event.
+
+**What is moved.** The server recomputes the plan when the run starts. A group moves only if it is
+still `move` and every one of its files was sent with the same `nodeId`, `from` and `to`; otherwise
+the whole group is skipped. No existing file is overwritten. Node ids, uuids, hashes, edges and the
+`HIDDEN` state stay as they are. Emptied directories are left behind, and local copies on agents or
+phones are not moved.
+
+**Refusals.** A read-only, virtual or non-Tier-3 location is refused with `422`. A scan job running
+for the location, a watcher on it, or another run answers `409`. While a run is active, no scan of
+the location starts (`409` from `POST /api/v1/scan`; sweeps are skipped).
+
+**How a file moves, and recovery.** Each group is first written to a move journal
+(`repath_moves`). Every file then gets its new name as a hardlink, the paths are updated in one
+database transaction, and only then are the old names removed. A name is removed only while it is
+a second name of the same file. On filesystems without hardlinks (exFAT, some SMB/FUSE mounts) the
+file is renamed instead, never replacing an existing target. On a filesystem that also lacks an
+atomic no-replace rename, a crash at the wrong moment can leave an empty file at a target; delete it
+and preview again.
+
+If the server stops part-way, the next start (and the next apply) settles the journal: a group whose
+paths were not yet saved is rolled back to its old names, one whose paths were saved is finished.
+Preview and apply again to move what was rolled back. If a journal entry cannot be settled (for
+example the archive is not mounted or was set read-only), it is kept, scans of that location stay refused, and the log
+says why; fix the mount or the setting and restart, or apply again.
+
 ## Exporting curated metadata
 
 The metadata you curate in branchDAM (effective rating and label, title, caption, creator,

@@ -2995,6 +2995,7 @@ func TestMutatingRoutesAuthorization(t *testing.T) {
 		"/api/v1/edges/1/reject",
 		"/api/v1/prune",
 		"/api/v1/repath/plan",
+		"/api/v1/repath/apply",
 	}
 
 	for _, path := range mutatingPaths {

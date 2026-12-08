@@ -593,6 +593,9 @@ func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[
 // InheritMetadataResult runs InheritMetadata and also reports whether the
 // child's resolved place is settled on the file (written or already carried).
 func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64) (InheritResult, error) {
+	FileRewriteLock.RLock()
+	defer FileRewriteLock.RUnlock()
+
 	child, err := loadInheritChild(ctx, deps, childID)
 	if err != nil {
 		return InheritResult{}, err

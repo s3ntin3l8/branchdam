@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/repath"
@@ -104,10 +106,7 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 		return nil, huma.Error500InternalServerError("get storage location", err)
 	}
 
-	namingTpl := naming.DefaultPathTemplate
-	if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
-		namingTpl = cfg.Ingest.NamingTemplate
-	}
+	namingTpl := s.repathNamingTemplate()
 
 	planCtx, cancel := context.WithTimeout(ctx, repathPlanBudget(s.cfg()))
 	defer cancel()
@@ -149,4 +148,154 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 		}
 	}
 	return out, nil
+}
+
+// maxRepathApplyBodyBytes allows an apply request to carry a large archive's
+// whole move list.
+const maxRepathApplyBodyBytes = 32 << 20
+
+func (s *Server) repathNamingTemplate() string {
+	if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
+		return cfg.Ingest.NamingTemplate
+	}
+	return naming.DefaultPathTemplate
+}
+
+// WaitRepath refuses further re-path runs and joins the one in progress; main
+// calls it before closing the database.
+func (s *Server) WaitRepath() { s.repath.Wait() }
+
+// RepathApplyItemDTO is one previewed move. Status and Reason are accepted so
+// plan items can be posted back unchanged; they are ignored.
+type RepathApplyItemDTO struct {
+	NodeID int64  `json:"nodeId,omitempty"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Status string `json:"status,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type RepathApplyInput struct {
+	Body struct {
+		StorageLocationID int64                `json:"storageLocationId"`
+		PathPrefix        string               `json:"pathPrefix,omitempty"`
+		Items             []RepathApplyItemDTO `json:"items"`
+	}
+}
+
+type RepathSkippedDTO struct {
+	NodeID int64  `json:"nodeId,omitempty"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Reason string `json:"reason"`
+}
+
+// RepathStatusDTO describes the running re-path, or the last one since the
+// server started. Counts are files.
+type RepathStatusDTO struct {
+	Running           bool               `json:"running"`
+	StorageLocationID int64              `json:"storageLocationId,omitempty"`
+	PathPrefix        string             `json:"pathPrefix,omitempty"`
+	Total             int                `json:"total"`
+	Moved             int                `json:"moved"`
+	Skipped           int                `json:"skipped"`
+	SkippedItems      []RepathSkippedDTO `json:"skippedItems"`
+	Error             string             `json:"error,omitempty"`
+	StartedAtUnix     int64              `json:"startedAtUnix,omitempty"`
+	FinishedAtUnix    int64              `json:"finishedAtUnix,omitempty"`
+}
+
+type RepathStatusOutput struct {
+	Body RepathStatusDTO
+}
+
+func toRepathStatusDTO(st repath.RunStatus) RepathStatusDTO {
+	dto := RepathStatusDTO{
+		Running:           st.Running,
+		StorageLocationID: st.StorageLocationID,
+		PathPrefix:        st.PathPrefix,
+		Total:             st.Total,
+		Moved:             st.Moved,
+		Skipped:           st.Skipped,
+		SkippedItems:      make([]RepathSkippedDTO, len(st.SkippedItems)),
+		Error:             st.Error,
+		StartedAtUnix:     st.StartedAtUnix,
+		FinishedAtUnix:    st.FinishedAtUnix,
+	}
+	for i, it := range st.SkippedItems {
+		dto.SkippedItems[i] = RepathSkippedDTO{NodeID: it.NodeID, From: it.From, To: it.To, Reason: it.Reason}
+	}
+	return dto
+}
+
+// handleRepathApply starts moving the previewed files. Editing projects and
+// other tools that point at the old paths are not updated.
+func (s *Server) handleRepathApply(ctx context.Context, in *RepathApplyInput) (*RepathStatusOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	if len(in.Body.Items) == 0 {
+		return nil, huma.Error422UnprocessableEntity("items must not be empty")
+	}
+
+	loc, err := s.db.Reader.GetStorageLocationByID(ctx, in.Body.StorageLocationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error404NotFound("storage location not found")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get storage location", err)
+	}
+	for _, w := range s.watcher.Health() {
+		if w.LocationID == loc.ID {
+			return nil, huma.Error409Conflict("storage location is being watched; disable its watcher to re-path it")
+		}
+	}
+
+	items := make([]repath.ApplyItem, len(in.Body.Items))
+	for i, it := range in.Body.Items {
+		items[i] = repath.ApplyItem{NodeID: it.NodeID, From: it.From, To: it.To}
+	}
+	principal := principalFromCtx(ctx)
+	err = s.repath.Start(ctx, repath.ApplyParams{
+		Plan: repath.PlanParams{
+			Location:       loc,
+			PathPrefix:     in.Body.PathPrefix,
+			NamingTemplate: s.repathNamingTemplate(),
+		},
+		Items: items,
+		OnDone: func(doneCtx context.Context, st repath.RunStatus) {
+			if s.audit == nil {
+				return
+			}
+			details := map[string]any{
+				"storageLocationId": st.StorageLocationID,
+				"pathPrefix":        st.PathPrefix,
+				"total":             st.Total,
+				"moved":             st.Moved,
+				"skipped":           st.Skipped,
+				"error":             st.Error,
+			}
+			if err := s.audit.WriteActorAudit(doneCtx, principal, auditPkg.EventRepathApplied, "storage_location", strconv.FormatInt(st.StorageLocationID, 10), details); err != nil {
+				s.log.Warn("audit: repath.applied write failed", "err", err)
+			}
+		},
+	})
+	switch {
+	case errors.Is(err, repath.ErrInvalidLocation), errors.Is(err, repath.ErrInvalidPathPrefix), errors.Is(err, repath.ErrReadOnly):
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, repath.ErrRunInProgress), errors.Is(err, repath.ErrScanRunning):
+		return nil, huma.Error409Conflict(err.Error())
+	case errors.Is(err, repath.ErrShuttingDown):
+		return nil, huma.Error503ServiceUnavailable(err.Error())
+	case err != nil:
+		return nil, huma.Error500InternalServerError("start repath", err)
+	}
+	return &RepathStatusOutput{Body: toRepathStatusDTO(s.repath.Status())}, nil
+}
+
+func (s *Server) handleRepathStatus(ctx context.Context, _ *struct{}) (*RepathStatusOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return &RepathStatusOutput{Body: toRepathStatusDTO(s.repath.Status())}, nil
 }

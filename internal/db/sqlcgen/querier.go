@@ -84,6 +84,7 @@ type Querier interface {
 	// export leaves TRASHED (restored with its master, or restored on its own),
 	// so a stale row can never resurrect a later, independent trash of it.
 	CloseTrashCascadesForExport(ctx context.Context, exportNodeID int64) error
+	CommitRepathMove(ctx context.Context, id int64) error
 	CompleteScanJob(ctx context.Context, id int64) error
 	// #225: used when the MISSING sweep is skipped because the walk saw zero
 	// files. The scan itself still completed cleanly -- state stays COMPLETED,
@@ -180,6 +181,7 @@ type Querier interface {
 	// [id, score] pairs from the transcript index, with a proxy already
 	// resolved to its master's hit); NULL when q is blank.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
+	CountNodesAtPathForRepath(ctx context.Context, filePath string) (int64, error)
 	// How many nodes ListOcrScanCandidates would still return (status).
 	CountOcrScanBacklog(ctx context.Context, arg CountOcrScanBacklogParams) (int64, error)
 	// Last-admin guard for DisableUser / SetAdmin(false): the number of
@@ -202,12 +204,15 @@ type Querier interface {
 	// its complement, `>=`), so a misconfigured remote's silent backlog is
 	// visible in logs instead of only discoverable via a direct SQLite query.
 	CountRemoteSyncStateExhausted(ctx context.Context, arg CountRemoteSyncStateExhaustedParams) (int64, error)
+	// Non-zero while a re-path run holds the location or has unfinished moves on it.
+	CountRepathBlocks(ctx context.Context, storageLocationID int64) (int64, error)
 	// Called in the same transaction as CreateScanJob for a job kind that runs
 	// one at a time (TAG_SUGGESTIONS).
 	CountRunningJobsByKind(ctx context.Context, kind string) (int64, error)
 	// Scans only: WATCH rows are RUNNING for their whole life and
 	// TAG_SUGGESTIONS jobs read no storage.
 	CountRunningScanJobs(ctx context.Context) (int64, error)
+	CountRunningScanJobsForLocation(ctx context.Context, storageLocationID sql.NullInt64) (int64, error)
 	// #163/#226: called inside the same transaction as CreateScanJob (see
 	// pipeline.createScanJob) so the check-then-insert is one atomic unit, not
 	// just an accident of the writer pool being single-connection. Parameterized
@@ -360,6 +365,7 @@ type Querier interface {
 	DeleteAllFacePeople(ctx context.Context) (int64, error)
 	DeleteAllFaceRejections(ctx context.Context) error
 	DeleteAllFaceScanStates(ctx context.Context) (int64, error)
+	DeleteAllRepathRuns(ctx context.Context) error
 	DeleteAllTagRuleSuggestions(ctx context.Context) error
 	// "Revert to config" deletes the row -- this is what makes provenance
 	// recoverable rather than merely resettable to some other stored value.
@@ -429,6 +435,8 @@ type Querier interface {
 	DeleteRejectionsOfEmptyFaceClusters(ctx context.Context) error
 	// Deletes remote_sync_state records when an asset is deleted / unlinked.
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
+	DeleteRepathMove(ctx context.Context, id int64) error
+	DeleteRepathRun(ctx context.Context, storageLocationID int64) error
 	// Repeats the visibility rule (owner ?2, or shared) so a collection made
 	// private after the handler's check is never deleted by someone else.
 	DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error)
@@ -631,6 +639,7 @@ type Querier interface {
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
+	GetRepathMove(ctx context.Context, id int64) (RepathMove, error)
 	GetScanJob(ctx context.Context, id int64) (ScanJob, error)
 	// Hot path: called by SessionMiddleware on every authenticated browser
 	// request. Returns the full row including revoked_at and mfa_verified_at
@@ -789,6 +798,8 @@ type Querier interface {
 	InsertPeopleLineage(ctx context.Context) (int64, error)
 	InsertPlace(ctx context.Context, arg InsertPlaceParams) (Place, error)
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
+	InsertRepathMove(ctx context.Context, arg InsertRepathMoveParams) (int64, error)
+	InsertRepathRun(ctx context.Context, storageLocationID int64) error
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
 	InsertTranscriptSegment(ctx context.Context, arg InsertTranscriptSegmentParams) error
@@ -1466,6 +1477,7 @@ type Querier interface {
 	// both IMMICH and GOOGLE_PHOTOS rows under the (node_id, remote) PK, so
 	// ProcessPending(remote) must never list (or re-flip) another remote's rows.
 	ListRemoteSyncStateByStatus(ctx context.Context, arg ListRemoteSyncStateByStatusParams) ([]RemoteSyncState, error)
+	ListRepathMoves(ctx context.Context) ([]RepathMove, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
@@ -1691,6 +1703,9 @@ type Querier interface {
 	// refreshed -- UpsertMediaEdge's RETURNING row looks the same either way.
 	// Backs scan_jobs.edges_created (fix(pipeline): #90).
 	MediaEdgeExists(ctx context.Context, arg MediaEdgeExistsParams) (bool, error)
+	// A moved file without a node may be a recorded byte-identical copy. A row
+	// already at the new path wins; the next scan retires the old one.
+	MoveDuplicateCopyForRepath(ctx context.Context, arg MoveDuplicateCopyForRepathParams) error
 	// Merging cluster from into into. Counted members (ASSIGNED, UNNAMED) take
 	// into's state; proposals (NEEDS_REVIEW) follow along as proposals.
 	MoveFaceAppearancesToCluster(ctx context.Context, arg MoveFaceAppearancesToClusterParams) error
@@ -2137,6 +2152,10 @@ type Querier interface {
 	// empty or unchanged is passed through as the node's current value, so this
 	// query is only ever reached with at least one genuine change.
 	UpdateMediaNodePromotedColumns(ctx context.Context, arg UpdateMediaNodePromotedColumnsParams) error
+	// Moves a node's path and nothing else: id, uuid, hashes and lifecycle_state
+	// (a HIDDEN node stays HIDDEN) are kept. Guarded on the old path and on a live
+	// state, so a node trashed, superseded or moved meanwhile matches no row.
+	UpdateNodePathForRepath(ctx context.Context, arg UpdateNodePathForRepathParams) (int64, error)
 	UpdatePlace(ctx context.Context, arg UpdatePlaceParams) (Place, error)
 	UpdateResolveTimelineDisplayName(ctx context.Context, arg UpdateResolveTimelineDisplayNameParams) error
 	// Owner-only: no row when ?2 does not own collection ?1.

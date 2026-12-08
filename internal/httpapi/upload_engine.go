@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -413,6 +414,15 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	capturedAtUnix := params.CapturedAtUnix
 	var capturedAt time.Time
 
+	// A companion goes next to its master, so an archive re-path must not
+	// move that master between the lookup and the placement.
+	releaseRewrite := func() {}
+	if params.ApplyNamingTemplate && isCompanionFile(cleanFilename) {
+		pipeline.FileRewriteLock.RLock()
+		releaseRewrite = sync.OnceFunc(pipeline.FileRewriteLock.RUnlock)
+	}
+	defer releaseRewrite()
+
 	if params.ApplyNamingTemplate {
 		if isCompanionFile(cleanFilename) {
 			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.CreatorAgentID, params.UserID); ok {
@@ -479,6 +489,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	}
 
 	cleanRel, targetPath, targetFileName, err = s.placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel)
+	releaseRewrite()
 	if err != nil {
 		return nil, err
 	}
@@ -882,40 +893,10 @@ func stagingToken() string {
 	return strconv.FormatInt(clock.Real().UnixNano(), 36)
 }
 
-// isLinkUnsupportedErr reports whether err indicates that the underlying
-// filesystem does not support hard links (exFAT/FAT32, some SMB/FUSE mounts).
-// Guard policy errors (read-only tier, unknown location) are excluded so
-// callers never fall back to another write method on a refused location.
-func isLinkUnsupportedErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	var roErr *storage.ErrReadOnlyTier
-	var unknownErr *storage.ErrUnknownLocation
-	if errors.As(err, &roErr) || errors.As(err, &unknownErr) {
-		return false
-	}
-	return errors.Is(err, syscall.ENOTSUP) ||
-		errors.Is(err, syscall.ENOSYS) ||
-		errors.Is(err, syscall.EPERM)
-}
+func isLinkUnsupportedErr(err error) bool { return storage.IsLinkUnsupported(err) }
 
-// isRenameNoReplaceUnsupportedErr reports whether err indicates that the
-// filesystem or OS does not support renameat2(RENAME_NOREPLACE). Guard policy
-// errors are excluded so callers never fall back on a refused location.
 func isRenameNoReplaceUnsupportedErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	var roErr *storage.ErrReadOnlyTier
-	var unknownErr *storage.ErrUnknownLocation
-	if errors.As(err, &roErr) || errors.As(err, &unknownErr) {
-		return false
-	}
-	return errors.Is(err, syscall.ENOSYS) ||
-		errors.Is(err, syscall.EINVAL) ||
-		errors.Is(err, syscall.EOPNOTSUPP) ||
-		errors.Is(err, syscall.ENOTSUP)
+	return storage.IsRenameNoReplaceUnsupported(err)
 }
 
 func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath string, err error) {

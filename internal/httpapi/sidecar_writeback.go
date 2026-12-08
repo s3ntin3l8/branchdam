@@ -20,6 +20,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -280,7 +281,7 @@ func (w *sidecarWriter) flushBatch(ctx context.Context, ids []int64, modes map[i
 			Caption: value(fields.Caption), Creator: value(fields.Creator), Copyright: value(fields.Copyright),
 			Tags: tagsByNode[node.ID],
 		}
-		outcome, err := w.writeSidecar(ctx, node, nodeModes[i], sidecar)
+		outcome, err := w.writeCurrentSidecar(ctx, node.ID, nodeModes[i], sidecar)
 		switch {
 		case err != nil:
 			log.Warn("sidecar write-back failed", "nodeId", node.ID, "err", err)
@@ -322,6 +323,21 @@ func (w *sidecarWriter) locationMode(ctx context.Context, id int64, overrides ma
 type sidecarOutcome struct {
 	written, created bool
 	path             string
+}
+
+// writeCurrentSidecar re-reads the node under FileRewriteLock, so an archive
+// re-path since the batch was loaded cannot leave a sidecar at the old path.
+func (w *sidecarWriter) writeCurrentSidecar(ctx context.Context, nodeID int64, mode string, sidecar metadata.Sidecar) (sidecarOutcome, error) {
+	pipeline.FileRewriteLock.RLock()
+	defer pipeline.FileRewriteLock.RUnlock()
+	node, err := w.s.db.Reader.GetMediaNodeByID(ctx, nodeID)
+	if err != nil {
+		return sidecarOutcome{}, err
+	}
+	if node.LifecycleState != "ACTIVE" || node.SupersededBy.Valid {
+		return sidecarOutcome{}, nil
+	}
+	return w.writeSidecar(ctx, node, mode, sidecar)
 }
 
 // writeSidecar writes one node's sidecar. Every filesystem write goes through
