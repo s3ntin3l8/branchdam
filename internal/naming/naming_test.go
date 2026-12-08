@@ -152,51 +152,60 @@ func TestRenderPath(t *testing.T) {
 	}
 }
 
-// TestRenderPathRejectsRelativeSegments: a rendered path must never
-// contain a ".." segment. The camera model comes from EXIF metadata,
-// which the file's author controls, and the naming template is
-// operator-configurable -- so "{camera_model}/{original_name}" with a
-// camera model of ".." would render "../IMG.jpg" and walk out of the
-// directory the template meant to name.
-func TestRenderPathRejectsRelativeSegments(t *testing.T) {
-	capturedAt := time.Date(2026, time.August, 29, 14, 30, 0, 0, time.UTC)
-	tpl := "{camera_model}/{original_name}"
-
-	for _, model := range []string{"..", ".", "...", "../..", ".. ", " ..", ". ."} {
-		got := RenderPath(tpl, TemplateVars{
-			CapturedAt:   capturedAt,
-			CameraModel:  model,
-			OriginalName: "IMG_001.JPG",
-		})
-		for _, seg := range strings.Split(got, "/") {
-			if seg == "." || seg == ".." {
-				t.Errorf("RenderPath with camera model %q = %q, which contains the relative segment %q",
-					model, got, seg)
+func TestRenderPathTimeMediaTypeAndLens(t *testing.T) {
+	capturedAt := time.Date(2026, time.August, 30, 1, 2, 3, 0, time.FixedZone("UTC+2", 2*60*60))
+	const tpl = "{yyyy}-{mm}-{dd}/{hh}-{min}-{ss}/{media_type}/{lens_model}/{original_name}"
+	for _, tc := range []struct {
+		name     string
+		lens     string
+		wantTail string
+	}{
+		{"clip.MP4", "24/70mm", "video/24_70mm/clip.MP4"},
+		{"clip.R3D", "", "video/unknown_lens/clip.R3D"},
+		{"photo.JPG", "../..", "photo/.._../photo.JPG"},
+		{"photo.ARW", "  ", "photo/unknown_lens/photo.ARW"},
+		{"clip.SRT", "", "other/unknown_lens/clip.SRT"},
+		{"untitled", "", "other/unknown_lens/untitled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := RenderPath(tpl, TemplateVars{
+				CapturedAt:   capturedAt,
+				LensModel:    tc.lens,
+				OriginalName: tc.name,
+			})
+			want := "2026-08-29/23-02-03/" + tc.wantTail
+			if got != want {
+				t.Errorf("RenderPath = %q, want %q", got, want)
 			}
-		}
+		})
 	}
 }
 
-func TestRenderPathRejectsHostileMake(t *testing.T) {
+// EXIF-derived directory names must stay within a single path segment and
+// cannot refer to the current or parent directory.
+func TestRenderPathRejectsRelativeSegments(t *testing.T) {
 	capturedAt := time.Date(2026, time.August, 29, 14, 30, 0, 0, time.UTC)
-	tpl := "{camera_make}/{original_name}"
-
-	for _, make := range []string{"..", ".", "...", "../..", ".. ", " ..", ". .", "DJI/Neo", `DJI\Neo`} {
-		got := RenderPath(tpl, TemplateVars{
-			CapturedAt:   capturedAt,
-			CameraMake:   make,
-			OriginalName: "IMG_001.JPG",
-		})
-		segs := strings.Split(got, "/")
-		if len(segs) != 2 {
-			t.Errorf("RenderPath with camera make %q = %q, expected 2 path segments", make, got)
-		}
-		for _, seg := range segs {
-			if seg == "." || seg == ".." {
-				t.Errorf("RenderPath with camera make %q = %q, which contains the relative segment %q",
-					make, got, seg)
+	for _, token := range []string{"{camera_model}", "{camera_make}", "{lens_model}"} {
+		t.Run(token, func(t *testing.T) {
+			for _, value := range []string{"..", ".", "...", "../..", ".. ", " ..", ". .", "DJI/Neo", `DJI\Neo`} {
+				got := RenderPath(token+"/{original_name}", TemplateVars{
+					CapturedAt:   capturedAt,
+					CameraModel:  value,
+					CameraMake:   value,
+					LensModel:    value,
+					OriginalName: "IMG_001.JPG",
+				})
+				segments := strings.Split(got, "/")
+				if len(segments) != 2 {
+					t.Errorf("RenderPath with %q = %q, expected 2 path segments", value, got)
+				}
+				for _, segment := range segments {
+					if segment == "." || segment == ".." {
+						t.Errorf("RenderPath with %q = %q contains relative segment %q", value, got, segment)
+					}
+				}
 			}
-		}
+		})
 	}
 }
 

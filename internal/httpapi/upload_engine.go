@@ -24,7 +24,6 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
-	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -416,8 +415,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	// A companion goes next to its master, so an archive re-path must not
 	// move that master between the lookup and the placement.
+	placeWithMaster := params.ApplyNamingTemplate && naming.IsCompanion(cleanFilename)
 	releaseRewrite := func() {}
-	if params.ApplyNamingTemplate && isCompanionFile(cleanFilename) {
+	if placeWithMaster {
 		pipeline.FileRewriteLock.RLock()
 		releaseRewrite = sync.OnceFunc(pipeline.FileRewriteLock.RUnlock)
 	}
@@ -425,7 +425,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 
 	placedWithMaster := false
 	if params.ApplyNamingTemplate {
-		if isCompanionFile(cleanFilename) {
+		if placeWithMaster {
 			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.CreatorAgentID, params.UserID); ok {
 				relPath = filepath.Clean(filepath.Join(masterDirRel, cleanFilename))
 				placedWithMaster = true
@@ -437,12 +437,14 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				namingTpl = cfg.Ingest.NamingTemplate
 			}
 			var exifRes *probe.ExifResult
-			if cameraModel == "" || capturedAtUnix == 0 || strings.Contains(namingTpl, "{camera_make}") {
+			if cameraModel == "" || capturedAtUnix == 0 ||
+				strings.Contains(namingTpl, "{camera_make}") || strings.Contains(namingTpl, "{lens_model}") {
 				exifRes = s.probeStagedExif(ctx, partPath)
 			}
-			cameraMake := ""
+			var cameraMake, lensModel string
 			if exifRes != nil {
 				cameraMake = strings.TrimSpace(exifRes.Make)
+				lensModel = exifRes.LensModel
 			}
 			if cameraModel == "" && exifRes != nil {
 				cameraModel = strings.TrimSpace(exifRes.Model)
@@ -464,6 +466,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				CapturedAt:   capturedAt,
 				CameraMake:   cameraMake,
 				CameraModel:  cameraModel,
+				LensModel:    lensModel,
 				OriginalName: cleanFilename,
 			})
 		}
@@ -948,25 +951,6 @@ func (s *Server) probeStagedExif(ctx context.Context, partPath string) *probe.Ex
 	return res
 }
 
-func isCompanionFile(filename string) bool {
-	ext := filepath.Ext(filename)
-	return mediatype.IsSidecar(ext) || strings.EqualFold(ext, ".lrf")
-}
-
-func companionMasterNameMatches(masterName, companionName string) bool {
-	companionExt := filepath.Ext(companionName)
-	companionBase := strings.TrimSuffix(companionName, companionExt)
-	masterBase := strings.TrimSuffix(masterName, filepath.Ext(masterName))
-	if strings.EqualFold(masterBase, companionBase) {
-		return true
-	}
-	// name.ext.xmp carries the full master filename before .xmp.
-	if strings.EqualFold(companionExt, ".xmp") && strings.EqualFold(masterName, companionBase) {
-		return true
-	}
-	return false
-}
-
 func (s *Server) targetRelativePath(targetLoc *storage.StorageLocationRow, filePath string) string {
 	if rel := locationRelativePath(sql.NullString{String: targetLoc.RootPath, Valid: true}, filePath); rel != "" {
 		return rel
@@ -1003,6 +987,17 @@ func (s *Server) findCompanionMasterDir(
 		return "", false
 	}
 
+	// Both queries return newest first. Keep that order for equally good matches.
+	bestDir, bestPriority := "", 0
+	consider := func(fileName, filePath string) {
+		priority := naming.CompanionMasterPriority(fileName, companionFilename)
+		if priority > bestPriority {
+			if rel := s.targetRelativePath(targetLoc, filePath); rel != "" {
+				bestDir, bestPriority = filepath.Dir(rel), priority
+			}
+		}
+	}
+
 	if creatorAgentID != "" {
 		rows, err := s.db.Reader.ListCompanionMastersByCreatorAgent(ctx, sqlcgen.ListCompanionMastersByCreatorAgentParams{
 			StorageLocationID: targetLoc.ID,
@@ -1019,17 +1014,9 @@ func (s *Server) findCompanionMasterDir(
 			return "", false
 		}
 		for _, row := range rows {
-			if isCompanionFile(row.FileName) || !companionMasterNameMatches(row.FileName, companionFilename) {
-				continue
-			}
-			if rel := s.targetRelativePath(targetLoc, row.FilePath); rel != "" {
-				return filepath.Dir(rel), true
-			}
+			consider(row.FileName, row.FilePath)
 		}
-		return "", false
-	}
-
-	if userID != 0 {
+	} else if userID != 0 {
 		rows, err := s.db.Reader.ListCompanionMastersByUploaderUser(ctx, sqlcgen.ListCompanionMastersByUploaderUserParams{
 			StorageLocationID: targetLoc.ID,
 			Stem1:             sql.NullString{String: stem1, Valid: stem1 != ""},
@@ -1045,15 +1032,10 @@ func (s *Server) findCompanionMasterDir(
 			return "", false
 		}
 		for _, row := range rows {
-			if isCompanionFile(row.FileName) || !companionMasterNameMatches(row.FileName, companionFilename) {
-				continue
-			}
-			if rel := s.targetRelativePath(targetLoc, row.FilePath); rel != "" {
-				return filepath.Dir(rel), true
-			}
+			consider(row.FileName, row.FilePath)
 		}
 	}
-	return "", false
+	return bestDir, bestPriority != 0
 }
 
 func (s *Server) linkStagedFile(src, dst string) error {

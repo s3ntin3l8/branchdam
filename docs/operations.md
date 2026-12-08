@@ -184,7 +184,7 @@ filesystem event, indexes it once it has settled.
 
 `POST /api/v1/repath/plan` computes a read-only dry-run plan showing how files on a single
 `TIER3_MASTER_ARCHIVE` location would be reorganised under the current `ingest.namingTemplate`
-(for example after changing the template or editing a node's camera make/model or capture date).
+(for example after changing the template or editing a node's camera make, model, lens, or capture time).
 It is admin-only (`requireSettingsAdmin`; machine principals are refused with `403`), accepts
 `{storageLocationId, pathPrefix?, limit?, offset?}`, and writes nothing to disk or the database.
 Non-Tier-3 or virtual locations and any `pathPrefix` that is not a real directory (including a
@@ -192,9 +192,11 @@ symlinked directory or a path under a regular file) or escapes the location root
 `422`. For large archives, pass `pathPrefix` to scope the plan within the request timeout
 (derived from `http.writeTimeoutSecs` and capped at `10s`; exceeding it answers `504`).
 
-**Target calculation.** Each group's target directory is rendered with
-`naming.RenderPath(ingest.namingTemplate, ...)` from the primary node's effective capture time in UTC
-(without camera clock offsets), `camera_make`, effective camera model, and `file_name`:
+**Target calculation.** In each eligible group, the primary file and each indexed non-companion
+render their target directories with `naming.RenderPath(ingest.namingTemplate, ...)` using their
+effective capture time in UTC (without camera clock offsets), `camera_make`, effective camera model,
+`lens_model`, and `file_name`.
+The filename also determines the media type.
 
 - **Precedence:** for nodes placed by an upload using `ingest.namingTemplate`, the planner prefers
   the stored upload naming inputs (`upload_captured_at_unix`, `upload_camera_model`) over the probed
@@ -211,19 +213,25 @@ symlinked directory or a path under a regular file) or escapes the location root
   (`POST /api/v1/metadata/capture-timezone/backfill`) similarly invalidates a header-supplied
   `upload_captured_at_unix` whenever it changes `captured_at_unix`.
 
-A primary without a capture time is marked `skipped` (never substituted with the current time).
+A file without a capture time and the files that follow it are marked `skipped`.
 
 **Grouping rules.** Files in the same directory sharing a case-insensitive stem (filename without
 extension, plus `<name>.<ext>.xmp` sidecars) are merged from disk and the database into one group,
 so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with their master:
 
-- **Primary selection:** the group moves to the directory of its primary media file (camera RAW
-  first, else video, else still image), keeping every member's filename unchanged.
-- **Whole-group skips:** a group containing a project file (`.drp`, `.fcpxml`, `.edl`, `.prproj`,
-  `.dam.json`), a member whose `lifecycle_state` is not `ACTIVE` or `HIDDEN`, no primary media
-  file, an unindexed primary, or a rendered target that escapes the location root (including via a
-  symlinked target directory), is blocked by a non-directory, or is inaccessible is marked
-  `skipped` as a whole.
+- **Companion placement:** the re-path plan looks for companion masters within the same stem
+  group. An XMP sidecar with an explicit master filename follows that file. DJI `.srt` and `.lrf`
+  companions prefer a video. Ties within the group use the highest indexed node ID. Uploads
+  look for matching masters across directories in the destination storage location.
+  Files that have neither a target nor a match follow the group's
+  primary media file (still RAW, then video, then still image, then a standalone `.lrf`). Files
+  with different destinations split into separate groups with their companions. Each file keeps
+  its filename.
+- **Whole-group skips:** a stem group containing a project file (`.drp`, `.fcpxml`, `.edl`,
+  `.prproj`, `.dam.json`), a member whose `lifecycle_state` is not `ACTIVE` or `HIDDEN`, no primary
+  media file, or an unindexed primary is marked `skipped`. Each resulting target group is also
+  skipped if the destination escapes the location root (including via a symlinked target
+  directory), is blocked by a non-directory, or is inaccessible.
 - **Collisions:** if any member's target is already occupied on disk or by a live database row,
   or if two groups render to the same target, the whole group is marked `collision` and excluded
   from `move`.

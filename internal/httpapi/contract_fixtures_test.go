@@ -324,6 +324,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		RelativePath: naming.RenderPath(naming.DefaultPathTemplate, naming.TemplateVars{
 			CapturedAt:   time.Unix(captured, 0).UTC(),
 			CameraModel:  uploadExamples["CameraModel"],
+			LensModel:    "", // This fixture has upload headers but no embedded metadata.
 			OriginalName: uploadExamples["Filename"],
 		}),
 	}

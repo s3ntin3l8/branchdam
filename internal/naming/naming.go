@@ -9,11 +9,48 @@
 package naming
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
+
+// IsCompanion reports whether a filename is a sidecar or DJI proxy.
+func IsCompanion(filename string) bool {
+	ext := path.Ext(filename)
+	return mediatype.IsSidecar(ext) || strings.EqualFold(ext, ".lrf")
+}
+
+// PreferredCompanionMatch marks an explicit XMP master filename or a video
+// matching a DJI companion.
+const PreferredCompanionMatch = 2
+
+// CompanionMasterPriority returns 0 for no match, 1 for a matching stem,
+// or PreferredCompanionMatch for a stronger match.
+func CompanionMasterPriority(masterName, companionName string) int {
+	if IsCompanion(masterName) {
+		return 0
+	}
+	companionExt := path.Ext(companionName)
+	companionBase := strings.TrimSuffix(companionName, companionExt)
+	masterExt := path.Ext(masterName)
+	if strings.EqualFold(companionExt, ".xmp") && strings.EqualFold(masterName, companionBase) {
+		return PreferredCompanionMatch
+	}
+	if !strings.EqualFold(strings.TrimSuffix(masterName, masterExt), companionBase) {
+		return 0
+	}
+	switch strings.ToLower(companionExt) {
+	case ".srt", ".lrf":
+		if mediatype.IsVideo(masterExt) {
+			return PreferredCompanionMatch
+		}
+	}
+	return 1
+}
 
 // SuffixKind classifies the suffix Analyze stripped off a filename, if any.
 // This is what internal/graph's FilenameStemResolver gates on: an "index"
@@ -129,6 +166,7 @@ type TemplateVars struct {
 	CapturedAt   time.Time
 	CameraMake   string
 	CameraModel  string
+	LensModel    string
 	OriginalName string
 }
 
@@ -190,14 +228,31 @@ func RenderPath(tpl string, vars TemplateVars) string {
 	if cameraModel == "" {
 		cameraModel = "unknown_camera"
 	}
+	lensModel := strings.TrimSpace(vars.LensModel)
+	if lensModel == "" {
+		lensModel = "unknown_lens"
+	}
 	stem, ext := splitBase(vars.OriginalName)
+	mediaType := "other"
+	switch {
+	case mediatype.IsVideo(ext):
+		mediaType = "video"
+	case mediatype.IsImage(ext):
+		mediaType = "photo"
+	}
+	capturedAt := vars.CapturedAt.UTC()
 
 	replacer := strings.NewReplacer(
-		"{yyyy}", vars.CapturedAt.Format("2006"),
-		"{mm}", vars.CapturedAt.Format("01"),
-		"{dd}", vars.CapturedAt.Format("02"),
+		"{yyyy}", capturedAt.Format("2006"),
+		"{mm}", capturedAt.Format("01"),
+		"{dd}", capturedAt.Format("02"),
+		"{hh}", capturedAt.Format("15"),
+		"{min}", capturedAt.Format("04"),
+		"{ss}", capturedAt.Format("05"),
 		"{camera_make}", sanitizeSegment(cameraMake),
 		"{camera_model}", sanitizeSegment(cameraModel),
+		"{media_type}", mediaType,
+		"{lens_model}", sanitizeSegment(lensModel),
 		"{original_name}", sanitizeSegment(vars.OriginalName),
 		"{stem}", sanitizeSegment(stem),
 		"{ext}", sanitizeSegment(ext),
