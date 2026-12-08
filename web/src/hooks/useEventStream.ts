@@ -144,6 +144,9 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         void queryClient.invalidateQueries({ queryKey: ["llm-status"] });
         void queryClient.invalidateQueries({ queryKey: ["ocr-status"] });
         void queryClient.invalidateQueries({ queryKey: ["asset-ocr"] });
+        // The Processing page. The asset page's block is in
+        // ASSET_DETAIL_QUERY_KEYS above.
+        void queryClient.invalidateQueries({ queryKey: ["processing-failures"] });
       }, 200);
     };
 

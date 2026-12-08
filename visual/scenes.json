@@ -369,6 +369,12 @@
       "tags": ["presentation", "check", "audit"]
     },
     {
+      "name": "processing",
+      "path": "/processing",
+      "tags": ["check", "audit"],
+      "settle": "main:has(tr:has-text(\"DSC01101.ARW\")):not(:has([data-figures-loading])), h1:has-text(\"Page not found\")"
+    },
+    {
       "name": "storage-health",
       "path": "/storage-health",
       "tags": ["check", "audit"],

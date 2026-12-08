@@ -232,6 +232,7 @@ export function Layout() {
           {peopleEnabled && <NavItem to="/people">People</NavItem>}
           <NavItem to="/ingest">Ingest</NavItem>
           <NavItem to="/jobs">Ingest Jobs</NavItem>
+          {me?.isAdmin && <NavItem to="/processing">Processing</NavItem>}
           <NavItem to="/storage-health">Storage Health</NavItem>
           <NavItem to="/companion">Companion Pairing</NavItem>
           {me?.isAdmin && <NavItem to="/audit-log">Audit Log</NavItem>}
