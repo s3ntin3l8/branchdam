@@ -43,29 +43,29 @@ function useWorkerFigures(enabled: boolean) {
       done: transcribe.data.transcribed,
       backlog: transcribe.data.backlog,
       skipped: transcribe.data.skipped,
-      off: !transcribe.isError && transcribe.data.enabled === false,
+      off: transcribe.data.enabled === false,
     },
     ocr: ocr.data && {
       done: ocr.data.scanned,
       backlog: ocr.data.backlog,
       skipped: ocr.data.skipped,
-      off: !ocr.isError && ocr.data.enabled === false,
+      off: ocr.data.enabled === false,
     },
     smartSearch: smart.data && {
       done: smart.data.indexed,
       backlog: smart.data.backlog,
       skipped: smart.data.skipped,
-      off: !smart.isError && smart.data.enabled === false,
+      off: smart.data.enabled === false,
     },
     faces: faces.data && {
       done: faces.data.scans.DONE ?? 0,
       skipped: faces.data.scans.SKIPPED ?? 0,
-      off: !faces.isError && faces.data.enabled === false,
+      off: faces.data.enabled === false,
     },
     summaries: llm.data && {
       done: llm.data.summarized,
       backlog: llm.data.backlog,
-      off: !llm.isError && (llm.data.enabled === false || llm.data.summariesEnabled === false),
+      off: llm.data.enabled === false || llm.data.summariesEnabled === false,
     },
   };
   return {
