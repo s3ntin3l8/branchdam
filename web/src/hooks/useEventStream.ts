@@ -73,6 +73,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // hooks/queries.ts) instead of reacting to a nudge like everything
         // else here.
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+        void queryClient.invalidateQueries({ queryKey: ["uploads"] });
         void queryClient.invalidateQueries({ queryKey: ["storage-health"] });
         // The nav badge (unlinked-count) and the asset list's filter facets
         // are derived from the same rows a scan/agent ingest changes; they

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -771,4 +772,180 @@ func TestRelativeLocationWriter(t *testing.T) {
 			assert.Equal(t, want, rec.Header().Get("Location"), "%s: %s", name, in)
 		}
 	}
+}
+
+func TestListUploads(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	listUploads := func() (int, string, struct {
+		Uploads          []InFlightUploadDTO `json:"uploads"`
+		Total            int                 `json:"total"`
+		TotalOffsetBytes int64               `json:"totalOffsetBytes"`
+		TotalSizeBytes   int64               `json:"totalSizeBytes"`
+	}) {
+		req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/uploads", nil)
+		require.NoError(t, err)
+		req.Header.Set("X-Authentik-Username", "admin")
+		req.Header.Set("X-Authentik-Groups", "branchdam-admins")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		var out struct {
+			Uploads          []InFlightUploadDTO `json:"uploads"`
+			Total            int                 `json:"total"`
+			TotalOffsetBytes int64               `json:"totalOffsetBytes"`
+			TotalSizeBytes   int64               `json:"totalSizeBytes"`
+		}
+		if resp.StatusCode == http.StatusOK {
+			require.NoError(t, json.Unmarshal(raw, &out))
+		}
+		return resp.StatusCode, string(raw), out
+	}
+
+	// Start two uploads: one will finish, one will be deleted.
+	payload1 := []byte("hello world!")
+	loc1 := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "admin", int64(len(payload1)), tusMeta("filename", "clip1.mp4"))
+	patch1 := tusPatch(t, loc1, "admin", 0, payload1[:5])
+	_ = patch1.Body.Close()
+	require.Equal(t, http.StatusNoContent, patch1.StatusCode)
+
+	loc2 := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "admin", 20, tusMeta("filename", "clip2.mp4"))
+	patch2 := tusPatch(t, loc2, "admin", 0, []byte("12345678"))
+	_ = patch2.Body.Close()
+	require.Equal(t, http.StatusNoContent, patch2.StatusCode)
+
+	status, raw, listed := listUploads()
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, 2, listed.Total)
+	assert.Equal(t, int64(13), listed.TotalOffsetBytes)
+	assert.Equal(t, int64(32), listed.TotalSizeBytes)
+	assert.NotContains(t, raw, "user:forward:")
+	assert.NotContains(t, raw, srv.tus.Root())
+
+	byName := make(map[string]InFlightUploadDTO, len(listed.Uploads))
+	for _, u := range listed.Uploads {
+		byName[u.Filename] = u
+	}
+	assert.Equal(t, int64(5), byName["clip1.mp4"].Offset)
+	assert.Equal(t, int64(12), byName["clip1.mp4"].Size)
+	assert.Equal(t, "browser", byName["clip1.mp4"].Source)
+	assert.Empty(t, byName["clip1.mp4"].Device)
+	assert.Equal(t, int64(8), byName["clip2.mp4"].Offset)
+	assert.Equal(t, int64(20), byName["clip2.mp4"].Size)
+
+	// Final PATCH finishes clip1.mp4; it disappears from the list.
+	finalPatch := tusPatch(t, loc1, "admin", 5, payload1[5:])
+	_ = finalPatch.Body.Close()
+	require.Equal(t, http.StatusNoContent, finalPatch.StatusCode)
+
+	_, _, listed = listUploads()
+	assert.Equal(t, 1, listed.Total)
+	require.Len(t, listed.Uploads, 1)
+	assert.Equal(t, "clip2.mp4", listed.Uploads[0].Filename)
+
+	// DELETE terminates clip2.mp4; it also disappears.
+	delReq, err := http.NewRequest(http.MethodDelete, loc2, nil)
+	require.NoError(t, err)
+	delReq.Header.Set("Tus-Resumable", "1.0.0")
+	delReq.Header.Set("X-Authentik-Username", "admin")
+	delResp, err := http.DefaultClient.Do(delReq)
+	require.NoError(t, err)
+	_ = delResp.Body.Close()
+	require.Equal(t, http.StatusNoContent, delResp.StatusCode)
+
+	_, _, listed = listUploads()
+	assert.Equal(t, 0, listed.Total)
+	assert.Empty(t, listed.Uploads)
+
+	// Nil tus store returns an empty list rather than an error.
+	srv.tus = nil
+	status, _, listed = listUploads()
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, 0, listed.Total)
+	assert.Empty(t, listed.Uploads)
+}
+
+func TestListUploads_AgentDeviceLabel(t *testing.T) {
+	srv, _, pairSvc, _ := newPairingUploadTestServer(t)
+	store, err := tusupload.NewStore(tusupload.Config{
+		Root:    filepath.Join(t.TempDir(), "tus"),
+		MaxSize: DefaultMaxUploadSizeBytes,
+	})
+	require.NoError(t, err)
+	store.SetComplete(srv.completeTUSUpload)
+	srv.tus = store
+
+	ctx := context.Background()
+	_, key, err := pairSvc.CreatePairing(ctx, "Field Rig", "test-admin", 0, stubQRPayloadForAttrTest)
+	require.NoError(t, err)
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Create and partially PATCH an upload through the agent tus mount.
+	createReq, err := http.NewRequest(http.MethodPost, ts.URL+tusAgentBasePath, nil)
+	require.NoError(t, err)
+	createReq.Header.Set("Tus-Resumable", "1.0.0")
+	createReq.Header.Set("Upload-Length", "10")
+	createReq.Header.Set("Upload-Metadata", tusMeta("filename", "clip_agent.mp4"))
+	createReq.Header.Set("X-API-Key", key.Plaintext)
+	createResp, err := http.DefaultClient.Do(createReq)
+	require.NoError(t, err)
+	body, _ := io.ReadAll(createResp.Body)
+	_ = createResp.Body.Close()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode, "%s", body)
+
+	base, err := url.Parse(ts.URL + tusAgentBasePath)
+	require.NoError(t, err)
+	ref, err := url.Parse(createResp.Header.Get("Location"))
+	require.NoError(t, err)
+	loc := base.ResolveReference(ref).String()
+
+	patchReq, err := http.NewRequest(http.MethodPatch, loc, bytes.NewReader([]byte("abcd")))
+	require.NoError(t, err)
+	patchReq.Header.Set("Tus-Resumable", "1.0.0")
+	patchReq.Header.Set("Upload-Offset", "0")
+	patchReq.Header.Set("Content-Type", "application/offset+octet-stream")
+	patchReq.Header.Set("X-API-Key", key.Plaintext)
+	patchResp, err := http.DefaultClient.Do(patchReq)
+	require.NoError(t, err)
+	_ = patchResp.Body.Close()
+	require.Equal(t, http.StatusNoContent, patchResp.StatusCode)
+
+	// Stage a second agent upload whose agent ID has no pairing row.
+	_, err = store.NewUpload(tusupload.WithOwner(ctx, "agent:unknown-agent"), handler.FileInfo{
+		Size:    6,
+		Storage: map[string]string{tusupload.StorageKeyParams: `{"filename":"orphan.mp4"}`},
+	})
+	require.NoError(t, err)
+
+	resp, err := http.Get(ts.URL + "/api/v1/uploads")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var listed struct {
+		Uploads []InFlightUploadDTO `json:"uploads"`
+		Total   int                 `json:"total"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&listed))
+	require.Equal(t, 2, listed.Total)
+
+	byName := make(map[string]InFlightUploadDTO, len(listed.Uploads))
+	for _, u := range listed.Uploads {
+		byName[u.Filename] = u
+	}
+	assert.Equal(t, "agent", byName["clip_agent.mp4"].Source)
+	assert.Equal(t, "Field Rig", byName["clip_agent.mp4"].Device)
+	assert.Equal(t, int64(4), byName["clip_agent.mp4"].Offset)
+	assert.Equal(t, int64(10), byName["clip_agent.mp4"].Size)
+
+	assert.Equal(t, "agent", byName["orphan.mp4"].Source)
+	assert.Empty(t, byName["orphan.mp4"].Device)
+	assert.Equal(t, int64(0), byName["orphan.mp4"].Offset)
+	assert.Equal(t, int64(6), byName["orphan.mp4"].Size)
 }

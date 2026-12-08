@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/tus/tusd/v2/pkg/handler"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
@@ -481,4 +482,74 @@ func writeTUSError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Tus-Resumable", "1.0.0")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(code + ": " + message + "\n"))
+}
+
+// InFlightUploadDTO is one incomplete resumable upload returned by GET /api/v1/uploads.
+type InFlightUploadDTO struct {
+	ID        string `json:"id"`
+	Filename  string `json:"filename"`
+	Source    string `json:"source"`
+	Device    string `json:"device"`
+	Offset    int64  `json:"offset"`
+	Size      int64  `json:"size"`
+	UpdatedAt int64  `json:"updatedAt"`
+	Active    bool   `json:"active"`
+}
+
+// ListUploadsOutput is the response body for GET /api/v1/uploads.
+type ListUploadsOutput struct {
+	Body struct {
+		Uploads          []InFlightUploadDTO `json:"uploads"`
+		Total            int                 `json:"total"`
+		TotalOffsetBytes int64               `json:"totalOffsetBytes"`
+		TotalSizeBytes   int64               `json:"totalSizeBytes"`
+	}
+}
+
+func (s *Server) handleListUploads(ctx context.Context, _ *struct{}) (*ListUploadsOutput, error) {
+	out := &ListUploadsOutput{}
+	out.Body.Uploads = []InFlightUploadDTO{}
+	if s.tus == nil {
+		return out, nil
+	}
+	items, err := s.tus.List()
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list in-flight uploads", err)
+	}
+	deviceLabels := make(map[string]string)
+	out.Body.Uploads = make([]InFlightUploadDTO, 0, len(items))
+	for _, it := range items {
+		source := "browser"
+		device := ""
+		if strings.HasPrefix(it.Owner, "agent:") {
+			source = "agent"
+			agentID := strings.TrimPrefix(it.Owner, "agent:")
+			if agentID != "" {
+				label, cached := deviceLabels[agentID]
+				if !cached {
+					if s.db != nil && s.db.Reader != nil {
+						if p, err := s.db.Reader.GetDevicePairingByAgentID(ctx, agentID); err == nil {
+							label = p.FriendlyLabel
+						}
+					}
+					deviceLabels[agentID] = label
+				}
+				device = label
+			}
+		}
+		out.Body.Uploads = append(out.Body.Uploads, InFlightUploadDTO{
+			ID:        it.ID,
+			Filename:  it.Filename,
+			Source:    source,
+			Device:    device,
+			Offset:    it.Offset,
+			Size:      it.Size,
+			UpdatedAt: it.UpdatedUnix,
+			Active:    it.Active,
+		})
+		out.Body.TotalOffsetBytes += it.Offset
+		out.Body.TotalSizeBytes += it.Size
+	}
+	out.Body.Total = len(out.Body.Uploads)
+	return out, nil
 }

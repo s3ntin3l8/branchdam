@@ -3,10 +3,13 @@ package tusupload
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -356,4 +359,174 @@ func TestNewStoreSeedsOwnerSlotsFromDisk(t *testing.T) {
 	var tusErr handler.Error
 	require.True(t, errors.As(err, &tusErr))
 	assert.Equal(t, http.StatusTooManyRequests, tusErr.HTTPResponse.StatusCode)
+}
+
+func TestStoreList(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewStore(Config{Root: root})
+	require.NoError(t, err)
+
+	var completeCalls atomic.Int32
+	store.SetComplete(func(_ context.Context, _ Params, _ string) (*Result, error) {
+		completeCalls.Add(1)
+		return &Result{NodeUUID: "n1", Status: "UPLOADED"}, nil
+	})
+
+	// Empty store returns empty list.
+	items, err := store.List()
+	require.NoError(t, err)
+	assert.Empty(t, items)
+
+	// Unreadable / non-upload directories are skipped.
+	require.NoError(t, os.Mkdir(filepath.Join(root, "not-an-upload"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "0123456789abcdef0123456789abcdef"), 0o700))
+
+	ctx := WithOwner(context.Background(), "agent:dev-1")
+	u1, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    10,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"partial.mov"}`},
+	})
+	require.NoError(t, err)
+	_, err = u1.WriteChunk(ctx, 0, strings.NewReader("abcd"))
+	require.NoError(t, err)
+
+	// A second upload that has all bytes staged but hasn't had FinishUpload
+	// called must NOT trigger an ingest during List().
+	u2, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    3,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"staged.jpg"}`},
+	})
+	require.NoError(t, err)
+	_, err = u2.WriteChunk(ctx, 0, strings.NewReader("xyz"))
+	require.NoError(t, err)
+
+	// A third upload that is completed is excluded.
+	u3, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    2,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"done.jpg"}`},
+	})
+	require.NoError(t, err)
+	_, err = u3.WriteChunk(ctx, 0, strings.NewReader("ok"))
+	require.NoError(t, err)
+	require.NoError(t, u3.FinishUpload(ctx))
+	assert.Equal(t, int32(1), completeCalls.Load())
+
+	items, err = store.List()
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), completeCalls.Load(), "List must not call GetInfo or trigger ingest")
+	require.Len(t, items, 2)
+
+	byName := make(map[string]UploadInfo, len(items))
+	for _, it := range items {
+		byName[it.Filename] = it
+	}
+	assert.Equal(t, int64(4), byName["partial.mov"].Offset)
+	assert.Equal(t, int64(10), byName["partial.mov"].Size)
+	assert.Equal(t, "agent:dev-1", byName["partial.mov"].Owner)
+	assert.False(t, byName["partial.mov"].Active)
+	assert.NotZero(t, byName["partial.mov"].UpdatedUnix)
+	assert.Equal(t, int64(3), byName["staged.jpg"].Offset)
+}
+
+type blockingReader struct {
+	data    []byte
+	started chan struct{}
+	once    sync.Once
+	release chan struct{}
+}
+
+func (r *blockingReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.started) })
+	<-r.release
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, nil
+}
+
+func TestStoreList_ActiveUpload(t *testing.T) {
+	store, err := NewStore(Config{Root: t.TempDir()})
+	require.NoError(t, err)
+
+	ctx := WithOwner(context.Background(), "user:forward:alice")
+	u, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    5,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"streaming.mp4"}`},
+	})
+	require.NoError(t, err)
+
+	reader := &blockingReader{
+		data:    []byte("hello"),
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := u.WriteChunk(ctx, 0, reader)
+		writeDone <- err
+	}()
+
+	<-reader.started
+	items, err := store.List()
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.True(t, items[0].Active, "upload with a chunk write in flight must report Active=true")
+
+	close(reader.release)
+	require.NoError(t, <-writeDone)
+
+	items, err = store.List()
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.False(t, items[0].Active, "upload must report Active=false after WriteChunk returns")
+}
+
+func TestStoreNotifyThrottled(t *testing.T) {
+	var calls atomic.Int32
+	interval := 40 * time.Millisecond
+	store, err := NewStore(Config{
+		Root:           t.TempDir(),
+		NotifyInterval: interval,
+	})
+	require.NoError(t, err)
+	store.SetNotify(func() { calls.Add(1) })
+	t.Cleanup(func() { store.SetNotify(nil) })
+
+	ctx := WithOwner(context.Background(), "user:forward:alice")
+	u, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    100,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"big.mov"}`},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load(), "NewUpload should fire notify")
+
+	// Wait past the throttle window, then send many chunk writes inside one window.
+	time.Sleep(interval + 15*time.Millisecond)
+	calls.Store(0)
+
+	for i := int64(0); i < 10; i++ {
+		_, err = u.WriteChunk(ctx, i*2, strings.NewReader("ab"))
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(1), calls.Load(), "many chunk writes inside the window must fire leading edge once")
+
+	// The suppressed trailing writes must still flush once after the window elapses.
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*interval, 5*time.Millisecond,
+		"trailing-edge notify must announce the final chunk write")
+
+	// Terminate immediately after a fresh NewUpload inside the window: the
+	// trailing edge ensures the removal is still announced.
+	time.Sleep(interval + 15*time.Millisecond)
+	calls.Store(0)
+	u2, err := store.NewUpload(ctx, handler.FileInfo{
+		Size:    10,
+		Storage: map[string]string{StorageKeyParams: `{"filename":"short.mov"}`},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load())
+	require.NoError(t, store.AsTerminatableUpload(u2).Terminate(ctx))
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*interval, 5*time.Millisecond,
+		"Terminate inside the throttle window must still fire via trailing edge")
 }

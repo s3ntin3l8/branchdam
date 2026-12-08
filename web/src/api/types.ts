@@ -722,6 +722,24 @@ export interface IngestQueues {
   probe: QueueStageDepth;
 }
 
+export interface InFlightUpload {
+  id: string;
+  filename: string;
+  source: "agent" | "browser";
+  device: string;
+  offset: number;
+  size: number;
+  updatedAt: number;
+  active: boolean;
+}
+
+export interface InFlightUploadList {
+  uploads: InFlightUpload[];
+  total: number;
+  totalOffsetBytes: number;
+  totalSizeBytes: number;
+}
+
 export interface StorageQueueHealth extends IngestQueues {
   runningScanJobs: number;
   // Live nodes the full hash policy wants a full_hash on that have none

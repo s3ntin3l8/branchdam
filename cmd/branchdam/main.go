@@ -331,6 +331,7 @@ func main() {
 		return clipLineageConfig(settingsStore.Effective())
 	}))
 	hub := sse.New()
+	tusStore.SetNotify(hub.Broadcast)
 	scanTracker := &pipeline.ScanTracker{}
 
 	// Supervisor starts the worker once here and again on every subsequent
