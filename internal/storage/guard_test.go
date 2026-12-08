@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -601,6 +602,38 @@ func TestCreateExclAndLinkAndRenameAreGuarded(t *testing.T) {
 	}
 	if err := guard.Rename(p, filepath.Join(tier2, "renamed.bin")); err != nil {
 		t.Fatalf("Rename writable: %v", err)
+	}
+
+	// RenameNoReplace: both ends must be writable, and existing destination fails with os.ErrExist.
+	src := filepath.Join(tier2, "nr-src.bin")
+	if err := guard.WriteFile(src, []byte("new-bytes"), 0o644); err != nil {
+		t.Fatalf("WriteFile src: %v", err)
+	}
+	if err := guard.RenameNoReplace(src, filepath.Join(tier3, "moved.bin")); !errors.As(err, &roErr) {
+		t.Fatalf("RenameNoReplace into read-only tier: err = %v, want *ErrReadOnlyTier", err)
+	}
+	existing := filepath.Join(tier2, "renamed.bin")
+	if err := guard.RenameNoReplace(src, existing); errors.Is(err, syscall.ENOSYS) {
+		t.Skipf("RenameNoReplace unsupported on this platform: %v", err)
+	} else if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("RenameNoReplace onto existing target: err = %v, want os.ErrExist", err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("source disappeared after RenameNoReplace ErrExist: %v", err)
+	}
+	dst := filepath.Join(tier2, "nr-dst.bin")
+	if err := guard.RenameNoReplace(src, dst); err != nil {
+		t.Fatalf("RenameNoReplace writable: %v", err)
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("source still exists after RenameNoReplace: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("ReadFile dst: %v", err)
+	}
+	if string(got) != "new-bytes" {
+		t.Fatalf("dst content = %q, want %q", got, "new-bytes")
 	}
 }
 

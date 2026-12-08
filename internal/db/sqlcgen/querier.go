@@ -932,6 +932,14 @@ type Querier interface {
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
 	ListClockOffsetBatch(ctx context.Context, arg ListClockOffsetBatchParams) ([]ListClockOffsetBatchRow, error)
+	// Upload companion placement: live nodes in the target location whose
+	// filename_stem matches the companion (or inner master name for name.ext.xmp)
+	// and that were created by the same paired device, newest node id first.
+	ListCompanionMastersByCreatorAgent(ctx context.Context, arg ListCompanionMastersByCreatorAgentParams) ([]ListCompanionMastersByCreatorAgentRow, error)
+	// Upload companion placement: live nodes in the target location whose
+	// filename_stem matches the companion (or inner master name for name.ext.xmp)
+	// and that were uploaded by the same user, newest node id first.
+	ListCompanionMastersByUploaderUser(ctx context.Context, arg ListCompanionMastersByUploaderUserParams) ([]ListCompanionMastersByUploaderUserRow, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:

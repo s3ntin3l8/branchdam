@@ -372,6 +372,21 @@ func (g *Guard) Rename(oldpath, newpath string) error {
 	return os.Rename(oldpath, newpath)
 }
 
+// RenameNoReplace atomically renames oldpath to newpath without overwriting an
+// existing destination, with BOTH ends gated by CheckWrite. On Linux it uses
+// renameat2(RENAME_NOREPLACE), returning os.ErrExist (EEXIST) when newpath
+// already exists and ENOSYS/EINVAL/EOPNOTSUPP when unsupported by the
+// filesystem or OS.
+func (g *Guard) RenameNoReplace(oldpath, newpath string) error {
+	if err := g.CheckWrite(oldpath); err != nil {
+		return err
+	}
+	if err := g.CheckWrite(newpath); err != nil {
+		return err
+	}
+	return renameNoReplace(oldpath, newpath)
+}
+
 // Chtimes is os.Chtimes, gated by CheckWrite.
 func (g *Guard) Chtimes(path string, atime, mtime time.Time) error {
 	if err := g.CheckWrite(path); err != nil {

@@ -1081,6 +1081,115 @@ func (q *Queries) ListCameraModelFacets(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listCompanionMastersByCreatorAgent = `-- name: ListCompanionMastersByCreatorAgent :many
+SELECT m.id, m.file_path, m.file_name
+FROM media_nodes m
+JOIN node_creators nc ON nc.node_uuid = m.node_uuid
+WHERE m.storage_location_id = ?1
+  AND m.filename_stem IN (?2, ?3)
+  AND m.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND nc.agent_id = ?4
+ORDER BY m.id DESC
+`
+
+type ListCompanionMastersByCreatorAgentParams struct {
+	StorageLocationID int64
+	Stem1             sql.NullString
+	Stem2             sql.NullString
+	AgentID           string
+}
+
+type ListCompanionMastersByCreatorAgentRow struct {
+	ID       int64
+	FilePath string
+	FileName string
+}
+
+// Upload companion placement: live nodes in the target location whose
+// filename_stem matches the companion (or inner master name for name.ext.xmp)
+// and that were created by the same paired device, newest node id first.
+func (q *Queries) ListCompanionMastersByCreatorAgent(ctx context.Context, arg ListCompanionMastersByCreatorAgentParams) ([]ListCompanionMastersByCreatorAgentRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCompanionMastersByCreatorAgent,
+		arg.StorageLocationID,
+		arg.Stem1,
+		arg.Stem2,
+		arg.AgentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanionMastersByCreatorAgentRow{}
+	for rows.Next() {
+		var i ListCompanionMastersByCreatorAgentRow
+		if err := rows.Scan(&i.ID, &i.FilePath, &i.FileName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanionMastersByUploaderUser = `-- name: ListCompanionMastersByUploaderUser :many
+SELECT m.id, m.file_path, m.file_name
+FROM media_nodes m
+WHERE m.storage_location_id = ?1
+  AND m.filename_stem IN (?2, ?3)
+  AND m.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND m.uploaded_by_user_id = ?4
+ORDER BY m.id DESC
+`
+
+type ListCompanionMastersByUploaderUserParams struct {
+	StorageLocationID int64
+	Stem1             sql.NullString
+	Stem2             sql.NullString
+	UserID            sql.NullInt64
+}
+
+type ListCompanionMastersByUploaderUserRow struct {
+	ID       int64
+	FilePath string
+	FileName string
+}
+
+// Upload companion placement: live nodes in the target location whose
+// filename_stem matches the companion (or inner master name for name.ext.xmp)
+// and that were uploaded by the same user, newest node id first.
+func (q *Queries) ListCompanionMastersByUploaderUser(ctx context.Context, arg ListCompanionMastersByUploaderUserParams) ([]ListCompanionMastersByUploaderUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCompanionMastersByUploaderUser,
+		arg.StorageLocationID,
+		arg.Stem1,
+		arg.Stem2,
+		arg.UserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanionMastersByUploaderUserRow{}
+	for rows.Next() {
+		var i ListCompanionMastersByUploaderUserRow
+		if err := rows.Scan(&i.ID, &i.FilePath, &i.FileName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilenameStemsForBackfill = `-- name: ListFilenameStemsForBackfill :many
 SELECT id, file_name, filename_stem
 FROM media_nodes
