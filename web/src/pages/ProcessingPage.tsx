@@ -109,7 +109,7 @@ export default function ProcessingPage() {
           role="region"
           aria-label="Worker status"
           tabIndex={0}
-          className="overflow-x-auto"
+          className="relative overflow-x-auto"
           data-figures-loading={status.isLoading || undefined}
         >
           <table className="w-full min-w-[560px] text-left text-sm">
@@ -214,7 +214,12 @@ export default function ProcessingPage() {
           </p>
         ) : (
           <>
-            <div role="region" aria-label="Failed items" tabIndex={0} className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Failed items"
+              tabIndex={0}
+              className="relative overflow-x-auto"
+            >
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="border-b border-neutral-800 text-neutral-400">
                   <tr>
