@@ -1451,6 +1451,19 @@ export interface PutSettingsRequest {
   unset?: string[];
 }
 
+export interface NamingTemplateToken {
+  name: string;
+  label: string;
+  example: string;
+}
+
+export interface NamingTemplatePreview {
+  tokens: NamingTemplateToken[];
+  errors: string[];
+  paths: string[];
+  example: boolean;
+}
+
 export interface RetryFailedThumbnailsResponse {
   requeued: number;
 }

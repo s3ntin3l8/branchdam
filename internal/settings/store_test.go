@@ -51,6 +51,18 @@ func TestStoreApplyThenEffectiveReflectsOverride(t *testing.T) {
 	}
 }
 
+func TestStoreLoadsLegacyNamingTemplateFromConfig(t *testing.T) {
+	const legacy = "{camera}/{original_name}"
+	base := config.Config{Ingest: config.Ingest{NamingTemplate: legacy}}
+	store, err := NewStore(context.Background(), testDB(t), base, testBox(t), nil)
+	if err != nil {
+		t.Fatalf("boot with configured template: %v", err)
+	}
+	if got := store.Effective().Ingest.NamingTemplate; got != legacy {
+		t.Fatalf("effective template = %q, want %q", got, legacy)
+	}
+}
+
 func TestStoreApplyEmptyStringDisablesOverPopulatedBase(t *testing.T) {
 	ctx := context.Background()
 	database := testDB(t)

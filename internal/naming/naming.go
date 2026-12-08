@@ -9,6 +9,7 @@
 package naming
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"strings"
@@ -178,6 +179,11 @@ func splitBase(name string) (stem, ext string) {
 	return name[:dot], name[dot+1:]
 }
 
+var segmentReplacer = strings.NewReplacer(
+	"/", "_", "\\", "_", ":", "_", "*", "_", "?", "_",
+	"\"", "_", "<", "_", ">", "_", "|", "_",
+)
+
 // sanitizeSegment makes s safe to use as a single path segment.
 //
 // Separators and the characters Windows forbids in a filename are
@@ -196,11 +202,7 @@ func sanitizeSegment(s string) string {
 	if s == "" {
 		return s
 	}
-	replacer := strings.NewReplacer(
-		"/", "_", "\\", "_", ":", "_", "*", "_", "?", "_",
-		"\"", "_", "<", "_", ">", "_", "|", "_",
-	)
-	out := replacer.Replace(s)
+	out := segmentReplacer.Replace(s)
 	// "." and ".." (and "..." and so on) are relative path segments.
 	//
 	// Trailing SPACES count too. Win32 strips trailing dots AND trailing
@@ -215,47 +217,120 @@ func sanitizeSegment(s string) string {
 	return out
 }
 
+// TemplateToken describes a placeholder available to template editors.
+type TemplateToken struct {
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Example string `json:"example"`
+}
+
+var pathTokens = []struct {
+	name, label string
+	value       func(TemplateVars) string
+}{
+	{"yyyy", "Year", func(v TemplateVars) string { return v.CapturedAt.Format("2006") }},
+	{"mm", "Month", func(v TemplateVars) string { return v.CapturedAt.Format("01") }},
+	{"dd", "Day", func(v TemplateVars) string { return v.CapturedAt.Format("02") }},
+	{"hh", "Hour", func(v TemplateVars) string { return v.CapturedAt.Format("15") }},
+	{"min", "Minute", func(v TemplateVars) string { return v.CapturedAt.Format("04") }},
+	{"ss", "Second", func(v TemplateVars) string { return v.CapturedAt.Format("05") }},
+	{"camera_make", "Camera make", func(v TemplateVars) string { return v.CameraMake }},
+	{"camera_model", "Camera model", func(v TemplateVars) string { return v.CameraModel }},
+	{"media_type", "Media type", func(v TemplateVars) string {
+		_, ext := splitBase(v.OriginalName)
+		switch {
+		case mediatype.IsVideo(ext):
+			return "video"
+		case mediatype.IsImage(ext):
+			return "photo"
+		default:
+			return "other"
+		}
+	}},
+	{"lens_model", "Lens model", func(v TemplateVars) string { return v.LensModel }},
+	{"original_name", "Original filename", func(v TemplateVars) string { return v.OriginalName }},
+	{"stem", "Filename stem", func(v TemplateVars) string { stem, _ := splitBase(v.OriginalName); return stem }},
+	{"ext", "Extension", func(v TemplateVars) string { _, ext := splitBase(v.OriginalName); return ext }},
+}
+
+func placeholder(name string) string { return "{" + name + "}" }
+
+// ExampleTemplateVars is the sample used for both the palette and the empty-library preview.
+func ExampleTemplateVars() TemplateVars {
+	return TemplateVars{
+		CapturedAt: time.Date(2025, time.June, 15, 14, 30, 45, 0, time.UTC),
+		CameraMake: "Sony", CameraModel: "ILCE-7M4", LensModel: "FE 24-70mm F2.8 GM",
+		OriginalName: "DSC01234.ARW",
+	}
+}
+
+// SupportedTokens returns the placeholder catalog in palette order.
+func SupportedTokens() []TemplateToken {
+	example := ExampleTemplateVars()
+	tokens := make([]TemplateToken, 0, len(pathTokens))
+	for _, token := range pathTokens {
+		tokens = append(tokens, TemplateToken{
+			Name: token.name, Label: token.label, Example: sanitizeSegment(token.value(example)),
+		})
+	}
+	return tokens
+}
+
+var placeholderPattern = regexp.MustCompile(`\{[^{}]*\}`)
+
+// ValidatePathTemplate reports the errors that prevent saving a template.
+// An empty template selects DefaultPathTemplate, as it does in RenderPath.
+func ValidatePathTemplate(tpl string) []string {
+	problems := []string{}
+	if tpl == "" {
+		return problems
+	}
+	if strings.HasPrefix(tpl, "/") {
+		problems = append(problems, "The template must not start with /.")
+	}
+	for segment := range strings.SplitSeq(tpl, "/") {
+		if segment == "." || segment == ".." {
+			problems = append(problems, "Path segments \".\" and \"..\" are forbidden.")
+			break
+		}
+	}
+	last := tpl[strings.LastIndex(tpl, "/")+1:]
+	if !strings.Contains(last, "{original_name}") && !strings.Contains(last, "{stem}") {
+		problems = append(problems, "The final segment must include {original_name} or {stem}.")
+	}
+	known := make(map[string]bool, len(pathTokens))
+	for _, token := range pathTokens {
+		known[placeholder(token.name)] = true
+	}
+	for _, match := range placeholderPattern.FindAllString(tpl, -1) {
+		if !known[match] {
+			problems = append(problems, fmt.Sprintf("Unknown token %q.", match))
+			known[match] = true // Report each unknown token once.
+		}
+	}
+	return problems
+}
+
 // RenderPath renders a relative path using tpl and vars.
 func RenderPath(tpl string, vars TemplateVars) string {
 	if tpl == "" {
 		tpl = DefaultPathTemplate
 	}
-	cameraMake := vars.CameraMake
-	if cameraMake == "" {
-		cameraMake = "unknown_make"
+	if vars.CameraMake == "" {
+		vars.CameraMake = "unknown_make"
 	}
-	cameraModel := vars.CameraModel
-	if cameraModel == "" {
-		cameraModel = "unknown_camera"
+	if vars.CameraModel == "" {
+		vars.CameraModel = "unknown_camera"
 	}
-	lensModel := strings.TrimSpace(vars.LensModel)
-	if lensModel == "" {
-		lensModel = "unknown_lens"
+	vars.LensModel = strings.TrimSpace(vars.LensModel)
+	if vars.LensModel == "" {
+		vars.LensModel = "unknown_lens"
 	}
-	stem, ext := splitBase(vars.OriginalName)
-	mediaType := "other"
-	switch {
-	case mediatype.IsVideo(ext):
-		mediaType = "video"
-	case mediatype.IsImage(ext):
-		mediaType = "photo"
-	}
-	capturedAt := vars.CapturedAt.UTC()
+	vars.CapturedAt = vars.CapturedAt.UTC()
 
-	replacer := strings.NewReplacer(
-		"{yyyy}", capturedAt.Format("2006"),
-		"{mm}", capturedAt.Format("01"),
-		"{dd}", capturedAt.Format("02"),
-		"{hh}", capturedAt.Format("15"),
-		"{min}", capturedAt.Format("04"),
-		"{ss}", capturedAt.Format("05"),
-		"{camera_make}", sanitizeSegment(cameraMake),
-		"{camera_model}", sanitizeSegment(cameraModel),
-		"{media_type}", mediaType,
-		"{lens_model}", sanitizeSegment(lensModel),
-		"{original_name}", sanitizeSegment(vars.OriginalName),
-		"{stem}", sanitizeSegment(stem),
-		"{ext}", sanitizeSegment(ext),
-	)
-	return replacer.Replace(tpl)
+	replacements := make([]string, 0, 2*len(pathTokens))
+	for _, token := range pathTokens {
+		replacements = append(replacements, placeholder(token.name), sanitizeSegment(token.value(vars)))
+	}
+	return strings.NewReplacer(replacements...).Replace(tpl)
 }

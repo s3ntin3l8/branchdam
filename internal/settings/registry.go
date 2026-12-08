@@ -10,6 +10,7 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/immich"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 )
 
 // Kind is the wire/storage type of a Field's value.
@@ -604,18 +606,22 @@ var pathRewriteFields = []Field{
 
 var ingestFields = []Field{
 	{
-		Key:      "ingest.namingTemplate",
-		Type:     KindString,
-		Label:    "Naming Template",
-		Group:    "Ingest & Archive",
-		Apply:    ApplyLive,
-		Get:      func(cfg *config.Config) any { return cfg.Ingest.NamingTemplate },
-		Set:      func(cfg *config.Config, v any) error { cfg.Ingest.NamingTemplate = v.(string); return nil },
+		Key:   "ingest.namingTemplate",
+		Type:  KindString,
+		Label: "Naming Template",
+		Group: "Ingest & Archive",
+		Apply: ApplyLive,
+		Get:   func(cfg *config.Config) any { return cfg.Ingest.NamingTemplate },
+		Set:   func(cfg *config.Config, v any) error { cfg.Ingest.NamingTemplate = v.(string); return nil },
+		Validate: func(v any) error {
+			problems := naming.ValidatePathTemplate(v.(string))
+			if len(problems) > 0 {
+				return errors.New(strings.Join(problems, " "))
+			}
+			return nil
+		},
 		Editable: true,
-		Doc: "The ingest path template accepts {yyyy}, {mm}, {dd}, {hh}, {min}, {ss} (UTC), " +
-			"{camera_make}, {camera_model}, {media_type} (video, photo or other), {lens_model} (unknown_lens if missing), " +
-			"{original_name}, {stem} and {ext}. Devices receive the template in the handshake. Older desktop agents lack support " +
-			"for camera make, time, media type and lens tokens.",
+		Doc:      "Applies to new uploads only. Use Re-organise archive to re-path existing files.",
 	},
 	{
 		Key:      "ingest.hashBackfillConcurrency",

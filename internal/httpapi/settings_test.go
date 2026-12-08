@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
@@ -70,6 +73,101 @@ func settingsTestServer(t *testing.T, box *secrets.Box, adminGroups []string) *S
 func settingsGetJSON(body map[string]any) []byte {
 	b, _ := json.Marshal(body)
 	return b
+}
+
+func TestNamingTemplatePreview(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
+	const route = "/api/v1/settings/naming-template/preview"
+	preview := func(template string) NamingTemplatePreviewOutput {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, adminReq(http.MethodPost, route, settingsGetJSON(map[string]any{"template": template})))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("preview status = %d, body = %s", rr.Code, rr.Body.String())
+		}
+		var out NamingTemplatePreviewOutput
+		if err := json.Unmarshal(rr.Body.Bytes(), &out.Body); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	req := adminReq(http.MethodPost, route, []byte(`{"template":"{original_name}"}`))
+	req.Header.Set("X-Authentik-Groups", "dam-users")
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("non-admin preview status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+
+	sample := preview("{camera_make}/{hh}-{min}-{ss}_{media_type}/{stem}.{ext}").Body
+	if !sample.Example || len(sample.Errors) != 0 ||
+		!slices.Equal(sample.Paths, []string{"Sony/14-30-45_photo/DSC01234.ARW"}) {
+		t.Fatalf("unexpected example: %+v", sample)
+	}
+	if !slices.ContainsFunc(sample.Tokens, func(token naming.TemplateToken) bool {
+		return token.Name == "camera_make" && token.Label == "Camera make" && token.Example == "Sony"
+	}) {
+		t.Fatalf("camera make missing from catalog: %+v", sample.Tokens)
+	}
+
+	invalid := preview("{camera}/folder").Body
+	if len(invalid.Errors) != 2 || len(invalid.Paths) != 0 || !slices.Equal(invalid.Tokens, sample.Tokens) {
+		t.Fatalf("unexpected invalid preview: %+v", invalid)
+	}
+
+	root := t.TempDir()
+	loc := seedTestStorageLocation(t, srv, "archive", root, "TIER3_MASTER_ARCHIVE", false)
+	for i := 1; i <= 6; i++ {
+		seedInheritNode(t, srv.db, loc, filepath.Join(root, fmt.Sprintf("IMG%d.jpg", i)), fmt.Sprintf("uuid-%d", i))
+	}
+	recent := preview("{media_type}/{camera_model}/{stem}.{ext}").Body
+	want := []string{
+		"photo/unknown_camera/IMG6.jpg", "photo/unknown_camera/IMG5.jpg", "photo/unknown_camera/IMG4.jpg",
+		"photo/unknown_camera/IMG3.jpg", "photo/unknown_camera/IMG2.jpg",
+	}
+	if recent.Example || len(recent.Errors) != 0 || !slices.Equal(recent.Paths, want) {
+		t.Fatalf("recent paths = %+v, want %v", recent, want)
+	}
+}
+
+func TestSettingsPutValidatesNamingTemplate(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
+	for _, tc := range []struct {
+		template string
+		problem  string
+	}{
+		{"{camera}/{original_name}", "Unknown token"},
+		{"{original_name}/folder", "final segment"},
+		{"/{original_name}", "start with /"},
+		{"./{original_name}", "Path segments"},
+		{"folder/../{stem}", "Path segments"},
+	} {
+		t.Run(tc.template, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			req := adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+				"set": map[string]any{"ingest.namingTemplate": tc.template},
+			}))
+			srv.Handler().ServeHTTP(rr, req)
+			if rr.Code != http.StatusUnprocessableEntity || !strings.Contains(rr.Body.String(), tc.problem) {
+				t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+			}
+		})
+	}
+
+	for _, template := range []string{"custom/{stem}.{ext}", ""} {
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+			"set": map[string]any{"ingest.namingTemplate": template},
+		})))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("valid save status = %d, body = %s", rr.Code, rr.Body.String())
+		}
+		field := findField(t, decodeSettingsBody(t, rr), "ingest.namingTemplate")
+		if field.Value != template || field.Source != "override" {
+			t.Fatalf("saved field = %+v, want override %q", field, template)
+		}
+	}
 }
 
 func TestSettingsGetRequiresAdmin(t *testing.T) {
