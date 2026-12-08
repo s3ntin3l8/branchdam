@@ -1,0 +1,159 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+)
+
+// The background workers whose failed items can be listed and re-queued.
+// The values are part of the /api/v1/processing wire contract.
+const (
+	WorkerTranscription = "transcription"
+	WorkerOCR           = "ocr"
+	WorkerSmartSearch   = "smartSearch"
+	WorkerFaces         = "faces"
+	WorkerSummaries     = "summaries"
+	WorkerThumbnails    = "thumbnails"
+	WorkerHashBackfill  = "hashBackfill"
+	WorkerRehash        = "rehash"
+)
+
+// ProcessingWorkers lists every worker in the order failures are paged.
+func ProcessingWorkers() []string {
+	return []string{
+		WorkerTranscription, WorkerOCR, WorkerSmartSearch, WorkerFaces,
+		WorkerSummaries, WorkerThumbnails, WorkerHashBackfill, WorkerRehash,
+	}
+}
+
+// FailedScope carries the live settings that decide which failed rows still
+// matter: a row for another model, or outside the hash backfill's tiers, is
+// not one the worker would take up again.
+type FailedScope struct {
+	TranscribeModel string
+	ClipModel       string
+	FaceModel       string
+	SummaryModel    string
+	// TranscribeExts and OCRExts are the workers' JSON extension arrays.
+	TranscribeExts string
+	OCRExts        string
+	// HashAllTiers is hashbackfill.AllTiers of the full hash policy.
+	HashAllTiers int64
+	// HashDisabled is hashbackfill.Disabled of that policy: no worker
+	// reads the rows, so none of them is listed or re-queued.
+	HashDisabled bool
+}
+
+// FailedItem is one failed row. LastAttemptAt is 0 where the worker stores
+// no time.
+type FailedItem struct {
+	NodeID        int64
+	FilePath      string
+	Error         string
+	Attempts      int64
+	LastAttemptAt int64
+}
+
+// CountFailed counts one worker's failed items, optionally for one node.
+func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID sql.NullInt64, s FailedScope) (int64, error) {
+	switch worker {
+	case WorkerTranscription:
+		return q.CountFailedTranscript(ctx, sqlcgen.CountFailedTranscriptParams{NodeID: nodeID, Model: s.TranscribeModel, Exts: s.TranscribeExts})
+	case WorkerOCR:
+		return q.CountFailedOcr(ctx, sqlcgen.CountFailedOcrParams{NodeID: nodeID, Exts: s.OCRExts})
+	case WorkerSmartSearch:
+		return q.CountFailedClip(ctx, sqlcgen.CountFailedClipParams{NodeID: nodeID, Model: s.ClipModel})
+	case WorkerFaces:
+		return q.CountFailedFace(ctx, sqlcgen.CountFailedFaceParams{NodeID: nodeID, Model: s.FaceModel})
+	case WorkerSummaries:
+		return q.CountFailedSummary(ctx, sqlcgen.CountFailedSummaryParams{NodeID: nodeID, Model: s.SummaryModel})
+	case WorkerThumbnails:
+		return q.CountFailedThumbnail(ctx, nodeID)
+	case WorkerHashBackfill:
+		if s.HashDisabled {
+			return 0, nil
+		}
+		return q.CountFailedHashBackfill(ctx, sqlcgen.CountFailedHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers})
+	case WorkerRehash:
+		return q.CountFailedRehash(ctx, nodeID)
+	}
+	return 0, fmt.Errorf("unknown processing worker %q", worker)
+}
+
+// ListFailed pages one worker's failed items in node id order.
+func ListFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID sql.NullInt64, s FailedScope, limit, offset int64) ([]FailedItem, error) {
+	switch worker {
+	case WorkerTranscription:
+		rows, err := q.ListFailedTranscript(ctx, sqlcgen.ListFailedTranscriptParams{NodeID: nodeID, Model: s.TranscribeModel, Exts: s.TranscribeExts, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedTranscriptRow) FailedItem { return FailedItem(r) })
+	case WorkerOCR:
+		rows, err := q.ListFailedOcr(ctx, sqlcgen.ListFailedOcrParams{NodeID: nodeID, Exts: s.OCRExts, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedOcrRow) FailedItem { return FailedItem(r) })
+	case WorkerSmartSearch:
+		rows, err := q.ListFailedClip(ctx, sqlcgen.ListFailedClipParams{NodeID: nodeID, Model: s.ClipModel, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedClipRow) FailedItem { return FailedItem(r) })
+	case WorkerFaces:
+		rows, err := q.ListFailedFace(ctx, sqlcgen.ListFailedFaceParams{NodeID: nodeID, Model: s.FaceModel, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedFaceRow) FailedItem { return FailedItem(r) })
+	case WorkerSummaries:
+		rows, err := q.ListFailedSummary(ctx, sqlcgen.ListFailedSummaryParams{NodeID: nodeID, Model: s.SummaryModel, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedSummaryRow) FailedItem { return FailedItem(r) })
+	case WorkerThumbnails:
+		rows, err := q.ListFailedThumbnail(ctx, sqlcgen.ListFailedThumbnailParams{NodeID: nodeID, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedThumbnailRow) FailedItem { return FailedItem(r) })
+	case WorkerHashBackfill:
+		if s.HashDisabled {
+			return nil, nil
+		}
+		rows, err := q.ListFailedHashBackfill(ctx, sqlcgen.ListFailedHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedHashBackfillRow) FailedItem { return FailedItem(r) })
+	case WorkerRehash:
+		rows, err := q.ListFailedRehash(ctx, sqlcgen.ListFailedRehashParams{NodeID: nodeID, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedRehashRow) FailedItem { return FailedItem(r) })
+	}
+	return nil, fmt.Errorf("unknown processing worker %q", worker)
+}
+
+func failedItems[T any](rows []T, err error, item func(T) FailedItem) ([]FailedItem, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FailedItem, len(rows))
+	for i, r := range rows {
+		out[i] = item(r)
+	}
+	return out, nil
+}
+
+// RetryFailedTx re-queues one worker's failed items (all of them, or one
+// node's) and returns how many. It only clears the attempt cap or backoff
+// timestamp, so the row stays failed until the worker reaches it. q must be
+// a writer transaction (DB.InTx); each worker is a single UPDATE so a mass
+// failure does not hold the writer for a statement per row.
+func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID sql.NullInt64, s FailedScope) (int64, error) {
+	switch worker {
+	case WorkerTranscription:
+		return q.RetryTranscript(ctx, sqlcgen.RetryTranscriptParams{NodeID: nodeID, Model: s.TranscribeModel, Exts: s.TranscribeExts})
+	case WorkerOCR:
+		return q.RetryOcr(ctx, sqlcgen.RetryOcrParams{NodeID: nodeID, Exts: s.OCRExts})
+	case WorkerSmartSearch:
+		return q.RetryClip(ctx, sqlcgen.RetryClipParams{NodeID: nodeID, Model: s.ClipModel})
+	case WorkerFaces:
+		return q.RetryFace(ctx, sqlcgen.RetryFaceParams{NodeID: nodeID, Model: s.FaceModel})
+	case WorkerSummaries:
+		return q.RetrySummary(ctx, sqlcgen.RetrySummaryParams{NodeID: nodeID, Model: s.SummaryModel})
+	case WorkerThumbnails:
+		return q.RetryThumbnail(ctx, nodeID)
+	case WorkerHashBackfill:
+		if s.HashDisabled {
+			return 0, nil
+		}
+		return q.RetryHashBackfill(ctx, sqlcgen.RetryHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers})
+	case WorkerRehash:
+		return q.RetryRehash(ctx, nodeID)
+	}
+	return 0, fmt.Errorf("unknown processing worker %q", worker)
+}

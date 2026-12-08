@@ -1381,6 +1381,52 @@ export interface RetryFailedThumbnailsResponse {
   requeued: number;
 }
 
+export type ProcessingWorker =
+  | "transcription"
+  | "ocr"
+  | "smartSearch"
+  | "faces"
+  | "summaries"
+  | "thumbnails"
+  | "hashBackfill"
+  | "rehash";
+
+export interface ProcessingFailure {
+  worker: ProcessingWorker;
+  assetId: number;
+  path: string;
+  // The stored error text, or the state name for workers that store none.
+  error: string;
+  attempts: number;
+  // Unix seconds; null where no time is stored.
+  lastAttemptAt: number | null;
+}
+
+export interface ProcessingFailuresParams {
+  worker?: ProcessingWorker;
+  assetId?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ProcessingFailuresResponse {
+  items: ProcessingFailure[];
+  // Items matching the filters.
+  total: number;
+  // Every worker's failed count, regardless of the filters.
+  counts: Record<ProcessingWorker, number>;
+}
+
+export interface ProcessingRetryInput {
+  worker: ProcessingWorker;
+  // Omitted: all of the worker's failed items.
+  assetId?: number;
+}
+
+export interface ProcessingRetryResponse {
+  requeued: number;
+}
+
 export interface PostRestartResponse {
   ok: boolean;
 }

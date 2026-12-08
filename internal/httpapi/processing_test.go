@@ -1,0 +1,591 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/ocr"
+	"github.com/s3ntin3l8/branchdam/internal/quality"
+	"github.com/s3ntin3l8/branchdam/internal/transcribe"
+)
+
+const procFarFuture = int64(4_000_000_000)
+
+type countingKicker struct{ n int }
+
+func (k *countingKicker) Kick() { k.n++ }
+
+type procFixture struct {
+	t    *testing.T
+	srv  *Server
+	loc  int64
+	root string
+	seq  int
+}
+
+func newProcFixture(t *testing.T, extra func(*Deps)) *procFixture {
+	t.Helper()
+	srv := newAuditWiredServer(t, true, true, func(d *Deps) {
+		cfg := &config.Config{Authz: config.Authz{Groups: []string{"dam-admins"}}}
+		cfg.Transcribe.Model = "whisper"
+		cfg.SmartSearch.Model = "clip"
+		cfg.Faces.Model = "face"
+		cfg.LLM.Model = "llm"
+		d.Settings, d.Config = nil, cfg
+		if extra != nil {
+			extra(d)
+		}
+	})
+	f := &procFixture{t: t, srv: srv, root: t.TempDir()}
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "archive", RootPath: f.root, Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		f.loc = loc.ID
+		return err
+	})
+	return f
+}
+
+func (f *procFixture) tx(fn func(context.Context, *sqlcgen.Queries) error) {
+	f.t.Helper()
+	ctx := context.Background()
+	if err := f.srv.db.InTx(ctx, func(q *sqlcgen.Queries) error { return fn(ctx, q) }); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *procFixture) node(fullHash *string) sqlcgen.MediaNode {
+	f.t.Helper()
+	f.seq++
+	name := fmt.Sprintf("clip-%d.mp4", f.seq)
+	var node sqlcgen.MediaNode
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		var err error
+		node, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          fmt.Sprintf("0198abcd-0000-7000-8000-%012d", f.seq),
+			StorageLocationID: f.loc, FilePath: f.root + "/" + name, FileName: name, FileExt: "mp4",
+			SizeBytes: 100, MtimeUnix: 200, FullHash: fullHash,
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		return err
+	})
+	return node
+}
+
+func procStamp(n sqlcgen.MediaNode) string { return fmt.Sprintf("%d:%d", n.MtimeUnix, n.SizeBytes) }
+
+// seed gives a node one capped row of the worker in the given state.
+func (f *procFixture) seed(worker, state string) sqlcgen.MediaNode {
+	f.t.Helper()
+	var hash *string
+	if worker == db.WorkerRehash {
+		h := fmt.Sprintf("%064d", f.seq+1)
+		hash = &h
+	}
+	n := f.node(hash)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		switch worker {
+		case db.WorkerTranscription:
+			return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+				NodeID: n.ID, Model: "whisper", Stamp: procStamp(n), State: state, Error: "boom", Attempts: 3,
+			})
+		case db.WorkerOCR:
+			return q.UpsertOcrScan(ctx, sqlcgen.UpsertOcrScanParams{
+				NodeID: n.ID, Stamp: procStamp(n), State: state, Error: "boom", Attempts: 3,
+			})
+		case db.WorkerSmartSearch:
+			// A current quality row, so only the CLIP state decides the claim.
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: n.ID, Source: "internal", Key: "quality:version", Value: quality.Version,
+			}); err != nil {
+				return err
+			}
+			return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
+				NodeID: n.ID, State: state, Reason: "boom", Attempts: 3, Model: "clip", Stamp: procStamp(n),
+			})
+		case db.WorkerFaces:
+			return q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
+				NodeID: n.ID, State: state, Reason: "boom", Attempts: 3, Model: "face", Stamp: procStamp(n),
+			})
+		case db.WorkerSummaries:
+			if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+				NodeID: n.ID, Model: "whisper", Stamp: procStamp(n), State: "DONE",
+			}); err != nil {
+				return err
+			}
+			if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+				NodeID: n.ID, EndMs: 1000, Text: "hello",
+			}); err != nil {
+				return err
+			}
+			tr, err := q.GetTranscriptStamp(ctx, n.ID)
+			if err != nil {
+				return err
+			}
+			_, err = q.UpsertTranscriptSummary(ctx, sqlcgen.UpsertTranscriptSummaryParams{
+				NodeID: n.ID, Chapters: "[]", Model: "llm", Stamp: tr.Stamp, State: state, Error: "boom", Attempts: 3,
+			})
+			return err
+		case db.WorkerThumbnails:
+			return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{
+				ID: n.ID, ThumbState: state, ThumbAttempts: 5, ThumbCapability: "current",
+			})
+		case db.WorkerHashBackfill:
+			return q.RecordHashBackfillAttempt(ctx, sqlcgen.RecordHashBackfillAttemptParams{
+				NodeID: n.ID, State: state, SizeBytes: n.SizeBytes, MtimeUnix: n.MtimeUnix, RetryAt: procFarFuture,
+			})
+		case db.WorkerRehash:
+			if err := db.RecordFullHashSource(ctx, q, n.ID, hash, db.HashSourceAgent); err != nil {
+				return err
+			}
+			if state == "ERROR" {
+				_, err := q.RecordRehashError(ctx, sqlcgen.RecordRehashErrorParams{NodeID: n.ID, FullHash: *hash})
+				return err
+			}
+			_, err := q.RecordRehashMismatch(ctx, sqlcgen.RecordRehashMismatchParams{
+				NodeID: n.ID, FullHash: *hash, RehashComputed: sql.NullString{String: strings.Repeat("f", 64), Valid: true},
+				RehashRetryAt: sql.NullInt64{Int64: procFarFuture, Valid: true},
+			})
+			return err
+		}
+		return fmt.Errorf("unknown worker %q", worker)
+	})
+	return n
+}
+
+// claimed reports whether the worker's own claim query returns the node.
+func (f *procFixture) claimed(worker string, id int64) bool {
+	f.t.Helper()
+	ctx := context.Background()
+	q := f.srv.db.Reader
+	now := time.Now().Unix()
+	var ids []int64
+	var err error
+	switch worker {
+	case db.WorkerTranscription:
+		rows, e := q.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
+			Model: "whisper", Exts: transcribe.CandidateExtensionsJSON(), MaxAttempts: transcribe.MaxAttempts, Lim: 100,
+		})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerOCR:
+		rows, e := q.ListOcrScanCandidates(ctx, sqlcgen.ListOcrScanCandidatesParams{
+			Exts: ocr.CandidateExtensionsJSON(), MaxAttempts: ocr.MaxAttempts, Lim: 100,
+		})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerSmartSearch:
+		rows, e := q.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
+			Model: "clip", QualityVersion: quality.Version, Lim: 100,
+		})
+		for _, r := range rows {
+			// clip_current != 0 would recompute quality only.
+			if r.ClipCurrent == 0 {
+				ids = append(ids, r.ID)
+			}
+		}
+		err = e
+	case db.WorkerFaces:
+		rows, e := q.ListFaceScanCandidates(ctx, sqlcgen.ListFaceScanCandidatesParams{Model: "face", Lim: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerSummaries:
+		rows, e := q.ListSummaryCandidates(ctx, sqlcgen.ListSummaryCandidatesParams{Model: "llm", MaxAttempts: 3, Lim: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerThumbnails:
+		rows, e := q.ListPendingThumbnails(ctx, sqlcgen.ListPendingThumbnailsParams{ThumbAttempts: 5, NowUnix: now, BatchSize: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerHashBackfill:
+		rows, e := q.ListHashBackfillCandidates(ctx, sqlcgen.ListHashBackfillCandidatesParams{NowUnix: now, BatchLimit: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerRehash:
+		rows, e := q.ListRehashCandidates(ctx, sqlcgen.ListRehashCandidatesParams{RetryBefore: sql.NullInt64{Int64: now - 3600, Valid: true}, NowUnix: sql.NullInt64{Int64: now, Valid: true}, BatchLimit: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	}
+	if err != nil {
+		f.t.Fatalf("%s claim query: %v", worker, err)
+	}
+	return slices.Contains(ids, id)
+}
+
+type procList struct {
+	Items []struct {
+		Worker        string `json:"worker"`
+		AssetID       int64  `json:"assetId"`
+		Path          string `json:"path"`
+		Error         string `json:"error"`
+		Attempts      int64  `json:"attempts"`
+		LastAttemptAt *int64 `json:"lastAttemptAt"`
+	} `json:"items"`
+	Total  int64            `json:"total"`
+	Counts map[string]int64 `json:"counts"`
+}
+
+func (f *procFixture) list(query string) procList {
+	f.t.Helper()
+	rr := httptest.NewRecorder()
+	f.srv.Handler().ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/processing/failures"+query, nil))
+	if rr.Code != http.StatusOK {
+		f.t.Fatalf("list %q: status = %d, body=%s", query, rr.Code, rr.Body)
+	}
+	var out procList
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		f.t.Fatal(err)
+	}
+	return out
+}
+
+func (f *procFixture) retry(body string) int64 {
+	f.t.Helper()
+	rr := httptest.NewRecorder()
+	f.srv.Handler().ServeHTTP(rr, adminReq(http.MethodPost, "/api/v1/processing/retry", []byte(body)))
+	if rr.Code != http.StatusOK {
+		f.t.Fatalf("retry %s: status = %d, body=%s", body, rr.Code, rr.Body)
+	}
+	var out struct{ Requeued int64 }
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		f.t.Fatal(err)
+	}
+	return out.Requeued
+}
+
+func (f *procFixture) retryAudits() int {
+	f.t.Helper()
+	rows, err := f.srv.db.Reader.ListActorAudit(context.Background(), sqlcgen.ListActorAuditParams{Limit: 200})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	n := 0
+	for _, r := range rows {
+		if r.Event == audit.EventProcessingRetried {
+			n++
+		}
+	}
+	return n
+}
+
+func TestProcessingRetryEveryWorker(t *testing.T) {
+	cases := []struct{ worker, state, wantError string }{
+		{db.WorkerTranscription, "FAILED", "boom"},
+		{db.WorkerOCR, "FAILED", "boom"},
+		{db.WorkerSmartSearch, "FAILED", "boom"},
+		{db.WorkerFaces, "FAILED", "boom"},
+		{db.WorkerSummaries, "FAILED", "boom"},
+		{db.WorkerThumbnails, "FAILED", "FAILED"},
+		{db.WorkerHashBackfill, "ERROR", "ERROR"},
+		{db.WorkerHashBackfill, "CHANGED", "CHANGED"},
+		{db.WorkerRehash, "ERROR", "ERROR"},
+		{db.WorkerRehash, "MISMATCH", "MISMATCH"},
+	}
+	for _, c := range cases {
+		t.Run(c.worker+"/"+c.state, func(t *testing.T) {
+			f := newProcFixture(t, nil)
+			n := f.seed(c.worker, c.state)
+			if f.claimed(c.worker, n.ID) {
+				t.Fatal("capped row is claimable before the retry")
+			}
+			got := f.list("")
+			if got.Total != 1 || len(got.Items) != 1 || got.Counts[c.worker] != 1 || len(got.Counts) != 8 {
+				t.Fatalf("list = %+v, want the one seeded failure", got)
+			}
+			item := got.Items[0]
+			if item.Worker != c.worker || item.AssetID != n.ID || item.Path != n.FilePath || item.Error != c.wantError {
+				t.Fatalf("item = %+v", item)
+			}
+			if (item.LastAttemptAt == nil) != (c.worker == db.WorkerThumbnails) {
+				t.Fatalf("lastAttemptAt = %v", item.LastAttemptAt)
+			}
+			if requeued := f.retry(`{"worker":"` + c.worker + `"}`); requeued != 1 {
+				t.Fatalf("requeued = %d, want 1", requeued)
+			}
+			if !f.claimed(c.worker, n.ID) {
+				t.Fatal("retried row is not returned by the claim query")
+			}
+			if audits := f.retryAudits(); audits != 1 {
+				t.Fatalf("audit rows = %d, want 1", audits)
+			}
+		})
+	}
+}
+
+func TestProcessingRetryLeavesOtherRowsAlone(t *testing.T) {
+	kick := map[string]*countingKicker{db.WorkerTranscription: {}, db.WorkerOCR: {}, db.WorkerSmartSearch: {}, db.WorkerSummaries: {}}
+	f := newProcFixture(t, func(d *Deps) {
+		d.Transcriber, d.OCR = kick[db.WorkerTranscription], kick[db.WorkerOCR]
+		d.ClipWorker, d.Summaries = kick[db.WorkerSmartSearch], kick[db.WorkerSummaries]
+	})
+	ctx := context.Background()
+	failed := f.seed(db.WorkerTranscription, "FAILED")
+	second := f.seed(db.WorkerTranscription, "FAILED")
+	done := f.seed(db.WorkerTranscription, "DONE")
+	other := f.seed(db.WorkerOCR, "FAILED")
+
+	if n := f.retry(fmt.Sprintf(`{"worker":"transcription","assetId":%d}`, failed.ID)); n != 1 {
+		t.Fatalf("requeued = %d, want 1", n)
+	}
+	attempts := func(id int64) int64 {
+		row, err := f.srv.db.Reader.GetTranscript(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row.Attempts
+	}
+	if attempts(failed.ID) != 0 || attempts(second.ID) != 3 || attempts(done.ID) != 3 {
+		t.Fatal("assetId retry touched the wrong transcript rows")
+	}
+	if n := f.retry(`{"worker":"transcription"}`); n != 2 {
+		t.Fatalf("requeued = %d, want 2", n)
+	}
+	if attempts(second.ID) != 0 || attempts(done.ID) != 3 {
+		t.Fatal("worker retry touched the wrong transcript rows")
+	}
+	if row, err := f.srv.db.Reader.GetOcrScan(ctx, other.ID); err != nil || row.Attempts != 3 {
+		t.Fatalf("other worker's row = %+v, err=%v", row, err)
+	}
+	if kick[db.WorkerTranscription].n != 2 || kick[db.WorkerOCR].n != 0 {
+		t.Fatalf("kicks = %d/%d, want 2/0", kick[db.WorkerTranscription].n, kick[db.WorkerOCR].n)
+	}
+	for _, worker := range []string{db.WorkerOCR, db.WorkerSmartSearch, db.WorkerSummaries, db.WorkerFaces} {
+		f.retry(`{"worker":"` + worker + `"}`)
+	}
+	for worker, k := range kick {
+		if worker != db.WorkerTranscription && k.n != 1 {
+			t.Fatalf("%s kicks = %d, want 1", worker, k.n)
+		}
+	}
+}
+
+func TestProcessingRetryOneAsset(t *testing.T) {
+	states := map[string]string{db.WorkerHashBackfill: "ERROR", db.WorkerRehash: "ERROR"}
+	for _, worker := range db.ProcessingWorkers() {
+		t.Run(worker, func(t *testing.T) {
+			f := newProcFixture(t, nil)
+			state := states[worker]
+			if state == "" {
+				state = "FAILED"
+			}
+			picked, other := f.seed(worker, state), f.seed(worker, state)
+			if n := f.retry(fmt.Sprintf(`{"worker":%q,"assetId":%d}`, worker, picked.ID)); n != 1 {
+				t.Fatalf("requeued = %d, want 1", n)
+			}
+			if !f.claimed(worker, picked.ID) || f.claimed(worker, other.ID) {
+				t.Fatal("assetId retry re-queued the wrong rows")
+			}
+		})
+	}
+}
+
+// Struct tags must be literals, so pin them to the Go list.
+func TestProcessingWorkerEnumTags(t *testing.T) {
+	body, ok := reflect.TypeOf(ProcessingRetryInput{}).FieldByName("Body")
+	if !ok {
+		t.Fatal("ProcessingRetryInput has no Body")
+	}
+	for _, typ := range []reflect.Type{reflect.TypeOf(ProcessingFailuresInput{}), body.Type} {
+		field, ok := typ.FieldByName("Worker")
+		if !ok {
+			t.Fatalf("%s has no Worker", typ)
+		}
+		if got := strings.Split(field.Tag.Get("enum"), ","); !slices.Equal(got, db.ProcessingWorkers()) {
+			t.Fatalf("%s enum = %v, want %v", typ, got, db.ProcessingWorkers())
+		}
+	}
+}
+
+func TestProcessingRehashRetryKeepsProvenance(t *testing.T) {
+	for _, state := range []string{"ERROR", "MISMATCH"} {
+		t.Run(state, func(t *testing.T) {
+			f := newProcFixture(t, nil)
+			n := f.seed(db.WorkerRehash, state)
+			ctx := context.Background()
+			before, err := f.srv.db.Reader.GetFullHashProvenance(ctx, n.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.retry(`{"worker":"rehash"}`)
+			after, err := f.srv.db.Reader.GetFullHashProvenance(ctx, n.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Only the timestamp that state waits on may move.
+			want := before
+			zero := sql.NullInt64{Valid: true}
+			if state == "ERROR" {
+				want.RehashCheckedAt = zero
+			} else {
+				want.RehashRetryAt = zero
+			}
+			wantJSON, _ := json.Marshal(want)
+			afterJSON, _ := json.Marshal(after)
+			if string(wantJSON) != string(afterJSON) {
+				t.Fatalf("provenance = %s, want %s", afterJSON, wantJSON)
+			}
+		})
+	}
+}
+
+func TestProcessingFailuresExclusions(t *testing.T) {
+	f := newProcFixture(t, nil)
+	ctx := context.Background()
+	f.seed(db.WorkerTranscription, "DONE")
+	f.seed(db.WorkerTranscription, "SKIPPED")
+	f.seed(db.WorkerThumbnails, "UNSUPPORTED")
+	f.seed(db.WorkerHashBackfill, "DUPLICATE")
+	deleted := f.seed(db.WorkerSummaries, "DELETED")
+	missing := f.seed(db.WorkerOCR, "FAILED")
+	superseded := f.seed(db.WorkerOCR, "FAILED")
+	replacement := f.node(nil)
+	oldModel := f.node(nil)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
+			NodeID: oldModel.ID, State: "FAILED", Attempts: 3, Model: "retired", Stamp: procStamp(oldModel),
+		})
+	})
+	if _, err := f.srv.db.ExecInTx(ctx, `UPDATE media_nodes SET lifecycle_state = 'MISSING' WHERE id = ?`, missing.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A superseded node is always ARCHIVED (schema CHECK).
+	if _, err := f.srv.db.ExecInTx(ctx, `UPDATE media_nodes SET lifecycle_state = 'ARCHIVED', superseded_by = ? WHERE id = ?`,
+		replacement.ID, superseded.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.list(""); got.Total != 0 || got.Items == nil || len(got.Items) != 0 {
+		t.Fatalf("list = %+v, want empty items", got)
+	}
+	for _, worker := range db.ProcessingWorkers() {
+		if n := f.retry(`{"worker":"` + worker + `"}`); n != 0 {
+			t.Fatalf("%s requeued = %d, want 0", worker, n)
+		}
+	}
+	if row, err := f.srv.db.Reader.GetTranscriptSummary(ctx, deleted.ID); err != nil || row.State != "DELETED" {
+		t.Fatalf("tombstone = %+v, err=%v", row, err)
+	}
+	if audits := f.retryAudits(); audits != len(db.ProcessingWorkers()) {
+		t.Fatalf("audit rows = %d, want one per call", audits)
+	}
+}
+
+func TestProcessingHashBackfillDisabled(t *testing.T) {
+	f := newProcFixture(t, func(d *Deps) { d.HashBackfillPolicy = "never" })
+	n := f.seed(db.WorkerHashBackfill, "ERROR")
+	if got := f.list(""); got.Total != 0 || got.Counts[db.WorkerHashBackfill] != 0 {
+		t.Fatalf("list = %+v, want nothing while the worker is off", got)
+	}
+	if requeued := f.retry(`{"worker":"hashBackfill"}`); requeued != 0 {
+		t.Fatalf("requeued = %d, want 0", requeued)
+	}
+	row, err := f.srv.db.Reader.GetHashBackfillAttempt(context.Background(), n.ID)
+	if err != nil || row.RetryAt != procFarFuture {
+		t.Fatalf("attempt = %+v, err=%v", row, err)
+	}
+}
+
+func TestProcessingFailuresPagingAndFilters(t *testing.T) {
+	f := newProcFixture(t, nil)
+	a := f.seed(db.WorkerTranscription, "FAILED")
+	b := f.seed(db.WorkerTranscription, "FAILED")
+	c := f.seed(db.WorkerOCR, "FAILED")
+	d := f.seed(db.WorkerRehash, "ERROR")
+
+	var paged []int64
+	for offset := 0; offset < 4; offset += 3 {
+		got := f.list(fmt.Sprintf("?limit=3&offset=%d", offset))
+		if got.Total != 4 {
+			t.Fatalf("total = %d, want 4", got.Total)
+		}
+		for _, item := range got.Items {
+			paged = append(paged, item.AssetID)
+		}
+	}
+	if want := []int64{a.ID, b.ID, c.ID, d.ID}; !slices.Equal(paged, want) {
+		t.Fatalf("paged ids = %v, want %v", paged, want)
+	}
+	for _, query := range []string{"?worker=ocr", fmt.Sprintf("?assetId=%d", c.ID)} {
+		got := f.list(query)
+		if got.Total != 1 || len(got.Items) != 1 || got.Items[0].AssetID != c.ID {
+			t.Fatalf("%s: list = %+v", query, got)
+		}
+		if got.Counts[db.WorkerTranscription] != 2 || got.Counts[db.WorkerRehash] != 1 {
+			t.Fatalf("%s: counts follow the filters: %v", query, got.Counts)
+		}
+	}
+}
+
+func TestProcessingRoutesRequireAdmin(t *testing.T) {
+	f := newProcFixture(t, nil)
+	f.seed(db.WorkerOCR, "FAILED")
+	for _, route := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/processing/failures", ""},
+		{http.MethodPost, "/api/v1/processing/retry", `{"worker":"ocr"}`},
+	} {
+		for _, username := range []string{"", "reader"} {
+			req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
+			req.Header.Set("Content-Type", "application/json")
+			if username != "" {
+				req.Header.Set("X-Authentik-Username", username)
+				req.Header.Set("X-Authentik-Groups", "dam-users")
+			}
+			rr := httptest.NewRecorder()
+			f.srv.Handler().ServeHTTP(rr, req)
+			if rr.Code != http.StatusForbidden || strings.Contains(rr.Body.String(), f.root) {
+				t.Fatalf("%s user %q: status = %d, body=%s", route.method, username, rr.Code, rr.Body)
+			}
+		}
+	}
+	// BrowserChain never produces a machine principal, so call the handlers
+	// directly to pin their own refusal.
+	machine := auth.WithPrincipal(context.Background(), auth.Principal{Kind: auth.KindMachine, Name: "agent-1", Authenticated: true})
+	if _, err := f.srv.handleProcessingFailures(machine, &ProcessingFailuresInput{Limit: 50}); !isForbidden(err) {
+		t.Fatalf("machine list err = %v, want 403", err)
+	}
+	in := &ProcessingRetryInput{}
+	in.Body.Worker = db.WorkerOCR
+	if _, err := f.srv.handleProcessingRetry(machine, in); !isForbidden(err) {
+		t.Fatalf("machine retry err = %v, want 403", err)
+	}
+	if audits := f.retryAudits(); audits != 0 {
+		t.Fatalf("forbidden requests wrote %d audit rows", audits)
+	}
+}
+
+func isForbidden(err error) bool {
+	var se huma.StatusError
+	return errors.As(err, &se) && se.GetStatus() == http.StatusForbidden
+}

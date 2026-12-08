@@ -89,6 +89,10 @@ import type {
   Collection,
   CollectionInput,
   PostRestartResponse,
+  ProcessingFailuresParams,
+  ProcessingFailuresResponse,
+  ProcessingRetryInput,
+  ProcessingRetryResponse,
   RetryFailedThumbnailsResponse,
   PruneRequest,
   PruneResponse,
@@ -618,6 +622,22 @@ export const api = {
   retryFailedThumbnails: () =>
     request<RetryFailedThumbnailsResponse>("/api/v1/settings/retry-failed-thumbnails", { method: "POST" }),
   postRestart: () => request<PostRestartResponse>("/api/v1/restart", { method: "POST" }),
+
+  // Failed background-worker items (admin-only; internal/httpapi/processing.go).
+  listProcessingFailures: (params: ProcessingFailuresParams = {}) => {
+    const qs = new URLSearchParams();
+    if (params.worker) qs.set("worker", params.worker);
+    if (params.assetId) qs.set("assetId", String(params.assetId));
+    if (params.limit) qs.set("limit", String(params.limit));
+    if (params.offset) qs.set("offset", String(params.offset));
+    const q = qs.toString();
+    return request<ProcessingFailuresResponse>(`/api/v1/processing/failures${q ? `?${q}` : ""}`);
+  },
+  retryProcessing: (input: ProcessingRetryInput) =>
+    request<ProcessingRetryResponse>("/api/v1/processing/retry", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   uploadFile: (
     file: File,

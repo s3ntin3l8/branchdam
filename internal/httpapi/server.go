@@ -197,7 +197,12 @@ type Deps struct {
 	CaptureTZBackfill CaptureTZBackfiller
 	// Summaries, if set, is asked for a pass after a transcript summary is
 	// re-queued (summarize.Worker).
-	Summaries SummaryKicker
+	Summaries Kicker
+	// Transcriber, OCR and ClipWorker, if set, are asked for a pass after
+	// their failed items are re-queued (POST /api/v1/processing/retry).
+	Transcriber Kicker
+	OCR         Kicker
+	ClipWorker  Kicker
 
 	// TUS, if set, is the resumable-upload (tus) store the
 	// /api/v1/uploads/tus and /api/v1/agent/uploads/tus mounts write
@@ -214,9 +219,8 @@ type TagRuleSweeper interface {
 	RequestRuleSweep()
 }
 
-// SummaryKicker asks the transcript summary worker for a pass soon
-// (summarize.Worker.Kick).
-type SummaryKicker interface {
+// Kicker asks a background worker for a pass soon (its Kick method).
+type Kicker interface {
 	Kick()
 }
 
@@ -319,7 +323,10 @@ type Server struct {
 	tagRules     TagRuleSweeper
 	tagSuggest   TagRuleSuggester
 	captureTZ    CaptureTZBackfiller
-	summaries    SummaryKicker
+	summaries    Kicker
+	transcriber  Kicker
+	ocrWorker    Kicker
+	clipWorker   Kicker
 	// llmPing caches the LLM status card's health check (llm.go).
 	llmPing llmPingCache
 	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.
@@ -459,6 +466,9 @@ func New(d Deps) *Server {
 		smartSearch:    d.SmartSearch,
 		tagRules:       d.TagRules,
 		summaries:      d.Summaries,
+		transcriber:    d.Transcriber,
+		ocrWorker:      d.OCR,
+		clipWorker:     d.ClipWorker,
 		tagSuggest:     d.TagSuggestions,
 		captureTZ:      d.CaptureTZBackfill,
 		faceCrops:      d.FaceCrops,
