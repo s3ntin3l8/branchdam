@@ -380,6 +380,13 @@ func (s *Server) bulkInheritBudget() time.Duration {
 	return maxBulkInheritDuration
 }
 
+func (s *Server) bulkInheritClock() time.Time {
+	if s.bulkInheritNow != nil {
+		return s.bulkInheritNow()
+	}
+	return clock.Real()
+}
+
 // handleBulkAssets applies metadata operations as the user source across a
 // bounded batch of explicit nodeIds (at most 5000 total) or a list filter,
 // in writer transactions of at most 200 nodes each, followed by one actor
@@ -399,7 +406,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 		return nil, err
 	}
 
-	reqStart := clock.Real()
+	reqStart := s.bulkInheritClock()
 	needsInheritBudget := ops.inheritMetadata || (ops.location != nil && s.willAutoInherit())
 	inheritBudget := s.bulkInheritBudget()
 	batchLimit := maxBulkFilterBatch
@@ -542,7 +549,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 						}
 						return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 					}
-					if needsInheritBudget && i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
+					if needsInheritBudget && i > 0 && s.bulkInheritClock().Sub(reqStart) >= inheritBudget {
 						stoppedAtID = locTouched[i-1]
 						break
 					}
@@ -568,7 +575,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				}
 				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 			}
-			if i > 0 && clock.Real().Sub(reqStart) >= inheritBudget {
+			if i > 0 && s.bulkInheritClock().Sub(reqStart) >= inheritBudget {
 				if stoppedAtID == 0 || inheritTargets[i-1] < stoppedAtID {
 					stoppedAtID = inheritTargets[i-1]
 				}

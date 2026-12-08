@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -671,7 +672,6 @@ for arg in "$@"; do
 done
 if [ "$mode" = write ]; then
   printf '%s\n' "$path" >> "$EXIFTOOL_WRITE_LOG"
-  sleep 0.25
   printf 'updated\n' >> "$path"
   echo "1 image files updated"
   exit 0
@@ -688,6 +688,15 @@ exit 0
 
 	srv, database, _, _ := newMCPReviewServer(t)
 	srv.bulkInheritTimeBudget = 400 * time.Millisecond
+	// Each metadata write costs 250ms of fake time and nothing else costs any,
+	// so a slow runner cannot change how many writes fit in the budget.
+	srv.bulkInheritNow = func() time.Time {
+		log, err := os.ReadFile(writeLogPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("read write log: %v", err)
+		}
+		return time.Unix(0, 0).Add(time.Duration(bytes.Count(log, []byte("\n"))) * 250 * time.Millisecond)
+	}
 	ctx := context.Background()
 	handler := srv.Handler()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")

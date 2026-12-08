@@ -365,6 +365,9 @@ type Server struct {
 	// bulkInheritTimeBudget overrides maxBulkInheritDuration in tests.
 	bulkInheritTimeBudget time.Duration
 
+	// bulkInheritNow overrides the clock that budget is measured with in tests.
+	bulkInheritNow func() time.Time
+
 	// linkImmichExport overrides the initial Guard.Link attempt in tests.
 	linkImmichExport func(src, dst string) error
 
