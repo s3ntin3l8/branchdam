@@ -21,8 +21,8 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
    its master's vectors at query time. A node is rescanned when its file changes (`mtime:size`
    stamp) or the model changes. A `FAILED` scan is retried up to 3 times;
-   changing `faces.mlUrl` or installing `ffmpeg` resets `FAILED` items'
-   `attempts` to `0` at the start of the next usable pass (via
+   changing `faces.mlUrl` (or installing `ffmpeg` and restarting) resets `FAILED`
+   items' `attempts` to `0` at the start of the next usable pass (via
    `worker_fingerprints`). A node is also
    listed while its `quality:version` is stale (see "Quality scores" below).
 3. **Frames.** One frame every `frameIntervalSec` (10 s), at most `maxFramesPerClip` (8) per
