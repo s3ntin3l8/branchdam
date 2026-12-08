@@ -1069,6 +1069,13 @@ func (s *Server) linkStagedFile(src, dst string) error {
 	return s.guard.Link(src, dst)
 }
 
+func (s *Server) renameStagedFileNoReplace(src, dst string) error {
+	if s.renameNoReplace != nil {
+		return s.renameNoReplace(src, dst)
+	}
+	return s.guard.RenameNoReplace(src, dst)
+}
+
 func (s *Server) copyStagedToDir(srcPart, targetDir string) (string, error) {
 	srcFile, err := s.guard.OpenRead(srcPart)
 	if err != nil {
@@ -1194,7 +1201,7 @@ func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel 
 		}
 
 		if !useExclCopyFallback {
-			renameErr := s.guard.RenameNoReplace(partPath, targetPath)
+			renameErr := s.renameStagedFileNoReplace(partPath, targetPath)
 			if renameErr == nil {
 				return cleanRel, targetPath, targetFileName, nil
 			}

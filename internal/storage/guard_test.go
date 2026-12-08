@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -612,7 +613,9 @@ func TestCreateExclAndLinkAndRenameAreGuarded(t *testing.T) {
 		t.Fatalf("RenameNoReplace into read-only tier: err = %v, want *ErrReadOnlyTier", err)
 	}
 	existing := filepath.Join(tier2, "renamed.bin")
-	if err := guard.RenameNoReplace(src, existing); !errors.Is(err, os.ErrExist) {
+	if err := guard.RenameNoReplace(src, existing); errors.Is(err, syscall.ENOSYS) {
+		t.Skipf("RenameNoReplace unsupported on this platform: %v", err)
+	} else if !errors.Is(err, os.ErrExist) {
 		t.Fatalf("RenameNoReplace onto existing target: err = %v, want os.ErrExist", err)
 	}
 	if _, err := os.Stat(src); err != nil {

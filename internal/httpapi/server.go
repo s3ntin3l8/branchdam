@@ -361,6 +361,9 @@ type Server struct {
 
 	// linkUploadFile overrides Guard.Link during staged upload placement in tests.
 	linkUploadFile func(src, dst string) error
+
+	// renameNoReplace overrides Guard.RenameNoReplace during staged upload placement in tests.
+	renameNoReplace func(src, dst string) error
 }
 
 // cfg returns the current effective config -- config.yaml/.env as loaded,
