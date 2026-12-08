@@ -194,7 +194,7 @@ filter** or the **current page selection**; both endpoints are also usable direc
 
 Both take **exactly the asset list's filter params** (`q`, `tag`, `person`, `location`,
 `capturedFrom`/`capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`, `smart`,
-`cameraModel`, `graphStatus`, `storageLocationId`, `lifecycleState`, `unlinkedOnly`,
+`cameraMake`, `cameraModel`, `graphStatus`, `storageLocationId`, `lifecycleState`, `unlinkedOnly`,
 `uploadedByUserId`, `sort`), so "export what I am looking at" needs no second query language.
 `limit`/`offset` are ignored: an export covers every matching asset, not one page, and the
 response is written out as it is read rather than buffered in memory. `ids=<comma-separated

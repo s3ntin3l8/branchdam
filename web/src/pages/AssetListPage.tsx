@@ -36,6 +36,13 @@ const statusColor: Record<string, string> = {
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
 
+function formatCamera(make?: string | null, model?: string | null): string {
+  if (make && model) {
+    return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
+  }
+  return make || model || "—";
+}
+
 // The server's whitelist (internal/httpapi's ListAssetsInput.Sort). A
 // ?sort= outside it falls back to "newest" here instead of a 422.
 const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
@@ -1264,7 +1271,7 @@ export default function AssetListPage() {
                 <th className="py-2 pr-4"></th>
                 <th className="py-2 pr-4">Path</th>
                 <th className="py-2 pr-4">Lifecycle</th>
-                <th className="py-2 pr-4">Camera Model</th>
+                <th className="py-2 pr-4">Camera</th>
                 <th className="py-2 pr-4">Tier status</th>
                 <th className="py-2 pr-4">Graph status</th>
                 <th className="py-2 pr-4">Uploaded by</th>
@@ -1319,7 +1326,7 @@ export default function AssetListPage() {
                       {a.lifecycleState}
                     </span>
                   </td>
-                  <td className="py-2 pr-4 text-neutral-400 text-xs">{[a.cameraMake, a.cameraModel].filter(Boolean).join(" ") || "—"}</td>
+                  <td className="py-2 pr-4 text-neutral-400 text-xs">{formatCamera(a.cameraMake, a.cameraModel)}</td>
                   <td className="py-2 pr-4 text-neutral-400 text-xs">{a.indexingStatus}</td>
                   <td className={`py-2 pr-4 text-xs ${statusColor[a.graphStatus] ?? ""}`}>{a.graphStatus}</td>
                   <td className="py-2 pr-4 text-neutral-500 text-xs">{formatUploadedBy(a.uploadedByUserId)}</td>

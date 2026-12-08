@@ -480,17 +480,23 @@ describe("AssetListPage metadata export menu", () => {
 describe("AssetListPage cameraMake filter and column", () => {
   it("filters by cameraMake and shows make with model in the camera column", async () => {
     vi.mocked(api.getAssetFacets).mockResolvedValue({
-      cameraMakes: ["DJI", "Sony"],
-      cameraModels: ["NEO2", "Sony A7IV"],
+      cameraMakes: ["DJI", "Sony", "Canon"],
+      cameraModels: ["NEO2", "Sony A7IV", "Canon EOS 600D"],
     });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
-      assets: [baseAsset({ cameraMake: "DJI", cameraModel: "NEO2" })],
-      total: 1,
+      assets: [
+        baseAsset({ id: 1, cameraMake: "DJI", cameraModel: "NEO2" }),
+        baseAsset({ id: 2, fileName: "canon.cr2", filePath: "/canon.cr2", cameraMake: "Canon", cameraModel: "Canon EOS 600D" }),
+      ],
+      total: 2,
     });
 
     renderWithClient(<AssetListPage />);
     await waitFor(() => expect(screen.getByText("DJI NEO2")).toBeInTheDocument());
+    expect(screen.getByRole("columnheader", { name: "Camera" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Canon EOS 600D" })).toBeInTheDocument();
+    expect(screen.queryByText("Canon Canon EOS 600D")).not.toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("Camera Make"), "DJI");
     await waitFor(() =>
