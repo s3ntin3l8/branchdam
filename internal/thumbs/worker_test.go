@@ -3,6 +3,7 @@ package thumbs
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"image"
@@ -899,6 +900,17 @@ func TestWorkerStaleReadyFailureKeepsOldJpegAndStampsVersion(t *testing.T) {
 	if stats2.Claimed != 0 || stats2.Failed != 0 || stats2.Generated != 0 {
 		t.Errorf("pass 2 stats = %+v, want all zero", stats2)
 	}
+
+	// A fresh worker without the staleReconciled latch must also see nothing
+	// claimable because the version was stamped on the row.
+	fresh := NewWorker(database, cache, nil)
+	stats3, err := fresh.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("fresh worker pass: %v", err)
+	}
+	if stats3.Claimed != 0 || stats3.Failed != 0 || stats3.Generated != 0 {
+		t.Errorf("fresh worker stats = %+v, want all zero", stats3)
+	}
 }
 
 func TestWorkerStaleReadyDoesNotOverwriteConcurrentInvalidate(t *testing.T) {
@@ -1004,5 +1016,198 @@ func TestWorkerStaleReadyDoesNotOverwriteConcurrentInvalidate(t *testing.T) {
 	}
 	if bytes.Equal(repairedJPEG, preRepairJPEG) {
 		t.Error("PENDING repair pass did not replace the pre-change JPEG")
+	}
+}
+
+func execTestSQL(t *testing.T, dbPath, query string) {
+	t.Helper()
+	rawDB, err := sql.Open("sqlite3_branchdam_rw", fmt.Sprintf("file:%s?_txlock=immediate", dbPath))
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	defer func() {
+		if err := rawDB.Close(); err != nil {
+			t.Errorf("rawDB.Close: %v", err)
+		}
+	}()
+	if _, err := rawDB.ExecContext(context.Background(), query); err != nil {
+		t.Fatalf("exec %q: %v", query, err)
+	}
+}
+
+func TestWorkerStaleReadyLatchDoesNotStrandUnaccountedRowAcrossPages(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "thumbs-worker.db")
+	database, err := db.Open(context.Background(), dbPath)
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+
+	var nodes [3]sqlcgen.MediaNode
+	for i := range nodes {
+		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%d.png", i))
+		writeWorkerTestPNG(t, imgPath)
+		nodes[i] = seedTestNode(t, database, locationID, fmt.Sprintf("e%d", i), imgPath)
+		if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+				ID: nodes[i].ID, ThumbState: "READY", ThumbVersion: "0",
+			})
+		}); err != nil {
+			t.Fatalf("SetThumbState(%d): %v", i, err)
+		}
+	}
+
+	// Abort only node 0's thumb_version stamp so pass 1 leaves it unaccounted
+	// while node 1 succeeds on the same full page.
+	execTestSQL(t, dbPath, fmt.Sprintf(`
+		CREATE TRIGGER block_node0_stamp
+		BEFORE UPDATE OF thumb_version ON media_nodes
+		WHEN NEW.id = %d AND NEW.thumb_version = '%s'
+		BEGIN
+			SELECT RAISE(ABORT, 'injected stamp failure');
+		END;
+	`, nodes[0].ID, GenerationVersion))
+
+	w := NewWorker(database, cache, nil, WithBatchSize(2), WithConcurrency(1))
+
+	// Pass 1: full page [node0, node1]; node0 stamp aborts, node1 succeeds.
+	stats1, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 1: %v", err)
+	}
+	if stats1.Claimed != 2 || stats1.Generated != 1 || stats1.Failed != 0 {
+		t.Fatalf("pass 1 stats = %+v, want Claimed=2 Generated=1 Failed=0", stats1)
+	}
+	if w.staleReconciled {
+		t.Fatal("staleReconciled = true after pass 1, want false")
+	}
+
+	// Pass 2: short final page [node2]; must NOT latch staleReconciled because
+	// node0 was unaccounted earlier in the same sweep.
+	stats2, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 2: %v", err)
+	}
+	if stats2.Claimed != 1 || stats2.Generated != 1 || stats2.Failed != 0 {
+		t.Fatalf("pass 2 stats = %+v, want Claimed=1 Generated=1 Failed=0", stats2)
+	}
+	if w.staleReconciled {
+		t.Fatal("staleReconciled = true after short page with prior unaccounted row, want false")
+	}
+
+	// Clear the failure; pass 3 must restart from 0, recover node0, and latch.
+	execTestSQL(t, dbPath, `DROP TRIGGER block_node0_stamp;`)
+
+	stats3, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 3: %v", err)
+	}
+	if stats3.Claimed != 1 || stats3.Generated != 1 || stats3.Failed != 0 {
+		t.Fatalf("pass 3 stats = %+v, want Claimed=1 Generated=1 Failed=0", stats3)
+	}
+	if !w.staleReconciled {
+		t.Fatal("staleReconciled = false after clean short recovery pass, want true")
+	}
+
+	got0, err := database.Reader.GetMediaNodeByID(context.Background(), nodes[0].ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID(0): %v", err)
+	}
+	if got0.ThumbVersion != GenerationVersion {
+		t.Errorf("node0 thumb_version = %q, want %q", got0.ThumbVersion, GenerationVersion)
+	}
+}
+
+func TestWorkerStaleReadyLatchDoesNotStrandUnaccountedRowBeforeEmptyPage(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "thumbs-worker.db")
+	database, err := db.Open(context.Background(), dbPath)
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+
+	var nodes [2]sqlcgen.MediaNode
+	for i := range nodes {
+		imgPath := filepath.Join(locDir, fmt.Sprintf("photo-%d.png", i))
+		writeWorkerTestPNG(t, imgPath)
+		nodes[i] = seedTestNode(t, database, locationID, fmt.Sprintf("f%d", i), imgPath)
+		if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+				ID: nodes[i].ID, ThumbState: "READY", ThumbVersion: "0",
+			})
+		}); err != nil {
+			t.Fatalf("SetThumbState(%d): %v", i, err)
+		}
+	}
+
+	execTestSQL(t, dbPath, fmt.Sprintf(`
+		CREATE TRIGGER block_node0_stamp
+		BEFORE UPDATE OF thumb_version ON media_nodes
+		WHEN NEW.id = %d AND NEW.thumb_version = '%s'
+		BEGIN
+			SELECT RAISE(ABORT, 'injected stamp failure');
+		END;
+	`, nodes[0].ID, GenerationVersion))
+
+	w := NewWorker(database, cache, nil, WithBatchSize(2), WithConcurrency(1))
+
+	// Pass 1: exact batchSize page [node0, node1]; node0 stamp aborts, node1 succeeds.
+	stats1, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 1: %v", err)
+	}
+	if stats1.Claimed != 2 || stats1.Generated != 1 || stats1.Failed != 0 {
+		t.Fatalf("pass 1 stats = %+v, want Claimed=2 Generated=1 Failed=0", stats1)
+	}
+
+	// Pass 2: empty page after the full page; must NOT latch staleReconciled
+	// because node0 was unaccounted earlier in the same sweep.
+	stats2, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 2: %v", err)
+	}
+	if stats2.Claimed != 0 {
+		t.Fatalf("pass 2 Claimed = %d, want 0", stats2.Claimed)
+	}
+	if w.staleReconciled {
+		t.Fatal("staleReconciled = true after empty page with prior unaccounted row, want false")
+	}
+
+	// Clear the failure; pass 3 must restart from 0, recover node0, and latch.
+	execTestSQL(t, dbPath, `DROP TRIGGER block_node0_stamp;`)
+
+	stats3, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 3: %v", err)
+	}
+	if stats3.Claimed != 1 || stats3.Generated != 1 || stats3.Failed != 0 {
+		t.Fatalf("pass 3 stats = %+v, want Claimed=1 Generated=1 Failed=0", stats3)
+	}
+	if !w.staleReconciled {
+		t.Fatal("staleReconciled = false after clean short recovery pass, want true")
+	}
+
+	got0, err := database.Reader.GetMediaNodeByID(context.Background(), nodes[0].ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID(0): %v", err)
+	}
+	if got0.ThumbVersion != GenerationVersion {
+		t.Errorf("node0 thumb_version = %q, want %q", got0.ThumbVersion, GenerationVersion)
 	}
 }

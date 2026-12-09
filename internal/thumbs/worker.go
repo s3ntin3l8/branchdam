@@ -63,6 +63,7 @@ type Worker struct {
 	capability        string
 	generationVersion string
 	staleAfterID      int64
+	staleUnaccounted  int
 	staleReconciled   bool
 	beforeStampReady  func(int64)
 	nudge             func()
@@ -292,6 +293,9 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	if w.staleReconciled {
 		return stats, nil
 	}
+	if w.staleAfterID == 0 {
+		w.staleUnaccounted = 0
+	}
 
 	var stale []sqlcgen.ListStaleReadyThumbnailsRow
 	err = w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
@@ -307,20 +311,24 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 		return stats, fmt.Errorf("list stale ready thumbnails: %w", err)
 	}
 	stats.Claimed = len(stale)
-	if len(stale) < w.batchSize {
-		w.staleAfterID = 0
-	} else {
-		w.staleAfterID = stale[len(stale)-1].ID
-	}
 	if len(stale) == 0 {
-		w.staleReconciled = true
+		w.staleAfterID = 0
+		if w.staleUnaccounted == 0 {
+			w.staleReconciled = true
+		}
 		return stats, nil
 	}
 	stats, err = w.runStaleReadyBatch(ctx, stats, stale)
 	if err != nil {
 		return stats, err
 	}
-	if len(stale) < w.batchSize && stats.Generated+stats.Failed == len(stale) {
+	if len(stale) < w.batchSize {
+		w.staleAfterID = 0
+	} else {
+		w.staleAfterID = stale[len(stale)-1].ID
+	}
+	w.staleUnaccounted += len(stale) - (stats.Generated + stats.Failed)
+	if len(stale) < w.batchSize && w.staleUnaccounted == 0 {
 		w.staleReconciled = true
 	}
 	return stats, nil
