@@ -612,6 +612,13 @@ type Querier interface {
 	// intentionally left untouched, so the caller re-fetches its current state
 	// here rather than treating the no-row RETURNING as an error.
 	GetMediaEdgeBySourceTargetRel(ctx context.Context, arg GetMediaEdgeBySourceTargetRelParams) (MediaEdge, error)
+	// Offer dedup: "a client is offering these bytes, do we already hold them?"
+	// Like GetMediaNodeByFullHash, but also matches ingest_full_hash, the hash a
+	// node had before the server rewrote its file in place. A full_hash match
+	// wins. An ingest_full_hash match says nothing about the bytes on disk now:
+	// never use this to verify a file, to authorise a prune, or to guard a
+	// full_hash write against ux_media_nodes_live_full_hash.
+	GetMediaNodeByContentHash(ctx context.Context, fullHash *string) (GetMediaNodeByContentHashRow, error)
 	GetMediaNodeByFastHash(ctx context.Context, fastHash *string) (int64, error)
 	GetMediaNodeByFilePath(ctx context.Context, filePath string) (MediaNode, error)
 	// Strict dedup: find an active or hidden node with the given BLAKE3 full_hash.
@@ -1967,6 +1974,13 @@ type Querier interface {
 	// current tier/collision state, not on the node's prior indexing_status) --
 	// so a stale full_hash would otherwise persist forever, masquerading as a
 	// verified integrity fingerprint it no longer is (docs/schema.md fix #8).
+	//
+	// ingest_full_hash keeps the hash being cleared, for upload dedup only
+	// (GetMediaNodeByContentHash). The first rewrite wins, so it stays the hash
+	// of the bytes as they arrived. The right-hand sides of one UPDATE all see
+	// the old row, so reading full_hash here is safe. A hash internal/rehash has
+	// disproved (MISMATCH) never described the file, so it is not kept: matching
+	// it would discard a good re-import.
 	RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg RefreshMediaNodeAfterInPlaceWriteParams) error
 	RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error
 	// Refreshes the names of a person's location after a geocoder data bump,

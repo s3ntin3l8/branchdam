@@ -4,14 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
@@ -2363,4 +2366,53 @@ func TestDrainer_NodeDeleted_CascadesToCompanions(t *testing.T) {
 	open, err := env.db.Reader.ListOpenTrashCascadeExports(context.Background(), masterNodeID)
 	require.NoError(t, err)
 	require.Equal(t, []int64{srtNodeID}, open)
+}
+
+func TestDrainer_ContentDedup_MatchesAPreRewriteHash(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	ctx := context.Background()
+
+	hash := strings.Repeat("a", 64)
+	uuid1 := "018d3b2f-7630-7e50-9844-3d96e9592481"
+	file1 := filepath.Join(env.staging, "file1.jpg")
+	require.NoError(t, os.WriteFile(file1, []byte("hello"), 0o644))
+
+	process := func(eventType string, payload any) {
+		t.Helper()
+		enqueueEvent(t, env.db, eventType, payload)
+		stats, err := drainer.ProcessPending(ctx, 10)
+		require.NoError(t, err)
+		require.Equal(t, 1, stats.Processed)
+	}
+	process(agent.EventNodeCreated, agent.NodeCreatedPayload{NodeUUID: uuid1, FilePath: file1, FullHash: &hash})
+
+	require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		node, err := q.GetMediaNodeByUUID(ctx, uuid1)
+		if err != nil {
+			return err
+		}
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+			ID: node.ID, SizeBytes: 6, MtimeUnix: node.MtimeUnix + 1,
+		})
+	}))
+
+	created := "018d3b2f-7630-7e50-9844-3d96e9592482"
+	process(agent.EventNodeCreated, agent.NodeCreatedPayload{
+		NodeUUID: created, FilePath: filepath.Join(env.staging, "file2.jpg"), FullHash: &hash,
+	})
+	rebased := "018d3b2f-7630-7e50-9844-3d96e9592483"
+	process(agent.EventPathRebased, agent.PathRebasedPayload{
+		NodeUUID: rebased, TargetFilePath: filepath.Join(env.staging, "file3.jpg"), FullHash: &hash,
+	})
+
+	for _, alias := range []string{created, rebased} {
+		node, aliased, err := agent.LookupNodeByUUID(ctx, env.db.Reader, "agent-test", alias)
+		if errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("%s: no node and no alias", alias)
+		}
+		require.NoError(t, err)
+		assert.True(t, aliased, alias)
+		assert.Equal(t, uuid1, node.NodeUuid, alias)
+	}
 }

@@ -211,12 +211,12 @@ func locationRelativePath(root sql.NullString, filePath string) string {
 	return filepath.ToSlash(rel)
 }
 
-// nodeRelativePath is the location-relative path of a node found by full
+// nodeRelativePath is the location-relative path of a node found by content
 // hash. It tries the location's root_path as stored, then the Guard's
 // symlink-resolved root for the same location: a scan stores file paths under
 // the resolved root, an upload under the stored one, so either may be the
 // prefix. "" when neither root contains the file.
-func (s *Server) nodeRelativePath(node sqlcgen.GetMediaNodeByFullHashRow) string {
+func (s *Server) nodeRelativePath(node sqlcgen.GetMediaNodeByContentHashRow) string {
 	if rel := locationRelativePath(node.LocationRootPath, node.FilePath); rel != "" {
 		return rel
 	}
@@ -235,7 +235,15 @@ func (s *Server) nodeRelativePath(node sqlcgen.GetMediaNodeByFullHashRow) string
 // bytesWritten represents the bytes transferred to disk during this specific request (0 for pre-write hits,
 // whereas Asset.SizeBytes always reflects the existing media node's stored size).
 // relativePath is the existing node's location-relative path (nodeRelativePath).
-func dedupUploadResult(existing sqlcgen.GetMediaNodeByFullHashRow, relativePath, blake3Hash string, bytesWritten int64) *UploadResult {
+//
+// Blake3Hash is the node's current full_hash, never the offered one: the node
+// may have matched on ingest_full_hash because its file was rewritten since.
+// It is empty while a rewritten file still awaits its hash backfill.
+func dedupUploadResult(existing sqlcgen.GetMediaNodeByContentHashRow, relativePath string, bytesWritten int64) *UploadResult {
+	var blake3Hash string
+	if existing.FullHash != nil {
+		blake3Hash = *existing.FullHash
+	}
 	return &UploadResult{
 		NodeID:       existing.ID,
 		NodeUUID:     existing.NodeUuid,
@@ -270,9 +278,10 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	// during streaming and deduplicated post-write.
 	if params.ExpectedBlake3 != "" && s.db != nil {
 		cleanHash := strings.ToLower(strings.TrimSpace(params.ExpectedBlake3))
-		if existing, err := s.db.Reader.GetMediaNodeByFullHash(ctx, &cleanHash); err == nil {
+		// ByContentHash: an offer of bytes, so a rewritten node's ingest hash counts.
+		if existing, err := s.db.Reader.GetMediaNodeByContentHash(ctx, &cleanHash); err == nil {
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
-			return dedupUploadResult(existing, s.nodeRelativePath(existing), cleanHash, 0), nil
+			return dedupUploadResult(existing, s.nodeRelativePath(existing), 0), nil
 		}
 	}
 
@@ -391,11 +400,12 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	}
 
 	if s.db != nil {
-		if existing, err := s.db.Reader.GetMediaNodeByFullHash(ctx, &computedBlake3); err == nil {
+		// ByContentHash: an offer of bytes, so a rewritten node's ingest hash counts.
+		if existing, err := s.db.Reader.GetMediaNodeByContentHash(ctx, &computedBlake3); err == nil {
 			_ = outFile.Close()
 			_ = s.removeFile(partPath)
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
-			return dedupUploadResult(existing, s.nodeRelativePath(existing), computedBlake3, bytesWritten), nil
+			return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 		}
 	}
 
@@ -571,18 +581,20 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	if err != nil {
 		_ = s.removeFile(targetPath)
 		if s.db != nil && computedBlake3 != "" {
-			if existing, lookupErr := s.db.Reader.GetMediaNodeByFullHash(ctx, &computedBlake3); lookupErr == nil {
+			// ByContentHash: still answering the offer; a full_hash holder wins.
+			if existing, lookupErr := s.db.Reader.GetMediaNodeByContentHash(ctx, &computedBlake3); lookupErr == nil {
 				s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
-				return dedupUploadResult(existing, s.nodeRelativePath(existing), computedBlake3, bytesWritten), nil
+				return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 			}
 		}
 		return nil, fmt.Errorf("failed to record media node: %w", err)
 	}
 	if stats.Duplicates > 0 {
 		_ = s.removeFile(targetPath)
-		if existing, lookupErr := s.db.Reader.GetMediaNodeByFullHash(ctx, &computedBlake3); lookupErr == nil {
+		// ByContentHash: still answering the offer; a full_hash holder wins.
+		if existing, lookupErr := s.db.Reader.GetMediaNodeByContentHash(ctx, &computedBlake3); lookupErr == nil {
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
-			return dedupUploadResult(existing, s.nodeRelativePath(existing), computedBlake3, bytesWritten), nil
+			return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 		}
 		return nil, fmt.Errorf("uploaded file deduplicated but existing node not found")
 	}

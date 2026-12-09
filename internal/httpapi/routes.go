@@ -3632,6 +3632,8 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 			// insert below fail on ux_media_nodes_live_full_hash -- that
 			// used to surface as a 500 on every retry. Answer 409 with
 			// the existing node's UUID instead.
+			// ByFullHash: this check exists for the unique index, which only
+			// the hash of the bytes now on disk can trip.
 			if dup, dupErr := q.GetMediaNodeByFullHash(ctx, in.Body.FullHash); dupErr == nil {
 				contentConflictUUID = dup.NodeUuid
 				return nil
@@ -3671,6 +3673,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		if err != nil {
 			// Lost a race with a concurrent insert of the same content.
 			if isLiveFullHashConflict(err) {
+				// ByFullHash: names the row that tripped the unique index.
 				if dup, dupErr := q.GetMediaNodeByFullHash(ctx, in.Body.FullHash); dupErr == nil {
 					contentConflictUUID = dup.NodeUuid
 					return nil
@@ -3997,7 +4000,8 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 		}, nil
 	}
 
-	node, err := s.db.Reader.GetMediaNodeByFullHash(ctx, &fullHash)
+	// ByContentHash: an offer of bytes, so a rewritten node's ingest hash counts.
+	node, err := s.db.Reader.GetMediaNodeByContentHash(ctx, &fullHash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return &AgentCheckContentOutput{

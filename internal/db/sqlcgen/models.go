@@ -322,6 +322,7 @@ type MediaNode struct {
 	UploadCapturedAtUnix      sql.NullInt64
 	ProbeFingerprint          string
 	ThumbVersion              string
+	IngestFullHash            *string
 }
 
 type MediaNodesFt struct {

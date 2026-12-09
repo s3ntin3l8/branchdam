@@ -480,7 +480,8 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	// it the device holds a UUID the server never heard of and its rebase
 	// collided with ux_media_nodes_live_full_hash on every attempt.
 	if p.FullHash != nil && *p.FullHash != "" {
-		if existing, err := q.GetMediaNodeByFullHash(ctx, p.FullHash); err == nil {
+		// ByContentHash: an offer of bytes, so a rewritten node's ingest hash counts.
+		if existing, err := q.GetMediaNodeByContentHash(ctx, p.FullHash); err == nil {
 			d.log.Info("agent: content dedup — EVENT_NODE_CREATED aliased onto existing node",
 				"incomingUuid", p.NodeUUID,
 				"existingUuid", existing.NodeUuid,
@@ -604,6 +605,8 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	})
 	if err != nil {
 		if p.FullHash != nil && *p.FullHash != "" {
+			// ByFullHash: this recovers from the live full_hash unique index, which
+			// only a current hash can trip; an ingest-only match must surface err.
 			if existing, lookupErr := q.GetMediaNodeByFullHash(ctx, p.FullHash); lookupErr == nil {
 				d.log.Info("agent: content dedup race — winner already inserted",
 					"incomingUuid", p.NodeUUID,
@@ -1129,7 +1132,8 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 		// Same content dedup as applyNodeCreated: a live node already
 		// holding these bytes gets the device's UUID as an alias instead
 		// of a second row (which ux_media_nodes_live_full_hash refuses).
-		if dup, dupErr := q.GetMediaNodeByFullHash(ctx, p.FullHash); dupErr == nil {
+		// ByContentHash: an offer of bytes, so a rewritten node's ingest hash counts.
+		if dup, dupErr := q.GetMediaNodeByContentHash(ctx, p.FullHash); dupErr == nil {
 			d.log.Info("agent: content dedup — EVENT_PATH_REBASED aliased onto existing node",
 				"incomingUuid", p.NodeUUID, "existingUuid", dup.NodeUuid)
 			return 0, recordContentAlias(ctx, q, p.NodeUUID, dup.NodeUuid, ev.AgentID)

@@ -481,6 +481,7 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 
 	state := ""
 	err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// ByFullHash: who holds these bytes on disk now, never an ingest hash.
 		holder, err := q.GetMediaNodeByFullHash(ctx, &hash)
 		switch {
 		case err == nil && holder.ID != row.ID:

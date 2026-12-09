@@ -44,7 +44,7 @@ func TestNodeRelativePath_SymlinkedRoot(t *testing.T) {
 	srv := &Server{guard: storage.NewGuard([]storage.Location{
 		{ID: 7, Name: "Archive", RootPath: "/mnt/nas/archive", Tier: "TIER3_MASTER_ARCHIVE"},
 	})}
-	node := sqlcgen.GetMediaNodeByFullHashRow{
+	node := sqlcgen.GetMediaNodeByContentHashRow{
 		FilePath:          "/mnt/nas/archive/2025/clip.MOV",
 		StorageLocationID: 7,
 		LocationRootPath:  sql.NullString{String: "/data/archive", Valid: true},
