@@ -15,8 +15,8 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/stretchr/testify v1.12.1
 	github.com/tus/tusd/v2 v2.10.4
-	github.com/zeebo/blake3 v0.2.4
-	golang.org/x/crypto v0.59.0
+	github.com/zeebo/blake3 v0.3.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920
 	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.50.0
@@ -25,7 +25,6 @@ require (
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
-	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
