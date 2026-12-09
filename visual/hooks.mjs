@@ -29,6 +29,10 @@ export async function beforeScene({ context, scene }) {
       await route.fulfill({ response, json: { ...body, locations } });
     });
   }
+  if (scene.name === "account" || scene.name === "account-pats-create") {
+    // The demo's forward-auth user has no users row the token routes can resolve, so the list answers 403.
+    await context.route("**/api/v1/users/me/pats?*", (route) => route.fulfill({ json: { pats: [], total: 0 } }));
+  }
   if (scene.name === "asset-quality-disabled") {
     // Keep the seeded scores available while simulating a disabled worker in the SPA.
     await context.route("**/api/v1/smart-search/status", async (route) => {

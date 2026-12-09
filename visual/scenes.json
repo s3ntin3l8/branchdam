@@ -357,6 +357,20 @@
       "padding": 24
     },
     {
+      "name": "account",
+      "path": "/account",
+      "tags": ["check", "audit"],
+      "settle": "section[aria-labelledby=\"pats-heading\"]:has-text(\"No tokens yet.\")"
+    },
+    {
+      "name": "account-pats-create",
+      "path": "/account",
+      "tags": ["check", "audit"],
+      "settle": "section[aria-labelledby=\"pats-heading\"]:has-text(\"No tokens yet.\")",
+      "target": "form[aria-label=\"Create token\"]",
+      "padding": 16
+    },
+    {
       "name": "audit-queue",
       "path": "/audit",
       "tags": ["presentation", "check", "audit"]

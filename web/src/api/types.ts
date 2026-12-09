@@ -1695,13 +1695,22 @@ export interface MfaDisableInput {
   code: string;
 }
 
-// Personal access tokens (internal/httpapi/pats.go). Admin-only: the
-// server mints a token only for a live local admin, and a PAT
-// authenticates only while its owner still is one.
+// Personal access tokens (internal/httpapi/pats.go). A live admin may
+// mint any grantable scope list; a live non-admin may mint, list and
+// revoke their own MCP-only tokens (every scope starts with "mcp:"). A
+// non-MCP token authenticates only while its owner is still an admin.
 
 // PatScope mirrors auth.PATGrantableScopes. "*" is the full-access
-// wildcard; "admin" covers every admin route without its own scope.
-export type PatScope = "admin" | "pats:write" | "pairings:write" | "*";
+// wildcard; "admin" covers every admin route without its own scope; the
+// "mcp:*" scopes admit a token to /mcp and its tools.
+export type PatScope =
+  | "admin"
+  | "pats:write"
+  | "pairings:write"
+  | "mcp:read"
+  | "mcp:review"
+  | "mcp:enrich"
+  | "*";
 
 export interface Pat {
   id: number;

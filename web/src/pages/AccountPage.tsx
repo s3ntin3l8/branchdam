@@ -7,8 +7,7 @@ import Dialog from "../components/Dialog";
 
 // AccountPage (/account) is the signed-in user's own security settings:
 // their TOTP second factor (any local user) and their personal access
-// tokens (admins only -- the server mints a PAT only for a live local
-// admin, and a PAT stops authenticating once its owner is demoted).
+// tokens (admins may mint any scope; other users only MCP-only tokens).
 // Reached from the account menu at the bottom of the sidebar.
 
 function formatUnixTime(unix: number | undefined): string {
@@ -183,12 +182,21 @@ function MfaDisableDialog({ onClose }: { onClose: () => void }) {
 
 // --- Personal access tokens ---
 
-// Mirrors auth.PATGrantableScopes and httpapi's patScopeFor route groups.
-const SCOPE_OPTIONS: { value: PatScope; label: string; hint: string }[] = [
+type ScopeOption = { value: PatScope; label: string; hint: string };
+
+// Together these mirror auth.PATGrantableScopes. The admin ones follow
+// httpapi's patScopeFor route groups; the MCP ones gate /mcp's tools.
+const ADMIN_SCOPE_OPTIONS: ScopeOption[] = [
   { value: "admin", label: "admin", hint: "Admin API routes, except tokens and companion pairings" },
   { value: "pairings:write", label: "pairings:write", hint: "Companion pairings" },
   { value: "pats:write", label: "pats:write", hint: "Personal access tokens" },
   { value: "*", label: "* (full access)", hint: "Every admin route, including minting tokens" },
+];
+
+const MCP_SCOPE_OPTIONS: ScopeOption[] = [
+  { value: "mcp:read", label: "mcp:read", hint: "AI assistants: read tools (search, assets, people)" },
+  { value: "mcp:review", label: "mcp:review", hint: "AI assistants: review and lifecycle tools" },
+  { value: "mcp:enrich", label: "mcp:enrich", hint: "AI assistants: tag and annotation writes" },
 ];
 
 function patStatus(pat: Pat, nowSec: number): "active" | "revoked" | "expired" {
@@ -209,7 +217,7 @@ function endOfDayUnix(date: string): number | undefined {
 }
 
 function PatSection({ isAdmin }: { isAdmin: boolean }) {
-  const pats = usePats({ enabled: isAdmin });
+  const pats = usePats();
   const [revoking, setRevoking] = useState<Pat | null>(null);
   const [created, setCreated] = useState<CreatePatResponse | null>(null);
   const revoke = useRevokePat();
@@ -222,99 +230,95 @@ function PatSection({ isAdmin }: { isAdmin: boolean }) {
         Personal access tokens
       </h2>
       <p className="mt-1 text-sm text-neutral-400">
-        Tokens let scripts and tools call the admin API as you, with a Bearer header.
+        {isAdmin
+          ? "Tokens let scripts and tools call the admin API as you, with a Bearer header."
+          : "Tokens connect AI assistants to your library over MCP, with a Bearer header."}
       </p>
-      {!isAdmin ? (
-        <p className="mt-4 text-sm text-neutral-400">Personal access tokens are available to administrators.</p>
-      ) : (
-        <>
-          <CreatePatForm onCreated={setCreated} />
-          <div className="mt-6">
-            {pats.isLoading ? (
-              <p className="text-sm text-neutral-500">Loading tokens…</p>
-            ) : pats.isError ? (
-              <p role="alert" className="text-sm text-red-400">
-                Failed to load tokens: {pats.error.message}
+      <CreatePatForm isAdmin={isAdmin} onCreated={setCreated} />
+      <div className="mt-6">
+        {pats.isLoading ? (
+          <p className="text-sm text-neutral-500">Loading tokens…</p>
+        ) : pats.isError ? (
+          <p role="alert" className="text-sm text-red-400">
+            Failed to load tokens: {pats.error.message}
+          </p>
+        ) : !pats.data || pats.data.pats.length === 0 ? (
+          <p className="text-sm text-neutral-500">No tokens yet.</p>
+        ) : (
+          <>
+            {pats.data.total > pats.data.pats.length && (
+              <p className="mb-2 text-xs text-amber-300">
+                Showing the {pats.data.pats.length} most recent of {pats.data.total} tokens
+                (revoked ones included); older tokens are not listed.
               </p>
-            ) : !pats.data || pats.data.pats.length === 0 ? (
-              <p className="text-sm text-neutral-500">No tokens yet.</p>
-            ) : (
-              <>
-                {pats.data.total > pats.data.pats.length && (
-                  <p className="mb-2 text-xs text-amber-300">
-                    Showing the {pats.data.pats.length} most recent of {pats.data.total} tokens
-                    (revoked ones included); older tokens are not listed.
-                  </p>
-                )}
-                <div className="overflow-x-auto rounded border border-neutral-800">
-                  <table className="w-full text-left text-sm text-neutral-200">
-                    <thead className="border-b border-neutral-800 bg-neutral-900/60 text-xs uppercase tracking-wider text-neutral-400">
-                      <tr>
-                        <th scope="col" className="px-3 py-2">Name</th>
-                        <th scope="col" className="px-3 py-2">Scopes</th>
-                        <th scope="col" className="px-3 py-2">Created</th>
-                        <th scope="col" className="px-3 py-2">Last used</th>
-                        <th scope="col" className="px-3 py-2">Expires</th>
-                        <th scope="col" className="px-3 py-2">Status</th>
-                        <th scope="col" className="px-3 py-2 text-right">
-                          <span className="sr-only">Actions</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-neutral-800/60">
-                      {pats.data.pats.map((pat) => {
-                        const status = patStatus(pat, nowSec);
-                        return (
-                          <tr key={pat.id}>
-                            <td className="px-3 py-2">
-                              <div className="font-medium text-neutral-100">{pat.name}</div>
-                              <div className="font-mono text-[11px] text-neutral-500">{pat.hashedKeyPrefix}…</div>
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs text-neutral-300">{pat.scopes.join(", ")}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-400">{formatUnixTime(pat.createdAt)}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-400">
-                              {pat.lastUsedAt ? formatUnixTime(pat.lastUsedAt) : "Never"}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-400">
-                              {pat.expiresAt ? formatUnixTime(pat.expiresAt) : "Never"}
-                            </td>
-                            <td className="px-3 py-2">
-                              {status === "active" ? (
-                                <span className="rounded border border-emerald-800/60 bg-emerald-950/80 px-2 py-0.5 text-xs text-emerald-300">
-                                  Active
-                                </span>
-                              ) : (
-                                <span className="rounded bg-neutral-800/80 px-2 py-0.5 text-xs text-neutral-400">
-                                  {status === "revoked" ? "Revoked" : "Expired"}
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right">
-                              {!pat.revokedAt && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    revoke.reset();
-                                    setRevoking(pat);
-                                  }}
-                                  aria-label={`Revoke ${pat.name}`}
-                                  className="rounded border border-red-900/60 px-2.5 py-1 text-xs text-red-300 hover:border-red-700"
-                                >
-                                  Revoke
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </>
             )}
-          </div>
-        </>
-      )}
+            <div className="overflow-x-auto rounded border border-neutral-800">
+              <table className="w-full text-left text-sm text-neutral-200">
+                <thead className="border-b border-neutral-800 bg-neutral-900/60 text-xs uppercase tracking-wider text-neutral-400">
+                  <tr>
+                    <th scope="col" className="px-3 py-2">Name</th>
+                    <th scope="col" className="px-3 py-2">Scopes</th>
+                    <th scope="col" className="px-3 py-2">Created</th>
+                    <th scope="col" className="px-3 py-2">Last used</th>
+                    <th scope="col" className="px-3 py-2">Expires</th>
+                    <th scope="col" className="px-3 py-2">Status</th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-800/60">
+                  {pats.data.pats.map((pat) => {
+                    const status = patStatus(pat, nowSec);
+                    return (
+                      <tr key={pat.id}>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-neutral-100">{pat.name}</div>
+                          <div className="font-mono text-[11px] text-neutral-500">{pat.hashedKeyPrefix}…</div>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs text-neutral-300">{pat.scopes.join(", ")}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-400">{formatUnixTime(pat.createdAt)}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-400">
+                          {pat.lastUsedAt ? formatUnixTime(pat.lastUsedAt) : "Never"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-400">
+                          {pat.expiresAt ? formatUnixTime(pat.expiresAt) : "Never"}
+                        </td>
+                        <td className="px-3 py-2">
+                          {status === "active" ? (
+                            <span className="rounded border border-emerald-800/60 bg-emerald-950/80 px-2 py-0.5 text-xs text-emerald-300">
+                              Active
+                            </span>
+                          ) : (
+                            <span className="rounded bg-neutral-800/80 px-2 py-0.5 text-xs text-neutral-400">
+                              {status === "revoked" ? "Revoked" : "Expired"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {!pat.revokedAt && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                revoke.reset();
+                                setRevoking(pat);
+                              }}
+                              aria-label={`Revoke ${pat.name}`}
+                              className="rounded border border-red-900/60 px-2.5 py-1 text-xs text-red-300 hover:border-red-700"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
       {revoking && (
         <ConfirmDialog
           title={`Revoke "${revoking.name}"?`}
@@ -333,19 +337,51 @@ function PatSection({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-function CreatePatForm({ onCreated }: { onCreated: (pat: CreatePatResponse) => void }) {
+function CreatePatForm({
+  isAdmin,
+  onCreated,
+}: {
+  isAdmin: boolean;
+  onCreated: (pat: CreatePatResponse) => void;
+}) {
   const create = useCreatePat();
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<PatScope[]>(["admin"]);
+  const defaultScopes: PatScope[] = isAdmin ? ["admin"] : ["mcp:read"];
+  const [scopes, setScopes] = useState<PatScope[]>(defaultScopes);
   const [expires, setExpires] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const ids = useId();
   const nameId = `${ids}-name`;
   const expiresId = `${ids}-expires`;
+  const mcpHeadingId = `${ids}-mcp-heading`;
   const scopeId = (scope: PatScope) => `${ids}-scope-${scope.replace(/[^a-z]/gi, "_")}`;
 
   const toggleScope = (scope: PatScope) =>
     setScopes((prev) => (prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]));
+
+  const scopeCheckbox = (opt: ScopeOption) => {
+    const id = scopeId(opt.value);
+    return (
+      <div key={opt.value} className="flex items-start gap-2 text-sm text-neutral-200">
+        <input
+          id={id}
+          type="checkbox"
+          checked={scopes.includes(opt.value)}
+          onChange={() => toggleScope(opt.value)}
+          aria-describedby={`${id}-hint`}
+          className="mt-1"
+        />
+        <div>
+          <label htmlFor={id} className="font-mono text-xs">
+            {opt.label}
+          </label>
+          <p id={`${id}-hint`} className="text-xs text-neutral-500">
+            {opt.hint}
+          </p>
+        </div>
+      </div>
+    );
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -355,7 +391,10 @@ function CreatePatForm({ onCreated }: { onCreated: (pat: CreatePatResponse) => v
       setFormError("Give the token a name.");
       return;
     }
-    if (scopes.length === 0) {
+    // A non-admin may only mint MCP scopes, so never send another one (for
+    // example after losing admin while this form is open).
+    const offered = isAdmin ? scopes : scopes.filter((s) => MCP_SCOPE_OPTIONS.some((o) => o.value === s));
+    if (offered.length === 0) {
       setFormError("Pick at least one scope.");
       return;
     }
@@ -368,11 +407,11 @@ function CreatePatForm({ onCreated }: { onCreated: (pat: CreatePatResponse) => v
       }
     }
     create.mutate(
-      { name: trimmed, scopes, ...(expiresAt ? { expiresAt } : {}) },
+      { name: trimmed, scopes: offered, ...(expiresAt ? { expiresAt } : {}) },
       {
         onSuccess: (data) => {
           setName("");
-          setScopes(["admin"]);
+          setScopes(defaultScopes);
           setExpires("");
           onCreated(data);
         },
@@ -411,30 +450,12 @@ function CreatePatForm({ onCreated }: { onCreated: (pat: CreatePatResponse) => v
       </div>
       <fieldset>
         <legend className="text-xs text-neutral-400">Scopes</legend>
-        <div className="mt-1 grid gap-1 sm:grid-cols-2">
-          {SCOPE_OPTIONS.map((opt) => {
-            const id = scopeId(opt.value);
-            return (
-              <div key={opt.value} className="flex items-start gap-2 text-sm text-neutral-200">
-                <input
-                  id={id}
-                  type="checkbox"
-                  checked={scopes.includes(opt.value)}
-                  onChange={() => toggleScope(opt.value)}
-                  aria-describedby={`${id}-hint`}
-                  className="mt-1"
-                />
-                <div>
-                  <label htmlFor={id} className="font-mono text-xs">
-                    {opt.label}
-                  </label>
-                  <p id={`${id}-hint`} className="text-xs text-neutral-500">
-                    {opt.hint}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
+        {isAdmin && <div className="mt-1 grid gap-1 sm:grid-cols-2">{ADMIN_SCOPE_OPTIONS.map(scopeCheckbox)}</div>}
+        <div role="group" aria-labelledby={mcpHeadingId} className="mt-3">
+          <h3 id={mcpHeadingId} className="text-xs font-medium text-neutral-300">
+            AI assistant (MCP)
+          </h3>
+          <div className="mt-1 grid gap-1 sm:grid-cols-2">{MCP_SCOPE_OPTIONS.map(scopeCheckbox)}</div>
         </div>
       </fieldset>
       {formError || create.isError ? (

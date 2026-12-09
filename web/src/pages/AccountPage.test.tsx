@@ -59,6 +59,7 @@ beforeEach(() => {
   vi.mocked(api.me).mockReset();
   vi.mocked(api.mfaDisable).mockReset();
   vi.mocked(api.listPats).mockReset();
+  vi.mocked(api.listPats).mockResolvedValue({ pats: [], total: 0 });
   vi.mocked(api.createPat).mockReset();
   vi.mocked(api.revokePat).mockReset();
 });
@@ -70,9 +71,6 @@ describe("AccountPage: two-factor authentication", () => {
 
     const link = await screen.findByRole("link", { name: "Set up two-factor authentication" });
     expect(link.getAttribute("href")).toBe("/mfa/setup");
-    // PATs are admin-only: a non-admin never lists them (no 403 noise).
-    expect(screen.getByText("Personal access tokens are available to administrators.")).toBeInTheDocument();
-    expect(api.listPats).not.toHaveBeenCalled();
   });
 
   it("lets a user with MFA turn it off with password and code", async () => {
@@ -249,5 +247,77 @@ describe("AccountPage: personal access tokens", () => {
     await waitFor(() => expect(api.revokePat).toHaveBeenCalledWith(4));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await screen.findByText("Revoked")).toBeInTheDocument();
+  });
+
+  it("offers an admin all seven scopes and sends the MCP ones that are ticked", async () => {
+    vi.mocked(api.me).mockResolvedValue(admin);
+    vi.mocked(api.createPat).mockRejectedValue(new Error("nope"));
+    renderPage();
+
+    const form = await screen.findByRole("form", { name: "Create token" });
+    const scopes = within(form).getByRole("group", { name: "Scopes" });
+    expect(within(scopes).getAllByRole("checkbox")).toHaveLength(7);
+    const mcp = within(scopes).getByRole("group", { name: "AI assistant (MCP)" });
+    expect(within(mcp).getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(form).getByRole("checkbox", { name: "admin" })).toBeChecked();
+
+    await userEvent.type(within(form).getByLabelText("Name"), "assistant");
+    await userEvent.click(within(form).getByRole("checkbox", { name: "admin" }));
+    await userEvent.click(within(form).getByRole("checkbox", { name: "mcp:read" }));
+    await userEvent.click(within(form).getByRole("checkbox", { name: "mcp:review" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Create token" }));
+
+    await waitFor(() => expect(api.createPat).toHaveBeenCalled());
+    expect(vi.mocked(api.createPat).mock.calls[0][0]).toEqual({
+      name: "assistant",
+      scopes: ["mcp:read", "mcp:review"],
+    });
+    expect(await within(form).findByRole("alert")).toHaveTextContent("nope");
+  });
+
+  it("lets a non-admin mint only MCP tokens, defaulting to mcp:read", async () => {
+    vi.mocked(api.me).mockResolvedValue(localUser);
+    vi.mocked(api.listPats).mockResolvedValue({ pats: [pat({ id: 5, name: "mine", scopes: ["mcp:read"] })], total: 1 });
+    vi.mocked(api.createPat).mockResolvedValue({
+      plaintext: "bdam_pat_mcp",
+      id: 6,
+      name: "claude",
+      scopes: ["mcp:read"],
+      createdAt: 1700000000,
+      hashedKeyPrefix: "ffff0000",
+    });
+    renderPage();
+
+    expect(await screen.findByText("mine")).toBeInTheDocument();
+    expect(screen.getByText(/connect AI assistants to your library over MCP/)).toBeInTheDocument();
+    const form = screen.getByRole("form", { name: "Create token" });
+    const boxes = within(form).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(3);
+    expect(within(form).getByRole("checkbox", { name: "mcp:read" })).toBeChecked();
+    expect(within(form).getByRole("checkbox", { name: "mcp:review" })).not.toBeChecked();
+    expect(within(form).getByRole("checkbox", { name: "mcp:enrich" })).not.toBeChecked();
+
+    // Twice: the form's reset after a mint must not bring back an admin scope.
+    for (const call of [1, 2]) {
+      await userEvent.type(within(form).getByLabelText("Name"), "claude");
+      await userEvent.click(within(form).getByRole("button", { name: "Create token" }));
+      await waitFor(() => expect(api.createPat).toHaveBeenCalledTimes(call));
+      expect(vi.mocked(api.createPat).mock.calls[call - 1][0]).toEqual({ name: "claude", scopes: ["mcp:read"] });
+      const dialog = await screen.findByRole("dialog", { name: 'Token "claude" created' });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    }
+  });
+
+  it("lets a non-admin revoke their own token", async () => {
+    vi.mocked(api.me).mockResolvedValue(localUser);
+    vi.mocked(api.listPats).mockResolvedValue({ pats: [pat({ id: 5, name: "mine", scopes: ["mcp:read"] })], total: 1 });
+    vi.mocked(api.revokePat).mockResolvedValue({ ok: true });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke mine" }));
+    const dialog = screen.getByRole("dialog", { name: 'Revoke "mine"?' });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+
+    await waitFor(() => expect(api.revokePat).toHaveBeenCalledWith(5));
   });
 });
