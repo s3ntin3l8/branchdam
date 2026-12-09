@@ -1,6 +1,7 @@
 package thumbs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -699,5 +700,260 @@ func TestWorkerStartupRequeuesOlderCapabilities(t *testing.T) {
 func TestRetryDelayCapsAtSixHours(t *testing.T) {
 	if got := retryDelay(10_000); got != 6*time.Hour {
 		t.Errorf("retryDelay(10000) = %s, want 6h", got)
+	}
+}
+
+func TestWorkerRegeneratesStaleReady(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	clock.Freeze(t0)
+	t.Cleanup(clock.Unfreeze)
+
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	imgPath := filepath.Join(locDir, "photo.png")
+	writeWorkerTestPNG(t, imgPath)
+	node := seedTestNode(t, database, locationID, "a1", imgPath)
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	oldJPEG := []byte{0xFF, 0xD8, 0xFF, 0xD9, 0x01, 0x02}
+	if err := cache.Write(node.NodeUuid, oldJPEG); err != nil {
+		t.Fatalf("cache.Write: %v", err)
+	}
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+			ID: node.ID, ThumbState: "READY", ThumbVersion: "0",
+		})
+	}); err != nil {
+		t.Fatalf("SetThumbState: %v", err)
+	}
+
+	before, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID before: %v", err)
+	}
+
+	clock.Freeze(t0.Add(5 * time.Second))
+	var nudged atomic.Int32
+	w := NewWorker(database, cache, nil, WithNudge(func() { nudged.Add(1) }))
+	stats, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("ProcessPending: %v", err)
+	}
+	if stats.Claimed != 1 || stats.Generated != 1 || stats.Failed != 0 {
+		t.Fatalf("stats = %+v, want Claimed=1 Generated=1 Failed=0", stats)
+	}
+	if nudged.Load() != 1 {
+		t.Errorf("nudged = %d, want 1", nudged.Load())
+	}
+
+	after, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID after: %v", err)
+	}
+	if after.ThumbState != "READY" {
+		t.Errorf("thumb_state = %q, want READY", after.ThumbState)
+	}
+	if after.ThumbVersion != GenerationVersion {
+		t.Errorf("thumb_version = %q, want %q", after.ThumbVersion, GenerationVersion)
+	}
+	if after.UpdatedAt <= before.UpdatedAt {
+		t.Errorf("updated_at = %d, want > %d", after.UpdatedAt, before.UpdatedAt)
+	}
+	newJPEG, err := os.ReadFile(cache.Path(node.NodeUuid))
+	if err != nil {
+		t.Fatalf("read regenerated jpeg: %v", err)
+	}
+	if bytes.Equal(newJPEG, oldJPEG) {
+		t.Error("regenerated jpeg bytes did not change")
+	}
+
+	// Second pass must find nothing left to regenerate.
+	stats2, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("second ProcessPending: %v", err)
+	}
+	if stats2.Claimed != 0 || stats2.Generated != 0 {
+		t.Errorf("second pass stats = %+v, want all zero", stats2)
+	}
+}
+
+func TestWorkerPrioritizesPendingOverStaleReady(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	stalePath := filepath.Join(locDir, "stale.png")
+	pendingPath := filepath.Join(locDir, "pending.png")
+	writeWorkerTestPNG(t, stalePath)
+	writeWorkerTestPNG(t, pendingPath)
+
+	// Insert stale READY node first (lower id) and PENDING node second.
+	staleNode := seedTestNode(t, database, locationID, "b1", stalePath)
+	pendingNode := seedTestNode(t, database, locationID, "b2", pendingPath)
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	oldJPEG := []byte{0xFF, 0xD8, 0xFF, 0xD9, 0x03}
+	if err := cache.Write(staleNode.NodeUuid, oldJPEG); err != nil {
+		t.Fatalf("cache.Write: %v", err)
+	}
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+			ID: staleNode.ID, ThumbState: "READY", ThumbVersion: "0",
+		})
+	}); err != nil {
+		t.Fatalf("SetThumbState: %v", err)
+	}
+
+	w := NewWorker(database, cache, nil)
+
+	// Pass 1 must process ONLY the PENDING node, leaving the stale READY node untouched.
+	stats1, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 1: %v", err)
+	}
+	if stats1.Claimed != 1 || stats1.Generated != 1 {
+		t.Fatalf("pass 1 stats = %+v, want Claimed=1 Generated=1", stats1)
+	}
+	gotPending, err := database.Reader.GetMediaNodeByID(context.Background(), pendingNode.ID)
+	if err != nil || gotPending.ThumbState != "READY" || gotPending.ThumbVersion != GenerationVersion {
+		t.Fatalf("pending node after pass 1: %+v, err=%v", gotPending, err)
+	}
+	gotStale, err := database.Reader.GetMediaNodeByID(context.Background(), staleNode.ID)
+	if err != nil || gotStale.ThumbVersion != "0" {
+		t.Fatalf("stale node should not be regenerated before PENDING drains: %+v, err=%v", gotStale, err)
+	}
+	if raw, err := os.ReadFile(cache.Path(staleNode.NodeUuid)); err != nil || !bytes.Equal(raw, oldJPEG) {
+		t.Fatalf("stale jpeg changed during PENDING pass: err=%v", err)
+	}
+
+	// Pass 2 finds no PENDING work and regenerates the stale READY node.
+	stats2, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 2: %v", err)
+	}
+	if stats2.Claimed != 1 || stats2.Generated != 1 {
+		t.Fatalf("pass 2 stats = %+v, want Claimed=1 Generated=1", stats2)
+	}
+	gotStale2, err := database.Reader.GetMediaNodeByID(context.Background(), staleNode.ID)
+	if err != nil || gotStale2.ThumbState != "READY" || gotStale2.ThumbVersion != GenerationVersion {
+		t.Fatalf("stale node after pass 2: %+v, err=%v", gotStale2, err)
+	}
+}
+
+func TestWorkerStaleReadyFailureKeepsOldJpegAndStampsVersion(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	// Missing source file triggers a generation failure.
+	missingPath := filepath.Join(locDir, "gone.png")
+	node := seedTestNode(t, database, locationID, "c1", missingPath)
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	oldJPEG := []byte{0xFF, 0xD8, 0xFF, 0xD9, 0x07}
+	if err := cache.Write(node.NodeUuid, oldJPEG); err != nil {
+		t.Fatalf("cache.Write: %v", err)
+	}
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+			ID: node.ID, ThumbState: "READY", ThumbVersion: "0",
+		})
+	}); err != nil {
+		t.Fatalf("SetThumbState: %v", err)
+	}
+
+	w := NewWorker(database, cache, nil)
+	stats1, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 1: %v", err)
+	}
+	if stats1.Claimed != 1 || stats1.Failed != 1 || stats1.Generated != 0 {
+		t.Fatalf("pass 1 stats = %+v, want Claimed=1 Failed=1 Generated=0", stats1)
+	}
+
+	got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID: %v", err)
+	}
+	if got.ThumbState != "READY" {
+		t.Errorf("thumb_state = %q, want READY", got.ThumbState)
+	}
+	if got.ThumbVersion != GenerationVersion {
+		t.Errorf("thumb_version = %q, want %q", got.ThumbVersion, GenerationVersion)
+	}
+	raw, err := os.ReadFile(cache.Path(node.NodeUuid))
+	if err != nil || !bytes.Equal(raw, oldJPEG) {
+		t.Fatalf("old jpeg was not preserved on failure: err=%v", err)
+	}
+
+	// Second pass must not retry the node in a loop.
+	stats2, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 2: %v", err)
+	}
+	if stats2.Claimed != 0 || stats2.Failed != 0 || stats2.Generated != 0 {
+		t.Errorf("pass 2 stats = %+v, want all zero", stats2)
+	}
+}
+
+func TestWorkerStaleReadyDoesNotOverwriteConcurrentInvalidate(t *testing.T) {
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+
+	imgPath := filepath.Join(locDir, "photo.png")
+	writeWorkerTestPNG(t, imgPath)
+	node := seedTestNode(t, database, locationID, "d1", imgPath)
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+			ID: node.ID, ThumbState: "READY", ThumbVersion: "0",
+		})
+	}); err != nil {
+		t.Fatalf("SetThumbState: %v", err)
+	}
+
+	// Simulate a concurrent file change invalidating the node to PENDING
+	// while a stale-READY regeneration is in flight.
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.InvalidateThumbnail(context.Background(), node.ID)
+	}); err != nil {
+		t.Fatalf("InvalidateThumbnail: %v", err)
+	}
+
+	var affected int64
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		var err error
+		affected, err = q.StampReadyThumbVersion(context.Background(), sqlcgen.StampReadyThumbVersionParams{
+			ID: node.ID, ThumbVersion: GenerationVersion,
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("StampReadyThumbVersion: %v", err)
+	}
+	if affected != 0 {
+		t.Errorf("StampReadyThumbVersion affected %d rows on PENDING node, want 0", affected)
+	}
+
+	got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID: %v", err)
+	}
+	if got.ThumbState != "PENDING" || got.ThumbVersion != "" {
+		t.Fatalf("node state after concurrent invalidate: thumb_state=%q thumb_version=%q, want PENDING/empty",
+			got.ThumbState, got.ThumbVersion)
+	}
+
+	// The normal PENDING pass claims and regenerates it.
+	w := NewWorker(database, cache, nil)
+	stats, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("ProcessPending: %v", err)
+	}
+	if stats.Generated != 1 {
+		t.Errorf("stats.Generated = %d, want 1", stats.Generated)
 	}
 }

@@ -1155,3 +1155,68 @@ func TestReadTxDoesNotNeedWriterAndCannotWrite(t *testing.T) {
 		t.Fatal("reader pool accepted a write")
 	}
 }
+
+func TestMigration00081ThumbVersion(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "thumb-version.db")
+	writerDB := openRawWriter(t, path)
+
+	goose.SetBaseFS(migrationsFS)
+	defer goose.SetBaseFS(nil)
+	if err := goose.SetDialect("sqlite3"); err != nil {
+		t.Fatalf("SetDialect: %v", err)
+	}
+	if err := goose.UpTo(writerDB, migrationsDir, 80); err != nil {
+		t.Fatalf("goose UpTo 80: %v", err)
+	}
+
+	res, err := writerDB.ExecContext(ctx, `INSERT INTO storage_locations (
+		name, root_path, tier, read_only, prunable, is_active, created_at, updated_at
+	) VALUES ('thumb_mig_test', '/tmp/thumb_mig_test', 'TIER2_EXPORTS', 0, 0, 1, unixepoch(), unixepoch())`)
+	if err != nil {
+		t.Fatalf("insert storage_locations: %v", err)
+	}
+	locID, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("LastInsertId: %v", err)
+	}
+
+	states := []string{"READY", "PENDING", "FAILED", "UNSUPPORTED"}
+	ids := make(map[string]int64, len(states))
+	for i, state := range states {
+		res, err := writerDB.ExecContext(ctx, `INSERT INTO media_nodes (
+			node_uuid, storage_location_id, file_path, file_name, file_ext,
+			indexing_status, graph_status, lifecycle_state, thumb_state,
+			first_seen_at, last_seen_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, 'jpg', 'INDEXED_SHALLOW', 'UNLINKED', 'ACTIVE', ?,
+			unixepoch(), unixepoch(), unixepoch(), unixepoch())`,
+			fmt.Sprintf("00000000-0000-7000-8000-0000000000%02d", i),
+			locID, fmt.Sprintf("/tmp/thumb_mig_test/%s.jpg", state), state+".jpg", state)
+		if err != nil {
+			t.Fatalf("insert node %s: %v", state, err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatalf("LastInsertId %s: %v", state, err)
+		}
+		ids[state] = id
+	}
+
+	if err := goose.UpTo(writerDB, migrationsDir, 81); err != nil {
+		t.Fatalf("goose UpTo 81: %v", err)
+	}
+
+	for _, state := range states {
+		var version string
+		if err := writerDB.QueryRowContext(ctx, `SELECT thumb_version FROM media_nodes WHERE id = ?`, ids[state]).Scan(&version); err != nil {
+			t.Fatalf("scan thumb_version for %s: %v", state, err)
+		}
+		want := ""
+		if state == "READY" {
+			want = "1"
+		}
+		if version != want {
+			t.Errorf("state %s: thumb_version = %q, want %q", state, version, want)
+		}
+	}
+}

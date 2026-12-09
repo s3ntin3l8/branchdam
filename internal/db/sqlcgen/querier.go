@@ -1511,6 +1511,11 @@ type Querier interface {
 	// lineage and auto tags are derived from files and edges and stay out of the
 	// sidecar. node_ids is a JSON array.
 	ListSidecarOwnedTags(ctx context.Context, nodeIds string) ([]ListSidecarOwnedTagsRow, error)
+	// Claim eligible READY thumbnails whose thumb_version predates the current
+	// thumbs.GenerationVersion, in keyset id order. Uses the same lifecycle and
+	// storage tier filters as ListPendingThumbnails, and is drained only when
+	// ListPendingThumbnails returns nothing claimable so new files come first.
+	ListStaleReadyThumbnails(ctx context.Context, arg ListStaleReadyThumbnailsParams) ([]ListStaleReadyThumbnailsRow, error)
 	ListStorageLocations(ctx context.Context) ([]StorageLocation, error)
 	// Opt-in LLM summaries and chapters of transcripts (internal/summarize,
 	// docs/llm.md). ASCII only.
@@ -2063,9 +2068,16 @@ type Querier interface {
 	// once the successor's id is known (i.e. after InsertMediaNode).
 	SetSupersededBy(ctx context.Context, arg SetSupersededByParams) error
 	// The caller passes the retry deadline for PENDING attempts, or the
-	// capability fingerprint for terminal failures. Both are cleared on READY.
+	// capability fingerprint for terminal failures. Both are cleared on READY,
+	// and thumb_version is stamped with the generation version that produced it.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
+	// Stamp thumb_version on a READY node after background regeneration,
+	// bumping updated_at so handleThumbnail's ETag advances. Guarded on
+	// thumb_state = 'READY' so a concurrent InvalidateThumbnail (moving the
+	// node back to PENDING for a real file change) wins and is not
+	// overwritten by an in-flight stale-READY regeneration.
+	StampReadyThumbVersion(ctx context.Context, arg StampReadyThumbVersionParams) (int64, error)
 	// Check the holder and any node at the copy path on the writer. A shallow
 	// node may reuse the copy check but still needs to reconcile metadata. A
 	// node with its own hash or a MISSING node needs the normal hash policy.

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -378,5 +379,64 @@ func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
 	}
 	if kind, name, found := findActorAuditRow(t, srv, audit.EventThumbnailsRetried); !found || kind != "user" || name != "admin" {
 		t.Fatalf("retry audit actor = %q/%q (found=%t), want user/admin", kind, name, found)
+	}
+}
+
+func TestHandleThumbnailServesOldImageDuringStaleReadyRegeneration(t *testing.T) {
+	database := openThumbnailTestDB(t)
+	locDir := t.TempDir()
+	var node sqlcgen.MediaNode
+	imgPath := filepath.Join(locDir, "photo.jpg")
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name: "thumb-regen", RootPath: locDir, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		node, err = q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abcd-0000-7000-8000-000000000099", StorageLocationID: loc.ID,
+			FilePath: imgPath, FileName: "photo.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{
+			ID: node.ID, ThumbState: "READY", ThumbVersion: "0",
+		})
+	}); err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
+
+	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	oldJPEG := []byte{0xFF, 0xD8, 0xFF, 0xD9, 0x11, 0x22}
+	if err := cache.Write(node.NodeUuid, oldJPEG); err != nil {
+		t.Fatalf("cache.Write: %v", err)
+	}
+
+	srv := New(Deps{DB: database, Engine: graph.NewEngine(database, nil), Hub: sse.New(), Version: "test", ThumbCache: cache, agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey)})
+
+	// Even when the cached node has a stale thumb_version, GET /thumbnail
+	// keeps returning 200 with the existing JPEG (never 404).
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/assets/"+fmt.Sprint(node.ID)+"/thumbnail", nil)
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Equal(rr.Body.Bytes(), oldJPEG) {
+		t.Fatalf("stale READY GET: code=%d body=%v, want 200 oldJPEG", rr.Code, rr.Body.Bytes())
+	}
+
+	// Run the worker pass on the stale node (missing source fails generation
+	// and preserves the old JPEG while stamping GenerationVersion).
+	w := thumbs.NewWorker(database, cache, nil)
+	if _, err := w.ProcessPending(context.Background()); err != nil {
+		t.Fatalf("ProcessPending: %v", err)
+	}
+
+	rr2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/assets/"+fmt.Sprint(node.ID)+"/thumbnail", nil)
+	srv.Handler().ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusOK || !bytes.Equal(rr2.Body.Bytes(), oldJPEG) {
+		t.Fatalf("post-pass GET: code=%d body=%v, want 200 oldJPEG", rr2.Code, rr2.Body.Bytes())
 	}
 }
