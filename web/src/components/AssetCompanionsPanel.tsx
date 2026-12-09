@@ -2,15 +2,16 @@ import { Link } from "react-router";
 import type { Asset, LineageResponse } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
 
-const COMPANION_EXTENSIONS = new Set(["srt", "lrf"]);
+const COMPANION_EXTENSIONS = new Set(["srt", "lrf", "xmp"]);
+const COMPANION_EDGE_TYPES = new Set(["PROXY_OF", "PROJECT_SIDECAR"]);
 
 function isCompanionExt(fileExt: string): boolean {
   return COMPANION_EXTENSIONS.has(fileExt.toLowerCase().replace(/^\./, ""));
 }
 
 /**
- * Lists companion files (.srt, .lrf) linked from the current asset via
- * non-rejected PROXY_OF edges in the already-loaded lineage response.
+ * Lists companion files (.srt, .lrf, .xmp) linked from the current asset via
+ * non-rejected PROXY_OF or PROJECT_SIDECAR edges in the already-loaded lineage response.
  */
 function selectCompanionAssets(assetId: number, lineage?: LineageResponse): Asset[] {
   if (!lineage) return [];
@@ -22,7 +23,7 @@ function selectCompanionAssets(assetId: number, lineage?: LineageResponse): Asse
   const companions: Asset[] = [];
   for (const edge of lineage.edges) {
     if (
-      edge.relationshipType !== "PROXY_OF" ||
+      !COMPANION_EDGE_TYPES.has(edge.relationshipType) ||
       edge.sourceNodeId !== assetId ||
       edge.reviewState === "REJECTED" ||
       seen.has(edge.targetNodeId)

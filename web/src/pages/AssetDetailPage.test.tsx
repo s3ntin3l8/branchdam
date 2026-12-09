@@ -1131,4 +1131,69 @@ describe("AssetDetailPage companion files", () => {
     await screen.findByRole("heading", { name: "DJI_0003.MP4" });
     expect(screen.queryByRole("region", { name: "Companion files" })).not.toBeInTheDocument();
   });
+
+  it("lists .xmp companions linked via PROJECT_SIDECAR and excludes project files", async () => {
+    const rawAsset = {
+      ...asset,
+      id: 42,
+      fileName: "DSC01101.ARW",
+      fileExt: "arw",
+      mimeType: "image/x-sony-arw",
+    };
+    const xmpCompanion = {
+      ...asset,
+      id: 47,
+      nodeUuid: "uuid-47",
+      fileName: "DSC01101.xmp",
+      fileExt: "xmp",
+      mimeType: "application/rdf+xml",
+      sizeBytes: 3072,
+    };
+    const edlProject = {
+      ...asset,
+      id: 48,
+      nodeUuid: "uuid-48",
+      fileName: "selects.edl",
+      fileExt: "edl",
+      sizeBytes: 1024,
+    };
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce(rawAsset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: 42,
+      nodes: [rawAsset, xmpCompanion, edlProject],
+      edges: [
+        {
+          id: 5,
+          sourceNodeId: 42,
+          targetNodeId: 47,
+          relationshipType: "PROJECT_SIDECAR",
+          confidence: 1.0,
+          reviewState: "CONFIRMED",
+          resolver: "project_sidecar",
+        },
+        {
+          id: 6,
+          sourceNodeId: 42,
+          targetNodeId: 48,
+          relationshipType: "PROJECT_SIDECAR",
+          confidence: 1.0,
+          reviewState: "CONFIRMED",
+          resolver: "project_sidecar",
+        },
+      ],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "DSC01101.ARW" });
+
+    const section = screen.getByRole("region", { name: "Companion files" });
+    expect(section).toBeInTheDocument();
+
+    const xmpLink = screen.getByRole("link", { name: "DSC01101.xmp" });
+    expect(xmpLink).toHaveAttribute("href", "/assets/47");
+    expect(section).toHaveTextContent("3 KB");
+    expect(within(section).queryByText("selects.edl")).not.toBeInTheDocument();
+  });
 });
