@@ -63,6 +63,8 @@ type Worker struct {
 	capability        string
 	generationVersion string
 	staleAfterID      int64
+	staleReconciled   bool
+	beforeStampReady  func(int64)
 	nudge             func()
 
 	// pass and newTicker are seams for tests driving Start/run: pass is
@@ -249,8 +251,9 @@ func (w *Worker) drain(ctx context.Context) {
 
 // Stats summarizes one ProcessPending pass.
 type Stats struct {
-	// Claimed is how many PENDING nodes the pass listed; a full batch
-	// (Claimed == batch size) tells run more may be waiting.
+	// Claimed is how many nodes the pass listed (PENDING, or stale READY when
+	// PENDING is empty); a full batch (Claimed == batch size) tells drain more
+	// may be waiting.
 	Claimed     int
 	Generated   int
 	Unsupported int
@@ -286,6 +289,10 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 		return w.runPendingBatch(ctx, stats, nodes)
 	}
 
+	if w.staleReconciled {
+		return stats, nil
+	}
+
 	var stale []sqlcgen.ListStaleReadyThumbnailsRow
 	err = w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
@@ -306,9 +313,17 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 		w.staleAfterID = stale[len(stale)-1].ID
 	}
 	if len(stale) == 0 {
+		w.staleReconciled = true
 		return stats, nil
 	}
-	return w.runStaleReadyBatch(ctx, stats, stale)
+	stats, err = w.runStaleReadyBatch(ctx, stats, stale)
+	if err != nil {
+		return stats, err
+	}
+	if len(stale) < w.batchSize && stats.Generated+stats.Failed == len(stale) {
+		w.staleReconciled = true
+	}
+	return stats, nil
 }
 
 func (w *Worker) runPendingBatch(ctx context.Context, stats Stats, nodes []sqlcgen.ListPendingThumbnailsRow) (Stats, error) {
@@ -433,6 +448,10 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 	}
 	if genErr != nil {
 		w.log.Warn("thumbs: regenerate stale thumbnail failed", "nodeID", node.ID, "filePath", node.FilePath, "err", genErr)
+	}
+
+	if w.beforeStampReady != nil {
+		w.beforeStampReady(node.ID)
 	}
 
 	var affected int64

@@ -769,7 +769,10 @@ func TestWorkerRegeneratesStaleReady(t *testing.T) {
 		t.Error("regenerated jpeg bytes did not change")
 	}
 
-	// Second pass must find nothing left to regenerate.
+	// Second pass must find nothing left to regenerate and skip the stale query.
+	if !w.staleReconciled {
+		t.Fatal("staleReconciled = false after partial stale batch, want true")
+	}
 	stats2, err := w.ProcessPending(context.Background())
 	if err != nil {
 		t.Fatalf("second ProcessPending: %v", err)
@@ -917,25 +920,57 @@ func TestWorkerStaleReadyDoesNotOverwriteConcurrentInvalidate(t *testing.T) {
 	}
 
 	// Simulate a concurrent file change invalidating the node to PENDING
-	// while a stale-READY regeneration is in flight.
-	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		return q.InvalidateThumbnail(context.Background(), node.ID)
-	}); err != nil {
-		t.Fatalf("InvalidateThumbnail: %v", err)
+	// while a stale-READY regeneration is actually in flight (after Generate +
+	// Write, before StampReadyThumbVersion).
+	w := NewWorker(database, cache, nil)
+	var hooked atomic.Bool
+	w.beforeStampReady = func(nodeID int64) {
+		if nodeID != node.ID || !hooked.CompareAndSwap(false, true) {
+			return
+		}
+		// Replace the source image with a distinct one so the PENDING repair
+		// produces observably different JPEG bytes.
+		img := image.NewRGBA(image.Rect(0, 0, 100, 200))
+		for x := 0; x < 100; x++ {
+			for y := 0; y < 200; y++ {
+				img.Set(x, y, color.RGBA{R: 220, G: uint8(x % 256), B: uint8(y % 256), A: 255})
+			}
+		}
+		f, err := os.Create(imgPath)
+		if err != nil {
+			t.Fatalf("replace %s: %v", imgPath, err)
+		}
+		if err := png.Encode(f, img); err != nil {
+			_ = f.Close()
+			t.Fatalf("encode replacement png: %v", err)
+		}
+		_ = f.Close()
+
+		if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			return q.InvalidateThumbnail(context.Background(), node.ID)
+		}); err != nil {
+			t.Fatalf("InvalidateThumbnail: %v", err)
+		}
 	}
 
-	var affected int64
-	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		var err error
-		affected, err = q.StampReadyThumbVersion(context.Background(), sqlcgen.StampReadyThumbVersionParams{
-			ID: node.ID, ThumbVersion: GenerationVersion,
-		})
-		return err
-	}); err != nil {
-		t.Fatalf("StampReadyThumbVersion: %v", err)
+	// Pass 1: stale-READY regeneration writes the pre-change JPEG, loses the
+	// StampReadyThumbVersion race (affected == 0), and leaves the node PENDING.
+	stats1, err := w.ProcessPending(context.Background())
+	if err != nil {
+		t.Fatalf("pass 1 ProcessPending: %v", err)
 	}
-	if affected != 0 {
-		t.Errorf("StampReadyThumbVersion affected %d rows on PENDING node, want 0", affected)
+	if !hooked.Load() {
+		t.Fatal("beforeStampReady hook did not run")
+	}
+	if stats1.Generated != 0 {
+		t.Errorf("pass 1 stats.Generated = %d, want 0 after lost race", stats1.Generated)
+	}
+	if w.staleReconciled {
+		t.Error("staleReconciled = true after lost race, want false until PENDING settles")
+	}
+	preRepairJPEG, err := os.ReadFile(cache.Path(node.NodeUuid))
+	if err != nil {
+		t.Fatalf("read pre-repair jpeg: %v", err)
 	}
 
 	got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
@@ -947,13 +982,27 @@ func TestWorkerStaleReadyDoesNotOverwriteConcurrentInvalidate(t *testing.T) {
 			got.ThumbState, got.ThumbVersion)
 	}
 
-	// The normal PENDING pass claims and regenerates it.
-	w := NewWorker(database, cache, nil)
+	// Pass 2: normal PENDING pass claims and repairs the cached JPEG.
 	stats, err := w.ProcessPending(context.Background())
 	if err != nil {
-		t.Fatalf("ProcessPending: %v", err)
+		t.Fatalf("pass 2 ProcessPending: %v", err)
 	}
 	if stats.Generated != 1 {
 		t.Errorf("stats.Generated = %d, want 1", stats.Generated)
+	}
+	after, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("GetMediaNodeByID after repair: %v", err)
+	}
+	if after.ThumbState != "READY" || after.ThumbVersion != GenerationVersion {
+		t.Fatalf("node state after repair: thumb_state=%q thumb_version=%q, want READY/%q",
+			after.ThumbState, after.ThumbVersion, GenerationVersion)
+	}
+	repairedJPEG, err := os.ReadFile(cache.Path(node.NodeUuid))
+	if err != nil {
+		t.Fatalf("read repaired jpeg: %v", err)
+	}
+	if bytes.Equal(repairedJPEG, preRepairJPEG) {
+		t.Error("PENDING repair pass did not replace the pre-change JPEG")
 	}
 }
