@@ -93,7 +93,7 @@ The people page lists every named person, but an unnamed person only once they h
 seen at least twice (`minAppearances`, default 2), so one-off strangers in the background
 don't crowd it. The page says how many people it left out that way
 (`belowMinAppearances` on `GET /api/v1/faces/clusters`) and "Show people seen once" lists
-them too. A face is one appearance per clip, so in a small library most people start out
+them too. Hidden people seen once are counted, and listed, once "Show hidden" is on. A face is one appearance per clip, so in a small library most people start out
 seen once.
 
 Counts and covers on the people page include live assets only (not archived, trashed or

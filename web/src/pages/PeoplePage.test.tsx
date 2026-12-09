@@ -128,6 +128,18 @@ describe("PeoplePage", () => {
     await waitFor(() => expect(api.unhideFaceCluster).toHaveBeenCalledWith(8));
   });
 
+  it("keeps the listed people when only the hidden list fails", async () => {
+    vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
+      if (q.hidden) throw new Error("boom");
+      return { clusters: [ANNA], belowMinAppearances: 0 };
+    });
+    renderPeople();
+    await screen.findByTestId("person-1");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show hidden" }));
+    expect(await screen.findByText("Could not load hidden people.")).toBeInTheDocument();
+    expect(screen.getByTestId("person-1")).toBeInTheDocument();
+  });
+
   it("keeps the no-people message when nothing is hidden", async () => {
     vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [], belowMinAppearances: 0 });
     renderPeople();

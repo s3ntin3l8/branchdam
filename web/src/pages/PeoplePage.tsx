@@ -37,7 +37,7 @@ export default function PeoplePage() {
   const seenOnce = visible.data?.belowMinAppearances ?? 0;
   const seenOnceAll = seenOnce + (showHidden ? (hidden.data?.belowMinAppearances ?? 0) : 0);
   const loading = visible.isLoading || (showHidden && hidden.isLoading);
-  const failed = visible.isError || (showHidden && hidden.isError);
+  const hiddenFailed = showHidden && hidden.isError;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
@@ -72,9 +72,15 @@ export default function PeoplePage() {
 
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
 
+      {hiddenFailed && (
+        <p role="alert" className="text-red-400">
+          Could not load hidden people.
+        </p>
+      )}
+
       {loading ? (
         <p className="text-neutral-400">Loading people…</p>
-      ) : failed ? (
+      ) : visible.isError ? (
         <p role="alert" className="text-red-400">
           Could not load people.
         </p>
