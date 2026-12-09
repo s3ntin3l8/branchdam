@@ -21,6 +21,7 @@ import AssetMediaPreview from "../components/AssetMediaPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
+import AssetCompanionsPanel from "../components/AssetCompanionsPanel";
 import AssetProcessingPanel from "../components/AssetProcessingPanel";
 import AssetFieldsPanel from "../components/AssetFieldsPanel";
 import AssetLocationPanel from "../components/AssetLocationPanel";
@@ -706,6 +707,8 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           </ul>
         </section>
       )}
+
+      <AssetCompanionsPanel assetId={asset.id} lineage={lineage} />
 
       <AssetProcessingPanel assetId={asset.id} />
 
