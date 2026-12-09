@@ -39,6 +39,7 @@ function trashed(id: number, name: string, uploadedByUserId?: number): Asset {
     lifecycleState: "TRASHED",
     storageLocationId: 1,
     thumbState: "READY",
+    orphanedCompanion: false,
     uploadedByUserId,
   };
 }

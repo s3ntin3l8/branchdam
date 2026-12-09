@@ -20,6 +20,12 @@
       "tags": ["presentation", "check", "audit"]
     },
     {
+      "name": "assets-orphaned-companion",
+      "path": "/assets?q=DSC01305.ARW.xmp",
+      "tags": ["check"],
+      "settle": "tr:has-text(\"DSC01305.ARW.xmp\"):has-text(\"Orphaned\")"
+    },
+    {
       "name": "assets-export-menu",
       "path": "/assets",
       "tags": ["check", "audit"],

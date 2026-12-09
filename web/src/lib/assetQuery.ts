@@ -12,6 +12,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.storageLocationId) qs.set("storageLocationId", String(params.storageLocationId));
   if (params.lifecycleState) qs.set("lifecycleState", params.lifecycleState);
   if (params.unlinkedOnly) qs.set("unlinkedOnly", "true");
+  if (params.includeCompanions) qs.set("includeCompanions", "true");
   if (params.uploadedByUserId) qs.set("uploadedByUserId", String(params.uploadedByUserId));
   if (params.q?.trim()) qs.set("q", params.q.trim());
   if (params.tag?.trim()) qs.set("tag", params.tag.trim());

@@ -60,22 +60,35 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
-  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
-  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
-  -- the trash, archive and missing views still list them. The extension test comes
-  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
-  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
-  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
-           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-           AND EXISTS (SELECT 1 FROM media_edges ce
-                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
-                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) with an active,
+  -- non-rejected PROXY_OF edge, or an .xmp sidecar with an active, non-rejected
+  -- PROJECT_SIDECAR edge. Folded when live (ACTIVE/HIDDEN) with at least one
+  -- live (ACTIVE/HIDDEN) parent; orphaned companions list normally.
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND ((lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+                     AND EXISTS (SELECT 1 FROM media_edges ce
+                                 JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                 WHERE ce.target_node_id = media_nodes.id
+                                   AND ce.relationship_type = 'PROXY_OF'
+                                   AND ce.is_active = 1
+                                   AND ce.review_state <> 'REJECTED'
+                                   AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+                    OR (lower(ltrim(media_nodes.file_ext, '.')) = 'xmp'
+                        AND EXISTS (SELECT 1 FROM media_edges ce
+                                    JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                    WHERE ce.target_node_id = media_nodes.id
+                                      AND ce.relationship_type = 'PROJECT_SIDECAR'
+                                      AND ce.is_active = 1
+                                      AND ce.review_state <> 'REJECTED'
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -229,22 +242,35 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
-                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches) AS p
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
-  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
-  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
-  -- the trash, archive and missing views still list them. The extension test comes
-  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
-  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
-  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
-           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-           AND EXISTS (SELECT 1 FROM media_edges ce
-                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
-                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) with an active,
+  -- non-rejected PROXY_OF edge, or an .xmp sidecar with an active, non-rejected
+  -- PROJECT_SIDECAR edge. Folded when live (ACTIVE/HIDDEN) with at least one
+  -- live (ACTIVE/HIDDEN) parent; orphaned companions list normally.
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND ((lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+                     AND EXISTS (SELECT 1 FROM media_edges ce
+                                 JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                 WHERE ce.target_node_id = media_nodes.id
+                                   AND ce.relationship_type = 'PROXY_OF'
+                                   AND ce.is_active = 1
+                                   AND ce.review_state <> 'REJECTED'
+                                   AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+                    OR (lower(ltrim(media_nodes.file_ext, '.')) = 'xmp'
+                        AND EXISTS (SELECT 1 FROM media_edges ce
+                                    JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                    WHERE ce.target_node_id = media_nodes.id
+                                      AND ce.relationship_type = 'PROJECT_SIDECAR'
+                                      AND ce.is_active = 1
+                                      AND ce.review_state <> 'REJECTED'
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -379,6 +405,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -393,22 +420,34 @@ WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
        OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
-  AND (camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
-  AND (graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
-  AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
-  AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
-  AND superseded_by IS NULL
-  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
-  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
-  -- the trash, archive and missing views still list them. The extension test comes
-  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
-  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
-  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
-           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-           AND EXISTS (SELECT 1 FROM media_edges ce
-                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
-                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
+  AND (media_nodes.camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
+  AND (media_nodes.camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
+  AND (media_nodes.graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
+  AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
+  AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
+  AND media_nodes.superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) with an active,
+  -- non-rejected PROXY_OF edge, or an .xmp sidecar with an active, non-rejected
+  -- PROJECT_SIDECAR edge. Folded when live (ACTIVE/HIDDEN) with at least one
+  -- live (ACTIVE/HIDDEN) parent; orphaned companions list normally.
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND ((lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+                     AND EXISTS (SELECT 1 FROM media_edges ce
+                                 JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                 WHERE ce.target_node_id = media_nodes.id
+                                   AND ce.relationship_type = 'PROXY_OF'
+                                   AND ce.is_active = 1
+                                   AND ce.review_state <> 'REJECTED'
+                                   AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+                    OR (lower(ltrim(media_nodes.file_ext, '.')) = 'xmp'
+                        AND EXISTS (SELECT 1 FROM media_edges ce
+                                    JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                    WHERE ce.target_node_id = media_nodes.id
+                                      AND ce.relationship_type = 'PROJECT_SIDECAR'
+                                      AND ce.is_active = 1
+                                      AND ce.review_state <> 'REJECTED'
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -550,7 +589,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
-                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches) AS p
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -564,22 +604,34 @@ WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
        OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
-  AND (camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
-  AND (graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
-  AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
-  AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
-  AND superseded_by IS NULL
-  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
-  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
-  -- the trash, archive and missing views still list them. The extension test comes
-  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
-  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
-  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
-           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-           AND EXISTS (SELECT 1 FROM media_edges ce
-                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
-                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
+  AND (media_nodes.camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
+  AND (media_nodes.camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
+  AND (media_nodes.graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
+  AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
+  AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
+  AND media_nodes.superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) with an active,
+  -- non-rejected PROXY_OF edge, or an .xmp sidecar with an active, non-rejected
+  -- PROJECT_SIDECAR edge. Folded when live (ACTIVE/HIDDEN) with at least one
+  -- live (ACTIVE/HIDDEN) parent; orphaned companions list normally.
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND ((lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+                     AND EXISTS (SELECT 1 FROM media_edges ce
+                                 JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                 WHERE ce.target_node_id = media_nodes.id
+                                   AND ce.relationship_type = 'PROXY_OF'
+                                   AND ce.is_active = 1
+                                   AND ce.review_state <> 'REJECTED'
+                                   AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+                    OR (lower(ltrim(media_nodes.file_ext, '.')) = 'xmp'
+                        AND EXISTS (SELECT 1 FROM media_edges ce
+                                    JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                    WHERE ce.target_node_id = media_nodes.id
+                                      AND ce.relationship_type = 'PROJECT_SIDECAR'
+                                      AND ce.is_active = 1
+                                      AND ce.review_state <> 'REJECTED'
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -1455,3 +1507,41 @@ WHERE storage_location_id = ?1
 ORDER BY file_path ASC,
          CASE WHEN lifecycle_state = 'TRASHED' THEN 1 ELSE 0 END ASC,
          id DESC;
+
+-- name: ListOrphanedCompanionIDs :many
+-- Returns the subset of node_ids (JSON array) that are orphaned companions:
+-- a companion (.srt/.lrf with active non-rejected PROXY_OF, or .xmp with
+-- active non-rejected PROJECT_SIDECAR) that has no live (ACTIVE/HIDDEN)
+-- parent on any such companion edge.
+SELECT n.id
+FROM media_nodes n
+WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND (
+    (lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf')
+     AND EXISTS (SELECT 1 FROM media_edges ce
+                 WHERE ce.target_node_id = n.id
+                   AND ce.relationship_type = 'PROXY_OF'
+                   AND ce.is_active = 1
+                   AND ce.review_state <> 'REJECTED')
+     AND NOT EXISTS (SELECT 1 FROM media_edges ce
+                     JOIN media_nodes pn ON pn.id = ce.source_node_id
+                     WHERE ce.target_node_id = n.id
+                       AND ce.relationship_type = 'PROXY_OF'
+                       AND ce.is_active = 1
+                       AND ce.review_state <> 'REJECTED'
+                       AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+    OR
+    (lower(ltrim(n.file_ext, '.')) = 'xmp'
+     AND EXISTS (SELECT 1 FROM media_edges ce
+                 WHERE ce.target_node_id = n.id
+                   AND ce.relationship_type = 'PROJECT_SIDECAR'
+                   AND ce.is_active = 1
+                   AND ce.review_state <> 'REJECTED')
+     AND NOT EXISTS (SELECT 1 FROM media_edges ce
+                     JOIN media_nodes pn ON pn.id = ce.source_node_id
+                     WHERE ce.target_node_id = n.id
+                       AND ce.relationship_type = 'PROJECT_SIDECAR'
+                       AND ce.is_active = 1
+                       AND ce.review_state <> 'REJECTED'
+                       AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+  );

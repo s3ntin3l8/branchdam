@@ -15,6 +15,7 @@ const asset: AssetDetail = {
   lifecycleState: "ACTIVE",
   storageLocationId: 1,
   thumbState: "READY",
+  orphanedCompanion: false,
   capturedAtUnix: 1_760_000_000,
   duplicateCopies: [],
   metadataConflicts: [],

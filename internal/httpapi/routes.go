@@ -504,6 +504,32 @@ type assetDTO struct {
 	// earliest matching line's frame offset in milliseconds and its text
 	// (docs/ocr.md).
 	OcrMatch *ocrMatchDTO `json:"ocrMatch,omitempty"`
+	// OrphanedCompanion is true when the node is a companion (.srt/.lrf
+	// with an active, non-rejected PROXY_OF edge, or .xmp with an active,
+	// non-rejected PROJECT_SIDECAR edge) that has no live (ACTIVE/HIDDEN)
+	// parent.
+	OrphanedCompanion bool `json:"orphanedCompanion"`
+}
+
+// orphanedCompanionIDs returns the subset of ids that are orphaned companions
+// in one batched query.
+func orphanedCompanionIDs(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	orphanIDs, err := q.ListOrphanedCompanionIDs(ctx, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(orphanIDs))
+	for _, id := range orphanIDs {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // qualityScores reads the quality:score of the given nodes in one query.
@@ -588,6 +614,7 @@ type ListAssetsInput struct {
 	StorageLocationID int64  `query:"storageLocationId"`
 	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool   `query:"unlinkedOnly"`
+	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp) that are normally folded under a live parent"`
 	// UploadedByUserID, when > 0, restricts the list to assets the
 	// given user uploaded (media_nodes.uploaded_by_user_id). The SPA's
 	// "My uploads" filter pins it to the request's own id via the
@@ -822,6 +849,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list quality scores", err)
 	}
+	orphans, err := orphanedCompanionIDs(ctx, s.db.Reader, ids)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list orphaned companions", err)
+	}
 
 	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, in.Q)
 	if err != nil {
@@ -836,6 +867,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	out.Body.Assets = make([]assetDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Assets[i] = toAssetDTO(r)
+		out.Body.Assets[i].OrphanedCompanion = orphans[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
 			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
 		}
@@ -895,13 +927,13 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		if !f.hasFilters() {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				Transcript:   f.transcript,
+				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				Transcript:     f.transcript,
+				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
@@ -940,7 +972,7 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, error) {
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, Sort: f.sortKey,
+			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 		if err != nil {
@@ -958,6 +990,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Person:               f.person,
 		Smart:                f.smart,
 		Transcript:           f.transcript,
+		IncludeCompanions:    f.includeCompanions,
 		Sort:                 f.sortKey,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
@@ -1004,8 +1037,9 @@ type assetFilters struct {
 	// ocrSources maps an on-screen-text hit to the node whose OCR matched
 	// it, for the page annotation. The hit itself is merged into transcript
 	// above, so the list query needs no second match parameter.
-	ocrSources map[int64]int64
-	sortKey    string
+	ocrSources        map[int64]int64
+	includeCompanions bool
+	sortKey           string
 	// meta is the capture-range, rating and label filters; they apply on
 	// both paths, like q.
 	meta metadataFilters
@@ -1020,6 +1054,7 @@ func (f assetFilters) hasFilters() bool {
 
 func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	var f assetFilters
+	f.includeCompanions = in.IncludeCompanions
 	if in.LifecycleState != "" {
 		f.lifecycleState = sql.NullString{String: in.LifecycleState, Valid: true}
 	}
@@ -1067,7 +1102,7 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error) {
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
-			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript,
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	}
@@ -1079,6 +1114,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Person:               f.person,
 		Smart:                f.smart,
 		Transcript:           f.transcript,
+		IncludeCompanions:    f.includeCompanions,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
 		MinRating:            f.meta.minRating,
@@ -1208,6 +1244,11 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 		if v, ok := scores[node.ID]; ok {
 			out.Body.QualityScore = &v
 		}
+		orphans, err := orphanedCompanionIDs(ctx, q, []int64{node.ID})
+		if err != nil {
+			return huma.Error500InternalServerError("check orphaned companion", err)
+		}
+		out.Body.OrphanedCompanion = orphans[node.ID]
 		if node.LifecycleState == "TRASHED" {
 			purged, err := q.IsNodePurged(ctx, node.ID)
 			if err != nil {

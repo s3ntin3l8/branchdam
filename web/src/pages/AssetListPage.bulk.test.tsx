@@ -50,6 +50,7 @@ function makeAsset(id: number, overrides: Partial<Asset> = {}): Asset {
     storageLocationId: 1,
     cameraModel: "Sony A7IV",
     thumbState: "READY",
+    orphanedCompanion: false,
     ...overrides,
   };
 }

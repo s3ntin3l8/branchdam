@@ -41,6 +41,7 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		StorageLocationID:    in.StorageLocationID,
 		LifecycleState:       in.LifecycleState,
 		UnlinkedOnly:         in.UnlinkedOnly,
+		IncludeCompanions:    in.IncludeCompanions,
 		UploadedByUserID:     in.UploadedByUserID,
 		Q:                    in.Q,
 		Tag:                  in.Tag,

@@ -1359,6 +1359,11 @@ type Querier interface {
 	// pipeline.RestoreTrashedAsset restores only these, so an export the user
 	// trashed on its own stays in the trash when its master comes back.
 	ListOpenTrashCascadeExports(ctx context.Context, parentNodeID int64) ([]int64, error)
+	// Returns the subset of node_ids (JSON array) that are orphaned companions:
+	// a companion (.srt/.lrf with active non-rejected PROXY_OF, or .xmp with
+	// active non-rejected PROJECT_SIDECAR) that has no live (ACTIVE/HIDDEN)
+	// parent on any such companion edge.
+	ListOrphanedCompanionIDs(ctx context.Context, nodeIds string) ([]int64, error)
 	// Video nodes paired to a DJI .srt node by the same rule as ListUnreadDJITelemetry:
 	// active, non-rejected PROXY_OF from an mp4/mov in the same directory with the
 	// same stem.

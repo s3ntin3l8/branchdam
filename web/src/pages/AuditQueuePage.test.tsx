@@ -464,6 +464,7 @@ describe("AuditQueuePage", () => {
           storageLocationId: 1,
           cameraModel: "Sony A7IV",
           thumbState: "READY",
+          orphanedCompanion: false,
         },
       ],
       total: 1,
