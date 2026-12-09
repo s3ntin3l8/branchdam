@@ -308,7 +308,8 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  // Personal access tokens (admin-only; internal/httpapi/pats.go).
+  // Personal access tokens (internal/httpapi/pats.go). Admins may mint
+  // any grantable scope; non-admins MCP-only tokens.
   listPats: (params: { limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));

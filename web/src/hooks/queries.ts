@@ -114,12 +114,11 @@ export function useMfaDisable() {
 }
 
 // usePats lists the caller's personal access tokens, revoked ones
-// included. PATs are admin-only, so callers gate on useMe().isAdmin.
-export function usePats(options: { enabled?: boolean } = {}) {
+// included. Every signed-in user has their own list.
+export function usePats() {
   return useQuery({
     queryKey: ["pats"],
     queryFn: () => api.listPats({ limit: 200 }),
-    enabled: options.enabled ?? true,
     retry: (failureCount, error) => {
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
       return failureCount < 2;

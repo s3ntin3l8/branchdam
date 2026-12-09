@@ -29,6 +29,17 @@ export async function beforeScene({ context, scene }) {
       await route.fulfill({ response, json: { ...body, locations } });
     });
   }
+  if (scene.name === "account-non-admin") {
+    // The demo only signs in an admin, so report that user as a plain one.
+    await context.route("**/api/v1/me", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), isAdmin: false } });
+    });
+  }
+  if (["account", "account-pats-create", "account-non-admin"].includes(scene.name)) {
+    // The demo's forward-auth user has no users row the token routes can resolve, so the list answers 403.
+    await context.route("**/api/v1/users/me/pats?*", (route) => route.fulfill({ json: { pats: [], total: 0 } }));
+  }
   if (scene.name === "asset-quality-disabled") {
     // Keep the seeded scores available while simulating a disabled worker in the SPA.
     await context.route("**/api/v1/smart-search/status", async (route) => {

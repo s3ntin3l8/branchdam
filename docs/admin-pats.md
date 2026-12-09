@@ -84,11 +84,15 @@ and 401 on the next use of a token they already hold.
 Mint and revoke are written to `actor_audit` (`pat.minted` /
 `pat.revoked`) with the hash prefix, never the plaintext or full hash.
 
-In the web UI, admins manage their own tokens on the **Account
-security** page (`/account`, in the account menu): the list with
-status, last use and expiry, a create form that reveals the plaintext
-once in a dialog only its Done button closes, and revoke with a
-confirmation.
+In the web UI, every signed-in user manages their own tokens on the
+**Account security** page (`/account`, in the account menu): the list
+with status, last use and expiry, a create form that reveals the
+plaintext once in a dialog only its Done button closes, and revoke with
+a confirmation. The create form offers admins every grantable scope and
+other users only the `mcp:*` scopes, for connecting AI assistants over
+MCP. In `auth.mode: forward` this does not work yet: the three token
+routes above answer 403 (`could not resolve user id`,
+[#970](https://github.com/s3ntin3l8/branchDAM/issues/970)).
 
 ## Scope model
 
