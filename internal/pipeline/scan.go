@@ -20,6 +20,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -1157,7 +1158,8 @@ func resolveNodeEdges(ctx context.Context, deps ScanDeps, path string, log *slog
 		log.Warn("pipeline: resolve edges", "path", path, "err", err)
 		return 0
 	}
-	if deps.shouldAutoInherit() && hasEligibleInheritanceParent(edges) {
+	// Companion files are never inheritance targets (ErrIsCompanionFile).
+	if deps.shouldAutoInherit() && !naming.IsCompanion(node.FileName) && hasEligibleInheritanceParent(edges) {
 		if _, err := InheritMetadata(ctx, deps.InheritDeps(), node.ID); err != nil {
 			var rErr *ErrPostWriteRefreshFailed
 			switch {
