@@ -68,6 +68,12 @@ var (
 	ErrAssetHasSuperseded    = errors.New("pipeline: asset has been superseded; restore forbidden")
 	ErrAssetPathCollision    = errors.New("pipeline: another live asset already occupies the restore target path")
 	ErrAssetAlreadyExists    = errors.New("pipeline: original file and trash copy both exist; ambiguous restore")
+
+	// errRestoreUnresolvable marks a storage-location resolution failure in
+	// restoreFromTrash so restoreLinkedExports can tolerate a cascaded
+	// export/companion whose location no longer resolves (matching the
+	// logical-only trash fallback), without swallowing other restore errors.
+	errRestoreUnresolvable = errors.New("unresolvable storage location")
 )
 
 // TrashAsset moves the master file to <root>/.trash/<rel_path>, marks the node
@@ -577,7 +583,7 @@ func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string
 func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog.Logger, ml *moveLog) error {
 	loc, err := guard.Resolve(filePath)
 	if err != nil {
-		return fmt.Errorf("resolve %s: %w", filePath, err)
+		return fmt.Errorf("resolve %s: %w: %w", filePath, errRestoreUnresolvable, err)
 	}
 	if loc.IsVirtual {
 		return nil
@@ -840,10 +846,14 @@ func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storag
 		}
 		if guard != nil && exp.FilePath != "" {
 			if err := restoreFromTrash(guard, exp.FilePath, exp.NodeUuid, log, ml); err != nil {
-				if errors.Is(err, ErrAssetTrashFileMissing) {
+				switch {
+				case errors.Is(err, ErrAssetTrashFileMissing):
 					log.Warn("trash copy for export is missing (TTL expired or never moved); export restored logically only -- re-export may be needed",
 						"exportID", exp.ID, "filePath", exp.FilePath)
-				} else {
+				case errors.Is(err, errRestoreUnresolvable):
+					log.Warn("trash: location for cascaded export/companion does not resolve; restored logically only",
+						"exportID", exp.ID, "filePath", exp.FilePath, "err", err)
+				default:
 					return fmt.Errorf("restore export %s: %w", exp.FilePath, err)
 				}
 			}

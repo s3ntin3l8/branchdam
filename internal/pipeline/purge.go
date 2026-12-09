@@ -137,11 +137,16 @@ func PurgeTrashedAsset(
 			}
 			cp, err := planPurge(guard, comp)
 			if err != nil {
-				if errors.Is(err, ErrPurgeReadOnly) || errors.Is(err, errPurgeUnresolvable) {
-					log.Warn("trash: companion location is read-only or unresolvable; purging logically only",
+				switch {
+				case errors.Is(err, ErrPurgeReadOnly):
+					log.Warn("trash: companion location is read-only; purging logically only",
 						"companionID", comp.ID, "path", comp.FilePath, "err", err)
-					cp = purgePlan{leftover: comp.FilePath}
-				} else {
+					cp = purgePlan{leftovers: planReadOnlyLeftovers(guard, comp)}
+				case errors.Is(err, errPurgeUnresolvable):
+					log.Warn("trash: companion location is unresolvable; purging logically only",
+						"companionID", comp.ID, "path", comp.FilePath, "err", err)
+					cp = purgePlan{leftovers: []string{comp.FilePath}}
+				default:
 					return res, err
 				}
 			}
@@ -269,9 +274,7 @@ func PurgeTrashedAsset(
 				"nodeID", comp.ID, "path", cp.legacy)
 			res.Leftover = append(res.Leftover, cp.legacy)
 		}
-		if cp.leftover != "" {
-			res.Leftover = append(res.Leftover, cp.leftover)
-		}
+		res.Leftover = append(res.Leftover, cp.leftovers...)
 	}
 	for _, p := range res.Removed {
 		log.Info("trash: permanently deleted", "nodeID", nodeID, "path", p)
@@ -290,10 +293,43 @@ type purgePlan struct {
 	// legacy is a legacy-named .trash/ copy that is never unlinked here
 	// (see planPurge); it is reported in PurgeResult.Leftover.
 	legacy string
-	// leftover is a path intentionally left untouched on disk (e.g. a
+	// leftovers are paths intentionally left untouched on disk (e.g. a
 	// companion on a read-only or unresolvable location) and reported in
 	// PurgeResult.Leftover once claimed.
-	leftover string
+	leftovers []string
+}
+
+// planReadOnlyLeftovers finds which on-disk copy (or copies) of a read-only
+// companion exist so PurgeTrashedAsset can report the real leftover path(s)
+// -- including .trash/ copies moved before the location was made read-only --
+// without touching them.
+func planReadOnlyLeftovers(guard *storage.Guard, node sqlcgen.MediaNode) []string {
+	if guard == nil || node.FilePath == "" {
+		return nil
+	}
+	loc, err := guard.Resolve(node.FilePath)
+	if err != nil {
+		return []string{node.FilePath}
+	}
+	rel, err := filepath.Rel(loc.RootPath, node.FilePath)
+	if err != nil || !filepath.IsLocal(rel) {
+		return []string{node.FilePath}
+	}
+	var candidates []string
+	current := trashPathFor(loc.RootPath, rel, node.NodeUuid)
+	candidates = append(candidates, current)
+	if legacy := legacyTrashPathFor(loc.RootPath, rel, node.NodeUuid); legacy != current {
+		candidates = append(candidates, legacy)
+	}
+	candidates = append(candidates, node.FilePath)
+
+	var out []string
+	for _, p := range candidates {
+		if _, statErr := os.Lstat(p); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // planPurge finds node's bytes on disk. No database access.

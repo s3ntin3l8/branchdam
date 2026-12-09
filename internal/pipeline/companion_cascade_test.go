@@ -344,6 +344,68 @@ func TestPurgeCompanionCascade_ReadOnlyAndUnresolvableCompanionDoNotBlockParent(
 		require.Empty(t, open)
 	})
 
+	t.Run("read-only companion with bytes already in .trash/", func(t *testing.T) {
+		env := newCascadeEnvTier(t, "TIER1_LOCAL_SCRATCH")
+		roRoot, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		var roLoc sqlcgen.StorageLocation
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			roLoc, err = q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+				Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: 0,
+			})
+			return err
+		}))
+		require.NoError(t, env.guard.ReloadLocations([]storage.Location{
+			{ID: env.locID, Name: "scratch", RootPath: env.root, Tier: "TIER1_LOCAL_SCRATCH"},
+			{ID: roLoc.ID, Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: false},
+		}))
+
+		parent := companionNode(t, env, "dji/DJI_0004.mp4")
+		xmpPath := filepath.Join(roRoot, "dji/DJI_0004.xmp")
+		require.NoError(t, os.MkdirAll(filepath.Dir(xmpPath), 0o755))
+		require.NoError(t, os.WriteFile(xmpPath, []byte("xmp"), 0o644))
+		info, err := os.Stat(xmpPath)
+		require.NoError(t, err)
+		var xmp sqlcgen.MediaNode
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			xmp, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          uuid.New().String(),
+				StorageLocationID: roLoc.ID,
+				FilePath:          xmpPath,
+				FileName:          "DJI_0004.xmp",
+				FileExt:           ".xmp",
+				SizeBytes:         info.Size(),
+				MtimeUnix:         info.ModTime().Unix(),
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			return err
+		}))
+		env.edge(t, parent.ID, xmp.ID, "PROJECT_SIDECAR", "test", "AUTO_ACCEPTED")
+
+		_, err = TrashAsset(ctx, env.db, env.guard, log, parent.ID, false)
+		require.NoError(t, err)
+		require.NoFileExists(t, xmpPath)
+		expectedTrashCopy := trashPathFor(roRoot, "dji/DJI_0004.xmp", xmp.NodeUuid)
+		require.FileExists(t, expectedTrashCopy)
+
+		// Flip the companion's location to read-only before purge.
+		require.NoError(t, env.guard.ReloadLocations([]storage.Location{
+			{ID: env.locID, Name: "scratch", RootPath: env.root, Tier: "TIER1_LOCAL_SCRATCH"},
+			{ID: roLoc.ID, Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: true},
+		}))
+
+		purgeRes, err := PurgeTrashedAsset(ctx, env.db, env.guard, log, parent.ID, sql.NullInt64{})
+		require.NoError(t, err)
+		require.Len(t, purgeRes.PurgedCompanions, 1)
+		require.Contains(t, purgeRes.Leftover, expectedTrashCopy)
+		require.NotContains(t, purgeRes.Leftover, xmpPath)
+		require.FileExists(t, expectedTrashCopy)
+	})
+
 	t.Run("unresolvable companion location", func(t *testing.T) {
 		env := newCascadeEnvTier(t, "TIER1_LOCAL_SCRATCH")
 		otherRoot, err := filepath.EvalSymlinks(t.TempDir())
@@ -473,4 +535,23 @@ func TestTrashCompanionCascade_UnresolvableCompanionDoesNotBlockParent(t *testin
 	open, err := env.db.Reader.ListOpenTrashCascadeExports(ctx, parent.ID)
 	require.NoError(t, err)
 	require.Equal(t, []int64{srt.ID}, open)
+
+	// Restoring the parent must also succeed: the unresolvable companion
+	// flips back to ACTIVE logically while its bytes stay at srtPath.
+	_, err = RestoreTrashedAsset(ctx, env.db, env.guard, log, parent.ID)
+	require.NoError(t, err)
+	require.FileExists(t, parent.FilePath)
+	require.FileExists(t, srtPath)
+
+	gotParent, err = env.db.Reader.GetMediaNodeByID(ctx, parent.ID)
+	require.NoError(t, err)
+	require.Equal(t, "ACTIVE", gotParent.LifecycleState)
+
+	gotSrt, err = env.db.Reader.GetMediaNodeByID(ctx, srt.ID)
+	require.NoError(t, err)
+	require.Equal(t, "ACTIVE", gotSrt.LifecycleState)
+
+	open, err = env.db.Reader.ListOpenTrashCascadeExports(ctx, parent.ID)
+	require.NoError(t, err)
+	require.Empty(t, open)
 }
