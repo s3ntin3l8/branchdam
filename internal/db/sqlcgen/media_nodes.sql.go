@@ -550,7 +550,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC
@@ -600,6 +600,7 @@ func (q *Queries) GetLatestNodeByPath(ctx context.Context, filePath string) (Med
 		&i.CameraMake,
 		&i.UploadCameraModel,
 		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
 	)
 	return i, err
 }
@@ -612,7 +613,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -662,6 +663,7 @@ func (q *Queries) GetLiveNodeByPath(ctx context.Context, filePath string) (Media
 		&i.CameraMake,
 		&i.UploadCameraModel,
 		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
 	)
 	return i, err
 }
@@ -689,7 +691,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -736,6 +738,7 @@ func (q *Queries) GetMediaNodeByFilePath(ctx context.Context, filePath string) (
 		&i.CameraMake,
 		&i.UploadCameraModel,
 		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
 	)
 	return i, err
 }
@@ -791,7 +794,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE id = ?1
 `
@@ -840,6 +843,7 @@ func (q *Queries) GetMediaNodeByID(ctx context.Context, id int64) (MediaNode, er
 		&i.CameraMake,
 		&i.UploadCameraModel,
 		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
 	)
 	return i, err
 }
@@ -884,7 +888,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE node_uuid = ?1
 `
@@ -931,6 +935,7 @@ func (q *Queries) GetMediaNodeByUUID(ctx context.Context, nodeUuid string) (Medi
 		&i.CameraMake,
 		&i.UploadCameraModel,
 		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
 	)
 	return i, err
 }
@@ -976,7 +981,7 @@ INSERT INTO media_nodes (
     captured_at_unix, camera_make, camera_model, filename_stem,
     camera_serial, lens_model, source_path_hash,
     uploaded_by_user_id, capture_clock_offset_seconds,
-    upload_camera_model, upload_captured_at_unix,
+    upload_camera_model, upload_captured_at_unix, probe_fingerprint,
     first_seen_at, last_seen_at, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
@@ -986,7 +991,7 @@ INSERT INTO media_nodes (
     ?17, ?18, ?19, ?20, ?21, ?22, ?23,
     ?24, COALESCE((SELECT offset_seconds FROM camera_clock_offsets
                   WHERE camera = COALESCE(NULLIF(?21, ''), ?19)), 0),
-    ?25, ?26,
+    ?25, ?26, ?27,
     unixepoch(), unixepoch(), unixepoch(), unixepoch()
 )
 RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -997,7 +1002,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
           uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make,
-          upload_camera_model, upload_captured_at_unix
+          upload_camera_model, upload_captured_at_unix, probe_fingerprint
 `
 
 type InsertMediaNodeParams struct {
@@ -1027,6 +1032,7 @@ type InsertMediaNodeParams struct {
 	UploadedByUserID     sql.NullInt64
 	UploadCameraModel    sql.NullString
 	UploadCapturedAtUnix sql.NullInt64
+	ProbeFingerprint     string
 }
 
 func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams) (MediaNode, error) {
@@ -1057,6 +1063,7 @@ func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams
 		arg.UploadedByUserID,
 		arg.UploadCameraModel,
 		arg.UploadCapturedAtUnix,
+		arg.ProbeFingerprint,
 	)
 	var i MediaNode
 	err := row.Scan(
@@ -1098,6 +1105,7 @@ func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams
 		&i.CameraMake,
 		&i.UploadCameraModel,
 		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
 	)
 	return i, err
 }
@@ -1390,7 +1398,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1457,6 +1465,7 @@ func (q *Queries) ListLiveNodesByDocumentID(ctx context.Context, arg ListLiveNod
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -1479,7 +1488,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -1535,6 +1544,7 @@ func (q *Queries) ListLiveNodesByFastHash(ctx context.Context, fastHash *string)
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -1557,7 +1567,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1624,6 +1634,7 @@ func (q *Queries) ListLiveNodesByFileName(ctx context.Context, arg ListLiveNodes
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -1646,7 +1657,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -1713,6 +1724,7 @@ func (q *Queries) ListLiveNodesByFilenameStem(ctx context.Context, arg ListLiveN
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -1806,7 +1818,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -2064,6 +2076,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -2104,7 +2117,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -2385,6 +2398,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -2470,7 +2484,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -2530,6 +2544,7 @@ func (q *Queries) ListMissingNodesByFastHash(ctx context.Context, fastHash *stri
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -2820,7 +2835,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE (camera_serial = ?1
        OR (camera_model = ?2
@@ -2896,6 +2911,7 @@ func (q *Queries) ListTier3Candidates(ctx context.Context, arg ListTier3Candidat
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -2918,7 +2934,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint
 FROM media_nodes
 WHERE original_document_id = ?1
   AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -2988,6 +3004,7 @@ func (q *Queries) ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -3411,6 +3428,22 @@ type UpdateMediaNodePHashParams struct {
 // UpdateMediaNodePromotedColumns.
 func (q *Queries) UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error {
 	_, err := q.db.ExecContext(ctx, updateMediaNodePHash, arg.ID, arg.Phash)
+	return err
+}
+
+const updateMediaNodeProbeFingerprint = `-- name: UpdateMediaNodeProbeFingerprint :exec
+UPDATE media_nodes
+SET probe_fingerprint = ?2, updated_at = unixepoch()
+WHERE id = ?1
+`
+
+type UpdateMediaNodeProbeFingerprintParams struct {
+	ID               int64
+	ProbeFingerprint string
+}
+
+func (q *Queries) UpdateMediaNodeProbeFingerprint(ctx context.Context, arg UpdateMediaNodeProbeFingerprintParams) error {
+	_, err := q.db.ExecContext(ctx, updateMediaNodeProbeFingerprint, arg.ID, arg.ProbeFingerprint)
 	return err
 }
 

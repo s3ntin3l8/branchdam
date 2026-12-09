@@ -215,9 +215,12 @@ func RunScan(ctx context.Context, deps ScanDeps, location storage.Location) (int
 }
 
 // RunSweep is RunScan's low-priority differential counterpart (#60): a file
-// whose (mtime_unix, size_bytes) still match its stored node is
-// TouchMediaNode'd directly and never opened, hashed, or routed through
-// Commit; a changed or new file takes the ordinary hash+Commit path.
+// whose (mtime_unix, size_bytes) still match its stored ACTIVE node is
+// TouchMediaNode'd directly without opening, hashing, or routing through
+// Commit, unless its stored probe_fingerprint is stale (or an XMP sidecar
+// changed), in which case it is submitted with skipFullHash=true so metadata is
+// re-read without re-computing full_hash. A changed or new file takes the
+// ordinary hash+Commit path.
 // Creates a scan_jobs row with kind='INCREMENTAL' and reuses the exact same
 // clean-completion-gated MISSING sweep and #89 node_metadata pruning as a
 // full scan -- see runScan's differential parameter and sweep.go's
@@ -581,7 +584,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 						return err
 					}
 					if deps.ProbePool == nil {
-						probeFile(jobCtx, deps, rec, hashed)
+						probeFile(jobCtx, deps, rec, hashed, skipFullHash)
 						deliver(jobCtx, hashed)
 						finish()
 						return nil
@@ -595,7 +598,7 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 					handedOff := deps.ProbePool.SubmitWait(jobCtx, workers.Job[string]{
 						Key: rec.Path,
 						Run: func(probeCtx context.Context) error {
-							probeFile(probeCtx, deps, rec, hashed)
+							probeFile(probeCtx, deps, rec, hashed, skipFullHash)
 							deliver(probeCtx, hashed)
 							finish()
 							return nil
@@ -678,6 +681,10 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 
 			if differential {
 				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
+					if fp := deps.probeFingerprint(); fp != "" && node.ProbeFingerprint != fp {
+						submit(rec, true)
+						return nil
+					}
 					touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix())
 					return nil
 				}
@@ -1278,7 +1285,7 @@ func ProcessFile(ctx context.Context, deps ScanDeps, location storage.Location, 
 	if err != nil {
 		return nil, err
 	}
-	probeFile(ctx, deps, rec, result)
+	probeFile(ctx, deps, rec, result, opt.skipFullHash)
 	return result, nil
 }
 
@@ -1386,7 +1393,10 @@ func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Lo
 // degrade gracefully (spec directive 9.4) -- it returns nothing, so a single
 // unreadable tag or a missing ffmpeg never fails the file. It runs on the
 // probe pool's worker, outside any database transaction.
-func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *Result) {
+func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *Result, skipFullHash bool) {
+	if fp := deps.probeFingerprint(); fp != "" {
+		result.ProbeFingerprint = fp
+	}
 	ext := result.FileExt
 
 	var phashOrientation int
@@ -1419,7 +1429,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 		}
 	}
 
-	if deps.Prober != nil && mediatype.IsImage(ext) && !deps.DisablePerceptualHash {
+	if deps.Prober != nil && mediatype.IsImage(ext) && !deps.DisablePerceptualHash && (!skipFullHash || !phashStillValid(ctx, deps, rec)) {
 		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 		ph, err := deps.Prober.ExtractPHashWithOrientation(phCtx, rec.Path, phashOrientation)
 		cancel()
@@ -1516,6 +1526,13 @@ func (d ScanDeps) logOrDiscard() *slog.Logger {
 		return d.Log
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+func (d ScanDeps) probeFingerprint() string {
+	if d.Prober == nil {
+		return ""
+	}
+	return d.Prober.Fingerprint()
 }
 
 // resolveCaptureZone reads a zone-less capture time in its zone (see

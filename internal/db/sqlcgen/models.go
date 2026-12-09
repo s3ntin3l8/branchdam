@@ -319,6 +319,7 @@ type MediaNode struct {
 	CameraMake                sql.NullString
 	UploadCameraModel         sql.NullString
 	UploadCapturedAtUnix      sql.NullInt64
+	ProbeFingerprint          string
 }
 
 type MediaNodesFt struct {
