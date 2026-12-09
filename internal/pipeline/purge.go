@@ -315,19 +315,25 @@ func planReadOnlyLeftovers(guard *storage.Guard, node sqlcgen.MediaNode) []strin
 	if err != nil || !filepath.IsLocal(rel) {
 		return []string{node.FilePath}
 	}
-	var candidates []string
+	var trashCandidates []string
 	current := trashPathFor(loc.RootPath, rel, node.NodeUuid)
-	candidates = append(candidates, current)
+	trashCandidates = append(trashCandidates, current)
 	if legacy := legacyTrashPathFor(loc.RootPath, rel, node.NodeUuid); legacy != current {
-		candidates = append(candidates, legacy)
+		trashCandidates = append(trashCandidates, legacy)
 	}
-	candidates = append(candidates, node.FilePath)
 
 	var out []string
-	for _, p := range candidates {
+	for _, p := range trashCandidates {
 		if _, statErr := os.Lstat(p); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
 			out = append(out, p)
 		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	// No .trash/ copy exists (logical-only trash); report the original path if present.
+	if _, statErr := os.Lstat(node.FilePath); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+		out = append(out, node.FilePath)
 	}
 	return out
 }

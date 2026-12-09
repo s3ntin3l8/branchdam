@@ -851,8 +851,9 @@ func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storag
 					log.Warn("trash copy for export is missing (TTL expired or never moved); export restored logically only -- re-export may be needed",
 						"exportID", exp.ID, "filePath", exp.FilePath)
 				case errors.Is(err, errRestoreUnresolvable):
-					log.Warn("trash: location for cascaded export/companion does not resolve; restored logically only",
+					log.Warn("trash: location for cascaded export/companion does not resolve; leaving TRASHED so any .trash/ copy stays accounted for",
 						"exportID", exp.ID, "filePath", exp.FilePath, "err", err)
+					continue
 				default:
 					return fmt.Errorf("restore export %s: %w", exp.FilePath, err)
 				}
