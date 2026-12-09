@@ -28,6 +28,11 @@ var (
 	// original path (a Tier-3 trash is logical-only) but the file there is
 	// not the one the node recorded, or a live node now owns that path.
 	ErrPurgeFileChanged = errors.New("pipeline: the file at the asset's path changed since it was trashed; not deleting it")
+
+	// errPurgeUnresolvable marks a storage-location resolution failure in
+	// planPurge so a companion on an unmounted/removed location can be purged
+	// logically without blocking the parent's purge.
+	errPurgeUnresolvable = errors.New("unresolvable storage location")
 )
 
 // PurgeResult reports what PurgeTrashedAsset removed.
@@ -48,8 +53,10 @@ type PurgeResult struct {
 // PurgeTrashedAsset permanently deletes a TRASHED node: it unlinks the
 // node's bytes and records the node in node_purges, which hides it from
 // every asset list and makes restore refuse it. The row itself stays
-// (invariant 1). Only this node is purged; exports its trash cascaded over
-// stay trashed and restorable on their own.
+// (invariant 1). Cascaded companions (open trash_cascades row from this
+// parent, still TRASHED) are purged with the parent and listed in
+// PurgeResult.PurgedCompanions; cascaded exports still are not and stay
+// trashed and restorable on their own.
 //
 // The bytes are the node's .trash/ copy (a legacy-named copy is left to
 // the retention purge, see planPurge). A Tier-3
@@ -57,8 +64,11 @@ type PurgeResult struct {
 // bytes are still at the original path: that file is unlinked only when no
 // live node owns the path and its size and mtime still match the node, so
 // a file re-ingested or replaced there is never deleted
-// (ErrPurgeFileChanged). A read-only location is refused before any disk
-// access; a virtual one has no bytes. Every unlink goes through guard.
+// (ErrPurgeFileChanged). For the parent node, a read-only location is
+// refused before any disk access; a virtual one has no bytes. A cascaded
+// companion whose location is read-only or unresolvable does not block
+// the parent's purge: it is recorded purged logically (cascade closed)
+// and its bytes on disk are left untouched. Every unlink goes through guard.
 //
 // Order (skill section 1: no file I/O held on the writer if avoidable):
 // the .trash/ copies are found outside any transaction; a short writer
@@ -125,7 +135,13 @@ func PurgeTrashedAsset(
 			}
 			cp, err := planPurge(guard, comp)
 			if err != nil {
-				return res, err
+				if errors.Is(err, ErrPurgeReadOnly) || errors.Is(err, errPurgeUnresolvable) {
+					log.Warn("trash: companion location is read-only or unresolvable; purging logically only",
+						"companionID", comp.ID, "path", comp.FilePath, "err", err)
+					cp = purgePlan{}
+				} else {
+					return res, err
+				}
 			}
 			compPlans[comp.ID] = compPurgeTarget{node: comp, plan: cp}
 		}
@@ -279,7 +295,7 @@ func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) 
 	}
 	loc, err := guard.Resolve(node.FilePath)
 	if err != nil {
-		return plan, fmt.Errorf("resolve storage location for %s: %w", node.FilePath, err)
+		return plan, fmt.Errorf("resolve storage location for %s: %w: %w", node.FilePath, errPurgeUnresolvable, err)
 	}
 	if loc.IsVirtual {
 		return plan, nil

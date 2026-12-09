@@ -59,27 +59,8 @@ func (q *Queries) GetTrashedNodeTrashTime(ctx context.Context, nodeUuid string) 
 	return i, err
 }
 
-const recordNodeTrashed = `-- name: RecordNodeTrashed :exec
-
-INSERT INTO node_trash_times (node_id, trashed_at)
-VALUES (?1, unixepoch())
-ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at
-`
-
-// node_trash_times: when each node was trashed (migration 00040). The
-// trash purge worker ages .trash/ copies by this value instead of by file
-// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the
-// file's original (old) time.
-// pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
-// same transaction, for the master and for every export/companion the trash
-// cascades over. Upsert: a node restored and trashed again restarts its
-// retention window.
-func (q *Queries) RecordNodeTrashed(ctx context.Context, nodeID int64) error {
-	_, err := q.db.ExecContext(ctx, recordNodeTrashed, nodeID)
-	return err
-}
-
 const recordNodeTrashedAt = `-- name: RecordNodeTrashedAt :exec
+
 INSERT INTO node_trash_times (node_id, trashed_at)
 VALUES (?1, ?2)
 ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at
@@ -90,9 +71,15 @@ type RecordNodeTrashedAtParams struct {
 	TrashedAt sql.NullInt64
 }
 
-// Variant of RecordNodeTrashed taking an explicit trashed_at timestamp so a
-// parent and its cascaded companions/exports record the exact same trash time
-// and expire in the same retention purge pass.
+// node_trash_times: when each node was trashed (migration 00040). The
+// trash purge worker ages .trash/ copies by this value instead of by file
+// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the
+// file's original (old) time.
+// pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
+// same transaction, for the master and for every export/companion the trash
+// cascades over. Passing the same trashed_at guarantees they expire in the
+// same retention purge pass. Upsert: a node restored and trashed again restarts
+// its retention window.
 func (q *Queries) RecordNodeTrashedAt(ctx context.Context, arg RecordNodeTrashedAtParams) error {
 	_, err := q.db.ExecContext(ctx, recordNodeTrashedAt, arg.NodeID, arg.TrashedAt)
 	return err

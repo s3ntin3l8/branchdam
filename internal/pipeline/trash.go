@@ -326,12 +326,6 @@ func restoreTrashedAssetTx(
 	return updated, nil
 }
 
-// markTrashed flips nodeID to TRASHED and records when, in the caller's
-// transaction.
-func markTrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
-	return markTrashedAt(ctx, q, nodeID, clock.Unix())
-}
-
 // markTrashedAt flips nodeID to TRASHED and records trashedAt in
 // node_trash_times, in the caller's transaction. Passing the same trashedAt
 // for a parent and its cascaded companions/exports guarantees they expire in
@@ -349,7 +343,7 @@ func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt in
 	return nil
 }
 
-// markUntrashed is markTrashed's inverse: ACTIVE again, trash time cleared.
+// markUntrashed is markTrashedAt's inverse: ACTIVE again, trash time cleared.
 func markUntrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
 	if err := q.UntrashNode(ctx, nodeID); err != nil {
 		return fmt.Errorf("untrash node: %w", err)

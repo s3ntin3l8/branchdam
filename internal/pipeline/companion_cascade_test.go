@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/prune"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 func companionNode(t *testing.T, env *cascadeEnv, rel string) sqlcgen.MediaNode {
@@ -271,4 +272,137 @@ func TestCommitSupersede_CarriesCompanionEdgesAndPreservesRejected(t *testing.T)
 	})
 	require.NoError(t, err)
 	require.Equal(t, "REJECTED", lrfEdge.ReviewState)
+}
+
+func TestPurgeCompanionCascade_ReadOnlyAndUnresolvableCompanionDoNotBlockParent(t *testing.T) {
+	ctx := context.Background()
+	log := testLogger()
+
+	t.Run("read-only companion location", func(t *testing.T) {
+		env := newCascadeEnvTier(t, "TIER1_LOCAL_SCRATCH")
+		roRoot, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		var roLoc sqlcgen.StorageLocation
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			roLoc, err = q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+				Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: 1,
+			})
+			return err
+		}))
+		require.NoError(t, env.guard.ReloadLocations([]storage.Location{
+			{ID: env.locID, Name: "scratch", RootPath: env.root, Tier: "TIER1_LOCAL_SCRATCH"},
+			{ID: roLoc.ID, Name: "ro-exports", RootPath: roRoot, Tier: "TIER2_EXPORTS", ReadOnly: true},
+		}))
+
+		parent := companionNode(t, env, "dji/DJI_0001.mp4")
+		xmpPath := filepath.Join(roRoot, "dji/DJI_0001.xmp")
+		require.NoError(t, os.MkdirAll(filepath.Dir(xmpPath), 0o755))
+		require.NoError(t, os.WriteFile(xmpPath, []byte("xmp"), 0o644))
+		info, err := os.Stat(xmpPath)
+		require.NoError(t, err)
+		var xmp sqlcgen.MediaNode
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			xmp, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          uuid.New().String(),
+				StorageLocationID: roLoc.ID,
+				FilePath:          xmpPath,
+				FileName:          "DJI_0001.xmp",
+				FileExt:           ".xmp",
+				SizeBytes:         info.Size(),
+				MtimeUnix:         info.ModTime().Unix(),
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			return err
+		}))
+		env.edge(t, parent.ID, xmp.ID, "PROJECT_SIDECAR", "test", "AUTO_ACCEPTED")
+
+		_, err = TrashAsset(ctx, env.db, env.guard, log, parent.ID, false)
+		require.NoError(t, err)
+		require.NoFileExists(t, parent.FilePath)
+		require.FileExists(t, xmpPath)
+
+		purgeRes, err := PurgeTrashedAsset(ctx, env.db, env.guard, log, parent.ID, sql.NullInt64{})
+		require.NoError(t, err)
+		require.Len(t, purgeRes.PurgedCompanions, 1)
+		require.Equal(t, xmp.ID, purgeRes.PurgedCompanions[0].ID)
+
+		parentPurged, err := env.db.Reader.IsNodePurged(ctx, parent.ID)
+		require.NoError(t, err)
+		require.True(t, parentPurged)
+		xmpPurged, err := env.db.Reader.IsNodePurged(ctx, xmp.ID)
+		require.NoError(t, err)
+		require.True(t, xmpPurged)
+		require.FileExists(t, xmpPath)
+
+		open, err := env.db.Reader.ListOpenTrashCascadeExports(ctx, parent.ID)
+		require.NoError(t, err)
+		require.Empty(t, open)
+	})
+
+	t.Run("unresolvable companion location", func(t *testing.T) {
+		env := newCascadeEnvTier(t, "TIER1_LOCAL_SCRATCH")
+		otherRoot, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		var otherLoc sqlcgen.StorageLocation
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			otherLoc, err = q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+				Name: "other", RootPath: otherRoot, Tier: "TIER1_LOCAL_SCRATCH",
+			})
+			return err
+		}))
+		require.NoError(t, env.guard.ReloadLocations([]storage.Location{
+			{ID: env.locID, Name: "scratch", RootPath: env.root, Tier: "TIER1_LOCAL_SCRATCH"},
+			{ID: otherLoc.ID, Name: "other", RootPath: otherRoot, Tier: "TIER1_LOCAL_SCRATCH"},
+		}))
+
+		parent := companionNode(t, env, "dji/DJI_0002.mp4")
+		srtPath := filepath.Join(otherRoot, "dji/DJI_0002.srt")
+		require.NoError(t, os.MkdirAll(filepath.Dir(srtPath), 0o755))
+		require.NoError(t, os.WriteFile(srtPath, []byte("srt"), 0o644))
+		info, err := os.Stat(srtPath)
+		require.NoError(t, err)
+		var srt sqlcgen.MediaNode
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			var err error
+			srt, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          uuid.New().String(),
+				StorageLocationID: otherLoc.ID,
+				FilePath:          srtPath,
+				FileName:          "DJI_0002.srt",
+				FileExt:           ".srt",
+				SizeBytes:         info.Size(),
+				MtimeUnix:         info.ModTime().Unix(),
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			return err
+		}))
+		env.edge(t, parent.ID, srt.ID, "PROXY_OF", "test", "AUTO_ACCEPTED")
+
+		_, err = TrashAsset(ctx, env.db, env.guard, log, parent.ID, false)
+		require.NoError(t, err)
+
+		// Drop otherLoc from guard so the companion's location is now unresolvable.
+		require.NoError(t, env.guard.ReloadLocations([]storage.Location{
+			{ID: env.locID, Name: "scratch", RootPath: env.root, Tier: "TIER1_LOCAL_SCRATCH"},
+		}))
+
+		purgeRes, err := PurgeTrashedAsset(ctx, env.db, env.guard, log, parent.ID, sql.NullInt64{})
+		require.NoError(t, err)
+		require.Len(t, purgeRes.PurgedCompanions, 1)
+		require.Equal(t, srt.ID, purgeRes.PurgedCompanions[0].ID)
+
+		parentPurged, err := env.db.Reader.IsNodePurged(ctx, parent.ID)
+		require.NoError(t, err)
+		require.True(t, parentPurged)
+		srtPurged, err := env.db.Reader.IsNodePurged(ctx, srt.ID)
+		require.NoError(t, err)
+		require.True(t, srtPurged)
+	})
 }

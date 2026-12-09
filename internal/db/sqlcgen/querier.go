@@ -1867,12 +1867,9 @@ type Querier interface {
 	// file's original (old) time.
 	// pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
 	// same transaction, for the master and for every export/companion the trash
-	// cascades over. Upsert: a node restored and trashed again restarts its
-	// retention window.
-	RecordNodeTrashed(ctx context.Context, nodeID int64) error
-	// Variant of RecordNodeTrashed taking an explicit trashed_at timestamp so a
-	// parent and its cascaded companions/exports record the exact same trash time
-	// and expire in the same retention purge pass.
+	// cascades over. Passing the same trashed_at guarantees they expire in the
+	// same retention purge pass. Upsert: a node restored and trashed again restarts
+	// its retention window.
 	RecordNodeTrashedAt(ctx context.Context, arg RecordNodeTrashedAtParams) error
 	// A re-hash of node ?1's asserted value ?2 could not read the file: ERROR,
 	// retried after the worker's RetryAfter. ERROR keeps both an earlier
