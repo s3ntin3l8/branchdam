@@ -224,7 +224,8 @@ type ListLocationSuggestionCandidatesRow struct {
 // (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
 // targeting the node from a locatable photo or video source -- its location
 // comes from that parent; an export of a project file stays a candidate
-// because the project file cannot be located). A node whose own
+// because project files are not located automatically, so the export has
+// nothing to inherit unless a person locates the project by hand). A node whose own
 // GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
 // tag, but there is no point in it.
 // Keyset-paged by node id, like the geotag pass.

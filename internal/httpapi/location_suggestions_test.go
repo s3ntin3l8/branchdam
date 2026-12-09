@@ -849,4 +849,20 @@ func TestExpiredLocatedSuggestionReportsAlreadyLocated(t *testing.T) {
 		assert.Contains(t, rr.Body.String(), "the asset already has a location", "%s body", action)
 		assert.NotContains(t, rr.Body.String(), "capture clock changed", "%s body", action)
 	}
+
+	// Clearing the asset's location leaves the suggestion expired; stale
+	// decisions must report the neutral expiry rather than blaming the clock.
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		cleared, err := geotag.ClearUserLocationTx(ctx, q, nodeID)
+		require.True(t, cleared)
+		return err
+	}))
+
+	for _, action := range []string{"confirm", "reject"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/%s", suggestionID, action), adminCookie, nil))
+		require.Equal(t, http.StatusConflict, rr.Code, "%s body: %s", action, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), "the suggestion expired and is no longer open for review", "%s body", action)
+		assert.NotContains(t, rr.Body.String(), "capture clock changed", "%s body", action)
+	}
 }

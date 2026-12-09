@@ -257,7 +257,7 @@ func checkSuggestionActive(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.
 		if err := assertUnlocated(ctx, q, row.NodeID); err != nil {
 			return err
 		}
-		return huma.Error409Conflict("capture clock changed since the location was suggested")
+		return huma.Error409Conflict("the suggestion expired and is no longer open for review")
 	}
 	return nil
 }
