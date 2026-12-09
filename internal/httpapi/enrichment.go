@@ -236,7 +236,7 @@ func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, f
 			return entryOf(enrichNotApplicable, "the transcript has no speech"), nil
 		}
 	}
-	// A transcript that is pending or off: the summary waits for it.
+	// A transcript that is still pending: the summary waits for it.
 	if !enabled {
 		return entryOf(enrichDisabled, ""), nil
 	}

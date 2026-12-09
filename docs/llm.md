@@ -130,7 +130,8 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 
 `GET /api/v1/assets/{id}/enrichment` reports an asset's `summary` state next to the other
 enrichments (see [transcription.md](transcription.md#per-asset-status)); it waits for a
-finished transcript.
+finished transcript, and reports `notApplicable` ("transcription is off") while
+transcription is off.
 
 The health check sends the bearer key, so the status route only pings, and
 Test connection only runs, while `llm.enabled` is on. Turn the LLM on, then
