@@ -199,11 +199,16 @@ const MCP_SCOPE_OPTIONS: ScopeOption[] = [
   { value: "mcp:enrich", label: "mcp:enrich", hint: "AI assistants: tag and annotation writes" },
 ];
 
-function patStatus(pat: Pat, nowSec: number): "active" | "revoked" | "expired" {
+// patStatus mirrors what the server accepts: a token with any non-MCP scope
+// stops authenticating once its owner is no longer an admin.
+function patStatus(pat: Pat, nowSec: number, isAdmin: boolean): "active" | "revoked" | "expired" | "needsAdmin" {
   if (pat.revokedAt) return "revoked";
   if (pat.expiresAt && pat.expiresAt <= nowSec) return "expired";
+  if (!isAdmin && !pat.scopes.every((s) => s.startsWith("mcp:"))) return "needsAdmin";
   return "active";
 }
+
+const STATUS_LABEL = { revoked: "Revoked", expired: "Expired", needsAdmin: "Inactive (needs admin)" };
 
 // endOfDayUnix turns a yyyy-mm-dd date input into unix seconds at the end
 // of that day in the viewer's time zone (so "expires on the 3rd" means it
@@ -269,7 +274,7 @@ function PatSection({ isAdmin }: { isAdmin: boolean }) {
                 </thead>
                 <tbody className="divide-y divide-neutral-800/60">
                   {pats.data.pats.map((pat) => {
-                    const status = patStatus(pat, nowSec);
+                    const status = patStatus(pat, nowSec, isAdmin);
                     return (
                       <tr key={pat.id}>
                         <td className="px-3 py-2">
@@ -291,7 +296,7 @@ function PatSection({ isAdmin }: { isAdmin: boolean }) {
                             </span>
                           ) : (
                             <span className="rounded bg-neutral-800/80 px-2 py-0.5 text-xs text-neutral-400">
-                              {status === "revoked" ? "Revoked" : "Expired"}
+                              {STATUS_LABEL[status]}
                             </span>
                           )}
                         </td>

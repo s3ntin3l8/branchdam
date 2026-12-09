@@ -371,6 +371,12 @@
       "padding": 16
     },
     {
+      "name": "account-non-admin",
+      "path": "/account",
+      "tags": ["check", "audit"],
+      "settle": "text=/No tokens yet\\.|available to administrators/"
+    },
+    {
       "name": "audit-queue",
       "path": "/audit",
       "tags": ["presentation", "check", "audit"]
