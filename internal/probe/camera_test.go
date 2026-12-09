@@ -107,6 +107,77 @@ func TestExifCameraIdentityFallbacks(t *testing.T) {
 			wantMake: "Canon",
 		},
 		{
+			name: "GoPro HERO13 Black: make from the GoPro tracks, GPMF serial not read",
+			row: map[string]any{
+				"QuickTime:Model":              "HERO13 Black",
+				"QuickTime:CameraSerialNumber": "C3531325432988",
+				"QuickTime:FirmwareVersion":    "H24.01.02.10.00",
+				"QuickTime:CompressorName":     "GoPro H.265 encoder",
+				"QuickTime:HandlerDescription": "GoPro MET",
+			},
+			wantMake: "GoPro", wantModel: "HERO13 Black",
+		},
+		{
+			name: "GoPro AVC clip identified by its compressor alone",
+			row: map[string]any{
+				"QuickTime:Model":          "HERO9 Black",
+				"QuickTime:CompressorName": "GoPro AVC encoder",
+			},
+			wantMake: "GoPro", wantModel: "HERO9 Black",
+		},
+		{
+			name: "GoPro clip identified by its metadata track alone",
+			row: map[string]any{
+				"QuickTime:Model":              "HERO12 Black",
+				"QuickTime:HandlerDescription": "GoPro MET",
+			},
+			wantMake: "GoPro", wantModel: "HERO12 Black",
+		},
+		{
+			name: "remuxed HERO clip keeps its make from the model name",
+			row: map[string]any{
+				"QuickTime:Model":              "HERO11 Black",
+				"QuickTime:CompressorName":     "Lavf60.16.100",
+				"QuickTime:HandlerDescription": "VideoHandler",
+			},
+			wantMake: "GoPro", wantModel: "HERO11 Black",
+		},
+		{
+			name:     "remuxed GoPro Max clip keeps its make from the model name",
+			row:      map[string]any{"QuickTime:Model": "GoPro Max"},
+			wantMake: "GoPro", wantModel: "GoPro Max",
+		},
+		{
+			name:      "a model merely starting with HERO is not a GoPro",
+			row:       map[string]any{"QuickTime:Model": "HEROIC X"},
+			wantModel: "HEROIC X",
+		},
+		{
+			name: "a name merely starting with GoPro is not a GoPro track",
+			row: map[string]any{
+				"QuickTime:Model":          "X1",
+				"QuickTime:CompressorName": "GoProX encoder",
+			},
+			wantModel: "X1",
+		},
+		{
+			name: "model-only pair from another vendor gets no GoPro make",
+			row: map[string]any{
+				"QuickTime:Model":          "Pixel 8",
+				"QuickTime:CompressorName": "AVC Coding",
+			},
+			wantModel: "Pixel 8",
+		},
+		{
+			name: "a stated make is never replaced by GoPro",
+			row: map[string]any{
+				"QuickTime:Make":           "Acme",
+				"QuickTime:Model":          "Cam 1",
+				"QuickTime:CompressorName": "GoPro AVC encoder",
+			},
+			wantMake: "Acme", wantModel: "Cam 1",
+		},
+		{
 			name:     "non-DJI encoder is ignored",
 			row:      map[string]any{"QuickTime:Encoder": "Lavf60.16.100"},
 			wantMake: "", wantModel: "",
