@@ -79,6 +79,31 @@ func (q *Queries) CountFaceScanStates(ctx context.Context) ([]CountFaceScanState
 	return items, nil
 }
 
+const countUnnamedFaceClustersBelowMin = `-- name: CountUnnamedFaceClustersBelowMin :one
+SELECT COUNT(*) FROM face_clusters c
+WHERE c.hidden = ?1 AND c.person_name IS NULL
+  AND (SELECT COUNT(*) FROM face_appearances a
+       JOIN media_nodes ln ON ln.id = a.node_id
+        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED'))
+      BETWEEN 1 AND CAST(?2 AS INTEGER) - 1
+`
+
+type CountUnnamedFaceClustersBelowMinParams struct {
+	Hidden   int64
+	MinCount int64
+}
+
+// Unnamed clusters ListFaceClusterSummaries leaves out for having fewer
+// than min_count live members (but at least one), so the people page can
+// say how many people it is not showing. Counted like that page's count.
+func (q *Queries) CountUnnamedFaceClustersBelowMin(ctx context.Context, arg CountUnnamedFaceClustersBelowMinParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnnamedFaceClustersBelowMin, arg.Hidden, arg.MinCount)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAllFaceAppearances = `-- name: DeleteAllFaceAppearances :many
 DELETE FROM face_appearances RETURNING id
 `

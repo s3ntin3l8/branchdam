@@ -272,6 +272,18 @@ WHERE (c.hidden = sqlc.arg('hidden'))
 ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 
+-- name: CountUnnamedFaceClustersBelowMin :one
+-- Unnamed clusters ListFaceClusterSummaries leaves out for having fewer
+-- than min_count live members (but at least one), so the people page can
+-- say how many people it is not showing. Counted like that page's count.
+SELECT COUNT(*) FROM face_clusters c
+WHERE c.hidden = sqlc.arg('hidden') AND c.person_name IS NULL
+  AND (SELECT COUNT(*) FROM face_appearances a
+       JOIN media_nodes ln ON ln.id = a.node_id
+        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED'))
+      BETWEEN 1 AND CAST(sqlc.arg('min_count') AS INTEGER) - 1;
+
 -- name: ListFaceClusterAppearances :many
 SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a.last_ms,
        a.frames, a.state, a.assigned_by, a.similarity

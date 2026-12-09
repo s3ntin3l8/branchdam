@@ -15,6 +15,8 @@ import path from "node:path";
  *           people, as faces_proxy tags), one of them a proposal awaiting review
  *   Ben     named, three faces, one of them a proposal awaiting review
  *   two unnamed groups of strangers, and one hidden group
+ *   one stranger seen only once, left off the people page until
+ *           "Show people seen once" (minAppearances)
  */
 
 // The model the server's config defaults to (internal/config): face data of
@@ -71,6 +73,14 @@ export const DEMO_PEOPLE = [
     faces: [
       { file: "DSC01204.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.5, 0.3, 0.6, 0.48] },
       { file: "DSC01205.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.52, 0.32, 0.62, 0.5] },
+    ],
+  },
+  {
+    name: null,
+    seenOnce: true,
+    colour: "0xC9B46B",
+    faces: [
+      { file: "DSC01404.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.38, 0.26, 0.5, 0.48] },
     ],
   },
 ];

@@ -232,6 +232,10 @@ type Querier interface {
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
 	// How many nodes ListTranscribeScanCandidates would still return (status).
 	CountTranscribeScanBacklog(ctx context.Context, arg CountTranscribeScanBacklogParams) (int64, error)
+	// Unnamed clusters ListFaceClusterSummaries leaves out for having fewer
+	// than min_count live members (but at least one), so the people page can
+	// say how many people it is not showing. Counted like that page's count.
+	CountUnnamedFaceClustersBelowMin(ctx context.Context, arg CountUnnamedFaceClustersBelowMinParams) (int64, error)
 	CountUserPATs(ctx context.Context, userID int64) (int64, error)
 	// Local auth queries. The handlers in internal/httpapi/local_auth.go
 	// and the middleware in internal/auth/session.go both go through these --

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -87,7 +88,8 @@ func TestFaceRoutes(t *testing.T) {
 	}
 
 	type clustersOut struct {
-		Clusters []faceClusterDTO `json:"clusters"`
+		Clusters            []faceClusterDTO `json:"clusters"`
+		BelowMinAppearances int64            `json:"belowMinAppearances"`
 	}
 	list := getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters?minAppearances=1", bobCookie, nil))
 	require.Len(t, list.Clusters, 2)
@@ -97,6 +99,11 @@ func TestFaceRoutes(t *testing.T) {
 	// minAppearances=2 (the default) hides one-off strangers.
 	byDefault := getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters", bobCookie, nil))
 	require.Len(t, byDefault.Clusters, 1)
+	// ...but says how many it left out, so the page is never silently empty.
+	assert.Equal(t, int64(1), byDefault.BelowMinAppearances)
+	assert.Equal(t, int64(0), list.BelowMinAppearances, "minAppearances=1 leaves nobody out")
+	onlyNamed := getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters?named=yes", bobCookie, nil))
+	assert.Equal(t, int64(0), onlyNamed.BelowMinAppearances, "named=yes never counts unnamed people")
 
 	// MCP read tokens read; assistants cannot write.
 	rr := do(bearerJSON(http.MethodGet, "/api/v1/faces/clusters", readToken, ""))
@@ -247,4 +254,70 @@ func TestRejectLastFaceAuditsRemoval(t *testing.T) {
 		}
 	}
 	assert.True(t, found, "face.forgotten audit for the emptied person")
+}
+
+// TestFaceClustersBelowMinAppearances: belowMinAppearances counts exactly the
+// unnamed people the list leaves out: a named person seen once is listed, not
+// counted, and a face on a trashed asset counts for nobody.
+func TestFaceClustersBelowMinAppearances(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+
+	// person 1 in clips 0 and 1; person 2 once (clip 2); person 3 once (clip 3),
+	// then named; person 4 only on a trashed clip (4).
+	people := []int{1, 1, 2, 3, 4}
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "f", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		for i, p := range people {
+			state := "ACTIVE"
+			if p == 4 {
+				state = "TRASHED"
+			}
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("00000000-0000-4000-8000-0000000001%02d", i), StorageLocationID: loc.ID,
+				FilePath: fmt.Sprintf("/archive/b%d.mov", i), FileName: fmt.Sprintf("b%d.mov", i), FileExt: "mov",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: state,
+			})
+			if err != nil {
+				return err
+			}
+			_, apps, err := faces.RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(p)}, "buffalo_l", 0.6)
+			if err != nil {
+				return err
+			}
+			if p == 3 {
+				a, err := q.GetFaceAppearance(ctx, apps[0])
+				if err != nil {
+					return err
+				}
+				if err := q.SetFaceClusterName(ctx, sqlcgen.SetFaceClusterNameParams{
+					ID: a.ClusterID.Int64, PersonName: sql.NullString{String: "Cleo", Valid: true},
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	type clustersOut struct {
+		Clusters            []faceClusterDTO `json:"clusters"`
+		BelowMinAppearances int64            `json:"belowMinAppearances"`
+	}
+	get := func(query string) clustersOut {
+		return getJSON[clustersOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/faces/clusters"+query, cookie, nil))
+	}
+	byDefault := get("")
+	require.Len(t, byDefault.Clusters, 2, "person 1 and the named Cleo")
+	assert.Equal(t, int64(1), byDefault.BelowMinAppearances, "only person 2")
+	assert.Equal(t, int64(1), get("?named=no").BelowMinAppearances)
+	assert.Equal(t, int64(0), get("?hidden=true").BelowMinAppearances)
+	// Listed plus left out is what the page shows once "seen once" is on.
+	assert.Len(t, get("?minAppearances=1").Clusters, len(byDefault.Clusters)+int(byDefault.BelowMinAppearances))
 }

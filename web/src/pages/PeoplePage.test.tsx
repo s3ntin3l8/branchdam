@@ -81,6 +81,44 @@ describe("PeoplePage", () => {
     await waitFor(() => expect(api.unhideFaceCluster).toHaveBeenCalledWith(5));
   });
 
+  it("says how many people seen once are hidden when no one is listed, and shows them on request", async () => {
+    const ONCE: FaceCluster = { id: 7, hidden: false, count: 1, review: 0, coverAppearanceId: 71 };
+    vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
+      if (q.named === "yes") return { clusters: [] };
+      if (q.minAppearances === 1) return { clusters: [ONCE], belowMinAppearances: 0 };
+      return { clusters: [], belowMinAppearances: 1 };
+    });
+    renderPeople();
+    expect(await screen.findByText(/1 person seen only once is hidden/)).toBeInTheDocument();
+    expect(screen.queryByText(/No people yet/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show them" }));
+    expect(await screen.findByTestId("person-7")).toHaveTextContent("Unnamed");
+    expect(screen.getByRole("checkbox", { name: "Show people seen once" })).toBeChecked();
+    // The hidden list uses the same threshold, so a hidden person seen once can be unhidden.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show hidden" }));
+    await waitFor(() =>
+      expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ hidden: true, minAppearances: 1 })),
+    );
+  });
+
+  it("offers Show people seen once with a count alongside listed people", async () => {
+    vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
+      if (q.named === "yes") return { clusters: [ANNA, BEN] };
+      return { clusters: [ANNA, BEN, STRANGER], belowMinAppearances: 3 };
+    });
+    renderPeople();
+    await screen.findByTestId("person-1");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show people seen once (3)" }));
+    expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ minAppearances: 1 }));
+  });
+
+  it("keeps the no-people message when nothing is hidden", async () => {
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [], belowMinAppearances: 0 });
+    renderPeople();
+    expect(await screen.findByText(/No people yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Show people seen once/ })).not.toBeInTheDocument();
+  });
+
   it("renames inline on Enter", async () => {
     vi.mocked(api.nameFaceCluster).mockResolvedValue({ id: 3 });
     const router = renderPeople();

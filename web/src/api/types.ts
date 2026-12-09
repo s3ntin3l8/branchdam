@@ -1817,6 +1817,14 @@ export interface FaceStatus {
   review: number;
 }
 
+// GET /api/v1/faces/clusters (internal/httpapi/faces.go ListFaceClustersOutput).
+// belowMinAppearances counts the unnamed people left out for having fewer
+// than minAppearances faces; the server always sends it (0 for named=yes).
+export interface FaceClusterList {
+  clusters: FaceCluster[];
+  belowMinAppearances?: number;
+}
+
 export interface FaceClusterQuery {
   named?: "all" | "yes" | "no";
   hidden?: boolean;
