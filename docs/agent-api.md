@@ -585,6 +585,18 @@ returns `200 OK` with `status: "DEDUPLICATED"` (and an `X-Dedup: true` header) p
 existing node; that node is not claimed by the uploader. The optional `X-Source-Path-Hash`
 header is also read.
 
+"Match by content" includes the bytes a node arrived with before the server rewrote its file in
+place (metadata inheritance), so re-importing the untouched original deduplicates too. In that case
+`blake3Hash` (and the tus `X-Blake3-Hash` header) is **not** the hash that was sent: it is the
+node's current hash, or empty while the rewritten file has none (it may stay empty on a node the
+full hash policy does not cover). A client must not
+treat that difference on a `DEDUPLICATED` answer as a failed upload, and it is no evidence that the
+sent bytes are stored. The same match applies to `check-content` (§9) and to the content dedup of
+`EVENT_NODE_CREATED` and `EVENT_PATH_REBASED`. `POST /api/v1/agent/rebase` matches current hashes
+only. The old hash never makes a node `verified`; `node-status` `verified` and `fullHash` always
+describe the node's current bytes, so compare `fullHash` with the local hash before deleting a
+local copy.
+
 `relativePath` is always relative to the node's storage location root, slash-separated -- on a
 `DEDUPLICATED` answer it is the existing node's path within its location, not the name the
 duplicate was sent under, and never an absolute path. When the existing node's path cannot be
@@ -933,13 +945,21 @@ the strength of one. `found` is always `false` in this mode.
 }
 ```
 
+The pre-screen compares current content only. A file the server rewrote in place (§4) has a new
+fast hash and size, so the untouched original answers `possibleMatch: false` although an upload or a
+`fullHash` lookup would still match it.
+
 On `possibleMatch: true` the client computes the full hash (ideally while it streams the file,
 so the source is read only once) and confirms with a `fullHash` request. On
-`possibleMatch: false` there is no live node with that content and the client can proceed.
+`possibleMatch: false` there is no live node currently holding that content and the client can
+proceed.
 
 ### Full-hash lookup (`fullHash` present)
 
 Unchanged from earlier servers apart from the added `possibleMatch` field, which mirrors `found`.
+A node also matches on the hash it had before the server rewrote its file in place (§4), so
+`found: true` does not mean the file on the server has these exact bytes. Before deleting a local
+copy, require `node-status` `verified` **and** a `fullHash` equal to the local hash.
 
 **Response When Found (Status 200 OK):**
 ```json

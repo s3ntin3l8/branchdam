@@ -555,6 +555,7 @@ func skipDuplicateContent(ctx context.Context, q *sqlcgen.Queries, locationID in
 	if r.FullHash == "" {
 		return false, nil
 	}
+	// ByFullHash: about the bytes on disk now, never a node's ingest hash.
 	existing, err := q.GetMediaNodeByFullHash(ctx, &r.FullHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
