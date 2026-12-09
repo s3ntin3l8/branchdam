@@ -4,7 +4,20 @@
 -- the main asset list.
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH hits AS (
+WITH companions AS (
+    -- Targets of an active, non-rejected PROXY_OF edge. Together with the
+    -- extension test in the outer WHERE this is a flight log (.srt) or a
+    -- low-res proxy (.lrf) folded into its video: listed through its parent,
+    -- never as an asset of its own. Edge-only on purpose: a second
+    -- media_nodes in this scope makes sqlc call the outer unqualified
+    -- columns ambiguous.
+    SELECT ce.target_node_id AS cid
+    FROM media_edges ce
+    WHERE ce.relationship_type = 'PROXY_OF'
+      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
+    LIMIT -1 -- Materialize once, like hits.
+),
+hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
@@ -66,6 +79,8 @@ LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -177,7 +192,20 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 -- name_query (NULL = no search).
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH hits AS (
+WITH companions AS (
+    -- Targets of an active, non-rejected PROXY_OF edge. Together with the
+    -- extension test in the outer WHERE this is a flight log (.srt) or a
+    -- low-res proxy (.lrf) folded into its video: listed through its parent,
+    -- never as an asset of its own. Edge-only on purpose: a second
+    -- media_nodes in this scope makes sqlc call the outer unqualified
+    -- columns ambiguous.
+    SELECT ce.target_node_id AS cid
+    FROM media_edges ce
+    WHERE ce.relationship_type = 'PROXY_OF'
+      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
+    LIMIT -1 -- Materialize once, like hits.
+),
+hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
@@ -225,6 +253,8 @@ LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -303,7 +333,20 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 -- name: ListMediaNodesFiltered :many
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH hits AS (
+WITH companions AS (
+    -- Targets of an active, non-rejected PROXY_OF edge. Together with the
+    -- extension test in the outer WHERE this is a flight log (.srt) or a
+    -- low-res proxy (.lrf) folded into its video: listed through its parent,
+    -- never as an asset of its own. Edge-only on purpose: a second
+    -- media_nodes in this scope makes sqlc call the outer unqualified
+    -- columns ambiguous.
+    SELECT ce.target_node_id AS cid
+    FROM media_edges ce
+    WHERE ce.relationship_type = 'PROXY_OF'
+      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
+    LIMIT -1 -- Materialize once, like hits.
+),
+hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
@@ -369,8 +412,8 @@ LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- makes it fall back to interface{} for every param.
 -- No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 -- unfiltered path; those two are listed only when asked for by name.
-WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
-       OR (sqlc.narg('lifecycle_state') IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+       OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
@@ -379,6 +422,8 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
+  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -478,7 +523,20 @@ LIMIT ?1 OFFSET ?2;
 -- name: CountMediaNodesFiltered :one
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH hits AS (
+WITH companions AS (
+    -- Targets of an active, non-rejected PROXY_OF edge. Together with the
+    -- extension test in the outer WHERE this is a flight log (.srt) or a
+    -- low-res proxy (.lrf) folded into its video: listed through its parent,
+    -- never as an asset of its own. Edge-only on purpose: a second
+    -- media_nodes in this scope makes sqlc call the outer unqualified
+    -- columns ambiguous.
+    SELECT ce.target_node_id AS cid
+    FROM media_edges ce
+    WHERE ce.relationship_type = 'PROXY_OF'
+      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
+    LIMIT -1 -- Materialize once, like hits.
+),
+hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
@@ -530,8 +588,8 @@ LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- makes it fall back to interface{} for every param.
 -- No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 -- unfiltered path; those two are listed only when asked for by name.
-WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
-       OR (sqlc.narg('lifecycle_state') IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+       OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
@@ -540,6 +598,8 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
+  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
