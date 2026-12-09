@@ -1146,7 +1146,7 @@ func (q *Queries) RetrySummary(ctx context.Context, arg RetrySummaryParams) (int
 const retryThumbnail = `-- name: RetryThumbnail :execrows
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
-    thumb_capability = '', updated_at = unixepoch()
+    thumb_capability = '', thumb_version = '', updated_at = unixepoch()
 WHERE thumb_state = 'FAILED' AND id IN (
     SELECT n.id
     FROM media_nodes n

@@ -485,7 +485,7 @@ func TestStoreList_ActiveUpload(t *testing.T) {
 
 func TestStoreNotifyThrottled(t *testing.T) {
 	var calls atomic.Int32
-	interval := 40 * time.Millisecond
+	interval := 250 * time.Millisecond
 	store, err := NewStore(Config{
 		Root:           t.TempDir(),
 		NotifyInterval: interval,

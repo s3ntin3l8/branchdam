@@ -29,6 +29,14 @@ const DefaultMaxAttempts = 5
 // rules change, so the worker can retry earlier terminal failures.
 const CapabilityVersion = "1"
 
+// GenerationVersion must change whenever a change alters the output of an
+// existing successful thumbnail (orientation, size, colour handling, frame
+// choice). Bumping it causes the worker to regenerate stale READY thumbnails
+// in the background while keeping the existing JPEG servable until replaced.
+// CapabilityVersion keeps its separate meaning: retrying earlier terminal
+// failures after a decoder or tool change.
+const GenerationVersion = "1"
+
 const (
 	initialRetryDelay = 30 * time.Second
 	maxRetryDelay     = 6 * time.Hour
@@ -49,11 +57,16 @@ type Worker struct {
 	cache *Cache
 	log   *slog.Logger
 
-	maxAttempts int
-	batchSize   int
-	concurrency int
-	capability  string
-	nudge       func()
+	maxAttempts       int
+	batchSize         int
+	concurrency       int
+	capability        string
+	generationVersion string
+	staleAfterID      int64
+	staleUnaccounted  int
+	staleReconciled   bool
+	beforeStampReady  func(int64)
+	nudge             func()
 
 	// pass and newTicker are seams for tests driving Start/run: pass is
 	// one ProcessPending pass, newTicker returns the channel run waits on
@@ -116,13 +129,14 @@ func NewWorker(database *db.DB, cache *Cache, log *slog.Logger, opts ...WorkerOp
 		log = slog.New(slog.DiscardHandler)
 	}
 	w := &Worker{
-		db:          database,
-		cache:       cache,
-		log:         log,
-		maxAttempts: DefaultMaxAttempts,
-		batchSize:   DefaultBatchSize,
-		concurrency: min(4, runtime.NumCPU()),
-		capability:  cache.capabilityFingerprint(CapabilityVersion),
+		db:                database,
+		cache:             cache,
+		log:               log,
+		maxAttempts:       DefaultMaxAttempts,
+		batchSize:         DefaultBatchSize,
+		concurrency:       min(4, runtime.NumCPU()),
+		capability:        cache.capabilityFingerprint(CapabilityVersion),
+		generationVersion: GenerationVersion,
 	}
 	w.pass = w.ProcessPending
 	w.newTicker = func(d time.Duration) (<-chan time.Time, func()) {
@@ -238,8 +252,9 @@ func (w *Worker) drain(ctx context.Context) {
 
 // Stats summarizes one ProcessPending pass.
 type Stats struct {
-	// Claimed is how many PENDING nodes the pass listed; a full batch
-	// (Claimed == batch size) tells run more may be waiting.
+	// Claimed is how many nodes the pass listed (PENDING, or stale READY when
+	// PENDING is empty); a full batch (Claimed == batch size) tells drain more
+	// may be waiting.
 	Claimed     int
 	Generated   int
 	Unsupported int
@@ -250,7 +265,10 @@ type Stats struct {
 }
 
 // ProcessPending claims up to the worker's batch size PENDING nodes
-// oldest-first and generates a thumbnail for each.
+// oldest-first and generates a thumbnail for each. When no PENDING nodes are
+// claimable, it claims up to batch size stale READY nodes (thumb_version <>
+// GenerationVersion) in keyset id order and regenerates them in place without
+// leaving READY.
 func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	var stats Stats
 
@@ -267,8 +285,56 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return stats, fmt.Errorf("list pending thumbnails: %w", err)
 	}
-	stats.Claimed = len(nodes)
+	if len(nodes) > 0 {
+		stats.Claimed = len(nodes)
+		return w.runPendingBatch(ctx, stats, nodes)
+	}
 
+	if w.staleReconciled {
+		return stats, nil
+	}
+	if w.staleAfterID == 0 {
+		w.staleUnaccounted = 0
+	}
+
+	var stale []sqlcgen.ListStaleReadyThumbnailsRow
+	err = w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		stale, err = q.ListStaleReadyThumbnails(ctx, sqlcgen.ListStaleReadyThumbnailsParams{
+			AfterID:   w.staleAfterID,
+			Version:   w.generationVersion,
+			BatchSize: int64(w.batchSize),
+		})
+		return err
+	})
+	if err != nil {
+		return stats, fmt.Errorf("list stale ready thumbnails: %w", err)
+	}
+	stats.Claimed = len(stale)
+	if len(stale) == 0 {
+		w.staleAfterID = 0
+		if w.staleUnaccounted == 0 {
+			w.staleReconciled = true
+		}
+		return stats, nil
+	}
+	stats, err = w.runStaleReadyBatch(ctx, stats, stale)
+	if err != nil {
+		return stats, err
+	}
+	if len(stale) < w.batchSize {
+		w.staleAfterID = 0
+	} else {
+		w.staleAfterID = stale[len(stale)-1].ID
+	}
+	w.staleUnaccounted += len(stale) - (stats.Generated + stats.Failed)
+	if len(stale) < w.batchSize && w.staleUnaccounted == 0 {
+		w.staleReconciled = true
+	}
+	return stats, nil
+}
+
+func (w *Worker) runPendingBatch(ctx context.Context, stats Stats, nodes []sqlcgen.ListPendingThumbnailsRow) (Stats, error) {
 	// Generate/encode is CPU- and exiftool-subprocess-bound, so a batch fans
 	// out across w.concurrency goroutines; each node's own DB write still
 	// serializes through the writer pool's single connection regardless
@@ -332,6 +398,90 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 		return stats, cancelErr
 	}
 	return stats, nil
+}
+
+func (w *Worker) runStaleReadyBatch(ctx context.Context, stats Stats, nodes []sqlcgen.ListStaleReadyThumbnailsRow) (Stats, error) {
+	var (
+		mu        sync.Mutex
+		wg        sync.WaitGroup
+		sem       = make(chan struct{}, w.concurrency)
+		changed   int
+		cancelErr error
+	)
+	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			cancelErr = err
+			break
+		}
+
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(node sqlcgen.ListStaleReadyThumbnailsRow) {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			result := w.processStaleReady(ctx, node)
+
+			mu.Lock()
+			defer mu.Unlock()
+			switch result {
+			case "READY":
+				stats.Generated++
+				changed++
+			case "FAILED":
+				stats.Failed++
+			}
+		}(node)
+	}
+	wg.Wait()
+
+	if w.nudge != nil && changed > 0 {
+		w.nudge()
+	}
+
+	if cancelErr != nil {
+		return stats, cancelErr
+	}
+	return stats, nil
+}
+
+func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleReadyThumbnailsRow) string {
+	genCtx, cancel := context.WithTimeout(ctx, generateTimeout)
+	defer cancel()
+	data, genErr := w.cache.Generate(genCtx, node.FilePath)
+	if genErr == nil {
+		if writeErr := w.cache.Write(node.NodeUuid, data); writeErr != nil {
+			genErr = fmt.Errorf("write cached thumbnail: %w", writeErr)
+		}
+	}
+	if genErr != nil {
+		w.log.Warn("thumbs: regenerate stale thumbnail failed", "nodeID", node.ID, "filePath", node.FilePath, "err", genErr)
+	}
+
+	if w.beforeStampReady != nil {
+		w.beforeStampReady(node.ID)
+	}
+
+	var affected int64
+	err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		affected, err = q.StampReadyThumbVersion(ctx, sqlcgen.StampReadyThumbVersionParams{
+			ID:           node.ID,
+			ThumbVersion: w.generationVersion,
+		})
+		return err
+	})
+	if err != nil {
+		w.log.Error("thumbs: stamp thumb_version in db", "nodeID", node.ID, "err", err)
+		return ""
+	}
+	if affected == 0 {
+		return ""
+	}
+	if genErr != nil {
+		return "FAILED"
+	}
+	return "READY"
 }
 
 // processOne generates and persists a thumbnail for one node, returning the
@@ -405,14 +555,18 @@ func retryDelay(attempts int64) time.Duration {
 }
 
 func (w *Worker) setState(ctx context.Context, nodeID int64, state string, attempts, nextAttempt int64) error {
-	var capability string
+	var capability, version string
 	if state == "FAILED" || state == "UNSUPPORTED" {
 		capability = w.capability
+	}
+	if state == "READY" {
+		version = w.generationVersion
 	}
 	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{
 			ID: nodeID, ThumbState: state, ThumbAttempts: attempts,
 			ThumbNextAttemptUnix: nextAttempt, ThumbCapability: capability,
+			ThumbVersion: version,
 		})
 	})
 }
