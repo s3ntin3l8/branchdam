@@ -13,13 +13,14 @@ import (
 )
 
 // sweepUnchanged reports whether rec matches a live, ACTIVE node's stored
-// (mtime_unix, size_bytes) exactly -- the differential sweep's entire
-// premise (#60): an unchanged file is TouchMediaNode'd directly by the
-// caller, never opened, hashed, or routed through Commit. A Result with an
-// empty FastHash routed through Commit would fail commitOne's fast_hash
-// equality check and fall into commitVersionCollision, archiving the live
-// node and inserting a hash-less successor -- so the unchanged path must
-// never reach Commit at all.
+// (mtime_unix, size_bytes) exactly -- the differential sweep's fast path
+// (#60): when the node's probe_fingerprint is also current, the caller
+// TouchMediaNode's it directly without opening, hashing, or routing through
+// Commit; when the fingerprint is stale, the caller submits it with
+// skipFullHash=true (still computing fast_hash so Commit never sees an empty
+// FastHash, which would fail commitOne's fast_hash equality check and fall into
+// commitVersionCollision, archiving the live node and inserting a hash-less
+// successor). A touched-only node must therefore never reach Commit at all.
 //
 // GetLiveNodeByPath excludes only ARCHIVED rows, so it can also return a
 // MISSING node -- deliberately excluded here rather than trusted on a

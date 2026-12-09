@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"os"
 	"path/filepath"
@@ -150,6 +151,12 @@ func TestDifferentialSweepReprobesStaleFingerprint(t *testing.T) {
 		}); err != nil {
 			return err
 		}
+		if err := q.UpdateMediaNodePHash(ctx, sqlcgen.UpdateMediaNodePHashParams{
+			ID:    staleBefore.ID,
+			Phash: sql.NullInt64{Int64: 123456789, Valid: true},
+		}); err != nil {
+			return err
+		}
 		return q.UpdateMediaNodePromotedColumns(ctx, sqlcgen.UpdateMediaNodePromotedColumnsParams{
 			ID:                 staleBefore.ID,
 			OriginalDocumentID: staleBefore.OriginalDocumentID,
@@ -200,6 +207,9 @@ func TestDifferentialSweepReprobesStaleFingerprint(t *testing.T) {
 	}
 	if staleAfter.FullHash == nil || *staleAfter.FullHash != *staleBefore.FullHash {
 		t.Errorf("staleAfter.FullHash changed: got %v, want %s", staleAfter.FullHash, *staleBefore.FullHash)
+	}
+	if !staleAfter.Phash.Valid || staleAfter.Phash.Int64 != 123456789 {
+		t.Errorf("staleAfter.Phash changed: got %+v, want {Int64:123456789 Valid:true}", staleAfter.Phash)
 	}
 	provAfter, err := database.Reader.GetFullHashProvenance(ctx, staleAfter.ID)
 	if err != nil {
