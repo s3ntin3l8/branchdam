@@ -57,18 +57,18 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
   if (lineage) {
     for (const edge of lineage.edges) {
       if (edge.relationshipType === "PROXY_OF") {
+        // A DJI .srt flight log is linked as a PROXY_OF child, but it is
+        // telemetry, not a stream: skip its edge so it never offers a
+        // "Proxy" source, whatever order the edges arrive in.
         if (edge.sourceNodeId === asset.id) {
-          proxyNode = lineage.nodes.find((n) => n.id === edge.targetNodeId);
-          originalNode = asset;
-        } else if (edge.targetNodeId === asset.id) {
+          const target = lineage.nodes.find((n) => n.id === edge.targetNodeId);
+          if (target && !isFlightLog(target.fileExt)) {
+            proxyNode = target;
+            originalNode = asset;
+          }
+        } else if (edge.targetNodeId === asset.id && !isFlightLog(asset.fileExt)) {
           originalNode = lineage.nodes.find((n) => n.id === edge.sourceNodeId);
           proxyNode = asset;
-        }
-        // A DJI .srt flight log is linked as a PROXY_OF child, but it is
-        // telemetry, not a stream: it must not offer a "Proxy" source.
-        if (proxyNode && isFlightLog(proxyNode.fileExt)) {
-          proxyNode = undefined;
-          originalNode = undefined;
         }
       }
     }

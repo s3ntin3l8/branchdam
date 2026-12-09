@@ -155,6 +155,33 @@ describe("AssetMediaPreview", () => {
     expect(screen.getByText(/viewing linked proxy: clip_proxy\.mp4/i)).toBeInTheDocument();
   });
 
+  describe("DJI flight log", () => {
+    const video = asset({ id: 1, fileName: "DJI_0001.MP4", fileExt: "mp4" });
+    const srt = asset({ id: 2, fileName: "DJI_0001.SRT", fileExt: "srt" });
+    const lrf = asset({ id: 3, fileName: "DJI_0001.LRF", fileExt: "lrf" });
+    const edge = (id: number, target: number) => ({
+      id,
+      sourceNodeId: 1,
+      targetNodeId: target,
+      relationshipType: "PROXY_OF",
+      confidence: 0.9,
+      reviewState: "AUTO_ACCEPTED",
+      resolver: "test",
+    });
+
+    it("is not offered as a proxy source", () => {
+      const lineage: LineageResponse = { rootId: 1, nodes: [video, srt], edges: [edge(9, 2)] };
+      renderPreview({ asset: video, lineage });
+      expect(screen.queryByRole("button", { name: /proxy/i })).not.toBeInTheDocument();
+    });
+
+    it("does not hide a real proxy when its edge comes last", () => {
+      const lineage: LineageResponse = { rootId: 1, nodes: [video, lrf, srt], edges: [edge(8, 3), edge(9, 2)] };
+      renderPreview({ asset: video, lineage });
+      expect(screen.getByRole("button", { name: /proxy \(lrf\)/i })).toBeInTheDocument();
+    });
+  });
+
   it("lists the recognised on-screen text and seeks to its frame", async () => {
     vi.mocked(api.getOcrStatus).mockResolvedValue(ocrStatus);
     renderPreview({ asset: asset({ fileExt: "mp4" }) });
