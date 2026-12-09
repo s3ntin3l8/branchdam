@@ -43,10 +43,12 @@ type PurgeResult struct {
 	// Removed lists the paths unlinked from disk (empty when the bytes were
 	// already gone or the location is virtual).
 	Removed []string
-	// Leftover lists .trash/ copies still on disk after the node was
-	// recorded purged: ones whose unlink failed, and a legacy-named copy
-	// (never unlinked by a purge). The node stays purged (it can no longer
-	// be restored); the files are logged for an operator or retention.
+	// Leftover lists paths still on disk after the node was recorded purged:
+	// .trash/ copies whose unlink failed, a legacy-named .trash/ copy
+	// (never unlinked by a purge), or a cascaded companion path on a
+	// read-only/unresolvable location whose bytes were left untouched. The
+	// node stays purged (it can no longer be restored); the files are logged
+	// for an operator or retention.
 	Leftover []string
 }
 
@@ -138,7 +140,7 @@ func PurgeTrashedAsset(
 				if errors.Is(err, ErrPurgeReadOnly) || errors.Is(err, errPurgeUnresolvable) {
 					log.Warn("trash: companion location is read-only or unresolvable; purging logically only",
 						"companionID", comp.ID, "path", comp.FilePath, "err", err)
-					cp = purgePlan{}
+					cp = purgePlan{leftover: comp.FilePath}
 				} else {
 					return res, err
 				}
@@ -267,6 +269,9 @@ func PurgeTrashedAsset(
 				"nodeID", comp.ID, "path", cp.legacy)
 			res.Leftover = append(res.Leftover, cp.legacy)
 		}
+		if cp.leftover != "" {
+			res.Leftover = append(res.Leftover, cp.leftover)
+		}
 	}
 	for _, p := range res.Removed {
 		log.Info("trash: permanently deleted", "nodeID", nodeID, "path", p)
@@ -285,6 +290,10 @@ type purgePlan struct {
 	// legacy is a legacy-named .trash/ copy that is never unlinked here
 	// (see planPurge); it is reported in PurgeResult.Leftover.
 	legacy string
+	// leftover is a path intentionally left untouched on disk (e.g. a
+	// companion on a read-only or unresolvable location) and reported in
+	// PurgeResult.Leftover once claimed.
+	leftover string
 }
 
 // planPurge finds node's bytes on disk. No database access.

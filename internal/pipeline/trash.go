@@ -757,17 +757,19 @@ func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *stora
 		if guard != nil && comp.FilePath != "" {
 			compLoc, resolveErr := guard.Resolve(comp.FilePath)
 			if resolveErr != nil {
-				return fmt.Errorf("resolve companion location for %s: %w", comp.FilePath, resolveErr)
-			}
-			switch {
-			case compLoc.IsVirtual:
-				// Virtual locations have no bytes on disk.
-			case compLoc.ReadOnly || compLoc.Tier == "TIER3_MASTER_ARCHIVE":
-				log.Warn("trash: skipping physical move for read-only/tier3 companion; row marked TRASHED logically only",
-					"companionID", comp.ID, "tier", compLoc.Tier, "path", comp.FilePath)
-			default:
-				if err := moveToTrashLogged(guard, compLoc.RootPath, comp.FilePath, comp.NodeUuid, log, ml); err != nil {
-					return fmt.Errorf("move companion to trash: %w", err)
+				log.Warn("trash: skipping physical move for unresolvable companion; row marked TRASHED logically only",
+					"companionID", comp.ID, "path", comp.FilePath, "err", resolveErr)
+			} else {
+				switch {
+				case compLoc.IsVirtual:
+					// Virtual locations have no bytes on disk.
+				case compLoc.ReadOnly || compLoc.Tier == "TIER3_MASTER_ARCHIVE":
+					log.Warn("trash: skipping physical move for read-only/tier3 companion; row marked TRASHED logically only",
+						"companionID", comp.ID, "tier", compLoc.Tier, "path", comp.FilePath)
+				default:
+					if err := moveToTrashLogged(guard, compLoc.RootPath, comp.FilePath, comp.NodeUuid, log, ml); err != nil {
+						return fmt.Errorf("move companion to trash: %w", err)
+					}
 				}
 			}
 		}
