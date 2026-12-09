@@ -76,14 +76,7 @@ func TranscribableExtensions() []string {
 	return exts
 }
 
-// OcrExtensions returns every extension the OCR worker considers: video
-// (including camera-original video) and still images (including camera RAW,
-// whose embedded preview the thumbnail decoder reads), lowercased and
-// without a leading dot. Standalone audio and sidecars are excluded: they
-// carry no picture. The candidate query takes this list as a JSON array, so
-// this registry is the single source of truth for what can carry on-screen
-// text.
-func OcrExtensions() []string {
+func visualMediaExtensions() []string {
 	exts := make([]string, 0, len(videoExts)+len(cameraRawVideoExts)+len(imageExts)+len(rawExts))
 	for ext := range videoExts {
 		exts = append(exts, ext)
@@ -99,6 +92,26 @@ func OcrExtensions() []string {
 	}
 	sort.Strings(exts)
 	return exts
+}
+
+// OcrExtensions returns every extension the OCR worker considers: video
+// (including camera-original video) and still images (including camera RAW,
+// whose embedded preview the thumbnail decoder reads), lowercased and
+// without a leading dot. Standalone audio and sidecars are excluded: they
+// carry no picture. The candidate query takes this list as a JSON array, so
+// this registry is the single source of truth for what can carry on-screen
+// text.
+func OcrExtensions() []string {
+	return visualMediaExtensions()
+}
+
+// LocatableExtensions returns every extension eligible for location
+// suggestions: photos (including camera RAW) and videos (including
+// camera-original video), lowercased and without a leading dot. Sidecars,
+// standalone audio and project files are excluded. The candidate queries take
+// this list as a JSON array so this registry stays the single source of truth.
+func LocatableExtensions() []string {
+	return visualMediaExtensions()
 }
 
 // IsRaw reports whether ext is a still camera RAW extension.

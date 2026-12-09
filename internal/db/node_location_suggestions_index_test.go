@@ -105,6 +105,7 @@ func TestLocationSuggestionQueriesUseCapturedAtIndex(t *testing.T) {
 			neighbourAlias: "m",
 			args: []any{
 				sql.Named("after_id", 0),
+				sql.Named("exts", `["jpg","mp4"]`),
 				sql.Named("window_seconds", 1800),
 				sql.Named("lim", 100),
 			},
@@ -115,6 +116,7 @@ func TestLocationSuggestionQueriesUseCapturedAtIndex(t *testing.T) {
 			args: []any{
 				sql.Named("after_id", 0),
 				sql.Named("max_id", 100),
+				sql.Named("exts", `["jpg","mp4"]`),
 				sql.Named("window_seconds", 1800),
 			},
 		},

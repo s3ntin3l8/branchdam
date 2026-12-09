@@ -59,6 +59,38 @@ func TestOcrExtensions(t *testing.T) {
 	}
 }
 
+// TestLocatableExtensions pins the set the location-suggestion candidate
+// queries receive: every photo and video extension (IsImage / IsVideo),
+// sorted and without duplicates, excluding sidecars, audio and project files.
+func TestLocatableExtensions(t *testing.T) {
+	got := LocatableExtensions()
+	want := map[string]bool{}
+	for _, group := range []map[string]bool{videoExts, cameraRawVideoExts, imageExts, rawExts} {
+		for ext := range group {
+			want[ext] = true
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("LocatableExtensions returned %d entries, want %d", len(got), len(want))
+	}
+	for i, ext := range got {
+		if !want[ext] {
+			t.Errorf("unexpected extension %q", ext)
+		}
+		if !IsImage(ext) && !IsVideo(ext) {
+			t.Errorf("LocatableExtensions entry %q is neither image nor video", ext)
+		}
+		if i > 0 && got[i-1] >= ext {
+			t.Errorf("extensions are not strictly sorted: %q before %q", got[i-1], ext)
+		}
+	}
+	for _, ext := range []string{"mp3", "wav", "xmp", "srt", "drp", "fcpxml", "edl", "prproj"} {
+		if slices.Contains(got, ext) {
+			t.Errorf("LocatableExtensions includes non-photo/video extension %q", ext)
+		}
+	}
+}
+
 func TestExtensionSets(t *testing.T) {
 	sets := []struct {
 		name    string

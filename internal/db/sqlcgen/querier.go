@@ -524,6 +524,10 @@ type Querier interface {
 	// actor_audit and scan_jobs.started_by_user_id. The DO UPDATE SET trick
 	// (see CreateAttributionUser) keeps RETURNING returning a row on conflict.
 	EnsureSystemUser(ctx context.Context) (int64, error)
+	// Expire pending proposals whose asset now has a node_locations row.
+	// CONFIRMED and REJECTED rows are untouched so human decisions persist
+	// and a rejected point continues to block re-proposing.
+	ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error)
 	// Wait until both endpoints reflect their desired offsets. A later batch
 	// will visit the other endpoint if it has yet to be projected.
 	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error)
@@ -1205,11 +1209,14 @@ type Querier interface {
 	// bounded chunks, each its own short writer transaction.
 	// Plain comparisons: sqlc drops the parameters of a second BETWEEN.
 	ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNodesInBoxParams) ([]ListLocatedNodesInBoxRow, error)
-	// Live nodes a location could be suggested for: no location row yet, a
-	// capture time to match on, and no own GPS fix (a node with its own GPS
-	// is located by the geotag pass, not by a suggestion). A node whose own
-	// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a
-	// GPS tag, but there is no point in it.
+	// Live photo and video nodes (extension set from mediatype.LocatableExtensions
+	// as a JSON array) a location could be suggested for: no location row yet, a
+	// capture time to match on, no own GPS fix (a node with its own GPS is located
+	// by the geotag pass, not by a suggestion), and no lineage parent edge
+	// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+	// targeting the node -- its location comes from that parent). A node whose own
+	// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
+	// tag, but there is no point in it.
 	// Keyset-paged by node id, like the geotag pass.
 	// A node with a pending suggestion is not a candidate: one proposal per
 	// asset, until a person decides.
@@ -1224,8 +1231,10 @@ type Querier interface {
 	// count (the node's own GPS, its own DJI telemetry, a point a person set
 	// on it): a point copied from a parent is the parent's location, not the
 	// clip's, and is never used to suggest one.
-	// The candidate set is the same as ListLocationSuggestionCandidates',
-	// restricted to the id range of one batch.
+	// The candidate set (c) is the same as ListLocationSuggestionCandidates'
+	// (photos and videos in mediatype.LocatableExtensions, no own location, no
+	// lineage parent edge, no pending proposal, no own GPS), restricted to the id
+	// range of one batch.
 	// Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 	// BETWEEN in one statement (see ListLocatedNodesInBox).
 	ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error)

@@ -40,6 +40,25 @@ func (q *Queries) CountLocationSuggestions(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const expireLocatedPendingSuggestions = `-- name: ExpireLocatedPendingSuggestions :execrows
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = node_location_suggestions.node_id)
+`
+
+// Expire pending proposals whose asset now has a node_locations row.
+// CONFIRMED and REJECTED rows are untouched so human decisions persist
+// and a rejected point continues to block re-proposing.
+func (q *Queries) ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, expireLocatedPendingSuggestions)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const expirePendingSuggestionsForClockOffset = `-- name: ExpirePendingSuggestionsForClockOffset :exec
 UPDATE node_location_suggestions
 SET expired_at = unixepoch()
@@ -146,7 +165,16 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
   AND n.captured_at_corrected_unix IS NOT NULL
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(?2 AS TEXT)))
   AND NOT EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = n.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.is_active = 1
+        AND e.tier IN (1, 2)
+        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF'))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
                   WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW' AND s.expired_at IS NULL)
   AND NOT EXISTS (
@@ -163,17 +191,18 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND EXISTS (
       SELECT 1 FROM media_nodes m
       JOIN node_locations ml ON ml.node_id = m.id
-      WHERE m.captured_at_corrected_unix >= n.captured_at_corrected_unix - ?2
-        AND m.captured_at_corrected_unix <= n.captured_at_corrected_unix + ?2
+      WHERE m.captured_at_corrected_unix >= n.captured_at_corrected_unix - ?3
+        AND m.captured_at_corrected_unix <= n.captured_at_corrected_unix + ?3
         AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
         AND m.superseded_by IS NULL
         AND ml.source IN ('exif', 'dji_srt', 'user'))
 ORDER BY n.id
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListLocationSuggestionCandidatesParams struct {
 	AfterID       int64
+	Exts          string
 	WindowSeconds sql.NullInt64
 	Lim           int64
 }
@@ -185,11 +214,14 @@ type ListLocationSuggestionCandidatesRow struct {
 	UploadedByUserID        sql.NullInt64
 }
 
-// Live nodes a location could be suggested for: no location row yet, a
-// capture time to match on, and no own GPS fix (a node with its own GPS
-// is located by the geotag pass, not by a suggestion). A node whose own
-// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a
-// GPS tag, but there is no point in it.
+// Live photo and video nodes (extension set from mediatype.LocatableExtensions
+// as a JSON array) a location could be suggested for: no location row yet, a
+// capture time to match on, no own GPS fix (a node with its own GPS is located
+// by the geotag pass, not by a suggestion), and no lineage parent edge
+// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+// targeting the node -- its location comes from that parent). A node whose own
+// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
+// tag, but there is no point in it.
 // Keyset-paged by node id, like the geotag pass.
 // A node with a pending suggestion is not a candidate: one proposal per
 // asset, until a person decides.
@@ -199,7 +231,12 @@ type ListLocationSuggestionCandidatesRow struct {
 // asset whose neighbours never arrive leaves it, instead of being
 // examined on every pass forever.
 func (q *Queries) ListLocationSuggestionCandidates(ctx context.Context, arg ListLocationSuggestionCandidatesParams) ([]ListLocationSuggestionCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates, arg.AfterID, arg.WindowSeconds, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionCandidates,
+		arg.AfterID,
+		arg.Exts,
+		arg.WindowSeconds,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -247,9 +284,18 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND c.captured_at_corrected_unix IS NOT NULL
   AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND c.superseded_by IS NULL
-  AND n.captured_at_corrected_unix >= c.captured_at_corrected_unix - ?3
-  AND n.captured_at_corrected_unix <= c.captured_at_corrected_unix + ?3
+  AND lower(ltrim(c.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(?3 AS TEXT)))
+  AND n.captured_at_corrected_unix >= c.captured_at_corrected_unix - ?4
+  AND n.captured_at_corrected_unix <= c.captured_at_corrected_unix + ?4
   AND NOT EXISTS (SELECT 1 FROM node_locations cl WHERE cl.node_id = c.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges ce
+      WHERE ce.target_node_id = c.id
+        AND ce.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND ce.is_active = 1
+        AND ce.tier IN (1, 2)
+        AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF'))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs
                   WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW' AND cs.expired_at IS NULL)
   AND NOT EXISTS (
@@ -270,6 +316,7 @@ ORDER BY c.id, n.id
 type ListLocationSuggestionNeighboursParams struct {
 	AfterID       int64
 	MaxID         int64
+	Exts          string
 	WindowSeconds sql.NullInt64
 }
 
@@ -290,12 +337,19 @@ type ListLocationSuggestionNeighboursRow struct {
 // count (the node's own GPS, its own DJI telemetry, a point a person set
 // on it): a point copied from a parent is the parent's location, not the
 // clip's, and is never used to suggest one.
-// The candidate set is the same as ListLocationSuggestionCandidates',
-// restricted to the id range of one batch.
+// The candidate set (c) is the same as ListLocationSuggestionCandidates'
+// (photos and videos in mediatype.LocatableExtensions, no own location, no
+// lineage parent edge, no pending proposal, no own GPS), restricted to the id
+// range of one batch.
 // Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 // BETWEEN in one statement (see ListLocatedNodesInBox).
 func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestionNeighbours, arg.AfterID, arg.MaxID, arg.WindowSeconds)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestionNeighbours,
+		arg.AfterID,
+		arg.MaxID,
+		arg.Exts,
+		arg.WindowSeconds,
+	)
 	if err != nil {
 		return nil, err
 	}
