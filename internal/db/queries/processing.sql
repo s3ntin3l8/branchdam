@@ -135,6 +135,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
   AND s.state = 'FAILED'
   AND s.model = sqlc.arg('model')
+  AND s.version = sqlc.arg('version')
   AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
   AND lower(ltrim(n.file_ext, '.')) IN (
       'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
@@ -159,6 +160,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
   AND s.state = 'FAILED'
   AND s.model = sqlc.arg('model')
+  AND s.version = sqlc.arg('version')
   AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
   AND lower(ltrim(n.file_ext, '.')) IN (
       'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
@@ -184,6 +186,7 @@ WHERE state = 'FAILED' AND node_id IN (
       AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
       AND s.state = 'FAILED'
       AND s.model = sqlc.arg('model')
+      AND s.version = sqlc.arg('version')
       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
       AND lower(ltrim(n.file_ext, '.')) IN (
           'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',

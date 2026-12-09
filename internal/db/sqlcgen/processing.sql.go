@@ -19,6 +19,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (n.id = ?1 OR ?1 IS NULL)
   AND s.state = 'FAILED'
   AND s.model = ?2
+  AND s.version = ?3
   AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
   AND lower(ltrim(n.file_ext, '.')) IN (
       'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
@@ -33,12 +34,13 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 `
 
 type CountFailedClipParams struct {
-	NodeID sql.NullInt64
-	Model  string
+	NodeID  sql.NullInt64
+	Model   string
+	Version string
 }
 
 func (q *Queries) CountFailedClip(ctx context.Context, arg CountFailedClipParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countFailedClip, arg.NodeID, arg.Model)
+	row := q.db.QueryRowContext(ctx, countFailedClip, arg.NodeID, arg.Model, arg.Version)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -395,6 +397,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND (n.id = ?1 OR ?1 IS NULL)
   AND s.state = 'FAILED'
   AND s.model = ?2
+  AND s.version = ?3
   AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
   AND lower(ltrim(n.file_ext, '.')) IN (
       'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
@@ -407,14 +410,15 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type IN ('PROXY_OF'))
 ORDER BY n.id
-LIMIT ?4 OFFSET ?3
+LIMIT ?5 OFFSET ?4
 `
 
 type ListFailedClipParams struct {
-	NodeID sql.NullInt64
-	Model  string
-	Off    int64
-	Lim    int64
+	NodeID  sql.NullInt64
+	Model   string
+	Version string
+	Off     int64
+	Lim     int64
 }
 
 type ListFailedClipRow struct {
@@ -429,6 +433,7 @@ func (q *Queries) ListFailedClip(ctx context.Context, arg ListFailedClipParams) 
 	rows, err := q.db.QueryContext(ctx, listFailedClip,
 		arg.NodeID,
 		arg.Model,
+		arg.Version,
 		arg.Off,
 		arg.Lim,
 	)
@@ -956,6 +961,7 @@ WHERE state = 'FAILED' AND node_id IN (
       AND (n.id = ?1 OR ?1 IS NULL)
       AND s.state = 'FAILED'
       AND s.model = ?2
+      AND s.version = ?3
       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
       AND lower(ltrim(n.file_ext, '.')) IN (
           'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
@@ -970,12 +976,13 @@ WHERE state = 'FAILED' AND node_id IN (
 `
 
 type RetryClipParams struct {
-	NodeID sql.NullInt64
-	Model  string
+	NodeID  sql.NullInt64
+	Model   string
+	Version string
 }
 
 func (q *Queries) RetryClip(ctx context.Context, arg RetryClipParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryClip, arg.NodeID, arg.Model)
+	result, err := q.db.ExecContext(ctx, retryClip, arg.NodeID, arg.Model, arg.Version)
 	if err != nil {
 		return 0, err
 	}

@@ -174,7 +174,7 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
 - **Backfill and versioning.** A node is a candidate while its `quality:version` row differs
   from `quality.Version`. Existing nodes are scored on the worker's next pass, and bumping the
   version (any change to the metrics or the formula) recomputes every score. When the node's
-  CLIP scan is settled for its file and model (`DONE`, `SKIPPED`, or `FAILED` with no retries
+  CLIP scan is settled for its file, model and embed version (`DONE`, `SKIPPED`, or `FAILED` with no retries
   left), only the quality scores are recomputed: frames are sampled and measured, nothing is
   re-encoded, and `node_clip_frames`, `clip_scan_state` and the index stay as they are.
   These nodes count in the status `backlog`. A scan that decodes no frame keeps any earlier

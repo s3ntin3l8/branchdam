@@ -548,6 +548,11 @@ func TestEmbedVersionReembedsStaleNodes(t *testing.T) {
 		}); err != nil {
 			return err
 		}
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: staleID, Source: "internal", Key: "quality:version", Value: quality.Version,
+		}); err != nil {
+			return err
+		}
 		// currentID: DONE with current version, model, stamp, and quality:version.
 		if err := q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
 			NodeID: currentID, State: "DONE", Attempts: 0, Model: e.cfg.Model, Stamp: "1000:100", Version: EmbedVersion, Frames: 1,
@@ -559,7 +564,12 @@ func TestEmbedVersionReembedsStaleNodes(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		// failedID: FAILED at max attempts (3) for an old version '0'.
+		// failedID: FAILED at max attempts (3) for an old version '0', with current quality:version.
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: failedID, Source: "internal", Key: "quality:version", Value: quality.Version,
+		}); err != nil {
+			return err
+		}
 		return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
 			NodeID: failedID, State: "FAILED", Reason: "old error", Attempts: 3, Model: e.cfg.Model, Stamp: "1000:100", Version: "0", Frames: 0,
 		})

@@ -306,7 +306,8 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return stats, nil
 	}
 	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerSmartSearch, w.fingerprint(cfg), db.FailedScope{
-		ClipModel: cfg.Model,
+		ClipModel:   cfg.Model,
+		ClipVersion: EmbedVersion,
 	})
 	if err != nil {
 		return stats, err
