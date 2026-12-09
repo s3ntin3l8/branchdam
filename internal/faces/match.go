@@ -1,6 +1,6 @@
 package faces
 
-import "slices"
+import "math"
 
 // Similarity thresholds (cosine, on normalised InsightFace embeddings).
 // Immich clusters at a cosine distance of 0.5, i.e. similarity 0.5.
@@ -129,14 +129,23 @@ func ClusterSimilarity(c Cluster, emb Vec) float64 {
 	if k == 0 {
 		return centroid
 	}
-	sims := make([]float64, len(c.Members))
-	for i, m := range c.Members {
-		sims[i] = m.Dot(emb)
+	// The ExemplarK best similarities, ascending: one pass, no allocation.
+	var best [ExemplarK]float64
+	for i := range best {
+		best[i] = math.Inf(-1)
 	}
-	slices.Sort(sims)
+	for _, m := range c.Members {
+		sim := m.Dot(emb)
+		for i := 0; i < ExemplarK && sim > best[i]; i++ {
+			if i > 0 {
+				best[i-1] = best[i]
+			}
+			best[i] = sim
+		}
+	}
 	var top float64
-	for _, s := range sims[len(sims)-k:] {
-		top += s
+	for _, sim := range best[ExemplarK-k:] {
+		top += sim
 	}
 	return max(centroid, top/float64(k))
 }

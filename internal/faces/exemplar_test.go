@@ -70,6 +70,20 @@ func TestClusterSimilarity(t *testing.T) {
 		t.Fatalf("outlier: %+v", d)
 	}
 
+	// Only the top ExemplarK count, whatever order the members are in.
+	mixed := exemplars(1, false)
+	for i, sim := range []float64{0.7, 0.1, 0.9, 0.2, 0.8} {
+		mixed.Members = append(mixed.Members, near(0, i+1, sim))
+	}
+	mixed.Sum, mixed.N = axis(9), 5 // a centroid unlike the face
+	if s := ClusterSimilarity(mixed, axis(0)); math.Abs(s-0.8) > 1e-6 {
+		t.Fatalf("top k: %v, want 0.8", s)
+	}
+	mixed.Members = mixed.Members[:2]
+	if s := ClusterSimilarity(mixed, axis(0)); math.Abs(s-0.4) > 1e-6 {
+		t.Fatalf("fewer members than k: %v, want 0.4", s)
+	}
+
 	// No members: the centroid score.
 	bare := Cluster{ID: 1, Sum: axis(0).Add(axis(1)), N: 2}
 	if got, want := ClusterSimilarity(bare, axis(0)), bare.Sum.Normalize().Dot(axis(0)); got != want {
