@@ -5,15 +5,55 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetLocationPanel from "./AssetLocationPanel";
 import { api } from "../api/client";
-import type { AssetLocation } from "../api/types";
+import L from "leaflet";
+import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
+    config: vi.fn(),
+    getAssetTrack: vi.fn(),
     getAssetLocation: vi.fn(),
     putAssetLocation: vi.fn(),
     deleteAssetLocation: vi.fn(),
   },
 }));
+
+vi.mock("leaflet", () => {
+  const map = { fitBounds: vi.fn(), invalidateSize: vi.fn(), remove: vi.fn() };
+  const layer = { addTo: vi.fn(() => layer), remove: vi.fn() };
+  return {
+    default: {
+      map: vi.fn(() => map),
+      tileLayer: vi.fn(() => layer),
+      layerGroup: vi.fn(() => layer),
+      polyline: vi.fn(() => layer),
+      circleMarker: vi.fn(() => layer),
+    },
+  };
+});
+
+const flightTrack: AssetTrackGeoJSON = {
+  type: "FeatureCollection",
+  bbox: [12.13, 46.54, 12.14, 46.55],
+  features: [{
+    type: "Feature",
+    geometry: {
+      type: "LineString",
+      coordinates: [[12.13, 46.54, 18], [12.14, 46.55, 42]],
+    },
+    properties: {
+      nodeId: 7,
+      pointCount: 2,
+      distanceM: 1350,
+      maxAltRel: 42,
+      maxAltAbs: 69,
+      points: [
+        { tMs: 0, lat: 46.54, lon: 12.13, altRel: 18 },
+        { tMs: 1000, lat: 46.55, lon: 12.14, altRel: 42 },
+      ],
+    },
+  }],
+};
 
 function renderPanel(assetId = 7) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -47,6 +87,73 @@ function makeLocation(overrides: Partial<AssetLocation> = {}): AssetLocation {
 describe("AssetLocationPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.getAssetTrack).mockResolvedValue({ type: "FeatureCollection", features: [] });
+  });
+
+  it("renders a static flight path with endpoints and a summary", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation({ source: "dji_srt" }) });
+    vi.mocked(api.getAssetTrack).mockResolvedValue(flightTrack);
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
+        attribution: "© Custom Tiles",
+      },
+    });
+
+    renderPanel();
+
+    const map = await screen.findByRole("region", { name: "Flight path map" });
+    expect(L.map).toHaveBeenCalledWith(
+      map,
+      expect.objectContaining({ dragging: false, scrollWheelZoom: false, keyboard: false, zoomControl: false }),
+    );
+    expect(L.polyline).toHaveBeenCalledWith([[46.54, 12.13], [46.55, 12.14]], expect.any(Object));
+    expect(L.circleMarker).toHaveBeenCalledWith([46.54, 12.13], expect.any(Object));
+    expect(L.circleMarker).toHaveBeenCalledWith([46.55, 12.14], expect.any(Object));
+    expect(screen.getByText("Flight distance 1350 m")).toBeInTheDocument();
+    expect(screen.getByText("Max altitude 42.0 m above takeoff")).toBeInTheDocument();
+  });
+
+  it("keeps the existing panel when there is no track", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+
+    const { queryClient } = renderPanel();
+
+    expect(await screen.findByText("46.5405, 12.1357")).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getQueryState(["asset-track", 7])?.status).toBe("success"));
+    expect(screen.getByText("From EXIF")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Flight path map" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Flight distance/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.config).not.toHaveBeenCalled();
+  });
+
+  it("skips the track request when the location endpoint cannot read the asset", async () => {
+    vi.mocked(api.getAssetLocation).mockRejectedValue(new Error("Asset not found"));
+
+    renderPanel();
+
+    expect(await screen.findByText("Failed to load location.")).toBeInTheDocument();
+    expect(api.getAssetTrack).not.toHaveBeenCalled();
+  });
+
+  it("shows only the flight summary when the tile URL is missing", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.getAssetTrack).mockResolvedValue(flightTrack);
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: { enabled: true, tileUrl: "", attribution: "" },
+    });
+
+    const { queryClient } = renderPanel();
+
+    expect(await screen.findByText("Flight distance 1350 m")).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getQueryState(["config"])?.status).toBe("success"));
+    expect(screen.getByText("Max altitude 42.0 m above takeoff")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Flight path map" })).not.toBeInTheDocument();
+    expect(L.map).not.toHaveBeenCalled();
   });
 
   it("renders 'No location.' when location is null", async () => {

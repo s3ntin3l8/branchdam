@@ -364,13 +364,17 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := geo.Ready(); err != nil {
 		return total, err
 	}
-	notified := false
+	var notified, telemetryChanged bool
+	hasChanges := func() bool {
+		return telemetryChanged || total.Written+total.Removed+total.Suggested > 0
+	}
 	defer func() {
-		if !notified && total.Written+total.Removed+total.Suggested > 0 {
+		if !notified && hasChanges() {
 			w.notify()
 		}
 	}()
-	if err := w.readTelemetry(ctx); err != nil {
+	telemetryChanged, err := w.readTelemetry(ctx)
+	if err != nil {
 		return total, err
 	}
 	for total.Rounds < maxRounds {
@@ -395,9 +399,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return total, err
 	}
 	// Notify before the inherit drain below, which is the slow part:
-	// SSE listeners learn about the new locations and the proposals
+	// SSE listeners learn about changed tracks, locations and proposals
 	// without waiting for the file stamping.
-	if total.Written+total.Removed+total.Suggested > 0 {
+	if hasChanges() {
 		notified = true
 		w.notify()
 	}
@@ -408,20 +412,21 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 // readTelemetry reads each unread DJI .srt candidate through the Guard,
 // with no transaction open (an NFS read can block for minutes), then
 // records each result in its own short writer transaction.
-func (w *Worker) readTelemetry(ctx context.Context) error {
+func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 	if w.guard == nil || w.db == nil {
-		return nil
+		return false, nil
 	}
+	var changed bool
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListUnreadDJITelemetry(ctx, sqlcgen.ListUnreadDJITelemetryParams{
 			AfterID: after, Lim: int64(w.batchSize),
 		})
 		if err != nil {
-			return fmt.Errorf("list dji telemetry: %w", err)
+			return changed, fmt.Errorf("list dji telemetry: %w", err)
 		}
 		if len(rows) == 0 {
-			return nil
+			return changed, nil
 		}
 		type result struct {
 			nodeID int64
@@ -432,7 +437,7 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 		var results []result
 		for _, row := range rows {
 			if err := ctx.Err(); err != nil {
-				return err
+				return changed, err
 			}
 			track, ok, err := w.readSRT(row.FilePath)
 			if err != nil {
@@ -445,10 +450,12 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 		}
 		for _, r := range results {
 			if err := ctx.Err(); err != nil {
-				return err
+				return changed, err
 			}
+			var trackChanged bool
 			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				status := "none"
+				var err error
 				if r.ok && len(r.track) > 0 {
 					status = "ok"
 					first := r.track[0]
@@ -459,18 +466,17 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 							return err
 						}
 					}
-					if err := recordTrackForPairedVideosTx(ctx, q, r.nodeID, r.track); err != nil {
-						return err
-					}
+					trackChanged, err = recordTrackForPairedVideosTx(ctx, q, r.nodeID, r.track)
 				} else {
 					for _, k := range []string{djiLatKey, djiLonKey} {
 						if err := writeOptionalMetaTx(ctx, q, r.nodeID, k, nil); err != nil {
 							return err
 						}
 					}
-					if err := clearTrackForPairedVideosTx(ctx, q, r.nodeID); err != nil {
-						return err
-					}
+					trackChanged, err = clearTrackForPairedVideosTx(ctx, q, r.nodeID)
+				}
+				if err != nil {
+					return err
 				}
 				for k, v := range map[string]string{djiStatusKey: status, djiStampKey: r.stamp} {
 					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
@@ -481,12 +487,13 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 				}
 				return nil
 			}); err != nil {
-				return fmt.Errorf("record dji telemetry: %w", err)
+				return changed, fmt.Errorf("record dji telemetry: %w", err)
 			}
+			changed = changed || trackChanged
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
-			return nil
+			return changed, nil
 		}
 	}
 }
@@ -507,18 +514,18 @@ func (w *Worker) readSRT(path string) ([]djisrt.Frame, bool, error) {
 	return track, true, nil
 }
 
-func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64, track []djisrt.Frame) error {
+func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64, track []djisrt.Frame) (bool, error) {
 	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
 	if err != nil {
-		return fmt.Errorf("list paired dji videos: %w", err)
+		return false, fmt.Errorf("list paired dji videos: %w", err)
 	}
 	if len(videos) == 0 {
-		return nil
+		return false, nil
 	}
 	summary := summarizeTrack(track)
 	for _, vid := range videos {
-		if err := q.DeleteNodeTrack(ctx, vid); err != nil {
-			return fmt.Errorf("delete node track %d: %w", vid, err)
+		if _, err := q.DeleteNodeTrack(ctx, vid); err != nil {
+			return false, fmt.Errorf("delete node track %d: %w", vid, err)
 		}
 		for _, pt := range track {
 			if err := q.InsertNodeTrackPoint(ctx, sqlcgen.InsertNodeTrackPointParams{
@@ -529,35 +536,38 @@ func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNo
 				AltRel: nullFloat64Ptr(pt.RelAlt),
 				AltAbs: nullFloat64Ptr(pt.AbsAlt),
 			}); err != nil {
-				return fmt.Errorf("insert node track point %d: %w", vid, err)
+				return false, fmt.Errorf("insert node track point %d: %w", vid, err)
 			}
 		}
 		if err := writeTrackSummaryTx(ctx, q, vid, summary); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
-func clearTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64) error {
+func clearTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64) (bool, error) {
 	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
 	if err != nil {
-		return fmt.Errorf("list paired dji videos: %w", err)
+		return false, fmt.Errorf("list paired dji videos: %w", err)
 	}
+	var removed bool
 	for _, vid := range videos {
-		if err := q.DeleteNodeTrack(ctx, vid); err != nil {
-			return fmt.Errorf("delete node track %d: %w", vid, err)
+		rows, err := q.DeleteNodeTrack(ctx, vid)
+		if err != nil {
+			return false, fmt.Errorf("delete node track %d: %w", vid, err)
 		}
+		removed = removed || rows > 0
 		for _, k := range []string{
 			djiMaxAltRelKey, djiMaxAltAbsKey, djiDistanceMKey, djiBBoxKey,
 			djiISOKey, djiShutterKey, djiFNumKey,
 		} {
 			if err := writeOptionalMetaTx(ctx, q, vid, k, nil); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
-	return nil
+	return removed, nil
 }
 
 type trackSummary struct {

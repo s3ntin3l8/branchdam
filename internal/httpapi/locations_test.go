@@ -572,6 +572,14 @@ func TestAssetTrackRoute(t *testing.T) {
 				return err
 			}
 		}
+		for _, location := range []sqlcgen.UpsertDerivedNodeLocationParams{
+			{NodeID: droneID, Lat: 30.335100, Lon: -81.655500, Source: "exif", GeocoderVersion: 1},
+			{NodeID: photoID, Lat: 31, Lon: -82, Source: "exif", GeocoderVersion: 1},
+		} {
+			if _, err := q.UpsertDerivedNodeLocation(ctx, location); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	require.NoError(t, err)
@@ -648,6 +656,24 @@ func TestAssetTrackRoute(t *testing.T) {
 		rr = httptest.NewRecorder()
 		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", id), cookie, nil))
 		assert.Equal(t, http.StatusNotFound, rr.Code)
+	}
+
+	// 5. The points route exposes track presence for individual asset pins.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/locations/points?bbox=-83,30,-81,32&zoom=12", cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	var pins []struct {
+		AssetID  int64 `json:"assetId"`
+		HasTrack *bool `json:"hasTrack"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &pins))
+	require.Len(t, pins, 2)
+	want := map[int64]bool{droneID: true, photoID: false}
+	for _, pin := range pins {
+		require.Contains(t, want, pin.AssetID)
+		require.NotNil(t, pin.HasTrack)
+		assert.Equal(t, want[pin.AssetID], *pin.HasTrack)
+		delete(want, pin.AssetID)
 	}
 }
 

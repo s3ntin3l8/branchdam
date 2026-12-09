@@ -482,7 +482,8 @@ func (q *Queries) ListLocatedNodesInBox(ctx context.Context, arg ListLocatedNode
 }
 
 const listLocationsInBBox = `-- name: ListLocationsInBBox :many
-SELECT l.node_id, l.lat, l.lon
+SELECT l.node_id, l.lat, l.lon,
+       EXISTS (SELECT 1 FROM node_tracks t WHERE t.node_id = l.node_id) AS has_track
 FROM node_locations l
 JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -512,9 +513,10 @@ type ListLocationsInBBoxParams struct {
 }
 
 type ListLocationsInBBoxRow struct {
-	NodeID int64
-	Lat    float64
-	Lon    float64
+	NodeID   int64
+	Lat      float64
+	Lon      float64
+	HasTrack bool
 }
 
 // Same live-node predicate as ListCountryFacets. Handles normal bboxes
@@ -535,7 +537,12 @@ func (q *Queries) ListLocationsInBBox(ctx context.Context, arg ListLocationsInBB
 	items := []ListLocationsInBBoxRow{}
 	for rows.Next() {
 		var i ListLocationsInBBoxRow
-		if err := rows.Scan(&i.NodeID, &i.Lat, &i.Lon); err != nil {
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Lat,
+			&i.Lon,
+			&i.HasTrack,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

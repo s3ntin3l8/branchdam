@@ -34,7 +34,7 @@ ForwardAuth, on SQLite in WAL mode.
 <td width="50%"><a href="docs/screenshots/jobs-dark-desktop.png"><img src="docs/screenshots/jobs-dark-desktop.png" alt="Ingest jobs page with in-flight uploads and scan history" /></a></td>
 </tr>
 <tr>
-<td align="center"><sub><b>Asset detail</b>: preview, metadata and hashes for one version <a href="docs/screenshots/asset-detail-light-desktop.png">(light)</a></sub></td>
+<td align="center"><sub><b>Asset detail</b>: preview, metadata and hashes for one version <a href="docs/screenshots/asset-detail-light-desktop.png">(light)</a> · <a href="docs/screenshots/asset-flight-path-dark-desktop.png">DJI flight path</a></sub></td>
 <td align="center"><sub><b>Ingest jobs</b>: in-flight uploads and every scan with its state and counts <a href="docs/screenshots/jobs-light-desktop.png">(light)</a></sub></td>
 </tr>
 </table>

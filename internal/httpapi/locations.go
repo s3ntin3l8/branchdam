@@ -458,10 +458,11 @@ func (s *Server) handleListLocations(ctx context.Context, _ *struct{}) (*ListLoc
 }
 
 type locationPointDTO struct {
-	Lat     float64 `json:"lat"`
-	Lon     float64 `json:"lon"`
-	Count   int64   `json:"count"`
-	AssetID *int64  `json:"assetId,omitempty"`
+	Lat      float64 `json:"lat"`
+	Lon      float64 `json:"lon"`
+	Count    int64   `json:"count"`
+	AssetID  *int64  `json:"assetId,omitempty"`
+	HasTrack bool    `json:"hasTrack"`
 }
 
 type ListLocationPointsInput struct {
@@ -524,10 +525,11 @@ func clusterPointsByGrid(rows []sqlcgen.ListLocationsInBBoxRow, zoom, maxCluster
 		y int64
 	}
 	type acc struct {
-		sumLat float64
-		sumLon float64
-		count  int64
-		lastID int64
+		sumLat   float64
+		sumLon   float64
+		count    int64
+		lastID   int64
+		hasTrack bool
 	}
 	cells := make(map[cellKey]*acc)
 	for _, r := range rows {
@@ -544,6 +546,7 @@ func clusterPointsByGrid(rows []sqlcgen.ListLocationsInBBoxRow, zoom, maxCluster
 		a.sumLon += r.Lon
 		a.count++
 		a.lastID = r.NodeID
+		a.hasTrack = r.HasTrack
 	}
 
 	out := make([]locationPointDTO, 0, len(cells))
@@ -556,6 +559,7 @@ func clusterPointsByGrid(rows []sqlcgen.ListLocationsInBBoxRow, zoom, maxCluster
 		if a.count == 1 {
 			id := a.lastID
 			dto.AssetID = &id
+			dto.HasTrack = a.hasTrack
 		}
 		out = append(out, dto)
 	}

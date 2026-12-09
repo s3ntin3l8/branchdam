@@ -10,14 +10,17 @@ import (
 	"database/sql"
 )
 
-const deleteNodeTrack = `-- name: DeleteNodeTrack :exec
+const deleteNodeTrack = `-- name: DeleteNodeTrack :execrows
 DELETE FROM node_tracks
 WHERE node_id = ?1
 `
 
-func (q *Queries) DeleteNodeTrack(ctx context.Context, nodeID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteNodeTrack, nodeID)
-	return err
+func (q *Queries) DeleteNodeTrack(ctx context.Context, nodeID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteNodeTrack, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertNodeTrackPoint = `-- name: InsertNodeTrackPoint :exec

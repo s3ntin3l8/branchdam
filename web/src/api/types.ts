@@ -1377,6 +1377,7 @@ export interface LocationPoint {
   lon: number;
   count: number;
   assetId?: number;
+  hasTrack: boolean;
 }
 
 export interface RevertAssistantTagsResult {

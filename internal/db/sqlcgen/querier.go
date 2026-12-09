@@ -420,7 +420,7 @@ type Querier interface {
 	DeleteNodePlacesForNode(ctx context.Context, nodeID int64) error
 	DeleteNodePlacesForPlace(ctx context.Context, placeID int64) error
 	DeleteNodeReferencesByNode(ctx context.Context, nodeID int64) error
-	DeleteNodeTrack(ctx context.Context, nodeID int64) error
+	DeleteNodeTrack(ctx context.Context, nodeID int64) (int64, error)
 	DeleteOcrLines(ctx context.Context, nodeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error

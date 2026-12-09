@@ -23,6 +23,7 @@ const mockMapInstance = {
 const mockLayerGroup = {
   addTo: vi.fn(() => mockLayerGroup),
   clearLayers: vi.fn(),
+  remove: vi.fn(),
 };
 
 const mockPolylines: Array<{
@@ -128,8 +129,8 @@ describe("MapPage", () => {
       },
     });
     vi.mocked(api.getLocationPoints).mockResolvedValue([
-      { lat: 38.72, lon: -9.14, count: 1, assetId: 42 },
-      { lat: 48.85, lon: 2.35, count: 5 },
+      { lat: 38.72, lon: -9.14, count: 1, assetId: 42, hasTrack: true },
+      { lat: 48.85, lon: 2.35, count: 5, hasTrack: false },
     ]);
     vi.mocked(api.getAssetTrack).mockResolvedValue({
       type: "FeatureCollection",
@@ -172,6 +173,15 @@ describe("MapPage", () => {
       expect(mockCircleMarkers).toHaveLength(2);
     });
     expect(screen.getByText("6 located assets in view")).toBeInTheDocument();
+    expect(L.circleMarker).toHaveBeenCalledWith(
+      [38.72, -9.14],
+      expect.objectContaining({ dashArray: "6 4", lineCap: "butt" }),
+    );
+    expect(mockCircleMarkers[0].bindTooltip).toHaveBeenCalledWith(
+      "Select asset · Flight path",
+      { direction: "top" },
+    );
+    expect(api.getAssetTrack).not.toHaveBeenCalled();
 
     // Clicking cluster zooms in.
     mockCircleMarkers[1].handlers.click();
@@ -189,7 +199,10 @@ describe("MapPage", () => {
       [38.72, -9.14],
       [38.73, -9.13],
     ]);
-    expect(mockMapInstance.fitBounds).toHaveBeenCalled();
+    expect(mockMapInstance.fitBounds).toHaveBeenCalledWith(
+      [[38.72, -9.14], [38.73, -9.13]],
+      { padding: [32, 32], maxZoom: 17 },
+    );
     expect(screen.getByText(/45\.2 m/)).toBeInTheDocument();
 
     // Clicking "View asset" navigates to /assets/42.

@@ -154,6 +154,14 @@ export function useAudit(params: import("../api/types").AuditQueryParams = {}) {
   });
 }
 
+export function useAssetTrack(assetId: number | null) {
+  return useQuery({
+    queryKey: ["asset-track", assetId],
+    queryFn: () => api.getAssetTrack(assetId!),
+    enabled: assetId !== null,
+  });
+}
+
 export function useConfig() {
   return useQuery({ queryKey: ["config"], queryFn: api.config });
 }
