@@ -982,3 +982,218 @@ describe("AssetDetailPage camera fields", () => {
     expect(screen.getByText("NEO2")).toBeInTheDocument();
   });
 });
+
+describe("AssetDetailPage companion files", () => {
+  it("lists paired .srt and .lrf companions under Companion files with links and sizes", async () => {
+    const mp4Asset = {
+      ...asset,
+      id: 42,
+      fileName: "DJI_0001.MP4",
+      fileExt: "mp4",
+      mimeType: "video/mp4",
+    };
+    const srtCompanion = {
+      ...asset,
+      id: 43,
+      nodeUuid: "uuid-43",
+      fileName: "DJI_0001.SRT",
+      fileExt: "srt",
+      mimeType: "application/x-subrip",
+      sizeBytes: 2048,
+    };
+    const lrfCompanion = {
+      ...asset,
+      id: 44,
+      nodeUuid: "uuid-44",
+      fileName: "DJI_0001.LRF",
+      fileExt: "lrf",
+      mimeType: "video/mp4",
+      sizeBytes: 1048576,
+    };
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce(mp4Asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: 42,
+      nodes: [mp4Asset, srtCompanion, lrfCompanion],
+      edges: [
+        {
+          id: 1,
+          sourceNodeId: 42,
+          targetNodeId: 43,
+          relationshipType: "PROXY_OF",
+          confidence: 0.9,
+          reviewState: "AUTO_ACCEPTED",
+          resolver: "filename_stem",
+        },
+        {
+          id: 2,
+          sourceNodeId: 42,
+          targetNodeId: 44,
+          relationshipType: "PROXY_OF",
+          confidence: 0.95,
+          reviewState: "AUTO_ACCEPTED",
+          resolver: "filename_stem",
+        },
+      ],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "DJI_0001.MP4" });
+
+    const section = screen.getByRole("region", { name: "Companion files" });
+    expect(section).toBeInTheDocument();
+
+    const srtLink = screen.getByRole("link", { name: "DJI_0001.SRT" });
+    expect(srtLink).toHaveAttribute("href", "/assets/43");
+    expect(section).toHaveTextContent("2 KB");
+
+    const lrfLink = screen.getByRole("link", { name: "DJI_0001.LRF" });
+    expect(lrfLink).toHaveAttribute("href", "/assets/44");
+    expect(section).toHaveTextContent("1 MB");
+  });
+
+  it("renders no Companion files section when the video has no paired companions", async () => {
+    const mp4Asset = {
+      ...asset,
+      id: 42,
+      fileName: "DJI_0002.MP4",
+      fileExt: "mp4",
+      mimeType: "video/mp4",
+    };
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce(mp4Asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: 42,
+      nodes: [mp4Asset],
+      edges: [],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "DJI_0002.MP4" });
+    expect(screen.queryByRole("region", { name: "Companion files" })).not.toBeInTheDocument();
+  });
+
+  it("excludes rejected PROXY_OF edges and non-companion proxy targets", async () => {
+    const mp4Asset = {
+      ...asset,
+      id: 42,
+      fileName: "DJI_0003.MP4",
+      fileExt: "mp4",
+      mimeType: "video/mp4",
+    };
+    const rejectedSrt = {
+      ...asset,
+      id: 45,
+      nodeUuid: "uuid-45",
+      fileName: "DJI_0003.SRT",
+      fileExt: "srt",
+      sizeBytes: 512,
+    };
+    const proxyMp4 = {
+      ...asset,
+      id: 46,
+      nodeUuid: "uuid-46",
+      fileName: "DJI_0003_proxy.mp4",
+      fileExt: "mp4",
+      sizeBytes: 4096,
+    };
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce(mp4Asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: 42,
+      nodes: [mp4Asset, rejectedSrt, proxyMp4],
+      edges: [
+        {
+          id: 3,
+          sourceNodeId: 42,
+          targetNodeId: 45,
+          relationshipType: "PROXY_OF",
+          confidence: 0.9,
+          reviewState: "REJECTED",
+          resolver: "filename_stem",
+        },
+        {
+          id: 4,
+          sourceNodeId: 42,
+          targetNodeId: 46,
+          relationshipType: "PROXY_OF",
+          confidence: 0.9,
+          reviewState: "AUTO_ACCEPTED",
+          resolver: "filename_stem",
+        },
+      ],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "DJI_0003.MP4" });
+    expect(screen.queryByRole("region", { name: "Companion files" })).not.toBeInTheDocument();
+  });
+
+  it("lists .xmp companions linked via PROJECT_SIDECAR and excludes project files", async () => {
+    const rawAsset = {
+      ...asset,
+      id: 42,
+      fileName: "DSC01101.ARW",
+      fileExt: "arw",
+      mimeType: "image/x-sony-arw",
+    };
+    const xmpCompanion = {
+      ...asset,
+      id: 47,
+      nodeUuid: "uuid-47",
+      fileName: "DSC01101.xmp",
+      fileExt: "xmp",
+      mimeType: "application/rdf+xml",
+      sizeBytes: 3072,
+    };
+    const edlProject = {
+      ...asset,
+      id: 48,
+      nodeUuid: "uuid-48",
+      fileName: "selects.edl",
+      fileExt: "edl",
+      sizeBytes: 1024,
+    };
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce(rawAsset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: 42,
+      nodes: [rawAsset, xmpCompanion, edlProject],
+      edges: [
+        {
+          id: 5,
+          sourceNodeId: 42,
+          targetNodeId: 47,
+          relationshipType: "PROJECT_SIDECAR",
+          confidence: 1.0,
+          reviewState: "CONFIRMED",
+          resolver: "project_sidecar",
+        },
+        {
+          id: 6,
+          sourceNodeId: 42,
+          targetNodeId: 48,
+          relationshipType: "PROJECT_SIDECAR",
+          confidence: 1.0,
+          reviewState: "CONFIRMED",
+          resolver: "project_sidecar",
+        },
+      ],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "DSC01101.ARW" });
+
+    const section = screen.getByRole("region", { name: "Companion files" });
+    expect(section).toBeInTheDocument();
+
+    const xmpLink = screen.getByRole("link", { name: "DSC01101.xmp" });
+    expect(xmpLink).toHaveAttribute("href", "/assets/47");
+    expect(section).toHaveTextContent("3 KB");
+    expect(within(section).queryByText("selects.edl")).not.toBeInTheDocument();
+  });
+});
