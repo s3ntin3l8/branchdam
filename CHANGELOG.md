@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.33.0](https://github.com/s3ntin3l8/branchdam/compare/v0.32.0...v0.33.0) (2026-12-09)
+
+
+### Features
+
+* **api:** cascade trash, restore, purge and supersede from a parent to its companion files ([0ee9ada](https://github.com/s3ntin3l8/branchdam/commit/0ee9ada2aecd7212637c9488b58bf93e238d5edf))
+* **api:** fold companion files under a live parent and flag orphaned companions ([0896495](https://github.com/s3ntin3l8/branchdam/commit/089649508565865582a76f3c1a664ff74d16208d))
+* **api:** per-asset enrichment status (faces, search, transcript, OCR, summary) ([4f89b52](https://github.com/s3ntin3l8/branchdam/commit/4f89b52a627363947e89724111c7b9c4cd46abfa))
+* **api:** re-embed smart search vectors after a frame preparation change ([978c77a](https://github.com/s3ntin3l8/branchdam/commit/978c77a6f53d4998584ce5da9531d7fbbfa6811f))
+* **api:** re-read file metadata after a probe change, without a full scan ([506900a](https://github.com/s3ntin3l8/branchdam/commit/506900a486e91f3beab7725fb03baee1674bf91b))
+* **api:** regenerate existing thumbnails after a thumbnail generation change ([92e1f52](https://github.com/s3ntin3l8/branchdam/commit/92e1f52fb454fe7123c7b1e73c0c374cb19baaac))
+* **web:** flight path on asset detail and map for DJI footage ([2ca6994](https://github.com/s3ntin3l8/branchdam/commit/2ca6994a938b34d4b6565ddc661f2da73356b773))
+* **web:** fold companion files (.srt, .lrf, .xmp) into their parent asset ([bfb6848](https://github.com/s3ntin3l8/branchdam/commit/bfb68483e2dea96c0756333166c868f528082a37))
+
+
+### Bug Fixes
+
+* **api:** camera make GoPro for GoPro clips ([#944](https://github.com/s3ntin3l8/branchdam/issues/944)) ([7c8cfb2](https://github.com/s3ntin3l8/branchdam/commit/7c8cfb2a1239a43e2eb360bece94de05c76fe4cb))
+* **api:** don't log client-cancelled PAT lookups as errors ([63c742c](https://github.com/s3ntin3l8/branchdam/commit/63c742c68eacc8e02efb28d2c422bd2ff82ababc))
+* **graph:** auto-accept DJI .srt telemetry pairs, tidy their UI ([#932](https://github.com/s3ntin3l8/branchdam/issues/932)) ([8c69763](https://github.com/s3ntin3l8/branchdam/commit/8c69763c26eb81e41e722f785fecb5ee9fdf30d6))
+* **web:** say how many people seen once the People page hides ([#945](https://github.com/s3ntin3l8/branchdam/issues/945)) ([822600e](https://github.com/s3ntin3l8/branchdam/commit/822600e9d8cc7c438c38837af9d1715dce63e095))
+
 ## [0.32.0](https://github.com/s3ntin3l8/branchdam/compare/v0.31.0...v0.32.0) (2026-12-08)
 
 
