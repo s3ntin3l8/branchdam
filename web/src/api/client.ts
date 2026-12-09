@@ -12,6 +12,7 @@ import type {
   AssetPerson,
   FaceAppearance,
   FaceCluster,
+  FaceClusterList,
   FaceClusterQuery,
   FaceReviewItem,
   FaceNameSuggestion,
@@ -394,7 +395,7 @@ export const api = {
     if (params.minAppearances !== undefined) qs.set("minAppearances", String(params.minAppearances));
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
-    return request<{ clusters: FaceCluster[] }>(`/api/v1/faces/clusters?${qs.toString()}`);
+    return request<FaceClusterList>(`/api/v1/faces/clusters?${qs.toString()}`);
   },
   getFaceCluster: (id: number, limit = 100, offset = 0) =>
     request<{ cluster: FaceCluster; appearances: FaceAppearance[] }>(

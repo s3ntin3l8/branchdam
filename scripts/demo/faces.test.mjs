@@ -17,7 +17,9 @@ test("demo people satisfy the face_appearances constraints", () => {
       if (face.state === "UNNAMED") assert.equal(person.name, null);
       assert.ok(face.frames >= 1 && face.first <= face.best && face.best <= face.last);
     }
-    // Unnamed people are listed only from two faces up (minAppearances default).
-    if (!person.name) assert.ok(person.faces.length >= 2);
+    // Unnamed people are listed only from two faces up (minAppearances default);
+    // the one marked seenOnce is the stranger that page leaves out.
+    if (!person.name) assert.equal(person.faces.length >= 2, !person.seenOnce, `${person.colour} seenOnce`);
   }
+  assert.equal(DEMO_PEOPLE.filter((p) => p.seenOnce).length, 1);
 });

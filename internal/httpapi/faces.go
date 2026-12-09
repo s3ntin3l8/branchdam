@@ -217,6 +217,10 @@ type ListFaceClustersInput struct {
 type ListFaceClustersOutput struct {
 	Body struct {
 		Clusters []faceClusterDTO `json:"clusters"`
+		// BelowMinAppearances counts the unnamed people left out for having
+		// fewer than minAppearances faces (but at least one), so the people
+		// page can say they exist. 0 when named=yes.
+		BelowMinAppearances int64 `json:"belowMinAppearances"`
 	}
 }
 
@@ -239,6 +243,14 @@ func (s *Server) handleListFaceClusters(ctx context.Context, in *ListFaceCluster
 		return nil, huma.Error500InternalServerError("list people", err)
 	}
 	out := &ListFaceClustersOutput{}
+	if named != 1 && in.MinAppearances > 1 {
+		out.Body.BelowMinAppearances, err = s.db.Reader.CountUnnamedFaceClustersBelowMin(ctx, sqlcgen.CountUnnamedFaceClustersBelowMinParams{
+			Hidden: hidden, MinCount: in.MinAppearances,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list people", err)
+		}
+	}
 	out.Body.Clusters = make([]faceClusterDTO, len(rows))
 	bearer := faceBearer(ctx)
 	for i, r := range rows {

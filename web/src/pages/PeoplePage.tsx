@@ -14,16 +14,30 @@ import {
 
 // The People page (docs/people.md): everyone face recognition has grouped,
 // named people first (by name), then unnamed groups by size. Unnamed groups
-// with a single face are left out server-side (minAppearances).
+// with a single face are left out server-side (minAppearances, default 2)
+// unless "Show people seen once" is on; the server counts the ones it left
+// out (belowMinAppearances) so the page never looks empty while faces exist.
 export default function PeoplePage() {
   const [showHidden, setShowHidden] = useState(false);
-  const visible = useFaceClusters({ limit: 200 });
+  const [showSeenOnce, setShowSeenOnce] = useState(false);
+  const visible = useFaceClusters(showSeenOnce ? { minAppearances: 1, limit: 200 } : { limit: 200 });
   // hidden=true lists only the hidden people, so they are a second list.
-  const hidden = useFaceClusters({ hidden: true, limit: 200 }, { enabled: showHidden });
+  // The hidden list follows the same threshold, so a person seen once who was
+  // hidden while "Show people seen once" was on can be found and unhidden.
+  const hidden = useFaceClusters(
+    showSeenOnce ? { hidden: true, minAppearances: 1, limit: 200 } : { hidden: true, limit: 200 },
+    { enabled: showHidden },
+  );
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
   const [toast, setToast] = useState("");
 
   const clusters = [...(visible.data?.clusters ?? []), ...(showHidden ? (hidden.data?.clusters ?? []) : [])];
+  // People seen once that the lists leave out; hidden ones count once "Show
+  // hidden" is on, so a hidden person seen once can always be reached.
+  const seenOnce = visible.data?.belowMinAppearances ?? 0;
+  const seenOnceAll = seenOnce + (showHidden ? (hidden.data?.belowMinAppearances ?? 0) : 0);
+  const loading = visible.isLoading || (showHidden && hidden.isLoading);
+  const hiddenFailed = showHidden && hidden.isError;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
@@ -32,24 +46,51 @@ export default function PeoplePage() {
           <h1 className="text-xl font-semibold text-neutral-100">People</h1>
           <p className="text-sm text-neutral-400">Faces recognised in your footage, grouped by person.</p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-neutral-300">
-          <input
-            type="checkbox"
-            checked={showHidden}
-            onChange={(e) => setShowHidden(e.target.checked)}
-            className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-          />
-          Show hidden
-        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          {(showSeenOnce || seenOnceAll > 0) && (
+            <label className="flex items-center gap-2 text-sm text-neutral-300">
+              <input
+                type="checkbox"
+                checked={showSeenOnce}
+                onChange={(e) => setShowSeenOnce(e.target.checked)}
+                className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+              />
+              Show people seen once{!showSeenOnce && ` (${seenOnceAll})`}
+            </label>
+          )}
+          <label className="flex items-center gap-2 text-sm text-neutral-300">
+            <input
+              type="checkbox"
+              checked={showHidden}
+              onChange={(e) => setShowHidden(e.target.checked)}
+              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+            />
+            Show hidden
+          </label>
+        </div>
       </div>
 
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
 
-      {visible.isLoading ? (
+      {hiddenFailed && (
+        <p role="alert" className="text-red-400">
+          Could not load hidden people.
+        </p>
+      )}
+
+      {loading ? (
         <p className="text-neutral-400">Loading people…</p>
       ) : visible.isError ? (
         <p role="alert" className="text-red-400">
           Could not load people.
+        </p>
+      ) : clusters.length === 0 && seenOnceAll > 0 ? (
+        <p className="text-neutral-400">
+          No people to show yet. {seenOnceAll === 1 ? "1 person" : `${seenOnceAll} people`} seen only once{" "}
+          {seenOnceAll === 1 ? "isn't" : "aren't"} listed.{" "}
+          <button type="button" onClick={() => setShowSeenOnce(true)} className="text-indigo-400 hover:underline">
+            Show them
+          </button>
         </p>
       ) : clusters.length === 0 ? (
         <p className="text-neutral-400">No people yet. Faces appear here once footage has been scanned.</p>

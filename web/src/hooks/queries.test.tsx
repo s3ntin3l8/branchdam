@@ -196,6 +196,7 @@ describe("usePeopleNavVisible", () => {
     vi.mocked(api.listFaceClusters).mockImplementation((params = {}) =>
       Promise.resolve({
         clusters: params.hidden ? [{ id: 7, hidden: true, count: 2, review: 0 } as never] : [],
+        belowMinAppearances: 0,
       }),
     );
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -206,7 +207,7 @@ describe("usePeopleNavVisible", () => {
 
   it("is hidden when face recognition is off and no face data exists", async () => {
     vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: false } as Awaited<ReturnType<typeof api.getFaceStatus>>);
-    vi.mocked(api.listFaceClusters).mockClear().mockResolvedValue({ clusters: [] });
+    vi.mocked(api.listFaceClusters).mockClear().mockResolvedValue({ clusters: [], belowMinAppearances: 0 });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => usePeopleNavVisible(true), { wrapper: wrapper(queryClient) });
     await waitFor(() => expect(api.listFaceClusters).toHaveBeenCalledTimes(2));

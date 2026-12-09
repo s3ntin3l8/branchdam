@@ -387,7 +387,14 @@
       "name": "people",
       "path": "/people",
       "tags": ["presentation", "check", "audit"],
-      "settle": "[data-testid^=\"person-\"], p:has-text(\"No people yet.\")"
+      "settle": "[data-testid^=\"person-\"], p:has-text(\"No people yet.\"), p:has-text(\"No people to show yet.\")"
+    },
+    {
+      "name": "people-seen-once",
+      "path": "/people",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=Show people seen once" }],
+      "settle": "[data-testid=\"person-6\"]"
     },
     {
       "name": "collections",
