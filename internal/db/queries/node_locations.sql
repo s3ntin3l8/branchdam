@@ -288,7 +288,8 @@ ORDER BY p.name COLLATE NOCASE, p.id;
 -- Same live-node predicate as ListCountryFacets. Handles normal bboxes
 -- (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).
 -- Bounded by lim so large libraries do not pull the full table per pan.
-SELECT l.node_id, l.lat, l.lon
+SELECT l.node_id, l.lat, l.lon,
+       EXISTS (SELECT 1 FROM node_tracks t WHERE t.node_id = l.node_id) AS has_track
 FROM node_locations l
 JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')

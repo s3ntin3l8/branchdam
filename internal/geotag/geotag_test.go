@@ -494,11 +494,26 @@ func TestDJIEvidenceAloneLocatesNothing(t *testing.T) {
 func TestOwnGPSBeatsDJI(t *testing.T) {
 	e := newEnv(t)
 	video := e.nodeNamed("DJI_0002", ".mp4")
-	srt := e.nodeNamed("DJI_0002", ".srt")
-	e.writeFile("DJI_0002.srt", sampleSRT(t))
 	e.gps(video, lisbonLat, lisbonLon)
+	srt := e.nodeNamed("DJI_0002", ".srt")
 	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
 	e.run()
+	e.writeFile("DJI_0002.srt", sampleSRT(t))
+
+	// A new track must refresh the browser even when EXIF already supplied
+	// the video's pin and no location row changes.
+	notifications := 0
+	w := NewWorker(e.db, e.guard, nil, WithNotify(func() { notifications++ }))
+	stats, err := w.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Written != 0 || stats.Removed != 0 || stats.Suggested != 0 {
+		t.Fatalf("unexpected location changes: %+v", stats)
+	}
+	if notifications != 1 {
+		t.Fatalf("notifications = %d, want 1 after committing the track", notifications)
+	}
 	e.mustLoc(video, "exif", "Lisbon")
 }
 

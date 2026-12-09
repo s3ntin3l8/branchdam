@@ -364,13 +364,17 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := geo.Ready(); err != nil {
 		return total, err
 	}
-	notified := false
+	var notified, telemetryChanged bool
+	hasChanges := func() bool {
+		return telemetryChanged || total.Written+total.Removed+total.Suggested > 0
+	}
 	defer func() {
-		if !notified && total.Written+total.Removed+total.Suggested > 0 {
+		if !notified && hasChanges() {
 			w.notify()
 		}
 	}()
-	if err := w.readTelemetry(ctx); err != nil {
+	telemetryChanged, err := w.readTelemetry(ctx)
+	if err != nil {
 		return total, err
 	}
 	for total.Rounds < maxRounds {
@@ -395,9 +399,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return total, err
 	}
 	// Notify before the inherit drain below, which is the slow part:
-	// SSE listeners learn about the new locations and the proposals
+	// SSE listeners learn about changed tracks, locations and proposals
 	// without waiting for the file stamping.
-	if total.Written+total.Removed+total.Suggested > 0 {
+	if hasChanges() {
 		notified = true
 		w.notify()
 	}
@@ -408,20 +412,21 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 // readTelemetry reads each unread DJI .srt candidate through the Guard,
 // with no transaction open (an NFS read can block for minutes), then
 // records each result in its own short writer transaction.
-func (w *Worker) readTelemetry(ctx context.Context) error {
+func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 	if w.guard == nil || w.db == nil {
-		return nil
+		return false, nil
 	}
+	var changed bool
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListUnreadDJITelemetry(ctx, sqlcgen.ListUnreadDJITelemetryParams{
 			AfterID: after, Lim: int64(w.batchSize),
 		})
 		if err != nil {
-			return fmt.Errorf("list dji telemetry: %w", err)
+			return changed, fmt.Errorf("list dji telemetry: %w", err)
 		}
 		if len(rows) == 0 {
-			return nil
+			return changed, nil
 		}
 		type result struct {
 			nodeID int64
@@ -432,7 +437,7 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 		var results []result
 		for _, row := range rows {
 			if err := ctx.Err(); err != nil {
-				return err
+				return changed, err
 			}
 			track, ok, err := w.readSRT(row.FilePath)
 			if err != nil {
@@ -445,7 +450,7 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 		}
 		for _, r := range results {
 			if err := ctx.Err(); err != nil {
-				return err
+				return changed, err
 			}
 			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				status := "none"
@@ -481,12 +486,13 @@ func (w *Worker) readTelemetry(ctx context.Context) error {
 				}
 				return nil
 			}); err != nil {
-				return fmt.Errorf("record dji telemetry: %w", err)
+				return changed, fmt.Errorf("record dji telemetry: %w", err)
 			}
+			changed = true
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
-			return nil
+			return changed, nil
 		}
 	}
 }

@@ -219,13 +219,15 @@ Changes apply to new uploads only. Use **Re-organise archive** to re-path existi
 
 ## `map`
 
-Configures the `/map` view in the web UI. By default, the browser loads raster map tiles directly from OpenStreetMap's tile servers, which exposes the viewer's IP address and viewport to OpenStreetMap. Tile requests also send this instance's origin (scheme, host and port, never a path) as the `Referer` to whichever host `tileUrl` names, because OpenStreetMap blocks requests without one; the rest of the app sends no referrer. Set `enabled: false` to disable the map view and omit the tile host from `Content-Security-Policy`, or point `tileUrl` at a self-hosted tile server. All three fields are live-editable via the settings API.
+Configures the `/map` view and the DJI flight path previews in the Location panel on asset detail pages. By default, the browser loads raster map tiles directly from OpenStreetMap's tile servers, which exposes the viewer's IP address and viewport to OpenStreetMap. Tile requests also send this instance's origin (scheme, host and port, never a path) as the `Referer` to whichever host `tileUrl` names, because OpenStreetMap blocks requests without one; the rest of the app sends no referrer. Set `enabled: false` to disable the map view and omit the tile host from `Content-Security-Policy`, or point `tileUrl` at a self-hosted tile server. All three fields are live-editable via the settings API.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `enabled` | bool | `true` | Show the Map view in the web UI and permit the configured `tileUrl` origin in `Content-Security-Policy` `img-src`. Live-editable via the settings API. |
+| `enabled` | bool | `true` | Show maps in the Map view and the asset detail Location panel, and permit the configured `tileUrl` origin in `Content-Security-Policy` `img-src`. Live-editable via the settings API. |
 | `tileUrl` | string | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster tile URL template. Must start with `https://` and include `{z}`, `{x}`, and `{y}` placeholders. Only the `{z}`, `{x}`, `{y}` placeholders are supported; `{s}` and `{r}` are rejected because they cannot be expressed as a CSP host. Live-editable via the settings API. |
 | `attribution` | string | `© OpenStreetMap contributors` | Attribution text displayed on the map. Live-editable via the settings API. |
+
+The Location panel shows a read-only flight path with start and end markers for clips with DJI telemetry. It shows flight distance and maximum altitude when available, including when tiles are disabled or unconfigured. On the Map page, a dashed outline identifies individual pins with a flight path. Selecting a pin loads the path and fits the map to it.
 
 ## `faces`
 

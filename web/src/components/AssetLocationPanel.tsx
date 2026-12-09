@@ -1,7 +1,46 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { useAssetLocation, useDeleteAssetLocation, usePutAssetLocation } from "../hooks/queries";
-import type { AssetLocation } from "../api/types";
+import {
+  useAssetLocation,
+  useAssetTrack,
+  useConfig,
+  useDeleteAssetLocation,
+  usePutAssetLocation,
+} from "../hooks/queries";
+import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
+
+const TrackMap = lazy(() => import("./TrackMap"));
+
+function AssetFlightTrack({ track }: { track: AssetTrackGeoJSON }) {
+  // Only need map configuration once the asset has a track.
+  const { data: config } = useConfig();
+  const map = config?.map;
+  const { distanceM, maxAltRel, maxAltAbs } = track.features[0].properties;
+
+  return (
+    <div className="mt-3 space-y-2">
+      {map?.enabled && map.tileUrl && (
+        <Suspense fallback={null}>
+          <TrackMap
+            tileUrl={map.tileUrl}
+            attribution={map.attribution}
+            track={track}
+            label="Flight path map"
+            className="isolate h-48 rounded-lg border border-neutral-800"
+          />
+        </Suspense>
+      )}
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-300">
+        <span>Flight distance {distanceM.toFixed(0)} m</span>
+        {maxAltRel != null ? (
+          <span>Max altitude {maxAltRel.toFixed(1)} m above takeoff</span>
+        ) : maxAltAbs != null ? (
+          <span>Max altitude {maxAltAbs.toFixed(1)} m above sea level</span>
+        ) : null}
+      </p>
+    </div>
+  );
+}
 
 function LocationSourceLabel({ location }: { location: AssetLocation }) {
   switch (location.source) {
@@ -27,6 +66,8 @@ function LocationSourceLabel({ location }: { location: AssetLocation }) {
 
 export default function AssetLocationPanel({ assetId }: { assetId: number }) {
   const { data, isLoading, isError } = useAssetLocation(assetId);
+  // Both endpoints require an accessible asset. A null location still allows a track.
+  const { data: track } = useAssetTrack(data && !isError ? assetId : null);
   const putLocation = usePutAssetLocation(assetId);
   const deleteLocation = useDeleteAssetLocation(assetId);
 
@@ -145,6 +186,8 @@ export default function AssetLocationPanel({ assetId }: { assetId: number }) {
           </div>
         </div>
       )}
+
+      {track?.features.length ? <AssetFlightTrack track={track} /> : null}
 
       {deleteLocation.isError && (
         <p role="alert" className="mt-2 text-xs text-red-400">

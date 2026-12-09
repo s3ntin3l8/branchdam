@@ -726,7 +726,9 @@ metadata on the video node in `node_metadata` (`source` `internal`,
 `DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`,
 plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
 frame when present). `GET /api/v1/assets/{id}/track` serves the track as
-GeoJSON, and `minAltitude`/`maxAltitude` filter by the cached max altitude
+GeoJSON. `GET /api/v1/locations/points` reports `hasTrack` for individual
+asset pins based on whether `node_tracks` has rows for that asset. Cluster
+points report `false`. `minAltitude`/`maxAltitude` filter by the cached max altitude
 (`DJISRT:MaxAltRel` above takeoff first, falling back to `DJISRT:MaxAltAbs`
 in metres above sea level when relative altitude is absent).
 

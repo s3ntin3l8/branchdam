@@ -23,6 +23,7 @@ vi.mock("../api/client", () => ({
     deleteAssetTag: vi.fn(),
     getAssetPeople: vi.fn().mockResolvedValue({ people: [] }),
     deleteAssetPerson: vi.fn(),
+    getAssetTrack: vi.fn().mockResolvedValue({ type: "FeatureCollection", features: [] }),
     getAssetLocation: vi.fn().mockResolvedValue({ location: null }),
     putAssetLocation: vi.fn(),
     deleteAssetLocation: vi.fn(),
