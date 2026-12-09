@@ -55,6 +55,7 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 			{"DJI_0002.MP4", "mp4", "ACTIVE"}, {"DJI_0002.SRT", "srt", "ACTIVE"}, // pairing rejected
 			{"DJI_0003.SRT", "srt", "ACTIVE"},                                     // orphan, no edge
 			{"DJI_0004.SRT", "srt", "TRASHED"},                                    // trashed companion of a live video
+			{"DJI_0006.SRT", "srt", "MISSING"},                                    // vanished companion: not live, so not folded
 			{"DJI_0005.MP4", "mp4", "TRASHED"}, {"DJI_0005.SRT", "srt", "ACTIVE"}, // companion of a trashed video
 		} {
 			if err := mk(f[0], f[1], f[2]); err != nil {
@@ -78,6 +79,9 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 			return err
 		}
 		if _, err := edge("DJI_0005.MP4", "DJI_0005.SRT", "AUTO_ACCEPTED"); err != nil {
+			return err
+		}
+		if _, err := edge("DJI_0001.MP4", "DJI_0006.SRT", "AUTO_ACCEPTED"); err != nil {
 			return err
 		}
 		rejected, err := edge("DJI_0002.MP4", "DJI_0002.SRT", "NEEDS_REVIEW")
@@ -112,7 +116,7 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 		}
 		return out, body.Total
 	}
-	want := []string{"DJI_0001.MP4", "DJI_0002.MP4", "DJI_0002.SRT", "DJI_0003.SRT"}
+	want := []string{"DJI_0001.MP4", "DJI_0002.MP4", "DJI_0002.SRT", "DJI_0003.SRT", "DJI_0006.SRT"}
 
 	// Unfiltered list and its total (CountMediaNodesSearch).
 	got, total := names("/api/v1/assets?limit=50")
@@ -129,6 +133,10 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 	got, total = names("/api/v1/assets?limit=50&lifecycleState=TRASHED")
 	assert.ElementsMatch(t, []string{"DJI_0004.SRT", "DJI_0005.MP4"}, got)
 	assert.Equal(t, int64(2), total)
+
+	// The MISSING diagnostic view lists the vanished companion too.
+	got, _ = names("/api/v1/assets?limit=50&lifecycleState=MISSING")
+	assert.Equal(t, []string{"DJI_0006.SRT"}, got)
 
 	// A search must not resurface the folded companions.
 	got, total = names("/api/v1/assets?limit=50&q=DJI_0001")

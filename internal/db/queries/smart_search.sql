@@ -8,18 +8,7 @@
 -- search scores only these when q, tag, person or location is set.
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH companions AS (
-    -- Targets of an active, non-rejected PROXY_OF edge; with the extension
-    -- test in the WHERE, a companion folded into its video (see
-    -- ListMediaNodes). Edge-only: a second media_nodes in this scope makes
-    -- sqlc call the outer unqualified columns ambiguous.
-    SELECT ce.target_node_id AS cid
-    FROM media_edges ce
-    WHERE ce.relationship_type = 'PROXY_OF'
-      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
-    LIMIT -1 -- Materialize once, like hits.
-),
-hits AS (
+WITH hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
@@ -56,9 +45,16 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
-  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
-           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
-           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -134,18 +130,7 @@ ORDER BY media_nodes.id;
 -- Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH companions AS (
-    -- Targets of an active, non-rejected PROXY_OF edge; with the extension
-    -- test in the WHERE, a companion folded into its video (see
-    -- ListMediaNodes). Edge-only: a second media_nodes in this scope makes
-    -- sqlc call the outer unqualified columns ambiguous.
-    SELECT ce.target_node_id AS cid
-    FROM media_edges ce
-    WHERE ce.relationship_type = 'PROXY_OF'
-      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
-    LIMIT -1 -- Materialize once, like hits.
-),
-hits AS (
+WITH hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
@@ -196,9 +181,16 @@ WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
-  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
-           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
-           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
