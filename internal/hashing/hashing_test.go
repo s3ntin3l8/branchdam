@@ -86,24 +86,12 @@ func TestFastHashDeterministicAndSensitive(t *testing.T) {
 	}
 }
 
-// blake3VectorInput builds the official BLAKE3 test-vector input of length n
-// (repeating byte sequence 0, 1, ..., 250).
-func blake3VectorInput(n int) []byte {
-	if n == 0 {
-		return nil
-	}
-	buf := make([]byte, n)
-	for i := range buf {
-		buf[i] = byte(i % 251)
-	}
-	return buf
-}
-
 // TestFullHashGoldenVectors checks FullHash against the official BLAKE3
 // test vectors (BLAKE3-team/BLAKE3, test_vectors/test_vectors.json),
 // truncated to the 32-byte default output full_hash uses. This is what
 // actually proves zeebo/blake3 is a conformant implementation, not just
-// self-consistent.
+// self-consistent. The official vector generator fills input with the repeating
+// sequence 0, 1, ..., 250, matching patternBytes.
 func TestFullHashGoldenVectors(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -117,7 +105,7 @@ func TestFullHashGoldenVectors(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := FullHash(bytes.NewReader(blake3VectorInput(c.length)))
+			got, err := FullHash(bytes.NewReader(patternBytes(c.length)))
 			if err != nil {
 				t.Fatalf("FullHash: %v", err)
 			}
