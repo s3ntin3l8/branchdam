@@ -69,6 +69,9 @@ const (
 	// CodePayloadTooLarge: the request body or snapshot exceeds a server
 	// limit. 413.
 	CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
+	// CodeTooManyImports: the agent already has the maximum number of
+	// concurrent running imports tracked by the server. 429.
+	CodeTooManyImports = "TOO_MANY_IMPORTS"
 	// CodeStorageNotConfigured: the server lacks the storage
 	// configuration this request needs (no storage guard, no virtual
 	// location, no writable location). 409, 500 or 503.

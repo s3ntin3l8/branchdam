@@ -768,6 +768,33 @@ export interface InFlightUploadList {
   totalSizeBytes: number;
 }
 
+export type AgentImportState = "running" | "paused" | "finished" | "cancelled" | "failed";
+
+export interface AgentImport {
+  runId: string;
+  agentId: string;
+  device: string;
+  source: string;
+  state: AgentImportState;
+  startedAt: string;
+  updatedAt: string;
+  stalled: boolean;
+  filesDone: number;
+  filesTotal: number;
+  filesFailed: number;
+  filesQueued: number;
+  bytesDone: number;
+  bytesTotal: number;
+  currentFile?: string;
+  currentPhase?: string;
+  currentBytesDone?: number;
+  currentBytesTotal?: number;
+}
+
+export interface AgentImportList {
+  imports: AgentImport[];
+}
+
 export interface StorageQueueHealth extends IngestQueues {
   runningScanJobs: number;
   // Live nodes the full hash policy wants a full_hash on that have none
