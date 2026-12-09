@@ -156,8 +156,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE (lifecycle_state = ?19
-       OR (?19 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (media_nodes.lifecycle_state = ?19
+       OR (?19 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_make = ?20 OR ?20 IS NULL)
@@ -166,6 +166,16 @@ WHERE (lifecycle_state = ?19
   AND (storage_location_id = ?23 OR ?23 IS NULL)
   AND (uploaded_by_user_id = ?24 OR ?24 IS NULL)
   AND superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -358,6 +368,16 @@ LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -1782,6 +1802,16 @@ LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -2053,8 +2083,8 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE (lifecycle_state = ?22
-       OR (?22 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (media_nodes.lifecycle_state = ?22
+       OR (?22 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_make = ?23 OR ?23 IS NULL)
@@ -2063,6 +2093,16 @@ WHERE (lifecycle_state = ?22
   AND (storage_location_id = ?26 OR ?26 IS NULL)
   AND (uploaded_by_user_id = ?27 OR ?27 IS NULL)
   AND superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -2539,6 +2579,7 @@ WHERE n.storage_location_id = ?1
   AND lower(n.file_name) NOT LIKE '%.prproj'
   AND lower(n.file_name) NOT LIKE '%.dam.json'
   AND lower(n.file_name) NOT LIKE '%.xmp'
+  AND lower(n.file_name) NOT LIKE '%.srt'
   AND EXISTS (
     SELECT 1
     FROM lineage l
@@ -2600,8 +2641,10 @@ type ListPrunableNodesRow struct {
 //     describe the file currently on disk.
 //
 // Project files (.drp, .fcpxml, .edl, .prproj, .dam.json -- the
-// internal/projectfile registry) and .xmp sidecars are never candidates,
-// whatever edge links them: they hold edit decisions, not cached media.
+// internal/projectfile registry), .xmp sidecars and .srt flight-telemetry
+// sidecars are never candidates, whatever edge links them: they hold edit
+// decisions or data the master's bytes do not reproduce, not cached media
+// (a DJI .srt hangs off its video by an auto-accepted PROXY_OF edge).
 // Matched on file_name, not file_ext, because scans store file_ext
 // lowercase without the dot while agent events store it as sent.
 // Tier-1-only and prunable-only are already schema-enforced

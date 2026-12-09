@@ -56,6 +56,21 @@ describe("AssetLocationPanel", () => {
     expect(screen.queryByRole("button", { name: "Clear manual location" })).not.toBeInTheDocument();
   });
 
+  it("shows a city-state's name once", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({
+        source: "dji_srt",
+        city: "Hong Kong",
+        country: "Hong Kong",
+        admin1: "",
+        places: [{ id: 2, name: "hong kong" }],
+      }),
+    });
+    renderPanel();
+    await screen.findByText("From DJI flight log");
+    expect(screen.getAllByRole("link", { name: /hong kong/i })).toHaveLength(1);
+  });
+
   it.each([
     { source: "exif" as const, expected: "From EXIF" },
     { source: "dji_srt" as const, expected: "From DJI flight log" },

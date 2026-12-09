@@ -1039,6 +1039,31 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 	t.Run("valid DJI telemetry srt links to video as PROXY_OF", func(t *testing.T) {
 		assertTelemetryPair(t, "DJI_0001.MP4", "DJI_0001.SRT")
 	})
+	t.Run("srt without camera model or capture time still auto-accepts", func(t *testing.T) {
+		dir := t.TempDir()
+		srtPath := filepath.Join(dir, "DJI_0002.SRT")
+		srtContent := "1\n00:00:00,000 --> 00:00:01,000\n[latitude: 22.2696] [longitude: 114.1540]\n"
+		if err := os.WriteFile(srtPath, []byte(srtContent), 0o644); err != nil {
+			t.Fatalf("write srt: %v", err)
+		}
+		database := openTestDB(t)
+		locationID := seedLocation(t, database)
+		seedNode(t, database, locationID, nodeFixture{
+			Path: filepath.Join(dir, "DJI_0002.MP4"), FileName: "DJI_0002.MP4", FileExt: "mp4",
+			CapturedAt: &capturedAt, FastHash: strings.Repeat("7", 16), CameraModel: "DJI Neo 2",
+		})
+		srtNode := seedNode(t, database, locationID, nodeFixture{
+			Path: srtPath, FileName: "DJI_0002.SRT", FileExt: "srt",
+			FastHash: strings.Repeat("8", 16),
+		})
+		edges, _, err := newEngine(database).ResolveAndCommit(context.Background(), asGraphNode(srtNode))
+		if err != nil {
+			t.Fatalf("ResolveAndCommit: %v", err)
+		}
+		if len(edges) != 1 || edges[0].ReviewState != "AUTO_ACCEPTED" {
+			t.Fatalf("want one AUTO_ACCEPTED edge, got %+v", edges)
+		}
+	})
 	t.Run("identical numbered basenames pair without an anchor", func(t *testing.T) {
 		assertTelemetryPair(t, "x 2.MP4", "X 2.SRT")
 	})

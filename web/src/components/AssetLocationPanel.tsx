@@ -3,6 +3,12 @@ import { Link } from "react-router";
 import { useAssetLocation, useDeleteAssetLocation, usePutAssetLocation } from "../hooks/queries";
 import type { AssetLocation } from "../api/types";
 
+// City-states (Hong Kong, Singapore) geocode to the same name for city and
+// country; show it once.
+function sameName(a?: string | null, b?: string | null): boolean {
+  return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 function LocationSourceLabel({ location }: { location: AssetLocation }) {
   switch (location.source) {
     case "exif":
@@ -117,7 +123,7 @@ export default function AssetLocationPanel({ assetId }: { assetId: number }) {
               </Link>
             )}
             {loc.admin1 && <span className="text-xs text-neutral-400">{loc.admin1}</span>}
-            {loc.country && (
+            {loc.country && !sameName(loc.country, loc.city) && (
               <Link
                 to={`/assets?location=${encodeURIComponent(loc.country)}`}
                 className="rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-xs text-neutral-200 hover:border-neutral-500"
@@ -125,7 +131,9 @@ export default function AssetLocationPanel({ assetId }: { assetId: number }) {
                 {loc.country}
               </Link>
             )}
-            {loc.places.map((place) => (
+            {loc.places
+              .filter((place) => !sameName(place.name, loc.city) && !sameName(place.name, loc.country))
+              .map((place) => (
               <Link
                 key={place.id}
                 to={`/assets?location=${encodeURIComponent(place.name)}`}

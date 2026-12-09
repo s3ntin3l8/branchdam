@@ -282,7 +282,7 @@ Every migration after `00001_init.sql`, in order:
   `REJECTED` edges excluded — on a `TIER3_MASTER_ARCHIVE` location has a non-NULL, 64-length
   `full_hash`. (Since tightened: only `CONFIRMED`/`AUTO_ACCEPTED` edges of the cache types
   `PROXY_OF`/`DERIVED_FROM`/`DUPLICATE_OF` are walked, every node on the walk must be `ACTIVE` or
-  `HIDDEN`, and project files and `.xmp` sidecars are never candidates. `ListVerifiedTier3Ancestors`,
+  `HIDDEN`, and project files, `.xmp` and DJI `.srt` sidecars are never candidates. `ListVerifiedTier3Ancestors`,
   `Execute`'s re-check, walks the same way.) Uses `length(full_hash) = 64` instead of a `GLOB` hex check — see the sqlc risk
   section above for why.
 - Added `internal/prune` (`Plan`/`Execute`): `Execute` is `storage.Guard.Remove`'s first real

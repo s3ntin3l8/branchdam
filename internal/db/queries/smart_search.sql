@@ -45,6 +45,16 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -161,8 +171,8 @@ LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- makes it fall back to interface{} for every param.
 -- No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 -- unfiltered path; those two are listed only when asked for by name.
-WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
-       OR (sqlc.narg('lifecycle_state') IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+       OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
@@ -171,6 +181,16 @@ WHERE (lifecycle_state = sqlc.narg('lifecycle_state')
   AND (storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND superseded_by IS NULL
+  -- Companion: a flight log (.srt) or low-res proxy (.lrf) folded into its video,
+  -- i.e. the target of an active, non-rejected PROXY_OF edge. Only live rows fold, so
+  -- the trash, archive and missing views still list them. The extension test comes
+  -- first so the edge lookup (ix_media_edges_target) runs for .srt/.lrf rows only.
+  -- Edge-only: a second media_nodes here makes sqlc call outer columns ambiguous.
+  AND NOT (lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM media_edges ce
+                       WHERE ce.target_node_id = media_nodes.id AND ce.relationship_type = 'PROXY_OF'
+                         AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
