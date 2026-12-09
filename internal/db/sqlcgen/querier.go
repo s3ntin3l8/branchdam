@@ -1084,6 +1084,9 @@ type Querier interface {
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
+	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
+	// matcher, in a stable order.
+	ListFaceClusterMemberEmbeddings(ctx context.Context) ([]ListFaceClusterMemberEmbeddingsRow, error)
 	// The people page: named clusters first (by name), then unnamed by size.
 	// count is members (ASSIGNED or UNNAMED); review counts open proposals.
 	// cover is the member with the best detection score. All three count live

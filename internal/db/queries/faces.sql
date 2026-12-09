@@ -57,6 +57,13 @@ DELETE FROM face_scan_state;
 -- Every cluster, id order, for the matcher.
 SELECT id, person_name, hidden, embedding_sum, n FROM face_clusters ORDER BY id;
 
+-- name: ListFaceClusterMemberEmbeddings :many
+-- The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
+-- matcher, in a stable order.
+SELECT cluster_id, embedding FROM face_appearances
+WHERE cluster_id IS NOT NULL AND state IN ('ASSIGNED', 'UNNAMED')
+ORDER BY cluster_id, id;
+
 -- name: GetFaceCluster :one
 SELECT id, person_name, hidden, embedding_sum, n, created_at, updated_at FROM face_clusters WHERE id = ?1;
 
