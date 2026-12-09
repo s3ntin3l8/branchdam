@@ -32,7 +32,12 @@ export default function PeoplePage() {
   const [toast, setToast] = useState("");
 
   const clusters = [...(visible.data?.clusters ?? []), ...(showHidden ? (hidden.data?.clusters ?? []) : [])];
+  // People seen once that the lists leave out; hidden ones count once "Show
+  // hidden" is on, so a hidden person seen once can always be reached.
   const seenOnce = visible.data?.belowMinAppearances ?? 0;
+  const seenOnceAll = seenOnce + (showHidden ? (hidden.data?.belowMinAppearances ?? 0) : 0);
+  const loading = visible.isLoading || (showHidden && hidden.isLoading);
+  const failed = visible.isError || (showHidden && hidden.isError);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
@@ -42,7 +47,7 @@ export default function PeoplePage() {
           <p className="text-sm text-neutral-400">Faces recognised in your footage, grouped by person.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          {(showSeenOnce || seenOnce > 0) && (
+          {(showSeenOnce || seenOnceAll > 0) && (
             <label className="flex items-center gap-2 text-sm text-neutral-300">
               <input
                 type="checkbox"
@@ -50,7 +55,7 @@ export default function PeoplePage() {
                 onChange={(e) => setShowSeenOnce(e.target.checked)}
                 className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
               />
-              Show people seen once{!showSeenOnce && ` (${seenOnce})`}
+              Show people seen once{!showSeenOnce && ` (${seenOnceAll})`}
             </label>
           )}
           <label className="flex items-center gap-2 text-sm text-neutral-300">
@@ -67,16 +72,16 @@ export default function PeoplePage() {
 
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
 
-      {visible.isLoading ? (
+      {loading ? (
         <p className="text-neutral-400">Loading people…</p>
-      ) : visible.isError ? (
+      ) : failed ? (
         <p role="alert" className="text-red-400">
           Could not load people.
         </p>
-      ) : clusters.length === 0 && seenOnce > 0 ? (
+      ) : clusters.length === 0 && seenOnceAll > 0 ? (
         <p className="text-neutral-400">
-          No people to show yet. {seenOnce === 1 ? "1 person" : `${seenOnce} people`} seen only once{" "}
-          {seenOnce === 1 ? "is" : "are"} hidden.{" "}
+          No people to show yet. {seenOnceAll === 1 ? "1 person" : `${seenOnceAll} people`} seen only once{" "}
+          {seenOnceAll === 1 ? "isn't" : "aren't"} listed.{" "}
           <button type="button" onClick={() => setShowSeenOnce(true)} className="text-indigo-400 hover:underline">
             Show them
           </button>

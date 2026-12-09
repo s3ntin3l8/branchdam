@@ -1822,7 +1822,7 @@ export interface FaceStatus {
 // than minAppearances faces; the server always sends it (0 for named=yes).
 export interface FaceClusterList {
   clusters: FaceCluster[];
-  belowMinAppearances?: number;
+  belowMinAppearances: number;
 }
 
 export interface FaceClusterQuery {
