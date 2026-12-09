@@ -605,8 +605,9 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	})
 	if err != nil {
 		if p.FullHash != nil && *p.FullHash != "" {
-			// ByContentHash: still answering the offer; a full_hash holder wins.
-			if existing, lookupErr := q.GetMediaNodeByContentHash(ctx, p.FullHash); lookupErr == nil {
+			// ByFullHash: this recovers from the live full_hash unique index, which
+			// only a current hash can trip; an ingest-only match must surface err.
+			if existing, lookupErr := q.GetMediaNodeByFullHash(ctx, p.FullHash); lookupErr == nil {
 				d.log.Info("agent: content dedup race — winner already inserted",
 					"incomingUuid", p.NodeUUID,
 					"existingUuid", existing.NodeUuid,

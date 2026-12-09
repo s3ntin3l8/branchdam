@@ -57,7 +57,7 @@ graph TD
      - `X-Blake3-Hash`: optional pre-computed BLAKE3 hash for end-to-end integrity.
      - `X-Source-Path-Hash`: optional SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`.
      - `X-Storage-Location-Id`: optional target Tier-3 `storage_locations.id` from the handshake's `storageLocations` (omitted or `0` = the first writable Tier-3 location).
-   - The server streams bytes directly to disk in `TIER3_MASTER_ARCHIVE`, calculates its BLAKE3 hash during the stream write, resolves the folder structure according to the active naming template, records the `media_nodes` row, and returns `201` with status `UPLOADED` and the verified `blake3Hash` (or `200` with status `DEDUPLICATED` when a live node already holds the same content).
+   - The server streams bytes directly to disk in `TIER3_MASTER_ARCHIVE`, calculates its BLAKE3 hash during the stream write, resolves the folder structure according to the active naming template, records the `media_nodes` row, and returns `201` with status `UPLOADED` and the verified `blake3Hash` (or `200` with status `DEDUPLICATED` when a live node already holds the same content, or arrived with it before the server rewrote its file in place; the `blake3Hash` on that answer is then the node's current hash, or empty, not the one sent -- see [`agent-api.md` §4](agent-api.md)).
 
 4. **Automatic Immich Export**:
    - With `immich.autoExport` enabled (the default), displayable images and videos (`.jpg`, `.jpeg`, `.heic`, `.png`, `.webp`, `.mp4`, `.mov`) are exported into a writable `TIER2_EXPORTS/immich/` under the matching folder structure. Set `immich.autoExport` to `false` to skip exports on subsequent uploads.
@@ -66,8 +66,8 @@ graph TD
    - For the Immich integration's prerequisites and operational caveats (external-library-only, matching `exportPath`, etc.), see [`integrations.md` §4](integrations.md#4-immich-external-library-push).
 
 5. **Safe Space Reclaim**:
-   - Once the server responds with `UPLOADED` (or `DEDUPLICATED`) and a matching BLAKE3 hash, the local file is marked `BACKED_UP`.
-   - A successful upload alone never frees space. The Safe Space reclaim asks `POST /api/v1/agent/node-status` first and deletes a local file only when the server reports its node found, live (`ACTIVE`/`HIDDEN`), on `TIER3_MASTER_ARCHIVE` and `verified: true` -- a server-computed `full_hash`, never one the device merely asserted (#505).
+   - Once the server responds with `UPLOADED` and a matching BLAKE3 hash, or with `DEDUPLICATED`, the local file is marked `BACKED_UP`. A different or empty `blake3Hash` on a `DEDUPLICATED` answer is not a failed upload, and it is no evidence that the sent bytes are stored.
+   - A successful upload alone never frees space. The Safe Space reclaim asks `POST /api/v1/agent/node-status` first and deletes a local file only when the server reports its node found, live (`ACTIVE`/`HIDDEN`), on `TIER3_MASTER_ARCHIVE` and `verified: true` -- a server-computed `full_hash`, never one the device merely asserted (#505). `verified` describes the node's current bytes, so it also compares the returned `fullHash` with the local file's hash and keeps the file when they differ.
 
 ### 2.1. Resumable Uploads for Large Files
 
