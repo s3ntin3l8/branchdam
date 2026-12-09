@@ -1125,8 +1125,10 @@ WHERE node_uuid = ?1;
 --     connects through a MISSING, ARCHIVED or TRASHED node doesn't
 --     describe the file currently on disk.
 -- Project files (.drp, .fcpxml, .edl, .prproj, .dam.json -- the
--- internal/projectfile registry) and .xmp sidecars are never candidates,
--- whatever edge links them: they hold edit decisions, not cached media.
+-- internal/projectfile registry), .xmp sidecars and .srt flight-telemetry
+-- sidecars are never candidates, whatever edge links them: they hold edit
+-- decisions or data the master's bytes do not reproduce, not cached media
+-- (a DJI .srt hangs off its video by an auto-accepted PROXY_OF edge).
 -- Matched on file_name, not file_ext, because scans store file_ext
 -- lowercase without the dot while agent events store it as sent.
 -- Tier-1-only and prunable-only are already schema-enforced
@@ -1168,6 +1170,7 @@ WHERE n.storage_location_id = ?1
   AND lower(n.file_name) NOT LIKE '%.prproj'
   AND lower(n.file_name) NOT LIKE '%.dam.json'
   AND lower(n.file_name) NOT LIKE '%.xmp'
+  AND lower(n.file_name) NOT LIKE '%.srt'
   AND EXISTS (
     SELECT 1
     FROM lineage l

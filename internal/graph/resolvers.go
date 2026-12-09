@@ -278,7 +278,12 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 				continue
 			}
 
-			confidence := 0.70
+			// Same directory, same stem, a telemetry-capable video and
+			// content-sniffed DJI GPS are all gates above, so the pair starts
+			// at the Tier-2 auto-accept bar. The .srt has no camera model or
+			// capture time of its own, so scoring on those stranded every
+			// real pair at 0.85 (NEEDS_REVIEW). They stay as evidence only.
+			confidence := AutoAcceptThresholdForTier(2)
 			evidence := map[string]any{
 				"filename_stem":  childNode.FilenameStem,
 				"dji_telemetry":  true,
@@ -287,15 +292,10 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 				"gps_longitude":  pt.Longitude,
 			}
 			if sameCaptureDay(childNode.CapturedAt, parentNode.CapturedAt) {
-				confidence += 0.15
 				evidence["same_capture_day"] = true
 			}
 			if childNode.CameraModel != "" && childNode.CameraModel == parentNode.CameraModel {
-				confidence += 0.10
 				evidence["same_camera_model"] = true
-			}
-			if confidence > 0.90 {
-				confidence = 0.90
 			}
 			if indexGated && confidence > indexMatchConfidenceCap {
 				confidence = indexMatchConfidenceCap

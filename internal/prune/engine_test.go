@@ -400,8 +400,8 @@ func TestPlanOnlyFollowsCacheRelationships(t *testing.T) {
 	}
 }
 
-// TestPlanNeverSelectsProjectFilesOrSidecars proves project files and .xmp
-// sidecars on a prunable Tier-1 location are never candidates, even when a
+// TestPlanNeverSelectsProjectFilesOrSidecars proves project files, .xmp and
+// .srt sidecars on a prunable Tier-1 location are never candidates, even when a
 // verified Tier-3 master links to them. The PROJECT_SIDECAR case is the
 // shape the resolvers actually produce; the PROXY_OF/DERIVED_FROM cases
 // cover a mislabelled (manual or agent-attached) edge. A plain proxy in the
@@ -419,6 +419,10 @@ func TestPlanNeverSelectsProjectFilesOrSidecars(t *testing.T) {
 		{"reel.EDL", "DERIVED_FROM"},
 		{"edit.prproj", "DUPLICATE_OF"},
 		{"shot.dam.json", "DERIVED_FROM"},
+		// A DJI flight log hangs off its video by an auto-accepted PROXY_OF
+		// edge, but the video's hash says nothing about the log's bytes.
+		{"DJI_0001.SRT", "PROXY_OF"},
+		{"DJI_0001.srt", "DERIVED_FROM"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file+"/"+tt.rel, func(t *testing.T) {

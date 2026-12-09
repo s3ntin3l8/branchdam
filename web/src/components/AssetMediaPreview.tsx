@@ -39,6 +39,10 @@ function getVideoMimeType(ext: string): string {
   }
 }
 
+function isFlightLog(ext: string): boolean {
+  return ext.toLowerCase().replace(/^\./, "") === "srt";
+}
+
 export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMediaPreviewProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
@@ -59,6 +63,12 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
         } else if (edge.targetNodeId === asset.id) {
           originalNode = lineage.nodes.find((n) => n.id === edge.sourceNodeId);
           proxyNode = asset;
+        }
+        // A DJI .srt flight log is linked as a PROXY_OF child, but it is
+        // telemetry, not a stream: it must not offer a "Proxy" source.
+        if (proxyNode && isFlightLog(proxyNode.fileExt)) {
+          proxyNode = undefined;
+          originalNode = undefined;
         }
       }
     }
