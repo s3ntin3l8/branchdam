@@ -86,26 +86,38 @@ func TestFastHashDeterministicAndSensitive(t *testing.T) {
 	}
 }
 
+// blake3VectorInput builds the official BLAKE3 test-vector input of length n
+// (repeating byte sequence 0, 1, ..., 250).
+func blake3VectorInput(n int) []byte {
+	if n == 0 {
+		return nil
+	}
+	buf := make([]byte, n)
+	for i := range buf {
+		buf[i] = byte(i % 251)
+	}
+	return buf
+}
+
 // TestFullHashGoldenVectors checks FullHash against the official BLAKE3
 // test vectors (BLAKE3-team/BLAKE3, test_vectors/test_vectors.json),
 // truncated to the 32-byte default output full_hash uses. This is what
 // actually proves zeebo/blake3 is a conformant implementation, not just
 // self-consistent.
 func TestFullHashGoldenVectors(t *testing.T) {
-	// The official vector generator fills input with the repeating sequence
-	// 0, 1, 2, ..., 249, 250, 0, 1, ... -- input_len=1 is therefore a single
-	// 0x00 byte.
 	cases := []struct {
-		name string
-		data []byte
-		want string
+		name   string
+		length int
+		want   string
 	}{
-		{"input_len_0", nil, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"},
-		{"input_len_1", []byte{0x00}, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"},
+		{"input_len_0", 0, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"},
+		{"input_len_1", 1, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"},
+		{"input_len_2049", 2049, "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030"},
+		{"input_len_102400", 102400, "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := FullHash(bytes.NewReader(c.data))
+			got, err := FullHash(bytes.NewReader(blake3VectorInput(c.length)))
 			if err != nil {
 				t.Fatalf("FullHash: %v", err)
 			}
