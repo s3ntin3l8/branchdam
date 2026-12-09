@@ -715,7 +715,8 @@ var cameraMakeModelSources = [][2]string{
 const djiEncoderPrefix = "DJI "
 
 // cameraMakeModel derives the camera make and model from row, falling back
-// through cameraMakeModelSources and finally a DJI QuickTime:Encoder. The
+// through cameraMakeModelSources and finally a DJI QuickTime:Encoder; a
+// GoPro clip's model-only pair gets make "GoPro" (isGoProClip). The
 // probe never writes them back to the probed file; like any EXIF make/model
 // they are persisted (EXIF:Make in node_metadata, camera_model) and so are
 // what inherit-metadata copies into a derived child.
@@ -731,10 +732,33 @@ func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 			if md == "" && encModel != "" && strings.EqualFold(mk, encMake) {
 				md = encModel
 			}
+			// GoPro writes no make tag at all: its GPMF box carries only
+			// the model ("HERO13 Black"), which exiftool reports as
+			// QuickTime:Model. A model-only pair from a clip GoPro's own
+			// encoder or metadata track wrote takes make "GoPro".
+			if mk == "" && md != "" && isGoProClip(row) {
+				mk = goProMake
+			}
 			return mk, md
 		}
 	}
 	return encMake, encModel
+}
+
+// goProMake is the make given to a GoPro clip, which names no make itself.
+const goProMake = "GoPro"
+
+// isGoProClip reports whether row is from a GoPro camera: its video track's
+// QuickTime:CompressorName ("GoPro H.265 encoder", "GoPro AVC encoder") or
+// its metadata track's QuickTime:HandlerDescription ("GoPro MET") names
+// GoPro.
+func isGoProClip(row map[string]any) bool {
+	for _, key := range []string{"QuickTime:CompressorName", "QuickTime:HandlerDescription"} {
+		if strings.HasPrefix(strings.TrimSpace(valString(row, key)), goProMake+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 // djiEncoderMakeModel reads a DJI QuickTime:Encoder ("DJI NEO2") as make
@@ -752,6 +776,11 @@ func djiEncoderMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 // cameraSerialSources are the serial-number tags cameraSerial tries in
 // order (#726): EXIF, then the maker notes (Canon video keeps its body
 // serial in InternalSerialNumber only), then Sony XAVC's XML.
+//
+// A GoPro clip's QuickTime:CameraSerialNumber is deliberately not read:
+// clock offsets key on camera_serial before camera_model, so a GoPro offset
+// configured by model would silently stop applying once its clips gained a
+// serial.
 var cameraSerialSources = []string{
 	"EXIF:SerialNumber",
 	"MakerNotes:SerialNumber",
