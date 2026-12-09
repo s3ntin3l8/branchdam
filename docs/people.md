@@ -53,7 +53,11 @@ builds, and can be the one an existing Immich already runs.
    - the mean fingerprint;
    - the best face (time and box) and a 256 px crop;
    - the first and last time seen.
-4. **Match.** Each appearance is compared with every known person (*cluster*):
+4. **Match.** Each appearance is compared with every known person (*cluster*), both by their
+   average fingerprint and by their closest examples (the mean of the three most similar faces),
+   whichever scores higher. Merging or assigning faces therefore widens what a person matches:
+   a second look, such as a profile or sunglasses, is recognised once it is part of them.
+   Proposals still waiting for review are not examples.
    - **Named, similarity ≥ `faces.autoAssignPercent`:** tagged (`ASSIGNED`, by `auto`).
    - **Unnamed or hidden, ≥ 0.5:** joins that cluster (`UNNAMED`).
    - **Named, 0.45 up to the auto-assign threshold:** a proposal (`NEEDS_REVIEW`).

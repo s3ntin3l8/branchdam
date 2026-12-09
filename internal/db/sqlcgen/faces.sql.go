@@ -939,6 +939,42 @@ func (q *Queries) ListFaceClusterAppearances(ctx context.Context, arg ListFaceCl
 	return items, nil
 }
 
+const listFaceClusterMemberEmbeddings = `-- name: ListFaceClusterMemberEmbeddings :many
+SELECT cluster_id, embedding FROM face_appearances
+WHERE cluster_id IS NOT NULL AND state IN ('ASSIGNED', 'UNNAMED')
+ORDER BY cluster_id, id
+`
+
+type ListFaceClusterMemberEmbeddingsRow struct {
+	ClusterID sql.NullInt64
+	Embedding []byte
+}
+
+// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
+// matcher, in a stable order.
+func (q *Queries) ListFaceClusterMemberEmbeddings(ctx context.Context) ([]ListFaceClusterMemberEmbeddingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceClusterMemberEmbeddings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceClusterMemberEmbeddingsRow{}
+	for rows.Next() {
+		var i ListFaceClusterMemberEmbeddingsRow
+		if err := rows.Scan(&i.ClusterID, &i.Embedding); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceClusterSummaries = `-- name: ListFaceClusterSummaries :many
 SELECT c.id, c.person_name, c.hidden,
        CAST((SELECT COUNT(*) FROM face_appearances a

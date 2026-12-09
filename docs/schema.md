@@ -962,7 +962,8 @@ all FKs are `RESTRICT`.
   as fractions of the frame), `first_ms`/`last_ms`/`frames`, `state` and `assigned_by`.
   - States: `ASSIGNED` (by `auto` or `user`), `NEEDS_REVIEW` (a proposal for `cluster_id`),
     `UNNAMED`, `REJECTED`.
-  - Only `ASSIGNED` and `UNNAMED` rows count towards their cluster's sum.
+  - Only `ASSIGNED` and `UNNAMED` rows count towards their cluster's sum. The embeddings of
+    those rows are also the individual faces the matcher compares a new face with.
   - Ids are `AUTOINCREMENT` because crops are files named by id and must never be reused.
 - **`face_rejections`**: `(appearance_id, cluster_id)` pairs a person ruled out. The matcher
   skips those clusters, and a rescan carries the pairs over to the same person's new face.

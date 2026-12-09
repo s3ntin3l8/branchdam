@@ -1,5 +1,7 @@
 package faces
 
+import "math"
+
 // Similarity thresholds (cosine, on normalised InsightFace embeddings).
 // Immich clusters at a cosine distance of 0.5, i.e. similarity 0.5.
 const (
@@ -10,6 +12,9 @@ const (
 	// ReviewSimilarity is the floor for proposing a named person for review;
 	// at or above the auto-assign setting the person is tagged directly.
 	ReviewSimilarity = 0.45
+	// ExemplarK is how many of a cluster's closest members are averaged
+	// when comparing a face with a person's individual faces.
+	ExemplarK = 3
 )
 
 // Frame is one sampled frame and the faces detected in it.
@@ -109,6 +114,40 @@ type Cluster struct {
 	Hidden bool
 	Sum    Vec
 	N      int64
+	// Members are the embeddings of the counted appearances (ASSIGNED or
+	// UNNAMED), the same set Sum and N cover; proposals are not members.
+	Members []Vec
+}
+
+// ClusterSimilarity compares a face with a cluster by its average and by its
+// closest individual faces, whichever is higher: a person who looks clearly
+// different in some pictures still matches, while averaging the top ExemplarK
+// keeps one wrongly assigned face from pulling strangers in.
+func ClusterSimilarity(c Cluster, emb Vec) float64 {
+	centroid := c.Sum.Normalize().Dot(emb)
+	k := min(ExemplarK, len(c.Members))
+	if k == 0 {
+		return centroid
+	}
+	// The ExemplarK best similarities, ascending: one pass, no allocation.
+	var best [ExemplarK]float64
+	for i := range best {
+		best[i] = math.Inf(-1)
+	}
+	for _, m := range c.Members {
+		sim := m.Dot(emb)
+		for i := 0; i < ExemplarK && sim > best[i]; i++ {
+			if i > 0 {
+				best[i-1] = best[i]
+			}
+			best[i] = sim
+		}
+	}
+	var top float64
+	for _, sim := range best[ExemplarK-k:] {
+		top += sim
+	}
+	return max(centroid, top/float64(k))
 }
 
 // Outcome of matching one track.
@@ -151,7 +190,7 @@ func Match(emb Vec, clusters []Cluster, rejected map[int64]bool, autoAssign floa
 		if c.N <= 0 || rejected[c.ID] {
 			continue
 		}
-		s := c.Sum.Normalize().Dot(emb)
+		s := ClusterSimilarity(c, emb)
 		if c.Named && !c.Hidden {
 			if s > namedSim {
 				namedID, namedSim = c.ID, s

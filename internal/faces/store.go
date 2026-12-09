@@ -60,12 +60,29 @@ func loadClusters(ctx context.Context, q *sqlcgen.Queries) ([]Cluster, error) {
 		return nil, err
 	}
 	out := make([]Cluster, 0, len(rows))
+	index := make(map[int64]int, len(rows))
 	for _, r := range rows {
 		sum, err := Decode(r.EmbeddingSum)
 		if err != nil {
 			return nil, fmt.Errorf("cluster %d: %w", r.ID, err)
 		}
+		index[r.ID] = len(out)
 		out = append(out, Cluster{ID: r.ID, Named: r.PersonName.Valid, Hidden: r.Hidden == 1, Sum: sum, N: r.N})
+	}
+	members, err := q.ListFaceClusterMemberEmbeddings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range members {
+		i, ok := index[m.ClusterID.Int64]
+		if !ok {
+			continue
+		}
+		emb, err := Decode(m.Embedding)
+		if err != nil {
+			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
+		}
+		out[i].Members = append(out[i].Members, emb)
 	}
 	return out, nil
 }
@@ -253,6 +270,7 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 				if clusters[j].ID == clusterID {
 					clusters[j].Sum = clusters[j].Sum.Add(emb)
 					clusters[j].N++
+					clusters[j].Members = append(clusters[j].Members, emb)
 				}
 			}
 		}
