@@ -4,7 +4,9 @@
 -- capture time to match on, no own GPS fix (a node with its own GPS is located
 -- by the geotag pass, not by a suggestion), and no lineage parent edge
 -- (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
--- targeting the node -- its location comes from that parent). A node whose own
+-- targeting the node from a locatable photo or video source -- its location
+-- comes from that parent; an export of a project file stays a candidate
+-- because the project file cannot be located). A node whose own
 -- GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
 -- tag, but there is no point in it.
 -- Keyset-paged by node id, like the geotag pass.
@@ -30,11 +32,14 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND NOT EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
+      JOIN media_nodes src ON src.id = e.source_node_id
       WHERE e.target_node_id = n.id
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.is_active = 1
         AND e.tier IN (1, 2)
-        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF'))
+        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+        AND lower(ltrim(src.file_ext, '.')) IN (
+            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT))))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
                   WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW' AND s.expired_at IS NULL)
   AND NOT EXISTS (
@@ -67,7 +72,8 @@ LIMIT sqlc.arg('lim');
 -- clip's, and is never used to suggest one.
 -- The candidate set (c) is the same as ListLocationSuggestionCandidates'
 -- (photos and videos in mediatype.LocatableExtensions, no own location, no
--- lineage parent edge, no pending proposal, no own GPS), restricted to the id
+-- lineage parent edge from a locatable source, no pending proposal, no own
+-- GPS), restricted to the id
 -- range of one batch.
 -- Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 -- BETWEEN in one statement (see ListLocatedNodesInBox).
@@ -98,11 +104,14 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND NOT EXISTS (SELECT 1 FROM node_locations cl WHERE cl.node_id = c.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges ce
+      JOIN media_nodes src ON src.id = ce.source_node_id
       WHERE ce.target_node_id = c.id
         AND ce.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND ce.is_active = 1
         AND ce.tier IN (1, 2)
-        AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF'))
+        AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+        AND lower(ltrim(src.file_ext, '.')) IN (
+            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT))))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs
                   WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW' AND cs.expired_at IS NULL)
   AND NOT EXISTS (

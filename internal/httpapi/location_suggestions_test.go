@@ -796,3 +796,57 @@ exit 1
 	require.NoError(t, err)
 	assert.False(t, row.StampedAt.Valid, "single confirm must leave stamped_at NULL when place probe failed")
 }
+
+// A proposal expired because its asset has since been located reports the
+// already-located conflict rather than blaming the capture clock.
+func TestExpiredLocatedSuggestionReportsAlreadyLocated(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	var basisID, nodeID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"phone.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fffc-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "mp4", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				basisID = node.ID
+			} else {
+				nodeID = node.ID
+			}
+		}
+		return nil
+	}))
+
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := geotag.SetUserLocationTx(ctx, q, nodeID, 48.8566, 2.3522, 1); err != nil {
+			return err
+		}
+		n, err := q.ExpireLocatedPendingSuggestions(ctx)
+		require.Equal(t, int64(1), n)
+		return err
+	}))
+
+	for _, action := range []string{"confirm", "reject"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/%s", suggestionID, action), adminCookie, nil))
+		require.Equal(t, http.StatusConflict, rr.Code, "%s body: %s", action, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), "the asset already has a location", "%s body", action)
+		assert.NotContains(t, rr.Body.String(), "capture clock changed", "%s body", action)
+	}
+}

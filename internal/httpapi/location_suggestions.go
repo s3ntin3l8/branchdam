@@ -205,15 +205,8 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64)
 			return err
 		}
 		suggestion = row
-		if row.State != "NEEDS_REVIEW" {
-			return huma.Error409Conflict("suggestion was already reviewed")
-		}
-		current, err := q.LocationSuggestionOffsetsCurrent(ctx, id)
-		if err != nil {
+		if err := checkSuggestionActive(ctx, q, row); err != nil {
 			return err
-		}
-		if row.ExpiredAt.Valid || !current {
-			return huma.Error409Conflict("capture clock changed since the location was suggested")
 		}
 		// A proposal whose asset has been located since is stale: a scan
 		// found GPS in the file, or a person set the place by hand.
@@ -244,6 +237,29 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64)
 		return 0, err
 	}
 	return suggestion.NodeID, nil
+}
+
+// checkSuggestionActive verifies a proposal is still open for a decision.
+// Proposals expired because the asset has since been located return the
+// already-located conflict rather than blaming the capture clock.
+func checkSuggestionActive(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.NodeLocationSuggestion) error {
+	if row.State != "NEEDS_REVIEW" {
+		return huma.Error409Conflict("suggestion was already reviewed")
+	}
+	current, err := q.LocationSuggestionOffsetsCurrent(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	if !current {
+		return huma.Error409Conflict("capture clock changed since the location was suggested")
+	}
+	if row.ExpiredAt.Valid {
+		if err := assertUnlocated(ctx, q, row.NodeID); err != nil {
+			return err
+		}
+		return huma.Error409Conflict("capture clock changed since the location was suggested")
+	}
+	return nil
 }
 
 // assertUnlocated refuses a proposal whose asset carries a location already.
@@ -284,15 +300,8 @@ func (s *Server) rejectLocationSuggestion(ctx context.Context, id, userID int64)
 			return err
 		}
 		suggestion = row
-		if row.State != "NEEDS_REVIEW" {
-			return huma.Error409Conflict("suggestion was already reviewed")
-		}
-		current, err := q.LocationSuggestionOffsetsCurrent(ctx, id)
-		if err != nil {
+		if err := checkSuggestionActive(ctx, q, row); err != nil {
 			return err
-		}
-		if row.ExpiredAt.Valid || !current {
-			return huma.Error409Conflict("capture clock changed since the location was suggested")
 		}
 		_, err = q.RejectLocationSuggestion(ctx, sqlcgen.RejectLocationSuggestionParams{
 			ID: id, ReviewedByUserID: sql.NullInt64{Int64: userID, Valid: true},

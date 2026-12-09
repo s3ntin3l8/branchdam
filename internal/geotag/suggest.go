@@ -14,8 +14,9 @@ package geotag
 //
 //  1. A live photo or video node N (mediatype.LocatableExtensions -- never
 //     sidecars, audio or project files) with no node_locations row, no
-//     lineage parent edge (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2,
-//     DERIVED_FROM/FINAL_EXPORT/PROXY_OF targeting N), a captured_at_unix
+//     lineage parent edge from a locatable photo or video (active,
+//     AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+//     targeting N), a captured_at_unix
 //     and no own GPS fix is a candidate -- but only while some clip shot
 //     alongside it carries a point of its own. An asset whose neighbours
 //     never arrive leaves the candidate set instead of being examined on
@@ -114,6 +115,12 @@ type SuggestionStats struct {
 	Candidates int
 }
 
+func locatableExtensionsJSON() string {
+	// json.Marshal cannot fail for a []string.
+	raw, _ := json.Marshal(mediatype.LocatableExtensions())
+	return string(raw)
+}
+
 // suggest proposes locations for the assets that have none, in node-id
 // order, one writer transaction per batch. It is deterministic (node-id
 // order, ties by lowest id) and idempotent: an asset with a pending
@@ -126,12 +133,6 @@ type SuggestionStats struct {
 // swept over several passes instead of being examined in full on every
 // interval. A pass that reaches the end of the candidate set starts over
 // at the first id, so every candidate is examined once per sweep.
-func locatableExtensionsJSON() string {
-	// json.Marshal cannot fail for a []string.
-	raw, _ := json.Marshal(mediatype.LocatableExtensions())
-	return string(raw)
-}
-
 func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	var stats SuggestionStats
 	if w.db == nil {

@@ -705,6 +705,27 @@ func TestSuggestionSkipsProxyWithLineageParent(t *testing.T) {
 	}
 }
 
+func TestSuggestionKeepsExportOfProjectFileAsCandidate(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	project := e.capturedNode("camera", ".drp", 120, 0)
+	export := e.capturedNode("camera", ".MP4", 130, 0)
+	e.edge(project, export, "FINAL_EXPORT", "CONFIRMED", 1.0, "manual", "")
+
+	s := e.run()
+	if s.Candidates != 1 || s.Suggested != 1 {
+		t.Fatalf("got %+v, want Candidates=1 Suggested=1", s)
+	}
+	if got := len(e.suggestions(project)); got != 0 {
+		t.Errorf("project suggestions = %d, want 0", got)
+	}
+	if got := len(e.suggestions(export)); got != 1 {
+		t.Errorf("export suggestions = %d, want 1", got)
+	}
+}
+
 func TestSuggestionExpiresPendingWhenAssetLocated(t *testing.T) {
 	e := newEnv(t)
 	phone := e.capturedNode("phone", ".MOV", 0, 0)
