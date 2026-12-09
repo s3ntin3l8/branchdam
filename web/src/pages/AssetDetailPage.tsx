@@ -685,7 +685,17 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
             className="h-24 w-24 shrink-0 rounded-lg object-cover"
           />
           <div className="min-w-0">
-            <h1 className="break-all text-xl font-semibold text-neutral-100">{asset.fileName}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="break-all text-xl font-semibold text-neutral-100">{asset.fileName}</h1>
+              {asset.orphanedCompanion && (
+                <span
+                  className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-950 text-amber-300 border border-amber-800/60"
+                  title="Companion file whose parent is missing, trashed or archived"
+                >
+                  Orphaned
+                </span>
+              )}
+            </div>
             <p className="break-all text-sm text-neutral-400">{asset.filePath}</p>
           </div>
         </div>

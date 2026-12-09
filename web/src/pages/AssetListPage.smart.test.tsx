@@ -79,6 +79,7 @@ function asset(overrides: Partial<Asset>): Asset {
     lifecycleState: "ACTIVE",
     storageLocationId: 1,
     thumbState: "READY",
+    orphanedCompanion: false,
     ...overrides,
   };
 }

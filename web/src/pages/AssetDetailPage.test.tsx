@@ -62,6 +62,7 @@ const asset: AssetDetail = {
   lifecycleState: "ACTIVE",
   storageLocationId: 7,
   thumbState: "PENDING",
+  orphanedCompanion: false,
 };
 
 const prunableLocation: StorageLocation = {

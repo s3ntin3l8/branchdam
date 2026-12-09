@@ -61,6 +61,7 @@ describe("AssetGraphCanvas", () => {
                 lifecycleState: "ACTIVE",
                 storageLocationId: 1,
                 thumbState: "PENDING",
+                orphanedCompanion: false,
               },
               {
                 id: 2,
@@ -74,6 +75,7 @@ describe("AssetGraphCanvas", () => {
                 lifecycleState: "ACTIVE",
                 storageLocationId: 1,
                 thumbState: "PENDING",
+                orphanedCompanion: false,
               },
             ],
             edges: [

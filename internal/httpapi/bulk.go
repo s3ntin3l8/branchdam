@@ -40,6 +40,7 @@ type BulkAssetFilter struct {
 	StorageLocationID    int64    `json:"storageLocationId,omitempty"`
 	LifecycleState       string   `json:"lifecycleState,omitempty"`
 	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty"`
+	IncludeCompanions    bool     `json:"includeCompanions,omitempty"`
 	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty"`
 	Q                    string   `json:"q,omitempty" maxLength:"256"`
 	Tag                  string   `json:"tag,omitempty" maxLength:"64"`
@@ -252,6 +253,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		StorageLocationID:    filter.StorageLocationID,
 		LifecycleState:       filter.LifecycleState,
 		UnlinkedOnly:         filter.UnlinkedOnly,
+		IncludeCompanions:    filter.IncludeCompanions,
 		UploadedByUserID:     filter.UploadedByUserID,
 		Q:                    filter.Q,
 		Tag:                  filter.Tag,
@@ -284,12 +286,12 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	var ids []int64
 	if !f.hasFilters() {
 		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
-			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
 			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,

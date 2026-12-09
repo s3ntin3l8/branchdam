@@ -36,6 +36,7 @@ const mockAssets: Asset[] = [
     storageLocationId: 1,
     cameraModel: "Sony A7IV",
     thumbState: "READY",
+    orphanedCompanion: false,
   },
   {
     id: 202,
@@ -50,6 +51,7 @@ const mockAssets: Asset[] = [
     storageLocationId: 2,
     cameraModel: "Canon R5",
     thumbState: "READY",
+    orphanedCompanion: false,
   },
   {
     id: 303,
@@ -63,6 +65,7 @@ const mockAssets: Asset[] = [
     lifecycleState: "ACTIVE",
     storageLocationId: 1,
     thumbState: "PENDING",
+    orphanedCompanion: false,
   },
 ];
 

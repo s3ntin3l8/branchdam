@@ -1031,7 +1031,7 @@ without anyone adding it.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`).
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata
   checks (`metadataFilterParams`). The capture bounds are RFC 3339 strings. The collection
@@ -1053,6 +1053,25 @@ without anyone adding it.
   the owner, and a person only (assistants and `mcp:*` tokens read). An admin may also delete
   a shared collection. Each write is audited (`collection.created`, `collection.updated`,
   `collection.deleted`) and broadcast on the SSE hub.
+
+## Companion files
+
+- **Companion:** a node whose extension (`lower(ltrim(file_ext, '.'))`) is `srt` or `lrf` and that
+  is the target of an active (`is_active = 1`), non-`REJECTED` `PROXY_OF` edge, or whose extension
+  is `xmp` and that is the target of an active, non-`REJECTED` `PROJECT_SIDECAR` edge. Project
+  files (`.drp`, `.fcpxml`, ...) targeted by `PROJECT_SIDECAR` are not companions. An `.srt` with
+  no such edge, or only a `REJECTED` one, is a normal asset.
+- **Live parent:** an edge source whose `lifecycle_state` is `ACTIVE` or `HIDDEN`.
+- **Folded:** a live (`ACTIVE` or `HIDDEN`) companion with at least one live parent. Hidden from
+  the default `GET /api/v1/assets` list and count (on both the search and filtered paths), and
+  included when `includeCompanions=true` is passed (with `orphanedCompanion: false`).
+- **Orphaned:** a companion with no live parent (every parent is `MISSING`, `TRASHED`, or
+  `ARCHIVED`). Listed in `GET /api/v1/assets` under its normal lifecycle filter and flagged
+  `orphanedCompanion: true` on both `GET /api/v1/assets` and `GET /api/v1/assets/{id}` (batched
+  per page via `ListOrphanedCompanionIDs`).
+- **Location exclusion:** map pins and country/city/place facets in `node_locations.sql` exclude
+  every `ACTIVE`/`HIDDEN` companion, folded or orphaned, regardless of parent liveness or
+  `includeCompanions`.
 - **Counts:** `GET /api/v1/collections` carries no counts. Each collection's total comes from
   `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
   collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list

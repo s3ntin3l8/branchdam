@@ -123,6 +123,14 @@ export function generateMedia(roots) {
       renameSync(work, raw);
       raws.push(`${stem}.${body.ext}`);
       counts.raw++;
+      if (`${stem}.${body.ext}` === DEMO_TRASHED_FILE) {
+        // Companion .xmp sidecar whose parent is trashed after the scan, so the
+        // asset list has an orphaned companion to flag without adding a map pin.
+        writeFileSync(
+          path.join(rawDir, `${stem}.${body.ext}.xmp`),
+          `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><xmp:Rating>4</xmp:Rating></rdf:Description></rdf:RDF></x:xmpmeta>\n`,
+        );
+      }
 
       // Camera JPEG beside it: same stem, folder, day and body (0.90).
       if (i < 3) {

@@ -47,6 +47,7 @@ function baseAsset(overrides: Partial<Asset>): Asset {
     storageLocationId: 1,
     cameraModel: "Sony A7IV",
     thumbState: "READY",
+    orphanedCompanion: false,
     ...overrides,
   };
 }
@@ -502,5 +503,26 @@ describe("AssetListPage cameraMake filter and column", () => {
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ cameraMake: "DJI" })),
     );
+  });
+});
+
+describe("AssetListPage orphaned companion badge", () => {
+  it("renders the Orphaned badge only for orphaned companions", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [
+        baseAsset({ id: 1, fileName: "DJI_0002.SRT", filePath: "/scratch/DJI_0002.SRT", fileExt: "srt", orphanedCompanion: true }),
+        baseAsset({ id: 2, fileName: "photo1.jpg", orphanedCompanion: false }),
+      ],
+      total: 2,
+    });
+
+    renderWithClient(<AssetListPage />);
+    await waitFor(() => expect(screen.getByText("DJI_0002.SRT")).toBeInTheDocument());
+
+    const badges = screen.getAllByText("Orphaned");
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveAttribute("title", "Companion file whose parent is missing, trashed or archived");
   });
 });

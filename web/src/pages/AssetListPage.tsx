@@ -1316,15 +1316,25 @@ export default function AssetListPage() {
                     )}
                   </td>
                   <td className="py-2 pr-4 text-xs">
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      a.lifecycleState === "ACTIVE" ? "bg-emerald-950 text-emerald-300 border border-emerald-800/60" :
-                      a.lifecycleState === "MISSING" ? "bg-red-950 text-red-300 border border-red-800/60" :
-                      a.lifecycleState === "ARCHIVED" ? "bg-neutral-800 text-neutral-400 border border-neutral-700" :
-                      a.lifecycleState === "TRASHED" ? "bg-orange-950 text-orange-300 border border-orange-800/60" :
-                      "bg-amber-950 text-amber-300 border border-amber-800/60"
-                    }`}>
-                      {a.lifecycleState}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                        a.lifecycleState === "ACTIVE" ? "bg-emerald-950 text-emerald-300 border border-emerald-800/60" :
+                        a.lifecycleState === "MISSING" ? "bg-red-950 text-red-300 border border-red-800/60" :
+                        a.lifecycleState === "ARCHIVED" ? "bg-neutral-800 text-neutral-400 border border-neutral-700" :
+                        a.lifecycleState === "TRASHED" ? "bg-orange-950 text-orange-300 border border-orange-800/60" :
+                        "bg-amber-950 text-amber-300 border border-amber-800/60"
+                      }`}>
+                        {a.lifecycleState}
+                      </span>
+                      {a.orphanedCompanion && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-950 text-amber-300 border border-amber-800/60"
+                          title="Companion file whose parent is missing, trashed or archived"
+                        >
+                          Orphaned
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-2 pr-4 text-neutral-400 text-xs">{formatCamera(a.cameraMake, a.cameraModel)}</td>
                   <td className="py-2 pr-4 text-neutral-400 text-xs">{a.indexingStatus}</td>

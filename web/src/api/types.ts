@@ -192,6 +192,11 @@ export interface Asset {
   // ocrMatch: set on a list result the on-screen-text search found: the
   // earliest matching line (docs/ocr.md).
   ocrMatch?: OcrMatch;
+  // orphanedCompanion: true when the asset is a companion (.srt/.lrf
+  // with an active, non-rejected PROXY_OF edge, or .xmp with an active,
+  // non-rejected PROJECT_SIDECAR edge) that has no live (ACTIVE/HIDDEN)
+  // parent.
+  orphanedCompanion: boolean;
 }
 
 export interface MetadataConflict {
@@ -1022,6 +1027,7 @@ export interface AssetQueryParams {
   storageLocationId?: number;
   lifecycleState?: Asset["lifecycleState"];
   unlinkedOnly?: boolean;
+  includeCompanions?: boolean;
   // uploadedByUserId, when set, restricts the list to assets that
   // carry the given attribution FK (media_nodes.uploaded_by_user_id).
   // The "My uploads" filter passes the request's own id; 0 / undefined
