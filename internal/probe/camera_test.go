@@ -134,6 +134,25 @@ func TestExifCameraIdentityFallbacks(t *testing.T) {
 			wantMake: "GoPro", wantModel: "HERO12 Black",
 		},
 		{
+			name: "remuxed HERO clip keeps its make from the model name",
+			row: map[string]any{
+				"QuickTime:Model":              "HERO11 Black",
+				"QuickTime:CompressorName":     "Lavf60.16.100",
+				"QuickTime:HandlerDescription": "VideoHandler",
+			},
+			wantMake: "GoPro", wantModel: "HERO11 Black",
+		},
+		{
+			name:     "remuxed GoPro Max clip keeps its make from the model name",
+			row:      map[string]any{"QuickTime:Model": "GoPro Max"},
+			wantMake: "GoPro", wantModel: "GoPro Max",
+		},
+		{
+			name:      "a model merely starting with HERO is not a GoPro",
+			row:       map[string]any{"QuickTime:Model": "HEROIC X"},
+			wantModel: "HEROIC X",
+		},
+		{
 			name: "a name merely starting with GoPro is not a GoPro track",
 			row: map[string]any{
 				"QuickTime:Model":          "X1",

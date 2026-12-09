@@ -736,7 +736,7 @@ func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 			// the model ("HERO13 Black"), which exiftool reports as
 			// QuickTime:Model. A model-only pair from a clip GoPro's own
 			// encoder or metadata track wrote takes make "GoPro".
-			if mk == "" && md != "" && isGoProClip(row) {
+			if mk == "" && md != "" && (isGoProClip(row) || goProModel.MatchString(md)) {
 				mk = goProMake
 			}
 			return mk, md
@@ -747,6 +747,11 @@ func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 
 // goProMake is the make given to a GoPro clip, which names no make itself.
 const goProMake = "GoPro"
+
+// goProModel matches GoPro's own model names ("HERO13 Black", "HERO9 Black",
+// "GoPro Max"), so a remuxed clip (ffmpeg -c copy rewrites the compressor and
+// handler names but keeps QuickTime:Model) still gets make "GoPro".
+var goProModel = regexp.MustCompile(`^(HERO\d+\b|GoPro )`)
 
 // isGoProClip reports whether row is from a GoPro camera: its video track's
 // QuickTime:CompressorName ("GoPro H.265 encoder", "GoPro AVC encoder") or
