@@ -194,12 +194,14 @@ func (m *PATMiddleware) RequirePAT(next http.Handler) http.Handler {
 				http.Error(w, "invalid personal access token", http.StatusUnauthorized)
 				return
 			}
-			// Real DB failure -- log and 500. (Client-cancelled PAT lookups
-			// are not yet downgraded to debug; tracked in #909.) Deliberately
-			// no request-derived fields (method/path): CodeQL flags
-			// log entries built from user input, and the lookup error
-			// already carries the diagnostic value.
-			slogDefault().Error("auth: PAT lookup failed", "err", err.Error())
+			if isCancelledLookupError(r.Context(), err) {
+				slogDefault().Debug("auth: PAT lookup cancelled", "err", err.Error())
+			} else {
+				// Real DB failure -- log and 500. Deliberately no request-derived
+				// fields (method/path): CodeQL flags log entries built from user
+				// input, and the lookup error already carries the diagnostic value.
+				slogDefault().Error("auth: PAT lookup failed", "err", err.Error())
+			}
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}

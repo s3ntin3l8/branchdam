@@ -7,6 +7,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -552,5 +555,98 @@ func TestRequirePAT_PrincipalIsTokenOwner(t *testing.T) {
 		if view.UserID != 42 {
 			t.Errorf("LocalUserView.UserID = %d, want 42", view.UserID)
 		}
+	}
+}
+
+func TestRequirePAT_CancelledContextLogging(t *testing.T) {
+	plaintext := mintTestToken(t)
+	for _, tc := range []struct {
+		name      string
+		cancelReq bool
+		deadline  bool
+		lookupErr error
+		wantError int
+		wantDebug int
+	}{
+		{
+			name:      "cancelled context with context.Canceled logs debug not error",
+			cancelReq: true,
+			lookupErr: fmt.Errorf("lookup pat: %w", context.Canceled),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "deadline exceeded context with DeadlineExceeded logs debug not error",
+			deadline:  true,
+			lookupErr: fmt.Errorf("lookup pat: %w", context.DeadlineExceeded),
+			wantError: 0,
+			wantDebug: 1,
+		},
+		{
+			name:      "cancelled context with real DB error still logs error",
+			cancelReq: true,
+			lookupErr: errors.New("simulated DB failure"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "live context with real DB error logs error",
+			lookupErr: errors.New("simulated DB failure"),
+			wantError: 1,
+			wantDebug: 0,
+		},
+		{
+			name:      "live context with context.Canceled still logs error",
+			lookupErr: context.Canceled,
+			wantError: 1,
+			wantDebug: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &capturedLogHandler{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(handler))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			nextCalled := false
+			mw := &PATMiddleware{
+				Lookup: func(context.Context, string) (PATLookupResult, error) {
+					return PATLookupResult{}, tc.lookupErr
+				},
+				Pepper: patTestPepper,
+			}
+			chain := mw.RequirePAT(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				nextCalled = true
+			}))
+
+			ctx := context.Background()
+			if tc.cancelReq {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			} else if tc.deadline {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Now().Add(-time.Second))
+				defer cancel()
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil).WithContext(ctx)
+			req.Header.Set("Authorization", "Bearer "+plaintext)
+			rr := httptest.NewRecorder()
+			chain.ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", rr.Code)
+			}
+			if nextCalled {
+				t.Error("next was called despite a Lookup error")
+			}
+			if got := handler.countLevel(slog.LevelError); got != tc.wantError {
+				t.Errorf("ERROR log count = %d, want %d", got, tc.wantError)
+			}
+			if got := handler.countLevel(slog.LevelDebug); got != tc.wantDebug {
+				t.Errorf("DEBUG log count = %d, want %d", got, tc.wantDebug)
+			}
+		})
 	}
 }
