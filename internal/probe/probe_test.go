@@ -978,6 +978,25 @@ func TestExtractVideoPHashRejectsUniformFrame(t *testing.T) {
 	}
 }
 
+func TestProberFingerprint(t *testing.T) {
+	var nilProber *Prober
+	if got, want := nilProber.Fingerprint(), Version+";exiftool=false;ffprobe=false"; got != want {
+		t.Errorf("nil.Fingerprint() = %q, want %q", got, want)
+	}
+	if got, want := (&Prober{}).Fingerprint(), Version+";exiftool=false;ffprobe=false"; got != want {
+		t.Errorf("empty.Fingerprint() = %q, want %q", got, want)
+	}
+	if got, want := (&Prober{exiftoolPath: "/bin/exiftool"}).Fingerprint(), Version+";exiftool=true;ffprobe=false"; got != want {
+		t.Errorf("exiftool-only.Fingerprint() = %q, want %q", got, want)
+	}
+	if got, want := (&Prober{ffprobePath: "/bin/ffprobe"}).Fingerprint(), Version+";exiftool=false;ffprobe=true"; got != want {
+		t.Errorf("ffprobe-only.Fingerprint() = %q, want %q", got, want)
+	}
+	if got, want := (&Prober{exiftoolPath: "/bin/exiftool", ffprobePath: "/bin/ffprobe"}).Fingerprint(), Version+";exiftool=true;ffprobe=true"; got != want {
+		t.Errorf("both.Fingerprint() = %q, want %q", got, want)
+	}
+}
+
 func TestMain(m *testing.M) {
 	// Fail fast with a clear signal if TMPDIR itself is unwritable, rather
 	// than every fixture-generating test failing with a confusing ffmpeg

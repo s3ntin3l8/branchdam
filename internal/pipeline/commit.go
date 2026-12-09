@@ -632,6 +632,7 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 		SourcePathHash:     sourcePathHash,
 		UploadedByUserID:   sql.NullInt64{Int64: uploadedByUserID, Valid: uploadedByUserID != 0},
 		UploadCameraModel:  nullString(r.UploadCameraModel),
+		ProbeFingerprint:   r.ProbeFingerprint,
 	}
 	if r.PHash != nil {
 		params.Phash = sql.NullInt64{Int64: *r.PHash, Valid: true}
@@ -926,6 +927,14 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			stats.PromotedColumnsRefreshed++
 		} else {
 			log.Debug("pipeline: media_nodes promoted columns reconciled", "nodeID", node.ID)
+		}
+	}
+	if r.ProbeFingerprint != "" && r.ProbeFingerprint != node.ProbeFingerprint {
+		if err := q.UpdateMediaNodeProbeFingerprint(ctx, sqlcgen.UpdateMediaNodeProbeFingerprintParams{
+			ID:               node.ID,
+			ProbeFingerprint: r.ProbeFingerprint,
+		}); err != nil {
+			return fmt.Errorf("update media_nodes probe_fingerprint: %w", err)
 		}
 	}
 	return nil

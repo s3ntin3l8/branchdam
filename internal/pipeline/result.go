@@ -75,6 +75,11 @@ type Result struct {
 	// persisted (#34).
 	FFProbe *probe.FFProbeResult
 
+	// ProbeFingerprint records Prober.Fingerprint() when the probe stage ran.
+	// Empty means probing did not run and must never overwrite a stored
+	// probe_fingerprint on commit.
+	ProbeFingerprint string
+
 	// Optional upload-originated fields persisted when inserting a new node.
 	SourcePathHash       string
 	CreatorAgentID       string

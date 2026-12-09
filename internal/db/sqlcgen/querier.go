@@ -2145,6 +2145,7 @@ type Querier interface {
 	// independently; bumps updated_at when phash changes, matching
 	// UpdateMediaNodePromotedColumns.
 	UpdateMediaNodePHash(ctx context.Context, arg UpdateMediaNodePHashParams) error
+	UpdateMediaNodeProbeFingerprint(ctx context.Context, arg UpdateMediaNodeProbeFingerprintParams) error
 	// #197: the touched/rebased branches' backfill (reconcileAllMetadata ->
 	// reconcilePromotedColumns, internal/pipeline/commit.go) refreshes the
 	// promoted EXIF/XMP columns from a freshly-probed Result. Before #188 these

@@ -678,6 +678,10 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 
 			if differential {
 				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
+					if fp := deps.probeFingerprint(); fp != "" && node.ProbeFingerprint != fp {
+						submit(rec, true)
+						return nil
+					}
 					touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix())
 					return nil
 				}
@@ -1387,6 +1391,9 @@ func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Lo
 // unreadable tag or a missing ffmpeg never fails the file. It runs on the
 // probe pool's worker, outside any database transaction.
 func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *Result) {
+	if fp := deps.probeFingerprint(); fp != "" {
+		result.ProbeFingerprint = fp
+	}
 	ext := result.FileExt
 
 	var phashOrientation int
@@ -1516,6 +1523,13 @@ func (d ScanDeps) logOrDiscard() *slog.Logger {
 		return d.Log
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+func (d ScanDeps) probeFingerprint() string {
+	if d.Prober == nil {
+		return ""
+	}
+	return d.Prober.Fingerprint()
 }
 
 // resolveCaptureZone reads a zone-less capture time in its zone (see

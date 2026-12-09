@@ -64,6 +64,12 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 )
 
+// Version identifies what this package extracts from files. Bump it
+// whenever a change alters what a file yields (a new tag read, a new
+// derivation such as cameraMakeModel, or a parsing fix) so existing files
+// are re-read by the next differential sweep.
+const Version = "1"
+
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
 var ErrToolUnavailable = errors.New("probe: required external tool is not installed")
@@ -117,6 +123,16 @@ func (p *Prober) HasExiftool() bool { return p.exiftoolPath != "" }
 
 // HasFFProbe reports whether ffprobe was found at construction time.
 func (p *Prober) HasFFProbe() bool { return p.ffprobePath != "" }
+
+// Fingerprint returns the probe version together with exiftool and ffprobe
+// availability. Stored per node so a differential sweep re-probes unchanged
+// files once after a probe change or tool installation without looping when a
+// tool remains missing.
+func (p *Prober) Fingerprint() string {
+	exiftool := p != nil && p.HasExiftool()
+	ffprobe := p != nil && p.HasFFProbe()
+	return fmt.Sprintf("%s;exiftool=%t;ffprobe=%t", Version, exiftool, ffprobe)
+}
 
 // HasFFmpeg reports whether ffmpeg was found at construction time.
 func (p *Prober) HasFFmpeg() bool { return p.ffmpegPath != "" }
