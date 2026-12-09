@@ -827,8 +827,11 @@ a person's confirm writes the location (`geotag.SetUserLocationTx`, so the
 location carries the reviewer's name and outranks the automatic sources,
 like a manual location).
 
-The rule, for a live node N with no `node_locations` row, a non-null
-`captured_at_corrected_unix` and no own GPS fix:
+The rule, for a live photo or video node N (`mediatype.LocatableExtensions` --
+never sidecars, audio or project files) with no `node_locations` row, no
+lineage parent edge from a locatable photo or video (active,
+`AUTO_ACCEPTED`/`CONFIRMED`, tier 1-2, `DERIVED_FROM`/`FINAL_EXPORT`/`PROXY_OF`
+targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
 
 1. The neighbours are the located live nodes whose own point is
    first-hand (`node_locations.source IN ('exif', 'dji_srt', 'user')`)
@@ -866,7 +869,10 @@ over at the first id once it reaches the end of the candidate set.
 Suggestion matching uses the corrected capture time index and waits while clock
 offset batches are pending. Its `evidence_json` records the applied `offsetSeconds`
 and `basisOffsetSeconds` when non-zero. A clock change expires affected pending
-proposals and allows new suggestions. Reviewed proposals remain in the history.
+proposals and allows new suggestions. At the start of each suggestion pass,
+pending (`NEEDS_REVIEW`, non-expired) proposals whose node now has a
+`node_locations` row are also expired (`expired_at` set). Reviewed proposals
+(`CONFIRMED` and `REJECTED`) are never expired and remain in the history.
 
 `GET /api/v1/location-suggestions` returns the queue (the proposals
 awaiting review first, then the ones already decided).

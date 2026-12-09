@@ -12,11 +12,15 @@ package geotag
 //
 // The rule, in full:
 //
-//  1. A live node N with no node_locations row, a captured_at_unix and no
-//     own GPS fix is a candidate -- but only while some clip shot alongside
-//     it carries a point of its own. An asset whose neighbours never
-//     arrive leaves the candidate set instead of being examined on every
-//     pass forever.
+//  1. A live photo or video node N (mediatype.LocatableExtensions -- never
+//     sidecars, audio or project files) with no node_locations row, no
+//     lineage parent edge from a locatable photo or video (active,
+//     AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+//     targeting N), a captured_at_unix
+//     and no own GPS fix is a candidate -- but only while some clip shot
+//     alongside it carries a point of its own. An asset whose neighbours
+//     never arrive leaves the candidate set instead of being examined on
+//     every pass forever.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
 //     point belongs to a parent) and whose capture time (plus any
@@ -29,6 +33,11 @@ package geotag
 //     other, pairwise. The proposed point is the closest one in time,
 //     ties going to the lowest id.
 //  5. A (node, point) a person rejected is never proposed again.
+//
+// Before scanning candidates, any pending (NEEDS_REVIEW, non-expired)
+// proposal whose node now has a node_locations row is expired
+// (expired_at set). CONFIRMED and REJECTED rows are never expired by
+// this.
 //
 // The catalogue projects per-camera clock offsets onto both sides of the
 // comparison before the suggestion pass uses the indexed corrected values.
@@ -48,6 +57,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 const (
@@ -98,8 +108,17 @@ type suggestionNeighbour struct {
 type SuggestionStats struct {
 	// Suggested is the number of proposals written.
 	Suggested int
+	// Expired is the number of pending proposals expired because their
+	// asset now has a location.
+	Expired int
 	// Candidates is the number of assets examined.
 	Candidates int
+}
+
+func locatableExtensionsJSON() string {
+	// json.Marshal cannot fail for a []string.
+	raw, _ := json.Marshal(mediatype.LocatableExtensions())
+	return string(raw)
 }
 
 // suggest proposes locations for the assets that have none, in node-id
@@ -119,6 +138,16 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	if w.db == nil {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
+	var expired int64
+	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		expired, err = q.ExpireLocatedPendingSuggestions(ctx)
+		return err
+	}); err != nil {
+		return stats, fmt.Errorf("expire located location suggestions: %w", err)
+	}
+	stats.Expired = int(expired)
+	extsJSON := locatableExtensionsJSON()
 	window := int64(SuggestionWindow / time.Second)
 	if w.rewindSuggest.Swap(false) {
 		w.setSuggestResumePoint(0)
@@ -146,6 +175,7 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			var err error
 			candidates, err = q.ListLocationSuggestionCandidates(ctx, sqlcgen.ListLocationSuggestionCandidatesParams{
 				AfterID:       after,
+				Exts:          extsJSON,
 				WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
 				Lim:           lim,
 			})
@@ -157,9 +187,10 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			}
 			maxID = candidates[len(candidates)-1].NodeID
 			neighbours, err = q.ListLocationSuggestionNeighbours(ctx, sqlcgen.ListLocationSuggestionNeighboursParams{
-				WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
 				AfterID:       after,
 				MaxID:         maxID,
+				Exts:          extsJSON,
+				WindowSeconds: sql.NullInt64{Int64: window, Valid: true},
 			})
 			if err != nil {
 				return fmt.Errorf("list location suggestion neighbours: %w", err)

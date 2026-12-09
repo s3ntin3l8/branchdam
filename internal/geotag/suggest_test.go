@@ -10,6 +10,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/captureclock"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 )
 
@@ -652,5 +653,190 @@ func TestSuggestionCameraClockOffsetRespectsBudget(t *testing.T) {
 	}
 	if s3.Candidates != 1 || s3.Suggested != 1 {
 		t.Fatalf("Run 3: got %+v, want Candidates=1 Suggested=1", s3)
+	}
+}
+
+func TestSuggestionSkipsSidecarsAndAcceptsPhotosAndVideos(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	srt := e.capturedNode("camera", ".SRT", 60, 0)
+	xmp := e.capturedNode("camera", ".xmp", 120, 0)
+	mp4 := e.capturedNode("camera", ".MP4", 180, 0)
+	jpg := e.capturedNode("camera", ".JPG", 240, 0)
+
+	s := e.run()
+	if s.Candidates != 2 || s.Suggested != 2 {
+		t.Fatalf("got %+v, want Candidates=2 Suggested=2", s)
+	}
+	if got := len(e.suggestions(srt)); got != 0 {
+		t.Errorf(".SRT suggestions = %d, want 0", got)
+	}
+	if got := len(e.suggestions(xmp)); got != 0 {
+		t.Errorf(".xmp suggestions = %d, want 0", got)
+	}
+	if got := len(e.suggestions(mp4)); got != 1 {
+		t.Errorf(".MP4 suggestions = %d, want 1", got)
+	}
+	if got := len(e.suggestions(jpg)); got != 1 {
+		t.Errorf(".JPG suggestions = %d, want 1", got)
+	}
+}
+
+func TestSuggestionSkipsProxyWithLineageParent(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	master := e.capturedNode("camera", ".MOV", 120, 0)
+	proxy := e.capturedNode("camera", ".MP4", 120, 0)
+	e.edge(master, proxy, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "stem", "")
+
+	s := e.run()
+	if s.Candidates != 1 || s.Suggested != 1 {
+		t.Fatalf("got %+v, want Candidates=1 Suggested=1", s)
+	}
+	if got := len(e.suggestions(proxy)); got != 0 {
+		t.Errorf("proxy suggestions = %d, want 0", got)
+	}
+	if got := len(e.suggestions(master)); got != 1 {
+		t.Errorf("master suggestions = %d, want 1", got)
+	}
+}
+
+func TestSuggestionKeepsExportOfProjectFileAsCandidate(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	project := e.capturedNode("camera", ".drp", 120, 0)
+	export := e.capturedNode("camera", ".MP4", 130, 0)
+	e.edge(project, export, "FINAL_EXPORT", "CONFIRMED", 1.0, "manual", "")
+
+	s := e.run()
+	if s.Candidates != 1 || s.Suggested != 1 {
+		t.Fatalf("got %+v, want Candidates=1 Suggested=1", s)
+	}
+	if got := len(e.suggestions(project)); got != 0 {
+		t.Errorf("project suggestions = %d, want 0", got)
+	}
+	if got := len(e.suggestions(export)); got != 1 {
+		t.Errorf("export suggestions = %d, want 1", got)
+	}
+}
+
+func TestSuggestionExpiresPendingWhenAssetLocated(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	camera := e.capturedNode("camera", ".MP4", 120, 0)
+
+	s1 := e.run()
+	if s1.Suggested != 1 {
+		t.Fatalf("Run 1 suggested = %d, want 1", s1.Suggested)
+	}
+	sug := e.suggestions(camera)
+	if len(sug) != 1 {
+		t.Fatalf("suggestions = %d, want 1", len(sug))
+	}
+	sugID := sug[0].ID
+
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.SetUserNodeLocation(context.Background(), sqlcgen.SetUserNodeLocationParams{
+			NodeID:          camera,
+			Lat:             berlinLat,
+			Lon:             berlinLon,
+			GeocoderVersion: geo.Version,
+			SetByUserID:     sql.NullInt64{Int64: e.userID, Valid: true},
+		})
+	})
+
+	notified := 0
+	s2, err := NewWorker(e.db, e.guard, nil, WithBatchSize(2), WithNotify(func() { notified++ })).Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if s2.Written != 0 || s2.Removed != 0 || s2.Suggested != 0 || s2.Expired != 1 {
+		t.Fatalf("Run 2 = %+v, want Written=0 Removed=0 Suggested=0 Expired=1", s2)
+	}
+	if notified != 1 {
+		t.Errorf("notify calls = %d, want 1", notified)
+	}
+	if got := len(e.suggestions(camera)); got != 0 {
+		t.Errorf("ListLocationSuggestions still returned %d rows, want 0", got)
+	}
+	row, err := e.db.Reader.GetLocationSuggestion(context.Background(), sugID)
+	if err != nil {
+		t.Fatalf("GetLocationSuggestion: %v", err)
+	}
+	if !row.ExpiredAt.Valid {
+		t.Errorf("expired_at is NULL, want non-NULL")
+	}
+	if row.State != "NEEDS_REVIEW" {
+		t.Errorf("state = %q, want NEEDS_REVIEW", row.State)
+	}
+}
+
+func TestSuggestionLeavesRejectedWhenAssetLocated(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	camera := e.capturedNode("camera", ".MP4", 120, 0)
+
+	s1 := e.run()
+	if s1.Suggested != 1 {
+		t.Fatalf("Run 1 suggested = %d, want 1", s1.Suggested)
+	}
+	sug := e.suggestions(camera)
+	if len(sug) != 1 {
+		t.Fatalf("suggestions = %d, want 1", len(sug))
+	}
+	sugID := sug[0].ID
+
+	e.tx(func(q *sqlcgen.Queries) error {
+		n, err := q.RejectLocationSuggestion(context.Background(), sqlcgen.RejectLocationSuggestionParams{
+			ID:               sugID,
+			ReviewedByUserID: sql.NullInt64{Int64: e.userID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			t.Fatalf("RejectLocationSuggestion affected %d rows, want 1", n)
+		}
+		return q.SetUserNodeLocation(context.Background(), sqlcgen.SetUserNodeLocationParams{
+			NodeID:          camera,
+			Lat:             berlinLat,
+			Lon:             berlinLon,
+			GeocoderVersion: geo.Version,
+			SetByUserID:     sql.NullInt64{Int64: e.userID, Valid: true},
+		})
+	})
+
+	s2 := e.run()
+	if s2.Expired != 0 {
+		t.Fatalf("Run 2 expired = %d, want 0", s2.Expired)
+	}
+	row, err := e.db.Reader.GetLocationSuggestion(context.Background(), sugID)
+	if err != nil {
+		t.Fatalf("GetLocationSuggestion: %v", err)
+	}
+	if row.ExpiredAt.Valid {
+		t.Errorf("rejected proposal expired_at = %v, want NULL", row.ExpiredAt)
+	}
+	if row.State != "REJECTED" {
+		t.Errorf("state = %q, want REJECTED", row.State)
+	}
+
+	// Even if the node's location is later removed, the REJECTED row
+	// still blocks re-proposing that point.
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.DeleteUserNodeLocation(context.Background(), camera)
+		return err
+	})
+	s3 := e.run()
+	if s3.Suggested != 0 {
+		t.Fatalf("Run 3 suggested = %d, want 0 (rejected point must not be re-proposed)", s3.Suggested)
 	}
 }

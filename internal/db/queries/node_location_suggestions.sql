@@ -1,9 +1,15 @@
 -- name: ListLocationSuggestionCandidates :many
--- Live nodes a location could be suggested for: no location row yet, a
--- capture time to match on, and no own GPS fix (a node with its own GPS
--- is located by the geotag pass, not by a suggestion). A node whose own
--- GPS never locked ((0, 0)) counts as having no fix: the camera wrote a
--- GPS tag, but there is no point in it.
+-- Live photo and video nodes (extension set from mediatype.LocatableExtensions
+-- as a JSON array) a location could be suggested for: no location row yet, a
+-- capture time to match on, no own GPS fix (a node with its own GPS is located
+-- by the geotag pass, not by a suggestion), and no lineage parent edge
+-- (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+-- targeting the node from a locatable photo or video source -- its location
+-- comes from that parent; an export of a project file stays a candidate
+-- because project files are not located automatically, so the export has
+-- nothing to inherit unless a person locates the project by hand). A node whose own
+-- GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
+-- tag, but there is no point in it.
 -- Keyset-paged by node id, like the geotag pass.
 -- A node with a pending suggestion is not a candidate: one proposal per
 -- asset, until a person decides.
@@ -22,7 +28,19 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
   AND n.captured_at_corrected_unix IS NOT NULL
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
   AND NOT EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = n.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      JOIN media_nodes src ON src.id = e.source_node_id
+      WHERE e.target_node_id = n.id
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.is_active = 1
+        AND e.tier IN (1, 2)
+        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+        AND lower(ltrim(src.file_ext, '.')) IN (
+            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT))))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
                   WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW' AND s.expired_at IS NULL)
   AND NOT EXISTS (
@@ -53,8 +71,11 @@ LIMIT sqlc.arg('lim');
 -- count (the node's own GPS, its own DJI telemetry, a point a person set
 -- on it): a point copied from a parent is the parent's location, not the
 -- clip's, and is never used to suggest one.
--- The candidate set is the same as ListLocationSuggestionCandidates',
--- restricted to the id range of one batch.
+-- The candidate set (c) is the same as ListLocationSuggestionCandidates'
+-- (photos and videos in mediatype.LocatableExtensions, no own location, no
+-- lineage parent edge from a locatable source, no pending proposal, no own
+-- GPS), restricted to the id
+-- range of one batch.
 -- Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 -- BETWEEN in one statement (see ListLocatedNodesInBox).
 SELECT c.id AS candidate_id,
@@ -77,9 +98,21 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND c.captured_at_corrected_unix IS NOT NULL
   AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND c.superseded_by IS NULL
+  AND lower(ltrim(c.file_ext, '.')) IN (
+      SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
   AND n.captured_at_corrected_unix >= c.captured_at_corrected_unix - sqlc.arg('window_seconds')
   AND n.captured_at_corrected_unix <= c.captured_at_corrected_unix + sqlc.arg('window_seconds')
   AND NOT EXISTS (SELECT 1 FROM node_locations cl WHERE cl.node_id = c.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges ce
+      JOIN media_nodes src ON src.id = ce.source_node_id
+      WHERE ce.target_node_id = c.id
+        AND ce.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND ce.is_active = 1
+        AND ce.tier IN (1, 2)
+        AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+        AND lower(ltrim(src.file_ext, '.')) IN (
+            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT))))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs
                   WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW' AND cs.expired_at IS NULL)
   AND NOT EXISTS (
@@ -181,6 +214,16 @@ WHERE node_id = ?1
 UPDATE node_location_suggestions
 SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
 WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL;
+
+-- name: ExpireLocatedPendingSuggestions :execrows
+-- Expire pending proposals whose asset now has a node_locations row.
+-- CONFIRMED and REJECTED rows are untouched so human decisions persist
+-- and a rejected point continues to block re-proposing.
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = node_location_suggestions.node_id);
 
 -- name: ExpirePendingSuggestionsForClockOffset :exec
 UPDATE node_location_suggestions

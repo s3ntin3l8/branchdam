@@ -301,8 +301,8 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 // the pass ran, and there is nothing in the review queue to show for it.
 func (w *Worker) logSuggestionPass(s Stats) {
 	switch {
-	case s.Suggested > 0:
-		w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "candidates", s.Candidates)
+	case s.Suggested > 0 || s.Expired > 0:
+		w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "expired", s.Expired, "candidates", s.Candidates)
 	case s.Candidates > 0:
 		w.log.Info("geotag: suggestion pass examined rows and proposed nothing", "candidates", s.Candidates)
 	}
@@ -349,6 +349,9 @@ type Stats struct {
 	// suggestion is a proposal for a person to review, not a location,
 	// so it is counted apart from Written.
 	Suggested int
+	// Expired is the number of pending location suggestions expired
+	// because their asset now has a location of its own.
+	Expired int
 	// Candidates is the number of assets the suggestion pass looked
 	// at. It is the pass's own measure of the work it did: a pass that
 	// examined rows and proposed nothing is still a pass that ran.
@@ -366,7 +369,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	}
 	var notified, telemetryChanged bool
 	hasChanges := func() bool {
-		return telemetryChanged || total.Written+total.Removed+total.Suggested > 0
+		return telemetryChanged || total.Written+total.Removed+total.Suggested+total.Expired > 0
 	}
 	defer func() {
 		if !notified && hasChanges() {
@@ -394,6 +397,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	// node_locations, so they do not feed the pass loop.
 	suggest, err := w.suggest(ctx)
 	total.Suggested += suggest.Suggested
+	total.Expired += suggest.Expired
 	total.Candidates += suggest.Candidates
 	if err != nil {
 		return total, err
