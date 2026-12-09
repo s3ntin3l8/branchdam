@@ -808,16 +808,22 @@ func purgeRemoteSyncStateForLinkedExports(ctx context.Context, q *sqlcgen.Querie
 	return nil
 }
 
-// restoreLinkedExports restores the exports this master's own trash cascaded
-// into .trash/ (the open trash_cascades rows purgeLinkedExports recorded),
-// moving their files back from .trash/<rel> to the export's original path.
-// An export the user trashed on its own -- before or after the master -- has
-// no such row and stays in the trash.
+// restoreLinkedExports restores the exports and companions this master's own
+// trash cascaded into .trash/ (the open trash_cascades rows recorded on
+// trash), moving their files back from .trash/<rel> to the original path.
+// An export or companion the user trashed on its own -- before or after the
+// master -- has no such row and stays in the trash.
 //
-// Tolerates missing .trash/ copies (TTL pruner may have already purged them):
-// the export's lifecycle_state still flips back to ACTIVE so the master's
-// restore succeeds as a whole, and a warning is logged. The user can
-// re-export if needed.
+// In both non-fatal failure cases below, the cascade row is closed (spent
+// either way) so the master's restore succeeds as a whole and a warning is
+// logged:
+//   - ErrAssetTrashFileMissing (TTL pruner may have already purged the .trash/
+//     copy): the row's lifecycle_state still flips back to ACTIVE; the user
+//     can re-export if needed.
+//   - errRestoreUnresolvable (storage location no longer resolves): the row is
+//     left TRASHED (continue, do not flip to ACTIVE) so any .trash/ copy stays
+//     accounted for by its recorded trash time and can be restored on its own
+//     once the location resolves.
 func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID int64, ml *moveLog) error {
 	exportIDs, err := q.ListOpenTrashCascadeExports(ctx, parentID)
 	if err != nil {
