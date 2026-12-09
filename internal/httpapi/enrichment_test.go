@@ -45,7 +45,7 @@ func allWorkersOn() *config.Config {
 }
 
 type enrichSeed struct {
-	done, failed, skipped, bare, still, master, proxy, archived sqlcgen.MediaNode
+	done, failed, skipped, bare, still, master, proxy, archived, trashed sqlcgen.MediaNode
 }
 
 func seedEnrichment(t *testing.T, database *db.DB) enrichSeed {
@@ -75,6 +75,7 @@ func seedEnrichment(t *testing.T, database *db.DB) enrichSeed {
 			{&seed.skipped, "skipped", ".mp4", "ACTIVE"}, {&seed.bare, "bare", ".mp4", "ACTIVE"},
 			{&seed.still, "still", ".jpg", "ACTIVE"}, {&seed.master, "master", ".mp4", "ACTIVE"},
 			{&seed.proxy, "proxy", ".mp4", "ACTIVE"}, {&seed.archived, "archived", ".mp4", "ARCHIVED"},
+			{&seed.trashed, "trashed", ".mp4", "TRASHED"},
 		} {
 			if *n.dst, err = insert(n.name, n.ext, n.state); err != nil {
 				return err
@@ -232,6 +233,15 @@ func TestAssetEnrichmentPendingVersusDisabled(t *testing.T) {
 	srv.cfgProvider = staticConfigProvider{cfg: cfg}
 	assert.Equal(t, "disabled", getEnrichment(t, srv, cookie, seed.bare.ID).Summary.State)
 	assert.Equal(t, "pending", getEnrichment(t, srv, cookie, seed.bare.ID).Transcript.State)
+
+	// Transcription off: no transcript can arrive, so the summary is not pending.
+	cfg = allWorkersOn()
+	cfg.Transcribe.Enabled = false
+	srv.cfgProvider = staticConfigProvider{cfg: cfg}
+	noTr := getEnrichment(t, srv, cookie, seed.bare.ID)
+	assert.Equal(t, "disabled", noTr.Transcript.State)
+	assert.NotEqual(t, "pending", noTr.Summary.State)
+	assert.Equal(t, "notApplicable", noTr.Summary.State)
 }
 
 func TestAssetEnrichmentStillImage(t *testing.T) {
@@ -292,6 +302,25 @@ func TestAssetEnrichmentUnknownAndArchived(t *testing.T) {
 			assert.Equal(t, http.StatusNotFound, rr.Code, "%s of %d", suffix, id)
 		}
 	}
+}
+
+// A trashed node has no stored rows, so the sibling routes 404 on it; the
+// enrichment route answers 200 with nothing applicable (pinned, not assumed).
+func TestAssetEnrichmentTrashed(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	seed := seedEnrichment(t, database)
+	srv.cfgProvider = staticConfigProvider{cfg: allWorkersOn()}
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "en-user", false, "local")
+	got := getEnrichment(t, srv, cookie, seed.trashed.ID)
+	for name, e := range map[string]enrichEntry{
+		"faces": got.Faces, "smartSearch": got.SmartSearch, "transcript": got.Transcript, "ocr": got.Ocr,
+	} {
+		assert.Equal(t, "notApplicable", e.State, name)
+	}
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodGet,
+		"/api/v1/assets/"+strconv.FormatInt(seed.trashed.ID, 10)+"/transcript", cookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
 
 // TestEnrichmentApplicabilityMatchesCandidates keeps the applicability SQL in

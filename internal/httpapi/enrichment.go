@@ -218,6 +218,14 @@ func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, f
 		return entryOf(enrichNotApplicable, "no transcript"), nil
 	case enrichFailed, enrichSkipped:
 		return entryOf(enrichNotApplicable, "no finished transcript"), nil
+	case enrichDisabled:
+		// No transcript can arrive while transcription is off, so the
+		// summary worker's input never appears: not pending. The summary's
+		// own switch being off is the more direct answer.
+		if !enabled {
+			return entryOf(enrichDisabled, ""), nil
+		}
+		return entryOf(enrichNotApplicable, "transcription is off"), nil
 	}
 	if transcript.State == enrichDone {
 		segs, err := s.db.Reader.ListTranscriptSegments(ctx, source)
