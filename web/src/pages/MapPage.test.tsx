@@ -175,7 +175,7 @@ describe("MapPage", () => {
     expect(screen.getByText("6 located assets in view")).toBeInTheDocument();
     expect(L.circleMarker).toHaveBeenCalledWith(
       [38.72, -9.14],
-      expect.objectContaining({ dashArray: "3 2" }),
+      expect.objectContaining({ dashArray: "6 4", lineCap: "butt" }),
     );
     expect(mockCircleMarkers[0].bindTooltip).toHaveBeenCalledWith(
       "Select asset · Flight path",

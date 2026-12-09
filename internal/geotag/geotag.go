@@ -452,8 +452,10 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 			if err := ctx.Err(); err != nil {
 				return changed, err
 			}
+			var trackChanged bool
 			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				status := "none"
+				var err error
 				if r.ok && len(r.track) > 0 {
 					status = "ok"
 					first := r.track[0]
@@ -464,18 +466,17 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 							return err
 						}
 					}
-					if err := recordTrackForPairedVideosTx(ctx, q, r.nodeID, r.track); err != nil {
-						return err
-					}
+					trackChanged, err = recordTrackForPairedVideosTx(ctx, q, r.nodeID, r.track)
 				} else {
 					for _, k := range []string{djiLatKey, djiLonKey} {
 						if err := writeOptionalMetaTx(ctx, q, r.nodeID, k, nil); err != nil {
 							return err
 						}
 					}
-					if err := clearTrackForPairedVideosTx(ctx, q, r.nodeID); err != nil {
-						return err
-					}
+					trackChanged, err = clearTrackForPairedVideosTx(ctx, q, r.nodeID)
+				}
+				if err != nil {
+					return err
 				}
 				for k, v := range map[string]string{djiStatusKey: status, djiStampKey: r.stamp} {
 					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
@@ -488,7 +489,7 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 			}); err != nil {
 				return changed, fmt.Errorf("record dji telemetry: %w", err)
 			}
-			changed = true
+			changed = changed || trackChanged
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
@@ -513,18 +514,18 @@ func (w *Worker) readSRT(path string) ([]djisrt.Frame, bool, error) {
 	return track, true, nil
 }
 
-func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64, track []djisrt.Frame) error {
+func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64, track []djisrt.Frame) (bool, error) {
 	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
 	if err != nil {
-		return fmt.Errorf("list paired dji videos: %w", err)
+		return false, fmt.Errorf("list paired dji videos: %w", err)
 	}
 	if len(videos) == 0 {
-		return nil
+		return false, nil
 	}
 	summary := summarizeTrack(track)
 	for _, vid := range videos {
-		if err := q.DeleteNodeTrack(ctx, vid); err != nil {
-			return fmt.Errorf("delete node track %d: %w", vid, err)
+		if _, err := q.DeleteNodeTrack(ctx, vid); err != nil {
+			return false, fmt.Errorf("delete node track %d: %w", vid, err)
 		}
 		for _, pt := range track {
 			if err := q.InsertNodeTrackPoint(ctx, sqlcgen.InsertNodeTrackPointParams{
@@ -535,35 +536,38 @@ func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNo
 				AltRel: nullFloat64Ptr(pt.RelAlt),
 				AltAbs: nullFloat64Ptr(pt.AbsAlt),
 			}); err != nil {
-				return fmt.Errorf("insert node track point %d: %w", vid, err)
+				return false, fmt.Errorf("insert node track point %d: %w", vid, err)
 			}
 		}
 		if err := writeTrackSummaryTx(ctx, q, vid, summary); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
-func clearTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64) error {
+func clearTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64) (bool, error) {
 	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
 	if err != nil {
-		return fmt.Errorf("list paired dji videos: %w", err)
+		return false, fmt.Errorf("list paired dji videos: %w", err)
 	}
+	var removed bool
 	for _, vid := range videos {
-		if err := q.DeleteNodeTrack(ctx, vid); err != nil {
-			return fmt.Errorf("delete node track %d: %w", vid, err)
+		rows, err := q.DeleteNodeTrack(ctx, vid)
+		if err != nil {
+			return false, fmt.Errorf("delete node track %d: %w", vid, err)
 		}
+		removed = removed || rows > 0
 		for _, k := range []string{
 			djiMaxAltRelKey, djiMaxAltAbsKey, djiDistanceMKey, djiBBoxKey,
 			djiISOKey, djiShutterKey, djiFNumKey,
 		} {
 			if err := writeOptionalMetaTx(ctx, q, vid, k, nil); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
-	return nil
+	return removed, nil
 }
 
 type trackSummary struct {

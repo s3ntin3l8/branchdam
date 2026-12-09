@@ -111,7 +111,8 @@ export default function MapPage() {
           fillColor: isSelected ? "#fb923c" : "#38bdf8",
           fillOpacity: 0.9,
           weight: pt.hasTrack ? 3 : 2,
-          dashArray: pt.hasTrack ? "3 2" : undefined,
+          dashArray: pt.hasTrack ? "6 4" : undefined,
+          lineCap: pt.hasTrack ? "butt" : "round",
         });
         const tooltip = isSelected ? `Asset #${assetId}` : "Select asset";
         marker.bindTooltip(pt.hasTrack ? `${tooltip} · Flight path` : tooltip, { direction: "top" });

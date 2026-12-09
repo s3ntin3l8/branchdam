@@ -445,7 +445,8 @@ func TestRecordTrackForPairedVideosTx_DuplicateTimestampUpserts(t *testing.T) {
 		{TimeOffsetMs: 1500, Latitude: 30.3353, Longitude: -81.6553},
 	}
 	e.tx(func(q *sqlcgen.Queries) error {
-		return recordTrackForPairedVideosTx(context.Background(), q, srt, track)
+		_, err := recordTrackForPairedVideosTx(context.Background(), q, srt, track)
+		return err
 	})
 
 	rows, err := e.db.Reader.ListNodeTrack(context.Background(), video)
@@ -474,7 +475,12 @@ func TestDJIEvidenceAloneLocatesNothing(t *testing.T) {
 	elsewhere := e.nodeNamed("other", ".mp4")
 	e.edge(elsewhere, plain, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "agent", forgedDJIEvidence) // stem differs
 
-	e.run()
+	w := NewWorker(e.db, e.guard, nil, WithNotify(func() {
+		t.Error("classifying an ordinary subtitle should not notify")
+	}))
+	if _, err := w.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []int64{victim, missing, elsewhere} {
 		if l, ok := e.loc(id); ok {
 			t.Fatalf("node %d located from forged evidence: %+v", id, l)
@@ -504,16 +510,31 @@ func TestOwnGPSBeatsDJI(t *testing.T) {
 	// the video's pin and no location row changes.
 	notifications := 0
 	w := NewWorker(e.db, e.guard, nil, WithNotify(func() { notifications++ }))
-	stats, err := w.Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	runAndCheck := func() {
+		t.Helper()
+		notifications = 0
+		stats, err := w.Run(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.Written != 0 || stats.Removed != 0 || stats.Suggested != 0 {
+			t.Fatalf("unexpected location changes: %+v", stats)
+		}
+		if notifications != 1 {
+			t.Fatalf("notifications = %d, want 1 after changing the track", notifications)
+		}
 	}
-	if stats.Written != 0 || stats.Removed != 0 || stats.Suggested != 0 {
-		t.Fatalf("unexpected location changes: %+v", stats)
-	}
-	if notifications != 1 {
-		t.Fatalf("notifications = %d, want 1 after committing the track", notifications)
-	}
+	runAndCheck()
+
+	// Clearing a previous track must also refresh the browser even when
+	// the EXIF location remains.
+	e.writeFile("DJI_0002.srt", []byte("1\n00:00:00,000 --> 00:00:01,000\njust a subtitle\n"))
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(t.Context(), sqlcgen.InsertNodeMetadataParams{
+			NodeID: srt, Source: "internal", Key: djiStampKey, Value: "stale",
+		})
+	})
+	runAndCheck()
 	e.mustLoc(video, "exif", "Lisbon")
 }
 

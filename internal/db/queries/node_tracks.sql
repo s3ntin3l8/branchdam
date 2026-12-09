@@ -1,4 +1,4 @@
--- name: DeleteNodeTrack :exec
+-- name: DeleteNodeTrack :execrows
 DELETE FROM node_tracks
 WHERE node_id = ?1;
 
