@@ -302,6 +302,7 @@ type Server struct {
 	sseSlot       *limiter
 	ssePerKey     *keyedLimiter
 	sseCache      ssePayloadCache
+	imports       *importRegistry
 	spa           fs.FS
 	version       string
 	// spaBuildId is the identifier the vite branchdamBuildStamp plugin
@@ -461,6 +462,7 @@ func New(d Deps) *Server {
 		hub:            d.Hub,
 		sseSlot:        newLimiter(maxSSEClients),
 		ssePerKey:      newKeyedLimiter(maxSSEClientsPerPrincipal),
+		imports:        newImportRegistry(nil, nil),
 		spa:            d.SPA,
 		version:        version,
 		tracker:        d.Tracker,

@@ -1,14 +1,29 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { useJobs, useCancelJob, useStorageLocations, useUploads } from "../hooks/queries";
+import { useJobs, useCancelJob, useStorageLocations, useUploads, useImports } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatBytes } from "../lib/formatBytes";
-import type { ScanJob } from "../api/types";
+import type { AgentImportState, ScanJob } from "../api/types";
 
 function formatUnixTime(unix?: number): string {
   if (!unix) return "—";
   return new Date(unix * 1000).toLocaleString();
 }
+
+function formatISOTime(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString();
+}
+
+const importStateBadge: Record<AgentImportState, string> = {
+  running: "bg-blue-950 text-blue-300 border-blue-800 animate-pulse",
+  paused: "bg-amber-950 text-amber-300 border-amber-800",
+  finished: "bg-emerald-950 text-emerald-300 border-emerald-800",
+  cancelled: "bg-neutral-800 text-neutral-400 border-neutral-700",
+  failed: "bg-red-950 text-red-300 border-red-800",
+};
 
 // formatElapsed renders a job's run time compactly ("45s", "3m 20s",
 // "2h 5m", "3d 4h").
@@ -125,6 +140,9 @@ export default function IngestJobsPage() {
   const uploads = uploadsData?.uploads ?? [];
   const uploadsTotal = uploadsData?.total ?? uploads.length;
 
+  const { data: importsData } = useImports();
+  const agentImports = importsData?.imports ?? [];
+
   // Location names for the jobs table; a job whose location isn't in the
   // list (or before the list loads) shows its id.
   const { data: locationList } = useStorageLocations();
@@ -178,6 +196,101 @@ export default function IngestJobsPage() {
           </button>
         )}
       </div>
+
+      {/* AGENT IMPORTS */}
+      {agentImports.length > 0 && (
+        <section
+          aria-labelledby="agent-imports-heading"
+          className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="agent-imports-heading" className="text-sm font-semibold text-neutral-100">
+              Agent imports
+            </h2>
+            <div className="text-xs text-neutral-400 font-mono">
+              {agentImports.length} {agentImports.length === 1 ? "run" : "runs"}
+            </div>
+          </div>
+
+          <div className="divide-y divide-neutral-800/80">
+            {agentImports.map((imp) => {
+              const bytesPct =
+                imp.bytesTotal > 0 ? Math.min(100, Math.round((imp.bytesDone / imp.bytesTotal) * 100)) : 0;
+              const hasCurrentBytes =
+                imp.currentBytesDone !== undefined && imp.currentBytesTotal !== undefined;
+              const deviceLabel = imp.device || imp.agentId;
+              return (
+                <div key={`${imp.agentId}:${imp.runId}`} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="rounded px-1.5 py-0.5 text-[11px] border border-neutral-700 bg-neutral-800 text-neutral-300">
+                        {deviceLabel}
+                      </span>
+                      <span className="font-mono font-medium text-neutral-200 truncate" title={imp.source}>
+                        {imp.source}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[11px] border uppercase ${
+                          importStateBadge[imp.state] ?? "bg-neutral-800 text-neutral-300 border-neutral-700"
+                        }`}
+                      >
+                        {imp.state}
+                      </span>
+                      {imp.stalled && (
+                        <span className="rounded px-1.5 py-0.5 text-[11px] border border-amber-800 bg-amber-950 text-amber-300 uppercase">
+                          stalled
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-neutral-400 whitespace-nowrap">
+                      {imp.filesDone} / {imp.filesTotal} files
+                      {imp.filesFailed > 0 ? ` · ${imp.filesFailed} failed` : ""}
+                      {imp.filesQueued > 0 ? ` · ${imp.filesQueued} queued` : ""}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-neutral-400">
+                      <span>
+                        {formatBytes(imp.bytesDone)} /{" "}
+                        {imp.bytesTotal > 0 ? `${formatBytes(imp.bytesTotal)} (${bytesPct}%)` : "Unknown size"}
+                      </span>
+                      <span className="text-[11px] text-neutral-500">
+                        Started {formatISOTime(imp.startedAt)} · Updated {formatISOTime(imp.updatedAt)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-neutral-800 overflow-hidden">
+                      <div className="h-full bg-blue-500 transition-all" style={{ width: `${bytesPct}%` }} />
+                    </div>
+                  </div>
+
+                  {(imp.currentFile || imp.currentPhase || hasCurrentBytes) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-400 font-mono">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {imp.currentPhase && (
+                          <span className="rounded px-1.5 py-0.5 border border-neutral-700 bg-neutral-800 text-neutral-300">
+                            {imp.currentPhase}
+                          </span>
+                        )}
+                        {imp.currentFile && (
+                          <span className="truncate text-neutral-300" title={imp.currentFile}>
+                            {imp.currentFile}
+                          </span>
+                        )}
+                      </div>
+                      {hasCurrentBytes && (
+                        <span className="whitespace-nowrap">
+                          {formatBytes(imp.currentBytesDone!)} / {formatBytes(imp.currentBytesTotal!)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* IN-FLIGHT UPLOADS */}
       <section aria-labelledby="uploads-heading" className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 space-y-3">

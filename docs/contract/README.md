@@ -16,6 +16,7 @@ parameters) of every `/api/v1/agent/*` route, generated from the server's own DT
 | `source_status_query` / `source_status_response` | `GET /api/v1/agent/source-status` query parameters and response |
 | `resolve_snapshot_request` / `resolve_snapshot_response` | `POST /api/v1/agent/resolve-snapshot` |
 | `telemetry_request` / `telemetry_response` | `POST /api/v1/agent/telemetry` |
+| `imports_request` | `PUT /api/v1/agent/imports/{runId}` request body |
 | `upload_request_headers` / `upload_response` | `POST /api/v1/agent/upload` headers (the body is the raw file) and response |
 
 The fixtures pin bodies and query parameters, plus the upload route's own

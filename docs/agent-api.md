@@ -93,6 +93,7 @@ The constants live in `internal/apierr`.
 | `EVENT_UUID_CONFLICT` | 409 | `eventUuid` was already used with a different `eventType`. | No |
 | `SNAPSHOT_CONFLICT` | 409 | A Resolve snapshot conflicts with existing graph state; nothing changed. | No (fix the snapshot) |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, or an upload over 50 GB. | No |
+| `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
 | `STORAGE_NOT_CONFIGURED` | 409, 500, 503 | The server lacks storage configuration the request needs (no storage guard, no virtual location, no writable location). | Yes, later (server-side fix) |
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure (database, key lookup, a failed stat of a rebase target, ...). | Yes |
 | `SERVICE_UNAVAILABLE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `ERROR` | 503, 403, 404, 409, other | Fallbacks for an error raised without a specific code (e.g. by the HTTP framework itself). | By status |
@@ -1002,7 +1003,50 @@ Determines whether a local file path on a workstation or mobile device has alrea
 
 ---
 
-## 11. Companion Device Pairing Management
+## 11. Import Progress Reporting (`PUT /api/v1/agent/imports/{runId}`)
+
+Reports the full, idempotent progress snapshot for an agent-side import run so the server's **Ingest → Jobs** page can display active, paused, stalled, and recently finished imports.
+
+**Authentication:** Requires an Agent Machine Principal (`auth.KindMachine`); the agent id is taken from the authenticated principal, never from the body.
+
+**Path Parameter:**
+- `runId` (required): 1–64 characters matching `[A-Za-z0-9_-]`, generated once per import run by the agent.
+
+**Request (`ImportSnapshot`):**
+```json
+{
+  "source": "/Users/me/Videos/card-01",
+  "state": "running",
+  "startedAt": "2026-12-09T23:11:27Z",
+  "filesDone": 6,
+  "filesTotal": 68,
+  "filesFailed": 0,
+  "filesQueued": 0,
+  "bytesDone": 1300000000,
+  "bytesTotal": 5600000000,
+  "currentFile": "DJI_20260808074156_0259_D.MP4",
+  "currentPhase": "uploading",
+  "currentBytesDone": 138000000,
+  "currentBytesTotal": 193000000
+}
+```
+
+- `source`: 1–1024 characters (display-only; never used to resolve storage locations or filesystem paths).
+- `state`: one of `running`, `paused`, `finished`, `cancelled`, `failed`.
+- `startedAt`: RFC 3339 timestamp.
+- `filesDone`, `filesTotal`, `filesFailed`, `filesQueued`, `bytesDone`, `bytesTotal`: non-negative integers.
+- `currentFile`, `currentPhase`, `currentBytesDone`, `currentBytesTotal`: optional. `currentFile` is at most 1024 characters, `currentPhase` is at most 32 characters (e.g., `hashing`, `checking`, `uploading`), and byte counts must not be negative.
+
+**Response:** `204 No Content` on success.
+
+**Limits & Retention:**
+- The registry is in-memory (lost on restart; agents re-send running snapshots every few seconds) and bounded to 8 runs per agent. When a 9th `runId` arrives, the oldest non-running run is evicted first; if all 8 are `running`, the server returns `429 Too Many Requests` with `TOO_MANY_IMPORTS`.
+- `finished`, `cancelled`, and `failed` runs are dropped 1 hour after their last update; any run is dropped 24 hours after its last update.
+- `running` and `paused` runs with no update for 2 minutes are flagged `stalled: true` on `GET /api/v1/imports`.
+
+---
+
+## 12. Companion Device Pairing Management
 
 Companion pairing mints per-device API keys for `/api/v1/agent/*` access without sharing user passwords or forward-proxy credentials.
 

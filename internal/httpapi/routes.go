@@ -171,6 +171,7 @@ func (s *Server) registerRoutes(api huma.API) {
 
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Get(api, "/api/v1/uploads", s.handleListUploads)
+	huma.Get(api, "/api/v1/imports", s.handleListImports)
 	huma.Register(api, huma.Operation{
 		Method:      http.MethodPost,
 		Path:        "/api/v1/jobs/{id}/cancel",
@@ -254,6 +255,13 @@ func (s *Server) registerRoutes(api huma.API) {
 		Summary:       "Check if a source path hash is already tracked in the library",
 		DefaultStatus: http.StatusOK,
 	}, s.handleAgentSourceStatus)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodPut,
+		Path:          "/api/v1/agent/imports/{runId}",
+		OperationID:   "agentImportPut",
+		Summary:       "Report idempotent agent import progress snapshot",
+		DefaultStatus: http.StatusNoContent,
+	}, s.handleAgentImportPut)
 
 	// Companion pairing: per-device API keys for /api/v1/agent/*. All
 	// routes are admin-only via auth.RequireAdmin (a device cannot list

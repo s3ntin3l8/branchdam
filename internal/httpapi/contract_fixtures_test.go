@@ -288,6 +288,24 @@ func contractFixtures(t *testing.T) map[string]any {
 	tOut.Body.AcknowledgedAtUnix = 1760000001
 	fx["telemetry_response"] = tOut.Body
 
+	var impIn AgentImportPutInput
+	impIn.Body = ImportSnapshot{
+		Source:            "/Users/me/Videos/card-01",
+		State:             "running",
+		StartedAt:         time.Date(2026, 12, 9, 23, 11, 27, 0, time.UTC),
+		FilesDone:         6,
+		FilesTotal:        68,
+		FilesFailed:       1,
+		FilesQueued:       61,
+		BytesDone:         1300000000,
+		BytesTotal:        5600000000,
+		CurrentFile:       "A001_C002.MOV",
+		CurrentPhase:      "uploading",
+		CurrentBytesDone:  i64p(138000000),
+		CurrentBytesTotal: i64p(193000000),
+	}
+	fx["imports_request"] = impIn.Body
+
 	// Built from agentUploadHeaders by field name, so a header the
 	// handler gains without an example here fails the test.
 	uploadExamples := map[string]string{
@@ -499,12 +517,13 @@ func TestContractFixtures(t *testing.T) {
 // is what the server accepts, not just what it would encode.
 func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 	var (
-		hs AgentHandshakeInput
-		ev AgentEventInput
-		rb AgentRebaseInput
-		ns AgentNodeStatusInput
-		rs ResolveSnapshotInput
-		te AgentTelemetryInput
+		hs  AgentHandshakeInput
+		ev  AgentEventInput
+		rb  AgentRebaseInput
+		ns  AgentNodeStatusInput
+		rs  ResolveSnapshotInput
+		te  AgentTelemetryInput
+		imp AgentImportPutInput
 	)
 	targets := map[string]any{
 		"handshake_request":          &hs.Body,
@@ -513,6 +532,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		"node_status_request":        &ns.Body,
 		"resolve_snapshot_request":   &rs.Body,
 		"telemetry_request":          &te.Body,
+		"imports_request":            &imp.Body,
 		"event_node_created":         &agent.NodeCreatedPayload{},
 		"event_edge_attached":        &agent.EdgeAttachedPayload{},
 		"event_node_moved":           &agent.NodeMovedPayload{},

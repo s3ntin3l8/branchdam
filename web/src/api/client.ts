@@ -52,6 +52,7 @@ import type {
   CreatePatResponse,
   InheritMetadataResponse,
   InFlightUploadList,
+  AgentImportList,
   JobsQueryParams,
   LineageResponse,
   ListPairingsResponse,
@@ -565,6 +566,7 @@ export const api = {
       method: "POST",
     }),
   listUploads: () => request<InFlightUploadList>("/api/v1/uploads"),
+  listImports: () => request<AgentImportList>("/api/v1/imports"),
 
   getStorageHealth: () => request<StorageHealth>("/api/v1/storage-health"),
   deleteAgentTelemetry: (agentId: string) =>

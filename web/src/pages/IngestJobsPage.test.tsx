@@ -11,6 +11,7 @@ vi.mock("../api/client", () => ({
     cancelJob: vi.fn(),
     listStorageLocations: vi.fn(() => Promise.resolve({ locations: [] })),
     listUploads: vi.fn(() => Promise.resolve({ uploads: [], total: 0, totalOffsetBytes: 0, totalSizeBytes: 0 })),
+    listImports: vi.fn(() => Promise.resolve({ imports: [] })),
   },
 }));
 
@@ -285,5 +286,59 @@ describe("IngestJobsPage: in-flight uploads", () => {
     expect(within(uploadsSection).getByText("256 KB / 1 MB (25%)")).toBeInTheDocument();
 
     expect(within(uploadsSection).getByText(/2 files · 768 KB of 2 MB/)).toBeInTheDocument();
+  });
+});
+
+describe("IngestJobsPage: agent imports", () => {
+  it("hides the Agent imports section when the list is empty", async () => {
+    vi.mocked(api.listJobs).mockResolvedValueOnce({ jobs: [], total: 0 });
+    vi.mocked(api.listImports).mockResolvedValueOnce({ imports: [] });
+
+    renderWithClient(<IngestJobsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Uploads" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Agent imports" })).not.toBeInTheDocument();
+  });
+
+  it("renders agent import rows with device, source, state, stalled badge, counts and current file", async () => {
+    vi.mocked(api.listJobs).mockResolvedValueOnce({ jobs: [], total: 0 });
+    vi.mocked(api.listImports).mockResolvedValueOnce({
+      imports: [
+        {
+          runId: "run-1",
+          agentId: "workstation-01",
+          device: "Field MacBook",
+          source: "/Users/me/Videos/card-01",
+          state: "running",
+          startedAt: "2026-12-09T23:11:27Z",
+          updatedAt: "2026-12-09T23:15:00Z",
+          stalled: true,
+          filesDone: 6,
+          filesTotal: 68,
+          filesFailed: 2,
+          filesQueued: 60,
+          bytesDone: 512 * 1024,
+          bytesTotal: 1024 * 1024,
+          currentFile: "DJI_20260808074156_0259_D.MP4",
+          currentPhase: "uploading",
+          currentBytesDone: 128 * 1024,
+          currentBytesTotal: 256 * 1024,
+        },
+      ],
+    });
+
+    renderWithClient(<IngestJobsPage />);
+
+    const importsHeading = await screen.findByRole("heading", { name: "Agent imports" });
+    const section = importsHeading.closest("section")!;
+    expect(within(section).getByText("Field MacBook")).toBeInTheDocument();
+    expect(within(section).getByText("/Users/me/Videos/card-01")).toBeInTheDocument();
+    expect(within(section).getByText("running")).toBeInTheDocument();
+    expect(within(section).getByText("stalled")).toBeInTheDocument();
+    expect(within(section).getByText(/6 \/ 68 files · 2 failed · 60 queued/)).toBeInTheDocument();
+    expect(within(section).getByText(/512 KB \/ 1 MB \(50%\)/)).toBeInTheDocument();
+    expect(within(section).getByText("uploading")).toBeInTheDocument();
+    expect(within(section).getByText("DJI_20260808074156_0259_D.MP4")).toBeInTheDocument();
+    expect(within(section).getByText("128 KB / 256 KB")).toBeInTheDocument();
   });
 });
