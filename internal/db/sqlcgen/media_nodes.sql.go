@@ -1355,7 +1355,7 @@ SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_na
        n.captured_at_unix, n.camera_model, n.filename_stem,
        n.first_seen_at, n.last_seen_at, n.created_at, n.updated_at,
        n.camera_serial, n.lens_model, n.thumb_state, n.thumb_attempts, n.source_path_hash,
-       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix
+       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix, n.probe_fingerprint, n.thumb_version
 FROM media_nodes n
 JOIN media_edges ce ON ce.target_node_id = n.id
 WHERE ce.source_node_id = ?1
@@ -1421,6 +1421,8 @@ func (q *Queries) ListCompanionsOfNode(ctx context.Context, sourceNodeID int64) 
 			&i.CameraMake,
 			&i.UploadCameraModel,
 			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
+			&i.ThumbVersion,
 		); err != nil {
 			return nil, err
 		}

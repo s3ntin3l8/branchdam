@@ -39,6 +39,12 @@ const DefaultBatchSize = 32
 // CLIP ViT-B-32 looks at 224 px; 448 keeps detail for its own resize.
 const FrameMaxPx = 448
 
+// EmbedVersion identifies the frame-sampling and preprocessing pipeline used
+// to produce CLIP vectors. Bump it when a change alters which frames are
+// sampled or how a frame is prepared before encoding, so vectors made by
+// older code are replaced.
+const EmbedVersion = "1"
+
 // ErrUnavailable is immichml.ErrUnavailable: the service is down.
 var ErrUnavailable = immichml.ErrUnavailable
 
@@ -300,7 +306,8 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return stats, nil
 	}
 	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerSmartSearch, w.fingerprint(cfg), db.FailedScope{
-		ClipModel: cfg.Model,
+		ClipModel:   cfg.Model,
+		ClipVersion: EmbedVersion,
 	})
 	if err != nil {
 		return stats, err
@@ -332,7 +339,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
-			AfterID: after, Model: cfg.Model, QualityVersion: quality.Version, Lim: int64(w.batchSize),
+			AfterID: after, Model: cfg.Model, Version: EmbedVersion, QualityVersion: quality.Version, Lim: int64(w.batchSize),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list smart search candidates: %w", err)
@@ -482,7 +489,7 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 		}
 		return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
 			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
-			Model: model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
+			Model: model, Stamp: row.Stamp, Version: EmbedVersion, Frames: int64(len(res.frames)),
 		})
 	})
 	if err != nil {

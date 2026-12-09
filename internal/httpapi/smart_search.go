@@ -121,7 +121,7 @@ func (s *Server) handleSmartSearchStatus(ctx context.Context, _ *struct{}) (*Sma
 	// The backlog includes nodes waiting only for a quality-score
 	// recompute (a new quality.Version), as the worker lists them.
 	if out.Body.Backlog, err = s.db.Reader.CountClipScanBacklog(ctx, sqlcgen.CountClipScanBacklogParams{
-		Model: cfg.Model, QualityVersion: quality.Version,
+		Model: cfg.Model, Version: smartsearch.EmbedVersion, QualityVersion: quality.Version,
 	}); err != nil {
 		return nil, huma.Error500InternalServerError("smart search status", err)
 	}

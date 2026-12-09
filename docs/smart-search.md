@@ -20,7 +20,7 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 2. **Candidates.** Live images and videos on every tier: masters **and** exports. Proxies
    (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
    its master's vectors at query time. A node is rescanned when its file changes (`mtime:size`
-   stamp) or the model changes. A `FAILED` scan is retried up to 3 times;
+   stamp), the model changes, or an upgrade bumps `smartsearch.EmbedVersion`. A `FAILED` scan is retried up to 3 times;
    changing `faces.mlUrl` (or installing `ffmpeg` and restarting) resets `FAILED`
    items' `attempts` to `0` at the start of the next usable pass (via
    `worker_fingerprints`). A node is also
@@ -36,7 +36,9 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    model into memory, int8-quantised (one byte per value plus a scale per frame), and updates
    it after each commit. Only the worker writes it. The index only ever holds one model's
    vectors: on a model change it drops them, reloads the new model's (none at first) and the
-   worker re-embeds everything. `GET /api/v1/smart-search/status` reports progress.
+   worker re-embeds everything; after an upgrade that bumps `smartsearch.EmbedVersion`, existing
+   vectors keep serving search while the worker rebuilds them in the background.
+   `GET /api/v1/smart-search/status` reports progress.
 6. **Query.** `GET /api/v1/assets?smart=<text>` encodes the text (outside any transaction;
    recent queries are cached by text and model), then scores it by brute-force dot product
    against the frames. An asset's score is its best frame's, and the response says which
@@ -172,7 +174,7 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
 - **Backfill and versioning.** A node is a candidate while its `quality:version` row differs
   from `quality.Version`. Existing nodes are scored on the worker's next pass, and bumping the
   version (any change to the metrics or the formula) recomputes every score. When the node's
-  CLIP scan is settled for its file and model (`DONE`, `SKIPPED`, or `FAILED` with no retries
+  CLIP scan is settled for its file, model and embed version (`DONE`, `SKIPPED`, or `FAILED` with no retries
   left), only the quality scores are recomputed: frames are sampled and measured, nothing is
   re-encoded, and `node_clip_frames`, `clip_scan_state` and the index stay as they are.
   These nodes count in the status `backlog`. A scan that decodes no frame keeps any earlier

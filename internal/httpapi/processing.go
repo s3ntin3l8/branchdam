@@ -12,6 +12,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
 
@@ -62,6 +63,7 @@ func (s *Server) failedScope() db.FailedScope {
 	scope := db.FailedScope{
 		TranscribeExts: transcribe.CandidateExtensionsJSON(),
 		OCRExts:        ocr.CandidateExtensionsJSON(),
+		ClipVersion:    smartsearch.EmbedVersion,
 	}
 	policy := s.hashPolicy
 	if c := s.cfg(); c != nil {

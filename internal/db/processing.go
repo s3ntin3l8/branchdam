@@ -38,6 +38,7 @@ func ProcessingWorkers() []string {
 type FailedScope struct {
 	TranscribeModel string
 	ClipModel       string
+	ClipVersion     string
 	FaceModel       string
 	SummaryModel    string
 	// TranscribeExts and OCRExts are the workers' JSON extension arrays.
@@ -68,7 +69,7 @@ func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID 
 	case WorkerOCR:
 		return q.CountFailedOcr(ctx, sqlcgen.CountFailedOcrParams{NodeID: nodeID, Exts: s.OCRExts})
 	case WorkerSmartSearch:
-		return q.CountFailedClip(ctx, sqlcgen.CountFailedClipParams{NodeID: nodeID, Model: s.ClipModel})
+		return q.CountFailedClip(ctx, sqlcgen.CountFailedClipParams{NodeID: nodeID, Model: s.ClipModel, Version: s.ClipVersion})
 	case WorkerFaces:
 		return q.CountFailedFace(ctx, sqlcgen.CountFailedFaceParams{NodeID: nodeID, Model: s.FaceModel})
 	case WorkerSummaries:
@@ -96,7 +97,7 @@ func ListFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID s
 		rows, err := q.ListFailedOcr(ctx, sqlcgen.ListFailedOcrParams{NodeID: nodeID, Exts: s.OCRExts, Lim: limit, Off: offset})
 		return failedItems(rows, err, func(r sqlcgen.ListFailedOcrRow) FailedItem { return FailedItem(r) })
 	case WorkerSmartSearch:
-		rows, err := q.ListFailedClip(ctx, sqlcgen.ListFailedClipParams{NodeID: nodeID, Model: s.ClipModel, Lim: limit, Off: offset})
+		rows, err := q.ListFailedClip(ctx, sqlcgen.ListFailedClipParams{NodeID: nodeID, Model: s.ClipModel, Version: s.ClipVersion, Lim: limit, Off: offset})
 		return failedItems(rows, err, func(r sqlcgen.ListFailedClipRow) FailedItem { return FailedItem(r) })
 	case WorkerFaces:
 		rows, err := q.ListFailedFace(ctx, sqlcgen.ListFailedFaceParams{NodeID: nodeID, Model: s.FaceModel, Lim: limit, Off: offset})
@@ -143,7 +144,7 @@ func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeI
 	case WorkerOCR:
 		return q.RetryOcr(ctx, sqlcgen.RetryOcrParams{NodeID: nodeID, Exts: s.OCRExts})
 	case WorkerSmartSearch:
-		return q.RetryClip(ctx, sqlcgen.RetryClipParams{NodeID: nodeID, Model: s.ClipModel})
+		return q.RetryClip(ctx, sqlcgen.RetryClipParams{NodeID: nodeID, Model: s.ClipModel, Version: s.ClipVersion})
 	case WorkerFaces:
 		return q.RetryFace(ctx, sqlcgen.RetryFaceParams{NodeID: nodeID, Model: s.FaceModel})
 	case WorkerSummaries:

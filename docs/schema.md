@@ -248,6 +248,7 @@ Every migration after `00001_init.sql`, in order:
 | `00079_upload_naming_metadata.sql` | `media_nodes.upload_camera_model` (`TEXT`), `media_nodes.upload_captured_at_unix` (`INTEGER`) | Preserves the effective camera model and capture timestamp used by `ingest.namingTemplate` during upload without overwriting probed `camera_model`/`captured_at_unix`. `repath.Plan` prefers these when present and falls back to probed columns for pre-existing or scanned nodes; explicit corrections to `camera_model` or `captured_at_unix` clear the corresponding `upload_*` column. Down drops both columns |
 | `00080_probe_fingerprint.sql` | `media_nodes.probe_fingerprint` (`TEXT NOT NULL DEFAULT ''`) | Records `probe.Prober.Fingerprint()` (`Version` + `exiftool`/`ffprobe` availability) for each probed node so a differential sweep re-probes unchanged files once after a probe change or tool installation without a full scan. Down drops the column |
 | `00081_thumb_version.sql` | `media_nodes.thumb_version` (`TEXT NOT NULL DEFAULT ''`), partial index `idx_media_nodes_thumb_ready` on `(id, thumb_version)` for `READY` | Stamps each `READY` thumbnail with `thumbs.GenerationVersion` so bumping it regenerates stale `READY` thumbnails in the background without flipping them back to `PENDING`. Backfills `'1'` on existing `READY` rows so deploying the migration does not regenerate the library. Down drops the index and column |
+| `00082_clip_scan_version.sql` | `clip_scan_state.version` (`TEXT NOT NULL DEFAULT ''`) | Stamps each `clip_scan_state` row with `smartsearch.EmbedVersion` so bumping it re-embeds stale nodes in the background while keeping existing vectors searchable until replaced. Backfills `'1'` on existing rows so deploying the migration does not re-embed the library. Down drops the column |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -994,10 +995,11 @@ Smart (semantic) search is described in [smart-search.md](smart-search.md). Its 
   A completed rescan deletes the node's frames (of any model) and inserts the new ones in the
   same transaction; a `FAILED` or `SKIPPED` scan leaves them alone.
 - **`clip_scan_state`**: like `face_scan_state`: `DONE`/`SKIPPED`/`FAILED`, `attempts`,
-  `model`, `stamp` (`mtime_unix:size_bytes`), `frames`. `ListClipScanCandidates` rescans a
-  node when its stamp or model differs and retries `FAILED` until 3 attempts. It also lists a
-  node whose `node_metadata` `quality:version` is stale, to recompute its quality scores
-  ([smart-search.md](smart-search.md) "Quality scores"). Candidates are
+  `model`, `stamp` (`mtime_unix:size_bytes`), `version` (`smartsearch.EmbedVersion`), `frames`.
+  `ListClipScanCandidates` rescans a node when its stamp, model, or embed version differs and
+  retries `FAILED` until 3 attempts (resetting attempts when stamp, model, or version changes).
+  It also lists a node whose `node_metadata` `quality:version` is stale, to recompute its
+  quality scores ([smart-search.md](smart-search.md) "Quality scores"). Candidates are
   live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.
 
 - **`tag_rules`** (00058): a CLIP text prompt (`prompt`) that assigns `tag` (source `auto`)
