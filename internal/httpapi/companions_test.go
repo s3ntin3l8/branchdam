@@ -32,12 +32,12 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 			return err
 		}
 		seq := 0
-		mk := func(name, ext string) error {
+		mk := func(name, ext, state string) error {
 			seq++
 			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 				NodeUuid:          "0198aaaa-0000-7000-8000-00000000000" + string(rune('0'+seq)),
 				StorageLocationID: loc.ID, FilePath: "/storage/" + name, FileName: name, FileExt: ext,
-				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: state,
 			})
 			if err != nil {
 				return err
@@ -46,15 +46,18 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 			// Every node is located, so the points route sees each of them.
 			_, err = q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
 				NodeID: n.ID, Lat: 22.2696 + float64(seq)*0.001, Lon: 114.154, Source: "exif", GeocoderVersion: 1,
+				CountryCode: "HK", Country: "Hong Kong", City: "Hong Kong",
 			})
 			return err
 		}
-		for _, f := range [][2]string{
-			{"DJI_0001.MP4", "mp4"}, {"DJI_0001.SRT", "srt"}, {"DJI_0001.LRF", "lrf"},
-			{"DJI_0002.MP4", "mp4"}, {"DJI_0002.SRT", "srt"}, // pairing rejected
-			{"DJI_0003.SRT", "srt"}, // orphan, no edge
+		for _, f := range [][3]string{
+			{"DJI_0001.MP4", "mp4", "ACTIVE"}, {"DJI_0001.SRT", "srt", "ACTIVE"}, {"DJI_0001.LRF", "lrf", "ACTIVE"},
+			{"DJI_0002.MP4", "mp4", "ACTIVE"}, {"DJI_0002.SRT", "srt", "ACTIVE"}, // pairing rejected
+			{"DJI_0003.SRT", "srt", "ACTIVE"},                                     // orphan, no edge
+			{"DJI_0004.SRT", "srt", "TRASHED"},                                    // trashed companion of a live video
+			{"DJI_0005.MP4", "mp4", "TRASHED"}, {"DJI_0005.SRT", "srt", "ACTIVE"}, // companion of a trashed video
 		} {
-			if err := mk(f[0], f[1]); err != nil {
+			if err := mk(f[0], f[1], f[2]); err != nil {
 				return err
 			}
 		}
@@ -69,6 +72,12 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 			return err
 		}
 		if _, err := edge("DJI_0001.MP4", "DJI_0001.LRF", "NEEDS_REVIEW"); err != nil {
+			return err
+		}
+		if _, err := edge("DJI_0001.MP4", "DJI_0004.SRT", "AUTO_ACCEPTED"); err != nil {
+			return err
+		}
+		if _, err := edge("DJI_0005.MP4", "DJI_0005.SRT", "AUTO_ACCEPTED"); err != nil {
 			return err
 		}
 		rejected, err := edge("DJI_0002.MP4", "DJI_0002.SRT", "NEEDS_REVIEW")
@@ -115,11 +124,19 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 	assert.ElementsMatch(t, want, got)
 	assert.Equal(t, int64(len(want)), total)
 
+	// The trash view lists a trashed companion even though its edge is still
+	// active, so it can be restored or purged.
+	got, total = names("/api/v1/assets?limit=50&lifecycleState=TRASHED")
+	assert.ElementsMatch(t, []string{"DJI_0004.SRT", "DJI_0005.MP4"}, got)
+	assert.Equal(t, int64(2), total)
+
 	// A search must not resurface the folded companions.
 	got, total = names("/api/v1/assets?limit=50&q=DJI_0001")
 	assert.Equal(t, []string{"DJI_0001.MP4"}, got)
 	assert.Equal(t, int64(1), total)
 
+	// Map and facets agree with the list: a companion of a trashed video
+	// stays hidden too, and a trashed companion is not a live asset.
 	// Map: one pin per listed asset, none for the folded .srt/.lrf.
 	var pts []locationPointDTO
 	get("/api/v1/locations/points?bbox=114,22,115,23&zoom=18", &pts)
@@ -128,4 +145,11 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 		pinned += p.Count
 	}
 	assert.Equal(t, int64(len(want)), pinned)
+
+	var facets ListLocationsOutput
+	get("/api/v1/locations", &facets.Body)
+	require.Len(t, facets.Body.Countries, 1)
+	assert.Equal(t, int64(len(want)), facets.Body.Countries[0].Count)
+	require.Len(t, facets.Body.Cities, 1)
+	assert.Equal(t, int64(len(want)), facets.Body.Cities[0].Count)
 }

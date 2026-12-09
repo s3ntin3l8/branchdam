@@ -287,7 +287,18 @@ func (q *Queries) ListClipScanStatesForTest(ctx context.Context) ([]ClipScanStat
 }
 
 const listMediaNodeIDsFiltered = `-- name: ListMediaNodeIDsFiltered :many
-WITH hits AS (
+WITH companions AS (
+    -- Targets of an active, non-rejected PROXY_OF edge; with the extension
+    -- test in the WHERE, a companion folded into its video (see
+    -- ListMediaNodes). Edge-only: a second media_nodes in this scope makes
+    -- sqlc call the outer unqualified columns ambiguous.
+    SELECT ce.target_node_id AS cid
+    FROM media_edges ce
+    WHERE ce.relationship_type = 'PROXY_OF'
+      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
+    LIMIT -1 -- Materialize once, like hits.
+),
+hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
@@ -320,8 +331,8 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?17 AS TEXT) AS transcript_matches) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE (lifecycle_state = ?18
-       OR (?18 IS NULL AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+WHERE (media_nodes.lifecycle_state = ?18
+       OR (?18 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
   -- Purged trash (migration 00068) is gone for good and never listed.
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (camera_make = ?19 OR ?19 IS NULL)
@@ -330,6 +341,9 @@ WHERE (lifecycle_state = ?18
   AND (storage_location_id = ?22 OR ?22 IS NULL)
   AND (uploaded_by_user_id = ?23 OR ?23 IS NULL)
   AND superseded_by IS NULL
+  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -488,7 +502,18 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 
 const listMediaNodeIDsSearch = `-- name: ListMediaNodeIDsSearch :many
 
-WITH hits AS (
+WITH companions AS (
+    -- Targets of an active, non-rejected PROXY_OF edge; with the extension
+    -- test in the WHERE, a companion folded into its video (see
+    -- ListMediaNodes). Edge-only: a second media_nodes in this scope makes
+    -- sqlc call the outer unqualified columns ambiguous.
+    SELECT ce.target_node_id AS cid
+    FROM media_edges ce
+    WHERE ce.relationship_type = 'PROXY_OF'
+      AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
+    LIMIT -1 -- Materialize once, like hits.
+),
+hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
     FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
@@ -523,6 +548,9 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  AND NOT (media_nodes.id IN (SELECT cid FROM companions)
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (

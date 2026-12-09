@@ -260,10 +260,9 @@ JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
   AND NOT EXISTS (  -- companion: a flight log or low-res proxy folded into its video
-    SELECT 1 FROM media_edges ce JOIN media_nodes cp ON cp.id = ce.source_node_id
+    SELECT 1 FROM media_edges ce
     WHERE ce.target_node_id = n.id AND ce.relationship_type = 'PROXY_OF'
       AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
-      AND cp.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
   AND l.country_code <> ''
 GROUP BY l.country_code, l.country
@@ -276,10 +275,9 @@ JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
   AND NOT EXISTS (  -- companion: a flight log or low-res proxy folded into its video
-    SELECT 1 FROM media_edges ce JOIN media_nodes cp ON cp.id = ce.source_node_id
+    SELECT 1 FROM media_edges ce
     WHERE ce.target_node_id = n.id AND ce.relationship_type = 'PROXY_OF'
       AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
-      AND cp.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
   AND l.city <> ''
 GROUP BY l.city, l.admin1, l.country_code, l.country
@@ -294,10 +292,9 @@ LEFT JOIN media_nodes n ON n.id = np.node_id
      AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
      AND n.superseded_by IS NULL
      AND NOT EXISTS (  -- companion: a flight log or low-res proxy folded into its video
-       SELECT 1 FROM media_edges ce JOIN media_nodes cp ON cp.id = ce.source_node_id
+       SELECT 1 FROM media_edges ce
        WHERE ce.target_node_id = n.id AND ce.relationship_type = 'PROXY_OF'
          AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
-         AND cp.lifecycle_state IN ('ACTIVE', 'HIDDEN')
          AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
 GROUP BY p.id, p.name
 ORDER BY p.name COLLATE NOCASE, p.id;
@@ -312,10 +309,9 @@ JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
   AND NOT EXISTS (  -- companion: a flight log or low-res proxy folded into its video
-    SELECT 1 FROM media_edges ce JOIN media_nodes cp ON cp.id = ce.source_node_id
+    SELECT 1 FROM media_edges ce
     WHERE ce.target_node_id = n.id AND ce.relationship_type = 'PROXY_OF'
       AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
-      AND cp.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
   AND l.lat >= sqlc.arg('min_lat') AND l.lat <= sqlc.arg('max_lat')
   AND (

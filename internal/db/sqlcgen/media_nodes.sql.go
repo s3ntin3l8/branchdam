@@ -180,7 +180,8 @@ WHERE (media_nodes.lifecycle_state = ?19
   AND (uploaded_by_user_id = ?24 OR ?24 IS NULL)
   AND superseded_by IS NULL
   AND NOT (media_nodes.id IN (SELECT cid FROM companions)
-           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -387,7 +388,8 @@ LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND NOT (media_nodes.id IN (SELECT cid FROM companions)
-           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -1826,7 +1828,8 @@ LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
   AND NOT (media_nodes.id IN (SELECT cid FROM companions)
-           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
@@ -2122,7 +2125,8 @@ WHERE (media_nodes.lifecycle_state = ?22
   AND (uploaded_by_user_id = ?27 OR ?27 IS NULL)
   AND superseded_by IS NULL
   AND NOT (media_nodes.id IN (SELECT cid FROM companions)
-           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf'))
+           AND lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
+           AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED'))
   AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
