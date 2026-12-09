@@ -116,6 +116,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/assets/{id}/faces", s.handleAssetFaces)
 	huma.Get(api, "/api/v1/assets/{id}/transcript", s.handleAssetTranscript)
 	huma.Get(api, "/api/v1/assets/{id}/ocr", s.handleAssetOcr)
+	huma.Get(api, "/api/v1/assets/{id}/enrichment", s.handleGetAssetEnrichment)
 	huma.Get(api, "/api/v1/faces/status", s.handleFaceStatus)
 	huma.Get(api, "/api/v1/smart-search/status", s.handleSmartSearchStatus)
 	huma.Get(api, "/api/v1/transcribe/status", s.handleTranscribeStatus)

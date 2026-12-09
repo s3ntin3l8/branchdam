@@ -28,6 +28,7 @@ import type {
   AssetTrackGeoJSON,
   AssetTranscript,
   AssetOcr,
+  AssetEnrichment,
   AuditEntry,
   AuditQueryParams,
   AuditQueueParams,
@@ -384,6 +385,7 @@ export const api = {
   getLLMStatus: () => request<LLMStatus>("/api/v1/llm/status"),
   testLLMConnection: () => request<LLMTestResult>("/api/v1/llm/test", { method: "POST" }),
   getAssetOcr: (id: number) => request<AssetOcr>(`/api/v1/assets/${id}/ocr`),
+  getAssetEnrichment: (id: number) => request<AssetEnrichment>(`/api/v1/assets/${id}/enrichment`),
   getOcrStatus: () => request<OcrStatus>("/api/v1/ocr/status"),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();

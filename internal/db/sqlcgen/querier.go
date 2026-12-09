@@ -546,6 +546,7 @@ type Querier interface {
 	// metadata: its mtime is when it was rendered, never before its master was
 	// shot). duration_seconds is ffprobe's, 0 when unknown (a still).
 	GetClipLineageChild(ctx context.Context, id int64) (GetClipLineageChildRow, error)
+	GetClipScanState(ctx context.Context, nodeID int64) (ClipScanState, error)
 	// Used by the handshake's pendingRotation hint to load the pairing by
 	// the agent_id attached to the request's Principal.
 	GetDevicePairingByAgentID(ctx context.Context, agentID string) (DevicePairing, error)
@@ -561,11 +562,21 @@ type Querier interface {
 	// Returns just the qr_svg column for the ActiveQRSVG hot path. Skips
 	// the row-wide scan if all the caller wants is the bytes.
 	GetDevicePairingQRSVG(ctx context.Context, id int64) ([]byte, error)
+	// Which background enrichments can apply to one node at all, ignoring any
+	// stored row and any setting (GET /assets/{id}/enrichment derives
+	// "notApplicable" from it). Each flag repeats the node-side rules of that
+	// worker's candidate query (ListTranscribeScanCandidates,
+	// ListOcrScanCandidates, ListFaceScanCandidates, ListClipScanCandidates):
+	// keep them in step. is_proxy is the active, accepted PROXY_OF target test
+	// the transcript, OCR and CLIP workers share, so the handler resolves such
+	// a node to its master first.
+	GetEnrichmentApplicability(ctx context.Context, arg GetEnrichmentApplicabilityParams) (GetEnrichmentApplicabilityRow, error)
 	GetFaceAppearance(ctx context.Context, id int64) (FaceAppearance, error)
 	GetFaceCluster(ctx context.Context, id int64) (FaceCluster, error)
 	GetFaceClusterByName(ctx context.Context, name sql.NullString) (FaceCluster, error)
 	GetFaceClusterSummary(ctx context.Context, id int64) (GetFaceClusterSummaryRow, error)
 	GetFaceNameSuggestionTarget(ctx context.Context, arg GetFaceNameSuggestionTargetParams) (int64, error)
+	GetFaceScanState(ctx context.Context, nodeID int64) (FaceScanState, error)
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
 	// The worker's backoff reads the attempt count before recording the next.
 	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)

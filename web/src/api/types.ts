@@ -308,6 +308,28 @@ export interface AssetOcr {
   lines: OcrLine[];
 }
 
+// GET /api/v1/assets/{id}/enrichment: what each background enrichment did
+// for one asset. disabled = the worker is off; notApplicable = outside the
+// worker's candidate rules; pending = applicable and enabled, no result yet.
+export type EnrichmentState = "done" | "failed" | "skipped" | "pending" | "notApplicable" | "disabled";
+
+export interface EnrichmentEntry {
+  state: EnrichmentState;
+  // The stored failure or skip reason, or why the state is what it is; may be empty.
+  reason: string;
+  // Unix seconds; only on done and failed.
+  updatedAt?: number;
+}
+
+export interface AssetEnrichment {
+  nodeId: number;
+  faces: EnrichmentEntry;
+  smartSearch: EnrichmentEntry;
+  transcript: EnrichmentEntry;
+  ocr: EnrichmentEntry;
+  summary: EnrichmentEntry;
+}
+
 // GET /api/v1/ocr/status (docs/ocr.md).
 export interface OcrStatus {
   enabled: boolean;
