@@ -92,6 +92,13 @@ into a person you had ruled out ("move", "confirm") clears that earlier rejectio
 Counts and covers on the people page include live assets only (not archived, trashed or
 superseded). Crops of a trashed asset's faces are not served until it is restored.
 
+## Per-asset status
+
+`GET /api/v1/assets/{id}/enrichment` reports the face scan of an asset (`faces`: `done`,
+`failed`, `skipped`, `pending`, `notApplicable` for proxies, exports and other files the
+worker leaves out, or `disabled` while face recognition is off). See
+[transcription.md](transcription.md#per-asset-status).
+
 ## Assistant name suggestions
 
 An assistant with `mcp:review` can propose a name for an unnamed face group. In

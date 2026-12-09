@@ -476,3 +476,64 @@ VALUES (sqlc.arg('worker'), sqlc.arg('fingerprint'), unixepoch())
 ON CONFLICT(worker) DO UPDATE SET
     fingerprint = excluded.fingerprint,
     updated_at = excluded.updated_at;
+
+-- name: GetEnrichmentApplicability :one
+-- Which background enrichments can apply to one node at all, ignoring any
+-- stored row and any setting (GET /assets/{id}/enrichment derives
+-- "notApplicable" from it). Each flag repeats the node-side rules of that
+-- worker's candidate query (ListTranscribeScanCandidates,
+-- ListOcrScanCandidates, ListFaceScanCandidates, ListClipScanCandidates):
+-- keep them in step. is_proxy is the active, accepted PROXY_OF target test
+-- the transcript, OCR and CLIP workers share, so the handler resolves such
+-- a node to its master first.
+SELECT
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
+               AND x.ext IN (SELECT value FROM json_each(CAST(sqlc.arg('transcribe_exts') AS TEXT)))
+              THEN 1 ELSE 0 END AS INTEGER) AS transcribe,
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
+               AND x.ext IN (SELECT value FROM json_each(CAST(sqlc.arg('ocr_exts') AS TEXT)))
+              THEN 1 ELSE 0 END AS INTEGER) AS ocr,
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_final_export = 0
+               AND x.tier <> 'TIER2_EXPORTS'
+               AND x.ext IN (
+                   'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+                   'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+                   'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+                   '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+              THEN 1 ELSE 0 END AS INTEGER) AS faces,
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
+               AND x.ext IN (
+                   'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+                   'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+                   'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+                   '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+              THEN 1 ELSE 0 END AS INTEGER) AS clip,
+    x.is_proxy AS is_proxy
+FROM (
+    SELECT
+        CAST(CASE WHEN n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AND n.superseded_by IS NULL
+                  THEN 1 ELSE 0 END AS INTEGER) AS live,
+        CAST(lower(ltrim(n.file_ext, '.')) AS TEXT) AS ext,
+        CAST(l.tier AS TEXT) AS tier,
+        CAST(EXISTS (
+            SELECT 1 FROM media_edges e
+            WHERE e.target_node_id = n.id AND e.is_active = 1
+              AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+              AND e.relationship_type = 'PROXY_OF') AS INTEGER) AS is_proxy,
+        CAST(EXISTS (
+            SELECT 1 FROM media_edges e
+            WHERE e.target_node_id = n.id AND e.is_active = 1
+              AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+              AND e.relationship_type = 'FINAL_EXPORT') AS INTEGER) AS is_final_export
+    FROM media_nodes n
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.id = sqlc.arg('node_id')
+) x;
+
+-- name: GetFaceScanState :one
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+FROM face_scan_state WHERE node_id = ?1;
+
+-- name: GetClipScanState :one
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+FROM clip_scan_state WHERE node_id = ?1;

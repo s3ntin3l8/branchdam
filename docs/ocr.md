@@ -131,6 +131,10 @@ status card next to the transcription card.
   on-screen text found: the earliest matching line's `frameMs` and `text`.
   Spoken-word matches still carry `transcriptMatch`.
 
+- `GET /api/v1/assets/{id}/enrichment` includes this asset's `ocr` state (`done`,
+  `failed`, `skipped`, `pending`, `notApplicable` or `disabled`). See
+  [transcription.md](transcription.md#per-asset-status).
+
 ## Slate proposals
 
 When the recognised text of a slate contains a `Scene 12 Take 3`-like pair

@@ -7,7 +7,7 @@ import { ApiError, api } from "../api/client";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people", "asset-processing-failures"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people", "asset-processing-failures", "asset-enrichment"] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -1230,6 +1230,13 @@ export function useAssetOcr(id: number, enabled: boolean) {
       }
     },
     enabled,
+  });
+}
+
+export function useAssetEnrichment(id: number) {
+  return useQuery({
+    queryKey: ["asset-enrichment", id],
+    queryFn: () => api.getAssetEnrichment(id),
   });
 }
 

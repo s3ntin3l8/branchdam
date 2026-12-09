@@ -63,6 +63,13 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
   searches see a partial index until the reload finishes. Lists without `smart` are
   unaffected.
 
+## Per-asset status
+
+`GET /api/v1/assets/{id}/enrichment` reports whether an asset's vectors were computed
+(`smartSearch`: `done`, `failed`, `skipped`, `pending`, `notApplicable` for a proxy or a
+file type the worker skips, or `disabled` while smart search is off). See
+[transcription.md](transcription.md#per-asset-status).
+
 ## Similar assets
 
 `GET /api/v1/assets/{id}/similar?mode=semantic` (also MCP `find_similar` `mode: "semantic"`)

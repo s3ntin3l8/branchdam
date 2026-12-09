@@ -107,6 +107,35 @@ count and up to 500 characters), or `null` when there is none.
 | `backlog` | assets still to transcribe: new, changed, another model, or `FAILED` with retries left |
 | `failed`, `skipped` | the scans that last ended `FAILED` or `SKIPPED` for the active model |
 
+### Per-asset status
+
+`GET /api/v1/assets/{id}/enrichment` says what every background enrichment did for one
+asset, so "not processed yet", "does not apply" and "feature off" can be told apart. It has
+the same 404s as the other asset sub-routes (an unknown or archived id) and is open to any
+signed-in person. The asset page's "Processing" row shows it; a failed chip links to
+`/processing`, where it can be retried.
+
+```json
+{
+  "nodeId": 42,
+  "faces":       {"state": "done", "reason": "", "updatedAt": 1767225600},
+  "smartSearch": {"state": "done", "reason": "", "updatedAt": 1767225600},
+  "transcript":  {"state": "failed", "reason": "engine unreachable", "updatedAt": 1767225700},
+  "ocr":         {"state": "pending", "reason": ""},
+  "summary":     {"state": "notApplicable", "reason": "no finished transcript"}
+}
+```
+
+| `state` | Meaning |
+|---|---|
+| `done`, `failed`, `skipped` | The stored outcome, as is, with its reason. `updatedAt` (unix seconds) is set for `done` and `failed`. A summary the user removed is `skipped` with reason `removed`. |
+| `pending` | The asset is a candidate, the worker is on, and there is no result yet (or the stored summary is for an older transcript). |
+| `notApplicable` | The asset is outside the worker's candidate rules, such as a still image for transcription, or a proxy for faces and smart search (covered through its master). |
+| `disabled` | The worker's setting is off (the same checks the worker runs: `enabled` plus its engine URL and model; summaries also need `llm.summaries.enabled`). A disabled worker never reads as `pending`. A stored result is still reported as it is. |
+
+A proxy has no transcript or OCR scan of its own, so it reports its master's, with reason
+`from the master`, the same way `GET .../transcript` and `GET .../ocr` resolve it.
+
 ## Compose profile
 
 `compose.yaml` carries a `transcribe` profile service:

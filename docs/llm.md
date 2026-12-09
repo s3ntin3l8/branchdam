@@ -128,6 +128,11 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 | `GET /api/v1/llm/status` | `enabled`, `summariesEnabled`, `configured`, `reachable`, `model`, `host`, `privateEndpoint`, and the `summarized`/`backlog`/`failed` counts for the current model. `reachable` reuses the last health check for the same URL and key for 30 seconds. Admin. |
 | `POST /api/v1/llm/test` | Settings' "Test connection": the health check (`GET /v1/models`) with the saved values. Admin. |
 
+`GET /api/v1/assets/{id}/enrichment` reports an asset's `summary` state next to the other
+enrichments (see [transcription.md](transcription.md#per-asset-status)); it waits for a
+finished transcript, and reports `notApplicable` ("transcription is off") while
+transcription is off.
+
 The health check sends the bearer key, so the status route only pings, and
 Test connection only runs, while `llm.enabled` is on. Turn the LLM on, then
 test.

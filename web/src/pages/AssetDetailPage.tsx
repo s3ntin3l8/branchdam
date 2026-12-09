@@ -20,6 +20,7 @@ import AssetCaptureTime from "../components/AssetCaptureTime";
 import AssetMediaPreview from "../components/AssetMediaPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
+import AssetEnrichmentStatus from "../components/AssetEnrichmentStatus";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
 import AssetCompanionsPanel from "../components/AssetCompanionsPanel";
 import AssetProcessingPanel from "../components/AssetProcessingPanel";
@@ -709,6 +710,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
       )}
 
       <AssetCompanionsPanel assetId={asset.id} lineage={lineage} />
+      <AssetEnrichmentStatus assetId={asset.id} />
 
       <AssetProcessingPanel assetId={asset.id} />
 

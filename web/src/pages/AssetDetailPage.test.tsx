@@ -28,6 +28,14 @@ vi.mock("../api/client", () => ({
     deleteAssetLocation: vi.fn(),
     getAssetLineage: vi.fn(),
     getAssetSyncStatus: vi.fn().mockResolvedValue({ sync: [] }),
+    getAssetEnrichment: vi.fn().mockResolvedValue({
+      nodeId: 42,
+      faces: { state: "done", reason: "", updatedAt: 1700000000 },
+      smartSearch: { state: "pending", reason: "" },
+      transcript: { state: "notApplicable", reason: "" },
+      ocr: { state: "disabled", reason: "" },
+      summary: { state: "notApplicable", reason: "" },
+    }),
     retrySync: vi.fn(),
     pruneCache: vi.fn(),
     listStorageLocations: vi.fn(),
@@ -124,6 +132,16 @@ describe("AssetDetailPage metadata conflicts", () => {
     renderWithClient();
     await screen.findByText(/Extracted Tags & EXIF/);
     expect(screen.queryByText(/metadata conflict/)).not.toBeInTheDocument();
+  });
+});
+
+describe("AssetDetailPage processing row", () => {
+  it("renders the Processing heading with enrichment chips", async () => {
+    vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
+    renderWithClient();
+    expect(await screen.findByRole("heading", { name: "Processing" })).toBeVisible();
+    expect(screen.getByText("Faces")).toBeVisible();
+    expect(screen.getByText("pending")).toBeVisible();
   });
 });
 
