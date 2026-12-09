@@ -20,9 +20,9 @@ import (
 // MISSING, TRASHED or ARCHIVED. Map pins and location facets exclude all
 // companions regardless of parent liveness.
 func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
-	srv, database, _, _ := newMCPReviewServer(t)
+	srv, database, patSvc, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
-	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	cookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
 	ctx := t.Context()
 
 	ids := map[string]int64{}
@@ -230,4 +230,16 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 	assert.Equal(t, wantPinned, facets.Body.Countries[0].Count)
 	require.Len(t, facets.Body.Cities, 1)
 	assert.Equal(t, wantPinned, facets.Body.Cities[0].Count)
+
+	// MCP search_assets hides folded companions by default and includes them when includeCompanions=true.
+	readToken, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	session := dialMCP(t, handler, readToken)
+	mcpDefault := callMCP(t, session, "search_assets", map[string]any{"q": "DJI_0001"})
+	require.False(t, mcpDefault.IsError, "search_assets default: %s", mcpText(mcpDefault))
+	assert.Len(t, structuredSlice(t, mcpDefault, "assets"), 1)
+
+	mcpWithCompanions := callMCP(t, session, "search_assets", map[string]any{"q": "DJI_0001", "includeCompanions": true})
+	require.False(t, mcpWithCompanions.IsError, "search_assets includeCompanions: %s", mcpText(mcpWithCompanions))
+	assert.Len(t, structuredSlice(t, mcpWithCompanions, "assets"), 3)
 }

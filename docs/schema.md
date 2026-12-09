@@ -1053,6 +1053,14 @@ without anyone adding it.
   the owner, and a person only (assistants and `mcp:*` tokens read). An admin may also delete
   a shared collection. Each write is audited (`collection.created`, `collection.updated`,
   `collection.deleted`) and broadcast on the SSE hub.
+- **Counts:** `GET /api/v1/collections` carries no counts. Each collection's total comes from
+  `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
+  collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list
+  with the stored filters plus the request's `limit`, `offset` and `sort`.
+- **Semantic search:** with a saved `smart` prompt, both the count and assets endpoints rank
+  the assets that pass the other filters and use the same capped match set. The assets default
+  to relevance order. Both endpoints return 503 when smart search is unavailable, including
+  when it is disabled. The collections list can still show the saved queries.
 
 ## Companion files
 
@@ -1072,14 +1080,6 @@ without anyone adding it.
 - **Location exclusion:** map pins and country/city/place facets in `node_locations.sql` exclude
   every `ACTIVE`/`HIDDEN` companion, folded or orphaned, regardless of parent liveness or
   `includeCompanions`.
-- **Counts:** `GET /api/v1/collections` carries no counts. Each collection's total comes from
-  `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
-  collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list
-  with the stored filters plus the request's `limit`, `offset` and `sort`.
-- **Semantic search:** with a saved `smart` prompt, both the count and assets endpoints rank
-  the assets that pass the other filters and use the same capped match set. The assets default
-  to relevance order. Both endpoints return 503 when smart search is unavailable, including
-  when it is disabled. The collections list can still show the saved queries.
 
 ### Archive re-path journal (migration 00078)
 
