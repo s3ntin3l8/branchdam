@@ -519,7 +519,7 @@ describe("AssetListPage orphaned companion badge", () => {
     });
 
     renderWithClient(<AssetListPage />);
-    await waitFor(() => expect(screen.getByText("DJI_0002.SRT")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("/scratch/DJI_0002.SRT")).toBeInTheDocument());
 
     const badges = screen.getAllByText("Orphaned");
     expect(badges).toHaveLength(1);
