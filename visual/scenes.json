@@ -374,7 +374,7 @@
       "name": "account-non-admin",
       "path": "/account",
       "tags": ["check", "audit"],
-      "settle": "text=/No tokens yet\\.|available to administrators/"
+      "settle": "section[aria-labelledby=\"pats-heading\"]:has-text(\"No tokens yet.\")"
     },
     {
       "name": "audit-queue",

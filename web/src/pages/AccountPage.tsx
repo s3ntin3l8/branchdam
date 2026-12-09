@@ -204,7 +204,7 @@ const MCP_SCOPE_OPTIONS: ScopeOption[] = [
 function patStatus(pat: Pat, nowSec: number, isAdmin: boolean): "active" | "revoked" | "expired" | "needsAdmin" {
   if (pat.revokedAt) return "revoked";
   if (pat.expiresAt && pat.expiresAt <= nowSec) return "expired";
-  if (!isAdmin && !pat.scopes.every((s) => s.startsWith("mcp:"))) return "needsAdmin";
+  if (!isAdmin && (pat.scopes.length === 0 || !pat.scopes.every((s) => s.startsWith("mcp:")))) return "needsAdmin";
   return "active";
 }
 

@@ -311,14 +311,19 @@ describe("AccountPage: personal access tokens", () => {
   it("does not call a non-admin's admin-scoped token active", async () => {
     vi.mocked(api.me).mockResolvedValue(localUser);
     vi.mocked(api.listPats).mockResolvedValue({
-      pats: [pat({ id: 1, name: "from admin days" }), pat({ id: 2, name: "assistant", scopes: ["mcp:read"] })],
-      total: 2,
+      pats: [
+        pat({ id: 1, name: "from admin days" }),
+        pat({ id: 2, name: "assistant", scopes: ["mcp:read"] }),
+        pat({ id: 3, name: "no scopes", scopes: [] }),
+      ],
+      total: 3,
     });
     renderPage();
 
     const stale = (await screen.findByText("from admin days")).closest("tr")!;
     expect(within(stale).getByText("Inactive (needs admin)")).toBeInTheDocument();
     expect(within(stale).getByRole("button", { name: "Revoke from admin days" })).toBeInTheDocument();
+    expect(within(screen.getByText("no scopes").closest("tr")!).getByText("Inactive (needs admin)")).toBeInTheDocument();
     expect(within(screen.getByText("assistant").closest("tr")!).getByText("Active")).toBeInTheDocument();
   });
 
