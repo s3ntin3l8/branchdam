@@ -68,6 +68,12 @@ var (
 	ErrAssetHasSuperseded    = errors.New("pipeline: asset has been superseded; restore forbidden")
 	ErrAssetPathCollision    = errors.New("pipeline: another live asset already occupies the restore target path")
 	ErrAssetAlreadyExists    = errors.New("pipeline: original file and trash copy both exist; ambiguous restore")
+
+	// errRestoreUnresolvable marks a storage-location resolution failure in
+	// restoreFromTrash so restoreLinkedExports can tolerate a cascaded
+	// export/companion whose location no longer resolves (matching the
+	// logical-only trash fallback), without swallowing other restore errors.
+	errRestoreUnresolvable = errors.New("unresolvable storage location")
 )
 
 // TrashAsset moves the master file to <root>/.trash/<rel_path>, marks the node
@@ -181,13 +187,19 @@ func trashAssetTx(
 		}
 	}
 
+	trashedAt := clock.Unix()
+
 	if !keepExports {
-		if err := purgeLinkedExports(ctx, q, guard, log, loaded.ID, ml); err != nil {
+		if err := purgeLinkedExports(ctx, q, guard, log, loaded.ID, trashedAt, ml); err != nil {
 			return sqlcgen.MediaNode{}, fmt.Errorf("purge linked exports: %w", err)
 		}
 	}
 
-	if err := markTrashed(ctx, q, loaded.ID); err != nil {
+	if err := trashLinkedCompanions(ctx, q, guard, log, loaded.ID, trashedAt, ml); err != nil {
+		return sqlcgen.MediaNode{}, fmt.Errorf("trash linked companions: %w", err)
+	}
+
+	if err := markTrashedAt(ctx, q, loaded.ID, trashedAt); err != nil {
 		return sqlcgen.MediaNode{}, err
 	}
 
@@ -320,20 +332,24 @@ func restoreTrashedAssetTx(
 	return updated, nil
 }
 
-// markTrashed flips nodeID to TRASHED and records when, in the caller's
-// transaction. node_trash_times.trashed_at -- not the .trash/ copy's mtime
-// -- is what the purge worker ages the copy by (see TrashTimeLookup).
-func markTrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
+// markTrashedAt flips nodeID to TRASHED and records trashedAt in
+// node_trash_times, in the caller's transaction. Passing the same trashedAt
+// for a parent and its cascaded companions/exports guarantees they expire in
+// the same retention purge pass.
+func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt int64) error {
 	if err := q.MarkNodeTrashed(ctx, nodeID); err != nil {
 		return fmt.Errorf("mark node trashed: %w", err)
 	}
-	if err := q.RecordNodeTrashed(ctx, nodeID); err != nil {
+	if err := q.RecordNodeTrashedAt(ctx, sqlcgen.RecordNodeTrashedAtParams{
+		NodeID:    nodeID,
+		TrashedAt: sql.NullInt64{Int64: trashedAt, Valid: true},
+	}); err != nil {
 		return fmt.Errorf("record trash time: %w", err)
 	}
 	return nil
 }
 
-// markUntrashed is markTrashed's inverse: ACTIVE again, trash time cleared.
+// markUntrashed is markTrashedAt's inverse: ACTIVE again, trash time cleared.
 func markUntrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
 	if err := q.UntrashNode(ctx, nodeID); err != nil {
 		return fmt.Errorf("untrash node: %w", err)
@@ -567,7 +583,7 @@ func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string
 func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog.Logger, ml *moveLog) error {
 	loc, err := guard.Resolve(filePath)
 	if err != nil {
-		return fmt.Errorf("resolve %s: %w", filePath, err)
+		return fmt.Errorf("resolve %s: %w: %w", filePath, errRestoreUnresolvable, err)
 	}
 	if loc.IsVirtual {
 		return nil
@@ -660,7 +676,7 @@ func isCascadeExportEdge(edge sqlcgen.MediaEdge) bool {
 // call. If a linked export's file is in a read-only tier (Immich's exports
 // can be on TIER2_EXPORTS which is read-write per the storage policy), the
 // guard refuses the Remove and the transaction rolls back.
-func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID int64, ml *moveLog) error {
+func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, ml *moveLog) error {
 	edges, err := q.ListEdgesBySource(ctx, parentID)
 	if err != nil {
 		return fmt.Errorf("list edges by source: %w", err)
@@ -705,7 +721,7 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 				return fmt.Errorf("move export to trash: %w", err)
 			}
 		}
-		if err := markTrashed(ctx, q, exp.ID); err != nil {
+		if err := markTrashedAt(ctx, q, exp.ID, trashedAt); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
 		if err := q.RecordTrashCascade(ctx, sqlcgen.RecordTrashCascadeParams{ParentNodeID: parentID, ExportNodeID: exp.ID}); err != nil {
@@ -713,6 +729,64 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 		}
 		if err := q.DeleteRemoteSyncStateForNode(ctx, exp.ID); err != nil {
 			log.Warn("delete remote sync state for export", "nodeID", exp.ID, "err", err)
+		}
+	}
+	return nil
+}
+
+// trashLinkedCompanions cascades a parent's trash to every companion
+// (.srt/.lrf on PROXY_OF, .xmp on PROJECT_SIDECAR) that has no other live
+// (ACTIVE/HIDDEN) parent. Unlike exports, companions are part of the asset
+// itself, so they cascade regardless of keepExports and use the same Guard
+// rules as the parent (virtual/read-only/Tier-3 are marked TRASHED logically
+// without touching disk bytes). Already-TRASHED, ARCHIVED, and MISSING
+// companions are skipped and get no cascade row.
+func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, ml *moveLog) error {
+	companions, err := q.ListCompanionsOfNode(ctx, parentID)
+	if err != nil {
+		return fmt.Errorf("list companions of node %d: %w", parentID, err)
+	}
+	for _, comp := range companions {
+		if comp.LifecycleState == "TRASHED" || comp.LifecycleState == "ARCHIVED" || comp.LifecycleState == "MISSING" {
+			continue
+		}
+		hasOther, err := q.HasOtherLiveCompanionParent(ctx, sqlcgen.HasOtherLiveCompanionParentParams{
+			CompanionID:     comp.ID,
+			ExcludeParentID: parentID,
+		})
+		if err != nil {
+			return fmt.Errorf("check other live parent for companion %d: %w", comp.ID, err)
+		}
+		if hasOther {
+			continue
+		}
+		if guard != nil && comp.FilePath != "" {
+			compLoc, resolveErr := guard.Resolve(comp.FilePath)
+			if resolveErr != nil {
+				log.Warn("trash: skipping physical move for unresolvable companion; row marked TRASHED logically only",
+					"companionID", comp.ID, "path", comp.FilePath, "err", resolveErr)
+			} else {
+				switch {
+				case compLoc.IsVirtual:
+					// Virtual locations have no bytes on disk.
+				case compLoc.ReadOnly || compLoc.Tier == "TIER3_MASTER_ARCHIVE":
+					log.Warn("trash: skipping physical move for read-only/tier3 companion; row marked TRASHED logically only",
+						"companionID", comp.ID, "tier", compLoc.Tier, "path", comp.FilePath)
+				default:
+					if err := moveToTrashLogged(guard, compLoc.RootPath, comp.FilePath, comp.NodeUuid, log, ml); err != nil {
+						return fmt.Errorf("move companion to trash: %w", err)
+					}
+				}
+			}
+		}
+		if err := markTrashedAt(ctx, q, comp.ID, trashedAt); err != nil {
+			return fmt.Errorf("companion %d: %w", comp.ID, err)
+		}
+		if err := q.RecordTrashCascade(ctx, sqlcgen.RecordTrashCascadeParams{ParentNodeID: parentID, ExportNodeID: comp.ID}); err != nil {
+			return fmt.Errorf("record trash cascade for companion %d: %w", comp.ID, err)
+		}
+		if err := q.DeleteRemoteSyncStateForNode(ctx, comp.ID); err != nil {
+			log.Warn("delete remote sync state for companion", "nodeID", comp.ID, "err", err)
 		}
 	}
 	return nil
@@ -734,16 +808,22 @@ func purgeRemoteSyncStateForLinkedExports(ctx context.Context, q *sqlcgen.Querie
 	return nil
 }
 
-// restoreLinkedExports restores the exports this master's own trash cascaded
-// into .trash/ (the open trash_cascades rows purgeLinkedExports recorded),
-// moving their files back from .trash/<rel> to the export's original path.
-// An export the user trashed on its own -- before or after the master -- has
-// no such row and stays in the trash.
+// restoreLinkedExports restores the exports and companions this master's own
+// trash cascaded into .trash/ (the open trash_cascades rows recorded on
+// trash), moving their files back from .trash/<rel> to the original path.
+// An export or companion the user trashed on its own -- before or after the
+// master -- has no such row and stays in the trash.
 //
-// Tolerates missing .trash/ copies (TTL pruner may have already purged them):
-// the export's lifecycle_state still flips back to ACTIVE so the master's
-// restore succeeds as a whole, and a warning is logged. The user can
-// re-export if needed.
+// In both non-fatal failure cases below, the cascade row is closed (spent
+// either way) so the master's restore succeeds as a whole and a warning is
+// logged:
+//   - ErrAssetTrashFileMissing (TTL pruner may have already purged the .trash/
+//     copy): the row's lifecycle_state still flips back to ACTIVE; the user
+//     can re-export if needed.
+//   - errRestoreUnresolvable (storage location no longer resolves): the row is
+//     left TRASHED (continue, do not flip to ACTIVE) so any .trash/ copy stays
+//     accounted for by its recorded trash time and can be restored on its own
+//     once the location resolves.
 func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID int64, ml *moveLog) error {
 	exportIDs, err := q.ListOpenTrashCascadeExports(ctx, parentID)
 	if err != nil {
@@ -772,10 +852,15 @@ func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storag
 		}
 		if guard != nil && exp.FilePath != "" {
 			if err := restoreFromTrash(guard, exp.FilePath, exp.NodeUuid, log, ml); err != nil {
-				if errors.Is(err, ErrAssetTrashFileMissing) {
+				switch {
+				case errors.Is(err, ErrAssetTrashFileMissing):
 					log.Warn("trash copy for export is missing (TTL expired or never moved); export restored logically only -- re-export may be needed",
 						"exportID", exp.ID, "filePath", exp.FilePath)
-				} else {
+				case errors.Is(err, errRestoreUnresolvable):
+					log.Warn("trash: location for cascaded export/companion does not resolve; leaving TRASHED so any .trash/ copy stays accounted for",
+						"exportID", exp.ID, "filePath", exp.FilePath, "err", err)
+					continue
+				default:
 					return fmt.Errorf("restore export %s: %w", exp.FilePath, err)
 				}
 			}

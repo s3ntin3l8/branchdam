@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -118,7 +119,7 @@ func TestPurgeTrashedAsset_RefusesActiveAndReadOnly(t *testing.T) {
 
 	// Mark it TRASHED directly (a read-only location never moves bytes),
 	// then purge through a guard that sees the location read-only.
-	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return markTrashed(ctx, q, node.ID) }))
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return markTrashedAt(ctx, q, node.ID, clock.Unix()) }))
 	roGuard := storage.NewGuard(nil)
 	require.NoError(t, roGuard.ReloadLocations([]storage.Location{{ID: 1, Name: "loc", RootPath: filepath.Dir(filepath.Dir(path)), Tier: "TIER1_LOCAL_SCRATCH", ReadOnly: true}}))
 	_, err = PurgeTrashedAsset(ctx, database, roGuard, testLogger(), node.ID, sql.NullInt64{})

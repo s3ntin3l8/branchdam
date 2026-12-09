@@ -1578,3 +1578,48 @@ WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
                        AND ce.review_state <> 'REJECTED'
                        AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
   );
+
+-- name: ListCompanionsOfNode :many
+-- Returns the companion nodes of parent ?1: .srt/.lrf targeted by an active,
+-- non-REJECTED PROXY_OF edge from ?1, or .xmp targeted by an active,
+-- non-REJECTED PROJECT_SIDECAR edge from ?1. Project files (.drp, .fcpxml,
+-- ...) are excluded by extension.
+SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_name, n.file_ext,
+       n.size_bytes, n.mtime_unix, n.fast_hash, n.full_hash, n.phash,
+       n.indexing_status, n.graph_status, n.lifecycle_state, n.superseded_by,
+       n.original_document_id, n.document_id, n.derived_from_id,
+       n.captured_at_unix, n.camera_model, n.filename_stem,
+       n.first_seen_at, n.last_seen_at, n.created_at, n.updated_at,
+       n.camera_serial, n.lens_model, n.thumb_state, n.thumb_attempts, n.source_path_hash,
+       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix
+FROM media_nodes n
+JOIN media_edges ce ON ce.target_node_id = n.id
+WHERE ce.source_node_id = ?1
+  AND ce.is_active = 1
+  AND ce.review_state <> 'REJECTED'
+  AND (
+    (lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf') AND ce.relationship_type = 'PROXY_OF')
+    OR
+    (lower(ltrim(n.file_ext, '.')) = 'xmp' AND ce.relationship_type = 'PROJECT_SIDECAR')
+  )
+ORDER BY n.id;
+
+-- name: HasOtherLiveCompanionParent :one
+-- Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent
+-- other than exclude_parent_id on an active, non-REJECTED companion edge.
+SELECT EXISTS (
+  SELECT 1
+  FROM media_nodes n
+  JOIN media_edges ce ON ce.target_node_id = n.id
+  JOIN media_nodes pn ON pn.id = ce.source_node_id
+  WHERE n.id = sqlc.arg(companion_id)
+    AND pn.id <> sqlc.arg(exclude_parent_id)
+    AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+    AND ce.is_active = 1
+    AND ce.review_state <> 'REJECTED'
+    AND (
+      (lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf') AND ce.relationship_type = 'PROXY_OF')
+      OR
+      (lower(ltrim(n.file_ext, '.')) = 'xmp' AND ce.relationship_type = 'PROJECT_SIDECAR')
+    )
+) AS has_other;

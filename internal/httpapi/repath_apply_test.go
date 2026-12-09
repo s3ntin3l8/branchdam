@@ -495,3 +495,56 @@ func TestRepathRecover_KeepsEntryForChangedStrandedFile(t *testing.T) {
 		})
 	}
 }
+
+func TestRepathApply_IndexedCompanionsMoveAndStayFolded(t *testing.T) {
+	srv, loc, dir := setupUploadTestArchive(t)
+	ctx := context.Background()
+	srv.audit = auditPkg.NewService(srv.db, users.NewService(srv.db))
+
+	master := seedArchiveNode(t, srv, loc.ID, dir, "inbox/DJI_0001.MP4", "ACTIVE", &repathCaptured, "DJI", "Air 3", true)
+	srt := seedArchiveNode(t, srv, loc.ID, dir, "inbox/DJI_0001.SRT", "ACTIVE", nil, "", "", true)
+	xmp := seedArchiveNode(t, srv, loc.ID, dir, "inbox/DJI_0001.MP4.xmp", "ACTIVE", nil, "", "", true)
+
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: master.ID, TargetNodeID: srt.ID, RelationshipType: "PROXY_OF",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		}); err != nil {
+			return err
+		}
+		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: master.ID, TargetNodeID: xmp.ID, RelationshipType: "PROJECT_SIDECAR",
+			Confidence: 1.0, Tier: 1, Resolver: "project_sidecar", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	moves := previewMoves(t, srv, loc.ID)
+	require.Len(t, moves, 3)
+	st := applyAndWait(t, srv, loc.ID, moves)
+	require.Empty(t, st.Error)
+
+	for _, name := range []string{"DJI_0001.MP4", "DJI_0001.SRT", "DJI_0001.MP4.xmp"} {
+		assert.FileExists(t, filepath.Join(dir, repathTargetDir, name))
+		assert.NoFileExists(t, filepath.Join(dir, "inbox", name))
+	}
+
+	gotSrt, err := srv.db.Reader.GetMediaNodeByID(ctx, srt.ID)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, repathTargetDir, "DJI_0001.SRT"), gotSrt.FilePath)
+	gotXmp, err := srv.db.Reader.GetMediaNodeByID(ctx, xmp.ID)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, repathTargetDir, "DJI_0001.MP4.xmp"), gotXmp.FilePath)
+
+	// Default asset list folds companions under the parent.
+	rr := doRepath(t, srv, adminHeaders(), http.MethodGet, "/api/v1/assets", nil)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var list struct {
+		Assets []struct {
+			ID int64 `json:"id"`
+		} `json:"assets"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &list))
+	require.Len(t, list.Assets, 1)
+	assert.Equal(t, master.ID, list.Assets[0].ID)
+}

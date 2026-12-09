@@ -15,9 +15,10 @@ SET restored_at = unixepoch()
 WHERE export_node_id = ?1 AND restored_at IS NULL
 `
 
-// Marks every open cascade row for export ?1 restored. Called whenever the
-// export leaves TRASHED (restored with its master, or restored on its own),
-// so a stale row can never resurrect a later, independent trash of it.
+// Marks every open cascade row for export or companion ?1 restored. Called
+// whenever the node leaves TRASHED (restored with its parent, or restored on
+// its own) or is purged, so a stale row can never resurrect a later,
+// independent trash of it.
 func (q *Queries) CloseTrashCascadesForExport(ctx context.Context, exportNodeID int64) error {
 	_, err := q.db.ExecContext(ctx, closeTrashCascadesForExport, exportNodeID)
 	return err
@@ -30,9 +31,10 @@ WHERE parent_node_id = ?1 AND restored_at IS NULL
 ORDER BY export_node_id
 `
 
-// Exports cascade-trashed with master ?1 that have not been restored since.
-// pipeline.RestoreTrashedAsset restores only these, so an export the user
-// trashed on its own stays in the trash when its master comes back.
+// Exports or companions cascade-trashed with parent ?1 that have not been
+// restored since. pipeline.RestoreTrashedAsset restores only these, so an
+// export or companion the user trashed on its own stays in the trash when
+// its parent comes back.
 func (q *Queries) ListOpenTrashCascadeExports(ctx context.Context, parentNodeID int64) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listOpenTrashCascadeExports, parentNodeID)
 	if err != nil {
@@ -66,9 +68,9 @@ type RecordTrashCascadeParams struct {
 	ExportNodeID int64
 }
 
-// pipeline.TrashAsset records each export it cascade-trashes with its master
-// (keepExports=false), in the same transaction as the export's
-// MarkNodeTrashed.
+// pipeline.TrashAsset records each export or companion it cascade-trashes
+// with its parent (for exports, keepExports=false; for companions, always),
+// in the same transaction as the cascaded node's MarkNodeTrashed.
 func (q *Queries) RecordTrashCascade(ctx context.Context, arg RecordTrashCascadeParams) error {
 	_, err := q.db.ExecContext(ctx, recordTrashCascade, arg.ParentNodeID, arg.ExportNodeID)
 	return err

@@ -1080,7 +1080,10 @@ without anyone adding it.
 - **Orphaned:** a companion with no live parent (every parent is `MISSING`, `TRASHED`, or
   `ARCHIVED`). Listed in `GET /api/v1/assets` under its normal lifecycle filter and flagged
   `orphanedCompanion: true` on both `GET /api/v1/assets` and `GET /api/v1/assets/{id}` (batched
-  per page via `ListOrphanedCompanionIDs`).
+  per page via `ListOrphanedCompanionIDs`). Because trash, restore, purge, and supersede
+  cascade from a parent to its companions, "orphaned" only results from changes outside
+  branchDAM (a parent deleted or moved on disk, or an unmounted drive) or an explicit
+  single-companion restore.
 - **Location exclusion:** map pins and country/city/place facets in `node_locations.sql` exclude
   every `ACTIVE`/`HIDDEN` companion, folded or orphaned, regardless of parent liveness or
   `includeCompanions`.

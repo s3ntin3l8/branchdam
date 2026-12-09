@@ -80,9 +80,10 @@ type Querier interface {
 	// Whether any media_edges row joins the pair, in either direction: the
 	// writer-side re-check before a scored CLIP proposal is upserted.
 	ClipLineagePairRelated(ctx context.Context, arg ClipLineagePairRelatedParams) (bool, error)
-	// Marks every open cascade row for export ?1 restored. Called whenever the
-	// export leaves TRASHED (restored with its master, or restored on its own),
-	// so a stale row can never resurrect a later, independent trash of it.
+	// Marks every open cascade row for export or companion ?1 restored. Called
+	// whenever the node leaves TRASHED (restored with its parent, or restored on
+	// its own) or is purged, so a stale row can never resurrect a later,
+	// independent trash of it.
 	CloseTrashCascadesForExport(ctx context.Context, exportNodeID int64) error
 	CommitRepathMove(ctx context.Context, id int64) error
 	CompleteScanJob(ctx context.Context, id int64) error
@@ -107,6 +108,10 @@ type Querier interface {
 	// (no row, no error), so a stolen-expired-token doesn't reveal that
 	// it was once valid.
 	ConsumePasswordResetToken(ctx context.Context, arg ConsumePasswordResetTokenParams) (PasswordResetToken, error)
+	// Inserts a copied edge from source_node_id to target_node_id preserving
+	// confidence, tier, resolver, evidence_json, review_state, reviewed_at,
+	// reviewed_by, is_active, and review_source.
+	CopyMediaEdgeToSource(ctx context.Context, arg CopyMediaEdgeToSourceParams) error
 	// Counterpart to ListActorAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
@@ -741,6 +746,9 @@ type Querier interface {
 	// or path -- because a fast hash is not proof of content; the caller must
 	// confirm with the full hash.
 	HasLiveNodeByFastHash(ctx context.Context, arg HasLiveNodeByFastHashParams) (bool, error)
+	// Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent
+	// other than exclude_parent_id on an active, non-REJECTED companion edge.
+	HasOtherLiveCompanionParent(ctx context.Context, arg HasOtherLiveCompanionParentParams) (bool, error)
 	// A person removed the tag: no projection adds it back (asset_tags_hidden).
 	HideAssetTag(ctx context.Context, arg HideAssetTagParams) error
 	HideNodePerson(ctx context.Context, arg HideNodePersonParams) error
@@ -976,6 +984,11 @@ type Querier interface {
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
 	ListClockOffsetBatch(ctx context.Context, arg ListClockOffsetBatchParams) ([]ListClockOffsetBatchRow, error)
+	// Lists companion edges from source_node_id ?1 (active non-REJECTED edges to
+	// companions, plus any REJECTED companion edges) so commitVersionCollision can
+	// carry them over to the successor without downgrading CONFIRMED or
+	// reactivating REJECTED.
+	ListCompanionEdgesToCopy(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	// Upload companion placement: live nodes in the target location whose
 	// filename_stem matches the companion (or inner master name for name.ext.xmp)
 	// and that were created by the same paired device, newest node id first.
@@ -984,6 +997,11 @@ type Querier interface {
 	// filename_stem matches the companion (or inner master name for name.ext.xmp)
 	// and that were uploaded by the same user, newest node id first.
 	ListCompanionMastersByUploaderUser(ctx context.Context, arg ListCompanionMastersByUploaderUserParams) ([]ListCompanionMastersByUploaderUserRow, error)
+	// Returns the companion nodes of parent ?1: .srt/.lrf targeted by an active,
+	// non-REJECTED PROXY_OF edge from ?1, or .xmp targeted by an active,
+	// non-REJECTED PROJECT_SIDECAR edge from ?1. Project files (.drp, .fcpxml,
+	// ...) are excluded by extension.
+	ListCompanionsOfNode(ctx context.Context, sourceNodeID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:
@@ -1359,9 +1377,10 @@ type Querier interface {
 	ListOcrScansForTest(ctx context.Context) ([]OcrScan, error)
 	// Scan outcomes (status: done and failed counts).
 	ListOcrStates(ctx context.Context) ([]ListOcrStatesRow, error)
-	// Exports cascade-trashed with master ?1 that have not been restored since.
-	// pipeline.RestoreTrashedAsset restores only these, so an export the user
-	// trashed on its own stays in the trash when its master comes back.
+	// Exports or companions cascade-trashed with parent ?1 that have not been
+	// restored since. pipeline.RestoreTrashedAsset restores only these, so an
+	// export or companion the user trashed on its own stays in the trash when
+	// its parent comes back.
 	ListOpenTrashCascadeExports(ctx context.Context, parentNodeID int64) ([]int64, error)
 	// Returns the subset of node_ids (JSON array) that are orphaned companions:
 	// a companion (.srt/.lrf with active non-rejected PROXY_OF, or .xmp with
@@ -1852,10 +1871,11 @@ type Querier interface {
 	// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the
 	// file's original (old) time.
 	// pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
-	// same transaction, for the master and for every export the trash
-	// cascades over. Upsert: a node restored and trashed again restarts its
-	// retention window.
-	RecordNodeTrashed(ctx context.Context, nodeID int64) error
+	// same transaction, for the master and for every export/companion the trash
+	// cascades over. Passing the same trashed_at guarantees they expire in the
+	// same retention purge pass. Upsert: a node restored and trashed again restarts
+	// its retention window.
+	RecordNodeTrashedAt(ctx context.Context, arg RecordNodeTrashedAtParams) error
 	// A re-hash of node ?1's asserted value ?2 could not read the file: ERROR,
 	// retried after the worker's RetryAfter. ERROR keeps both an earlier
 	// MISMATCH count and the last computed value: the count so a share that
@@ -1870,9 +1890,9 @@ type Querier interface {
 	// 'AGENT', so the value keeps authorising nothing. Same ?2 condition as
 	// MarkRehashMatched.
 	RecordRehashMismatch(ctx context.Context, arg RecordRehashMismatchParams) (int64, error)
-	// pipeline.TrashAsset records each export it cascade-trashes with its master
-	// (keepExports=false), in the same transaction as the export's
-	// MarkNodeTrashed.
+	// pipeline.TrashAsset records each export or companion it cascade-trashes
+	// with its parent (for exports, keepExports=false; for companions, always),
+	// in the same transaction as the cascaded node's MarkNodeTrashed.
 	RecordTrashCascade(ctx context.Context, arg RecordTrashCascadeParams) error
 	// Clears disabled_at, re-enabling the account. Idempotent.
 	ReenableUser(ctx context.Context, id int64) error

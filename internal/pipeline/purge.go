@@ -28,26 +28,37 @@ var (
 	// original path (a Tier-3 trash is logical-only) but the file there is
 	// not the one the node recorded, or a live node now owns that path.
 	ErrPurgeFileChanged = errors.New("pipeline: the file at the asset's path changed since it was trashed; not deleting it")
+
+	// errPurgeUnresolvable marks a storage-location resolution failure in
+	// planPurge so a companion on an unmounted/removed location can be purged
+	// logically without blocking the parent's purge.
+	errPurgeUnresolvable = errors.New("unresolvable storage location")
 )
 
 // PurgeResult reports what PurgeTrashedAsset removed.
 type PurgeResult struct {
 	Node sqlcgen.MediaNode
+	// PurgedCompanions lists any cascaded companions purged alongside Node.
+	PurgedCompanions []sqlcgen.MediaNode
 	// Removed lists the paths unlinked from disk (empty when the bytes were
 	// already gone or the location is virtual).
 	Removed []string
-	// Leftover lists .trash/ copies still on disk after the node was
-	// recorded purged: ones whose unlink failed, and a legacy-named copy
-	// (never unlinked by a purge). The node stays purged (it can no longer
-	// be restored); the files are logged for an operator or retention.
+	// Leftover lists paths still on disk after the node was recorded purged:
+	// .trash/ copies whose unlink failed, a legacy-named .trash/ copy
+	// (never unlinked by a purge), or a cascaded companion path on a
+	// read-only/unresolvable location whose bytes were left untouched. The
+	// node stays purged (it can no longer be restored); the files are logged
+	// for an operator or retention.
 	Leftover []string
 }
 
 // PurgeTrashedAsset permanently deletes a TRASHED node: it unlinks the
 // node's bytes and records the node in node_purges, which hides it from
 // every asset list and makes restore refuse it. The row itself stays
-// (invariant 1). Only this node is purged; exports its trash cascaded over
-// stay trashed and restorable on their own.
+// (invariant 1). Cascaded companions (open trash_cascades row from this
+// parent, still TRASHED) are purged with the parent and listed in
+// PurgeResult.PurgedCompanions; cascaded exports still are not and stay
+// trashed and restorable on their own.
 //
 // The bytes are the node's .trash/ copy (a legacy-named copy is left to
 // the retention purge, see planPurge). A Tier-3
@@ -55,8 +66,11 @@ type PurgeResult struct {
 // bytes are still at the original path: that file is unlinked only when no
 // live node owns the path and its size and mtime still match the node, so
 // a file re-ingested or replaced there is never deleted
-// (ErrPurgeFileChanged). A read-only location is refused before any disk
-// access; a virtual one has no bytes. Every unlink goes through guard.
+// (ErrPurgeFileChanged). For the parent node, a read-only location is
+// refused before any disk access; a virtual one has no bytes. A cascaded
+// companion whose location is read-only or unresolvable does not block
+// the parent's purge: it is recorded purged logically (cascade closed)
+// and its bytes on disk are left untouched. Every unlink goes through guard.
 //
 // Order (skill section 1: no file I/O held on the writer if avoidable):
 // the .trash/ copies are found outside any transaction; a short writer
@@ -92,8 +106,58 @@ func PurgeTrashedAsset(
 		return res, err
 	}
 
+	type compPurgeTarget struct {
+		node sqlcgen.MediaNode
+		plan purgePlan
+	}
+	compPlans := make(map[int64]compPurgeTarget)
+	companions, err := database.Reader.ListCompanionsOfNode(ctx, nodeID)
+	if err != nil {
+		return res, fmt.Errorf("list companions of node %d: %w", nodeID, err)
+	}
+	if len(companions) > 0 {
+		openIDs, err := database.Reader.ListOpenTrashCascadeExports(ctx, nodeID)
+		if err != nil {
+			return res, fmt.Errorf("list open trash cascades for %d: %w", nodeID, err)
+		}
+		openSet := make(map[int64]bool, len(openIDs))
+		for _, id := range openIDs {
+			openSet[id] = true
+		}
+		for _, comp := range companions {
+			if !openSet[comp.ID] || comp.LifecycleState != "TRASHED" {
+				continue
+			}
+			purged, err := database.Reader.IsNodePurged(ctx, comp.ID)
+			if err != nil {
+				return res, fmt.Errorf("check purge record for companion %d: %w", comp.ID, err)
+			}
+			if purged {
+				continue
+			}
+			cp, err := planPurge(guard, comp)
+			if err != nil {
+				switch {
+				case errors.Is(err, ErrPurgeReadOnly):
+					log.Warn("trash: companion location is read-only; purging logically only",
+						"companionID", comp.ID, "path", comp.FilePath, "err", err)
+					cp = purgePlan{leftovers: planReadOnlyLeftovers(guard, comp)}
+				case errors.Is(err, errPurgeUnresolvable):
+					log.Warn("trash: companion location is unresolvable; purging logically only",
+						"companionID", comp.ID, "path", comp.FilePath, "err", err)
+					cp = purgePlan{leftovers: []string{comp.FilePath}}
+				default:
+					return res, err
+				}
+			}
+			compPlans[comp.ID] = compPurgeTarget{node: comp, plan: cp}
+		}
+	}
+
+	var claimedCompanions []sqlcgen.MediaNode
 	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		res.Removed = nil
+		claimedCompanions = nil
 		cur, err := q.GetMediaNodeByID(ctx, nodeID)
 		if err != nil {
 			return fmt.Errorf("reload node %d: %w", nodeID, err)
@@ -120,11 +184,65 @@ func PurgeTrashedAsset(
 				res.Removed = append(res.Removed, cur.FilePath)
 			}
 		}
-		return q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: nodeID, PurgedByUserID: purgedBy})
+		if err := q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: nodeID, PurgedByUserID: purgedBy}); err != nil {
+			return err
+		}
+
+		curCompanions, err := q.ListCompanionsOfNode(ctx, nodeID)
+		if err != nil {
+			return fmt.Errorf("reload companions of node %d: %w", nodeID, err)
+		}
+		if len(curCompanions) > 0 {
+			openIDs, err := q.ListOpenTrashCascadeExports(ctx, nodeID)
+			if err != nil {
+				return fmt.Errorf("reload open trash cascades for %d: %w", nodeID, err)
+			}
+			openSet := make(map[int64]bool, len(openIDs))
+			for _, id := range openIDs {
+				openSet[id] = true
+			}
+			for _, comp := range curCompanions {
+				if !openSet[comp.ID] || comp.LifecycleState != "TRASHED" {
+					continue
+				}
+				cPurged, err := q.IsNodePurged(ctx, comp.ID)
+				if err != nil {
+					return fmt.Errorf("check purge record for companion %d: %w", comp.ID, err)
+				}
+				if cPurged {
+					continue
+				}
+				target, ok := compPlans[comp.ID]
+				if !ok {
+					return fmt.Errorf("%w: companion %d state changed during purge", ErrPurgeFileChanged, comp.ID)
+				}
+				if comp.FilePath != target.node.FilePath {
+					return fmt.Errorf("%w: companion %d moved to %s", ErrPurgeFileChanged, comp.ID, comp.FilePath)
+				}
+				if target.plan.original {
+					removed, err := unlinkTier3Original(ctx, q, guard, comp)
+					if err != nil {
+						return err
+					}
+					if removed {
+						res.Removed = append(res.Removed, comp.FilePath)
+					}
+				}
+				if err := q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: comp.ID, PurgedByUserID: purgedBy}); err != nil {
+					return fmt.Errorf("record purge for companion %d: %w", comp.ID, err)
+				}
+				if err := q.CloseTrashCascadesForExport(ctx, comp.ID); err != nil {
+					return fmt.Errorf("close trash cascade for companion %d: %w", comp.ID, err)
+				}
+				claimedCompanions = append(claimedCompanions, comp)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return res, err
 	}
+	res.PurgedCompanions = claimedCompanions
 
 	for _, p := range plan.trashCopies {
 		if err := guard.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -139,6 +257,24 @@ func PurgeTrashedAsset(
 		log.Warn("trash: node purged; its legacy-named .trash/ copy is left for the retention purge (the name may be another node's)",
 			"nodeID", nodeID, "path", plan.legacy)
 		res.Leftover = append(res.Leftover, plan.legacy)
+	}
+	for _, comp := range claimedCompanions {
+		cp := compPlans[comp.ID].plan
+		for _, p := range cp.trashCopies {
+			if err := guard.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Error("trash: companion purged but its .trash/ copy could not be removed; delete it by hand",
+					"nodeID", comp.ID, "path", p, "err", err)
+				res.Leftover = append(res.Leftover, p)
+				continue
+			}
+			res.Removed = append(res.Removed, p)
+		}
+		if cp.legacy != "" {
+			log.Warn("trash: companion purged; its legacy-named .trash/ copy is left for the retention purge (the name may be another node's)",
+				"nodeID", comp.ID, "path", cp.legacy)
+			res.Leftover = append(res.Leftover, cp.legacy)
+		}
+		res.Leftover = append(res.Leftover, cp.leftovers...)
 	}
 	for _, p := range res.Removed {
 		log.Info("trash: permanently deleted", "nodeID", nodeID, "path", p)
@@ -157,6 +293,49 @@ type purgePlan struct {
 	// legacy is a legacy-named .trash/ copy that is never unlinked here
 	// (see planPurge); it is reported in PurgeResult.Leftover.
 	legacy string
+	// leftovers are paths intentionally left untouched on disk (e.g. a
+	// companion on a read-only or unresolvable location) and reported in
+	// PurgeResult.Leftover once claimed.
+	leftovers []string
+}
+
+// planReadOnlyLeftovers finds which on-disk copy (or copies) of a read-only
+// companion exist so PurgeTrashedAsset can report the real leftover path(s)
+// -- including .trash/ copies moved before the location was made read-only --
+// without touching them.
+func planReadOnlyLeftovers(guard *storage.Guard, node sqlcgen.MediaNode) []string {
+	if guard == nil || node.FilePath == "" {
+		return nil
+	}
+	loc, err := guard.Resolve(node.FilePath)
+	if err != nil {
+		return []string{node.FilePath}
+	}
+	rel, err := filepath.Rel(loc.RootPath, node.FilePath)
+	if err != nil || !filepath.IsLocal(rel) {
+		return []string{node.FilePath}
+	}
+	var trashCandidates []string
+	current := trashPathFor(loc.RootPath, rel, node.NodeUuid)
+	trashCandidates = append(trashCandidates, current)
+	if legacy := legacyTrashPathFor(loc.RootPath, rel, node.NodeUuid); legacy != current {
+		trashCandidates = append(trashCandidates, legacy)
+	}
+
+	var out []string
+	for _, p := range trashCandidates {
+		if _, statErr := os.Lstat(p); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+			out = append(out, p)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	// No .trash/ copy exists (logical-only trash); report the original path if present.
+	if _, statErr := os.Lstat(node.FilePath); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+		out = append(out, node.FilePath)
+	}
+	return out
 }
 
 // planPurge finds node's bytes on disk. No database access.
@@ -167,7 +346,7 @@ func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) 
 	}
 	loc, err := guard.Resolve(node.FilePath)
 	if err != nil {
-		return plan, fmt.Errorf("resolve storage location for %s: %w", node.FilePath, err)
+		return plan, fmt.Errorf("resolve storage location for %s: %w: %w", node.FilePath, errPurgeUnresolvable, err)
 	}
 	if loc.IsVirtual {
 		return plan, nil

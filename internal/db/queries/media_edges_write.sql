@@ -63,3 +63,39 @@ SELECT id, source_node_id, target_node_id, relationship_type, confidence,
        created_at, updated_at, is_active, review_source
 FROM media_edges
 WHERE target_node_id = ?1 AND is_active = 1;
+
+-- name: ListCompanionEdgesToCopy :many
+-- Lists companion edges from source_node_id ?1 (active non-REJECTED edges to
+-- companions, plus any REJECTED companion edges) so commitVersionCollision can
+-- carry them over to the successor without downgrading CONFIRMED or
+-- reactivating REJECTED.
+SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type,
+       e.confidence, e.tier, e.resolver, e.evidence_json, e.review_state,
+       e.reviewed_at, e.reviewed_by, e.created_at, e.updated_at, e.is_active,
+       e.review_source
+FROM media_edges e
+JOIN media_nodes n ON n.id = e.target_node_id
+WHERE e.source_node_id = ?1
+  AND (
+    (e.is_active = 1 AND e.review_state <> 'REJECTED')
+    OR e.review_state = 'REJECTED'
+  )
+  AND (
+    (lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf') AND e.relationship_type = 'PROXY_OF')
+    OR
+    (lower(ltrim(n.file_ext, '.')) = 'xmp' AND e.relationship_type = 'PROJECT_SIDECAR')
+  )
+ORDER BY e.id;
+
+-- name: CopyMediaEdgeToSource :exec
+-- Inserts a copied edge from source_node_id to target_node_id preserving
+-- confidence, tier, resolver, evidence_json, review_state, reviewed_at,
+-- reviewed_by, is_active, and review_source.
+INSERT INTO media_edges (
+    source_node_id, target_node_id, relationship_type, confidence, tier,
+    resolver, evidence_json, review_state, reviewed_at, reviewed_by,
+    is_active, review_source
+) VALUES (
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+)
+ON CONFLICT (source_node_id, target_node_id, relationship_type) DO NOTHING;
