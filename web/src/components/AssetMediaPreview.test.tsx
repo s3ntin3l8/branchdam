@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetMediaPreview from "./AssetMediaPreview";
 import { api } from "../api/client";
-import type { Asset, AssetTranscript, AssetOcr, LineageResponse, OcrStatus, TranscribeStatus } from "../api/types";
+import type { Asset, AssetTranscript, Edge, AssetOcr, LineageResponse, OcrStatus, TranscribeStatus } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -159,7 +159,7 @@ describe("AssetMediaPreview", () => {
     const video = asset({ id: 1, fileName: "DJI_0001.MP4", fileExt: "mp4" });
     const srt = asset({ id: 2, fileName: "DJI_0001.SRT", fileExt: "srt" });
     const lrf = asset({ id: 3, fileName: "DJI_0001.LRF", fileExt: "lrf" });
-    const edge = (id: number, target: number) => ({
+    const edge = (id: number, target: number): Edge => ({
       id,
       sourceNodeId: 1,
       targetNodeId: target,
