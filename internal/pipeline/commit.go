@@ -334,7 +334,67 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	}); err != nil {
 		return fmt.Errorf("link superseded_by: %w", err)
 	}
+	if err := carryOverCompanionEdges(ctx, q, existing.ID, newNode.ID, log); err != nil {
+		return err
+	}
 	stats.VersionCollisions++
+	return nil
+}
+
+// carryOverCompanionEdges copies companion edges (and any human REJECTED
+// companion edges) from a superseded node to its successor in the same writer
+// transaction. Copying preserves CONFIRMED and REJECTED review states so
+// subsequent graph.Engine passes cannot downgrade CONFIRMED or reactivate
+// REJECTED.
+func carryOverCompanionEdges(ctx context.Context, q *sqlcgen.Queries, oldParentID, newParentID int64, log *slog.Logger) error {
+	companions, err := q.ListCompanionsOfNode(ctx, oldParentID)
+	if err != nil {
+		return fmt.Errorf("list companions of superseded node %d: %w", oldParentID, err)
+	}
+	edges, err := q.ListCompanionEdgesToCopy(ctx, oldParentID)
+	if err != nil {
+		return fmt.Errorf("list companion edges to copy for node %d: %w", oldParentID, err)
+	}
+	if len(edges) == 0 {
+		return nil
+	}
+	companionSet := make(map[int64]bool, len(companions))
+	for _, c := range companions {
+		companionSet[c.ID] = true
+	}
+	for _, e := range edges {
+		if e.ReviewState != "REJECTED" && !companionSet[e.TargetNodeID] {
+			continue
+		}
+		wouldCycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
+			ChildNodeID:  e.TargetNodeID,
+			ParentNodeID: newParentID,
+		})
+		if err != nil {
+			return fmt.Errorf("cycle check %d->%d: %w", newParentID, e.TargetNodeID, err)
+		}
+		if wouldCycle {
+			log.Warn("commit: copied companion edge would close a cycle, skipping",
+				"parent", newParentID, "child", e.TargetNodeID, "rel", e.RelationshipType)
+			continue
+		}
+		if err := q.CopyMediaEdgeToSource(ctx, sqlcgen.CopyMediaEdgeToSourceParams{
+			SourceNodeID:     newParentID,
+			TargetNodeID:     e.TargetNodeID,
+			RelationshipType: e.RelationshipType,
+			Confidence:       e.Confidence,
+			Tier:             e.Tier,
+			Resolver:         e.Resolver,
+			EvidenceJson:     e.EvidenceJson,
+			ReviewState:      e.ReviewState,
+			ReviewedAt:       e.ReviewedAt,
+			ReviewedBy:       e.ReviewedBy,
+			IsActive:         e.IsActive,
+			ReviewSource:     e.ReviewSource,
+		}); err != nil {
+			return fmt.Errorf("copy companion edge %d->%d: %w", newParentID, e.TargetNodeID, err)
+		}
+	}
 	return nil
 }
 

@@ -5,11 +5,19 @@
 
 -- name: RecordNodeTrashed :exec
 -- pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
--- same transaction, for the master and for every export the trash
+-- same transaction, for the master and for every export/companion the trash
 -- cascades over. Upsert: a node restored and trashed again restarts its
 -- retention window.
 INSERT INTO node_trash_times (node_id, trashed_at)
 VALUES (?1, unixepoch())
+ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at;
+
+-- name: RecordNodeTrashedAt :exec
+-- Variant of RecordNodeTrashed taking an explicit trashed_at timestamp so a
+-- parent and its cascaded companions/exports record the exact same trash time
+-- and expire in the same retention purge pass.
+INSERT INTO node_trash_times (node_id, trashed_at)
+VALUES (sqlc.arg(node_id), sqlc.arg(trashed_at))
 ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at;
 
 -- name: ClearNodeTrashed :exec

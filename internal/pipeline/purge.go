@@ -33,6 +33,8 @@ var (
 // PurgeResult reports what PurgeTrashedAsset removed.
 type PurgeResult struct {
 	Node sqlcgen.MediaNode
+	// PurgedCompanions lists any cascaded companions purged alongside Node.
+	PurgedCompanions []sqlcgen.MediaNode
 	// Removed lists the paths unlinked from disk (empty when the bytes were
 	// already gone or the location is virtual).
 	Removed []string
@@ -92,8 +94,47 @@ func PurgeTrashedAsset(
 		return res, err
 	}
 
+	type compPurgeTarget struct {
+		node sqlcgen.MediaNode
+		plan purgePlan
+	}
+	compPlans := make(map[int64]compPurgeTarget)
+	companions, err := database.Reader.ListCompanionsOfNode(ctx, nodeID)
+	if err != nil {
+		return res, fmt.Errorf("list companions of node %d: %w", nodeID, err)
+	}
+	if len(companions) > 0 {
+		openIDs, err := database.Reader.ListOpenTrashCascadeExports(ctx, nodeID)
+		if err != nil {
+			return res, fmt.Errorf("list open trash cascades for %d: %w", nodeID, err)
+		}
+		openSet := make(map[int64]bool, len(openIDs))
+		for _, id := range openIDs {
+			openSet[id] = true
+		}
+		for _, comp := range companions {
+			if !openSet[comp.ID] || comp.LifecycleState != "TRASHED" {
+				continue
+			}
+			purged, err := database.Reader.IsNodePurged(ctx, comp.ID)
+			if err != nil {
+				return res, fmt.Errorf("check purge record for companion %d: %w", comp.ID, err)
+			}
+			if purged {
+				continue
+			}
+			cp, err := planPurge(guard, comp)
+			if err != nil {
+				return res, err
+			}
+			compPlans[comp.ID] = compPurgeTarget{node: comp, plan: cp}
+		}
+	}
+
+	var claimedCompanions []sqlcgen.MediaNode
 	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		res.Removed = nil
+		claimedCompanions = nil
 		cur, err := q.GetMediaNodeByID(ctx, nodeID)
 		if err != nil {
 			return fmt.Errorf("reload node %d: %w", nodeID, err)
@@ -120,11 +161,65 @@ func PurgeTrashedAsset(
 				res.Removed = append(res.Removed, cur.FilePath)
 			}
 		}
-		return q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: nodeID, PurgedByUserID: purgedBy})
+		if err := q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: nodeID, PurgedByUserID: purgedBy}); err != nil {
+			return err
+		}
+
+		curCompanions, err := q.ListCompanionsOfNode(ctx, nodeID)
+		if err != nil {
+			return fmt.Errorf("reload companions of node %d: %w", nodeID, err)
+		}
+		if len(curCompanions) > 0 {
+			openIDs, err := q.ListOpenTrashCascadeExports(ctx, nodeID)
+			if err != nil {
+				return fmt.Errorf("reload open trash cascades for %d: %w", nodeID, err)
+			}
+			openSet := make(map[int64]bool, len(openIDs))
+			for _, id := range openIDs {
+				openSet[id] = true
+			}
+			for _, comp := range curCompanions {
+				if !openSet[comp.ID] || comp.LifecycleState != "TRASHED" {
+					continue
+				}
+				cPurged, err := q.IsNodePurged(ctx, comp.ID)
+				if err != nil {
+					return fmt.Errorf("check purge record for companion %d: %w", comp.ID, err)
+				}
+				if cPurged {
+					continue
+				}
+				target, ok := compPlans[comp.ID]
+				if !ok {
+					return fmt.Errorf("%w: companion %d state changed during purge", ErrPurgeFileChanged, comp.ID)
+				}
+				if comp.FilePath != target.node.FilePath {
+					return fmt.Errorf("%w: companion %d moved to %s", ErrPurgeFileChanged, comp.ID, comp.FilePath)
+				}
+				if target.plan.original {
+					removed, err := unlinkTier3Original(ctx, q, guard, comp)
+					if err != nil {
+						return err
+					}
+					if removed {
+						res.Removed = append(res.Removed, comp.FilePath)
+					}
+				}
+				if err := q.RecordNodePurged(ctx, sqlcgen.RecordNodePurgedParams{NodeID: comp.ID, PurgedByUserID: purgedBy}); err != nil {
+					return fmt.Errorf("record purge for companion %d: %w", comp.ID, err)
+				}
+				if err := q.CloseTrashCascadesForExport(ctx, comp.ID); err != nil {
+					return fmt.Errorf("close trash cascade for companion %d: %w", comp.ID, err)
+				}
+				claimedCompanions = append(claimedCompanions, comp)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return res, err
 	}
+	res.PurgedCompanions = claimedCompanions
 
 	for _, p := range plan.trashCopies {
 		if err := guard.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -139,6 +234,23 @@ func PurgeTrashedAsset(
 		log.Warn("trash: node purged; its legacy-named .trash/ copy is left for the retention purge (the name may be another node's)",
 			"nodeID", nodeID, "path", plan.legacy)
 		res.Leftover = append(res.Leftover, plan.legacy)
+	}
+	for _, comp := range claimedCompanions {
+		cp := compPlans[comp.ID].plan
+		for _, p := range cp.trashCopies {
+			if err := guard.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Error("trash: companion purged but its .trash/ copy could not be removed; delete it by hand",
+					"nodeID", comp.ID, "path", p, "err", err)
+				res.Leftover = append(res.Leftover, p)
+				continue
+			}
+			res.Removed = append(res.Removed, p)
+		}
+		if cp.legacy != "" {
+			log.Warn("trash: companion purged; its legacy-named .trash/ copy is left for the retention purge (the name may be another node's)",
+				"nodeID", comp.ID, "path", cp.legacy)
+			res.Leftover = append(res.Leftover, cp.legacy)
+		}
 	}
 	for _, p := range res.Removed {
 		log.Info("trash: permanently deleted", "nodeID", nodeID, "path", p)

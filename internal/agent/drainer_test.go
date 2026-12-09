@@ -2299,3 +2299,68 @@ func TestDrainer_ReverseResolutionOnMasterCreated(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, "UNLINKED", childAfter.GraphStatus)
 }
+
+func TestDrainer_NodeDeleted_CascadesToCompanions(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+
+	masterFile := filepath.Join(env.staging, "2026", "08", "DJI_0001.MP4")
+	srtFile := filepath.Join(env.staging, "2026", "08", "DJI_0001.SRT")
+	require.NoError(t, os.MkdirAll(filepath.Dir(masterFile), 0o755))
+	require.NoError(t, os.WriteFile(masterFile, []byte("mp4 bytes"), 0o644))
+	require.NoError(t, os.WriteFile(srtFile, []byte("srt bytes"), 0o644))
+
+	masterUUID := uuid.New().String()
+	srtUUID := uuid.New().String()
+	var masterNodeID, srtNodeID int64
+
+	err := env.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		mn, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: masterUUID, StorageLocationID: env.locID1, FilePath: masterFile,
+			FileName: "DJI_0001.MP4", FileExt: ".MP4", SizeBytes: 9, MtimeUnix: time.Now().Unix(),
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		masterNodeID = mn.ID
+
+		sn, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: srtUUID, StorageLocationID: env.locID1, FilePath: srtFile,
+			FileName: "DJI_0001.SRT", FileExt: ".SRT", SizeBytes: 9, MtimeUnix: time.Now().Unix(),
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		srtNodeID = sn.ID
+
+		_, err = q.CreateMediaEdge(context.Background(), sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: masterNodeID, TargetNodeID: srtNodeID, RelationshipType: "PROXY_OF",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{
+		NodeUUID: masterUUID,
+	})
+
+	stats, err := drainer.ProcessPending(context.Background(), 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.Processed)
+
+	_, statErr := os.Stat(srtFile)
+	require.True(t, os.IsNotExist(statErr), "companion .SRT should be moved out of original path")
+	srtTrash := filepath.Join(env.staging, ".trash", "2026", "08", "DJI_0001."+srtUUID+".SRT")
+	require.FileExists(t, srtTrash)
+
+	gotSrt, err := env.db.Reader.GetMediaNodeByID(context.Background(), srtNodeID)
+	require.NoError(t, err)
+	require.Equal(t, "TRASHED", gotSrt.LifecycleState)
+
+	open, err := env.db.Reader.ListOpenTrashCascadeExports(context.Background(), masterNodeID)
+	require.NoError(t, err)
+	require.Equal(t, []int64{srtNodeID}, open)
+}

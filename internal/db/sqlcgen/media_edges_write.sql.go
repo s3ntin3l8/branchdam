@@ -10,6 +10,53 @@ import (
 	"database/sql"
 )
 
+const copyMediaEdgeToSource = `-- name: CopyMediaEdgeToSource :exec
+INSERT INTO media_edges (
+    source_node_id, target_node_id, relationship_type, confidence, tier,
+    resolver, evidence_json, review_state, reviewed_at, reviewed_by,
+    is_active, review_source
+) VALUES (
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+)
+ON CONFLICT (source_node_id, target_node_id, relationship_type) DO NOTHING
+`
+
+type CopyMediaEdgeToSourceParams struct {
+	SourceNodeID     int64
+	TargetNodeID     int64
+	RelationshipType string
+	Confidence       float64
+	Tier             int64
+	Resolver         string
+	EvidenceJson     string
+	ReviewState      string
+	ReviewedAt       sql.NullInt64
+	ReviewedBy       sql.NullString
+	IsActive         int64
+	ReviewSource     sql.NullString
+}
+
+// Inserts a copied edge from source_node_id to target_node_id preserving
+// confidence, tier, resolver, evidence_json, review_state, reviewed_at,
+// reviewed_by, is_active, and review_source.
+func (q *Queries) CopyMediaEdgeToSource(ctx context.Context, arg CopyMediaEdgeToSourceParams) error {
+	_, err := q.db.ExecContext(ctx, copyMediaEdgeToSource,
+		arg.SourceNodeID,
+		arg.TargetNodeID,
+		arg.RelationshipType,
+		arg.Confidence,
+		arg.Tier,
+		arg.Resolver,
+		arg.EvidenceJson,
+		arg.ReviewState,
+		arg.ReviewedAt,
+		arg.ReviewedBy,
+		arg.IsActive,
+		arg.ReviewSource,
+	)
+	return err
+}
+
 const createManualMediaEdge = `-- name: CreateManualMediaEdge :one
 INSERT INTO media_edges (
     source_node_id, target_node_id, relationship_type, confidence, tier,
@@ -166,6 +213,69 @@ func (q *Queries) GetMediaEdge(ctx context.Context, id int64) (MediaEdge, error)
 		&i.ReviewSource,
 	)
 	return i, err
+}
+
+const listCompanionEdgesToCopy = `-- name: ListCompanionEdgesToCopy :many
+SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type,
+       e.confidence, e.tier, e.resolver, e.evidence_json, e.review_state,
+       e.reviewed_at, e.reviewed_by, e.created_at, e.updated_at, e.is_active,
+       e.review_source
+FROM media_edges e
+JOIN media_nodes n ON n.id = e.target_node_id
+WHERE e.source_node_id = ?1
+  AND (
+    (e.is_active = 1 AND e.review_state <> 'REJECTED')
+    OR e.review_state = 'REJECTED'
+  )
+  AND (
+    (lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf') AND e.relationship_type = 'PROXY_OF')
+    OR
+    (lower(ltrim(n.file_ext, '.')) = 'xmp' AND e.relationship_type = 'PROJECT_SIDECAR')
+  )
+ORDER BY e.id
+`
+
+// Lists companion edges from source_node_id ?1 (active non-REJECTED edges to
+// companions, plus any REJECTED companion edges) so commitVersionCollision can
+// carry them over to the successor without downgrading CONFIRMED or
+// reactivating REJECTED.
+func (q *Queries) ListCompanionEdgesToCopy(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error) {
+	rows, err := q.db.QueryContext(ctx, listCompanionEdgesToCopy, sourceNodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaEdge{}
+	for rows.Next() {
+		var i MediaEdge
+		if err := rows.Scan(
+			&i.ID,
+			&i.SourceNodeID,
+			&i.TargetNodeID,
+			&i.RelationshipType,
+			&i.Confidence,
+			&i.Tier,
+			&i.Resolver,
+			&i.EvidenceJson,
+			&i.ReviewState,
+			&i.ReviewedAt,
+			&i.ReviewedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IsActive,
+			&i.ReviewSource,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEdgesBySource = `-- name: ListEdgesBySource :many

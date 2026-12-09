@@ -145,12 +145,16 @@ func (s *Server) handlePurgeTrash(ctx context.Context, in *PurgeTrashInput) (*Pu
 	}
 
 	purgedBy := sql.NullInt64{Int64: actor.UserID, Valid: true}
+	purgedSet := make(map[int64]bool)
 	for _, c := range candidates {
 		if clock.Real().Sub(started) > purgeBudget {
 			out.Body.HasMore = true
 			break
 		}
 		out.Body.NextAfterID = c.id
+		if purgedSet[c.id] {
+			continue
+		}
 		if c.skip != "" {
 			if !c.quiet {
 				out.Body.Skipped = append(out.Body.Skipped, purgeSkipDTO{AssetID: c.id, Reason: c.skip})
@@ -167,10 +171,22 @@ func (s *Server) handlePurgeTrash(ctx context.Context, in *PurgeTrashInput) (*Pu
 			out.Body.Skipped = append(out.Body.Skipped, purgeSkipDTO{AssetID: c.id, Reason: reason})
 			continue
 		}
+		purgedSet[c.id] = true
 		out.Body.Purged = append(out.Body.Purged, c.id)
 		if s.thumbs != nil {
 			if err := s.thumbs.Delete(res.Node.NodeUuid); err != nil {
 				s.log.Warn("trash: delete thumbnail of purged asset", "assetID", c.id, "err", err)
+			}
+		}
+		for _, comp := range res.PurgedCompanions {
+			if !purgedSet[comp.ID] {
+				purgedSet[comp.ID] = true
+				out.Body.Purged = append(out.Body.Purged, comp.ID)
+			}
+			if s.thumbs != nil {
+				if err := s.thumbs.Delete(comp.NodeUuid); err != nil {
+					s.log.Warn("trash: delete thumbnail of purged companion", "assetID", comp.ID, "err", err)
+				}
 			}
 		}
 		if s.audit != nil {
