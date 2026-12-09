@@ -973,13 +973,14 @@ type Querier interface {
 	// after_id (keyset): live images and videos on any tier (masters and
 	// exports alike) that are not the target of an active, accepted PROXY_OF
 	// edge (a proxy is searched through its master's vectors). Rescanned when
-	// the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
-	// FAILED scan is retried until it has failed 3 times for the same stamp and
-	// model. .lrf is a DJI low-res proxy and is left out.
+	// the file changed (stamp is mtime_unix:size_bytes), the model changed, or
+	// the embed version changed; a FAILED scan is retried until it has failed 3
+	// times for the same stamp, model, and version. .lrf is a DJI low-res proxy
+	// and is left out.
 	// A node is also listed when its quality:version row (internal/quality)
 	// is not quality_version. clip_current says its CLIP scan is already
-	// settled for this stamp and model, so the worker recomputes only the
-	// quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
+	// settled for this stamp, model, and version, so the worker recomputes only
+	// the quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
 	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)

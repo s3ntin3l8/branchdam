@@ -95,7 +95,7 @@ func seedEnrichment(t *testing.T, database *db.DB) enrichSeed {
 		}
 		clip := func(n sqlcgen.MediaNode, state, reason string) error {
 			return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
-				NodeID: n.ID, State: state, Reason: reason, Model: "ViT-B-32", Stamp: "1000:100",
+				NodeID: n.ID, State: state, Reason: reason, Model: "ViT-B-32", Stamp: "1000:100", Version: "1",
 			})
 		}
 		scan := func(n sqlcgen.MediaNode, state, msg string) error {
@@ -342,7 +342,7 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 	require.NoError(t, err)
 	fc, err := q.ListFaceScanCandidates(ctx, sqlcgen.ListFaceScanCandidatesParams{Model: "buffalo_l", Lim: 1000})
 	require.NoError(t, err)
-	cl, err := q.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{Model: "ViT-B-32", QualityVersion: "x", Lim: 1000})
+	cl, err := q.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{Model: "ViT-B-32", Version: "1", QualityVersion: "x", Lim: 1000})
 	require.NoError(t, err)
 	want := map[string]map[int64]bool{"transcribe": {}, "ocr": {}, "faces": {}, "clip": {}}
 	for _, r := range tr {

@@ -23,6 +23,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/quality"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
@@ -517,5 +518,131 @@ func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
 	}
 	if st := e.states()[id]; st.State != "DONE" {
 		t.Fatalf("state = %q, want DONE", st.State)
+	}
+}
+
+func TestEmbedVersionReembedsStaleNodes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	stalePath := filepath.Join(e.root, "archive", "stale.png")
+	currentPath := filepath.Join(e.root, "archive", "current.png")
+	failedPath := filepath.Join(e.root, "archive", "failed.png")
+	for _, p := range []string{stalePath, currentPath, failedPath} {
+		writePNG(t, p)
+	}
+	staleID := e.node(stalePath, e.locID)
+	currentID := e.node(currentPath, e.locID)
+	failedID := e.node(failedPath, e.locID)
+
+	oldVec := []float32{0, 0, 1, 0}
+	e.tx(func(q *sqlcgen.Queries) error {
+		// staleID: DONE for current model & stamp, but stale version '' and old vector.
+		if err := q.InsertClipFrame(ctx, sqlcgen.InsertClipFrameParams{
+			NodeID: staleID, FrameMs: 0, Embedding: EncodeVec(oldVec), Model: e.cfg.Model,
+		}); err != nil {
+			return err
+		}
+		if err := q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
+			NodeID: staleID, State: "DONE", Attempts: 0, Model: e.cfg.Model, Stamp: "1000:100", Version: "", Frames: 1,
+		}); err != nil {
+			return err
+		}
+		// currentID: DONE with current version, model, stamp, and quality:version.
+		if err := q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
+			NodeID: currentID, State: "DONE", Attempts: 0, Model: e.cfg.Model, Stamp: "1000:100", Version: EmbedVersion, Frames: 1,
+		}); err != nil {
+			return err
+		}
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: currentID, Source: "internal", Key: "quality:version", Value: quality.Version,
+		}); err != nil {
+			return err
+		}
+		// failedID: FAILED at max attempts (3) for an old version '0'.
+		return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
+			NodeID: failedID, State: "FAILED", Reason: "old error", Attempts: 3, Model: e.cfg.Model, Stamp: "1000:100", Version: "0", Frames: 0,
+		})
+	})
+
+	// CountClipScanBacklog counts staleID and failedID, but not currentID.
+	backlog, err := e.db.Reader.CountClipScanBacklog(ctx, sqlcgen.CountClipScanBacklogParams{
+		Model: e.cfg.Model, Version: EmbedVersion, QualityVersion: quality.Version,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backlog != 2 {
+		t.Fatalf("backlog before re-embed = %d, want 2", backlog)
+	}
+
+	// If re-embedding fails (does not complete), old vectors still serve search.
+	failEnc := &failingEncoder{err: errors.New("transient error")}
+	prober := probe.New()
+	guard := storage.NewGuard([]storage.Location{
+		{ID: e.locID, Name: "archive", RootPath: filepath.Join(e.root, "archive"), Tier: "TIER3_MASTER_ARCHIVE"},
+	})
+	cache := thumbs.New(t.TempDir(), guard, prober, 0)
+	wFail := NewWorker(e.db, guard, prober, cache, e.idx, e.config, 1, nil,
+		WithEncoder(func(Config) Encoder { return failEnc }))
+	if _, err := wFail.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	matches, err := e.idx.Search(Query{Model: e.cfg.Model, Vec: oldVec, MinScore: 0.9, Max: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 1 || matches[0].NodeID != staleID {
+		t.Fatalf("matches during incomplete re-embed = %+v, want staleID (%d)", matches, staleID)
+	}
+	// Failed attempt counter reset to 1 (not 4) because version changed.
+	if st := e.states()[failedID]; st.Attempts != 1 || st.Version != EmbedVersion {
+		t.Fatalf("failedID after retry = %+v, want attempts=1 version=%q", st, EmbedVersion)
+	}
+
+	// Now run with the working fakeEngine: staleID and failedID are embedded; currentID is untouched.
+	e.engine.images.Store(0)
+	w := e.worker()
+	stats, err := w.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 2 {
+		t.Fatalf("stats.Done = %d, want 2 (stale + failed)", stats.Done)
+	}
+	if calls := e.engine.images.Load(); calls != 2 {
+		t.Fatalf("encoder calls = %d, want 2 (currentID must not be re-embedded)", calls)
+	}
+	st := e.states()
+	if st[staleID].Version != EmbedVersion || st[staleID].State != "DONE" {
+		t.Fatalf("staleID state = %+v, want DONE with version %q", st[staleID], EmbedVersion)
+	}
+	if st[failedID].Version != EmbedVersion || st[failedID].State != "DONE" || st[failedID].Attempts != 0 {
+		t.Fatalf("failedID state = %+v, want DONE with version %q and attempts=0", st[failedID], EmbedVersion)
+	}
+
+	// Backlog is now 0, and old vector is replaced by the new vector ([1,0,0,0]).
+	backlog, err = e.db.Reader.CountClipScanBacklog(ctx, sqlcgen.CountClipScanBacklogParams{
+		Model: e.cfg.Model, Version: EmbedVersion, QualityVersion: quality.Version,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backlog != 0 {
+		t.Fatalf("backlog after re-embed = %d, want 0", backlog)
+	}
+	oldMatches, err := e.idx.Search(Query{Model: e.cfg.Model, Vec: oldVec, MinScore: 0.9, Max: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oldMatches) != 0 {
+		t.Fatalf("old vector still matched after re-embed: %+v", oldMatches)
+	}
+	newMatches, err := e.idx.Search(Query{Model: e.cfg.Model, Vec: []float32{1, 0, 0, 0}, MinScore: 0.9, Max: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newMatches) != 2 {
+		t.Fatalf("new vector matches = %+v, want 2 nodes", newMatches)
 	}
 }

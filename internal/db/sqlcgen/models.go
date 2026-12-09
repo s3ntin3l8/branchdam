@@ -104,6 +104,7 @@ type ClipScanState struct {
 	Stamp     string
 	Frames    int64
 	ScannedAt int64
+	Version   string
 }
 
 type CompanionPairingAudit struct {

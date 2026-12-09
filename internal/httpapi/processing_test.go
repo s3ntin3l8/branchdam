@@ -119,7 +119,7 @@ func (f *procFixture) seed(worker, state string) sqlcgen.MediaNode {
 				return err
 			}
 			return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
-				NodeID: n.ID, State: state, Reason: "boom", Attempts: 3, Model: "clip", Stamp: procStamp(n),
+				NodeID: n.ID, State: state, Reason: "boom", Attempts: 3, Model: "clip", Stamp: procStamp(n), Version: "1",
 			})
 		case db.WorkerFaces:
 			return q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
@@ -198,7 +198,7 @@ func (f *procFixture) claimed(worker string, id int64) bool {
 		err = e
 	case db.WorkerSmartSearch:
 		rows, e := q.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
-			Model: "clip", QualityVersion: quality.Version, Lim: 100,
+			Model: "clip", Version: "1", QualityVersion: quality.Version, Lim: 100,
 		})
 		for _, r := range rows {
 			// clip_current != 0 would recompute quality only.

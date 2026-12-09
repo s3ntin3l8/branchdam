@@ -293,19 +293,22 @@ ORDER BY media_nodes.id;
 -- after_id (keyset): live images and videos on any tier (masters and
 -- exports alike) that are not the target of an active, accepted PROXY_OF
 -- edge (a proxy is searched through its master's vectors). Rescanned when
--- the file changed (stamp is mtime_unix:size_bytes) or the model changed; a
--- FAILED scan is retried until it has failed 3 times for the same stamp and
--- model. .lrf is a DJI low-res proxy and is left out.
+-- the file changed (stamp is mtime_unix:size_bytes), the model changed, or
+-- the embed version changed; a FAILED scan is retried until it has failed 3
+-- times for the same stamp, model, and version. .lrf is a DJI low-res proxy
+-- and is left out.
 -- A node is also listed when its quality:version row (internal/quality)
 -- is not quality_version. clip_current says its CLIP scan is already
--- settled for this stamp and model, so the worker recomputes only the
--- quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
+-- settled for this stamp, model, and version, so the worker recomputes only
+-- the quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
+                      AND s.version = sqlc.arg('version')
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
                  THEN s.attempts ELSE 0 END AS INTEGER) AS attempts,
        CAST(CASE WHEN s.model <> sqlc.arg('model')
+                      OR s.version <> sqlc.arg('version')
                       OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) THEN 0
                  WHEN s.state = 'DONE' THEN 1
                  WHEN s.state = 'SKIPPED' OR (s.state = 'FAILED' AND s.attempts >= 3) THEN 2
@@ -327,6 +330,7 @@ WHERE n.id > sqlc.arg('after_id')
         AND e.relationship_type = 'PROXY_OF')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
+       OR s.version <> sqlc.arg('version')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (s.state = 'FAILED' AND s.attempts < 3)
        OR NOT EXISTS (
@@ -355,6 +359,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
         AND e.relationship_type = 'PROXY_OF')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
+       OR s.version <> sqlc.arg('version')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (s.state = 'FAILED' AND s.attempts < 3)
        OR NOT EXISTS (
@@ -363,12 +368,12 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
              AND qv.key = 'quality:version' AND qv.value = sqlc.arg('quality_version')));
 
 -- name: UpsertClipScanState :exec
-INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, frames, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
-    model = excluded.model, stamp = excluded.stamp, frames = excluded.frames,
-    scanned_at = unixepoch();
+    model = excluded.model, stamp = excluded.stamp, version = excluded.version,
+    frames = excluded.frames, scanned_at = unixepoch();
 
 -- name: CountClipScanStates :many
 -- Scan outcomes for one model (status: indexed and failed counts).
@@ -398,7 +403,7 @@ ORDER BY e.target_node_id, e.source_node_id;
 
 -- name: ListClipScanStatesForTest :many
 -- Every scan state row (tests and diagnostics).
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
 FROM clip_scan_state ORDER BY node_id;
 
 -- name: ListQualityFaceRefresh :many

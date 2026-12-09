@@ -535,5 +535,5 @@ SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
 FROM face_scan_state WHERE node_id = ?1;
 
 -- name: GetClipScanState :one
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
 FROM clip_scan_state WHERE node_id = ?1;

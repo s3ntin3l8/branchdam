@@ -247,7 +247,7 @@ func (q *Queries) CountFailedTranscript(ctx context.Context, arg CountFailedTran
 }
 
 const getClipScanState = `-- name: GetClipScanState :one
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
 FROM clip_scan_state WHERE node_id = ?1
 `
 
@@ -263,6 +263,7 @@ func (q *Queries) GetClipScanState(ctx context.Context, nodeID int64) (ClipScanS
 		&i.Stamp,
 		&i.Frames,
 		&i.ScannedAt,
+		&i.Version,
 	)
 	return i, err
 }
