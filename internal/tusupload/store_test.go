@@ -486,11 +486,14 @@ func TestStoreList_ActiveUpload(t *testing.T) {
 func TestStoreNotifyThrottled(t *testing.T) {
 	var calls atomic.Int32
 	interval := 250 * time.Millisecond
+	fakeTimer := clock.NewFakeTimer(clock.Real())
 	store, err := NewStore(Config{
 		Root:           t.TempDir(),
 		NotifyInterval: interval,
 	})
 	require.NoError(t, err)
+	store.notifyNow = fakeTimer.Now
+	store.notifyClock = fakeTimer
 	store.SetNotify(func() { calls.Add(1) })
 	t.Cleanup(func() { store.SetNotify(nil) })
 
@@ -502,8 +505,8 @@ func TestStoreNotifyThrottled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), calls.Load(), "NewUpload should fire notify")
 
-	// Wait past the throttle window, then send many chunk writes inside one window.
-	time.Sleep(interval + 15*time.Millisecond)
+	// Advance past the throttle window, then send many chunk writes inside one window.
+	fakeTimer.Advance(interval)
 	calls.Store(0)
 
 	for i := int64(0); i < 10; i++ {
@@ -511,14 +514,16 @@ func TestStoreNotifyThrottled(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int32(1), calls.Load(), "many chunk writes inside the window must fire leading edge once")
+	require.Equal(t, 1, fakeTimer.Pending(), "trailing-edge flush timer must be armed")
 
 	// The suppressed trailing writes must still flush once after the window elapses.
-	require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*interval, 5*time.Millisecond,
+	fakeTimer.Advance(interval)
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, time.Second, time.Millisecond,
 		"trailing-edge notify must announce the final chunk write")
 
 	// Terminate immediately after a fresh NewUpload inside the window: the
 	// trailing edge ensures the removal is still announced.
-	time.Sleep(interval + 15*time.Millisecond)
+	fakeTimer.Advance(interval)
 	calls.Store(0)
 	u2, err := store.NewUpload(ctx, handler.FileInfo{
 		Size:    10,
@@ -527,6 +532,47 @@ func TestStoreNotifyThrottled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), calls.Load())
 	require.NoError(t, store.AsTerminatableUpload(u2).Terminate(ctx))
-	require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*interval, 5*time.Millisecond,
+	assert.Equal(t, int32(1), calls.Load(), "Terminate inside the window must not fire a second leading edge")
+	require.Equal(t, 1, fakeTimer.Pending(), "trailing-edge flush timer must be armed after Terminate")
+
+	fakeTimer.Advance(interval)
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, time.Second, time.Millisecond,
 		"Terminate inside the throttle window must still fire via trailing edge")
+
+	// Cancelling an armed trailing-edge timer via SetNotify(nil) must prevent
+	// a stale flush from firing even if the timer channel is released and a
+	// callback is later re-registered.
+	fakeTimer.Advance(interval)
+	calls.Store(0)
+	_, err = u.WriteChunk(ctx, 20, strings.NewReader("ab"))
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load(), "leading edge must fire once")
+	_, err = u.WriteChunk(ctx, 22, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.Equal(t, 1, fakeTimer.Pending(), "trailing-edge flush timer must be armed")
+
+	store.SetNotify(nil)
+	store.SetNotify(func() { calls.Add(1) })
+	fakeTimer.Advance(interval)
+	require.Never(t, func() bool { return calls.Load() != 1 }, 50*time.Millisecond, time.Millisecond,
+		"cancelled trailing-edge timer must not fire after SetNotify(nil)")
+
+	// Leading-edge notify after the window elapses cancels any armed trailing
+	// timer so the window fires at most once across both paths.
+	fakeTimer.Advance(interval)
+	calls.Store(0)
+	_, err = u.WriteChunk(ctx, 24, strings.NewReader("ab"))
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load())
+	_, err = u.WriteChunk(ctx, 26, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.Equal(t, 1, fakeTimer.Pending(), "trailing-edge flush timer must be armed")
+
+	fakeTimer.Advance(interval)
+	_, err = u.WriteChunk(ctx, 28, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, time.Second, time.Millisecond,
+		"window transition must notify once")
+	require.Never(t, func() bool { return calls.Load() > 2 }, 50*time.Millisecond, time.Millisecond,
+		"stale trailing-edge timer must not fire a duplicate notify")
 }
