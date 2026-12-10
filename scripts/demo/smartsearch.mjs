@@ -78,7 +78,10 @@ export const DEMO_CLIP_FRAMES = [
 // Pinned to internal/quality.Version so the worker keeps these synthetic
 // measurements for its already-current CLIP scans. The face scores match
 // the demo's appearances in faces.mjs so the face refresh keeps them too.
-const DEMO_QUALITY_VERSION = "1";
+export const DEMO_QUALITY_VERSION = "1";
+// internal/smartsearch.EmbedVersion: a seeded scan with any other value is re-embedded through the stub,
+// which replaces the seeded vectors (smartsearch.test.mjs pins both versions to the Go constants).
+export const DEMO_CLIP_VERSION = "1";
 const DEMO_QUALITY = {
   "DSC01101.ARW": { score: 93.8, sharpness: 525.8, exposure_mean: 0.48, clipped_pct: 1.2, face_score: 0.03744 },
   "DSC01102.ARW": { score: 78.4, sharpness: 156.3, exposure_mean: 0.57, clipped_pct: 4.1, face_score: 0.029568 },
@@ -140,8 +143,8 @@ export async function seedSmartSearch({ dbPath, seededAt }) {
       "INSERT INTO node_clip_frames (node_id, frame_ms, embedding, model) VALUES (?, ?, ?, ?)",
     );
     const insertState = db.prepare(
-      `INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
-       VALUES (?, 'DONE', '', 1, ?, ?, ?, ?)`,
+      `INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, frames, scanned_at)
+       VALUES (?, 'DONE', '', 1, ?, ?, ?, ?, ?)`,
     );
     const insertMetadata = db.prepare(
       "INSERT INTO node_metadata (node_id, source, key, value) VALUES (?, 'internal', ?, ?)",
@@ -154,7 +157,8 @@ export async function seedSmartSearch({ dbPath, seededAt }) {
         insertFrame.run(node.id, frame.ms, encodeVec(frameVector(frame)), DEMO_CLIP_MODEL);
         frames++;
       }
-      insertState.run(node.id, DEMO_CLIP_MODEL, `${node.mtime_unix}:${node.size_bytes}`, list.length, seededAt);
+      const stamp = `${node.mtime_unix}:${node.size_bytes}`;
+      insertState.run(node.id, DEMO_CLIP_MODEL, stamp, DEMO_CLIP_VERSION, list.length, seededAt);
       const quality = DEMO_QUALITY[file];
       if (quality) {
         insertMetadata.run(node.id, "quality:version", DEMO_QUALITY_VERSION);

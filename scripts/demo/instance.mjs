@@ -451,6 +451,13 @@ export async function startDemo({ keep = false } = {}) {
       if (err.status !== 404 && err.status !== 405) throw err;
       console.warn(`[demo] trash: POST /api/v1/assets/{id}/trash returned ${err.status}; the trash view stays empty`);
     }
+    // Trashing took the .xmp companion along. Restore it alone, so it is live under a trashed parent:
+    // the orphaned companion the assets-orphaned-companion scene shows.
+    const sidecarName = `${DEMO_TRASHED_FILE}.xmp`;
+    const [sidecar] = assetsOf(
+      await api(`/api/v1/assets?lifecycleState=TRASHED&q=${encodeURIComponent(sidecarName)}&limit=5`),
+    ).filter((a) => a.fileName === sidecarName);
+    if (sidecar) await api(`/api/v1/assets/${sidecar.id}/restore`, { method: "POST" });
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
     const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
