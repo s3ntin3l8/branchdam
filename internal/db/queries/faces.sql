@@ -64,6 +64,14 @@ SELECT cluster_id, embedding FROM face_appearances
 WHERE cluster_id IS NOT NULL AND state IN ('ASSIGNED', 'UNNAMED')
 ORDER BY cluster_id, id;
 
+-- name: ListFaceClusterMemberEmbeddingsForClusters :many
+-- The counted members (not NEEDS_REVIEW proposals) of the listed clusters,
+-- for RematchTx so it does not decode unrelated clusters' embeddings.
+SELECT cluster_id, embedding FROM face_appearances
+WHERE cluster_id IN (SELECT value FROM json_each(CAST(sqlc.arg('cluster_ids') AS TEXT)))
+  AND state IN ('ASSIGNED', 'UNNAMED')
+ORDER BY cluster_id, id;
+
 -- name: GetFaceCluster :one
 SELECT id, person_name, hidden, embedding_sum, n, created_at, updated_at FROM face_clusters WHERE id = ?1;
 
@@ -149,6 +157,9 @@ SELECT id, embedding, state FROM face_appearances WHERE cluster_id = ?1 ORDER BY
 SELECT a.id, a.cluster_id, a.embedding
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
+JOIN media_nodes n ON n.id = a.node_id
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
 WHERE a.state = 'UNNAMED'
   AND c.person_name IS NULL
   AND c.hidden = 0

@@ -1098,6 +1098,9 @@ type Querier interface {
 	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
 	// matcher, in a stable order.
 	ListFaceClusterMemberEmbeddings(ctx context.Context) ([]ListFaceClusterMemberEmbeddingsRow, error)
+	// The counted members (not NEEDS_REVIEW proposals) of the listed clusters,
+	// for RematchTx so it does not decode unrelated clusters' embeddings.
+	ListFaceClusterMemberEmbeddingsForClusters(ctx context.Context, clusterIds string) ([]ListFaceClusterMemberEmbeddingsForClustersRow, error)
 	// The people page: named clusters first (by name), then unnamed by size.
 	// count is members (ASSIGNED or UNNAMED); review counts open proposals.
 	// cover is the member with the best detection score. All three count live

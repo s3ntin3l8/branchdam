@@ -443,7 +443,7 @@ func (s *Server) faceWrite(ctx context.Context, event, resourceID string, detail
 }
 
 func (s *Server) faceAutoAssign() float64 {
-	if cfg := s.cfg(); cfg != nil && cfg.Faces.AutoAssignPercent > 0 {
+	if cfg := s.cfg(); cfg != nil {
 		return float64(cfg.Faces.AutoAssignPercent) / 100
 	}
 	return 0.60

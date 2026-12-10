@@ -342,7 +342,13 @@ func TestFaceMergeRematchesUnnamed(t *testing.T) {
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
 	bobCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+
+	setRR := httptest.NewRecorder()
+	handler.ServeHTTP(setRR, withSessionCookie(http.MethodPut, "/api/v1/settings", adminCookie,
+		[]byte(`{"set":{"faces.autoAssignPercent":60}}`)))
+	require.Equal(t, http.StatusOK, setRR.Code, setRR.Body.String())
 
 	// e1 is Anna's initial face; e2 is orthogonal to e1 (< 0.45);
 	// e3 is 0.90 similar to e2 and orthogonal to e1. Before merging e2 into
@@ -429,8 +435,12 @@ func TestFaceRematchRoute(t *testing.T) {
 		return rr
 	}
 
+	rr := do(withSessionCookie(http.MethodPut, "/api/v1/settings", adminCookie,
+		[]byte(`{"set":{"faces.autoAssignPercent":60}}`)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
 	// Non-admin gets 403.
-	rr := do(withSessionCookie(http.MethodPost, "/api/v1/faces/rematch", bobCookie, nil))
+	rr = do(withSessionCookie(http.MethodPost, "/api/v1/faces/rematch", bobCookie, nil))
 	assert.Equal(t, http.StatusForbidden, rr.Code)
 
 	base := faceVec(20)

@@ -1009,11 +1009,12 @@ func TestRematchTx(t *testing.T) {
 		return out.Normalize()
 	}
 
-	// Six media nodes.
-	var nodes [6]int64
+	// Seven media nodes (node[6] will be trashed).
+	var nodes [7]int64
 	for i := range nodes {
 		nodes[i], _ = e.node(".jpg", e.locID, []int{1})
 	}
+	e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, nodes[6]) })
 	base := person(1, 0)
 	other := person(2, 0)
 	orth := person(3, 0)
@@ -1024,10 +1025,11 @@ func TestRematchTx(t *testing.T) {
 	c2, a2 := seedUnnamed(nodes[1], withSim(base, orth, 0.85), false)
 	c3, a3 := seedUnnamed(nodes[2], withSim(base, orth, 0.80), false)
 	cDiff, aDiff := seedUnnamed(nodes[3], other, false)
-	// A face in an unnamed cluster that already rejected c1, and a face in a
-	// hidden unnamed cluster.
+	// A face in an unnamed cluster that already rejected c1, a face in a
+	// hidden unnamed cluster, and a face on a trashed node.
 	cRej, aRej := seedUnnamed(nodes[4], withSim(base, orth, 0.90), false)
 	cHidden, aHidden := seedUnnamed(nodes[5], withSim(base, orth, 0.90), true)
+	cTrashed, aTrashed := seedUnnamed(nodes[6], withSim(base, orth, 0.92), false)
 	e.tx(func(q *sqlcgen.Queries) error {
 		return q.InsertFaceRejection(ctx, sqlcgen.InsertFaceRejectionParams{AppearanceID: aRej, ClusterID: c1})
 	})
@@ -1097,7 +1099,7 @@ func TestRematchTx(t *testing.T) {
 		}
 	}
 
-	// Different cluster, rejected face, and hidden cluster are untouched.
+	// Different cluster, rejected face, hidden cluster, and trashed node are untouched.
 	for _, tc := range []struct {
 		appID     int64
 		clusterID int64
@@ -1105,6 +1107,7 @@ func TestRematchTx(t *testing.T) {
 		{aDiff, cDiff},
 		{aRej, cRej},
 		{aHidden, cHidden},
+		{aTrashed, cTrashed},
 	} {
 		a, err := e.db.Reader.GetFaceAppearance(ctx, tc.appID)
 		if err != nil {
