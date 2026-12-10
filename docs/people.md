@@ -59,7 +59,7 @@ builds, and can be the one an existing Immich already runs.
    a second look, such as a profile or sunglasses, is recognised once it is part of them.
    Proposals still waiting for review are not examples. On a rescan, an asset's own
    auto-assigned or unnamed faces are ignored unless they are the person's only faces,
-   while user-assigned faces (merged, moved, or confirmed) stay as examples.
+   while user-assigned faces (merged from an unnamed cluster, moved, or confirmed) stay as examples.
    - **Named, similarity ≥ `faces.autoAssignPercent`:** tagged (`ASSIGNED`, by `auto`).
    - **Unnamed or hidden, ≥ 0.5:** joins that cluster (`UNNAMED`).
    - **Named, 0.45 up to the auto-assign threshold:** a proposal (`NEEDS_REVIEW`).

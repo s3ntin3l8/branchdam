@@ -242,9 +242,11 @@ func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 
 // RescanTx replaces a node's appearances with tracks and returns the
 // removed and the new appearance ids (new ones index-aligned with tracks).
-// Tracks are matched against the clusters as they were before the node's
-// old appearances were taken out, so rescanning the only clip of a named
-// person keeps them that person instead of emptying the cluster first.
+// Tracks are matched against clusters with the node's own non-user-assigned
+// appearances excluded from Members and subtracted from Sum and N when other
+// counted members exist; only when the node is a cluster's sole source do
+// Sum and N stay as stored so rescanning the only clip of a named person
+// keeps them that person instead of emptying the cluster first.
 //
 // A "not this person" on an old face carries over to the new face that is
 // the same person (similarity >= TrackSimilarity on the same node): the
