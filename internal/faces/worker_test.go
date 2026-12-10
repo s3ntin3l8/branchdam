@@ -1442,57 +1442,75 @@ func (d *randWorldDetector) Detect(ctx context.Context, data []byte) ([]Detectio
 
 func TestWorkerRescanDropsOwnAutoMember(t *testing.T) {
 	for _, otherFaces := range []int{1, 2, 8} {
-		t.Run(fmt.Sprintf("%d_other_faces", otherFaces), func(t *testing.T) {
-			ctx := context.Background()
-			e := newEnv(t)
-			vecs := map[string][][]Vec{}
-			det := &randWorldDetector{world: e.world, vecs: vecs}
+		for _, ownFaces := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%d_other_%d_own", otherFaces, ownFaces), func(t *testing.T) {
+				ctx := context.Background()
+				e := newEnv(t)
+				vecs := map[string][][]Vec{}
+				det := &randWorldDetector{world: e.world, vecs: vecs}
 
-			var annaNode int64
-			for range otherFaces {
-				var p string
-				annaNode, p = e.node(".jpg", e.locID, []int{1})
-				vecs[p] = [][]Vec{{axis(0)}}
-			}
-			w := e.worker(WithDetector(func(Config) Detector { return det }))
-			if stats, err := w.Run(ctx); err != nil || stats.Done != otherFaces {
-				t.Fatalf("seed Run = (%+v, %v), want Done=%d", stats, err, otherFaces)
-			}
-			anna := e.clusterOf(annaNode, 0)
-			e.tx(func(q *sqlcgen.Queries) error {
-				_, err := NameClusterTx(ctx, q, anna, "Anna")
-				return err
+				var annaNode int64
+				for range otherFaces {
+					var p string
+					annaNode, p = e.node(".jpg", e.locID, []int{1})
+					vecs[p] = [][]Vec{{axis(0)}}
+				}
+				w := e.worker(WithDetector(func(Config) Detector { return det }))
+				if stats, err := w.Run(ctx); err != nil || stats.Done != otherFaces {
+					t.Fatalf("seed Run = (%+v, %v), want Done=%d", stats, err, otherFaces)
+				}
+				anna := e.clusterOf(annaNode, 0)
+				e.tx(func(q *sqlcgen.Queries) error {
+					_, err := NameClusterTx(ctx, q, anna, "Anna")
+					return err
+				})
+
+				// A stranger's face (similarity 0.2 to Anna) is wrongly auto-assigned
+				// when AutoAssign is permissive (0.1) and never rejected.
+				stranger := near(0, 1, 0.2)
+				frame := make([]int, ownFaces)
+				frameVecs := make([]Vec, ownFaces)
+				for i := range ownFaces {
+					frame[i] = 1
+					frameVecs[i] = stranger
+				}
+				strangerNode, strangerPath := e.node(".jpg", e.locID, frame)
+				vecs[strangerPath] = [][]Vec{frameVecs}
+				e.cfg.AutoAssign = 0.1
+				if stats, err := w.Run(ctx); err != nil || stats.Done != 1 {
+					t.Fatalf("auto-assign Run = (%+v, %v), want Done=1", stats, err)
+				}
+				before := e.appearances(strangerNode)
+				if len(before) != ownFaces {
+					t.Fatalf("fixture: got %d appearances, want %d: %+v", len(before), ownFaces, before)
+				}
+				for _, app := range before {
+					if app.ClusterID.Int64 != anna || app.State != StateAssigned || app.AssignedBy.String != "auto" {
+						t.Fatalf("fixture: %+v, want auto-assigned to cluster %d", before, anna)
+					}
+				}
+
+				// On worker rescan, the stranger's own old auto-assigned faces must not
+				// pull it back into Anna's cluster (neither assigned nor proposed).
+				e.tx(func(q *sqlcgen.Queries) error {
+					_, err := q.DeleteFaceScanState(ctx, strangerNode)
+					return err
+				})
+				e.cfg.AutoAssign = 0.6
+				if stats, err := w.Run(ctx); err != nil || stats.Done != 1 {
+					t.Fatalf("rescan Run = (%+v, %v), want Done=1", stats, err)
+				}
+				e.checkSums()
+				after := e.appearances(strangerNode)
+				if len(after) != ownFaces {
+					t.Fatalf("after worker rescan = %d appearances, want %d: %+v", len(after), ownFaces, after)
+				}
+				for _, app := range after {
+					if app.ClusterID.Int64 == anna || app.State != StateUnnamed {
+						t.Fatalf("after worker rescan = %+v, want UNNAMED in a new cluster (not %d)", after, anna)
+					}
+				}
 			})
-
-			// A stranger's face (similarity 0.2 to Anna) is wrongly auto-assigned
-			// when AutoAssign is permissive (0.1) and never rejected.
-			stranger := near(0, 1, 0.2)
-			strangerNode, strangerPath := e.node(".jpg", e.locID, []int{1})
-			vecs[strangerPath] = [][]Vec{{stranger}}
-			e.cfg.AutoAssign = 0.1
-			if stats, err := w.Run(ctx); err != nil || stats.Done != 1 {
-				t.Fatalf("auto-assign Run = (%+v, %v), want Done=1", stats, err)
-			}
-			before := e.appearances(strangerNode)
-			if len(before) != 1 || before[0].ClusterID.Int64 != anna || before[0].State != StateAssigned || before[0].AssignedBy.String != "auto" {
-				t.Fatalf("fixture: %+v, want auto-assigned to cluster %d", before, anna)
-			}
-
-			// On worker rescan, the stranger's own old auto-assigned face must not
-			// pull it back into Anna's cluster (neither assigned nor proposed).
-			e.tx(func(q *sqlcgen.Queries) error {
-				_, err := q.DeleteFaceScanState(ctx, strangerNode)
-				return err
-			})
-			e.cfg.AutoAssign = 0.6
-			if stats, err := w.Run(ctx); err != nil || stats.Done != 1 {
-				t.Fatalf("rescan Run = (%+v, %v), want Done=1", stats, err)
-			}
-			e.checkSums()
-			after := e.appearances(strangerNode)
-			if len(after) != 1 || after[0].ClusterID.Int64 == anna || after[0].State != StateUnnamed {
-				t.Fatalf("after worker rescan = %+v, want UNNAMED in a new cluster (not %d)", after, anna)
-			}
-		})
+		}
 	}
 }
