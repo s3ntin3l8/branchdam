@@ -1157,6 +1157,8 @@ func resolveNodeEdges(ctx context.Context, deps ScanDeps, path string, log *slog
 		log.Warn("pipeline: resolve edges", "path", path, "err", err)
 		return 0
 	}
+	// A companion child is refused by InheritMetadata itself (ErrIsCompanionFile)
+	// and logged below as an expected skip.
 	if deps.shouldAutoInherit() && hasEligibleInheritanceParent(edges) {
 		if _, err := InheritMetadata(ctx, deps.InheritDeps(), node.ID); err != nil {
 			var rErr *ErrPostWriteRefreshFailed

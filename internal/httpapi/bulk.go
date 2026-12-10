@@ -338,6 +338,8 @@ func inheritErrorMessage(err error) string {
 		return "asset not found"
 	case errors.Is(err, pipeline.ErrIsProjectFile):
 		return "cannot inherit metadata into a project file"
+	case errors.Is(err, pipeline.ErrIsCompanionFile):
+		return "cannot inherit metadata into a camera companion file"
 	case errors.Is(err, pipeline.ErrChildMissing):
 		return "asset is MISSING: its file is not on disk"
 	case errors.Is(err, pipeline.ErrChildTrashed):

@@ -1918,6 +1918,9 @@ func (s *Server) handleInheritMetadata(ctx context.Context, in *InheritMetadataI
 		if errors.Is(err, pipeline.ErrIsProjectFile) {
 			return nil, huma.Error409Conflict("cannot inherit metadata into a project file")
 		}
+		if errors.Is(err, pipeline.ErrIsCompanionFile) {
+			return nil, huma.Error409Conflict("cannot inherit metadata into a camera companion file")
+		}
 		if errors.Is(err, pipeline.ErrChildMissing) {
 			return nil, huma.Error409Conflict("asset is MISSING: its file is not on disk")
 		}

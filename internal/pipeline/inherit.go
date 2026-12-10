@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -28,8 +29,13 @@ const InheritWriteTimeout = 30 * time.Second
 
 // Sentinel errors for metadata inheritance operations.
 var (
-	ErrNodeNotFound     = errors.New("asset not found")
-	ErrIsProjectFile    = errors.New("cannot inherit metadata into a project file")
+	ErrNodeNotFound  = errors.New("asset not found")
+	ErrIsProjectFile = errors.New("cannot inherit metadata into a project file")
+	// ErrIsCompanionFile: the child is a camera companion (naming.IsCompanion:
+	// a DJI .LRF proxy, an .SRT or .XMP sidecar). Its lineage edge already
+	// records where it came from; rewriting it would make the stored copy
+	// differ from the one on the card.
+	ErrIsCompanionFile  = errors.New("cannot inherit metadata into a camera companion file")
 	ErrNoParent         = errors.New("asset has no resolved parent edge to inherit from")
 	ErrIneligibleParent = errors.New("cannot inherit from a Tier-3-resolved or non-ancestry (duplicate/sidecar) parent edge")
 	// ErrChildMissing: the child is MISSING, so there is no file at its
@@ -139,15 +145,16 @@ func HasResolvedButIneligibleParent(edges []sqlcgen.MediaEdge) bool {
 }
 
 // IsExpectedInheritSkip reports whether err means the node is not an eligible
-// inheritance target right now (no parent, ineligible parent, project file,
-// missing/trashed node, read-only tier, or unavailable parent) rather than a
-// transient I/O or tool failure.
+// inheritance target right now (no parent, ineligible parent, project or
+// companion file, missing/trashed node, read-only tier, or unavailable parent)
+// rather than a transient I/O or tool failure.
 func IsExpectedInheritSkip(err error) bool {
 	var parentUnavail *ErrParentUnavailable
 	var readOnlyTier *storage.ErrReadOnlyTier
 	return errors.Is(err, ErrNoParent) ||
 		errors.Is(err, ErrIneligibleParent) ||
 		errors.Is(err, ErrIsProjectFile) ||
+		errors.Is(err, ErrIsCompanionFile) ||
 		errors.Is(err, ErrChildMissing) ||
 		errors.Is(err, ErrChildTrashed) ||
 		errors.Is(err, ErrNodeNotFound) ||
@@ -432,8 +439,8 @@ func checkTagWritePossible(deps InheritDeps, child sqlcgen.MediaNode) error {
 
 // loadInheritChild loads the child node and runs the checks both the plan
 // and the write paths make before touching parent edges: the node exists
-// and isn't ARCHIVED, MISSING or TRASHED, isn't a project file, and its location
-// accepts writes.
+// and isn't ARCHIVED, MISSING or TRASHED, isn't a project or companion file,
+// and its location accepts writes.
 func loadInheritChild(ctx context.Context, deps InheritDeps, childID int64) (sqlcgen.MediaNode, error) {
 	if deps.DB == nil {
 		return sqlcgen.MediaNode{}, errors.New("database is nil")
@@ -458,6 +465,11 @@ func loadInheritChild(ctx context.Context, deps InheritDeps, childID int64) (sql
 	// Refuse project archive files
 	if _, ok := projectfile.GetParser(child.FilePath); ok {
 		return child, ErrIsProjectFile
+	}
+	// The path too: it is what gets written, and a device sets file_name
+	// independently of it.
+	if naming.IsCompanion(child.FileName) || naming.IsCompanion(child.FilePath) {
+		return child, ErrIsCompanionFile
 	}
 
 	// Guard check
