@@ -1330,6 +1330,7 @@ export const useReviewFacesBulk = () =>
 export const useReviewFaceNameSuggestion = () =>
   useFaceMutation(({ id, action }: { id: number; action: "accept" | "dismiss" }) => api.reviewFaceNameSuggestion(id, action));
 export const useRescanFaces = () => useFaceMutation(() => api.rescanFaces());
+export const useRematchFaces = () => useFaceMutation(() => api.rematchFaces());
 export const useWipeFaces = () => useFaceMutation(() => api.wipeFaces());
 
 // useProcessingFailures backs the Processing page. The route is admin-only:

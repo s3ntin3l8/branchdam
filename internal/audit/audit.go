@@ -140,6 +140,7 @@ const (
 	EventFaceRejected  = "face.rejected"
 	EventFaceMoved     = "face.moved"
 	EventFaceRescan    = "face.rescan"
+	EventFaceRematch   = "face.rematch"
 	EventFaceWiped     = "face.wiped"
 
 	EventFaceNameSuggestionDismissed = "face.name_suggestion_dismissed"

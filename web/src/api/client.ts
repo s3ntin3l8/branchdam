@@ -16,6 +16,7 @@ import type {
   FaceClusterQuery,
   FaceReviewItem,
   FaceNameSuggestion,
+  FaceRematchResult,
   FaceStatus,
   SmartSearchStatus,
   TranscribeStatus,
@@ -428,6 +429,7 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/faces/appearances/${id}/move`, { method: "POST", body: JSON.stringify({ clusterId }) }),
   rescanFaces: (assetId?: number) =>
     request<{ ok: boolean }>("/api/v1/faces/rescan", { method: "POST", body: JSON.stringify(assetId ? { assetId } : {}) }),
+  rematchFaces: () => request<FaceRematchResult>("/api/v1/faces/rematch", { method: "POST" }),
   wipeFaces: () => request<{ ok: boolean }>("/api/v1/faces", { method: "DELETE" }),
   faceCropUrl: (appearanceId: number) => `/api/v1/faces/appearances/${appearanceId}/crop`,
   listLocations: () => request<LocationFacets>("/api/v1/locations"),

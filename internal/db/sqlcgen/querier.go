@@ -1098,6 +1098,9 @@ type Querier interface {
 	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
 	// matcher, in a stable order.
 	ListFaceClusterMemberEmbeddings(ctx context.Context) ([]ListFaceClusterMemberEmbeddingsRow, error)
+	// The counted members (not NEEDS_REVIEW proposals) of the listed clusters,
+	// for RematchTx so it does not decode unrelated clusters' embeddings.
+	ListFaceClusterMemberEmbeddingsForClusters(ctx context.Context, clusterIds string) ([]ListFaceClusterMemberEmbeddingsForClustersRow, error)
 	// The people page: named clusters first (by name), then unnamed by size.
 	// count is members (ASSIGNED or UNNAMED); review counts open proposals.
 	// cover is the member with the best detection score. All three count live
@@ -1630,6 +1633,7 @@ type Querier interface {
 	// stored references name its base name. Capped at ?2 rows so a common
 	// filename (e.g. "IMG_0001.JPG") cannot fan out unboundedly.
 	ListUnlinkedNodesByReferenceBaseName(ctx context.Context, arg ListUnlinkedNodesByReferenceBaseNameParams) ([]MediaNode, error)
+	ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]ListUnnamedUnhiddenFaceAppearancesRow, error)
 	// .srt nodes the geotag worker has not read yet that could locate a video:
 	// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
 	// the same directory with the same stem. The worker reads each file through

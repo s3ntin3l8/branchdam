@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -320,4 +321,228 @@ func TestFaceClustersBelowMinAppearances(t *testing.T) {
 	assert.Equal(t, int64(0), get("?hidden=true").BelowMinAppearances)
 	// Listed plus left out is what the page shows once "seen once" is on.
 	assert.Len(t, get("?minAppearances=1").Clusters, len(byDefault.Clusters)+int(byDefault.BelowMinAppearances))
+}
+
+func faceVecWithSim(base, other faces.Vec, sim float64) faces.Vec {
+	dot := other.Dot(base)
+	orth := make(faces.Vec, faces.Dim)
+	for i := range orth {
+		orth[i] = other[i] - float32(dot)*base[i]
+	}
+	orth = orth.Normalize()
+	c := math.Sqrt(1 - sim*sim)
+	out := make(faces.Vec, faces.Dim)
+	for i := range out {
+		out[i] = float32(sim)*base[i] + float32(c)*orth[i]
+	}
+	return out.Normalize()
+}
+
+func TestFaceMergeRematchesUnnamed(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	bobCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+
+	setRR := httptest.NewRecorder()
+	handler.ServeHTTP(setRR, withSessionCookie(http.MethodPut, "/api/v1/settings", adminCookie,
+		[]byte(`{"set":{"faces.autoAssignPercent":60}}`)))
+	require.Equal(t, http.StatusOK, setRR.Code, setRR.Body.String())
+
+	// e1 is Anna's initial face; e2 is orthogonal to e1 (< 0.45);
+	// e3 is 0.90 similar to e2 and orthogonal to e1. Before merging e2 into
+	// Anna, e3 is too far from Anna to match. Once e2 merges into Anna,
+	// ClusterSimilarity uses e2 as an exemplar and the same request folds e3 in.
+	e1 := faceVec(10)
+	e2 := faceVecWithSim(e1, faceVec(11), 0.0)
+	e3 := faceVecWithSim(e2, faceVec(12), 0.90)
+
+	var cAnna, cB, cC, appC int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "f", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		mkNode := func(i int) int64 {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198dddd-0000-7000-8000-00000000000%d", i+1), StorageLocationID: loc.ID,
+				FilePath: fmt.Sprintf("/archive/m%d.mov", i), FileName: fmt.Sprintf("m%d.mov", i), FileExt: "mov",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			require.NoError(t, err)
+			return n.ID
+		}
+		mkCluster := func(nodeID int64, emb faces.Vec, named string) (int64, int64) {
+			var pname sql.NullString
+			state := faces.StateUnnamed
+			var by sql.NullString
+			if named != "" {
+				pname = sql.NullString{String: named, Valid: true}
+				state = faces.StateAssigned
+				by = sql.NullString{String: "user", Valid: true}
+			}
+			cid, err := q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+				PersonName: pname, EmbeddingSum: emb.Encode(), N: 1,
+			})
+			require.NoError(t, err)
+			aid, err := q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+				NodeID: nodeID, ClusterID: sql.NullInt64{Int64: cid, Valid: true},
+				Embedding: emb.Encode(), BestScore: 0.9, BestFrameMs: 1000,
+				X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+				State: state, AssignedBy: by, Model: "buffalo_l",
+			})
+			require.NoError(t, err)
+			return cid, aid
+		}
+		cAnna, _ = mkCluster(mkNode(0), e1, "Anna")
+		cB, _ = mkCluster(mkNode(1), e2, "")
+		cC, appC = mkCluster(mkNode(2), e3, "")
+		return nil
+	})
+	require.NoError(t, err)
+
+	do := func(req *http.Request) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	rr := do(withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/faces/clusters/%d/merge", cB), bobCookie,
+		[]byte(fmt.Sprintf(`{"into":%d}`, cAnna))))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	got, err := database.Reader.GetFaceAppearance(ctx, appC)
+	require.NoError(t, err)
+	assert.Equal(t, faces.StateAssigned, got.State)
+	assert.Equal(t, "auto", got.AssignedBy.String)
+	assert.Equal(t, cAnna, got.ClusterID.Int64)
+
+	_, err = database.Reader.GetFaceCluster(ctx, cC)
+	assert.ErrorIs(t, err, sql.ErrNoRows, "emptied unnamed cluster cC should be removed")
+}
+
+func TestFaceRematchRoute(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	bobCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+
+	do := func(req *http.Request) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	rr := do(withSessionCookie(http.MethodPut, "/api/v1/settings", adminCookie,
+		[]byte(`{"set":{"faces.autoAssignPercent":60}}`)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	// Non-admin gets 403.
+	rr = do(withSessionCookie(http.MethodPost, "/api/v1/faces/rematch", bobCookie, nil))
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+
+	base := faceVec(20)
+	reviewVec := faceVecWithSim(base, faceVec(22), 0.50) // >= ReviewSimilarity (0.45), < 0.60
+	assignVec := faceVecWithSim(base, faceVec(21), 0.85) // >= 0.60
+
+	var cAnna, aAssign, aReview, aAlreadyAssigned, aExistingReview int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "f", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		mkNode := func(i int) int64 {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198eeee-0000-7000-8000-00000000000%d", i+1), StorageLocationID: loc.ID,
+				FilePath: fmt.Sprintf("/archive/r%d.mov", i), FileName: fmt.Sprintf("r%d.mov", i), FileExt: "mov",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			require.NoError(t, err)
+			return n.ID
+		}
+		cAnna, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+			PersonName: sql.NullString{String: "Anna", Valid: true}, EmbeddingSum: base.Encode(), N: 1,
+		})
+		require.NoError(t, err)
+		aAlreadyAssigned, err = q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+			NodeID: mkNode(0), ClusterID: sql.NullInt64{Int64: cAnna, Valid: true},
+			Embedding: base.Encode(), BestScore: 0.9, BestFrameMs: 1000,
+			X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+			State: faces.StateAssigned, AssignedBy: sql.NullString{String: "user", Valid: true}, Model: "buffalo_l",
+		})
+		require.NoError(t, err)
+
+		mkUnnamed := func(nodeID int64, emb faces.Vec) int64 {
+			cid, err := q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+				EmbeddingSum: emb.Encode(), N: 1,
+			})
+			require.NoError(t, err)
+			aid, err := q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+				NodeID: nodeID, ClusterID: sql.NullInt64{Int64: cid, Valid: true},
+				Embedding: emb.Encode(), BestScore: 0.9, BestFrameMs: 1000,
+				X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+				State: faces.StateUnnamed, Model: "buffalo_l",
+			})
+			require.NoError(t, err)
+			return aid
+		}
+		aAssign = mkUnnamed(mkNode(1), assignVec)
+		aReview = mkUnnamed(mkNode(2), reviewVec)
+
+		aExistingReview, err = q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+			NodeID: mkNode(3), ClusterID: sql.NullInt64{Int64: cAnna, Valid: true},
+			Embedding: assignVec.Encode(), BestScore: 0.9, BestFrameMs: 1000,
+			X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+			State: faces.StateNeedsReview, Similarity: 0.48, Model: "buffalo_l",
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	rr = do(withSessionCookie(http.MethodPost, "/api/v1/faces/rematch", adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	var out faces.RematchResult
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	assert.Equal(t, faces.RematchResult{Assigned: 1, Proposed: 1, RemovedClusters: 2}, out)
+
+	gotAssign, err := database.Reader.GetFaceAppearance(ctx, aAssign)
+	require.NoError(t, err)
+	assert.Equal(t, faces.StateAssigned, gotAssign.State)
+	assert.Equal(t, "auto", gotAssign.AssignedBy.String)
+	assert.Equal(t, cAnna, gotAssign.ClusterID.Int64)
+
+	gotReview, err := database.Reader.GetFaceAppearance(ctx, aReview)
+	require.NoError(t, err)
+	assert.Equal(t, faces.StateNeedsReview, gotReview.State)
+	assert.Equal(t, cAnna, gotReview.ClusterID.Int64)
+	assert.GreaterOrEqual(t, gotReview.Similarity, faces.ReviewSimilarity)
+	assert.Less(t, gotReview.Similarity, 0.60)
+
+	// Already-assigned and existing NEEDS_REVIEW proposal are unchanged.
+	gotAlready, err := database.Reader.GetFaceAppearance(ctx, aAlreadyAssigned)
+	require.NoError(t, err)
+	assert.Equal(t, faces.StateAssigned, gotAlready.State)
+	assert.Equal(t, "user", gotAlready.AssignedBy.String)
+
+	gotExisting, err := database.Reader.GetFaceAppearance(ctx, aExistingReview)
+	require.NoError(t, err)
+	assert.Equal(t, faces.StateNeedsReview, gotExisting.State)
+	assert.InDelta(t, 0.48, gotExisting.Similarity, 1e-6)
+
+	// Audit row written.
+	rows, err := database.Reader.ListActorAudit(ctx, sqlcgen.ListActorAuditParams{Limit: 20, Offset: 0})
+	require.NoError(t, err)
+	var found bool
+	for _, r := range rows {
+		if r.Event == "face.rematch" {
+			found = true
+			assert.Contains(t, r.DetailsJson, `"assigned":1`)
+			assert.Contains(t, r.DetailsJson, `"proposed":1`)
+			assert.Contains(t, r.DetailsJson, `"removedClusters":2`)
+		}
+	}
+	assert.True(t, found, "face.rematch audit row")
 }

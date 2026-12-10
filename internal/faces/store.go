@@ -3,6 +3,7 @@ package faces
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -54,6 +55,19 @@ func NormalizeName(raw string) (string, error) {
 	return name, nil
 }
 
+func appendMemberEmbedding(out []Cluster, index map[int64]int, cid sql.NullInt64, blob []byte) error {
+	i, ok := index[cid.Int64]
+	if !ok {
+		return nil
+	}
+	emb, err := Decode(blob)
+	if err != nil {
+		return fmt.Errorf("cluster %d member: %w", cid.Int64, err)
+	}
+	out[i].Members = append(out[i].Members, emb)
+	return nil
+}
+
 func loadClusters(ctx context.Context, q *sqlcgen.Queries) ([]Cluster, error) {
 	rows, err := q.ListFaceClusters(ctx)
 	if err != nil {
@@ -74,17 +88,60 @@ func loadClusters(ctx context.Context, q *sqlcgen.Queries) ([]Cluster, error) {
 		return nil, err
 	}
 	for _, m := range members {
-		i, ok := index[m.ClusterID.Int64]
-		if !ok {
-			continue
+		if err := appendMemberEmbedding(out, index, m.ClusterID, m.Embedding); err != nil {
+			return nil, err
 		}
-		emb, err := Decode(m.Embedding)
-		if err != nil {
-			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
-		}
-		out[i].Members = append(out[i].Members, emb)
 	}
 	return out, nil
+}
+
+func loadTargetClusters(ctx context.Context, q *sqlcgen.Queries, personIDs []int64) ([]Cluster, map[int64]int, error) {
+	rows, err := q.ListFaceClusters(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var allow map[int64]bool
+	if personIDs != nil {
+		allow = make(map[int64]bool, len(personIDs))
+		for _, id := range personIDs {
+			allow[id] = true
+		}
+	}
+	targets := make([]Cluster, 0, len(rows))
+	targetIdx := make(map[int64]int, len(rows))
+	targetIDs := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		if !r.PersonName.Valid || r.Hidden == 1 {
+			continue
+		}
+		if allow != nil && !allow[r.ID] {
+			continue
+		}
+		sum, err := Decode(r.EmbeddingSum)
+		if err != nil {
+			return nil, nil, fmt.Errorf("cluster %d: %w", r.ID, err)
+		}
+		targetIdx[r.ID] = len(targets)
+		targets = append(targets, Cluster{ID: r.ID, Named: true, Sum: sum, N: r.N})
+		targetIDs = append(targetIDs, r.ID)
+	}
+	if len(targetIDs) == 0 {
+		return nil, nil, nil
+	}
+	rawIDs, err := json.Marshal(targetIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	members, err := q.ListFaceClusterMemberEmbeddingsForClusters(ctx, string(rawIDs))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range members {
+		if err := appendMemberEmbedding(targets, targetIdx, m.ClusterID, m.Embedding); err != nil {
+			return nil, nil, err
+		}
+	}
+	return targets, targetIdx, nil
 }
 
 // adjustCluster adds (sign +1) or removes (sign -1) one member embedding.
@@ -283,7 +340,7 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 // reports whether any row changed. Library-wide: run it once per request
 // or pass, not per item (RefreshNodePeopleTx is the per-scan variant).
 func RefreshPeopleTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
-	if err := reapEmptyClusters(ctx, q); err != nil {
+	if _, err := reapEmptyClusters(ctx, q); err != nil {
 		return false, err
 	}
 	var total int64
@@ -303,7 +360,7 @@ func RefreshPeopleTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 // RefreshNodePeopleTx is RefreshPeopleTx for one scanned node and its
 // proxies.
 func RefreshNodePeopleTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
-	if err := reapEmptyClusters(ctx, q); err != nil {
+	if _, err := reapEmptyClusters(ctx, q); err != nil {
 		return err
 	}
 	if _, err := q.DeleteStaleFacePeopleForNode(ctx, nodeID); err != nil {
@@ -321,12 +378,108 @@ func RefreshNodePeopleTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) 
 
 // reapEmptyClusters removes clusters left without a face, named ones
 // included (see DeleteEmptyFaceClusters), with their rejections.
-func reapEmptyClusters(ctx context.Context, q *sqlcgen.Queries) error {
+func reapEmptyClusters(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 	if err := q.DeleteRejectionsOfEmptyFaceClusters(ctx); err != nil {
-		return err
+		return 0, err
 	}
-	_, err := q.DeleteEmptyFaceClusters(ctx)
-	return err
+	return q.DeleteEmptyFaceClusters(ctx)
+}
+
+// RematchResult summarizes how many existing unnamed faces a rematch
+// assigned or proposed, and how many empty unnamed clusters it removed.
+type RematchResult struct {
+	Assigned        int `json:"assigned"`
+	Proposed        int `json:"proposed"`
+	RemovedClusters int `json:"removedClusters"`
+}
+
+// RematchTx re-runs matching for existing UNNAMED appearances in unnamed,
+// unhidden clusters against the named, visible clusters in personIDs (or
+// every named, visible person when personIDs is nil).
+func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoAssign float64) (RematchResult, error) {
+	var res RematchResult
+	if personIDs != nil && len(personIDs) == 0 {
+		return res, nil
+	}
+	targets, targetIdx, err := loadTargetClusters(ctx, q, personIDs)
+	if err != nil {
+		return res, err
+	}
+	if len(targets) == 0 {
+		return res, nil
+	}
+	candidates, err := q.ListUnnamedUnhiddenFaceAppearances(ctx)
+	if err != nil {
+		return res, err
+	}
+	for _, cand := range candidates {
+		emb, err := Decode(cand.Embedding)
+		if err != nil {
+			return res, err
+		}
+		rejRows, err := q.ListFaceRejectionsForAppearance(ctx, cand.ID)
+		if err != nil {
+			return res, err
+		}
+		rejected := make(map[int64]bool, len(rejRows)+1)
+		if cand.ClusterID.Valid {
+			rejected[cand.ClusterID.Int64] = true
+		}
+		for _, cid := range rejRows {
+			rejected[cid] = true
+		}
+		d := Match(emb, targets, rejected, autoAssign)
+		switch d.Outcome {
+		case Assign:
+			if cand.ClusterID.Valid {
+				if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
+					return res, err
+				}
+			}
+			if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
+				ID:         cand.ID,
+				ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
+				State:      StateAssigned,
+				AssignedBy: sql.NullString{String: "auto", Valid: true},
+				Similarity: d.Similarity,
+			}); err != nil {
+				return res, err
+			}
+			if err := adjustCluster(ctx, q, d.ClusterID, emb, +1); err != nil {
+				return res, err
+			}
+			j := targetIdx[d.ClusterID]
+			targets[j].Sum = targets[j].Sum.Add(emb)
+			targets[j].N++
+			targets[j].Members = append(targets[j].Members, emb)
+			res.Assigned++
+		case Review:
+			if cand.ClusterID.Valid {
+				if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
+					return res, err
+				}
+			}
+			if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
+				ID:         cand.ID,
+				ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
+				State:      StateNeedsReview,
+				AssignedBy: sql.NullString{},
+				Similarity: d.Similarity,
+			}); err != nil {
+				return res, err
+			}
+			res.Proposed++
+		}
+	}
+	removed, err := reapEmptyClusters(ctx, q)
+	if err != nil {
+		return res, err
+	}
+	res.RemovedClusters = int(removed)
+	if _, err := RefreshPeopleTx(ctx, q); err != nil {
+		return res, err
+	}
+	return res, nil
 }
 
 func refresh(ctx context.Context, q *sqlcgen.Queries) error {

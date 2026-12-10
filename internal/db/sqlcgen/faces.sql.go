@@ -975,6 +975,43 @@ func (q *Queries) ListFaceClusterMemberEmbeddings(ctx context.Context) ([]ListFa
 	return items, nil
 }
 
+const listFaceClusterMemberEmbeddingsForClusters = `-- name: ListFaceClusterMemberEmbeddingsForClusters :many
+SELECT cluster_id, embedding FROM face_appearances
+WHERE cluster_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND state IN ('ASSIGNED', 'UNNAMED')
+ORDER BY cluster_id, id
+`
+
+type ListFaceClusterMemberEmbeddingsForClustersRow struct {
+	ClusterID sql.NullInt64
+	Embedding []byte
+}
+
+// The counted members (not NEEDS_REVIEW proposals) of the listed clusters,
+// for RematchTx so it does not decode unrelated clusters' embeddings.
+func (q *Queries) ListFaceClusterMemberEmbeddingsForClusters(ctx context.Context, clusterIds string) ([]ListFaceClusterMemberEmbeddingsForClustersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceClusterMemberEmbeddingsForClusters, clusterIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceClusterMemberEmbeddingsForClustersRow{}
+	for rows.Next() {
+		var i ListFaceClusterMemberEmbeddingsForClustersRow
+		if err := rows.Scan(&i.ClusterID, &i.Embedding); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceClusterSummaries = `-- name: ListFaceClusterSummaries :many
 SELECT c.id, c.person_name, c.hidden,
        CAST((SELECT COUNT(*) FROM face_appearances a
@@ -1472,6 +1509,48 @@ func (q *Queries) ListPendingFaceNameSuggestions(ctx context.Context, arg ListPe
 			&i.Name,
 			&i.Rationale,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnnamedUnhiddenFaceAppearances = `-- name: ListUnnamedUnhiddenFaceAppearances :many
+SELECT a.id, a.cluster_id, a.embedding
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+JOIN media_nodes n ON n.id = a.node_id
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+WHERE a.state = 'UNNAMED'
+  AND c.person_name IS NULL
+  AND c.hidden = 0
+ORDER BY a.id
+`
+
+type ListUnnamedUnhiddenFaceAppearancesRow struct {
+	ID        int64
+	ClusterID sql.NullInt64
+	Embedding []byte
+}
+
+func (q *Queries) ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]ListUnnamedUnhiddenFaceAppearancesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnnamedUnhiddenFaceAppearances)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnnamedUnhiddenFaceAppearancesRow{}
+	for rows.Next() {
+		var i ListUnnamedUnhiddenFaceAppearancesRow
+		if err := rows.Scan(&i.ID, &i.ClusterID, &i.Embedding); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

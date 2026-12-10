@@ -442,6 +442,13 @@ func (s *Server) faceWrite(ctx context.Context, event, resourceID string, detail
 	return s.writeFaceAudit(ctx, event, resourceID, details)
 }
 
+func (s *Server) faceAutoAssign() float64 {
+	if cfg := s.cfg(); cfg != nil {
+		return float64(cfg.Faces.AutoAssignPercent) / 100
+	}
+	return 0.60
+}
+
 func (s *Server) writeFaceAudit(ctx context.Context, event, resourceID string, details map[string]any) error {
 	if s.audit != nil {
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "face", resourceID, details); err != nil {
@@ -469,15 +476,22 @@ type FaceClusterIDOutput struct {
 
 func (s *Server) handleNameFaceCluster(ctx context.Context, in *NameFaceClusterInput) (*FaceClusterIDOutput, error) {
 	var kept int64
+	var rematch faces.RematchResult
+	autoAssign := s.faceAutoAssign()
 	err := s.faceWrite(ctx, "", "", nil,
 		func(q *sqlcgen.Queries) (_ []int64, err error) {
 			kept, err = faces.NameClusterTx(ctx, q, in.ID, in.Body.Name)
+			if err != nil {
+				return nil, err
+			}
+			rematch, err = faces.RematchTx(ctx, q, []int64{kept}, autoAssign)
 			return nil, err
 		})
 	if err != nil {
 		return nil, faceError(err, "person")
 	}
 	event, details := faceNamingAudit(in.ID, kept, in.Body.Name)
+	details["rematch"] = rematch
 	if err := s.writeFaceAudit(ctx, event, strconv.FormatInt(in.ID, 10), details); err != nil {
 		return nil, err
 	}
@@ -507,14 +521,35 @@ type MergeFaceClusterInput struct {
 // way, keeping the name).
 func (s *Server) handleMergeFaceCluster(ctx context.Context, in *MergeFaceClusterInput) (*FaceClusterIDOutput, error) {
 	var kept int64
+	var rematch faces.RematchResult
+	var rematched bool
+	autoAssign := s.faceAutoAssign()
 	err := s.faceWrite(ctx, "", "", nil, func(q *sqlcgen.Queries) (_ []int64, err error) {
 		kept, err = faces.MergeClustersTx(ctx, q, in.ID, in.Body.Into)
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		c, err := q.GetFaceCluster(ctx, kept)
+		if err != nil {
+			return nil, err
+		}
+		if c.PersonName.Valid {
+			rematch, err = faces.RematchTx(ctx, q, []int64{kept}, autoAssign)
+			if err != nil {
+				return nil, err
+			}
+			rematched = true
+		}
+		return nil, nil
 	})
 	if err != nil {
 		return nil, faceError(err, "person")
 	}
-	if err := s.writeFaceAudit(ctx, audit.EventFaceMerged, strconv.FormatInt(in.ID, 10), map[string]any{"into": in.Body.Into, "kept": kept}); err != nil {
+	details := map[string]any{"into": in.Body.Into, "kept": kept}
+	if rematched {
+		details["rematch"] = rematch
+	}
+	if err := s.writeFaceAudit(ctx, audit.EventFaceMerged, strconv.FormatInt(in.ID, 10), details); err != nil {
 		return nil, err
 	}
 	out := &FaceClusterIDOutput{}
@@ -559,10 +594,34 @@ type FaceAppearancePathInput struct {
 }
 
 func (s *Server) handleConfirmFace(ctx context.Context, in *FaceAppearancePathInput) (*OKOutput, error) {
-	err := s.faceWrite(ctx, audit.EventFaceConfirmed, strconv.FormatInt(in.ID, 10), nil,
-		func(q *sqlcgen.Queries) ([]int64, error) { return nil, faces.ConfirmTx(ctx, q, in.ID) })
+	var rematch faces.RematchResult
+	var rematched bool
+	autoAssign := s.faceAutoAssign()
+	err := s.faceWrite(ctx, "", "", nil,
+		func(q *sqlcgen.Queries) ([]int64, error) {
+			a, getErr := q.GetFaceAppearance(ctx, in.ID)
+			if err := faces.ConfirmTx(ctx, q, in.ID); err != nil {
+				return nil, err
+			}
+			if getErr == nil && a.ClusterID.Valid {
+				var err error
+				rematch, err = faces.RematchTx(ctx, q, []int64{a.ClusterID.Int64}, autoAssign)
+				if err != nil {
+					return nil, err
+				}
+				rematched = true
+			}
+			return nil, nil
+		})
 	if err != nil {
 		return nil, faceError(err, "face")
+	}
+	var details map[string]any
+	if rematched {
+		details = map[string]any{"rematch": rematch}
+	}
+	if err := s.writeFaceAudit(ctx, audit.EventFaceConfirmed, strconv.FormatInt(in.ID, 10), details); err != nil {
+		return nil, err
 	}
 	return okOutput(), nil
 }
@@ -612,13 +671,37 @@ type MoveFaceInput struct {
 
 func (s *Server) handleMoveFace(ctx context.Context, in *MoveFaceInput) (*OKOutput, error) {
 	var removed faces.Removed
-	err := s.faceWrite(ctx, audit.EventFaceMoved, strconv.FormatInt(in.ID, 10), map[string]any{"clusterId": in.Body.ClusterID},
+	var rematch faces.RematchResult
+	var rematched bool
+	autoAssign := s.faceAutoAssign()
+	err := s.faceWrite(ctx, "", "", nil,
 		func(q *sqlcgen.Queries) (_ []int64, err error) {
 			removed, err = faces.MoveTx(ctx, q, in.ID, in.Body.ClusterID)
-			return nil, err
+			if err != nil {
+				return nil, err
+			}
+			c, err := q.GetFaceCluster(ctx, in.Body.ClusterID)
+			if err != nil {
+				return nil, err
+			}
+			if c.PersonName.Valid {
+				rematch, err = faces.RematchTx(ctx, q, []int64{in.Body.ClusterID}, autoAssign)
+				if err != nil {
+					return nil, err
+				}
+				rematched = true
+			}
+			return nil, nil
 		})
 	if err != nil {
 		return nil, faceError(err, "face")
+	}
+	details := map[string]any{"clusterId": in.Body.ClusterID}
+	if rematched {
+		details["rematch"] = rematch
+	}
+	if err := s.writeFaceAudit(ctx, audit.EventFaceMoved, strconv.FormatInt(in.ID, 10), details); err != nil {
+		return nil, err
 	}
 	if err := s.auditEmptiedPeople(ctx, removed); err != nil {
 		return nil, err
@@ -646,11 +729,15 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 	out := &FaceReviewBulkOutput{}
 	out.Body.Skipped = []int64{}
 	var removedNames []faces.Removed
+	var rematch faces.RematchResult
+	var affectedPeople []int64
+	seenPeople := map[int64]bool{}
+	autoAssign := s.faceAutoAssign()
 	event := audit.EventFaceConfirmed
 	if in.Body.Action == "reject" {
 		event = audit.EventFaceRejected
 	}
-	err := s.faceWrite(ctx, event, "", map[string]any{"ids": in.Body.IDs, "bulk": true},
+	err := s.faceWrite(ctx, "", "", nil,
 		func(q *sqlcgen.Queries) ([]int64, error) {
 			for _, id := range in.Body.IDs {
 				a, err := q.GetFaceAppearance(ctx, id)
@@ -660,6 +747,10 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 				}
 				if in.Body.Action == "confirm" {
 					err = faces.ConfirmNoRefreshTx(ctx, q, id)
+					if err == nil && a.ClusterID.Valid && !seenPeople[a.ClusterID.Int64] {
+						seenPeople[a.ClusterID.Int64] = true
+						affectedPeople = append(affectedPeople, a.ClusterID.Int64)
+					}
 				} else {
 					var r faces.Removed
 					r, err = faces.RejectNoRefreshTx(ctx, q, id)
@@ -670,11 +761,27 @@ func (s *Server) handleFaceReviewBulk(ctx context.Context, in *FaceReviewBulkInp
 				}
 				out.Body.Done++
 			}
-			_, err := faces.RefreshPeopleTx(ctx, q) // once for the whole batch
-			return nil, err
+			if _, err := faces.RefreshPeopleTx(ctx, q); err != nil { // once for the whole batch
+				return nil, err
+			}
+			if len(affectedPeople) > 0 {
+				var err error
+				rematch, err = faces.RematchTx(ctx, q, affectedPeople, autoAssign)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
 		})
 	if err != nil {
 		return nil, faceError(err, "face")
+	}
+	details := map[string]any{"ids": in.Body.IDs, "bulk": true}
+	if len(affectedPeople) > 0 {
+		details["rematch"] = rematch
+	}
+	if err := s.writeFaceAudit(ctx, event, "", details); err != nil {
+		return nil, err
 	}
 	if err := s.auditEmptiedPeople(ctx, removedNames...); err != nil {
 		return nil, err
@@ -711,6 +818,34 @@ func (s *Server) handleFaceRescan(ctx context.Context, in *FaceRescanInput) (*OK
 	}
 	s.faces.Kick()
 	return okOutput(), nil
+}
+
+type FaceRematchOutput struct {
+	Body faces.RematchResult
+}
+
+// handleFaceRematch (admin) re-runs matching on existing unnamed faces
+// against every named, visible person using the current auto-assign threshold.
+func (s *Server) handleFaceRematch(ctx context.Context, _ *struct{}) (*FaceRematchOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	var res faces.RematchResult
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		res, err = faces.RematchTx(ctx, q, nil, s.faceAutoAssign())
+		return err
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("rematch faces", err)
+	}
+	if err := s.writeFaceAudit(ctx, audit.EventFaceRematch, "", map[string]any{
+		"assigned":        res.Assigned,
+		"proposed":        res.Proposed,
+		"removedClusters": res.RemovedClusters,
+	}); err != nil {
+		return nil, err
+	}
+	return &FaceRematchOutput{Body: res}, nil
 }
 
 // handleFaceWipe (admin) deletes all face data. Turn faces.enabled off first
