@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -283,18 +282,14 @@ func (s *Server) handleRevokePAT(ctx context.Context, in *RevokePATInput) (*Revo
 	return out, nil
 }
 
-// resolveCallerUserID returns the users.id of the calling admin.
+// resolveCallerUserID returns the users.id of the calling user.
 // Three identity paths reach these handlers:
 //
 //   - PAT middleware: LocalUserView.UserID is the token owner's id
 //     (RequirePAT attaches it) -- the fast path, no extra query.
 //   - Local session: the session middleware attached the same view.
-//   - Forward-auth only (no local rows): fall back to resolving the
-//     Principal's ExternalUID via the attribution lookup.
-//
-// The forward-only fallback keeps the endpoints usable in deployments
-// that haven't enabled local auth yet; the view paths cover the modes
-// where a users row is guaranteed to exist.
+//   - Forward-auth (no LocalUserView): resolve (and provision on first
+//     sight, refreshing username/email/is_admin) via s.attribution.ResolveOrCreate.
 func (s *Server) resolveCallerUserID(ctx context.Context) (int64, error) {
 	if view, ok := auth.FromUser(ctx); ok && view.UserID != 0 {
 		return view.UserID, nil
@@ -303,31 +298,14 @@ func (s *Server) resolveCallerUserID(ctx context.Context) (int64, error) {
 	if !ok || p.Kind != auth.KindUser || !p.Authenticated {
 		return 0, errors.New("no authenticated user principal")
 	}
-	return s.resolveUserIDFromPrincipal(ctx, p)
-}
-
-// resolveUserIDFromPrincipal looks up the users row for the calling
-// Principal's ExternalUID. Only the forward-auth-only path needs this
-// -- session and PAT requests carry a LocalUserView with UserID set.
-func (s *Server) resolveUserIDFromPrincipal(ctx context.Context, p auth.Principal) (int64, error) {
-	if p.ExternalUID == "" {
-		return 0, errors.New("principal has no ExternalUID")
+	if s.attribution == nil {
+		return 0, errors.New("attribution service not configured")
 	}
-	authProvider := p.AuthProvider
-	if authProvider == "" {
-		authProvider = "forward-link" // local session default
-	}
-	row, err := s.db.Reader.GetAttributionUserByExternalUID(ctx, sqlcgen.GetAttributionUserByExternalUIDParams{
-		AuthProvider: authProvider,
-		ExternalUid:  p.ExternalUID,
-	})
+	a, err := s.attribution.ResolveOrCreate(ctx, p)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, fmt.Errorf("no users row for %s/%s", authProvider, p.ExternalUID)
-		}
 		return 0, err
 	}
-	return row.ID, nil
+	return a.ID, nil
 }
 
 // decodeScopesFromJSON unmarshals the scopes_json column. Tolerates

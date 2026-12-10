@@ -21,6 +21,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 )
 
 // patTestPepper is deterministic; tests never share it with pairing
@@ -581,4 +582,188 @@ func TestMCPPAT_EveryGrantableMCPScopeReachesMCP(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rr.Code, "scope %s must pass the /mcp gate, body: %s", scope, rr.Body.String())
 	}
 	require.True(t, saw, "PATGrantableScopes has no mcp: entry to pin")
+}
+
+func newForwardAuthPATTestServer(t *testing.T, adminGroups []string) (*Server, *db.DB, *auth.PATService) {
+	t.Helper()
+	root := t.TempDir()
+	database, err := db.Open(context.Background(), filepath.Join(root, "forward-pats.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+
+	attrSvc := attributionusers.NewService(database).WithAdminGroups(func() []string { return adminGroups })
+	_, err = attrSvc.EnsureSystemUser(context.Background())
+	require.NoError(t, err)
+
+	patSvc := auth.NewPATService(database, patTestPepper)
+	srv := New(Deps{
+		Config: &config.Config{
+			Agent: config.Agent{},
+			Auth:  config.Auth{Mode: string(auth.AuthModeForward)},
+			Authz: config.Authz{Groups: adminGroups},
+		},
+		DB:             database,
+		Version:        "test",
+		PAT:            patSvc,
+		Attribution:    attrSvc,
+		agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey),
+	})
+	return srv, database, patSvc
+}
+
+func withForwardAuthHeaders(req *http.Request, username, email, groups string) *http.Request {
+	req.Header.Set("X-Authentik-Username", username)
+	if email != "" {
+		req.Header.Set("X-Authentik-Email", email)
+	}
+	if groups != "" {
+		req.Header.Set("X-Authentik-Groups", groups)
+	}
+	return req
+}
+
+func TestPAT_ForwardAuthAdmin(t *testing.T) {
+	srv, _, _ := newForwardAuthPATTestServer(t, []string{"branchdam-admins"})
+	handler := srv.Handler()
+
+	// List before any /me call has provisioned the users row.
+	req := withForwardAuthHeaders(httptest.NewRequest(http.MethodGet, "/api/v1/users/me/pats", nil),
+		"alice", "alice@example.com", "branchdam-admins")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "GET list body: %s", rr.Body.String())
+	var listed struct {
+		PATs  []map[string]any `json:"pats"`
+		Total int64            `json:"total"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &listed))
+	assert.Empty(t, listed.PATs)
+	assert.Equal(t, int64(0), listed.Total)
+
+	// Mint an admin-scoped PAT.
+	req = withForwardAuthHeaders(
+		httptest.NewRequest(http.MethodPost, "/api/v1/users/me/pats", strings.NewReader(`{"name":"cli","scopes":["admin"]}`)),
+		"alice", "alice@example.com", "branchdam-admins")
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "POST mint body: %s", rr.Body.String())
+	var minted struct {
+		Plaintext string   `json:"plaintext"`
+		ID        int64    `json:"id"`
+		Scopes    []string `json:"scopes"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &minted))
+	require.True(t, strings.HasPrefix(minted.Plaintext, auth.PATPrefix))
+	assert.Equal(t, []string{"admin"}, minted.Scopes)
+
+	// List shows the minted PAT.
+	req = withForwardAuthHeaders(httptest.NewRequest(http.MethodGet, "/api/v1/users/me/pats", nil),
+		"alice", "alice@example.com", "branchdam-admins")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "GET list after mint body: %s", rr.Body.String())
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &listed))
+	require.Len(t, listed.PATs, 1)
+	assert.Equal(t, int64(1), listed.Total)
+
+	// Revoke the minted PAT.
+	req = withForwardAuthHeaders(
+		httptest.NewRequest(http.MethodPost, "/api/v1/users/me/pats/"+strconv.FormatInt(minted.ID, 10)+"/revoke", nil),
+		"alice", "alice@example.com", "branchdam-admins")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "POST revoke body: %s", rr.Body.String())
+
+	// Revoked token fails closed.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/users/me/pats", nil)
+	req.Header.Set("Authorization", "Bearer "+minted.Plaintext)
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestPAT_ForwardAuthNonAdmin(t *testing.T) {
+	srv, _, _ := newForwardAuthPATTestServer(t, []string{"branchdam-admins"})
+	handler := srv.Handler()
+
+	// List succeeds for a non-admin forward-auth user.
+	req := withForwardAuthHeaders(httptest.NewRequest(http.MethodGet, "/api/v1/users/me/pats", nil),
+		"bob", "bob@example.com", "viewers")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "GET list body: %s", rr.Body.String())
+
+	// Minting admin scope is still 403.
+	req = withForwardAuthHeaders(
+		httptest.NewRequest(http.MethodPost, "/api/v1/users/me/pats", strings.NewReader(`{"name":"nope","scopes":["admin"]}`)),
+		"bob", "bob@example.com", "viewers")
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusForbidden, rr.Code, "POST mint admin body: %s", rr.Body.String())
+
+	// Minting mcp:read succeeds.
+	req = withForwardAuthHeaders(
+		httptest.NewRequest(http.MethodPost, "/api/v1/users/me/pats", strings.NewReader(`{"name":"mcp","scopes":["mcp:read"]}`)),
+		"bob", "bob@example.com", "viewers")
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "POST mint mcp:read body: %s", rr.Body.String())
+	var minted struct {
+		Plaintext string   `json:"plaintext"`
+		ID        int64    `json:"id"`
+		Scopes    []string `json:"scopes"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &minted))
+	assert.Equal(t, []string{"mcp:read"}, minted.Scopes)
+
+	// List shows the minted PAT.
+	req = withForwardAuthHeaders(httptest.NewRequest(http.MethodGet, "/api/v1/users/me/pats", nil),
+		"bob", "bob@example.com", "viewers")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "GET list after mint body: %s", rr.Body.String())
+	var listed struct {
+		PATs  []map[string]any `json:"pats"`
+		Total int64            `json:"total"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &listed))
+	require.Len(t, listed.PATs, 1)
+	assert.Equal(t, int64(1), listed.Total)
+
+	// Revoke succeeds.
+	req = withForwardAuthHeaders(
+		httptest.NewRequest(http.MethodPost, "/api/v1/users/me/pats/"+strconv.FormatInt(minted.ID, 10)+"/revoke", nil),
+		"bob", "bob@example.com", "viewers")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "POST revoke body: %s", rr.Body.String())
+}
+
+func TestPAT_LocalSessionListAndMint(t *testing.T) {
+	srv, database, _, userSvc := newMCPPATTestServer(t)
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, userSvc, "admin", true, "local")
+
+	req := withSessionCookie(http.MethodGet, "/api/v1/users/me/pats", adminCookie, nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "GET list body: %s", rr.Body.String())
+
+	rr = mintPATViaAPI(t, handler, adminCookie, `{"name":"local-admin","scopes":["admin"]}`)
+	require.Equal(t, http.StatusOK, rr.Code, "POST mint body: %s", rr.Body.String())
+
+	req = withSessionCookie(http.MethodGet, "/api/v1/users/me/pats", adminCookie, nil)
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "GET list after mint body: %s", rr.Body.String())
+	var listed struct {
+		PATs  []map[string]any `json:"pats"`
+		Total int64            `json:"total"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &listed))
+	require.Len(t, listed.PATs, 1)
+	assert.Equal(t, int64(1), listed.Total)
 }
