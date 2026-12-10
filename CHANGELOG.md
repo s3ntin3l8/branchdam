@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.34.1](https://github.com/s3ntin3l8/branchdam/compare/v0.34.0...v0.34.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **api:** keep a rescanned face from matching its own old copy ([31bb28a](https://github.com/s3ntin3l8/branchdam/commit/31bb28a5cc1a7b88519c53dda338dc1e89f205d3))
+* **auth:** forward-auth users get 403 on personal access token routes ([33c37a2](https://github.com/s3ntin3l8/branchdam/commit/33c37a246979afc39501f73cb888b4c29a78715f))
+* **upload:** make TestStoreNotifyThrottled independent of runner speed ([6eb25d6](https://github.com/s3ntin3l8/branchdam/commit/6eb25d60e5f0454059be26d0eb8235db891cf3e9))
+* **upload:** match a rewritten file's original in the fast-hash pre-screen ([38483cc](https://github.com/s3ntin3l8/branchdam/commit/38483cc8f0e78887eef8579999fd79d788d0d9ff))
+
 ## [0.34.0](https://github.com/s3ntin3l8/branchdam/compare/v0.33.0...v0.34.0) (2026-12-10)
 
 
