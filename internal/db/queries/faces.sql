@@ -79,6 +79,10 @@ SELECT id, person_name, hidden, embedding_sum, n, created_at, updated_at FROM fa
 SELECT id, person_name, hidden, embedding_sum, n, created_at, updated_at
 FROM face_clusters WHERE person_name = sqlc.arg('name') COLLATE NOCASE;
 
+-- All writes to face_clusters and face_appearances must go through
+-- internal/faces/store.go so the worker's clusterGen snapshot invalidation
+-- stays accurate.
+
 -- name: InsertFaceCluster :one
 INSERT INTO face_clusters (person_name, embedding_sum, n) VALUES (?1, ?2, ?3)
 RETURNING id;

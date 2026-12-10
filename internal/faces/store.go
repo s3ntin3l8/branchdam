@@ -144,6 +144,29 @@ func (s *clusterSnapshot) recordNodeCluster(nodeID, clusterID int64) {
 	cids[clusterID] = struct{}{}
 }
 
+func isOwnAutoMember(rescanNodeID, memberNodeID int64, userAssigned bool) bool {
+	return rescanNodeID > 0 && memberNodeID == rescanNodeID && !userAssigned
+}
+
+func accumulateOwnEmb(ownSum, emb Vec) Vec {
+	if ownSum == nil {
+		return emb.Add(nil)
+	}
+	return ownSum.Add(emb)
+}
+
+// excludeOwnMembers subtracts a rescanned node's own non-user-assigned
+// appearances from c.Sum and c.N when the cluster has other counted members;
+// when nothing else is left, Sum and N stay as stored so rescanning the only
+// clip of a named person still keeps that person through the centroid.
+func excludeOwnMembers(c Cluster, ownSum Vec, ownCount int64) Cluster {
+	if ownCount > 0 && c.N > ownCount {
+		c.Sum = c.Sum.Sub(ownSum)
+		c.N -= ownCount
+	}
+	return c
+}
+
 func (s *clusterSnapshot) viewForRescan(nodeID int64) []Cluster {
 	out := make([]Cluster, len(s.clusters))
 	nodeCids := s.nodeClusters[nodeID]
@@ -161,21 +184,14 @@ func (s *clusterSnapshot) viewForRescan(nodeID int64) []Cluster {
 		var ownSum Vec
 		var ownCount int64
 		for k, m := range sc.meta {
-			if m.nodeID == nodeID && !m.userAssigned {
-				if ownSum == nil {
-					ownSum = c.Members[k].Add(nil)
-				} else {
-					ownSum = ownSum.Add(c.Members[k])
-				}
+			if isOwnAutoMember(nodeID, m.nodeID, m.userAssigned) {
+				ownSum = accumulateOwnEmb(ownSum, c.Members[k])
 				ownCount++
 				continue
 			}
 			members = append(members, c.Members[k])
 		}
-		if ownCount > 0 && c.N > ownCount {
-			c.Sum = c.Sum.Sub(ownSum)
-			c.N -= ownCount
-		}
+		c = excludeOwnMembers(c, ownSum, ownCount)
 		c.Members = members[:len(members):len(members)]
 		out[i] = c
 	}
@@ -272,12 +288,9 @@ func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID
 		if err != nil {
 			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
 		}
-		if rescanNodeID > 0 && m.NodeID == rescanNodeID && (!m.AssignedBy.Valid || m.AssignedBy.String != "user") {
-			if ownSum[i] == nil {
-				ownSum[i] = emb.Add(nil)
-			} else {
-				ownSum[i] = ownSum[i].Add(emb)
-			}
+		user := m.AssignedBy.Valid && m.AssignedBy.String == "user"
+		if isOwnAutoMember(rescanNodeID, m.NodeID, user) {
+			ownSum[i] = accumulateOwnEmb(ownSum[i], emb)
 			ownCount[i]++
 			continue
 		}
@@ -285,10 +298,7 @@ func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID
 	}
 	if rescanNodeID > 0 {
 		for i := range out {
-			if ownCount[i] > 0 && out[i].N > ownCount[i] {
-				out[i].Sum = out[i].Sum.Sub(ownSum[i])
-				out[i].N -= ownCount[i]
-			}
+			out[i] = excludeOwnMembers(out[i], ownSum[i], ownCount[i])
 		}
 	}
 	return out, nil

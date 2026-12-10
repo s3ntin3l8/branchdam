@@ -85,8 +85,9 @@ type Worker struct {
 	startOnce sync.Once
 	wg        sync.WaitGroup
 
-	snapMu          sync.Mutex
-	snap            *clusterSnapshot
+	snapMu sync.Mutex
+	snap   *clusterSnapshot
+	// Test-only seams (not set in production).
 	clusterLoads    atomic.Int64
 	afterRescanHook func(nodeID int64) error
 }
