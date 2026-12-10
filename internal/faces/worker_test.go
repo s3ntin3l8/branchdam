@@ -957,3 +957,177 @@ func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
 		t.Fatalf("appearances = %d, want 1", len(apps))
 	}
 }
+
+func TestRematchTx(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	// Helper to insert a standalone unnamed appearance in its own cluster with a
+	// controlled embedding, so we can test separate unnamed clusters of the same
+	// synthetic person, rejections, hidden clusters, and already-decided faces.
+	seedUnnamed := func(nodeID int64, emb Vec, hidden bool) (clusterID, appID int64) {
+		e.tx(func(q *sqlcgen.Queries) error {
+			var err error
+			clusterID, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+				EmbeddingSum: Zero().Encode(), N: 0,
+			})
+			if err != nil {
+				return err
+			}
+			if hidden {
+				if _, err := q.SetFaceClusterHidden(ctx, sqlcgen.SetFaceClusterHiddenParams{ID: clusterID, Hidden: 1}); err != nil {
+					return err
+				}
+			}
+			appID, err = q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+				NodeID: nodeID, ClusterID: sql.NullInt64{Int64: clusterID, Valid: true},
+				Embedding: emb.Encode(), BestScore: 0.9, BestFrameMs: 1000,
+				X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+				State: StateUnnamed, Model: e.cfg.Model,
+			})
+			if err != nil {
+				return err
+			}
+			return adjustCluster(ctx, q, clusterID, emb, +1)
+		})
+		return clusterID, appID
+	}
+
+	// Build a unit vector with exact cosine similarity to base.
+	withSim := func(base, other Vec, sim float64) Vec {
+		dot := other.Dot(base)
+		orth := make(Vec, Dim)
+		for i := range orth {
+			orth[i] = other[i] - float32(dot)*base[i]
+		}
+		orth = orth.Normalize()
+		c := math.Sqrt(1 - sim*sim)
+		out := make(Vec, Dim)
+		for i := range out {
+			out[i] = float32(sim)*base[i] + float32(c)*orth[i]
+		}
+		return out.Normalize()
+	}
+
+	// Six media nodes.
+	var nodes [6]int64
+	for i := range nodes {
+		nodes[i], _ = e.node(".jpg", e.locID, []int{1})
+	}
+	base := person(1, 0)
+	other := person(2, 0)
+	orth := person(3, 0)
+
+	// Three unnamed clusters of the same synthetic person (sim >= 0.60),
+	// plus one clearly different unnamed cluster.
+	c1, _ := seedUnnamed(nodes[0], base, false)
+	c2, a2 := seedUnnamed(nodes[1], withSim(base, orth, 0.85), false)
+	c3, a3 := seedUnnamed(nodes[2], withSim(base, orth, 0.80), false)
+	cDiff, aDiff := seedUnnamed(nodes[3], other, false)
+	// A face in an unnamed cluster that already rejected c1, and a face in a
+	// hidden unnamed cluster.
+	cRej, aRej := seedUnnamed(nodes[4], withSim(base, orth, 0.90), false)
+	cHidden, aHidden := seedUnnamed(nodes[5], withSim(base, orth, 0.90), true)
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertFaceRejection(ctx, sqlcgen.InsertFaceRejectionParams{AppearanceID: aRej, ClusterID: c1})
+	})
+
+	// Also add an already-assigned face (auto) and an existing NEEDS_REVIEW
+	// proposal for another person, to verify rematch never touches them.
+	var cBob, aAssignedAuto, aExistingReview int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		var err error
+		cBob, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+			PersonName:   sql.NullString{String: "Bob", Valid: true},
+			EmbeddingSum: Zero().Encode(), N: 0,
+		})
+		if err != nil {
+			return err
+		}
+		aAssignedAuto, err = q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+			NodeID: nodes[3], ClusterID: sql.NullInt64{Int64: cBob, Valid: true},
+			Embedding: base.Encode(), BestScore: 0.9, BestFrameMs: 1000,
+			X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+			State: StateAssigned, AssignedBy: sql.NullString{String: "auto", Valid: true}, Similarity: 0.75, Model: e.cfg.Model,
+		})
+		if err != nil {
+			return err
+		}
+		if err := adjustCluster(ctx, q, cBob, base, +1); err != nil {
+			return err
+		}
+		aExistingReview, err = q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+			NodeID: nodes[4], ClusterID: sql.NullInt64{Int64: cBob, Valid: true},
+			Embedding: withSim(base, orth, 0.95).Encode(), BestScore: 0.9, BestFrameMs: 1000,
+			X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+			State: StateNeedsReview, Similarity: 0.50, Model: e.cfg.Model,
+		})
+		return err
+	})
+
+	// Name c1 -> Anna, then rematch c1.
+	var res RematchResult
+	e.tx(func(q *sqlcgen.Queries) error {
+		kept, err := NameClusterTx(ctx, q, c1, "Anna")
+		if err != nil {
+			return err
+		}
+		res, err = RematchTx(ctx, q, []int64{kept}, 0.60)
+		return err
+	})
+	e.checkSums()
+
+	if res.Assigned != 2 || res.Proposed != 0 || res.RemovedClusters != 2 {
+		t.Fatalf("RematchResult = %+v, want Assigned=2 Proposed=0 RemovedClusters=2", res)
+	}
+
+	// c2 and c3 faces are ASSIGNED by auto to c1; c2 and c3 are gone.
+	for _, id := range []int64{a2, a3} {
+		a, err := e.db.Reader.GetFaceAppearance(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.State != StateAssigned || a.AssignedBy.String != "auto" || a.ClusterID.Int64 != c1 {
+			t.Fatalf("appearance %d = %+v, want ASSIGNED auto in %d", id, a, c1)
+		}
+	}
+	for _, cid := range []int64{c2, c3} {
+		if _, err := e.db.Reader.GetFaceCluster(ctx, cid); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("cluster %d still exists (err=%v)", cid, err)
+		}
+	}
+
+	// Different cluster, rejected face, and hidden cluster are untouched.
+	for _, tc := range []struct {
+		appID     int64
+		clusterID int64
+	}{
+		{aDiff, cDiff},
+		{aRej, cRej},
+		{aHidden, cHidden},
+	} {
+		a, err := e.db.Reader.GetFaceAppearance(ctx, tc.appID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.State != StateUnnamed || a.ClusterID.Int64 != tc.clusterID {
+			t.Fatalf("appearance %d changed: %+v", tc.appID, a)
+		}
+	}
+
+	// Already-assigned and existing NEEDS_REVIEW proposal are unchanged.
+	gotAuto, err := e.db.Reader.GetFaceAppearance(ctx, aAssignedAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotAuto.State != StateAssigned || gotAuto.ClusterID.Int64 != cBob || gotAuto.Similarity != 0.75 {
+		t.Fatalf("already-assigned face changed: %+v", gotAuto)
+	}
+	gotRev, err := e.db.Reader.GetFaceAppearance(ctx, aExistingReview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRev.State != StateNeedsReview || gotRev.ClusterID.Int64 != cBob || gotRev.Similarity != 0.50 {
+		t.Fatalf("existing review face changed: %+v", gotRev)
+	}
+}

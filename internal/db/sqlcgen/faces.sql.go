@@ -1485,6 +1485,45 @@ func (q *Queries) ListPendingFaceNameSuggestions(ctx context.Context, arg ListPe
 	return items, nil
 }
 
+const listUnnamedUnhiddenFaceAppearances = `-- name: ListUnnamedUnhiddenFaceAppearances :many
+SELECT a.id, a.cluster_id, a.embedding
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.state = 'UNNAMED'
+  AND c.person_name IS NULL
+  AND c.hidden = 0
+ORDER BY a.id
+`
+
+type ListUnnamedUnhiddenFaceAppearancesRow struct {
+	ID        int64
+	ClusterID sql.NullInt64
+	Embedding []byte
+}
+
+func (q *Queries) ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]ListUnnamedUnhiddenFaceAppearancesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnnamedUnhiddenFaceAppearances)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnnamedUnhiddenFaceAppearancesRow{}
+	for rows.Next() {
+		var i ListUnnamedUnhiddenFaceAppearancesRow
+		if err := rows.Scan(&i.ID, &i.ClusterID, &i.Embedding); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveFaceAppearancesToCluster = `-- name: MoveFaceAppearancesToCluster :exec
 UPDATE face_appearances
 SET cluster_id = CAST(?1 AS INTEGER),

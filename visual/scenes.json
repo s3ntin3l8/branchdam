@@ -282,6 +282,14 @@
       "padding": 24
     },
     {
+      "name": "settings-faces",
+      "path": "/settings#integrations",
+      "tags": ["check"],
+      "settle": "#face-status-heading",
+      "target": "section[aria-labelledby=\"face-status-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-smart-search",
       "path": "/settings#integrations",
       "tags": ["check", "audit"],

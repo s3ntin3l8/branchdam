@@ -141,6 +141,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/faces/appearances/{id}/reject", s.handleRejectFace)
 	huma.Post(api, "/api/v1/faces/appearances/{id}/move", s.handleMoveFace)
 	huma.Post(api, "/api/v1/faces/rescan", s.handleFaceRescan)
+	huma.Post(api, "/api/v1/faces/rematch", s.handleFaceRematch)
 	huma.Delete(api, "/api/v1/faces", s.handleFaceWipe)
 	huma.Post(api, "/api/v1/immich/people/sync", s.handleSyncPeople)
 	huma.Get(api, "/api/v1/places", s.handleListPlaces)

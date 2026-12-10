@@ -82,6 +82,13 @@ A person then works with the results:
   rejected face becomes its own unnamed cluster and is never proposed for that person again.
 - **Move** a face to another person.
 
+Naming, merging, moving a face into a person, or confirming a proposal also re-checks
+existing unnamed faces (excluding hidden clusters) against the affected person, assigning
+or proposing matches without waiting for a rescan. Admins can also trigger
+`POST /api/v1/faces/rematch` (Settings → Faces → **Re-match faces**) to re-match all
+existing unnamed faces against every named, visible person using the current
+`faces.autoAssignPercent` threshold.
+
 A person whose last face you reject or move away is removed, name included. With no
 fingerprint left they could never be matched again, and the removal is logged as
 `face.forgotten` with the reason "no faces left". A rescan never removes a named person: if

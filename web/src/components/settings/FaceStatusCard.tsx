@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import ConfirmDialog from "../ConfirmDialog";
-import { useFaceStatus, useMe, useRescanFaces, useWipeFaces } from "../../hooks/queries";
+import { useFaceStatus, useMe, useRematchFaces, useRescanFaces, useWipeFaces } from "../../hooks/queries";
+import type { FaceRematchResult } from "../../api/types";
 
 // The face recognition status card, next to the registry-rendered Faces
 // settings group: whether the engine answers, which model, how the scans
@@ -11,9 +12,11 @@ export default function FaceStatusCard() {
   const { data: status, isLoading, isError } = useFaceStatus();
   const { data: me } = useMe();
   const rescan = useRescanFaces();
+  const rematch = useRematchFaces();
   const wipe = useWipeFaces();
   const [wipeOpen, setWipeOpen] = useState(false);
   const [rescanQueued, setRescanQueued] = useState(false);
+  const [rematchResult, setRematchResult] = useState<FaceRematchResult | null>(null);
 
   let engine = "Off";
   let engineClass = "text-neutral-400";
@@ -70,24 +73,43 @@ export default function FaceStatusCard() {
             </p>
           )}
           {me?.isAdmin && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                disabled={rescan.isPending}
-                onClick={() => rescan.mutate(undefined, { onSuccess: () => setRescanQueued(true) })}
-                className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
-              >
-                {rescan.isPending ? "Queueing…" : "Rescan all"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setWipeOpen(true)}
-                className="rounded border border-red-900/60 bg-neutral-800 px-3 py-1.5 text-xs text-red-300 hover:bg-neutral-700"
-              >
-                Delete all face data
-              </button>
-              {rescanQueued && <span className="text-xs text-neutral-400">Rescan queued.</span>}
-              {rescan.isError && <span className="text-xs text-red-400">Rescan failed: {String(rescan.error)}</span>}
+            <div className="space-y-1.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={rescan.isPending}
+                  onClick={() => rescan.mutate(undefined, { onSuccess: () => setRescanQueued(true) })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+                >
+                  {rescan.isPending ? "Queueing…" : "Rescan all"}
+                </button>
+                <button
+                  type="button"
+                  disabled={rematch.isPending}
+                  onClick={() => rematch.mutate(undefined, { onSuccess: (data) => setRematchResult(data) })}
+                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+                >
+                  {rematch.isPending ? "Re-matching…" : "Re-match faces"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWipeOpen(true)}
+                  className="rounded border border-red-900/60 bg-neutral-800 px-3 py-1.5 text-xs text-red-300 hover:bg-neutral-700"
+                >
+                  Delete all face data
+                </button>
+                {rescanQueued && <span className="text-xs text-neutral-400">Rescan queued.</span>}
+                {rescan.isError && <span className="text-xs text-red-400">Rescan failed: {String(rescan.error)}</span>}
+                {rematchResult && (
+                  <span className="text-xs text-neutral-400">
+                    {rematchResult.assigned} {rematchResult.assigned === 1 ? "face" : "faces"} assigned, {rematchResult.proposed} proposed for review.
+                  </span>
+                )}
+                {rematch.isError && <span className="text-xs text-red-400">Re-match failed: {String(rematch.error)}</span>}
+              </div>
+              <p className="text-xs text-neutral-400">
+                Rescan re-reads files; re-match only re-sorts the faces already found.
+              </p>
             </div>
           )}
         </div>

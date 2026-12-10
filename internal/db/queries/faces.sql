@@ -145,6 +145,15 @@ SELECT id, node_id, cluster_id, embedding, state FROM face_appearances WHERE nod
 -- name: ListFaceAppearanceIDsForCluster :many
 SELECT id, embedding, state FROM face_appearances WHERE cluster_id = ?1 ORDER BY id;
 
+-- name: ListUnnamedUnhiddenFaceAppearances :many
+SELECT a.id, a.cluster_id, a.embedding
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.state = 'UNNAMED'
+  AND c.person_name IS NULL
+  AND c.hidden = 0
+ORDER BY a.id;
+
 -- name: UpdateFaceAppearanceAssignment :exec
 UPDATE face_appearances SET cluster_id = ?2, state = ?3, assigned_by = ?4, similarity = ?5 WHERE id = ?1;
 

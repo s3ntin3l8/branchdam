@@ -1630,6 +1630,7 @@ type Querier interface {
 	// stored references name its base name. Capped at ?2 rows so a common
 	// filename (e.g. "IMG_0001.JPG") cannot fan out unboundedly.
 	ListUnlinkedNodesByReferenceBaseName(ctx context.Context, arg ListUnlinkedNodesByReferenceBaseNameParams) ([]MediaNode, error)
+	ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]ListUnnamedUnhiddenFaceAppearancesRow, error)
 	// .srt nodes the geotag worker has not read yet that could locate a video:
 	// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
 	// the same directory with the same stem. The worker reads each file through

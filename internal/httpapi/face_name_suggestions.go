@@ -156,7 +156,12 @@ func (s *Server) reviewFaceNameSuggestion(ctx context.Context, id int64, accept 
 			if err != nil {
 				return err
 			}
+			rematch, err := faces.RematchTx(ctx, q, []int64{kept}, s.faceAutoAssign())
+			if err != nil {
+				return err
+			}
 			entry.Event, details = faceNamingAudit(suggestion.ClusterID, kept, suggestion.Name)
+			details["rematch"] = rematch
 		}
 		if err := q.ReviewFaceNameSuggestion(ctx, sqlcgen.ReviewFaceNameSuggestionParams{ID: id, State: state}); err != nil {
 			return err
