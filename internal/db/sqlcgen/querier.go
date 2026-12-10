@@ -749,13 +749,14 @@ type Querier interface {
 	GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSavedSearchParams) (GetVisibleSavedSearchRow, error)
 	GetWorkerFingerprint(ctx context.Context, worker string) (string, error)
 	// Backs the fast-only pre-screen of GET /api/v1/agent/check-content:
-	// does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash
-	// (served by the partial index ix_media_nodes_fast_hash)? size_bytes = 0
-	// means "unknown" on either side: a caller passes 0 when it has no size,
-	// and a stored 0 (an agent event that omitted sizeBytes) is not allowed
-	// to hide a candidate. Returns only a boolean -- never the node's identity
-	// or path -- because a fast hash is not proof of content; the caller must
-	// confirm with the full hash.
+	// does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash (or
+	// ingest_fast_hash from before an in-place rewrite), served by the partial
+	// indexes ix_media_nodes_fast_hash and ix_media_nodes_ingest_fast_hash?
+	// size_bytes = 0 means "unknown" on either side: a caller passes 0 when it
+	// has no size, and a stored 0 (an agent event that omitted sizeBytes) or
+	// NULL ingest_size_bytes is not allowed to hide a candidate. Returns only a
+	// boolean -- never the node's identity or path -- because a fast hash is not
+	// proof of content; the caller must confirm with the full hash.
 	HasLiveNodeByFastHash(ctx context.Context, arg HasLiveNodeByFastHashParams) (bool, error)
 	// Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent
 	// other than exclude_parent_id on an active, non-REJECTED companion edge.
@@ -1979,12 +1980,17 @@ type Querier interface {
 	// so a stale full_hash would otherwise persist forever, masquerading as a
 	// verified integrity fingerprint it no longer is (docs/schema.md fix #8).
 	//
-	// ingest_full_hash keeps the hash being cleared, for upload dedup only
-	// (GetMediaNodeByContentHash). The first rewrite wins, so it stays the hash
-	// of the bytes as they arrived. The right-hand sides of one UPDATE all see
-	// the old row, so reading full_hash here is safe. A hash internal/rehash has
-	// disproved (MISMATCH) never described the file, so it is not kept: matching
-	// it would discard a good re-import.
+	// ingest_full_hash, ingest_fast_hash and ingest_size_bytes keep the hashes
+	// and size being replaced, for upload dedup (GetMediaNodeByContentHash) and
+	// fast-hash pre-screen (HasLiveNodeByFastHash) only. The first rewrite wins,
+	// so they stay the values of the bytes as they arrived. The right-hand sides
+	// of one UPDATE all see the old row, so reading full_hash, fast_hash and
+	// size_bytes here is safe. All three ingest columns are set together on the
+	// same rewrite, only while ingest_full_hash is still NULL and full_hash is
+	// non-NULL. A hash internal/rehash has disproved (MISMATCH) never described
+	// the file, so none of the three are kept: matching it would discard a good
+	// re-import. All three CASE WHEN arms below must stay identical and change
+	// together (sqlc's SQLite parser rejects a WITH CTE on UPDATE).
 	RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg RefreshMediaNodeAfterInPlaceWriteParams) error
 	RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error
 	// Refreshes the names of a person's location after a geocoder data bump,

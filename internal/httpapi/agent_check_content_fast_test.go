@@ -154,6 +154,45 @@ func TestAgentCheckContent_FastHashPreScreen(t *testing.T) {
 		require.Equal(t, http.StatusOK, code)
 		assert.True(t, res.PossibleMatch)
 	})
+
+	t.Run("node rewritten before migration (ingest columns NULL) matches only current fastHash", func(t *testing.T) {
+		// Seeded directly with current fast_hash/size_bytes and NULL ingest_* columns.
+		const currentFast = "9999888877776666"
+		const legacyOrigFast = "1111000099998888"
+		seedCheckContentNode(t, database, archive, "018f0000-0000-7000-8000-00000000f008", currentFast, "", 2048, "ACTIVE")
+
+		code, res, _ := getCheckContent(t, h, fast(currentFast, 2048))
+		require.Equal(t, http.StatusOK, code)
+		assert.True(t, res.PossibleMatch)
+
+		code, res, _ = getCheckContent(t, h, fast(legacyOrigFast, 1024))
+		require.Equal(t, http.StatusOK, code)
+		assert.False(t, res.PossibleMatch)
+	})
+
+	t.Run("non-live rewritten node does not match on ingest_fast_hash", func(t *testing.T) {
+		const origFast = "7777666655554444"
+		const newFast = "4444555566667777"
+		nodeUUID := "018f0000-0000-7000-8000-00000000f009"
+		seedCheckContentNode(t, database, archive, nodeUUID, origFast, strings.Repeat("f1", 32), 512, "ACTIVE")
+		require.NoError(t, database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			n, err := q.GetMediaNodeByUUID(context.Background(), nodeUUID)
+			if err != nil {
+				return err
+			}
+			nf := newFast
+			if err := q.RefreshMediaNodeAfterInPlaceWrite(context.Background(), sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+				ID: n.ID, SizeBytes: 600, MtimeUnix: n.MtimeUnix + 1, FastHash: &nf,
+			}); err != nil {
+				return err
+			}
+			return q.MarkNodeMissing(context.Background(), n.ID)
+		}))
+
+		code, res, _ := getCheckContent(t, h, fast(origFast, 512))
+		require.Equal(t, http.StatusOK, code)
+		assert.False(t, res.PossibleMatch)
+	})
 }
 
 // TestAgentCheckContent_FullHashUnchanged pins that a fullHash request keeps

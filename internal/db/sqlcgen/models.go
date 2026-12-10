@@ -323,6 +323,8 @@ type MediaNode struct {
 	ProbeFingerprint          string
 	ThumbVersion              string
 	IngestFullHash            *string
+	IngestFastHash            *string
+	IngestSizeBytes           sql.NullInt64
 }
 
 type MediaNodesFt struct {

@@ -3993,7 +3993,7 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 
 	if fullHash == "" {
 		possible, err := s.db.Reader.HasLiveNodeByFastHash(ctx, sqlcgen.HasLiveNodeByFastHashParams{
-			FastHash:  &fastHash,
+			FastHash:  fastHash,
 			SizeBytes: in.SizeBytes,
 		})
 		if err != nil {

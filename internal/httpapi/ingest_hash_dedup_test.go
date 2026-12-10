@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,6 +74,32 @@ func TestReimportOfARewrittenFileDeduplicates(t *testing.T) {
 			ID: node.ID, SizeBytes: int64(len(rewritten)), MtimeUnix: node.MtimeUnix + 1, FastHash: &fastHash,
 		})
 	}))
+
+	// Fast-hash pre-screen matches both the original bytes and the rewritten bytes.
+	origFast, err := hashing.FastHash(bytes.NewReader(original), int64(len(original)))
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name     string
+		fast     string
+		size     int64
+		expected bool
+	}{
+		{"original fastHash and size", origFast, int64(len(original)), true},
+		{"original fastHash without size", origFast, 0, true},
+		{"original fastHash with wrong size", origFast, int64(len(original)) + 1, false},
+		{"rewritten fastHash and size", fastHash, int64(len(rewritten)), true},
+	} {
+		q := url.Values{}
+		q.Set("fastHash", tc.fast)
+		if tc.size > 0 {
+			q.Set("sizeBytes", strconv.FormatInt(tc.size, 10))
+		}
+		code, res, raw := getCheckContent(t, srv.Handler(), q)
+		require.Equal(t, http.StatusOK, code, tc.name)
+		assert.Equal(t, tc.expected, res.PossibleMatch, tc.name)
+		assert.False(t, res.Found, tc.name)
+		assertNoNodeIdentity(t, raw)
+	}
 
 	// Both dedup lookups: with the pre-flight hash header and without it.
 	for _, expected := range []string{sum(original), ""} {
