@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import {
   CLIP_DIM,
   DEMO_CLIP_FRAMES,
+  DEMO_CLIP_VERSION,
+  DEMO_QUALITY_VERSION,
   DEMO_QUERIES,
   encodeVec,
   frameVector,
@@ -18,6 +21,17 @@ const norm = (v) => Math.sqrt(dot(v, v));
 const MIN_SCORE = 0.18;
 
 describe("demo smart search vectors", () => {
+  it("are seeded with the server's current embed and quality versions", () => {
+    const goConst = (file, name) => {
+      const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+      const value = source.match(new RegExp(`^\\s*(?:const\\s+)?${name}\\s*=\\s*"([^"]*)"`, "m"))?.[1];
+      assert.ok(value !== undefined, `constant ${name} not found in ${file}`);
+      return value;
+    };
+    assert.equal(DEMO_CLIP_VERSION, goConst("internal/smartsearch/worker.go", "EmbedVersion"));
+    assert.equal(DEMO_QUALITY_VERSION, goConst("internal/quality/quality.go", "Version"));
+  });
+
   it("are unit length and CLIP_DIM wide", () => {
     for (const { frames } of DEMO_CLIP_FRAMES)
       for (const frame of frames) {
