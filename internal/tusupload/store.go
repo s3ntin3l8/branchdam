@@ -179,9 +179,12 @@ type Store struct {
 	notifyMu       sync.Mutex
 	notify         func()
 	notifyInterval time.Duration
+	notifyNow      func() time.Time
+	notifyClock    clock.Timer
 	lastNotifyAt   time.Time
 	notifyPending  bool
-	notifyTimer    *time.Timer
+	notifyGen      uint64
+	notifyCancel   chan struct{}
 
 	activeMu sync.Mutex
 	active   map[string]int
@@ -233,6 +236,8 @@ func NewStore(cfg Config) (*Store, error) {
 		cleanupInterval:    cfg.CleanupInterval,
 		maxUploadsPerOwner: cfg.MaxUploadsPerOwner,
 		notifyInterval:     cfg.NotifyInterval,
+		notifyNow:          clock.Real,
+		notifyClock:        clock.SystemTimer{},
 		log:                log,
 		locker:             memorylocker.New(),
 		active:             make(map[string]int),
@@ -273,13 +278,36 @@ func (s *Store) SetNotify(fn func()) {
 	s.notifyMu.Lock()
 	s.notify = fn
 	if fn == nil {
-		s.notifyPending = false
-		if s.notifyTimer != nil {
-			s.notifyTimer.Stop()
-			s.notifyTimer = nil
-		}
+		s.cancelNotifyTimerLocked()
 	}
 	s.notifyMu.Unlock()
+}
+
+func (s *Store) cancelNotifyTimerLocked() {
+	s.notifyPending = false
+	s.notifyGen++
+	if s.notifyCancel != nil {
+		close(s.notifyCancel)
+		s.notifyCancel = nil
+	}
+}
+
+func (s *Store) scheduleNotifyLocked(remaining time.Duration) {
+	if s.notifyCancel != nil {
+		close(s.notifyCancel)
+	}
+	s.notifyGen++
+	gen := s.notifyGen
+	cancel := make(chan struct{})
+	s.notifyCancel = cancel
+	ch := s.notifyClock.After(remaining)
+	go func() {
+		select {
+		case <-ch:
+			s.flushNotify(gen)
+		case <-cancel:
+		}
+	}()
 }
 
 func (s *Store) nudge() {
@@ -289,14 +317,10 @@ func (s *Store) nudge() {
 		s.notifyMu.Unlock()
 		return
 	}
-	now := clock.Real()
+	now := s.notifyNow()
 	if s.lastNotifyAt.IsZero() || now.Sub(s.lastNotifyAt) >= s.notifyInterval {
 		s.lastNotifyAt = now
-		s.notifyPending = false
-		if s.notifyTimer != nil {
-			s.notifyTimer.Stop()
-			s.notifyTimer = nil
-		}
+		s.cancelNotifyTimerLocked()
 		s.notifyMu.Unlock()
 		fn()
 		return
@@ -304,29 +328,27 @@ func (s *Store) nudge() {
 	if !s.notifyPending {
 		s.notifyPending = true
 		remaining := s.notifyInterval - now.Sub(s.lastNotifyAt)
-		s.notifyTimer = time.AfterFunc(remaining, s.flushNotify)
+		s.scheduleNotifyLocked(remaining)
 	}
 	s.notifyMu.Unlock()
 }
 
-func (s *Store) flushNotify() {
+func (s *Store) flushNotify(gen uint64) {
 	s.notifyMu.Lock()
-	if !s.notifyPending || s.notify == nil {
-		s.notifyPending = false
-		s.notifyTimer = nil
+	if gen != s.notifyGen || !s.notifyPending || s.notify == nil {
 		s.notifyMu.Unlock()
 		return
 	}
-	now := clock.Real()
+	now := s.notifyNow()
 	if !s.lastNotifyAt.IsZero() && now.Sub(s.lastNotifyAt) < s.notifyInterval {
 		remaining := s.notifyInterval - now.Sub(s.lastNotifyAt)
-		s.notifyTimer = time.AfterFunc(remaining, s.flushNotify)
+		s.scheduleNotifyLocked(remaining)
 		s.notifyMu.Unlock()
 		return
 	}
 	s.lastNotifyAt = now
 	s.notifyPending = false
-	s.notifyTimer = nil
+	s.notifyCancel = nil
 	fn := s.notify
 	s.notifyMu.Unlock()
 	fn()
@@ -334,11 +356,7 @@ func (s *Store) flushNotify() {
 
 func (s *Store) stopNotifyTimer() {
 	s.notifyMu.Lock()
-	s.notifyPending = false
-	if s.notifyTimer != nil {
-		s.notifyTimer.Stop()
-		s.notifyTimer = nil
-	}
+	s.cancelNotifyTimerLocked()
 	s.notifyMu.Unlock()
 }
 
