@@ -68,15 +68,13 @@ func appendMemberEmbedding(out []Cluster, index map[int64]int, cid sql.NullInt64
 	return nil
 }
 
-func loadClusters(ctx context.Context, q *sqlcgen.Queries) ([]Cluster, error) {
-	return loadClustersForRescan(ctx, q, 0)
-}
-
 // loadClustersForRescan loads every cluster and its counted members. When
 // rescanNodeID > 0, that node's own non-user-assigned appearances are
-// excluded from Members so a rescanned face cannot match its own old copy,
-// while Sum and N stay as stored so rescanning the only clip of a named
-// person still keeps that person through the centroid.
+// excluded from Members and subtracted from Sum and N when the cluster has
+// other counted members, so a rescanned face cannot match its own old copy;
+// when nothing else is left in the cluster, Sum and N stay as stored so
+// rescanning the only clip of a named person still keeps that person
+// through the centroid.
 func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID int64) ([]Cluster, error) {
 	rows, err := q.ListFaceClusters(ctx)
 	if err != nil {
@@ -96,12 +94,38 @@ func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID
 	if err != nil {
 		return nil, err
 	}
+	var ownSum []Vec
+	var ownCount []int64
+	if rescanNodeID > 0 {
+		ownSum = make([]Vec, len(out))
+		ownCount = make([]int64, len(out))
+	}
 	for _, m := range members {
-		if rescanNodeID > 0 && m.NodeID == rescanNodeID && (!m.AssignedBy.Valid || m.AssignedBy.String != "user") {
+		i, ok := index[m.ClusterID.Int64]
+		if !ok {
 			continue
 		}
-		if err := appendMemberEmbedding(out, index, m.ClusterID, m.Embedding); err != nil {
-			return nil, err
+		emb, err := Decode(m.Embedding)
+		if err != nil {
+			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
+		}
+		if rescanNodeID > 0 && m.NodeID == rescanNodeID && (!m.AssignedBy.Valid || m.AssignedBy.String != "user") {
+			if ownSum[i] == nil {
+				ownSum[i] = emb.Add(nil)
+			} else {
+				ownSum[i] = ownSum[i].Add(emb)
+			}
+			ownCount[i]++
+			continue
+		}
+		out[i].Members = append(out[i].Members, emb)
+	}
+	if rescanNodeID > 0 {
+		for i := range out {
+			if ownCount[i] > 0 && out[i].N > ownCount[i] {
+				out[i].Sum = out[i].Sum.Sub(ownSum[i])
+				out[i].N -= ownCount[i]
+			}
 		}
 	}
 	return out, nil

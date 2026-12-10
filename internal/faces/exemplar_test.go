@@ -3,6 +3,7 @@ package faces
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
@@ -115,7 +116,7 @@ func (e *env) clusters() []Cluster {
 	e.t.Helper()
 	var out []Cluster
 	e.tx(func(q *sqlcgen.Queries) (err error) {
-		out, err = loadClusters(context.Background(), q)
+		out, err = loadClustersForRescan(context.Background(), q, 0)
 		return err
 	})
 	return out
@@ -246,41 +247,45 @@ func TestRescanLoadsMembersOnceAndKeepsThemInStep(t *testing.T) {
 }
 
 func TestRescanDropsOwnAutoMember(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	var annaNode int64
-	for range 8 {
-		annaNode = e.rescan(Track{Sum: axis(0), Frames: 1, BestScore: 0.9})
-	}
-	anna := e.clusterOf(annaNode, 0)
-	e.tx(func(q *sqlcgen.Queries) error {
-		_, err := NameClusterTx(ctx, q, anna, "Anna")
-		return err
-	})
+	for _, otherFaces := range []int{1, 2, 8} {
+		t.Run(fmt.Sprintf("%d_other_faces", otherFaces), func(t *testing.T) {
+			ctx := context.Background()
+			e := newEnv(t)
+			var annaNode int64
+			for range otherFaces {
+				annaNode = e.rescan(Track{Sum: axis(0), Frames: 1, BestScore: 0.9})
+			}
+			anna := e.clusterOf(annaNode, 0)
+			e.tx(func(q *sqlcgen.Queries) error {
+				_, err := NameClusterTx(ctx, q, anna, "Anna")
+				return err
+			})
 
-	// A stranger's face (similarity 0.2 to Anna) was wrongly auto-assigned
-	// and never rejected.
-	stranger := near(0, 1, 0.2)
-	strangerNode, _ := e.node(".jpg", e.locID)
-	e.tx(func(q *sqlcgen.Queries) error {
-		_, _, err := RescanTx(ctx, q, strangerNode, []Track{{Sum: stranger, Frames: 1, BestScore: 0.9}}, e.cfg.Model, 0.1)
-		return err
-	})
-	before := e.appearances(strangerNode)
-	if len(before) != 1 || before[0].ClusterID.Int64 != anna || before[0].State != StateAssigned || before[0].AssignedBy.String != "auto" {
-		t.Fatalf("fixture: %+v, want auto-assigned to cluster %d", before, anna)
-	}
+			// A stranger's face (similarity 0.2 to Anna) was wrongly auto-assigned
+			// and never rejected.
+			stranger := near(0, 1, 0.2)
+			strangerNode, _ := e.node(".jpg", e.locID)
+			e.tx(func(q *sqlcgen.Queries) error {
+				_, _, err := RescanTx(ctx, q, strangerNode, []Track{{Sum: stranger, Frames: 1, BestScore: 0.9}}, e.cfg.Model, 0.1)
+				return err
+			})
+			before := e.appearances(strangerNode)
+			if len(before) != 1 || before[0].ClusterID.Int64 != anna || before[0].State != StateAssigned || before[0].AssignedBy.String != "auto" {
+				t.Fatalf("fixture: %+v, want auto-assigned to cluster %d", before, anna)
+			}
 
-	// On rescan, the stranger's own old auto-assigned face must not pull it
-	// back into Anna's cluster (neither assigned nor proposed).
-	e.tx(func(q *sqlcgen.Queries) error {
-		_, _, err := RescanTx(ctx, q, strangerNode, []Track{{Sum: stranger, Frames: 1, BestScore: 0.9}}, e.cfg.Model, e.cfg.AutoAssign)
-		return err
-	})
-	e.checkSums()
-	after := e.appearances(strangerNode)
-	if len(after) != 1 || after[0].ClusterID.Int64 == anna || after[0].State != StateUnnamed {
-		t.Fatalf("after rescan = %+v, want UNNAMED in a new cluster (not %d)", after, anna)
+			// On rescan, the stranger's own old auto-assigned face must not pull it
+			// back into Anna's cluster (neither assigned nor proposed).
+			e.tx(func(q *sqlcgen.Queries) error {
+				_, _, err := RescanTx(ctx, q, strangerNode, []Track{{Sum: stranger, Frames: 1, BestScore: 0.9}}, e.cfg.Model, e.cfg.AutoAssign)
+				return err
+			})
+			e.checkSums()
+			after := e.appearances(strangerNode)
+			if len(after) != 1 || after[0].ClusterID.Int64 == anna || after[0].State != StateUnnamed {
+				t.Fatalf("after rescan = %+v, want UNNAMED in a new cluster (not %d)", after, anna)
+			}
+		})
 	}
 }
 
