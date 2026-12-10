@@ -797,7 +797,10 @@ inheritance stamps the place of the asset into an inheritance child's file as
 the child's own resolved place, or -- for a child that has neither
 coordinates nor a place of its own, and therefore inherits the parent's
 coordinates -- the parent's place. A child with coordinates of its own never
-gets the parent's place: that would name the wrong place.
+gets the parent's place: that would name the wrong place. Camera companion
+files (DJI `.LRF` proxies, `.SRT` and `.XMP` sidecars) keep their lineage edge
+but are never written into, so a companion's place is never stamped into its
+file.
 
 A field the child's file already carries is never overwritten. The file
 itself is the source of truth here: the plan reads the child's file, so a

@@ -118,25 +118,33 @@ func TestInheritMetadataRefusesCompanionChild(t *testing.T) {
 	}
 }
 
-// A device names file_name and file_path separately, and the write goes to the
-// path, so a companion path is refused whatever the node is called.
-func TestInheritMetadataRefusesCompanionPathUnderAnotherName(t *testing.T) {
-	fakeExiftoolOnPath(t)
-	root := t.TempDir()
-	srv, database, _, child := inheritTestServer(t, root)
-	ctx := context.Background()
+// A device names file_name and file_path separately, so either one marking a
+// companion is enough: the write goes to the path, the issue reported the name.
+func TestInheritMetadataRefusesCompanionByNameOrPathAlone(t *testing.T) {
+	tests := []struct{ label, pathBase, fileName string }{
+		{"path only", "clip.LRF", "clip.mp4"},
+		{"name only", "clip.mp4", "clip.LRF"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.label, func(t *testing.T) {
+			fakeExiftoolOnPath(t)
+			root := t.TempDir()
+			srv, database, _, child := inheritTestServer(t, root)
+			ctx := context.Background()
 
-	path := filepath.Join(filepath.Dir(child.FilePath), "clip.LRF")
-	require.NoError(t, os.WriteFile(path, []byte("proxy"), 0o600))
-	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
-			ID: child.ID, FilePath: path, FileName: "clip.mp4",
-			StorageLocationID: child.StorageLocationID,
+			path := filepath.Join(filepath.Dir(child.FilePath), tt.pathBase)
+			require.NoError(t, os.WriteFile(path, []byte("proxy"), 0o600))
+			require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				return q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
+					ID: child.ID, FilePath: path, FileName: tt.fileName,
+					StorageLocationID: child.StorageLocationID,
+				})
+			}))
+
+			rr := doJSON(t, srv.Handler(), http.MethodPost,
+				"/api/v1/assets/"+strconv.FormatInt(child.ID, 10)+"/inherit-metadata", nil)
+			assert.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), "cannot inherit metadata into a camera companion file")
 		})
-	}))
-
-	rr := doJSON(t, srv.Handler(), http.MethodPost,
-		"/api/v1/assets/"+strconv.FormatInt(child.ID, 10)+"/inherit-metadata", nil)
-	assert.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
-	assert.Contains(t, rr.Body.String(), "camera companion file")
+	}
 }
