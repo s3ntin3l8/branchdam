@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "image/png" // frames from ffmpeg are JPEG; stills may be PNG
@@ -83,6 +84,11 @@ type Worker struct {
 	kick      chan struct{}
 	startOnce sync.Once
 	wg        sync.WaitGroup
+
+	snapMu          sync.Mutex
+	snap            *clusterSnapshot
+	clusterLoads    atomic.Int64
+	afterRescanHook func(nodeID int64) error
 }
 
 // Option configures a Worker.
@@ -242,6 +248,11 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := det.Ping(ctx); err != nil {
 		return stats, err
 	}
+	defer func() {
+		w.snapMu.Lock()
+		w.snap = nil
+		w.snapMu.Unlock()
+	}()
 	// Proxy edges accepted since the last pass, and names removed by hand,
 	// are picked up by one library-wide refresh per pass.
 	defer func() {
@@ -363,24 +374,43 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 		attempts = row.Attempts + 1
 	}
 	var newIDs, oldIDs []int64
-	err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		// Only a completed scan replaces the node's faces: a FAILED or
-		// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
-		// frame) must not erase what an earlier scan found.
-		if res.state == "DONE" {
-			var err error
-			if oldIDs, newIDs, err = RescanTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
+	err = func() error {
+		w.snapMu.Lock()
+		committed := false
+		defer func() {
+			if !committed {
+				w.snap = nil
+			}
+			w.snapMu.Unlock()
+		}()
+		txErr := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			// Only a completed scan replaces the node's faces: a FAILED or
+			// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
+			// frame) must not erase what an earlier scan found.
+			if res.state == "DONE" {
+				var err error
+				if oldIDs, newIDs, err = w.rescanWithSnapshotTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
+					return err
+				}
+				if w.afterRescanHook != nil {
+					if err := w.afterRescanHook(row.ID); err != nil {
+						return err
+					}
+				}
+			}
+			if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
+				NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
+				Model: cfg.Model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
+			}); err != nil {
 				return err
 			}
+			return RefreshNodePeopleTx(ctx, q, row.ID)
+		})
+		if txErr == nil {
+			committed = true
 		}
-		if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
-			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
-			Model: cfg.Model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
-		}); err != nil {
-			return err
-		}
-		return RefreshNodePeopleTx(ctx, q, row.ID)
-	})
+		return txErr
+	}()
 	if err != nil {
 		return "", fmt.Errorf("node %d: save faces: %w", row.ID, err)
 	}
