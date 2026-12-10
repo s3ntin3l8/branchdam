@@ -538,4 +538,41 @@ func TestStoreNotifyThrottled(t *testing.T) {
 	fakeTimer.Advance(interval)
 	require.Eventually(t, func() bool { return calls.Load() == 2 }, time.Second, time.Millisecond,
 		"Terminate inside the throttle window must still fire via trailing edge")
+
+	// Cancelling an armed trailing-edge timer via SetNotify(nil) must prevent
+	// a stale flush from firing even if the timer channel is released and a
+	// callback is later re-registered.
+	fakeTimer.Advance(interval)
+	calls.Store(0)
+	_, err = u.WriteChunk(ctx, 20, strings.NewReader("ab"))
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load(), "leading edge must fire once")
+	_, err = u.WriteChunk(ctx, 22, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.Equal(t, 1, fakeTimer.Pending(), "trailing-edge flush timer must be armed")
+
+	store.SetNotify(nil)
+	store.SetNotify(func() { calls.Add(1) })
+	fakeTimer.Advance(interval)
+	require.Never(t, func() bool { return calls.Load() != 1 }, 50*time.Millisecond, time.Millisecond,
+		"cancelled trailing-edge timer must not fire after SetNotify(nil)")
+
+	// Leading-edge notify after the window elapses cancels any armed trailing
+	// timer so the window fires at most once across both paths.
+	fakeTimer.Advance(interval)
+	calls.Store(0)
+	_, err = u.WriteChunk(ctx, 24, strings.NewReader("ab"))
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load())
+	_, err = u.WriteChunk(ctx, 26, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.Equal(t, 1, fakeTimer.Pending(), "trailing-edge flush timer must be armed")
+
+	fakeTimer.Advance(interval)
+	_, err = u.WriteChunk(ctx, 28, strings.NewReader("ab"))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return calls.Load() == 2 }, time.Second, time.Millisecond,
+		"window transition must notify once")
+	require.Never(t, func() bool { return calls.Load() > 2 }, 50*time.Millisecond, time.Millisecond,
+		"stale trailing-edge timer must not fire a duplicate notify")
 }
