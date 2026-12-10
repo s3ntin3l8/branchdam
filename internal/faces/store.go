@@ -7,9 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
+
+// clusterGen is bumped by every write path that mutates face_clusters or
+// face_appearances outside Worker.rescanWithSnapshotTx, so the worker's
+// in-memory snapshot never serves stale clusters or members.
+var clusterGen atomic.Int64
+
+func bumpClusterGen() { clusterGen.Add(1) }
 
 // Appearance states (face_appearances.state).
 const (
@@ -68,6 +76,177 @@ func appendMemberEmbedding(out []Cluster, index map[int64]int, cid sql.NullInt64
 	return nil
 }
 
+type memberMeta struct {
+	nodeID       int64
+	userAssigned bool
+}
+
+type snapshotCluster struct {
+	cluster Cluster
+	meta    []memberMeta
+}
+
+type clusterSnapshot struct {
+	gen          int64
+	clusters     []snapshotCluster
+	index        map[int64]int
+	nodeClusters map[int64]map[int64]struct{}
+}
+
+func loadClusterSnapshot(ctx context.Context, q *sqlcgen.Queries, gen int64) (*clusterSnapshot, error) {
+	rows, err := q.ListFaceClusters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	snap := &clusterSnapshot{
+		gen:          gen,
+		clusters:     make([]snapshotCluster, 0, len(rows)),
+		index:        make(map[int64]int, len(rows)),
+		nodeClusters: make(map[int64]map[int64]struct{}),
+	}
+	for _, r := range rows {
+		sum, err := Decode(r.EmbeddingSum)
+		if err != nil {
+			return nil, fmt.Errorf("cluster %d: %w", r.ID, err)
+		}
+		snap.index[r.ID] = len(snap.clusters)
+		snap.clusters = append(snap.clusters, snapshotCluster{
+			cluster: Cluster{ID: r.ID, Named: r.PersonName.Valid, Hidden: r.Hidden == 1, Sum: sum, N: r.N},
+		})
+	}
+	members, err := q.ListFaceClusterMemberEmbeddings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range members {
+		i, ok := snap.index[m.ClusterID.Int64]
+		if !ok {
+			continue
+		}
+		emb, err := Decode(m.Embedding)
+		if err != nil {
+			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
+		}
+		user := m.AssignedBy.Valid && m.AssignedBy.String == "user"
+		snap.clusters[i].cluster.Members = append(snap.clusters[i].cluster.Members, emb)
+		snap.clusters[i].meta = append(snap.clusters[i].meta, memberMeta{nodeID: m.NodeID, userAssigned: user})
+		snap.recordNodeCluster(m.NodeID, m.ClusterID.Int64)
+	}
+	return snap, nil
+}
+
+func (s *clusterSnapshot) recordNodeCluster(nodeID, clusterID int64) {
+	cids := s.nodeClusters[nodeID]
+	if cids == nil {
+		cids = make(map[int64]struct{})
+		s.nodeClusters[nodeID] = cids
+	}
+	cids[clusterID] = struct{}{}
+}
+
+func isOwnAutoMember(rescanNodeID, memberNodeID int64, userAssigned bool) bool {
+	return rescanNodeID > 0 && memberNodeID == rescanNodeID && !userAssigned
+}
+
+func accumulateOwnEmb(ownSum, emb Vec) Vec {
+	if ownSum == nil {
+		return emb.Add(nil)
+	}
+	return ownSum.Add(emb)
+}
+
+// excludeOwnMembers subtracts a rescanned node's own non-user-assigned
+// appearances from c.Sum and c.N when the cluster has other counted members;
+// when nothing else is left, Sum and N stay as stored so rescanning the only
+// clip of a named person still keeps that person through the centroid.
+func excludeOwnMembers(c Cluster, ownSum Vec, ownCount int64) Cluster {
+	if ownCount > 0 && c.N > ownCount {
+		c.Sum = c.Sum.Sub(ownSum)
+		c.N -= ownCount
+	}
+	return c
+}
+
+func (s *clusterSnapshot) viewForRescan(nodeID int64) []Cluster {
+	out := make([]Cluster, len(s.clusters))
+	nodeCids := s.nodeClusters[nodeID]
+	for i := range s.clusters {
+		sc := &s.clusters[i]
+		c := sc.cluster
+		n := len(c.Members)
+		if _, has := nodeCids[c.ID]; !has {
+			// Cap at len so saveTracksDetailTx's append never mutates the snapshot's backing array.
+			c.Members = c.Members[:n:n]
+			out[i] = c
+			continue
+		}
+		members := make([]Vec, 0, n)
+		var ownSum Vec
+		var ownCount int64
+		for k, m := range sc.meta {
+			if isOwnAutoMember(nodeID, m.nodeID, m.userAssigned) {
+				ownSum = accumulateOwnEmb(ownSum, c.Members[k])
+				ownCount++
+				continue
+			}
+			members = append(members, c.Members[k])
+		}
+		c = excludeOwnMembers(c, ownSum, ownCount)
+		c.Members = members[:len(members):len(members)]
+		out[i] = c
+	}
+	return out
+}
+
+func (s *clusterSnapshot) applyRescan(nodeID int64, additions []addedMember) {
+	if nodeCids := s.nodeClusters[nodeID]; len(nodeCids) > 0 {
+		for cid := range nodeCids {
+			i, ok := s.index[cid]
+			if !ok {
+				continue
+			}
+			sc := &s.clusters[i]
+			w := 0
+			for k, m := range sc.meta {
+				if m.nodeID == nodeID {
+					sc.cluster.N--
+					if sc.cluster.N <= 0 {
+						sc.cluster.Sum = Zero()
+						sc.cluster.N = 0
+					} else {
+						sc.cluster.Sum = sc.cluster.Sum.Sub(sc.cluster.Members[k])
+					}
+					continue
+				}
+				sc.cluster.Members[w] = sc.cluster.Members[k]
+				sc.meta[w] = m
+				w++
+			}
+			for j := w; j < len(sc.cluster.Members); j++ {
+				sc.cluster.Members[j] = nil
+			}
+			sc.cluster.Members = sc.cluster.Members[:w]
+			sc.meta = sc.meta[:w]
+		}
+		delete(s.nodeClusters, nodeID)
+	}
+	for _, a := range additions {
+		if a.newCluster {
+			s.index[a.clusterID] = len(s.clusters)
+			s.clusters = append(s.clusters, snapshotCluster{
+				cluster: Cluster{ID: a.clusterID, Sum: Zero()},
+			})
+		}
+		i := s.index[a.clusterID]
+		sc := &s.clusters[i]
+		sc.cluster.Sum = sc.cluster.Sum.Add(a.emb)
+		sc.cluster.N++
+		sc.cluster.Members = append(sc.cluster.Members, a.emb)
+		sc.meta = append(sc.meta, memberMeta{nodeID: nodeID, userAssigned: a.user})
+		s.recordNodeCluster(nodeID, a.clusterID)
+	}
+}
+
 // loadClustersForRescan loads every cluster and its counted members. When
 // rescanNodeID > 0, that node's own non-user-assigned appearances are
 // excluded from Members and subtracted from Sum and N when the cluster has
@@ -109,12 +288,9 @@ func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID
 		if err != nil {
 			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
 		}
-		if rescanNodeID > 0 && m.NodeID == rescanNodeID && (!m.AssignedBy.Valid || m.AssignedBy.String != "user") {
-			if ownSum[i] == nil {
-				ownSum[i] = emb.Add(nil)
-			} else {
-				ownSum[i] = ownSum[i].Add(emb)
-			}
+		user := m.AssignedBy.Valid && m.AssignedBy.String == "user"
+		if isOwnAutoMember(rescanNodeID, m.NodeID, user) {
+			ownSum[i] = accumulateOwnEmb(ownSum[i], emb)
 			ownCount[i]++
 			continue
 		}
@@ -122,10 +298,7 @@ func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID
 	}
 	if rescanNodeID > 0 {
 		for i := range out {
-			if ownCount[i] > 0 && out[i].N > ownCount[i] {
-				out[i].Sum = out[i].Sum.Sub(ownSum[i])
-				out[i].N -= ownCount[i]
-			}
+			out[i] = excludeOwnMembers(out[i], ownSum[i], ownCount[i])
 		}
 	}
 	return out, nil
@@ -226,6 +399,11 @@ func removeAppearanceTx(ctx context.Context, q *sqlcgen.Queries, id int64, clust
 // rescan) and returns their ids, whose crops the caller deletes after the
 // commit.
 func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, error) {
+	bumpClusterGen()
+	return removeNodeAppearancesTx(ctx, q, nodeID)
+}
+
+func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, error) {
 	rows, err := q.ListFaceAppearancesForNode(ctx, nodeID)
 	if err != nil {
 		return nil, err
@@ -253,6 +431,7 @@ func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // the same person (similarity >= TrackSimilarity on the same node): the
 // matcher skips that cluster for it, and the rejection is kept.
 func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
+	bumpClusterGen()
 	clusters, err := loadClustersForRescan(ctx, q, nodeID)
 	if err != nil {
 		return nil, nil, err
@@ -261,11 +440,38 @@ func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Tr
 	if err != nil {
 		return nil, nil, err
 	}
-	if removed, err = RemoveNodeAppearancesTx(ctx, q, nodeID); err != nil {
+	if removed, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
 		return nil, nil, err
 	}
-	added, err = saveTracksTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
+	added, _, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
 	return removed, added, err
+}
+
+func (w *Worker) rescanWithSnapshotTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
+	gen := clusterGen.Load()
+	if w.snap == nil || w.snap.gen != gen {
+		snap, err := loadClusterSnapshot(ctx, q, gen)
+		if err != nil {
+			return nil, nil, err
+		}
+		w.snap = snap
+		w.clusterLoads.Add(1)
+	}
+	clusters := w.snap.viewForRescan(nodeID)
+	rejected, err := carriedRejections(ctx, q, nodeID, tracks)
+	if err != nil {
+		return nil, nil, err
+	}
+	if removed, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
+		return nil, nil, err
+	}
+	var additions []addedMember
+	added, additions, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
+	if err != nil {
+		return nil, nil, err
+	}
+	w.snap.applyRescan(nodeID, additions)
+	return removed, added, nil
 }
 
 // carriedRejections maps each track index to the clusters rejected for an
@@ -300,12 +506,25 @@ func carriedRejections(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tr
 	return out, nil
 }
 
-// saveTracksTx matches each track against clusters (the matcher's view;
+type addedMember struct {
+	clusterID  int64
+	newCluster bool
+	user       bool
+	emb        Vec
+}
+
+func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, error) {
+	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
+	return ids, err
+}
+
+// saveTracksDetailTx matches each track against clusters (the matcher's view;
 // updated in memory as tracks are added) and stores it as an appearance of
 // nodeID, in track order.
-func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, error) {
+func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, []addedMember, error) {
 	var err error
 	ids := make([]int64, len(tracks))
+	var additions []addedMember
 	for i := range tracks {
 		t := &tracks[i]
 		emb := t.Embedding()
@@ -315,6 +534,7 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 		}
 		d := Match(emb, clusters, rej, autoAssign)
 		var clusterID int64
+		var isNewCluster bool
 		state, by := StateUnnamed, sql.NullString{}
 		switch d.Outcome {
 		case Assign:
@@ -335,8 +555,9 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 				EmbeddingSum: Zero().Encode(), N: 0,
 			})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
+			isNewCluster = true
 			clusters = append(clusters, Cluster{ID: clusterID, Sum: Zero()})
 		}
 		id, err := q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
@@ -347,20 +568,20 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 			State: state, AssignedBy: by, Similarity: d.Similarity, Model: model,
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ids[i] = id
 		for cid := range rej {
 			// Keep the decision for clusters that still exist.
 			if _, err := q.GetFaceCluster(ctx, cid); err == nil {
 				if err := q.InsertFaceRejection(ctx, sqlcgen.InsertFaceRejectionParams{AppearanceID: id, ClusterID: cid}); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 		}
 		if counted(state) {
 			if err := adjustCluster(ctx, q, clusterID, emb, +1); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			for j := range clusters {
 				if clusters[j].ID == clusterID {
@@ -369,9 +590,15 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 					clusters[j].Members = append(clusters[j].Members, emb)
 				}
 			}
+			additions = append(additions, addedMember{
+				clusterID:  clusterID,
+				newCluster: isNewCluster,
+				user:       by.Valid && by.String == "user",
+				emb:        emb,
+			})
 		}
 	}
-	return ids, nil
+	return ids, additions, nil
 }
 
 // RefreshPeopleTx brings every node_people faces and faces_proxy row in
@@ -379,8 +606,12 @@ func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 // reports whether any row changed. Library-wide: run it once per request
 // or pass, not per item (RefreshNodePeopleTx is the per-scan variant).
 func RefreshPeopleTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
-	if _, err := reapEmptyClusters(ctx, q); err != nil {
+	reaped, err := reapEmptyClusters(ctx, q)
+	if err != nil {
 		return false, err
+	}
+	if reaped > 0 {
+		bumpClusterGen()
 	}
 	var total int64
 	for _, step := range []func(context.Context) (int64, error){
@@ -436,6 +667,7 @@ type RematchResult struct {
 // unhidden clusters against the named, visible clusters in personIDs (or
 // every named, visible person when personIDs is nil).
 func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoAssign float64) (RematchResult, error) {
+	bumpClusterGen()
 	var res RematchResult
 	if personIDs != nil && len(personIDs) == 0 {
 		return res, nil
@@ -539,6 +771,7 @@ func getCluster(ctx context.Context, q *sqlcgen.Queries, id int64) (sqlcgen.Face
 // surviving cluster's id is returned. Naming an unnamed cluster makes its
 // members that person's (assigned by a user).
 func NameClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64, raw string) (int64, error) {
+	bumpClusterGen()
 	name, err := NormalizeName(raw)
 	if err != nil {
 		return 0, err
@@ -575,6 +808,7 @@ func MergeClustersTx(ctx context.Context, q *sqlcgen.Queries, from, into int64) 
 // mergeTx is MergeClustersTx; renaming (NameClusterTx) may merge two
 // differently named clusters, a plain merge may not.
 func mergeTx(ctx context.Context, q *sqlcgen.Queries, from, into int64, renaming bool) (int64, error) {
+	bumpClusterGen()
 	if from == into {
 		return 0, ErrSameCluster
 	}
@@ -623,6 +857,7 @@ func mergeTx(ctx context.Context, q *sqlcgen.Queries, from, into int64, renaming
 // SetHiddenTx hides or shows a cluster. A hidden person tags nothing but
 // keeps absorbing their faces, so they are not proposed again.
 func SetHiddenTx(ctx context.Context, q *sqlcgen.Queries, id int64, hidden bool) error {
+	bumpClusterGen()
 	v := int64(0)
 	if hidden {
 		v = 1
@@ -643,6 +878,7 @@ func SetHiddenTx(ctx context.Context, q *sqlcgen.Queries, id int64, hidden bool)
 // be someone else: they are kept, each as its own unnamed person. The
 // forgotten person may be found again later, as a new unnamed cluster.
 func ForgetClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64) ([]int64, error) {
+	bumpClusterGen()
 	if _, err := getCluster(ctx, q, id); err != nil {
 		return nil, err
 	}
@@ -702,6 +938,7 @@ func ConfirmTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) erro
 // ConfirmNoRefreshTx is ConfirmTx without the node_people refresh, for
 // batches that refresh once at the end.
 func ConfirmNoRefreshTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) error {
+	bumpClusterGen()
 	a, err := getAppearance(ctx, q, appearanceID)
 	if err != nil {
 		return err
@@ -727,6 +964,7 @@ func RejectTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) (Remo
 
 // RejectNoRefreshTx is RejectTx without the node_people refresh.
 func RejectNoRefreshTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int64) (Removed, error) {
+	bumpClusterGen()
 	a, err := getAppearance(ctx, q, appearanceID)
 	if err != nil {
 		return Removed{}, err
@@ -748,6 +986,7 @@ func RejectNoRefreshTx(ctx context.Context, q *sqlcgen.Queries, appearanceID int
 // Like RejectTx it returns the name of a person left with no face (and
 // therefore removed), or the zero Removed.
 func MoveTx(ctx context.Context, q *sqlcgen.Queries, appearanceID, clusterID int64) (Removed, error) {
+	bumpClusterGen()
 	a, err := getAppearance(ctx, q, appearanceID)
 	if err != nil {
 		return Removed{}, err
@@ -817,6 +1056,7 @@ func moveTx(ctx context.Context, q *sqlcgen.Queries, a sqlcgen.FaceAppearance, t
 // state and the face-derived tags. Returns the appearance ids for crop
 // cleanup (the caller may also just remove the whole crop directory).
 func WipeTx(ctx context.Context, q *sqlcgen.Queries) ([]int64, error) {
+	bumpClusterGen()
 	if err := q.DeleteAllFaceRejections(ctx); err != nil {
 		return nil, err
 	}
