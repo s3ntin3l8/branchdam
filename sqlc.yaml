@@ -17,6 +17,8 @@ sql:
             go_type: { type: "string", pointer: true }
           - column: "media_nodes.ingest_full_hash"
             go_type: { type: "string", pointer: true }
+          - column: "media_nodes.ingest_fast_hash"
+            go_type: { type: "string", pointer: true }
           - column: "media_nodes.source_path_hash"
             go_type: { type: "string", pointer: true }
           # v_media_edges_resolved's parent_alive/parent_missing are computed

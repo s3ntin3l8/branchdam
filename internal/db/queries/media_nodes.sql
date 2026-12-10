@@ -34,7 +34,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -379,7 +379,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -735,7 +735,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE id = ?1;
 
@@ -750,7 +750,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -767,7 +767,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -784,7 +784,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -804,7 +804,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -836,7 +836,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -877,7 +877,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE (camera_serial = sqlc.narg(serial)
        OR (camera_model = sqlc.narg(model)
@@ -903,7 +903,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2;
@@ -941,7 +941,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
           uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make,
-          upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash;
+          upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes;
 
 -- name: ArchiveMediaNode :exec
 -- Step 1 of a version collision (docs/schema.md fix #3): archive the OLD
@@ -1047,19 +1047,33 @@ WHERE id = ?1;
 -- so a stale full_hash would otherwise persist forever, masquerading as a
 -- verified integrity fingerprint it no longer is (docs/schema.md fix #8).
 --
--- ingest_full_hash keeps the hash being cleared, for upload dedup only
--- (GetMediaNodeByContentHash). The first rewrite wins, so it stays the hash
--- of the bytes as they arrived. The right-hand sides of one UPDATE all see
--- the old row, so reading full_hash here is safe. A hash internal/rehash has
--- disproved (MISMATCH) never described the file, so it is not kept: matching
--- it would discard a good re-import.
+-- ingest_full_hash, ingest_fast_hash and ingest_size_bytes keep the hashes
+-- and size being replaced, for upload dedup (GetMediaNodeByContentHash) and
+-- fast-hash pre-screen (HasLiveNodeByFastHash) only. The first rewrite wins,
+-- so they stay the values of the bytes as they arrived. The right-hand sides
+-- of one UPDATE all see the old row, so reading full_hash, fast_hash and
+-- size_bytes here is safe. All three ingest columns are set together on the
+-- same rewrite, only while ingest_full_hash is still NULL and full_hash is
+-- non-NULL. A hash internal/rehash has disproved (MISMATCH) never described
+-- the file, so none of the three are kept: matching it would discard a good
+-- re-import.
 UPDATE media_nodes
 SET size_bytes = ?2, mtime_unix = ?3, fast_hash = ?4,
-    ingest_full_hash = COALESCE(ingest_full_hash, CASE WHEN NOT EXISTS (
+    ingest_full_hash = CASE WHEN ingest_full_hash IS NULL AND full_hash IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM full_hash_provenance p
         WHERE p.node_id = media_nodes.id AND p.full_hash = media_nodes.full_hash
           AND p.rehash_state = 'MISMATCH'
-    ) THEN full_hash END),
+    ) THEN full_hash ELSE ingest_full_hash END,
+    ingest_fast_hash = CASE WHEN ingest_full_hash IS NULL AND full_hash IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM full_hash_provenance p
+        WHERE p.node_id = media_nodes.id AND p.full_hash = media_nodes.full_hash
+          AND p.rehash_state = 'MISMATCH'
+    ) THEN fast_hash ELSE ingest_fast_hash END,
+    ingest_size_bytes = CASE WHEN ingest_full_hash IS NULL AND full_hash IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM full_hash_provenance p
+        WHERE p.node_id = media_nodes.id AND p.full_hash = media_nodes.full_hash
+          AND p.rehash_state = 'MISMATCH'
+    ) THEN size_bytes ELSE ingest_size_bytes END,
     full_hash = NULL,
     indexing_status = CASE WHEN indexing_status = 'INDEXED_FULL' THEN 'INDEXED_SHALLOW' ELSE indexing_status END,
     last_seen_at = unixepoch(), updated_at = unixepoch()
@@ -1183,7 +1197,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE node_uuid = ?1;
 
@@ -1195,7 +1209,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
@@ -1466,22 +1480,35 @@ LIMIT 1;
 
 -- name: HasLiveNodeByFastHash :one
 -- Backs the fast-only pre-screen of GET /api/v1/agent/check-content:
--- does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash
--- (served by the partial index ix_media_nodes_fast_hash)? size_bytes = 0
--- means "unknown" on either side: a caller passes 0 when it has no size,
--- and a stored 0 (an agent event that omitted sizeBytes) is not allowed
--- to hide a candidate. Returns only a boolean -- never the node's identity
--- or path -- because a fast hash is not proof of content; the caller must
--- confirm with the full hash.
-SELECT EXISTS(
-    SELECT 1
-    FROM media_nodes
-    WHERE fast_hash = sqlc.arg(fast_hash)
-      AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
-      AND (CAST(sqlc.arg(size_bytes) AS INTEGER) = 0
-           OR size_bytes = 0
-           OR size_bytes = CAST(sqlc.arg(size_bytes) AS INTEGER))
-) AS possible_match;
+-- does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash (or
+-- ingest_fast_hash from before an in-place rewrite), served by the partial
+-- indexes ix_media_nodes_fast_hash and ix_media_nodes_ingest_fast_hash?
+-- size_bytes = 0 means "unknown" on either side: a caller passes 0 when it
+-- has no size, and a stored 0 (an agent event that omitted sizeBytes) or
+-- NULL ingest_size_bytes is not allowed to hide a candidate. Returns only a
+-- boolean -- never the node's identity or path -- because a fast hash is not
+-- proof of content; the caller must confirm with the full hash.
+SELECT CAST((
+    EXISTS(
+        SELECT 1
+        FROM media_nodes m1
+        WHERE m1.fast_hash = CAST(sqlc.arg(fast_hash) AS TEXT)
+          AND m1.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+          AND (CAST(sqlc.arg(size_bytes) AS INTEGER) = 0
+               OR m1.size_bytes = 0
+               OR m1.size_bytes = CAST(sqlc.arg(size_bytes) AS INTEGER))
+    )
+    OR EXISTS(
+        SELECT 1
+        FROM media_nodes m2
+        WHERE m2.ingest_fast_hash = CAST(sqlc.arg(fast_hash) AS TEXT)
+          AND m2.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+          AND (CAST(sqlc.arg(size_bytes) AS INTEGER) = 0
+               OR m2.ingest_size_bytes IS NULL
+               OR m2.ingest_size_bytes = 0
+               OR m2.ingest_size_bytes = CAST(sqlc.arg(size_bytes) AS INTEGER))
+    )
+) AS BOOLEAN) AS possible_match;
 
 -- name: GetMediaNodeBySourcePathHash :one
 -- Agent dedup: find an active or hidden node with the given SHA-256 source_path_hash.
@@ -1517,7 +1544,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC
@@ -1545,7 +1572,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
 FROM media_nodes
 WHERE original_document_id = ?1
   AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -1622,7 +1649,7 @@ SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_na
        n.captured_at_unix, n.camera_model, n.filename_stem,
        n.first_seen_at, n.last_seen_at, n.created_at, n.updated_at,
        n.camera_serial, n.lens_model, n.thumb_state, n.thumb_attempts, n.source_path_hash,
-       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix, n.probe_fingerprint, n.thumb_version, n.ingest_full_hash
+       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix, n.probe_fingerprint, n.thumb_version, n.ingest_full_hash, n.ingest_fast_hash, n.ingest_size_bytes
 FROM media_nodes n
 JOIN media_edges ce ON ce.target_node_id = n.id
 WHERE ce.source_node_id = ?1

@@ -7,23 +7,36 @@ import (
 
 // TestHasLiveNodeByFastHashUsesIndex pins that the check-content fast-hash
 // pre-screen (queries/media_nodes.sql HasLiveNodeByFastHash) is served by
-// the partial index ix_media_nodes_fast_hash rather than a media_nodes
-// table scan: agents call it once per file on every card ingest.
+// the partial indexes ix_media_nodes_fast_hash and
+// ix_media_nodes_ingest_fast_hash rather than a media_nodes table scan:
+// agents call it once per file on every card ingest.
 //
 // The query is hand-duplicated from internal/db/queries/media_nodes.sql
 // (sqlcgen's constant is unexported). If its WHERE shape changes there,
 // update it here too.
 func TestHasLiveNodeByFastHashUsesIndex(t *testing.T) {
 	database := openTestDB(t)
-	const query = `SELECT EXISTS(
-    SELECT 1
-    FROM media_nodes
-    WHERE fast_hash = ?1
-      AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
-      AND (CAST(?2 AS INTEGER) = 0
-           OR size_bytes = 0
-           OR size_bytes = CAST(?2 AS INTEGER))
-) AS possible_match`
+	const query = `SELECT CAST((
+    EXISTS(
+        SELECT 1
+        FROM media_nodes m1
+        WHERE m1.fast_hash = CAST(?1 AS TEXT)
+          AND m1.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+          AND (CAST(?2 AS INTEGER) = 0
+               OR m1.size_bytes = 0
+               OR m1.size_bytes = CAST(?2 AS INTEGER))
+    )
+    OR EXISTS(
+        SELECT 1
+        FROM media_nodes m2
+        WHERE m2.ingest_fast_hash = CAST(?1 AS TEXT)
+          AND m2.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+          AND (CAST(?2 AS INTEGER) = 0
+               OR m2.ingest_size_bytes IS NULL
+               OR m2.ingest_size_bytes = 0
+               OR m2.ingest_size_bytes = CAST(?2 AS INTEGER))
+    )
+) AS BOOLEAN) AS possible_match`
 
 	rows, err := database.reader.Query("EXPLAIN QUERY PLAN "+query, "0123456789abcdef", int64(1024))
 	if err != nil {
@@ -48,7 +61,10 @@ func TestHasLiveNodeByFastHashUsesIndex(t *testing.T) {
 	if !strings.Contains(got, "ix_media_nodes_fast_hash") {
 		t.Errorf("query plan does not use ix_media_nodes_fast_hash: %s", got)
 	}
-	if strings.Contains(got, "SCAN media_nodes") {
+	if !strings.Contains(got, "ix_media_nodes_ingest_fast_hash") {
+		t.Errorf("query plan does not use ix_media_nodes_ingest_fast_hash: %s", got)
+	}
+	if strings.Contains(got, "SCAN media_nodes") || strings.Contains(got, "SCAN m1") || strings.Contains(got, "SCAN m2") {
 		t.Errorf("query plan falls back to a full table scan: %s", got)
 	}
 }

@@ -934,7 +934,8 @@ accepted in either case.
 ### Fast pre-screen (`fastHash` without `fullHash`)
 
 Answers whether a live node *may* have the same content -- a fast-hash hit, and a size hit when
-both sides know the size -- using the `ix_media_nodes_fast_hash` index. It never says which node
+both sides know the size -- using the partial indexes `ix_media_nodes_fast_hash` and
+`ix_media_nodes_ingest_fast_hash`. It never says which node
 matched: no `nodeUuid`, `filePath`, `lifecycleState` or `indexingStatus`, because a 64-bit fast
 hash is not proof of identical content and the endpoint must not disclose other devices' paths on
 the strength of one. `found` is always `false` in this mode.
@@ -946,9 +947,10 @@ the strength of one. `found` is always `false` in this mode.
 }
 ```
 
-The pre-screen compares current content only. A file the server rewrote in place (§4) has a new
-fast hash and size, so the untouched original answers `possibleMatch: false` although an upload or a
-`fullHash` lookup would still match it.
+A node also matches on the `ingest_fast_hash` and `ingest_size_bytes` it had before the server
+rewrote its file in place (§4), so the untouched original still answers `possibleMatch: true` and
+proceeds to `fullHash` confirmation (nodes rewritten before migration `00084` have NULL ingest
+columns and match only their current hash and size).
 
 On `possibleMatch: true` the client computes the full hash (ideally while it streams the file,
 so the source is read only once) and confirms with a `fullHash` request. On
