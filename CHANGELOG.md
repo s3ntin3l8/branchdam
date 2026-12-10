@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.34.0](https://github.com/s3ntin3l8/branchdam/compare/v0.33.0...v0.34.0) (2026-12-10)
+
+
+### Features
+
+* **api:** match faces against a person's individual faces, not only their average ([f834220](https://github.com/s3ntin3l8/branchdam/commit/f834220499833b905e64b56018c46ce1076386e8))
+* **api:** re-match existing unnamed faces after naming, merging or moving a person ([a6db220](https://github.com/s3ntin3l8/branchdam/commit/a6db2208a3a4489bdb525b20708b5a9bf76c303f))
+* **api:** show agent imports in progress on the Jobs page ([9611650](https://github.com/s3ntin3l8/branchdam/commit/96116508fdf388ebf4e51c0eb93e8298fea1e77d))
+* **security:** create MCP-scoped access tokens from the Account page, also as a non-admin ([8ab2f56](https://github.com/s3ntin3l8/branchdam/commit/8ab2f567ed5c8634cc58846f9ae54e40a5192b1f))
+
+
+### Bug Fixes
+
+* **api:** never write inherited metadata into camera companion files (LRF, SRT) ([8a98084](https://github.com/s3ntin3l8/branchdam/commit/8a980843371d1dd11292e8e3fd0c6ac71b0708cb))
+* **api:** suggest locations only for photos and videos, and expire located proposals ([d7bca4c](https://github.com/s3ntin3l8/branchdam/commit/d7bca4cc337996ac9d6425b257989c2050608115))
+* **upload:** deduplicate a re-import of a file the server has rewritten in place ([83a594b](https://github.com/s3ntin3l8/branchdam/commit/83a594b0711efa4bf5767c87d3b2b786d53e0c7a))
+
 ## [0.33.0](https://github.com/s3ntin3l8/branchdam/compare/v0.32.0...v0.33.0) (2026-12-09)
 
 
