@@ -125,9 +125,10 @@ export function encodeVec(v) {
 
 /**
  * Writes seeded vectors, DONE scans and quality scores into the database at
- * dbPath after the scans and before smart search is switched on. The stamp is the
- * node's mtime_unix:size_bytes, as the worker records it, so the worker
- * treats these nodes as done and never re-embeds them.
+ * dbPath after the scans and before smart search is switched on. The worker
+ * treats these nodes as done and never re-embeds them only while the model, the
+ * embed version and the stamp (the node's mtime_unix:size_bytes) all match what
+ * it would record itself.
  */
 export async function seedSmartSearch({ dbPath, seededAt }) {
   const { DatabaseSync } = await import("node:sqlite");

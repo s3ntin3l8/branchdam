@@ -22,8 +22,12 @@ const MIN_SCORE = 0.18;
 
 describe("demo smart search vectors", () => {
   it("are seeded with the server's current embed and quality versions", () => {
-    const goConst = (file, name) =>
-      readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").match(new RegExp(`^const ${name} = "([^"]*)"`, "m"))?.[1];
+    const goConst = (file, name) => {
+      const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+      const value = source.match(new RegExp(`^\\s*(?:const\\s+)?${name}\\s*=\\s*"([^"]*)"`, "m"))?.[1];
+      assert.ok(value !== undefined, `constant ${name} not found in ${file}`);
+      return value;
+    };
     assert.equal(DEMO_CLIP_VERSION, goConst("internal/smartsearch/worker.go", "EmbedVersion"));
     assert.equal(DEMO_QUALITY_VERSION, goConst("internal/quality/quality.go", "Version"));
   });

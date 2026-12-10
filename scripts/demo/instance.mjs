@@ -458,6 +458,7 @@ export async function startDemo({ keep = false } = {}) {
       await api(`/api/v1/assets?lifecycleState=TRASHED&q=${encodeURIComponent(sidecarName)}&limit=5`),
     ).filter((a) => a.fileName === sidecarName);
     if (sidecar) await api(`/api/v1/assets/${sidecar.id}/restore`, { method: "POST" });
+    else console.warn(`[demo] trash: ${sidecarName} is not in the trash; no orphaned companion to show`);
     // Face recognition has no ML engine here: its rows and crops are seeded (faces.mjs).
     const faces = await seedFaces({ dbPath: cfg.database.path, thumbsDir: cfg.thumbnails.cacheDir });
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
