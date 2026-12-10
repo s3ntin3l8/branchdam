@@ -69,6 +69,15 @@ func appendMemberEmbedding(out []Cluster, index map[int64]int, cid sql.NullInt64
 }
 
 func loadClusters(ctx context.Context, q *sqlcgen.Queries) ([]Cluster, error) {
+	return loadClustersForRescan(ctx, q, 0)
+}
+
+// loadClustersForRescan loads every cluster and its counted members. When
+// rescanNodeID > 0, that node's own non-user-assigned appearances are
+// excluded from Members so a rescanned face cannot match its own old copy,
+// while Sum and N stay as stored so rescanning the only clip of a named
+// person still keeps that person through the centroid.
+func loadClustersForRescan(ctx context.Context, q *sqlcgen.Queries, rescanNodeID int64) ([]Cluster, error) {
 	rows, err := q.ListFaceClusters(ctx)
 	if err != nil {
 		return nil, err
@@ -88,6 +97,9 @@ func loadClusters(ctx context.Context, q *sqlcgen.Queries) ([]Cluster, error) {
 		return nil, err
 	}
 	for _, m := range members {
+		if rescanNodeID > 0 && m.NodeID == rescanNodeID && (!m.AssignedBy.Valid || m.AssignedBy.String != "user") {
+			continue
+		}
 		if err := appendMemberEmbedding(out, index, m.ClusterID, m.Embedding); err != nil {
 			return nil, err
 		}
@@ -214,7 +226,7 @@ func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // the same person (similarity >= TrackSimilarity on the same node): the
 // matcher skips that cluster for it, and the rejection is kept.
 func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
-	clusters, err := loadClusters(ctx, q)
+	clusters, err := loadClustersForRescan(ctx, q, nodeID)
 	if err != nil {
 		return nil, nil, err
 	}

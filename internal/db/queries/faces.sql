@@ -60,7 +60,7 @@ SELECT id, person_name, hidden, embedding_sum, n FROM face_clusters ORDER BY id;
 -- name: ListFaceClusterMemberEmbeddings :many
 -- The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
 -- matcher, in a stable order.
-SELECT cluster_id, embedding FROM face_appearances
+SELECT cluster_id, node_id, assigned_by, embedding FROM face_appearances
 WHERE cluster_id IS NOT NULL AND state IN ('ASSIGNED', 'UNNAMED')
 ORDER BY cluster_id, id;
 

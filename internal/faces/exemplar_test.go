@@ -244,3 +244,116 @@ func TestRescanLoadsMembersOnceAndKeepsThemInStep(t *testing.T) {
 		t.Fatalf("member queries = %d, want 1", counting.memberQueries)
 	}
 }
+
+func TestRescanDropsOwnAutoMember(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	var annaNode int64
+	for range 8 {
+		annaNode = e.rescan(Track{Sum: axis(0), Frames: 1, BestScore: 0.9})
+	}
+	anna := e.clusterOf(annaNode, 0)
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, anna, "Anna")
+		return err
+	})
+
+	// A stranger's face (similarity 0.2 to Anna) was wrongly auto-assigned
+	// and never rejected.
+	stranger := near(0, 1, 0.2)
+	strangerNode, _ := e.node(".jpg", e.locID)
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, _, err := RescanTx(ctx, q, strangerNode, []Track{{Sum: stranger, Frames: 1, BestScore: 0.9}}, e.cfg.Model, 0.1)
+		return err
+	})
+	before := e.appearances(strangerNode)
+	if len(before) != 1 || before[0].ClusterID.Int64 != anna || before[0].State != StateAssigned || before[0].AssignedBy.String != "auto" {
+		t.Fatalf("fixture: %+v, want auto-assigned to cluster %d", before, anna)
+	}
+
+	// On rescan, the stranger's own old auto-assigned face must not pull it
+	// back into Anna's cluster (neither assigned nor proposed).
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, _, err := RescanTx(ctx, q, strangerNode, []Track{{Sum: stranger, Frames: 1, BestScore: 0.9}}, e.cfg.Model, e.cfg.AutoAssign)
+		return err
+	})
+	e.checkSums()
+	after := e.appearances(strangerNode)
+	if len(after) != 1 || after[0].ClusterID.Int64 == anna || after[0].State != StateUnnamed {
+		t.Fatalf("after rescan = %+v, want UNNAMED in a new cluster (not %d)", after, anna)
+	}
+}
+
+func TestRescanKeepsOwnUserMember(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	var usual int64
+	for range 9 {
+		usual = e.rescan(Track{Sum: axis(0), Frames: 1, BestScore: 0.9})
+	}
+	anna := e.clusterOf(usual, 0)
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, anna, "Anna")
+		return err
+	})
+
+	// A second look that exists only on one clip (similarity 0.42 to Anna's
+	// usual look, so it starts in its own cluster), merged in by a user.
+	secondLook := near(0, 1, 0.42)
+	second := e.rescan(Track{Sum: secondLook, Frames: 1, BestScore: 0.9})
+	other := e.clusterOf(second, 0)
+	if other == anna {
+		t.Fatal("fixture: second look landed in Anna's cluster")
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := MergeClustersTx(ctx, q, other, anna)
+		return err
+	})
+	before := e.appearances(second)
+	if len(before) != 1 || before[0].AssignedBy.String != "user" {
+		t.Fatalf("fixture: %+v, want assigned_by=user", before)
+	}
+
+	// Rescanning that clip keeps it assigned to Anna via its own user-assigned member.
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, _, err := RescanTx(ctx, q, second, []Track{{Sum: secondLook, Frames: 1, BestScore: 0.9}}, e.cfg.Model, e.cfg.AutoAssign)
+		return err
+	})
+	e.checkSums()
+	after := e.appearances(second)
+	if len(after) != 1 || after[0].ClusterID.Int64 != anna || after[0].State != StateAssigned {
+		t.Fatalf("after rescan = %+v, want ASSIGNED to cluster %d", after, anna)
+	}
+}
+
+func TestRescanOnlyClipAutoUsesCentroid(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	first := e.rescan(track(1, 0))
+	anna := e.clusterOf(first, 0)
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, anna, "Anna")
+		return err
+	})
+	only := e.rescan(track(1, 1))
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := RemoveNodeAppearancesTx(ctx, q, first)
+		return err
+	})
+	before := e.appearances(only)
+	if len(before) != 1 || before[0].ClusterID.Int64 != anna || before[0].AssignedBy.String != "auto" {
+		t.Fatalf("fixture: %+v, want auto-assigned to cluster %d", before, anna)
+	}
+
+	// Rescanning the only clip of a named person (with assigned_by='auto')
+	// still matches that person through the cluster centroid.
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, _, err := RescanTx(ctx, q, only, []Track{track(1, 1)}, e.cfg.Model, e.cfg.AutoAssign)
+		return err
+	})
+	e.checkSums()
+	after := e.appearances(only)
+	if len(after) != 1 || after[0].ClusterID.Int64 != anna || after[0].State != StateAssigned {
+		t.Fatalf("after rescan = %+v, want ASSIGNED to cluster %d", after, anna)
+	}
+}
