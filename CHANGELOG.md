@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.2](https://github.com/s3ntin3l8/branchdam/compare/v0.34.1...v0.34.2) (2026-12-10)
+
+
+### Performance Improvements
+
+* **api:** reuse face member embeddings across the assets of a scan pass ([477671f](https://github.com/s3ntin3l8/branchdam/commit/477671fb516d553ff23e44d56d275fec9529ba94))
+
 ## [0.34.1](https://github.com/s3ntin3l8/branchdam/compare/v0.34.0...v0.34.1) (2026-12-10)
 
 
