@@ -165,3 +165,66 @@ func TestInPlaceRewritesKeepTheFirstFullHash(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInPlaceRewriteWithNullFullHashLeavesIngestColumnsNull(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		sl, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "loc", RootPath: "/tmp/ingest_shallow", Tier: "TIER1_LOCAL_SCRATCH",
+		})
+		if err != nil {
+			return err
+		}
+		origFast := "aaaa1111bbbb2222"
+		newFast := "0123456789abcdef"
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "00000000-0000-7000-8000-000000000086", StorageLocationID: sl.ID,
+			FilePath: "/tmp/ingest_shallow/f.jpg", FileName: "f.jpg", FileExt: "jpg",
+			SizeBytes: 100, FastHash: &origFast, FullHash: nil,
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+
+		if err := q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+			ID: node.ID, SizeBytes: 200, MtimeUnix: 2, FastHash: &newFast,
+		}); err != nil {
+			return err
+		}
+
+		got, err := q.GetMediaNodeByID(ctx, node.ID)
+		if err != nil {
+			return err
+		}
+		if got.IngestFullHash != nil || got.IngestFastHash != nil || got.IngestSizeBytes.Valid {
+			t.Errorf("shallow rewrite must leave all ingest columns NULL, got (%v, %v, %v)", got.IngestFullHash, got.IngestFastHash, got.IngestSizeBytes)
+		}
+
+		hitOrig, err := q.HasLiveNodeByFastHash(ctx, sqlcgen.HasLiveNodeByFastHashParams{
+			FastHash: origFast, SizeBytes: 100,
+		})
+		if err != nil {
+			return err
+		}
+		if hitOrig {
+			t.Errorf("HasLiveNodeByFastHash matched old fast_hash on a shallow node rewrite")
+		}
+
+		hitNew, err := q.HasLiveNodeByFastHash(ctx, sqlcgen.HasLiveNodeByFastHashParams{
+			FastHash: newFast, SizeBytes: 200,
+		})
+		if err != nil {
+			return err
+		}
+		if !hitNew {
+			t.Errorf("HasLiveNodeByFastHash did not match new fast_hash after shallow node rewrite")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -3505,7 +3505,8 @@ type RefreshMediaNodeAfterInPlaceWriteParams struct {
 // same rewrite, only while ingest_full_hash is still NULL and full_hash is
 // non-NULL. A hash internal/rehash has disproved (MISMATCH) never described
 // the file, so none of the three are kept: matching it would discard a good
-// re-import.
+// re-import. All three CASE WHEN arms below must stay identical and change
+// together (sqlc's SQLite parser rejects a WITH CTE on UPDATE).
 func (q *Queries) RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg RefreshMediaNodeAfterInPlaceWriteParams) error {
 	_, err := q.db.ExecContext(ctx, refreshMediaNodeAfterInPlaceWrite,
 		arg.ID,

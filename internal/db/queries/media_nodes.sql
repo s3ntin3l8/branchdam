@@ -1056,7 +1056,8 @@ WHERE id = ?1;
 -- same rewrite, only while ingest_full_hash is still NULL and full_hash is
 -- non-NULL. A hash internal/rehash has disproved (MISMATCH) never described
 -- the file, so none of the three are kept: matching it would discard a good
--- re-import.
+-- re-import. All three CASE WHEN arms below must stay identical and change
+-- together (sqlc's SQLite parser rejects a WITH CTE on UPDATE).
 UPDATE media_nodes
 SET size_bytes = ?2, mtime_unix = ?3, fast_hash = ?4,
     ingest_full_hash = CASE WHEN ingest_full_hash IS NULL AND full_hash IS NOT NULL AND NOT EXISTS (
