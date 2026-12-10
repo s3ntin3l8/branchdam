@@ -940,14 +940,16 @@ func (q *Queries) ListFaceClusterAppearances(ctx context.Context, arg ListFaceCl
 }
 
 const listFaceClusterMemberEmbeddings = `-- name: ListFaceClusterMemberEmbeddings :many
-SELECT cluster_id, embedding FROM face_appearances
+SELECT cluster_id, node_id, assigned_by, embedding FROM face_appearances
 WHERE cluster_id IS NOT NULL AND state IN ('ASSIGNED', 'UNNAMED')
 ORDER BY cluster_id, id
 `
 
 type ListFaceClusterMemberEmbeddingsRow struct {
-	ClusterID sql.NullInt64
-	Embedding []byte
+	ClusterID  sql.NullInt64
+	NodeID     int64
+	AssignedBy sql.NullString
+	Embedding  []byte
 }
 
 // The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
@@ -961,7 +963,12 @@ func (q *Queries) ListFaceClusterMemberEmbeddings(ctx context.Context) ([]ListFa
 	items := []ListFaceClusterMemberEmbeddingsRow{}
 	for rows.Next() {
 		var i ListFaceClusterMemberEmbeddingsRow
-		if err := rows.Scan(&i.ClusterID, &i.Embedding); err != nil {
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.NodeID,
+			&i.AssignedBy,
+			&i.Embedding,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
