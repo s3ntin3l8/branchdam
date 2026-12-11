@@ -154,7 +154,7 @@ function FaceMatchReview() {
           <button
             type="button"
             aria-label="Previous page"
-            disabled={offset === 0 || isFetching}
+            disabled={offset === 0 || (isFetching && isPlaceholderData)}
             onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
           >
@@ -163,7 +163,7 @@ function FaceMatchReview() {
           <button
             type="button"
             aria-label="Next page"
-            disabled={offset + PAGE_SIZE >= total || isFetching}
+            disabled={offset + PAGE_SIZE >= total || (isFetching && isPlaceholderData)}
             onClick={() => setOffset((o) => o + PAGE_SIZE)}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
           >
@@ -239,7 +239,7 @@ function FaceReviewRow({ item, selected, onToggle }: { item: FaceReviewItem; sel
 
 function FaceNameSuggestions() {
   const [offset, setOffset] = useState(0);
-  const { data, isFetching, isError } = useFaceNameSuggestions(PAGE_SIZE, offset);
+  const { data, isFetching, isPlaceholderData, isError } = useFaceNameSuggestions(PAGE_SIZE, offset);
   if (!isFetching && data?.items.length === 0 && offset > 0) {
     setOffset(offset - PAGE_SIZE);
   }
@@ -261,7 +261,7 @@ function FaceNameSuggestions() {
           <button
             type="button"
             aria-label="Previous page of face name suggestions"
-            disabled={offset === 0 || isFetching}
+            disabled={offset === 0 || (isFetching && isPlaceholderData)}
             onClick={() => setOffset(offset - PAGE_SIZE)}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40"
           >
@@ -270,7 +270,7 @@ function FaceNameSuggestions() {
           <button
             type="button"
             aria-label="Next page of face name suggestions"
-            disabled={!data.hasMore || isFetching}
+            disabled={!data.hasMore || (isFetching && isPlaceholderData)}
             onClick={() => setOffset(offset + PAGE_SIZE)}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40"
           >

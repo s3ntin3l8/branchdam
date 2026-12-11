@@ -1145,7 +1145,7 @@ function LocationSuggestionsPanel() {
           <button
             type="button"
             aria-label="Previous page"
-            disabled={offset === 0 || isFetching}
+            disabled={offset === 0 || (isFetching && isPlaceholderData)}
             onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
           >
@@ -1154,7 +1154,7 @@ function LocationSuggestionsPanel() {
           <button
             type="button"
             aria-label="Next page"
-            disabled={offset + PAGE_SIZE >= total || isFetching}
+            disabled={offset + PAGE_SIZE >= total || (isFetching && isPlaceholderData)}
             onClick={() => setOffset((o) => o + PAGE_SIZE)}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
           >
@@ -1659,7 +1659,7 @@ export default function AuditQueuePage() {
               <div className="flex items-center space-x-2">
                 <button
                   aria-label="First page"
-                  disabled={trail.length === 0 || isFetching}
+                  disabled={trail.length === 0 || (isFetching && isPlaceholderData)}
                   onClick={handleFirst}
                   className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
                 >
@@ -1667,7 +1667,7 @@ export default function AuditQueuePage() {
                 </button>
                 <button
                   aria-label="Previous page"
-                  disabled={trail.length === 0 || isFetching}
+                  disabled={trail.length === 0 || (isFetching && isPlaceholderData)}
                   onClick={handlePrev}
                   className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
                 >
@@ -1677,7 +1677,7 @@ export default function AuditQueuePage() {
                   aria-label="Next page"
                   // Disabled while a page loads: the cursor comes from the
                   // rows on screen, so a second click would repeat it.
-                  disabled={!hasMore || isFetching}
+                  disabled={!hasMore || (isFetching && isPlaceholderData)}
                   onClick={handleNext}
                   className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
                 >

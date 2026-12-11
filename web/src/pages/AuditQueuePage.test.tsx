@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -18,8 +18,10 @@ vi.mock("../api/client", () => ({
   },
 }));
 
-function renderWithClient(ui: React.ReactElement) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderWithClient(
+  ui: React.ReactElement,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const router = createMemoryRouter(
     [{ path: "/", element: ui }],
     { initialEntries: ["/"] },
@@ -699,5 +701,77 @@ describe("AuditQueuePage", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: /batch confirm edges/i })).not.toBeInTheDocument();
     });
+  });
+
+  it("does not dim on a background refetch, but dims while a page change loads", async () => {
+    const user = userEvent.setup();
+    const makeEntry = (i: number) => ({
+      id: 100 + i,
+      sourceNodeId: 1000 + i,
+      targetNodeId: 2000 + i,
+      relationshipType: "PROXY_OF" as const,
+      confidence: 0.6,
+      tier: 3,
+      resolver: "filename_stem",
+      evidenceJson: "{}",
+      parentAlive: true,
+      parentMissing: false,
+      sourceNode: {
+        id: 1000 + i,
+        nodeUuid: `uuid-s-${i}`,
+        fileName: `RAW_${i}.ARW`,
+        filePath: `/storage/RAW_${i}.ARW`,
+        thumbState: "READY" as const,
+      },
+      targetNode: {
+        id: 2000 + i,
+        nodeUuid: `uuid-t-${i}`,
+        fileName: `EXPORT_${i}.JPG`,
+        filePath: `/storage/EXPORT_${i}.JPG`,
+        thumbState: "READY" as const,
+      },
+    });
+    const page0 = {
+      entries: Array.from({ length: 50 }, (_, i) => makeEntry(i)),
+      total: 51,
+    };
+    const page1 = {
+      entries: [makeEntry(50)],
+      total: 51,
+    };
+    vi.mocked(api.listAuditQueue).mockResolvedValue(page0);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithClient(<AuditQueuePage />, queryClient);
+
+    const firstFile = await screen.findByText("RAW_0.ARW");
+    const list = firstFile.closest(".space-y-4");
+    expect(list).not.toBeNull();
+    expect(list).not.toHaveClass("opacity-70");
+
+    // Pause a background refetch and verify the list stays at full opacity and Next stays enabled.
+    let pendingResolve: (() => void) | null = null;
+    vi.mocked(api.listAuditQueue).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page0); }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });
+    });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(list).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause a page change and verify the list dims until the next page arrives.
+    vi.mocked(api.listAuditQueue).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(list).toHaveClass("opacity-70"));
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    pendingResolve!();
+
+    const nextFile = await screen.findByText("RAW_50.ARW");
+    expect(nextFile.closest(".space-y-4")).not.toHaveClass("opacity-70");
   });
 });

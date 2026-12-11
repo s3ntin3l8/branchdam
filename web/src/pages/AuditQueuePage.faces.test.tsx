@@ -221,6 +221,7 @@ describe("AuditQueuePage Faces tab", () => {
     });
     await waitFor(() => expect(pendingResolve).not.toBeNull());
     expect(list).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
     pendingResolve!();
     pendingResolve = null;
 
@@ -230,6 +231,7 @@ describe("AuditQueuePage Faces tab", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(list).toHaveClass("opacity-70"));
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
     pendingResolve!();
 
     const nextRow = await screen.findByTestId("face-review-row-150");
