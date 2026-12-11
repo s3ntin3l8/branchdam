@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -24,8 +24,7 @@ vi.mock("../api/client", () => ({
   },
 }));
 
-function renderPage() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
   const router = createMemoryRouter(
     [
       { path: "/audit", element: <AuditQueuePage /> },
@@ -77,9 +76,9 @@ function suggestion(overrides: Partial<LocationSuggestion> = {}): LocationSugges
 }
 
 // The Locations tab is the second panel of the audit queue page.
-async function openLocationsTab() {
+async function openLocationsTab(queryClient?: QueryClient) {
   const user = userEvent.setup();
-  renderPage();
+  renderPage(queryClient);
   await user.click(await screen.findByRole("tab", { name: "Locations" }));
   return user;
 }
@@ -263,5 +262,50 @@ describe("AuditQueuePage location suggestions", () => {
       expect(within(row).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument(),
     );
     expect(within(row).getByText("CONFIRMED")).toBeInTheDocument();
+  });
+
+  it("does not dim on a background refetch, but dims while a page change loads", async () => {
+    const page0 = {
+      suggestions: Array.from({ length: 50 }, (_, i) => suggestion({ id: 100 + i, nodeId: 1000 + i })),
+      total: 51,
+    };
+    const page1 = {
+      suggestions: [suggestion({ id: 150, nodeId: 1050 })],
+      total: 51,
+    };
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue(page0);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const user = await openLocationsTab(queryClient);
+
+    const firstRow = await screen.findByTestId("location-suggestion-row-100");
+    const list = firstRow.parentElement;
+    expect(list).not.toBeNull();
+    expect(list).not.toHaveClass("opacity-70");
+
+    // Pause a background refetch and verify the list stays at full opacity and Next stays enabled.
+    let pendingResolve: (() => void) | null = null;
+    vi.mocked(api.listLocationSuggestions).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page0); }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["location-suggestions"] });
+    });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(list).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause a page change and verify the list dims until the next page arrives.
+    vi.mocked(api.listLocationSuggestions).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(list).toHaveClass("opacity-70"));
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    pendingResolve!();
+
+    const nextRow = await screen.findByTestId("location-suggestion-row-150");
+    expect(nextRow.parentElement).not.toHaveClass("opacity-70");
   });
 });

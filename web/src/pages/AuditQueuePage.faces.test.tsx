@@ -42,8 +42,10 @@ function item(overrides: Partial<FaceReviewItem> = {}): FaceReviewItem {
   };
 }
 
-function renderAt(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function renderAt(
+  path: string,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
+) {
   const router = createMemoryRouter(
     [
       { path: "/audit", element: <AuditQueuePage /> },
@@ -59,8 +61,8 @@ function renderAt(path: string) {
   return router;
 }
 
-async function openFacesTab() {
-  const router = renderAt("/audit");
+async function openFacesTab(queryClient?: QueryClient) {
+  const router = renderAt("/audit", queryClient);
   await userEvent.click(await screen.findByRole("tab", { name: "Faces" }));
   return router;
 }
@@ -189,5 +191,108 @@ describe("AuditQueuePage Faces tab", () => {
     await userEvent.click(within(last).getByRole("button", { name: /^Confirm/ }));
     expect(await screen.findByTestId("face-review-row-100")).toBeInTheDocument();
     expect(screen.queryByText("No face matches awaiting review.")).not.toBeInTheDocument();
+  });
+
+  it("does not dim on a background refetch, but dims while a page change loads", async () => {
+    const page0 = {
+      items: Array.from({ length: 50 }, (_, i) => item({ appearanceId: 100 + i, fileName: `F${i}.MP4` })),
+      total: 51,
+    };
+    const page1 = {
+      items: [item({ appearanceId: 150, fileName: "F50.MP4" })],
+      total: 51,
+    };
+    vi.mocked(api.listFaceReview).mockResolvedValue(page0);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await openFacesTab(queryClient);
+
+    const firstRow = await screen.findByTestId("face-review-row-100");
+    const list = firstRow.closest("ul");
+    expect(list).not.toBeNull();
+    expect(list).not.toHaveClass("opacity-70");
+
+    // Pause a background refetch and verify the list stays at full opacity.
+    let pendingResolve: (() => void) | null = null;
+    vi.mocked(api.listFaceReview).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page0); }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["face-review"] });
+    });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(list).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause a page change and verify the list dims until the next page arrives.
+    vi.mocked(api.listFaceReview).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(list).toHaveClass("opacity-70"));
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    pendingResolve!();
+
+    const nextRow = await screen.findByTestId("face-review-row-150");
+    expect(nextRow.closest("ul")).not.toHaveClass("opacity-70");
+  });
+
+  it("keeps FaceNameSuggestions paging buttons enabled on a background refetch and disables them while paging", async () => {
+    const makeSuggestion = (i: number) => ({
+      id: 100 + i,
+      appearanceId: 200 + i,
+      assetId: 300 + i,
+      fileName: `SUGG_${i}.JPG`,
+      name: `Person ${i}`,
+      rationale: "",
+    });
+    const page0 = { items: Array.from({ length: 50 }, (_, i) => makeSuggestion(i)), hasMore: true };
+    const page1 = { items: Array.from({ length: 50 }, (_, i) => makeSuggestion(50 + i)), hasMore: true };
+    const page2 = { items: [makeSuggestion(100)], hasMore: false };
+
+    vi.mocked(api.listFaceNameSuggestions).mockImplementation(async (_limit, offset = 0) => {
+      if (offset === 0) return page0;
+      if (offset === 50) return page1;
+      return page2;
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await openFacesTab(queryClient);
+
+    await screen.findByTestId("face-name-suggestion-row-100");
+    // Advance to page 1 so both Previous (offset > 0) and Next (hasMore) are enabled.
+    await userEvent.click(screen.getByRole("button", { name: "Next page of face name suggestions" }));
+    await screen.findByTestId("face-name-suggestion-row-150");
+
+    const prevBtn = () => screen.getByRole("button", { name: "Previous page of face name suggestions" });
+    const nextBtn = () => screen.getByRole("button", { name: "Next page of face name suggestions" });
+    expect(prevBtn()).toBeEnabled();
+    expect(nextBtn()).toBeEnabled();
+
+    // Pause a background refetch and verify both paging buttons stay enabled.
+    let pendingResolve: (() => void) | null = null;
+    vi.mocked(api.listFaceNameSuggestions).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["face-name-suggestions"] });
+    });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(prevBtn()).toBeEnabled();
+    expect(nextBtn()).toBeEnabled();
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause a page change and verify both paging buttons are disabled until the next page arrives.
+    vi.mocked(api.listFaceNameSuggestions).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page2); }),
+    );
+    await userEvent.click(nextBtn());
+    await waitFor(() => expect(prevBtn()).toBeDisabled());
+    expect(nextBtn()).toBeDisabled();
+    pendingResolve!();
+
+    await screen.findByTestId("face-name-suggestion-row-200");
+    expect(prevBtn()).toBeEnabled();
   });
 });

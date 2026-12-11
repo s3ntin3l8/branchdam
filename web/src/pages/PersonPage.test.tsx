@@ -282,4 +282,47 @@ describe("PersonPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm proposed faces");
     expect(btn).toBeEnabled();
   });
+
+  it("does not dim or disable paging on a background refetch, but dims while a page change loads", async () => {
+    const many = Array.from({ length: APPEARANCES_PAGE_SIZE }, (_, i) => appearance({ id: 1000 + i, fileName: `C${i}.MP4` }));
+    const page0 = { cluster: { ...ANNA, count: APPEARANCES_PAGE_SIZE + 1, review: 0 }, appearances: many };
+    const page1 = {
+      cluster: { ...ANNA, count: APPEARANCES_PAGE_SIZE + 1, review: 0 },
+      appearances: [appearance({ id: 5000, fileName: "LAST.MP4" })],
+    };
+    let pendingResolve: (() => void) | null = null;
+    vi.mocked(api.getFaceCluster).mockResolvedValue(page0);
+
+    const queryClient = renderPerson();
+    const firstItem = await screen.findByTestId("appearance-1000");
+    const list = firstItem.closest("ul");
+    expect(list).not.toBeNull();
+    expect(list).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+
+    // Pause the background refetch and verify no dimming, no loading screen, and Next stays enabled.
+    vi.mocked(api.getFaceCluster).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page0); }),
+    );
+    void queryClient.invalidateQueries({ queryKey: ["face-cluster"] });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(screen.queryByText("Loading person…")).not.toBeInTheDocument();
+    expect(list).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause the page change and verify the list dims and Previous is disabled until page 1 arrives.
+    vi.mocked(api.getFaceCluster).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(list).toHaveClass("opacity-70"));
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    pendingResolve!();
+
+    const lastItem = await screen.findByTestId("appearance-5000");
+    expect(lastItem.closest("ul")).not.toHaveClass("opacity-70");
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+  });
 });
