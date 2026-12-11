@@ -383,3 +383,14 @@ func TestIsTelemetry(t *testing.T) {
 		}
 	})
 }
+
+func TestParseFirstPoint_ZeroBracketFallsThroughToLegacyGPS(t *testing.T) {
+	text := "1\n00:00:00,000 --> 00:00:00,033\n[latitude: 0.000000] [longitude: 0.000000] GPS(-81.123456,30.123456,10.0)\n"
+	p, err := ParseFirstPoint(strings.NewReader(text))
+	if err != nil {
+		t.Fatalf("ParseFirstPoint: %v", err)
+	}
+	if p.Latitude != 30.123456 || p.Longitude != -81.123456 {
+		t.Errorf("got (%v, %v), want (30.123456, -81.123456)", p.Latitude, p.Longitude)
+	}
+}

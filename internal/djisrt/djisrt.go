@@ -235,15 +235,21 @@ func parseSRTTimeMs(line string) (int64, bool) {
 
 // parseTelemetryCoords extracts syntactically valid, in-range coordinates
 // (including (0, 0) pre-lock placeholders) from a single telemetry line in
-// either supported format.
+// either supported format. If the bracketed pair is a (0, 0) placeholder, it
+// still checks the legacy GPS(...) form before returning (0, 0) so a line
+// carrying both keeps the legacy fix.
 func parseTelemetryCoords(text string) (lat, lon float64, relAlt *float64, ok bool) {
+	hasZero := false
 	latM := latBracketRe.FindStringSubmatch(text)
 	lonM := lonBracketRe.FindStringSubmatch(text)
 	if latM != nil && lonM != nil {
 		lat, errLat := strconv.ParseFloat(latM[1], 64)
 		lon, errLon := strconv.ParseFloat(lonM[1], 64)
 		if errLat == nil && errLon == nil && inRange(lat, lon) {
-			return lat, lon, nil, true
+			if lat != 0 || lon != 0 {
+				return lat, lon, nil, true
+			}
+			hasZero = true
 		}
 	}
 
@@ -251,14 +257,20 @@ func parseTelemetryCoords(text string) (lat, lon float64, relAlt *float64, ok bo
 		lon, errLon := strconv.ParseFloat(m[1], 64)
 		lat, errLat := strconv.ParseFloat(m[2], 64)
 		if errLat == nil && errLon == nil && inRange(lat, lon) {
-			var altPtr *float64
-			if alt, err := strconv.ParseFloat(m[3], 64); err == nil {
-				altPtr = &alt
+			if lat != 0 || lon != 0 {
+				var altPtr *float64
+				if alt, err := strconv.ParseFloat(m[3], 64); err == nil {
+					altPtr = &alt
+				}
+				return lat, lon, altPtr, true
 			}
-			return lat, lon, altPtr, true
+			hasZero = true
 		}
 	}
 
+	if hasZero {
+		return 0, 0, nil, true
+	}
 	return 0, 0, nil, false
 }
 
