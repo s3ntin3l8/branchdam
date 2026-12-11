@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { FaceAppearance } from "../api/types";
 import { FaceCrop, NameEditor, PersonPickerDialog, Toast } from "../components/faces";
 import { faceTimeRange, personLabel } from "../lib/faceFormat";
-import { useFaceCluster, useFaceClusters, useMoveFace, useNameFaceCluster, useRejectFace } from "../hooks/queries";
+import { useConfirmFace, useFaceCluster, useFaceClusters, useMoveFace, useNameFaceCluster, useRejectFace, useReviewFacesBulk } from "../hooks/queries";
 
 // One person's faces (/people/:id): each clip they appear in, with what to
 // do when face recognition got it wrong.
@@ -24,6 +24,7 @@ export default function PersonPage() {
   const data = fetched?.cluster.id === id ? fetched : undefined;
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
   const rename = useNameFaceCluster();
+  const bulk = useReviewFacesBulk();
   const [editing, setEditing] = useState(false);
   // A merge from the People page lands here with its toast in the router state.
   const [toast, setToast] = useState<string>(() => (location.state as { toast?: string } | null)?.toast ?? "");
@@ -47,6 +48,7 @@ export default function PersonPage() {
     );
   }
   const { cluster, appearances } = data;
+  const proposedIds = appearances.filter((a) => a.state === "NEEDS_REVIEW").map((a) => a.id);
   const label = personLabel(cluster.name);
   // Every listed face: the assigned ones (count) and the proposals (review).
   const total = cluster.count + cluster.review;
@@ -72,6 +74,21 @@ export default function PersonPage() {
     );
   };
 
+  const confirmAllProposed = () => {
+    bulk.mutate(
+      { ids: proposedIds, action: "confirm" },
+      {
+        onSuccess: (res) => {
+          const skipped = res?.skipped?.length ?? 0;
+          setToast(
+            `${res?.done ?? 0} confirmed` +
+              (skipped > 0 ? `, ${skipped} skipped (no longer awaiting review)` : ""),
+          );
+        },
+      },
+    );
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <Link to="/people" className="text-sm text-indigo-400 hover:underline">
@@ -79,7 +96,7 @@ export default function PersonPage() {
       </Link>
       <div className="flex flex-wrap items-center gap-4">
         <FaceCrop appearanceId={cluster.coverAppearanceId} className="h-16 w-16" />
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-44 flex-1 space-y-1">
           {editing ? (
             <NameEditor
               label={`Name for ${label}`}
@@ -112,7 +129,22 @@ export default function PersonPage() {
               Could not rename: {String(rename.error)}
             </p>
           )}
+          {bulk.isError && (
+            <p role="alert" className="text-xs text-red-400">
+              Could not confirm proposed faces: {String(bulk.error)}
+            </p>
+          )}
         </div>
+        {cluster.review > 0 && (
+          <button
+            type="button"
+            disabled={bulk.isPending || proposedIds.length === 0}
+            onClick={confirmAllProposed}
+            className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+          >
+            Confirm all proposed ({proposedIds.length})
+          </button>
+        )}
       </div>
 
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
@@ -176,9 +208,11 @@ function AppearanceCard({
   clusterId: number;
   named: import("../api/types").FaceCluster[];
 }) {
+  const confirm = useConfirmFace();
   const reject = useRejectFace();
   const move = useMoveFace();
   const [moving, setMoving] = useState(false);
+  const pending = confirm.isPending || reject.isPending;
   const range = faceTimeRange(a.firstMs, a.lastMs);
   // The player has no start-time parameter, so the link opens the asset.
   const href = `/assets/${a.assetId}`;
@@ -196,9 +230,20 @@ function AppearanceCard({
         {a.state === "NEEDS_REVIEW" && <span className="text-amber-300">Proposed ({Math.round(a.similarity * 100)}%)</span>}
       </p>
       <div className="mt-auto flex flex-wrap gap-1.5 text-xs">
+        {a.state === "NEEDS_REVIEW" && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => confirm.mutate(a.id)}
+            aria-label={`Confirm (${a.fileName})`}
+            className="rounded bg-emerald-700 px-2 py-1 text-white hover:bg-emerald-600 disabled:opacity-50"
+          >
+            Confirm
+          </button>
+        )}
         <button
           type="button"
-          disabled={reject.isPending}
+          disabled={pending}
           onClick={() => reject.mutate(a.id)}
           aria-label={`Not this person (${a.fileName})`}
           className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
@@ -214,9 +259,9 @@ function AppearanceCard({
           Move to…
         </button>
       </div>
-      {(reject.isError || move.isError) && (
+      {(confirm.isError || reject.isError || move.isError) && (
         <p role="alert" className="text-xs text-red-400">
-          {String(reject.error ?? move.error)}
+          {String(confirm.error ?? reject.error ?? move.error)}
         </p>
       )}
       {moving && (

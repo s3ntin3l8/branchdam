@@ -12,8 +12,10 @@ vi.mock("../api/client", () => ({
     listFaceClusters: vi.fn(),
     getFaceCluster: vi.fn(),
     nameFaceCluster: vi.fn(),
+    confirmFace: vi.fn(),
     rejectFace: vi.fn(),
     moveFace: vi.fn(),
+    reviewFacesBulk: vi.fn(),
     faceCropUrl: (id: number) => `/api/v1/faces/appearances/${id}/crop`,
   },
 }));
@@ -196,5 +198,66 @@ describe("PersonPage", () => {
     await waitFor(() => expect(within(dialog).queryByRole("option", { name: "Ben" })).not.toBeInTheDocument());
     expect(within(dialog).getByRole("button", { name: "Move" })).toBeDisabled();
     expect(api.moveFace).not.toHaveBeenCalled();
+  });
+
+  it("confirms a proposed face and hides Confirm on assigned faces", async () => {
+    vi.mocked(api.confirmFace).mockResolvedValue({ ok: true });
+    renderPerson();
+    const assigned = await screen.findByTestId("appearance-11");
+    expect(within(assigned).queryByRole("button", { name: /^Confirm/ })).not.toBeInTheDocument();
+
+    const proposed = screen.getByTestId("appearance-12");
+    await userEvent.click(within(proposed).getByRole("button", { name: "Confirm (DSC01401.RAF)" }));
+    await waitFor(() => expect(api.confirmFace).toHaveBeenCalledWith(12));
+    await waitFor(() => expect(vi.mocked(api.getFaceCluster).mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("disables Confirm while pending and shows confirm errors on the card", async () => {
+    let rejectConfirm: (e: Error) => void = () => {};
+    vi.mocked(api.confirmFace).mockReturnValue(new Promise((_, rej) => (rejectConfirm = rej)));
+    renderPerson();
+    const proposed = await screen.findByTestId("appearance-12");
+    const btn = within(proposed).getByRole("button", { name: "Confirm (DSC01401.RAF)" });
+    await userEvent.click(btn);
+    expect(btn).toBeDisabled();
+    rejectConfirm(new Error("confirm failed"));
+    expect(await within(proposed).findByRole("alert")).toHaveTextContent("confirm failed");
+    expect(btn).toBeEnabled();
+  });
+
+  it("confirms all proposed faces on the current page and shows the toast with skipped count", async () => {
+    vi.mocked(api.getFaceCluster).mockResolvedValue({
+      cluster: { ...ANNA, review: 2 },
+      appearances: [
+        appearance({ id: 12, assetId: 10, fileName: "DSC01401.RAF", state: "NEEDS_REVIEW", assignedBy: undefined, similarity: 0.55 }),
+        appearance({ id: 13, assetId: 11, fileName: "DSC01402.RAF", state: "NEEDS_REVIEW", assignedBy: undefined, similarity: 0.52 }),
+        appearance({ id: 11, assetId: 9, fileName: "A001.MP4", state: "ASSIGNED" }),
+      ],
+    });
+    vi.mocked(api.reviewFacesBulk).mockResolvedValue({ done: 1, skipped: [13] });
+    renderPerson();
+    const bulkBtn = await screen.findByRole("button", { name: "Confirm all proposed (2)" });
+    await userEvent.click(bulkBtn);
+    await waitFor(() => expect(api.reviewFacesBulk).toHaveBeenCalledWith([12, 13], "confirm"));
+    expect(await screen.findByText("1 confirmed, 1 skipped (no longer awaiting review)")).toBeInTheDocument();
+  });
+
+  it("omits the skipped wording in the toast when nothing was skipped", async () => {
+    vi.mocked(api.reviewFacesBulk).mockResolvedValue({ done: 1, skipped: [] });
+    renderPerson();
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm all proposed (1)" }));
+    await waitFor(() => expect(api.reviewFacesBulk).toHaveBeenCalledWith([12], "confirm"));
+    expect(await screen.findByText("1 confirmed")).toBeInTheDocument();
+    expect(screen.queryByText(/skipped/)).not.toBeInTheDocument();
+  });
+
+  it("hides Confirm all when cluster.review is 0", async () => {
+    vi.mocked(api.getFaceCluster).mockResolvedValue({
+      cluster: { ...ANNA, review: 0 },
+      appearances: [appearance()],
+    });
+    renderPerson();
+    await screen.findByRole("heading", { name: "Anna" });
+    expect(screen.queryByRole("button", { name: /Confirm all proposed/ })).not.toBeInTheDocument();
   });
 });
