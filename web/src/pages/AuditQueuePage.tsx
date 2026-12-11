@@ -1000,7 +1000,7 @@ function parseTrail(raw: string | null): number[] {
 // rejects each one; a selection can be decided in bulk.
 function LocationSuggestionsPanel() {
   const [offset, setOffset] = useState(0);
-  const { data, isLoading, isError, isFetching } = useLocationSuggestions({
+  const { data, isLoading, isError, isFetching, isPlaceholderData } = useLocationSuggestions({
     limit: PAGE_SIZE,
     offset,
   });
@@ -1124,7 +1124,7 @@ function LocationSuggestionsPanel() {
       {suggestions.length === 0 ? (
         <p className="text-neutral-500">No location suggestions awaiting review.</p>
       ) : (
-        <div className={`space-y-4 ${isFetching ? "opacity-70" : ""}`}>
+        <div className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
           {suggestions.map((s) => (
             <LocationSuggestionRow
               key={s.id}
@@ -1291,7 +1291,7 @@ export default function AuditQueuePage() {
     }),
     [tierFilter, resolverFilter, relFilter, minConfFilter, reviewSourceFilter]
   );
-  const { data, isLoading, isError, isFetching } = useAuditQueue({ limit: PAGE_SIZE, beforeId, ...filterParams });
+  const { data, isLoading, isError, isFetching, isPlaceholderData } = useAuditQueue({ limit: PAGE_SIZE, beforeId, ...filterParams });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [batchAction, setBatchAction] = useState<ReviewAction | null>(null);
 
@@ -1639,7 +1639,7 @@ export default function AuditQueuePage() {
           )
         ) : (
           <>
-            <div className={`space-y-4 ${isFetching ? "opacity-70" : ""}`}>
+            <div className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
               {entries.map((e) => (
                 <AuditRow
                   key={e.id}

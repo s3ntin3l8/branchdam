@@ -27,7 +27,7 @@ export default function FaceReviewPanel() {
 
 function FaceMatchReview() {
   const [offset, setOffset] = useState(0);
-  const { data, isLoading, isError, isFetching } = useFaceReview(PAGE_SIZE, offset);
+  const { data, isLoading, isError, isFetching, isPlaceholderData } = useFaceReview(PAGE_SIZE, offset);
   const bulk = useReviewFacesBulk();
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [summary, setSummary] = useState("");
@@ -133,7 +133,7 @@ function FaceMatchReview() {
       {items.length === 0 ? (
         <p className="text-neutral-500">No face matches awaiting review.</p>
       ) : (
-        <ul className={`space-y-3 ${isFetching ? "opacity-70" : ""}`}>
+        <ul className={`space-y-3 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
           {items.map((item) => (
             <FaceReviewRow
               key={item.appearanceId}

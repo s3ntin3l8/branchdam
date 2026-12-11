@@ -42,8 +42,10 @@ function item(overrides: Partial<FaceReviewItem> = {}): FaceReviewItem {
   };
 }
 
-function renderAt(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function renderAt(
+  path: string,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
+) {
   const router = createMemoryRouter(
     [
       { path: "/audit", element: <AuditQueuePage /> },
@@ -59,8 +61,8 @@ function renderAt(path: string) {
   return router;
 }
 
-async function openFacesTab() {
-  const router = renderAt("/audit");
+async function openFacesTab(queryClient?: QueryClient) {
+  const router = renderAt("/audit", queryClient);
   await userEvent.click(await screen.findByRole("tab", { name: "Faces" }));
   return router;
 }
@@ -189,5 +191,48 @@ describe("AuditQueuePage Faces tab", () => {
     await userEvent.click(within(last).getByRole("button", { name: /^Confirm/ }));
     expect(await screen.findByTestId("face-review-row-100")).toBeInTheDocument();
     expect(screen.queryByText("No face matches awaiting review.")).not.toBeInTheDocument();
+  });
+
+  it("does not dim on a background refetch, but dims while a page change loads", async () => {
+    const page0 = {
+      items: Array.from({ length: 50 }, (_, i) => item({ appearanceId: 100 + i, fileName: `F${i}.MP4` })),
+      total: 51,
+    };
+    const page1 = {
+      items: [item({ appearanceId: 150, fileName: "F50.MP4" })],
+      total: 51,
+    };
+    vi.mocked(api.listFaceReview).mockResolvedValue(page0);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await openFacesTab(queryClient);
+
+    const firstRow = await screen.findByTestId("face-review-row-100");
+    const list = firstRow.closest("ul");
+    expect(list).not.toBeNull();
+    expect(list).not.toHaveClass("opacity-70");
+
+    // Pause a background refetch and verify the list stays at full opacity.
+    let pendingResolve: (() => void) | null = null;
+    vi.mocked(api.listFaceReview).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page0); }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["face-review"] });
+    });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(list).not.toHaveClass("opacity-70");
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause a page change and verify the list dims until the next page arrives.
+    vi.mocked(api.listFaceReview).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(list).toHaveClass("opacity-70"));
+    pendingResolve!();
+
+    const nextRow = await screen.findByTestId("face-review-row-150");
+    expect(nextRow.closest("ul")).not.toHaveClass("opacity-70");
   });
 });

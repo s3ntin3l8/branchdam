@@ -18,7 +18,7 @@ export default function PersonPage() {
   // surviving id starts again from its first page.
   const [page, setPage] = useState({ id, offset: 0 });
   const offset = page.id === id ? page.offset : 0;
-  const { data: fetched, isLoading, isError, error, isFetching } = useFaceCluster(id, APPEARANCES_PAGE_SIZE, offset);
+  const { data: fetched, isLoading, isError, error, isFetching, isPlaceholderData } = useFaceCluster(id, APPEARANCES_PAGE_SIZE, offset);
   // keepPreviousData holds the last page while the next loads; never show
   // another person's faces under this one's id.
   const data = fetched?.cluster.id === id ? fetched : undefined;
@@ -157,7 +157,7 @@ export default function PersonPage() {
       ) : appearances.length === 0 ? (
         <p className="text-neutral-400">No faces left for this person.</p>
       ) : (
-        <ul className={`grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4 ${isFetching ? "opacity-70" : ""}`}>
+        <ul className={`grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
           {appearances.map((a) => (
             <AppearanceCard
               key={a.id}
@@ -178,7 +178,7 @@ export default function PersonPage() {
             <button
               type="button"
               aria-label="Previous page"
-              disabled={offset === 0 || isFetching}
+              disabled={offset === 0 || (isFetching && isPlaceholderData)}
               onClick={() => setPage({ id, offset: Math.max(0, offset - APPEARANCES_PAGE_SIZE) })}
               className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
             >
@@ -187,7 +187,7 @@ export default function PersonPage() {
             <button
               type="button"
               aria-label="Next page"
-              disabled={!hasMore || isFetching}
+              disabled={!hasMore || (isFetching && isPlaceholderData)}
               onClick={() => setPage({ id, offset: offset + APPEARANCES_PAGE_SIZE })}
               className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
             >
