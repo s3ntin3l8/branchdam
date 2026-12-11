@@ -89,6 +89,26 @@ var (
 	gpsParenRe = regexp.MustCompile(`(?i)GPS\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)`)
 )
 
+// IsTelemetry reports whether r contains DJI flight-telemetry cues in either
+// supported format (bracketed [latitude: ...] [longitude: ...] or legacy
+// GPS(longitude,latitude,altitude)), whether or not the cues carry a valid
+// non-zero GPS fix. Returns false for plain subtitle text or empty input.
+func IsTelemetry(r io.Reader) (bool, error) {
+	scanner := bufio.NewScanner(r)
+	buf := make([]byte, 0, 4096)
+	scanner.Buffer(buf, 1<<20)
+
+	for scanner.Scan() {
+		if _, _, _, ok := parseTelemetryCoords(scanner.Text()); ok {
+			return true, nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return false, fmt.Errorf("djisrt: read: %w", err)
+	}
+	return false, nil
+}
+
 // ParseFirstPoint reads a DJI .srt sidecar from r and returns the first GPS
 // point found in file order. Returns ErrNoGPSData if the file parses (or at
 // least reads) fine but no recognizable coordinate ever appears -- a
@@ -213,42 +233,49 @@ func parseSRTTimeMs(line string) (int64, bool) {
 	return ((h*3600+min*60+sec)*1000 + ms), true
 }
 
-// extractFrame parses a single telemetry line into a Frame at offsetMs.
-func extractFrame(text string, offsetMs int64) (Frame, bool) {
+// parseTelemetryCoords extracts syntactically valid, in-range coordinates
+// (including (0, 0) pre-lock placeholders) from a single telemetry line in
+// either supported format.
+func parseTelemetryCoords(text string) (lat, lon float64, relAlt *float64, ok bool) {
 	latM := latBracketRe.FindStringSubmatch(text)
 	lonM := lonBracketRe.FindStringSubmatch(text)
 	if latM != nil && lonM != nil {
 		lat, errLat := strconv.ParseFloat(latM[1], 64)
 		lon, errLon := strconv.ParseFloat(lonM[1], 64)
-		if errLat == nil && errLon == nil && isValidFix(lat, lon) {
-			f := Frame{
-				TimeOffsetMs: offsetMs,
-				Latitude:     lat,
-				Longitude:    lon,
-			}
-			populateOptionalFields(&f, text)
-			return f, true
+		if errLat == nil && errLon == nil && inRange(lat, lon) {
+			return lat, lon, nil, true
 		}
 	}
 
 	if m := gpsParenRe.FindStringSubmatch(text); m != nil {
 		lon, errLon := strconv.ParseFloat(m[1], 64)
 		lat, errLat := strconv.ParseFloat(m[2], 64)
-		if errLat == nil && errLon == nil && isValidFix(lat, lon) {
-			f := Frame{
-				TimeOffsetMs: offsetMs,
-				Latitude:     lat,
-				Longitude:    lon,
-			}
+		if errLat == nil && errLon == nil && inRange(lat, lon) {
+			var altPtr *float64
 			if alt, err := strconv.ParseFloat(m[3], 64); err == nil {
-				f.RelAlt = &alt
+				altPtr = &alt
 			}
-			populateOptionalFields(&f, text)
-			return f, true
+			return lat, lon, altPtr, true
 		}
 	}
 
-	return Frame{}, false
+	return 0, 0, nil, false
+}
+
+// extractFrame parses a single telemetry line into a Frame at offsetMs.
+func extractFrame(text string, offsetMs int64) (Frame, bool) {
+	lat, lon, relAlt, ok := parseTelemetryCoords(text)
+	if !ok || !isValidFix(lat, lon) {
+		return Frame{}, false
+	}
+	f := Frame{
+		TimeOffsetMs: offsetMs,
+		Latitude:     lat,
+		Longitude:    lon,
+		RelAlt:       relAlt,
+	}
+	populateOptionalFields(&f, text)
+	return f, true
 }
 
 func populateOptionalFields(f *Frame, text string) {
@@ -303,8 +330,12 @@ func extractPoint(text string) (Point, bool) {
 //     the aircraft's actual first fix later in the same file. A genuine
 //     (0,0) fix (Gulf of Guinea) is not a plausible drone flight location,
 //     so this heuristic costs nothing in practice.
+func inRange(lat, lon float64) bool {
+	return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+}
+
 func isValidFix(lat, lon float64) bool {
-	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+	if !inRange(lat, lon) {
 		return false
 	}
 	if lat == 0 && lon == 0 {

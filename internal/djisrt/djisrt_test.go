@@ -321,3 +321,65 @@ func TestDownsample_DuplicateTrailingTimestamp(t *testing.T) {
 		t.Errorf("2-frame duplicate = %+v, want single frame with Lat 30.1", twoSame)
 	}
 }
+
+func TestIsTelemetry(t *testing.T) {
+	fixtures := []struct {
+		name string
+		want bool
+	}{
+		{name: "sample.srt", want: true},
+		{name: "sample_track.srt", want: true},
+		{name: "sample_prelock_zero.srt", want: true},
+		{name: "sample_legacy_gps_paren.srt", want: true},
+		{name: "sample_nofix.srt", want: true},
+		{name: "sample_subtitle.srt", want: false},
+	}
+
+	for _, tc := range fixtures {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := os.Open(filepath.Join("testdata", tc.name))
+			if err != nil {
+				t.Fatalf("open fixture: %v", err)
+			}
+			defer func() { _ = f.Close() }()
+
+			got, err := IsTelemetry(f)
+			if err != nil {
+				t.Fatalf("IsTelemetry: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("IsTelemetry(%s) = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("empty input is false", func(t *testing.T) {
+		got, err := IsTelemetry(strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("IsTelemetry: %v", err)
+		}
+		if got {
+			t.Error("IsTelemetry(empty) = true, want false")
+		}
+	})
+
+	t.Run("legacy GPS(0,0,0) is true", func(t *testing.T) {
+		got, err := IsTelemetry(strings.NewReader("1\n00:00:00,000 --> 00:00:00,033\nGPS(0.000000,0.000000,0.0)\n"))
+		if err != nil {
+			t.Fatalf("IsTelemetry: %v", err)
+		}
+		if !got {
+			t.Error("IsTelemetry(GPS(0,0,0)) = false, want true")
+		}
+	})
+
+	t.Run("out-of-range coordinates are false", func(t *testing.T) {
+		got, err := IsTelemetry(strings.NewReader("1\n00:00:00,000 --> 00:00:00,033\n[latitude: 95.0] [longitude: 10.0]\n"))
+		if err != nil {
+			t.Fatalf("IsTelemetry: %v", err)
+		}
+		if got {
+			t.Error("IsTelemetry(out of range) = true, want false")
+		}
+	})
+}
