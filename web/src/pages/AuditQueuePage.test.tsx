@@ -733,11 +733,15 @@ describe("AuditQueuePage", () => {
     });
     const page0 = {
       entries: Array.from({ length: 50 }, (_, i) => makeEntry(i)),
-      total: 51,
+      total: 101,
     };
     const page1 = {
-      entries: [makeEntry(50)],
-      total: 51,
+      entries: Array.from({ length: 50 }, (_, i) => makeEntry(50 + i)),
+      total: 101,
+    };
+    const page2 = {
+      entries: [makeEntry(100)],
+      total: 101,
     };
     vi.mocked(api.listAuditQueue).mockResolvedValue(page0);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -770,8 +774,40 @@ describe("AuditQueuePage", () => {
     await waitFor(() => expect(list).toHaveClass("opacity-70"));
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
     pendingResolve!();
+    pendingResolve = null;
 
-    const nextFile = await screen.findByText("RAW_50.ARW");
-    expect(nextFile.closest(".space-y-4")).not.toHaveClass("opacity-70");
+    const page2File = await screen.findByText("RAW_50.ARW");
+    expect(page2File.closest(".space-y-4")).not.toHaveClass("opacity-70");
+
+    // On page 2, First page and Previous page are enabled; verify they stay enabled on a background refetch.
+    const firstBtn = () => screen.getByRole("button", { name: "First page" });
+    const prevBtn = () => screen.getByRole("button", { name: "Previous page" });
+    expect(firstBtn()).toBeEnabled();
+    expect(prevBtn()).toBeEnabled();
+
+    vi.mocked(api.listAuditQueue).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });
+    });
+    await waitFor(() => expect(pendingResolve).not.toBeNull());
+    expect(firstBtn()).toBeEnabled();
+    expect(prevBtn()).toBeEnabled();
+    pendingResolve!();
+    pendingResolve = null;
+
+    // Pause a page change to page 3 and verify First page and Previous page are disabled until it resolves.
+    vi.mocked(api.listAuditQueue).mockImplementationOnce(
+      () => new Promise((r) => { pendingResolve = () => r(page2); }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(firstBtn()).toBeDisabled());
+    expect(prevBtn()).toBeDisabled();
+    pendingResolve!();
+
+    await screen.findByText("RAW_100.ARW");
+    expect(firstBtn()).toBeEnabled();
+    expect(prevBtn()).toBeEnabled();
   });
 });
