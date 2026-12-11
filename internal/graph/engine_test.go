@@ -980,9 +980,10 @@ func TestFilenameStemProxyExtNeverOverridesIndexAnchorInvariant(t *testing.T) {
 	})
 }
 
-// TestFilenameStemDJISRTLinking tests issue #251: .srt flight-telemetry sidecars
-// are content-sniffed using djisrt.ParseFirstPoint before proposing PROXY_OF edges,
-// preventing ordinary movie subtitles from generating spurious graph links.
+// TestFilenameStemDJISRTLinking tests issue #251 and #986: .srt flight-telemetry
+// sidecars are content-sniffed using djisrt.IsTelemetry before proposing
+// PROXY_OF edges (preventing ordinary movie subtitles from generating spurious
+// graph links), while djisrt.ParseFirstPoint supplies optional GPS evidence.
 func TestFilenameStemDJISRTLinking(t *testing.T) {
 	capturedAt := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
 
@@ -1026,6 +1027,21 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 		}
 		if edges[0].Confidence != 0.90 || edges[0].ReviewState != "AUTO_ACCEPTED" {
 			t.Errorf("telemetry match got confidence %v and state %q, want 0.90 and AUTO_ACCEPTED", edges[0].Confidence, edges[0].ReviewState)
+		}
+
+		var ev map[string]map[string]any
+		if err := json.Unmarshal([]byte(edges[0].EvidenceJson), &ev); err != nil {
+			t.Fatalf("unmarshal evidence_json: %v", err)
+		}
+		stemEv, ok := ev["filename_stem"]
+		if !ok {
+			t.Fatalf("evidence_json missing filename_stem key: %s", edges[0].EvidenceJson)
+		}
+		if stemEv["dji_telemetry"] != true {
+			t.Errorf("dji_telemetry = %v, want true", stemEv["dji_telemetry"])
+		}
+		if stemEv["gps_latitude"] != 30.123456 || stemEv["gps_longitude"] != -81.123456 {
+			t.Errorf("gps = (%v, %v), want (30.123456, -81.123456)", stemEv["gps_latitude"], stemEv["gps_longitude"])
 		}
 
 		// Resolving video in sequence converges on the same edge without cycle error.

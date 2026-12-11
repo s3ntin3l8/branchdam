@@ -316,6 +316,11 @@ func extractPoint(text string) (Point, bool) {
 	return Point{Latitude: f.Latitude, Longitude: f.Longitude}, true
 }
 
+// inRange reports whether lat/lon are valid signed decimal degrees, including (0,0).
+func inRange(lat, lon float64) bool {
+	return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+}
+
 // isValidFix rejects two classes of syntactically-parsed-but-unusable
 // coordinates:
 //
@@ -330,10 +335,6 @@ func extractPoint(text string) (Point, bool) {
 //     the aircraft's actual first fix later in the same file. A genuine
 //     (0,0) fix (Gulf of Guinea) is not a plausible drone flight location,
 //     so this heuristic costs nothing in practice.
-func inRange(lat, lon float64) bool {
-	return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
-}
-
 func isValidFix(lat, lon float64) bool {
 	if !inRange(lat, lon) {
 		return false
