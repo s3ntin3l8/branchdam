@@ -321,7 +321,9 @@ SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a
 FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
 WHERE a.cluster_id = ?1
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
-ORDER BY a.state = 'NEEDS_REVIEW', a.best_score DESC, a.id
+ORDER BY a.state <> 'NEEDS_REVIEW',
+         CASE WHEN a.state = 'NEEDS_REVIEW' THEN a.similarity ELSE a.best_score END DESC,
+         a.id
 LIMIT ?2 OFFSET ?3;
 
 -- name: ListNodeFaceAppearances :many

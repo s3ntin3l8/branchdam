@@ -787,6 +787,9 @@ type Querier interface {
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
+	// All writes to face_clusters and face_appearances must go through
+	// internal/faces/store.go so the worker's clusterGen snapshot invalidation
+	// stays accurate.
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error

@@ -654,6 +654,7 @@ func (q *Queries) InsertFaceAppearance(ctx context.Context, arg InsertFaceAppear
 }
 
 const insertFaceCluster = `-- name: InsertFaceCluster :one
+
 INSERT INTO face_clusters (person_name, embedding_sum, n) VALUES (?1, ?2, ?3)
 RETURNING id
 `
@@ -664,6 +665,9 @@ type InsertFaceClusterParams struct {
 	N            int64
 }
 
+// All writes to face_clusters and face_appearances must go through
+// internal/faces/store.go so the worker's clusterGen snapshot invalidation
+// stays accurate.
 func (q *Queries) InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, insertFaceCluster, arg.PersonName, arg.EmbeddingSum, arg.N)
 	var id int64
@@ -880,7 +884,9 @@ SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a
 FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
 WHERE a.cluster_id = ?1
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
-ORDER BY a.state = 'NEEDS_REVIEW', a.best_score DESC, a.id
+ORDER BY a.state <> 'NEEDS_REVIEW',
+         CASE WHEN a.state = 'NEEDS_REVIEW' THEN a.similarity ELSE a.best_score END DESC,
+         a.id
 LIMIT ?2 OFFSET ?3
 `
 

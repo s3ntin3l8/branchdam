@@ -546,3 +546,75 @@ func TestFaceRematchRoute(t *testing.T) {
 	}
 	assert.True(t, found, "face.rematch audit row")
 }
+
+func TestFaceClusterAppearancesProposalsFirst(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+
+	var clusterID int64
+	var assignedLow, assignedHigh, reviewLow, reviewHigh int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "f", RootPath: t.TempDir(), Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		emb := faceVec(1).Encode()
+		clusterID, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+			PersonName:   sql.NullString{String: "Anna", Valid: true},
+			EmbeddingSum: emb, N: 2,
+		})
+		if err != nil {
+			return err
+		}
+		mkApp := func(idx int, state string, bestScore, sim float64) (int64, error) {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198dddd-0000-7000-8000-00000000000%d", idx),
+				StorageLocationID: loc.ID,
+				FilePath:          fmt.Sprintf("/archive/p%d.mov", idx),
+				FileName:          fmt.Sprintf("p%d.mov", idx),
+				FileExt:           "mov",
+				IndexingStatus:    "INDEXED_FULL",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			if err != nil {
+				return 0, err
+			}
+			var assignedBy sql.NullString
+			if state == faces.StateAssigned {
+				assignedBy = sql.NullString{String: "auto", Valid: true}
+			}
+			return q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
+				NodeID: n.ID, ClusterID: sql.NullInt64{Int64: clusterID, Valid: true},
+				Embedding: emb, BestScore: bestScore, BestFrameMs: 1000,
+				X1: 0.1, Y1: 0.1, X2: 0.3, Y2: 0.3, FirstMs: 0, LastMs: 2000, Frames: 1,
+				State: state, AssignedBy: assignedBy, Similarity: sim, Model: "buffalo_l",
+			})
+		}
+		// Insert assigned faces first (higher best_score) so id order alone would put them first.
+		if assignedHigh, err = mkApp(1, faces.StateAssigned, 0.95, 0.85); err != nil {
+			return err
+		}
+		if assignedLow, err = mkApp(2, faces.StateAssigned, 0.70, 0.80); err != nil {
+			return err
+		}
+		if reviewLow, err = mkApp(3, faces.StateNeedsReview, 0.60, 0.48); err != nil {
+			return err
+		}
+		reviewHigh, err = mkApp(4, faces.StateNeedsReview, 0.50, 0.55)
+		return err
+	})
+	require.NoError(t, err)
+
+	out := getJSON[struct {
+		Cluster     faceClusterDTO      `json:"cluster"`
+		Appearances []faceAppearanceDTO `json:"appearances"`
+	}](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/faces/clusters/%d", clusterID), cookie, nil))
+
+	require.Len(t, out.Appearances, 4)
+	assert.Equal(t, []int64{reviewHigh, reviewLow, assignedHigh, assignedLow}, []int64{
+		out.Appearances[0].ID, out.Appearances[1].ID, out.Appearances[2].ID, out.Appearances[3].ID,
+	})
+}
