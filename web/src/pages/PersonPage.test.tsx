@@ -260,4 +260,26 @@ describe("PersonPage", () => {
     await screen.findByRole("heading", { name: "Anna" });
     expect(screen.queryByRole("button", { name: /Confirm all proposed/ })).not.toBeInTheDocument();
   });
+
+  it("hides Confirm all when the current page has no proposed faces", async () => {
+    vi.mocked(api.getFaceCluster).mockResolvedValue({
+      cluster: { ...ANNA, review: 5 },
+      appearances: [appearance()],
+    });
+    renderPerson();
+    await screen.findByRole("heading", { name: "Anna" });
+    expect(screen.queryByRole("button", { name: /Confirm all proposed/ })).not.toBeInTheDocument();
+  });
+
+  it("disables Confirm all while pending and shows bulk errors in the header", async () => {
+    let rejectBulk: (e: Error) => void = () => {};
+    vi.mocked(api.reviewFacesBulk).mockReturnValue(new Promise((_, rej) => (rejectBulk = rej)));
+    renderPerson();
+    const btn = await screen.findByRole("button", { name: "Confirm all proposed (1)" });
+    await userEvent.click(btn);
+    expect(btn).toBeDisabled();
+    rejectBulk(new Error("bulk failed"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm proposed faces");
+    expect(btn).toBeEnabled();
+  });
 });

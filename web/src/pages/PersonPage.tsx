@@ -48,7 +48,8 @@ export default function PersonPage() {
     );
   }
   const { cluster, appearances } = data;
-  const proposedIds = appearances.filter((a) => a.state === "NEEDS_REVIEW").map((a) => a.id);
+  const proposedIds =
+    cluster.review > 0 ? appearances.filter((a) => a.state === "NEEDS_REVIEW").map((a) => a.id) : [];
   const label = personLabel(cluster.name);
   // Every listed face: the assigned ones (count) and the proposals (review).
   const total = cluster.count + cluster.review;
@@ -135,10 +136,10 @@ export default function PersonPage() {
             </p>
           )}
         </div>
-        {cluster.review > 0 && (
+        {proposedIds.length > 0 && (
           <button
             type="button"
-            disabled={bulk.isPending || proposedIds.length === 0}
+            disabled={bulk.isPending}
             onClick={confirmAllProposed}
             className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
           >
