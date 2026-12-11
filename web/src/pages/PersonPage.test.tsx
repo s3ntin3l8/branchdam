@@ -325,5 +325,4 @@ describe("PersonPage", () => {
     expect(lastItem.closest("ul")).not.toHaveClass("opacity-70");
     expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
   });
-  });
 });
