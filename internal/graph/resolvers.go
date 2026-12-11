@@ -2,6 +2,8 @@ package graph
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -65,18 +67,28 @@ func isDJITelemetryVideo(ext string) bool {
 	return norm == "mp4" || norm == "mov"
 }
 
-func sniffDjiTelemetry(filePath string) (djisrt.Point, bool) {
+func sniffDjiTelemetry(filePath string) (pt djisrt.Point, hasFix, ok bool) {
 	f, err := os.Open(filePath)
 	if err != nil {
-		return djisrt.Point{}, false
+		return djisrt.Point{}, false, false
 	}
 	defer func() { _ = f.Close() }()
 
-	pt, err := djisrt.ParseFirstPoint(f)
-	if err != nil {
-		return djisrt.Point{}, false
+	isTel, err := djisrt.IsTelemetry(f)
+	if err != nil || !isTel {
+		return djisrt.Point{}, false, false
 	}
-	return pt, true
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return djisrt.Point{}, false, false
+	}
+	pt, err = djisrt.ParseFirstPoint(f)
+	if err != nil {
+		if errors.Is(err, djisrt.ErrNoGPSData) {
+			return djisrt.Point{}, false, true
+		}
+		return djisrt.Point{}, false, false
+	}
+	return pt, true, true
 }
 
 // inferRelationship picks the relationship_type both Tier-2 resolvers use,
@@ -249,8 +261,9 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		// #251: an .srt companion file sharing a stem with a video is ONLY
 		// treated as a proxy candidate if both are in the same directory,
 		// and the .srt file sniffs as genuine DJI flight telemetry via
-		// djisrt.ParseFirstPoint. Ordinary subtitle files (.srt alongside movies)
-		// are ignored rather than spuriously proposing PROXY_OF edges.
+		// djisrt.IsTelemetry (with optional GPS fix from ParseFirstPoint).
+		// Ordinary subtitle files (.srt alongside movies) are ignored rather
+		// than spuriously proposing PROXY_OF edges.
 		hasSrt := isSrtExt(child.FileExt) || isSrtExt(parent.FileExt)
 		if hasSrt {
 			if isSrtExt(child.FileExt) && isSrtExt(parent.FileExt) {
@@ -266,7 +279,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 				continue
 			}
 
-			pt, ok := sniffDjiTelemetry(srtNode.FilePath)
+			pt, hasFix, ok := sniffDjiTelemetry(srtNode.FilePath)
 			if !ok {
 				continue
 			}
@@ -279,17 +292,19 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			}
 
 			// Same directory, same stem, a telemetry-capable video and
-			// content-sniffed DJI GPS are all gates above, so the pair starts
-			// at the Tier-2 auto-accept bar. The .srt has no camera model or
-			// capture time of its own, so scoring on those stranded every
-			// real pair at 0.85 (NEEDS_REVIEW). They stay as evidence only.
+			// content-sniffed DJI telemetry are all gates above, so the pair
+			// starts at the Tier-2 auto-accept bar. The .srt has no camera
+			// model or capture time of its own, so scoring on those stranded
+			// every real pair at 0.85 (NEEDS_REVIEW). They stay as evidence only.
 			confidence := AutoAcceptThresholdForTier(2)
 			evidence := map[string]any{
 				"filename_stem":  childNode.FilenameStem,
 				"dji_telemetry":  true,
 				"same_directory": true,
-				"gps_latitude":   pt.Latitude,
-				"gps_longitude":  pt.Longitude,
+			}
+			if hasFix {
+				evidence["gps_latitude"] = pt.Latitude
+				evidence["gps_longitude"] = pt.Longitude
 			}
 			if sameCaptureDay(childNode.CapturedAt, parentNode.CapturedAt) {
 				evidence["same_capture_day"] = true

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -979,9 +980,10 @@ func TestFilenameStemProxyExtNeverOverridesIndexAnchorInvariant(t *testing.T) {
 	})
 }
 
-// TestFilenameStemDJISRTLinking tests issue #251: .srt flight-telemetry sidecars
-// are content-sniffed using djisrt.ParseFirstPoint before proposing PROXY_OF edges,
-// preventing ordinary movie subtitles from generating spurious graph links.
+// TestFilenameStemDJISRTLinking tests issue #251 and #986: .srt flight-telemetry
+// sidecars are content-sniffed using djisrt.IsTelemetry before proposing
+// PROXY_OF edges (preventing ordinary movie subtitles from generating spurious
+// graph links), while djisrt.ParseFirstPoint supplies optional GPS evidence.
 func TestFilenameStemDJISRTLinking(t *testing.T) {
 	capturedAt := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
 
@@ -1025,6 +1027,21 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 		}
 		if edges[0].Confidence != 0.90 || edges[0].ReviewState != "AUTO_ACCEPTED" {
 			t.Errorf("telemetry match got confidence %v and state %q, want 0.90 and AUTO_ACCEPTED", edges[0].Confidence, edges[0].ReviewState)
+		}
+
+		var ev map[string]map[string]any
+		if err := json.Unmarshal([]byte(edges[0].EvidenceJson), &ev); err != nil {
+			t.Fatalf("unmarshal evidence_json: %v", err)
+		}
+		stemEv, ok := ev["filename_stem"]
+		if !ok {
+			t.Fatalf("evidence_json missing filename_stem key: %s", edges[0].EvidenceJson)
+		}
+		if stemEv["dji_telemetry"] != true {
+			t.Errorf("dji_telemetry = %v, want true", stemEv["dji_telemetry"])
+		}
+		if stemEv["gps_latitude"] != 30.123456 || stemEv["gps_longitude"] != -81.123456 {
+			t.Errorf("gps = (%v, %v), want (30.123456, -81.123456)", stemEv["gps_latitude"], stemEv["gps_longitude"])
 		}
 
 		// Resolving video in sequence converges on the same edge without cycle error.
@@ -1168,6 +1185,64 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 		}
 		if len(edges) != 0 {
 			t.Fatalf("got %d edges, want 0 when paired with non-video: %+v", len(edges), edges)
+		}
+	})
+
+	t.Run("no-fix DJI telemetry srt links to video as PROXY_OF without gps keys", func(t *testing.T) {
+		dir := t.TempDir()
+		srtPath := filepath.Join(dir, "DJI_20260813094432_0001_D.SRT")
+		srtContent := "1\n00:00:00,000 --> 00:00:00,033\n" +
+			"<font size=\"28\">FrameCnt: 1, DiffTime: 33ms\n" +
+			"2026-08-13 09:44:32.651\n" +
+			"[iso: 9530] [shutter: 1/50.0] [fnum: 2.2] [latitude: 0.000000] [longitude: 0.000000] [rel_alt: 0.000 abs_alt: 278.593]</font>\n"
+		if err := os.WriteFile(srtPath, []byte(srtContent), 0o644); err != nil {
+			t.Fatalf("write srt: %v", err)
+		}
+
+		database := openTestDB(t)
+		ctx := context.Background()
+		locationID := seedLocation(t, database)
+
+		video := seedNode(t, database, locationID, nodeFixture{
+			Path: filepath.Join(dir, "DJI_20260813094432_0001_D.MP4"), FileName: "DJI_20260813094432_0001_D.MP4", FileExt: "mp4",
+			CapturedAt: &capturedAt, FastHash: strings.Repeat("9", 16), CameraModel: "DJI Neo 2",
+		})
+		srtNode := seedNode(t, database, locationID, nodeFixture{
+			Path: srtPath, FileName: "DJI_20260813094432_0001_D.SRT", FileExt: "srt",
+			FastHash: strings.Repeat("a", 16),
+		})
+
+		engine := newEngine(database)
+		edges, _, err := engine.ResolveAndCommit(ctx, asGraphNode(srtNode))
+		if err != nil {
+			t.Fatalf("ResolveAndCommit: %v", err)
+		}
+		if len(edges) != 1 {
+			t.Fatalf("got %d edges, want 1: %+v", len(edges), edges)
+		}
+		if edges[0].SourceNodeID != video.ID || edges[0].TargetNodeID != srtNode.ID {
+			t.Errorf("edge = %d->%d, want video(%d)->srt(%d)", edges[0].SourceNodeID, edges[0].TargetNodeID, video.ID, srtNode.ID)
+		}
+		if edges[0].RelationshipType != "PROXY_OF" || edges[0].ReviewState != "AUTO_ACCEPTED" || edges[0].Confidence != 0.90 {
+			t.Errorf("got rel=%q state=%q conf=%v, want PROXY_OF AUTO_ACCEPTED 0.90", edges[0].RelationshipType, edges[0].ReviewState, edges[0].Confidence)
+		}
+
+		var ev map[string]map[string]any
+		if err := json.Unmarshal([]byte(edges[0].EvidenceJson), &ev); err != nil {
+			t.Fatalf("unmarshal evidence_json: %v", err)
+		}
+		stemEv, ok := ev["filename_stem"]
+		if !ok {
+			t.Fatalf("evidence_json missing filename_stem key: %s", edges[0].EvidenceJson)
+		}
+		if stemEv["dji_telemetry"] != true {
+			t.Errorf("dji_telemetry = %v, want true", stemEv["dji_telemetry"])
+		}
+		if _, hasLat := stemEv["gps_latitude"]; hasLat {
+			t.Errorf("unexpected gps_latitude in no-fix evidence: %v", stemEv)
+		}
+		if _, hasLon := stemEv["gps_longitude"]; hasLon {
+			t.Errorf("unexpected gps_longitude in no-fix evidence: %v", stemEv)
 		}
 	})
 }

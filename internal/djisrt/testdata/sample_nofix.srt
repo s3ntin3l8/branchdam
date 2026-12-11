@@ -1,0 +1,17 @@
+1
+00:00:00,000 --> 00:00:00,033
+<font size="28">FrameCnt: 1, DiffTime: 33ms
+2026-08-13 09:44:32.651
+[iso: 9530] [shutter: 1/50.0] [fnum: 2.2] [ev: 0] [ct: 5952] [color_md: default] [ae_meter_md: 0] [latitude: 0.000000] [longitude: 0.000000] [rel_alt: 0.000 abs_alt: 278.593] [vsync: 1640]</font>
+
+2
+00:00:00,033 --> 00:00:00,066
+<font size="28">FrameCnt: 2, DiffTime: 33ms
+2026-08-13 09:44:32.684
+[iso: 9530] [shutter: 1/50.0] [fnum: 2.2] [ev: 0] [ct: 5952] [color_md: default] [ae_meter_md: 0] [latitude: 0.000000] [longitude: 0.000000] [rel_alt: 0.000 abs_alt: 278.593] [vsync: 1641]</font>
+
+3
+00:00:00,066 --> 00:00:00,100
+<font size="28">FrameCnt: 3, DiffTime: 33ms
+2026-08-13 09:44:32.717
+[iso: 9530] [shutter: 1/50.0] [fnum: 2.2] [ev: 0] [ct: 5952] [color_md: default] [ae_meter_md: 0] [latitude: 0.000000] [longitude: 0.000000] [rel_alt: 0.000 abs_alt: 278.593] [vsync: 1642]</font>

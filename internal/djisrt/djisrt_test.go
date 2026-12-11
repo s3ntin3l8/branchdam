@@ -321,3 +321,76 @@ func TestDownsample_DuplicateTrailingTimestamp(t *testing.T) {
 		t.Errorf("2-frame duplicate = %+v, want single frame with Lat 30.1", twoSame)
 	}
 }
+
+func TestIsTelemetry(t *testing.T) {
+	fixtures := []struct {
+		name string
+		want bool
+	}{
+		{name: "sample.srt", want: true},
+		{name: "sample_track.srt", want: true},
+		{name: "sample_prelock_zero.srt", want: true},
+		{name: "sample_legacy_gps_paren.srt", want: true},
+		{name: "sample_nofix.srt", want: true},
+		{name: "sample_subtitle.srt", want: false},
+	}
+
+	for _, tc := range fixtures {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := os.Open(filepath.Join("testdata", tc.name))
+			if err != nil {
+				t.Fatalf("open fixture: %v", err)
+			}
+			defer func() { _ = f.Close() }()
+
+			got, err := IsTelemetry(f)
+			if err != nil {
+				t.Fatalf("IsTelemetry: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("IsTelemetry(%s) = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("empty input is false", func(t *testing.T) {
+		got, err := IsTelemetry(strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("IsTelemetry: %v", err)
+		}
+		if got {
+			t.Error("IsTelemetry(empty) = true, want false")
+		}
+	})
+
+	t.Run("legacy GPS(0,0,0) is true", func(t *testing.T) {
+		got, err := IsTelemetry(strings.NewReader("1\n00:00:00,000 --> 00:00:00,033\nGPS(0.000000,0.000000,0.0)\n"))
+		if err != nil {
+			t.Fatalf("IsTelemetry: %v", err)
+		}
+		if !got {
+			t.Error("IsTelemetry(GPS(0,0,0)) = false, want true")
+		}
+	})
+
+	t.Run("out-of-range coordinates are false", func(t *testing.T) {
+		got, err := IsTelemetry(strings.NewReader("1\n00:00:00,000 --> 00:00:00,033\n[latitude: 95.0] [longitude: 10.0]\n"))
+		if err != nil {
+			t.Fatalf("IsTelemetry: %v", err)
+		}
+		if got {
+			t.Error("IsTelemetry(out of range) = true, want false")
+		}
+	})
+}
+
+func TestParseFirstPoint_ZeroBracketFallsThroughToLegacyGPS(t *testing.T) {
+	text := "1\n00:00:00,000 --> 00:00:00,033\n[latitude: 0.000000] [longitude: 0.000000] GPS(-81.123456,30.123456,10.0)\n"
+	p, err := ParseFirstPoint(strings.NewReader(text))
+	if err != nil {
+		t.Fatalf("ParseFirstPoint: %v", err)
+	}
+	if p.Latitude != 30.123456 || p.Longitude != -81.123456 {
+		t.Errorf("got (%v, %v), want (30.123456, -81.123456)", p.Latitude, p.Longitude)
+	}
+}
