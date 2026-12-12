@@ -276,7 +276,7 @@ function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecti
         }`}
       />
       <div id={infoId} className="pointer-events-none contents">
-        <div className="pointer-events-none absolute right-1 top-1 flex flex-col items-end gap-1">
+        <div className="pointer-events-none absolute right-1 top-1 flex flex-col items-end gap-1 max-sm:top-7">
           {a.lifecycleState === "MISSING" && (
             <span className={`${marker} border-red-800/60 bg-red-950 text-red-300`}>MISSING</span>
           )}
