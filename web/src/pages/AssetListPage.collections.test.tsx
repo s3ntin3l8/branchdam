@@ -120,6 +120,29 @@ describe("AssetListPage smart collections", () => {
     await waitFor(() => expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument());
   });
 
+  it("applies and preserves companion inclusion when opening and saving a collection", async () => {
+    const query = { includeCompanions: true };
+    vi.mocked(api.listAssets).mockClear();
+    vi.mocked(api.createCollection).mockResolvedValue({
+      ...LISBON, id: 9, name: "With companions", shared: false, ownerUserId: 7, query,
+    });
+    renderAt(collectionHref(4, query));
+
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining(query)));
+    await userEvent.click(screen.getByRole("button", { name: "Save as collection" }));
+    await userEvent.type(screen.getByLabelText("Name"), "With companions");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.createCollection).toHaveBeenCalledWith({ name: "With companions", shared: false, query }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ includeCompanions: undefined })),
+    );
+  });
+
   it("offers no save button without filters", async () => {
     renderAt("/assets");
     await waitFor(() => expect(api.listAssets).toHaveBeenCalled());

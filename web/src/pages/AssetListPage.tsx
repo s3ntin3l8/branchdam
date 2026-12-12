@@ -114,6 +114,7 @@ export default function AssetListPage() {
     searchParams.get("storageLocationId") && Number.isFinite(rawStorageLocationId) ? rawStorageLocationId : undefined;
   const lifecycleState = (searchParams.get("lifecycleState") as Asset["lifecycleState"]) || "";
   const unlinkedOnly = searchParams.get("unlinkedOnly") === "true";
+  const includeCompanions = searchParams.get("includeCompanions") === "true";
   const undescribed = searchParams.get("undescribed") === "true";
   const myUploads = searchParams.get("myUploads") === "true";
   // ?uploadedByUserId= is a literal uploader id, set when a smart
@@ -180,6 +181,7 @@ export default function AssetListPage() {
     storageLocationId,
     lifecycleState: lifecycleState || undefined,
     unlinkedOnly: unlinkedOnly || undefined,
+    includeCompanions: includeCompanions || undefined,
     undescribed: undescribed || undefined,
     uploadedByUserId: effectiveMyUploads ? myUserID : urlUploadedBy,
     q: q || undefined,
@@ -559,7 +561,7 @@ export default function AssetListPage() {
   };
 
   const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hdr || fps || hasMetadataConflicts || cameraMake || cameraModel || graphStatus || storageLocationId || unlinkedOnly || undescribed || effectiveMyUploads || urlUploadedBy
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hdr || fps || hasMetadataConflicts || cameraMake || cameraModel || graphStatus || storageLocationId || unlinkedOnly || includeCompanions || undescribed || effectiveMyUploads || urlUploadedBy
   );
   const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
   // "Empty trash" deletes every trashed asset the caller may delete, with

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Collection, CollectionQuery } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { collectionHref } from "../lib/collectionParams";
+import { collectionCaptureDays, collectionHref } from "../lib/collectionParams";
 import { useCollectionCount, useCollections, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
 
 // The Collections page: smart collections are saved asset-list searches
@@ -16,7 +16,7 @@ export default function CollectionsPage() {
   const collections = data?.collections ?? [];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6">
+    <div className="p-6 space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-neutral-100">Collections</h1>
         <p className="text-sm text-neutral-400">
@@ -46,6 +46,20 @@ export default function CollectionsPage() {
   );
 }
 
+const captureDay = { day: "numeric", month: "short" } as const;
+const captureDate = { ...captureDay, year: "numeric" } as const;
+
+function describeCaptureRange(query: CollectionQuery): string | undefined {
+  const { from, to } = collectionCaptureDays(query);
+  if (from && to) {
+    if (from.toDateString() === to.toDateString()) return from.toLocaleDateString("en-GB", captureDate);
+    const startFormat = from.getFullYear() === to.getFullYear() ? captureDay : captureDate;
+    return `${from.toLocaleDateString("en-GB", startFormat)} – ${to.toLocaleDateString("en-GB", captureDate)}`;
+  }
+  if (from) return `from ${from.toLocaleDateString("en-GB", captureDate)}`;
+  if (to) return `until ${to.toLocaleDateString("en-GB", captureDate)}`;
+}
+
 // describeQuery is the one-line summary of a collection's filters.
 function describeQuery(query: CollectionQuery): string {
   const parts: string[] = [];
@@ -53,16 +67,20 @@ function describeQuery(query: CollectionQuery): string {
   if (query.smart) parts.push(`“${query.smart}”`);
   if (query.person) parts.push(query.person);
   if (query.location) parts.push(query.location);
+  const captureRange = describeCaptureRange(query);
+  if (captureRange) parts.push(captureRange);
   if (query.tag) parts.push(`#${query.tag}`);
   if (query.cameraMake) parts.push(query.cameraMake);
   if (query.cameraModel) parts.push(query.cameraModel);
   if (query.graphStatus) parts.push(query.graphStatus.toLowerCase().replace("_", " "));
   if (query.lifecycleState) parts.push(query.lifecycleState.toLowerCase());
   if (query.unlinkedOnly) parts.push("unlinked");
+  if (query.includeCompanions) parts.push("with companions");
   if (query.undescribed) parts.push("undescribed");
   if (query.storageLocationId) parts.push(`location #${query.storageLocationId}`);
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);
+  if (query.label) parts.push(`label: ${query.label}`);
   if (query.hasMetadataConflicts) parts.push("has metadata conflicts");
   if (query.minQuality) parts.push(`quality ≥ ${query.minQuality}`);
   if (query.minAltitude) parts.push(`alt ≥ ${query.minAltitude} m`);
@@ -91,6 +109,7 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
   const [deleting, setDeleting] = useState(false);
   const canDelete = isOwner || (isAdmin && collection.shared);
   const canEdit = isOwner && collection.queryValid;
+  const summary = collection.queryValid ? describeQuery(collection.query) : undefined;
 
   const save = (changes: { name?: string; shared?: boolean }) => {
     update.mutate(
@@ -155,9 +174,9 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
           <span className="shrink-0 rounded bg-sky-950 px-1.5 py-0.5 text-xs text-sky-300 border border-sky-800/60">Shared</span>
         )}
       </div>
-      {collection.queryValid ? (
-        <p className="truncate text-xs text-neutral-400" title={describeQuery(collection.query)}>
-          {describeQuery(collection.query)}
+      {summary ? (
+        <p className="truncate text-xs text-neutral-400" title={summary}>
+          {summary}
         </p>
       ) : (
         <p className="text-xs text-amber-400">Saved query is no longer valid</p>
