@@ -100,6 +100,7 @@ type Params struct {
 	ApplyNamingTemplate bool   `json:"applyNamingTemplate"`
 	StorageLocationID   int64  `json:"storageLocationId,omitempty"`
 	CapturedAtUnix      int64  `json:"capturedAtUnix,omitempty"`
+	SourceFolder        string `json:"sourceFolder,omitempty"`
 	ExpectedBlake3      string `json:"expectedBlake3,omitempty"`
 	SourcePathHash      string `json:"sourcePathHash,omitempty"`
 	UserID              int64  `json:"userId,omitempty"`
@@ -457,6 +458,7 @@ func ParamsFromMetaData(md handler.MetaData) (Params, error) {
 	}
 	p.CameraModel = cleanMetaValue(md["cameraModel"])
 	p.RelativePath = cleanMetaValue(md["relativePath"])
+	p.SourceFolder = cleanMetaValue(md["sourceFolder"])
 	p.ExpectedBlake3 = cleanMetaValue(md["blake3"])
 	p.SourcePathHash = cleanMetaValue(md["sourcePathHash"])
 

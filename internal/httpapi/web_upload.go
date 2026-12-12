@@ -55,6 +55,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 		relativePath        = r.URL.Query().Get("relativePath")
 		cameraModel         = r.URL.Query().Get("overrideCameraModel")
 		capturedAtUnix      int64
+		sourceFolder        = r.URL.Query().Get("sourceFolder")
 		applyNamingTemplate = true
 		expectedBlake3      = r.Header.Get(agentUploadHeaders.Blake3Hash)
 		sourcePathHash      = r.Header.Get(agentUploadHeaders.SourcePathHash)
@@ -109,6 +110,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 				ApplyNamingTemplate: applyNamingTemplate,
 				CameraModel:         cameraModel,
 				CapturedAtUnix:      capturedAtUnix,
+				SourceFolder:        sourceFolder,
 				ExpectedBlake3:      expectedBlake3,
 				SourcePathHash:      sourcePathHash,
 				UserID:              resolveActorUserID(r.Context(), s.attribution, s.log),
@@ -150,6 +152,8 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 					capturedAtUnix = capUnix
 				}
 			}
+		case "sourceFolder":
+			sourceFolder = val
 		case "applyNamingTemplate":
 			if val != "" {
 				applyNamingTemplate = strings.ToLower(val) == "true" || val == "1"

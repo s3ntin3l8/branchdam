@@ -298,6 +298,9 @@ type Server struct {
 	dedup         *workers.Deduper[string]
 	readLimiter   *pipeline.ReadLimiter
 	engine        *graph.Engine
+	// frameSetLocks serialise the first frame of a new timelapse or panorama
+	// set, from the directory lookup to its commit (joinFrameSet).
+	frameSetLocks frameSetLocks
 	hub           *sse.Hub
 	sseSlot       *limiter
 	ssePerKey     *keyedLimiter
