@@ -13,6 +13,7 @@ import {
   collectionQueryFromParams,
   fpsFromParams,
   hdrFromParams,
+  keepStoredValues,
   minQualityFromParams,
 } from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
@@ -165,7 +166,7 @@ export default function AssetListPage() {
 
   const { data: facetsData } = useAssetFacets();
   const { data: locsData } = useStorageLocations();
-  const { data: meData } = useMe();
+  const { data: meData, isPending: mePending } = useMe();
   const myUserID = meData?.attributionUserId ?? 0;
   // "My uploads" requires both the toggle and a resolved attribution
   // user id on the request Principal. Without a user id the toggle
@@ -175,7 +176,7 @@ export default function AssetListPage() {
   // The open smart collection (?collection=<id>), named in a chip. The
   // filters themselves are ordinary URL params; removing the chip keeps
   // them and only forgets which collection they came from.
-  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
+  const { data: collectionsData, isPending: collectionsPending } = useCollections({ enabled: collectionId !== undefined });
   const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
   // ?edit=1 (the Collections tab's "Edit filters") keeps the collection
   // while its filters change, so they can be saved back to it. Anyone can
@@ -185,7 +186,7 @@ export default function AssetListPage() {
   const editing =
     collectionId !== undefined &&
     searchParams.get("edit") === "1" &&
-    (canSaveTo || !collectionsData || !meData);
+    (canSaveTo || collectionsPending || mePending);
   // A changed filter means the list no longer is the open collection's
   // saved search, unless it is being edited.
   const forgetCollection = (params: URLSearchParams) => {
@@ -606,6 +607,11 @@ export default function AssetListPage() {
     setSearchParams(nextParams);
   };
   const updateCollection = useUpdateCollection();
+  // The URL as of now, for the save's response handler.
+  const latestParams = useRef(searchParams);
+  useEffect(() => {
+    latestParams.current = searchParams;
+  }, [searchParams]);
   // Leaving edit mode shows the collection as it is saved: unsaved filter
   // changes are dropped.
   const leaveEditMode = (id: number, query: CollectionQuery) => {
@@ -615,7 +621,7 @@ export default function AssetListPage() {
     setSearchInput(query.smart || query.q || "");
     const href = collectionHref(id, query);
     const nextParams = new URLSearchParams(href.slice(href.indexOf("?")));
-    const keptSort = searchParams.get("sort");
+    const keptSort = latestParams.current.get("sort");
     if (keptSort) nextParams.set("sort", keptSort);
     setSearchParams(nextParams);
   };
@@ -629,16 +635,29 @@ export default function AssetListPage() {
       else params.delete(searchKey);
       commitSearch(searchInput);
     }
+    const listed = collectionQueryFromParams(params, myUserID);
     updateCollection.mutate(
       {
         id: openCollection.id,
         body: {
           name: openCollection.name,
-          query: collectionQueryFromParams(params, myUserID),
+          query: keepStoredValues(listed, openCollection.query),
           shared: openCollection.shared,
         },
       },
-      { onSuccess: (saved) => leaveEditMode(saved.id, saved.query) },
+      {
+        onSuccess: (saved) => {
+          // If filters changed or the user went elsewhere while the save was
+          // in flight, stay put: leaving would throw that input away.
+          const now = latestParams.current;
+          const unchanged =
+            searchTimer.current === null &&
+            now.get("collection") === String(saved.id) &&
+            now.get("edit") === "1" &&
+            JSON.stringify(collectionQueryFromParams(now, myUserID)) === JSON.stringify(listed);
+          if (unchanged) leaveEditMode(saved.id, saved.query);
+        },
+      },
     );
   };
 

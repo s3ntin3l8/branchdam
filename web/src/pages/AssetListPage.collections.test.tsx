@@ -194,6 +194,38 @@ describe("AssetListPage smart collections", () => {
     expect(api.updateCollection).not.toHaveBeenCalled();
   });
 
+  it("keeps unchanged capture instants and includeCompanions when saving", async () => {
+    // Stored from another time zone: neither instant is a local midnight here.
+    const query = {
+      capturedFrom: new Date(2026, 7, 3, 2).toISOString(),
+      capturedTo: new Date(2026, 7, 26, 2).toISOString(),
+      includeCompanions: true,
+    };
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query }] });
+    vi.mocked(api.updateCollection).mockClear().mockResolvedValue({ ...MINE, query });
+    renderAt(`${collectionHref(5, query)}&edit=1`);
+    await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
+    await waitFor(() => expect(api.updateCollection).toHaveBeenCalledWith(5, { name: "Trams", shared: true, query }));
+  });
+
+  it("stays in edit mode when a filter changes while the save is in flight", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    let respond: (c: Collection) => void = () => {};
+    vi.mocked(api.updateCollection).mockImplementation(() => new Promise<Collection>((resolve) => (respond = resolve)));
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    respond(MINE);
+    expect(await screen.findByRole("button", { name: "Save to Trams" })).toBeEnabled();
+    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
+  });
+
+  it("leaves edit mode when the collections cannot be loaded", async () => {
+    vi.mocked(api.listCollections).mockRejectedValue(new Error("boom"));
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    expect(await screen.findByRole("button", { name: "Remove collection" })).toBeInTheDocument();
+  });
+
   it("ignores edit mode on another user's shared collection", async () => {
     renderAt(`${collectionHref(4, LISBON.query)}&edit=1`);
     expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();

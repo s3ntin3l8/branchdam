@@ -111,6 +111,17 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   return `/assets?${params.toString()}`;
 }
 
+// keepStoredValues is what "Edit filters" saves: the list's filters, except
+// that a capture day that was not changed keeps its stored instant (another
+// time zone would otherwise shift and widen the range).
+export function keepStoredValues(next: CollectionQuery, stored: CollectionQuery): CollectionQuery {
+  const query = { ...next };
+  const { from, to } = collectionCaptureDays(stored);
+  if (from && query.capturedFrom === localDayStart(localDay(from))) query.capturedFrom = stored.capturedFrom;
+  if (to && query.capturedTo === localDayStart(localDay(to), 1)) query.capturedTo = stored.capturedTo;
+  return query;
+}
+
 // capturedTo is exclusive. The inclusive end is the local day containing
 // the last millisecond in the range.
 export function collectionCaptureDays({ capturedFrom, capturedTo }: CollectionQuery) {
