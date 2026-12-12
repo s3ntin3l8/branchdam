@@ -119,6 +119,14 @@ type Querier interface {
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
 	CountActorAudit(ctx context.Context, arg CountActorAuditParams) (int64, error)
+	// Backs GET /api/v1/assets/groups. ids is the JSON array of the filtered
+	// list's node ids (the ListMediaNodeIDs* queries), so the list's WHERE
+	// clauses are not repeated here. One row per group, except that a day is
+	// split by place so the caller can pick its most common one. Rows come in
+	// the list's order: group_order as the list sorts it, no value last.
+	// day, month and year bucket on the groupable capture time shifted by
+	// tz_seconds.
+	CountAssetGroups(ctx context.Context, arg CountAssetGroupsParams) ([]CountAssetGroupsRow, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
 	// Count only nodes that ListPendingThumbnails can claim once reset.
 	// Run in the same writer transaction as RequeueTerminalThumbnails.

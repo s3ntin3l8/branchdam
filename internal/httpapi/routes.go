@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,6 +84,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/assets", s.handleListAssets)
 	huma.Post(api, "/api/v1/assets/bulk", s.handleBulkAssets)
 	huma.Get(api, "/api/v1/assets/facets", s.handleListAssetFacets)
+	huma.Get(api, "/api/v1/assets/groups", s.handleListAssetGroups)
 	huma.Get(api, "/api/v1/assets/{id}", s.handleGetAsset)
 	huma.Get(api, "/api/v1/assets/{id}/similar", s.handleListSimilar)
 	huma.Delete(api, "/api/v1/assets/{id}", s.handleDeleteAsset)
@@ -727,6 +729,14 @@ type ListAssetsInput struct {
 	// be visible to the caller. 0 disables it; it is never stored in a
 	// collection's query (listParamsUnstored).
 	Collection int64 `query:"collection" default:"0" minimum:"0" doc:"apply this collection's included and excluded assets to the list"`
+	// GroupBy orders the list by group first, for a grid split into
+	// sections (docs/asset-list.md); GET /api/v1/assets/groups returns the
+	// groups. It cannot be combined with smart= or sort=relevance. Blank
+	// leaves the order alone.
+	GroupBy string `query:"groupBy" enum:"day,month,year,place,camera" doc:"order the list by group first; see GET /api/v1/assets/groups"`
+	// TzOffsetMin is the caller's current UTC offset in minutes. The day,
+	// month and year groups break at that zone's midnight.
+	TzOffsetMin int64 `query:"tzOffsetMin" default:"0" minimum:"-840" maximum:"840" doc:"caller's UTC offset in minutes, used by the day, month and year groups"`
 }
 
 // nameQueryParam normalises literal asset/user search input into
@@ -986,31 +996,9 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		// intersecting with a global top-N. With no other filter this is
 		// every live asset: the maxResults cap then counts only assets the
 		// list can show (never a trashed or superseded one).
-		var ids []int64
-		if !f.hasFilters() {
-			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
-				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-				MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
-				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
-			})
-		} else {
-			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
-				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-				MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
-				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
-				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
-			})
-		}
+		ids, err := s.listAssetIDs(ctx, f)
 		if err != nil {
-			return f, nil, huma.Error500InternalServerError("list asset ids", err)
-		}
-		if ids == nil {
-			ids = []int64{}
+			return f, nil, err
 		}
 		// A collection's included assets are listed whatever they score, so
 		// they are ranked apart and never take a maxResults slot from an
@@ -1051,6 +1039,40 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 	return f, smartBy, nil
 }
 
+// listAssetIDs is every id the list's filters let through, unordered and
+// ignoring f.smart. Smart search ranks these and the group summary
+// aggregates them. It is never nil.
+func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, error) {
+	var ids []int64
+	var err error
+	if !f.hasFilters() {
+		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+		})
+	} else {
+		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
+			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+		})
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list asset ids", err)
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	return ids, nil
+}
+
 // splitIDs partitions ids into those not in picked and those in it. Neither
 // result is nil.
 func splitIDs(ids, picked []int64) (rest, in []int64) {
@@ -1076,7 +1098,7 @@ func splitIDs(ids, picked []int64) (rest, in []int64) {
 func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, map[int64]string, error) {
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey,
+			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
 			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
@@ -1109,6 +1131,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Collection:           f.collection,
 		HandPickedOnly:       f.handPickedOnly,
 		Sort:                 f.sortKey,
+		GroupBy:              f.groupBy,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
 		MinRating:            f.meta.minRating,
@@ -1164,6 +1187,10 @@ type assetFilters struct {
 	includeCompanions bool
 	mediaExtensions   sql.NullString
 	sortKey           string
+	// groupBy is the list's group dimension, "" for none. With it set,
+	// sortKey is the order within a group.
+	groupBy     string
+	tzOffsetSec int64
 	// collection is the collection whose hand-picked lists apply, NULL for
 	// none; handPickedOnly turns the filter part off for a collection with
 	// an empty stored query. Both are set by applyCollectionMembership.
@@ -1241,6 +1268,25 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	}
 	if f.sortKey == "" && !f.nameQuery.Valid {
 		f.sortKey = "newest"
+	}
+	// Checked here as well as by Huma's tags, like hdr and fps.
+	if in.TzOffsetMin < -maxTzOffsetMin || in.TzOffsetMin > maxTzOffsetMin {
+		return assetFilters{}, huma.Error422UnprocessableEntity("tzOffsetMin must be between -840 and 840")
+	}
+	if in.GroupBy != "" {
+		if !slices.Contains(assetGroupBys, in.GroupBy) {
+			return assetFilters{}, huma.Error422UnprocessableEntity("groupBy must be one of " + strings.Join(assetGroupBys, ", "))
+		}
+		if strings.TrimSpace(in.Smart) != "" || in.Sort == "relevance" {
+			return assetFilters{}, huma.Error422UnprocessableEntity("groupBy cannot be combined with smart search or a relevance sort")
+		}
+		f.groupBy = in.GroupBy
+		f.tzOffsetSec = in.TzOffsetMin * 60
+		// Within a group the newest capture comes first, whatever sort
+		// (or q) asked for; only the date groups can run oldest first.
+		if f.sortKey != "captured_asc" || !isDateGroup(in.GroupBy) {
+			f.sortKey = "captured_desc"
+		}
 	}
 	return f, nil
 }

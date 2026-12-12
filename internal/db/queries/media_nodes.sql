@@ -73,7 +73,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
                    CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions,
-                   CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
+                   CAST(sqlc.arg('sort') AS TEXT) AS sort_key,
+                   CAST(sqlc.arg('group_by') AS TEXT) AS group_by) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -180,6 +181,21 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups only need the nodes
+  -- without a groupable date moved last: a fixed time zone offset keeps
+  -- capture order. See the v_node_*_groups views (migration 00087).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN (
+       SELECT gp.place_order FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN (
+       SELECT gc.camera_order FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, th.tscore, 0.0) END ASC,
@@ -445,7 +461,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
                    CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions,
-                   CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
+                   CAST(sqlc.arg('sort') AS TEXT) AS sort_key,
+                   CAST(sqlc.arg('group_by') AS TEXT) AS group_by) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -570,6 +587,21 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups only need the nodes
+  -- without a groupable date moved last: a fixed time zone offset keeps
+  -- capture order. See the v_node_*_groups views (migration 00087).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN (
+       SELECT gp.place_order FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN (
+       SELECT gc.camera_order FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, th.tscore, 0.0) END ASC,

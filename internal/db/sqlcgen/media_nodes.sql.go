@@ -2105,7 +2105,8 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?24 AS INTEGER) AS min_duration,
                    CAST(?25 AS INTEGER) AS max_duration,
                    CAST(?26 AS BOOLEAN) AS include_companions,
-                   CAST(?27 AS TEXT) AS sort_key) AS p
+                   CAST(?27 AS TEXT) AS sort_key,
+                   CAST(?28 AS TEXT) AS group_by) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -2212,6 +2213,21 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups only need the nodes
+  -- without a groupable date moved last: a fixed time zone offset keeps
+  -- capture order. See the v_node_*_groups views (migration 00087).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN (
+       SELECT gp.place_order FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN (
+       SELECT gc.camera_order FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, th.tscore, 0.0) END ASC,
@@ -2264,6 +2280,7 @@ type ListMediaNodesParams struct {
 	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
 	Sort                 string
+	GroupBy              string
 }
 
 type ListMediaNodesRow struct {
@@ -2319,6 +2336,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.MaxDuration,
 		arg.IncludeCompanions,
 		arg.Sort,
+		arg.GroupBy,
 	)
 	if err != nil {
 		return nil, err
@@ -2442,7 +2460,8 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?24 AS INTEGER) AS min_duration,
                    CAST(?25 AS INTEGER) AS max_duration,
                    CAST(?26 AS BOOLEAN) AS include_companions,
-                   CAST(?27 AS TEXT) AS sort_key) AS p
+                   CAST(?27 AS TEXT) AS sort_key,
+                   CAST(?28 AS TEXT) AS group_by) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -2456,19 +2475,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?28
+        AND (media_nodes.lifecycle_state = ?29
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?28
-       OR (?28 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?29 OR ?29 IS NULL)
-  AND (media_nodes.camera_model = ?30 OR ?30 IS NULL)
-  AND (media_nodes.graph_status = ?31 OR ?31 IS NULL)
-  AND (media_nodes.storage_location_id = ?32 OR ?32 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?33 OR ?33 IS NULL)
+  AND (media_nodes.lifecycle_state = ?29
+       OR (?29 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?30 OR ?30 IS NULL)
+  AND (media_nodes.camera_model = ?31 OR ?31 IS NULL)
+  AND (media_nodes.graph_status = ?32 OR ?32 IS NULL)
+  AND (media_nodes.storage_location_id = ?33 OR ?33 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?34 OR ?34 IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
   AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
@@ -2560,6 +2579,21 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups only need the nodes
+  -- without a groupable date moved last: a fixed time zone offset keeps
+  -- capture order. See the v_node_*_groups views (migration 00087).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN (
+       SELECT gp.place_order FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN (
+       SELECT gc.camera_order FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
     coalesce(h.score, th.tscore, 0.0) END ASC,
@@ -2612,6 +2646,7 @@ type ListMediaNodesFilteredParams struct {
 	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
 	Sort                 string
+	GroupBy              string
 	LifecycleState       sql.NullString
 	CameraMake           sql.NullString
 	CameraModel          sql.NullString
@@ -2677,6 +2712,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.MaxDuration,
 		arg.IncludeCompanions,
 		arg.Sort,
+		arg.GroupBy,
 		arg.LifecycleState,
 		arg.CameraMake,
 		arg.CameraModel,
