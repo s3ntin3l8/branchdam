@@ -233,6 +233,9 @@ func TestCollectionItemsDelete(t *testing.T) {
 	// on, so the delete succeeding means no item row is left.
 	rr = doCollection(t, f.handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets?collection=%d", c.ID), f.alice, nil))
 	assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+	included, err := f.db.Reader.ListSavedSearchIncludedIDs(context.Background(), c.ID)
+	require.NoError(t, err)
+	assert.Empty(t, included)
 
 	var events []string
 	rows, err := f.db.Reader.ListActorAudit(context.Background(), sqlcgen.ListActorAuditParams{Limit: 50})
