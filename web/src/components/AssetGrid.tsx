@@ -4,6 +4,7 @@ import type { Asset } from "../api/types";
 import { isVideo } from "../lib/assetView";
 import { justifiedLayout, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
 import { scrollParentOf } from "../lib/scrollParent";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
 
@@ -259,7 +260,7 @@ function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecti
         assetId={a.id}
         thumbState={a.thumbState}
         alt=""
-        version={a.fullHash ?? a.fastHash}
+        version={thumbnailVersion(a)}
         className="h-full w-full object-cover"
       />
       <Link to={`/assets/${a.id}`} aria-label={a.fileName} aria-describedby={infoId} onClick={onClick} className="absolute inset-0 focus:outline-none" />

@@ -118,6 +118,13 @@ describe("AssetListPage grid view", () => {
     expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }));
   });
 
+  it("versions tile thumbnails by content and thumbnail generation", async () => {
+    listing([asset(1, { fastHash: "abc", thumbVersion: "v2" })]);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(api.thumbnailUrl).toHaveBeenCalledWith(1, "abc-v2");
+  });
+
   it("writes ?view= on toggle, keeping the other params and the selection", async () => {
     // The table is on page 2; the grid ignores the page.
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset(1)], total: 60 });
