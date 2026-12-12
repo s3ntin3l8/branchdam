@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -87,6 +88,7 @@ func (s *Server) handleListAssetGroups(ctx context.Context, in *ListAssetsInput)
 func foldAssetGroups(groupBy string, rows []sqlcgen.CountAssetGroupsRow) (groups []assetGroupDTO, truncated bool) {
 	groups = []assetGroupDTO{}
 	var offset, placeCount int64
+	placeKeys := map[string]int{}
 	for i, r := range rows {
 		if i == 0 || r.GroupOrder != rows[i-1].GroupOrder {
 			if len(groups) == maxAssetGroups {
@@ -96,7 +98,7 @@ func foldAssetGroups(groupBy string, rows []sqlcgen.CountAssetGroupsRow) (groups
 			if r.GroupOrder != "" {
 				switch groupBy {
 				case "place":
-					g.Key = r.CountryCode + "/" + r.City
+					g.Key = uniqueKey(placeKeys, r.CountryCode+"/"+r.City)
 					g.Label = placeLabel(r)
 				case "camera":
 					g.Key, g.Label = r.Camera, r.Camera
@@ -115,6 +117,17 @@ func foldAssetGroups(groupBy string, rows []sqlcgen.CountAssetGroupsRow) (groups
 		}
 	}
 	return groups, false
+}
+
+// uniqueKey numbers a repeated key: "PT/Lisbon", then "PT/Lisbon~2". Place
+// groups split on the stored names, so one code and city can repeat while old
+// and new geocoder spellings sit side by side.
+func uniqueKey(seen map[string]int, key string) string {
+	seen[key]++
+	if n := seen[key]; n > 1 {
+		return fmt.Sprintf("%s~%d", key, n)
+	}
+	return key
 }
 
 // placeLabel is "city, country", leaving out a part the location lacks. A

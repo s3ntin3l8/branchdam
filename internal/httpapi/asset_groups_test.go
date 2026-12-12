@@ -251,6 +251,19 @@ func TestAssetGroupsByPlace(t *testing.T) {
 	assert.Equal(t, "Lisbon, Portugal", groups[2].Label)
 }
 
+func TestAssetGroupsByPlaceSpellings(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{
+		{name: "old.jpg", captured: "2026-05-01T10:00:00Z", cc: "TR", ctry: "Turkey", cty: "Izmir"},
+		{name: "new.jpg", captured: "2026-05-02T10:00:00Z", cc: "TR", ctry: "Türkiye", cty: "Izmir"},
+		{name: "lower.jpg", captured: "2026-05-03T10:00:00Z", cc: "TR", ctry: "turkey", cty: "Izmir"},
+	})
+	assert.Equal(t, []string{
+		"TR/Izmir: [old.jpg]",
+		"TR/Izmir~2: [lower.jpg]",
+		"TR/Izmir~3: [new.jpg]",
+	}, f.sections(url.Values{"groupBy": {"place"}}))
+}
+
 func TestAssetGroupsByCamera(t *testing.T) {
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "none.jpg", captured: "2026-05-09T10:00:00Z"},

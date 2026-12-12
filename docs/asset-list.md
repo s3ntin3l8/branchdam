@@ -21,7 +21,7 @@ the summary of those sections.
   is replaced by the order above.
 - `groupBy` with `smart=` or `sort=relevance` is a 422: a relevance order
   cannot be grouped.
-- A location with neither a country nor a city counts as no location. A
+- A location with neither a country code nor a city counts as no location. A
   `place` group is one country and city, so two cities of the same name in
   different regions of one country share a group.
 - The capture time is the corrected one (`captured_at_corrected_unix`). A
@@ -54,7 +54,9 @@ Takes the list's filter parameters (including `collection`), a required
 
 - Groups come in list order.
 - `key` is `2026-08-16`, `2026-08`, `2026`, `PT/Lisbon`, the camera name, or
-  `none`.
+  `none`. Keys are unique: if one country code and city is stored under two
+  spellings (old and new geocoder names, say), each is its own group and the
+  later ones are numbered, `PT/Lisbon~2`.
 - `label` is for display: `city, country` for a place, otherwise the key (the
   browser formats dates).
 - `offset` is the position of the group's first asset in the list with the same
