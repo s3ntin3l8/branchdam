@@ -192,10 +192,9 @@ export interface Asset {
   // ocrMatch: set on a list result the on-screen-text search found: the
   // earliest matching line (docs/ocr.md).
   ocrMatch?: OcrMatch;
-  // orphanedCompanion: true when the asset is a companion (.srt/.lrf
-  // with an active, non-rejected PROXY_OF edge, or .xmp with an active,
-  // non-rejected PROJECT_SIDECAR edge) that has no live (ACTIVE/HIDDEN)
-  // parent.
+  // orphanedCompanion: true when a companion has no live (ACTIVE/HIDDEN)
+  // parent. Companion edges are active and non-rejected: PROXY_OF for
+  // .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
   orphanedCompanion: boolean;
 }
 
@@ -237,8 +236,8 @@ export interface TranscriptMatch {
   text: string;
 }
 
-// GET /api/v1/assets/{id}/transcript. A proxy returns its master's
-// transcript and names it in sourceNodeId.
+// GET /api/v1/assets/{id}/transcript. sourceNodeId names the proxy master
+// or audio companion supplying the text.
 export interface AssetTranscript {
   nodeId: number;
   sourceNodeId?: number;

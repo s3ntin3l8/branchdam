@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -144,6 +145,87 @@ func (e *companionHTTPTestEnv) trashCopyPath(n sqlcgen.MediaNode) string {
 	rel, _ := filepath.Rel(e.root, n.FilePath)
 	ext := filepath.Ext(rel)
 	return filepath.Join(e.root, ".trash", strings.TrimSuffix(rel, ext)+"."+n.NodeUuid+ext)
+}
+
+func TestAudioCompanionListTrashAndRestore(t *testing.T) {
+	env := newCompanionHTTPTestEnv(t)
+	mp4 := env.seedNode(t, "dji/slow.mp4")
+	aac := env.seedNode(t, "dji/slow.AAC")
+	env.link(t, mp4.ID, aac.ID, "DERIVED_FROM")
+
+	list := func(query string, expected map[string]bool) {
+		t.Helper()
+		rr := env.get(t, "/api/v1/assets"+query)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var out ListAssetsOutput
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out.Body))
+		require.Len(t, out.Body.Assets, len(expected))
+		require.EqualValues(t, len(expected), out.Body.Total)
+		got := make(map[string]bool)
+		for _, asset := range out.Body.Assets {
+			got[asset.FileName] = asset.OrphanedCompanion
+		}
+		require.Equal(t, expected, got)
+	}
+	for _, query := range []string{"?q=slow", "?graphStatus=UNLINKED"} {
+		list(query, map[string]bool{"slow.mp4": false})
+		list(query+"&includeCompanions=true", map[string]bool{"slow.mp4": false, "slow.AAC": false})
+	}
+
+	// The proxy can share the audio edge. It has a higher id than the
+	// audio and must be trashed first to clear the audio's live parents.
+	lrf := env.seedNode(t, "dji/slow.LRF")
+	env.link(t, mp4.ID, lrf.ID, "PROXY_OF")
+	env.link(t, lrf.ID, aac.ID, "DERIVED_FROM")
+
+	jpg := env.seedNode(t, "dji/other.jpg")
+	otherAudio := env.seedNode(t, "dji/other.aac")
+	rejected := env.seedNode(t, "dji/separate.aac")
+	env.link(t, jpg.ID, otherAudio.ID, "DERIVED_FROM")
+	require.NoError(t, env.db.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		edge, err := q.CreateMediaEdge(t.Context(), sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: mp4.ID, TargetNodeID: rejected.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.95, Tier: 2, Resolver: "test", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = q.RejectMediaEdge(t.Context(), sqlcgen.RejectMediaEdgeParams{
+			ID: edge.ID, ReviewedBy: sql.NullString{String: "admin", Valid: true},
+			ReviewSource: sql.NullString{String: "human", Valid: true},
+		})
+		return err
+	}))
+	list("", map[string]bool{"slow.mp4": false, "other.jpg": false, "other.aac": false, "separate.aac": false})
+
+	trash := func() {
+		t.Helper()
+		rr := env.post(t, fmt.Sprintf("/api/v1/assets/%d/trash", mp4.ID), map[string]bool{"keepExports": true})
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		got, err := env.db.Reader.GetMediaNodeByID(t.Context(), aac.ID)
+		require.NoError(t, err)
+		require.Equal(t, "TRASHED", got.LifecycleState)
+		require.NoFileExists(t, aac.FilePath)
+		require.FileExists(t, env.trashCopyPath(aac))
+		require.FileExists(t, rejected.FilePath)
+	}
+	restore := func(id int64) {
+		t.Helper()
+		rr := env.post(t, fmt.Sprintf("/api/v1/assets/%d/restore", id), nil)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		got, err := env.db.Reader.GetMediaNodeByID(t.Context(), aac.ID)
+		require.NoError(t, err)
+		require.Equal(t, "ACTIVE", got.LifecycleState)
+		require.FileExists(t, aac.FilePath)
+		require.NoFileExists(t, env.trashCopyPath(aac))
+	}
+	trash()
+	restore(mp4.ID)
+	list("?q=slow", map[string]bool{"slow.mp4": false})
+
+	trash()
+	restore(aac.ID)
+	list("?q=slow", map[string]bool{"slow.AAC": true})
 }
 
 func TestHTTPTrashRestorePurge_CompanionCascade(t *testing.T) {

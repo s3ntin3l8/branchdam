@@ -552,11 +552,13 @@ server's Master Archive without intermediate staging mounts.
 - `X-Camera-Model`: Optional device model (e.g. `Pixel 9 Pro`). When omitted or empty and
   `ingest.namingTemplate` applies, the server probes the staged file with `exiftool` (falling back
   to `unknown_camera`). Client-supplied values win, except for companion files (`.xmp`, `.srt`,
-  `.lrf`), which are placed in their matching master's directory regardless of camera model. A
-  matching master is an already-uploaded, live, non-companion file in the same storage location
+  `.lrf`, `.aac`), which are placed in their matching master's directory regardless of camera model. A
+  matching master is an already-uploaded, live file in the same storage location
   uploaded by the same device (or user, for non-agent uploads) whose stem (or full filename for
-  `<name>.<ext>.xmp`) matches case-insensitively (newest node ID wins; if none matches, the
-  normal template applies).
+  `<name>.<ext>.xmp`) matches case-insensitively. An `.aac` companion requires a video match
+  and prefers other video extensions over `.lrf`. Other companions require a non-companion
+  match. The newest node ID wins among equally preferred matches. If none matches, the
+  normal template applies.
 - `X-Capture-Timestamp`: Optional EXIF capture Unix timestamp. When omitted or `0` and
   `ingest.namingTemplate` applies, the server probes the staged file's capture timestamp in UTC
   (falling back to the current UTC time). Client-supplied values win, except for companion files
@@ -639,8 +641,8 @@ branchDAM reads these `Upload-Metadata` keys (all tus base64-encoded values):
 | `storageLocationId` | target `storage_locations.id`. Omitted = the first writable `TIER3_MASTER_ARCHIVE`. A read-only or non-Tier-3 location is refused at creation, before a byte is transferred. |
 | `applyNamingTemplate` | `true` (default) renders `ingest.namingTemplate`; `false` stores under `relativePath` (or the location root). |
 | `relativePath` | subdirectory when `applyNamingTemplate=false`; `400` if it escapes the location root. |
-| `cameraModel` | optional device model, used by the naming template (`Pixel 9 Pro`). When omitted or empty and `applyNamingTemplate=true`, the server probes the staged file (falling back to `unknown_camera`); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`) follow their matching master's directory. |
-| `capturedAt` | optional EXIF capture time as a Unix timestamp. When omitted or `0` and `applyNamingTemplate=true`, the server probes the staged file's UTC capture time (falling back to current UTC time); client-supplied values win, except companion files follow their matching master's directory. |
+| `cameraModel` | optional device model, used by the naming template (`Pixel 9 Pro`). When omitted or empty and `applyNamingTemplate=true`, the server probes the staged file (falling back to `unknown_camera`); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
+| `capturedAt` | optional EXIF capture time as a Unix timestamp. When omitted or `0` and `applyNamingTemplate=true`, the server probes the staged file's UTC capture time (falling back to current UTC time); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
 | `blake3` | pre-computed 64-character hex BLAKE3 of the whole file; the server verifies it at completion and responds `400` on a mismatch. A hash that already exists in the library still short-circuits to `DEDUPLICATED`. |
 | `sourcePathHash` | SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`. |
 

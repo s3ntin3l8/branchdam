@@ -124,3 +124,35 @@ WHERE e.target_node_id = sqlc.arg('proxy_id')
   AND e.relationship_type = 'PROXY_OF'
 ORDER BY e.source_node_id
 LIMIT 1;
+
+-- name: GetAudioCompanionNodeID :one
+-- The first audio companion of a video on an active, accepted edge.
+SELECT e.target_node_id
+FROM media_edges e
+JOIN media_nodes pn ON pn.id = e.source_node_id
+JOIN media_nodes n ON n.id = e.target_node_id
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type = 'DERIVED_FROM'
+  AND lower(ltrim(n.file_ext, '.')) = 'aac'
+  AND lower(ltrim(pn.file_ext, '.')) IN (
+    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv')
+  AND e.source_node_id = sqlc.arg('video_id')
+ORDER BY e.target_node_id
+LIMIT 1;
+
+-- name: ListAudioCompanionVideos :many
+-- (audio, video) pairs on active, accepted companion edges for transcript search.
+SELECT e.target_node_id AS audio_id, e.source_node_id AS video_id
+FROM media_edges e
+JOIN media_nodes pn ON pn.id = e.source_node_id
+JOIN media_nodes n ON n.id = e.target_node_id
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type = 'DERIVED_FROM'
+  AND lower(ltrim(n.file_ext, '.')) = 'aac'
+  AND lower(ltrim(pn.file_ext, '.')) IN (
+    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv')
+ORDER BY e.target_node_id, e.source_node_id;

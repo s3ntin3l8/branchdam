@@ -1097,13 +1097,14 @@ without anyone adding it.
 
 ## Companion files
 
-- **Companion:** a node whose extension (`lower(ltrim(file_ext, '.'))`) is `srt` or `lrf` and that
-  is the target of an active (`is_active = 1`), non-`REJECTED` `PROXY_OF` edge, or whose extension
-  is `xmp` and that is the target of an active, non-`REJECTED` `PROJECT_SIDECAR` edge. Project
-  files (`.drp`, `.fcpxml`, ...) targeted by `PROJECT_SIDECAR` are not companions. An `.srt` with
-  no such edge, or only a `REJECTED` one, is a normal asset.
-- **Slow-motion audio:** Same-directory, same-stem `.aac` audio linked under a video by
-  `DERIVED_FROM` stays visible as a standalone asset and is eligible for transcription.
+- **Companion:** the target of an active (`is_active = 1`), non-`REJECTED` edge of one of
+  these types. Extensions are normalized using `lower(ltrim(file_ext, '.'))`. A file
+  without a qualifying edge is a normal asset.
+
+  - `PROXY_OF` for `.srt` and `.lrf` targets.
+  - `PROJECT_SIDECAR` for `.xmp` targets.
+  - `DERIVED_FROM` from a video to an `.aac` target. The audio keeps its own transcript.
+
 - **Live parent:** an edge source whose `lifecycle_state` is `ACTIVE` or `HIDDEN`.
 - **Folded:** a live (`ACTIVE` or `HIDDEN`) companion with at least one live parent. Hidden from
   the default `GET /api/v1/assets` list and count (on both the search and filtered paths), and

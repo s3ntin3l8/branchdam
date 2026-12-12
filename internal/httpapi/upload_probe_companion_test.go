@@ -206,6 +206,37 @@ func TestAgentUpload_CameraMakeTemplateAndCompanion(t *testing.T) {
 	assertNoPartFiles(t, archiveDir)
 }
 
+func TestAgentUpload_AudioCompanionNaming(t *testing.T) {
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Ingest: config.Ingest{NamingTemplate: "{yyyy}/{camera_model}/{original_name}"},
+	}}
+
+	upload := func(filename, camera, payload string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader(payload))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", filename)
+		req.Header.Set("X-Camera-Model", camera)
+		req.Header.Set("X-Captured-At", "1786797296")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.FileExists(t, filepath.Join(archiveDir, resp.RelativePath))
+		return resp.RelativePath
+	}
+
+	require.Equal(t, "2026/ProxyCam/slow.LRF", upload("slow.LRF", "ProxyCam", "low-res proxy"))
+	require.Equal(t, "2026/Action4/slow.MP4", upload("slow.MP4", "Action4", "silent video"))
+	require.Equal(t, "2026/Action4/slow.AAC", upload("slow.AAC", "Recorder", "real-time audio"))
+	require.Equal(t, "2026/Recorder/notes.JPG", upload("notes.JPG", "Recorder", "still photo"))
+	require.Equal(t, "2026/VoiceRecorder/notes.AAC", upload("notes.AAC", "VoiceRecorder", "voice notes"))
+	require.Equal(t, "2026/VoiceRecorder/notes.AAC.xmp", upload("notes.AAC.xmp", "Editor", "audio metadata"))
+	assertNoPartFiles(t, archiveDir)
+}
+
 func TestAgentUpload_TimeMediaTypeAndLensTemplate(t *testing.T) {
 	installUploadExiftoolDouble(t)
 	srv, _, archiveDir := setupUploadTestArchive(t)

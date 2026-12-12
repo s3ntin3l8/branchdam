@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -201,6 +203,78 @@ func TestAssetTranscriptRoute(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets/"+strconv.FormatInt(seed.none.ID, 10)+"/transcript", cookie, nil))
 	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestAudioCompanionTranscript(t *testing.T) {
+	env := newCompanionHTTPTestEnv(t)
+	video := env.seedNode(t, "dji/slow.MP4")
+	audio := env.seedNode(t, "dji/slow.AAC")
+	env.link(t, video.ID, audio.ID, "DERIVED_FROM")
+	ctx := t.Context()
+	const words = "Inspect the lighthouse"
+	seg := transcriptSegmentDTO{StartMs: 1200, EndMs: 2500, Text: words}
+	require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+			NodeID: audio.ID, StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text,
+		}); err != nil {
+			return err
+		}
+		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: audio.ID, Model: "whisper", Language: "en", Stamp: "1000:100", State: "DONE",
+		}); err != nil {
+			return err
+		}
+		tr, err := q.GetTranscript(ctx, audio.ID)
+		if err != nil {
+			return err
+		}
+		_, err = q.UpsertTranscriptSummary(ctx, sqlcgen.UpsertTranscriptSummaryParams{
+			NodeID: audio.ID, Model: "llm", Stamp: summaryStamp(tr), State: "DONE",
+			Summary: "A lighthouse inspection", Chapters: `[{"startMs":1200,"title":"Inspection"}]`,
+		})
+		return err
+	}))
+
+	assetPath := fmt.Sprintf("/api/v1/assets/%d", video.ID)
+	checkTranscript := func() {
+		t.Helper()
+		rr := env.get(t, assetPath+"/transcript")
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var out AssetTranscriptOutput
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out.Body))
+		assert.Equal(t, video.ID, out.Body.NodeID)
+		assert.Equal(t, audio.ID, out.Body.SourceNodeID)
+		assert.Equal(t, []transcriptSegmentDTO{seg}, out.Body.Segments)
+		require.NotNil(t, out.Body.Summary)
+		assert.Equal(t, "A lighthouse inspection", out.Body.Summary.Text)
+		assert.Equal(t, []transcriptChapterDTO{{StartMs: 1200, Title: "Inspection"}}, out.Body.Summary.Chapters)
+	}
+	checkTranscript()
+
+	// A normal worker pass records that the video has no audio stream.
+	require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: video.ID, Model: "whisper", State: "SKIPPED", Error: "no audio stream",
+		})
+	}))
+	checkTranscript()
+	rr := env.get(t, assetPath+"/enrichment")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var enrichment enrichOut
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &enrichment))
+	assert.Equal(t, "done", enrichment.Transcript.State)
+	assert.Equal(t, "from the audio companion", enrichment.Transcript.Reason)
+	assert.Equal(t, "done", enrichment.Summary.State)
+	assert.Equal(t, "from the audio companion", enrichment.Summary.Reason)
+
+	rr = env.get(t, "/api/v1/assets?q=lighthouse")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var list ListAssetsOutput
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &list.Body))
+	require.EqualValues(t, 1, list.Body.Total)
+	require.Len(t, list.Body.Assets, 1)
+	assert.Equal(t, video.ID, list.Body.Assets[0].ID)
+	assert.Equal(t, &transcriptMatchDTO{StartMs: seg.StartMs, Text: words}, list.Body.Assets[0].TranscriptMatch)
 }
 
 func TestTranscribeStatusRoute(t *testing.T) {

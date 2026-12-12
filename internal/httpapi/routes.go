@@ -513,10 +513,9 @@ type assetDTO struct {
 	// earliest matching line's frame offset in milliseconds and its text
 	// (docs/ocr.md).
 	OcrMatch *ocrMatchDTO `json:"ocrMatch,omitempty"`
-	// OrphanedCompanion is true when the node is a companion (.srt/.lrf
-	// with an active, non-rejected PROXY_OF edge, or .xmp with an active,
-	// non-rejected PROJECT_SIDECAR edge) that has no live (ACTIVE/HIDDEN)
-	// parent.
+	// OrphanedCompanion is true when a companion has no live (ACTIVE/HIDDEN)
+	// parent. Companion edges are active and non-rejected: PROXY_OF for
+	// .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
 	OrphanedCompanion bool `json:"orphanedCompanion"`
 }
 
@@ -623,7 +622,7 @@ type ListAssetsInput struct {
 	StorageLocationID int64  `query:"storageLocationId"`
 	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool   `query:"unlinkedOnly"`
-	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp) that are normally folded under a live parent"`
+	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac) that are normally folded under a live parent"`
 	// UploadedByUserID, when > 0, restricts the list to assets the
 	// given user uploaded (media_nodes.uploaded_by_user_id). The SPA's
 	// "My uploads" filter pins it to the request's own id via the

@@ -59,34 +59,61 @@ type AssetTranscriptOutput struct {
 	}
 }
 
-// transcriptSource resolves the node whose transcript id shows: id itself,
-// or a proxy's master when the proxy has no transcript of its own, the same
-// way CLIP scores a proxy as its master. A node with neither is a 404.
+// transcriptSource resolves the transcript shown for id. A missing row on
+// the resolved source is a 404.
 func (s *Server) transcriptSource(ctx context.Context, id int64) (int64, sqlcgen.Transcript, error) {
-	sourceID := id
-	tr, err := s.db.Reader.GetTranscript(ctx, sourceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		master, merr := s.db.Reader.GetProxyMasterNodeID(ctx, id)
-		switch {
-		case merr == nil:
-			sourceID = master
-			tr, err = s.db.Reader.GetTranscript(ctx, master)
-		case !errors.Is(merr, sql.ErrNoRows):
-			return 0, tr, huma.Error500InternalServerError("get proxy master", merr)
-		}
-	}
+	sourceID, tr, _, err := s.resolveTranscript(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, tr, huma.Error404NotFound("transcript not found")
 	}
-	if err != nil {
-		return 0, tr, huma.Error500InternalServerError("get transcript", err)
-	}
-	return sourceID, tr, nil
+	return sourceID, tr, err
 }
 
-// handleAssetTranscript serves GET /api/v1/assets/{id}/transcript. A proxy
-// has no transcript of its own: it returns its master's, with
-// sourceNodeId naming it, the same way CLIP scores a proxy as its master.
+// resolveTranscript keeps the source id and reason even when its transcript
+// is pending, so enrichment can report the same source as the transcript route.
+func (s *Server) resolveTranscript(ctx context.Context, id int64) (int64, sqlcgen.Transcript, string, error) {
+	tr, err := s.db.Reader.GetTranscript(ctx, id)
+	hasOwn := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return id, tr, "", huma.Error500InternalServerError("get transcript", err)
+	}
+	// The worker writes a SKIPPED row after checking a silent MP4.
+	noAudio := tr.State == "SKIPPED" && tr.Error == "no audio stream"
+	if hasOwn && !noAudio {
+		return id, tr, "", nil
+	}
+
+	master, lookupErr := s.db.Reader.GetProxyMasterNodeID(ctx, id)
+	switch {
+	case lookupErr == nil:
+		if hasOwn {
+			return id, tr, "", nil
+		}
+		return s.readTranscriptSource(ctx, master, "from the master")
+	case !errors.Is(lookupErr, sql.ErrNoRows):
+		return id, tr, "", huma.Error500InternalServerError("get proxy master", lookupErr)
+	}
+
+	audio, lookupErr := s.db.Reader.GetAudioCompanionNodeID(ctx, id)
+	switch {
+	case lookupErr == nil:
+		return s.readTranscriptSource(ctx, audio, "from the audio companion")
+	case !errors.Is(lookupErr, sql.ErrNoRows):
+		return id, tr, "", huma.Error500InternalServerError("get audio companion", lookupErr)
+	}
+	return id, tr, "", err
+}
+
+func (s *Server) readTranscriptSource(ctx context.Context, id int64, reason string) (int64, sqlcgen.Transcript, string, error) {
+	tr, err := s.db.Reader.GetTranscript(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return id, tr, reason, huma.Error500InternalServerError("get transcript", err)
+	}
+	return id, tr, reason, err
+}
+
+// handleAssetTranscript serves GET /api/v1/assets/{id}/transcript.
+// sourceNodeId names the proxy master or audio companion supplying the text.
 func (s *Server) handleAssetTranscript(ctx context.Context, in *AssetPathInput) (*AssetTranscriptOutput, error) {
 	if err := s.enrichmentNode(ctx, in.ID); err != nil {
 		return nil, err
@@ -186,8 +213,7 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 }
 
 // searchHit is one asset found through an auxiliary text index (spoken
-// words or on-screen text). SourceID is the node whose text matched: the
-// asset itself, or a proxy's master.
+// words or on-screen text). SourceID is the node whose text matched.
 type searchHit struct {
 	NodeID   int64
 	SourceID int64
@@ -195,8 +221,8 @@ type searchHit struct {
 }
 
 // transcriptHits returns every asset whose spoken words match ftsQuery, with
-// the node -> transcript owner map the list annotation needs. A proxy is
-// resolved to its master's hit, like CLIP scores a proxy as its master.
+// the node -> transcript owner map the list annotation needs. Hits also
+// propagate from a master to its proxies and from audio to its video.
 func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]searchHit, map[int64]int64, error) {
 	if ftsQuery == "" || ftsQuery == `""` {
 		return nil, nil, nil
@@ -212,14 +238,20 @@ func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]searchH
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("list proxies", err)
 	}
-	proxies := make(map[int64][]int64, len(pairs))
+	audioPairs, err := s.db.Reader.ListAudioCompanionVideos(ctx)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("list audio companion videos", err)
+	}
+	related := make(map[int64][]int64, len(pairs)+len(audioPairs))
 	for _, p := range pairs {
-		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
+		related[p.MasterID] = append(related[p.MasterID], p.ProxyID)
+	}
+	for _, p := range audioPairs {
+		related[p.AudioID] = append(related[p.AudioID], p.VideoID)
 	}
 	// Best (most negative) rank per node: the query joins these rows, so a
 	// duplicate would duplicate an asset in the page.
 	best := make(map[int64]searchHit, len(rows))
-	sources := make(map[int64]int64, len(rows))
 	add := func(h searchHit) {
 		if cur, ok := best[h.NodeID]; !ok || h.Score < cur.Score {
 			best[h.NodeID] = h
@@ -227,15 +259,15 @@ func (s *Server) transcriptHits(ctx context.Context, ftsQuery string) ([]searchH
 	}
 	for _, r := range rows {
 		add(searchHit{NodeID: r.NodeID, SourceID: r.NodeID, Score: r.Score})
-		sources[r.NodeID] = r.NodeID
-		for _, proxyID := range proxies[r.NodeID] {
-			add(searchHit{NodeID: proxyID, SourceID: r.NodeID, Score: r.Score})
-			sources[proxyID] = r.NodeID
+		for _, nodeID := range related[r.NodeID] {
+			add(searchHit{NodeID: nodeID, SourceID: r.NodeID, Score: r.Score})
 		}
 	}
 	hits := make([]searchHit, 0, len(best))
+	sources := make(map[int64]int64, len(best))
 	for _, h := range best {
 		hits = append(hits, h)
+		sources[h.NodeID] = h.SourceID
 	}
 	sort.Slice(hits, func(i, j int) bool { return hits[i].NodeID < hits[j].NodeID })
 	return hits, sources, nil

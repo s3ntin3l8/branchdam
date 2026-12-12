@@ -119,6 +119,37 @@ func seedNode(t *testing.T, database *db.DB, loc sqlcgen.StorageLocation, s node
 
 func int64Ptr(v int64) *int64 { return &v }
 
+func TestPlan_IndexedAACUsesOwnTemplate(t *testing.T) {
+	database := openTestDB(t)
+	root := t.TempDir()
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+	captured := time.Date(2026, 8, 14, 6, 16, 18, 0, time.UTC).Unix()
+	for _, file := range []struct{ name, camera string }{
+		{"unsorted/notes.JPG", "Camera"},
+		{"unsorted/notes.AAC", "Recorder"},
+		{"unsorted/notes.AAC.xmp", ""},
+	} {
+		seedNode(t, database, loc, nodeSeed{
+			relPath: file.name, capturedAt: &captured, cameraModel: file.camera, createOnDisk: true,
+		})
+	}
+
+	plan, err := Plan(t.Context(), database.Reader, PlanParams{
+		Location: loc, NamingTemplate: "{yyyy}/{camera_model}/{original_name}",
+	})
+	require.NoError(t, err)
+	require.Equal(t, Counts{Move: 3}, plan.Counts)
+	destinations := make(map[string]string)
+	for _, item := range plan.Items {
+		destinations[item.From] = item.To
+	}
+	require.Equal(t, map[string]string{
+		"unsorted/notes.JPG":     "2026/Camera/notes.JPG",
+		"unsorted/notes.AAC":     "2026/Recorder/notes.AAC",
+		"unsorted/notes.AAC.xmp": "2026/Recorder/notes.AAC.xmp",
+	}, destinations)
+}
+
 func TestPlan_GroupingAndPrimarySelection(t *testing.T) {
 	database := openTestDB(t)
 	root := filepath.Join(t.TempDir(), "archive")

@@ -735,12 +735,12 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 }
 
 // trashLinkedCompanions cascades a parent's trash to every companion
-// (.srt/.lrf on PROXY_OF, .xmp on PROJECT_SIDECAR) that has no other live
-// (ACTIVE/HIDDEN) parent. Unlike exports, companions are part of the asset
-// itself, so they cascade regardless of keepExports and use the same Guard
-// rules as the parent (virtual/read-only/Tier-3 are marked TRASHED logically
-// without touching disk bytes). Already-TRASHED, ARCHIVED, and MISSING
-// companions are skipped and get no cascade row.
+// (.srt/.lrf on PROXY_OF, .xmp on PROJECT_SIDECAR, .aac on DERIVED_FROM
+// from a video) that has no other live (ACTIVE/HIDDEN) parent. Companions
+// cascade regardless of keepExports and use the same Guard rules as the parent
+// (virtual/read-only/Tier-3 are marked TRASHED logically without touching disk
+// bytes). Already-TRASHED, ARCHIVED, and MISSING companions are skipped and get
+// no cascade row.
 func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, ml *moveLog) error {
 	companions, err := q.ListCompanionsOfNode(ctx, parentID)
 	if err != nil {

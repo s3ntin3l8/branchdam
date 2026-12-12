@@ -59,6 +59,31 @@ func (q *Queries) DeleteTranscriptSegments(ctx context.Context, nodeID int64) er
 	return err
 }
 
+const getAudioCompanionNodeID = `-- name: GetAudioCompanionNodeID :one
+SELECT e.target_node_id
+FROM media_edges e
+JOIN media_nodes pn ON pn.id = e.source_node_id
+JOIN media_nodes n ON n.id = e.target_node_id
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type = 'DERIVED_FROM'
+  AND lower(ltrim(n.file_ext, '.')) = 'aac'
+  AND lower(ltrim(pn.file_ext, '.')) IN (
+    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv')
+  AND e.source_node_id = ?1
+ORDER BY e.target_node_id
+LIMIT 1
+`
+
+// The first audio companion of a video on an active, accepted edge.
+func (q *Queries) GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getAudioCompanionNodeID, videoID)
+	var target_node_id int64
+	err := row.Scan(&target_node_id)
+	return target_node_id, err
+}
+
 const getProxyMasterNodeID = `-- name: GetProxyMasterNodeID :one
 SELECT e.source_node_id
 FROM media_edges e
@@ -122,6 +147,50 @@ func (q *Queries) InsertTranscriptSegment(ctx context.Context, arg InsertTranscr
 		arg.Text,
 	)
 	return err
+}
+
+const listAudioCompanionVideos = `-- name: ListAudioCompanionVideos :many
+SELECT e.target_node_id AS audio_id, e.source_node_id AS video_id
+FROM media_edges e
+JOIN media_nodes pn ON pn.id = e.source_node_id
+JOIN media_nodes n ON n.id = e.target_node_id
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type = 'DERIVED_FROM'
+  AND lower(ltrim(n.file_ext, '.')) = 'aac'
+  AND lower(ltrim(pn.file_ext, '.')) IN (
+    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv')
+ORDER BY e.target_node_id, e.source_node_id
+`
+
+type ListAudioCompanionVideosRow struct {
+	AudioID int64
+	VideoID int64
+}
+
+// (audio, video) pairs on active, accepted companion edges for transcript search.
+func (q *Queries) ListAudioCompanionVideos(ctx context.Context) ([]ListAudioCompanionVideosRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAudioCompanionVideos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAudioCompanionVideosRow{}
+	for rows.Next() {
+		var i ListAudioCompanionVideosRow
+		if err := rows.Scan(&i.AudioID, &i.VideoID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTranscribeScanCandidates = `-- name: ListTranscribeScanCandidates :many

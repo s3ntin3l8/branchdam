@@ -19,9 +19,13 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
-// IsCompanion reports whether a filename is a sidecar or DJI proxy.
+// IsCompanion reports whether a filename is a sidecar, DJI proxy, or AAC audio.
 func IsCompanion(filename string) bool {
 	ext := path.Ext(filename)
+	return isSidecarOrProxy(ext) || strings.EqualFold(ext, ".aac")
+}
+
+func isSidecarOrProxy(ext string) bool {
 	return mediatype.IsSidecar(ext) || strings.EqualFold(ext, ".lrf")
 }
 
@@ -32,12 +36,12 @@ const PreferredCompanionMatch = 2
 // CompanionMasterPriority returns 0 for no match, 1 for a matching stem,
 // or PreferredCompanionMatch for a stronger match.
 func CompanionMasterPriority(masterName, companionName string) int {
-	if IsCompanion(masterName) {
-		return 0
-	}
 	companionExt := path.Ext(companionName)
 	companionBase := strings.TrimSuffix(companionName, companionExt)
 	masterExt := path.Ext(masterName)
+	if !strings.EqualFold(companionExt, ".aac") && isSidecarOrProxy(masterExt) {
+		return 0
+	}
 	if strings.EqualFold(companionExt, ".xmp") && strings.EqualFold(masterName, companionBase) {
 		return PreferredCompanionMatch
 	}
@@ -47,6 +51,13 @@ func CompanionMasterPriority(masterName, companionName string) int {
 	switch strings.ToLower(companionExt) {
 	case ".srt", ".lrf":
 		if mediatype.IsVideo(masterExt) {
+			return PreferredCompanionMatch
+		}
+	case ".aac":
+		if !mediatype.IsVideo(masterExt) {
+			return 0
+		}
+		if !strings.EqualFold(masterExt, ".lrf") {
 			return PreferredCompanionMatch
 		}
 	}
