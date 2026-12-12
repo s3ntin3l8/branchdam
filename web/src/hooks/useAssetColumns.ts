@@ -1,6 +1,6 @@
 // Which optional asset list columns this browser shows. Like the theme, a
 // per-browser preference in localStorage rather than a server setting.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ASSET_COLUMNS } from "../lib/assetColumns";
 
 export const ASSET_COLUMNS_STORAGE_KEY = "branchdam.assetColumns";
@@ -51,6 +51,15 @@ function visibleIds(stored: StoredColumns | null): Set<string> {
 export function useAssetColumns() {
   const [stored, setStored] = useState(readStored);
   const visible = visibleIds(stored);
+  // Another tab's write fires `storage` here, as for the theme (useTheme).
+  useEffect(() => {
+    const handler = (event: StorageEvent) => {
+      if (event.key !== ASSET_COLUMNS_STORAGE_KEY) return;
+      setStored(readStored());
+    };
+    window.addEventListener("storage", handler);
+    return () => window.removeEventListener("storage", handler);
+  }, []);
   const save = (next: StoredColumns | null) => {
     writeStored(next);
     setStored(next);

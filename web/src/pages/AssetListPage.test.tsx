@@ -621,8 +621,10 @@ describe("AssetListPage columns", () => {
 
   it("hides a column and remembers it across a remount", async () => {
     const view = await renderList();
+    expect(document.querySelector("table")).toHaveStyle({ minWidth: "960px" });
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Camera" }));
+    expect(document.querySelector("table")).toHaveStyle({ minWidth: "860px" });
     expect(headers()).not.toContain("Camera");
     expect(screen.queryByRole("cell", { name: "Sony A7IV" })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(ASSET_COLUMNS_STORAGE_KEY)!).hidden).toContain("camera");
