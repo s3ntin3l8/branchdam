@@ -558,8 +558,8 @@ type Querier interface {
 	GetAttributionUserByExternalUID(ctx context.Context, arg GetAttributionUserByExternalUIDParams) (GetAttributionUserByExternalUIDRow, error)
 	GetAttributionUserByID(ctx context.Context, id int64) (GetAttributionUserByIDRow, error)
 	// The first audio companion of a video on an active, accepted edge.
-	// Not the companion_nodes view: only accepted edges count here, and nothing
-	// is hidden. Keep the video list in step with companion_edges (00086).
+	// companion_edges (00086) supplies the video-parent rule. Not companion_nodes:
+	// only accepted edges count here.
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
@@ -912,8 +912,8 @@ type Querier interface {
 	// no pagination UI yet).
 	ListAttributionUsers(ctx context.Context, arg ListAttributionUsersParams) ([]ListAttributionUsersRow, error)
 	// (audio, video) pairs on active, accepted companion edges for transcript search.
-	// Accepted edges only, like GetAudioCompanionNodeID; keep the video list in
-	// step with the view companion_edges (00086).
+	// Accepted edges only, and the companion_edges view, like
+	// GetAudioCompanionNodeID.
 	ListAudioCompanionVideos(ctx context.Context) ([]ListAudioCompanionVideosRow, error)
 	// The audit queue (spec sec. 7) is this query over review_state, not a second
 	// table. v_media_edges_resolved's parent_missing works for every
