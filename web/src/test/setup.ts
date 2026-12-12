@@ -4,6 +4,11 @@ import "@testing-library/jest-dom/vitest";
 // internally to size its canvas. A no-op stub is sufficient for tests that
 // only assert on rendered content, not on actual layout/sizing behavior.
 class ResizeObserverStub {
+  // Takes the callback like the real constructor, so callers that pass one
+  // type-check against the stub too.
+  constructor(callback: ResizeObserverCallback) {
+    void callback;
+  }
   observe() {}
   unobserve() {}
   disconnect() {}
