@@ -1,0 +1,195 @@
+// The asset list's optional columns. The selection checkbox, thumbnail and
+// Path columns are always shown and live in AssetListPage; everything else is
+// one entry here, in table order.
+import type { ReactNode } from "react";
+import type { Asset } from "../api/types";
+import { formatBytes } from "./formatBytes";
+
+// What a cell needs from the page beyond its own row.
+export interface AssetCellContext {
+  formatUploadedBy: (id: number | undefined) => string;
+  onRestore: (id: number) => void;
+  onTrash: (a: Asset) => void;
+  restorePending: boolean;
+  restoreTargetId: number | null;
+  restoreError: unknown; // null unless the last restore failed
+}
+
+export interface AssetColumn {
+  id: string;
+  label: string;
+  defaultVisible: boolean;
+  // minWidth is the column's share of the table's minimum width, in px.
+  minWidth: number;
+  // Offered and shown only while smart search is enabled.
+  needsSmartSearch?: boolean;
+  cellClassName?: string;
+  cell: (a: Asset, ctx: AssetCellContext) => ReactNode;
+}
+
+// The always-shown columns: checkbox, thumbnail and Path.
+export const FIXED_COLUMNS_MIN_WIDTH = 320;
+
+const statusColor: Record<string, string> = {
+  LINKED: "text-emerald-400 font-medium",
+  UNLINKED: "text-neutral-500",
+  NEEDS_REVIEW: "text-amber-300 font-medium",
+  ROOT: "text-sky-400 font-medium",
+};
+
+function formatCamera(make?: string | null, model?: string | null): string {
+  if (make && model) {
+    return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
+  }
+  return make || model || "—";
+}
+
+function capturedCell(epoch: number | undefined): ReactNode {
+  if (epoch === undefined) return "—";
+  const date = new Date(epoch * 1000);
+  if (!Number.isFinite(date.getTime())) return "—";
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+    </time>
+  );
+}
+
+export const ASSET_COLUMNS: AssetColumn[] = [
+  {
+    id: "lifecycle",
+    label: "Lifecycle",
+    defaultVisible: true,
+    minWidth: 90,
+    cell: (a) => (
+      <div className="flex flex-wrap items-center gap-1">
+        <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+          a.lifecycleState === "ACTIVE" ? "bg-emerald-950 text-emerald-300 border border-emerald-800/60" :
+          a.lifecycleState === "MISSING" ? "bg-red-950 text-red-300 border border-red-800/60" :
+          a.lifecycleState === "ARCHIVED" ? "bg-neutral-800 text-neutral-400 border border-neutral-700" :
+          a.lifecycleState === "TRASHED" ? "bg-orange-950 text-orange-300 border border-orange-800/60" :
+          "bg-amber-950 text-amber-300 border border-amber-800/60"
+        }`}>
+          {a.lifecycleState}
+        </span>
+        {a.orphanedCompanion && (
+          <span
+            className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-950 text-amber-300 border border-amber-800/60"
+            title="Companion file whose parent is missing, trashed or archived"
+          >
+            Orphaned
+          </span>
+        )}
+      </div>
+    ),
+  },
+  {
+    id: "camera",
+    label: "Camera",
+    defaultVisible: true,
+    minWidth: 100,
+    cellClassName: "text-neutral-400",
+    cell: (a) => formatCamera(a.cameraMake, a.cameraModel),
+  },
+  {
+    id: "captured",
+    label: "Captured",
+    defaultVisible: true,
+    minWidth: 110,
+    cellClassName: "text-neutral-400",
+    cell: (a) => capturedCell(a.capturedAtUnix),
+  },
+  {
+    id: "size",
+    label: "Size",
+    defaultVisible: true,
+    minWidth: 70,
+    cellClassName: "text-neutral-400 whitespace-nowrap tabular-nums",
+    cell: (a) => formatBytes(a.sizeBytes),
+  },
+  {
+    id: "type",
+    label: "Type",
+    defaultVisible: false,
+    minWidth: 60,
+    cellClassName: "text-neutral-400",
+    cell: (a) => a.fileExt.replace(/^\./, "").toUpperCase() || "—",
+  },
+  {
+    id: "tierStatus",
+    label: "Tier status",
+    defaultVisible: false,
+    minWidth: 120,
+    cellClassName: "text-neutral-400",
+    cell: (a) => a.indexingStatus,
+  },
+  {
+    id: "graphStatus",
+    label: "Graph status",
+    defaultVisible: true,
+    minWidth: 100,
+    cell: (a) => <span className={statusColor[a.graphStatus] ?? ""}>{a.graphStatus}</span>,
+  },
+  {
+    id: "uploadedBy",
+    label: "Uploaded by",
+    defaultVisible: true,
+    minWidth: 100,
+    cellClassName: "text-neutral-500",
+    cell: (a, ctx) => ctx.formatUploadedBy(a.uploadedByUserId),
+  },
+  {
+    id: "quality",
+    label: "Quality",
+    defaultVisible: false,
+    minWidth: 70,
+    needsSmartSearch: true,
+    cellClassName: "text-neutral-400 tabular-nums",
+    cell: (a) => a.qualityScore ?? "—",
+  },
+  {
+    id: "fastHash",
+    label: "Fast Hash",
+    defaultVisible: false,
+    minWidth: 130,
+    cellClassName: "font-mono text-neutral-500",
+    cell: (a) => a.fastHash ?? "—",
+  },
+  {
+    id: "actions",
+    label: "Actions",
+    defaultVisible: true,
+    minWidth: 70,
+    cell: (a, ctx) =>
+      a.lifecycleState === "ARCHIVED" || a.lifecycleState === "TRASHED" ? (
+        <div className="flex flex-col items-start gap-1">
+          <button
+            type="button"
+            onClick={() => ctx.onRestore(a.id)}
+            disabled={ctx.restorePending}
+            className="rounded border border-emerald-800/80 bg-emerald-950/60 px-2 py-1 font-medium text-emerald-300 hover:bg-emerald-900/60 disabled:opacity-50"
+          >
+            {ctx.restorePending && ctx.restoreTargetId === a.id ? "Restoring…" : "Restore"}
+          </button>
+          {ctx.restoreError !== null && ctx.restoreTargetId === a.id && (
+            <span className="text-[10px] text-red-400">Failed to restore: {String(ctx.restoreError)}</span>
+          )}
+        </div>
+      ) : a.lifecycleState === "MISSING" ? (
+        <span
+          className="text-neutral-500"
+          title="The file was not found at its recorded path on the last scan, so there is nothing to trash."
+        >
+          —
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => ctx.onTrash(a)}
+          className="rounded border border-red-800/80 bg-red-950/60 px-2 py-1 font-medium text-red-300 hover:bg-red-900/60"
+        >
+          Trash
+        </button>
+      ),
+  },
+];

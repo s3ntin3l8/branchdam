@@ -2,10 +2,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
-import type { Asset } from "../api/types";
+import type { Asset, SmartSearchStatus } from "../api/types";
+import { ASSET_COLUMNS_STORAGE_KEY } from "../hooks/useAssetColumns";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -17,6 +18,7 @@ vi.mock("../api/client", () => ({
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
+    getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
     deleteAsset: vi.fn(),
     restoreAsset: vi.fn(),
   },
@@ -570,5 +572,130 @@ describe("AssetListPage orphaned companion badge", () => {
     const badges = screen.getAllByText("Orphaned");
     expect(badges).toHaveLength(1);
     expect(badges[0]).toHaveAttribute("title", "Companion file whose parent is missing, trashed or archived");
+  });
+});
+
+// CodeQL models StorageEvent as zero-parameter, so Reflect.construct keeps the
+// type argument without its superfluous-argument alert (as in useTheme.test).
+function makeStorageEvent(key: string): StorageEvent {
+  const event = Reflect.construct(StorageEvent, ["storage"]) as StorageEvent;
+  Object.defineProperty(event, "key", { value: key });
+  return event;
+}
+
+describe("AssetListPage columns", () => {
+  const defaults = ["Path", "Lifecycle", "Camera", "Captured", "Size", "Graph status", "Uploaded by", "Actions"];
+
+  afterEach(() => localStorage.clear());
+
+  // The checkbox and thumbnail headers carry no text.
+  const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean);
+
+  async function renderList(smartEnabled = false) {
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({
+      enabled: smartEnabled,
+      configured: smartEnabled,
+    } as SmartSearchStatus);
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [baseAsset({ fastHash: "abc123", capturedAtUnix: 1_700_000_000, qualityScore: 87.5 })],
+      total: 1,
+    });
+    const view = renderWithClient(<AssetListPage />);
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+    return view;
+  }
+
+  it("renders the default columns", async () => {
+    await renderList();
+    expect(headers()).toEqual(defaults);
+    expect(screen.getByRole("cell", { name: "2 KB" })).toBeInTheDocument();
+    expect(document.querySelector("time")).toHaveAttribute("datetime", "2023-11-14T22:13:20.000Z");
+    expect(screen.queryByText("abc123")).not.toBeInTheDocument();
+    expect(screen.queryByText("INDEXED_FULL")).not.toBeInTheDocument();
+  });
+
+  it("shows the hidden columns when picked", async () => {
+    await renderList();
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    for (const name of ["Type", "Tier status", "Fast Hash"]) {
+      await userEvent.click(screen.getByRole("checkbox", { name }));
+    }
+    expect(screen.getByRole("cell", { name: "JPG" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "INDEXED_FULL" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "abc123" })).toBeInTheDocument();
+  });
+
+  it("hides a column and remembers it across a remount", async () => {
+    const view = await renderList();
+    expect(document.querySelector("table")).toHaveStyle({ minWidth: "960px" });
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Camera" }));
+    expect(document.querySelector("table")).toHaveStyle({ minWidth: "860px" });
+    expect(headers()).not.toContain("Camera");
+    expect(screen.queryByRole("cell", { name: "Sony A7IV" })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(ASSET_COLUMNS_STORAGE_KEY)!).hidden).toContain("camera");
+
+    view.unmount();
+    await renderList();
+    expect(headers()).toEqual(defaults.filter((h) => h !== "Camera"));
+    expect(screen.queryByRole("cell", { name: "Sony A7IV" })).not.toBeInTheDocument();
+  });
+
+  it("restores the default set with Reset to default", async () => {
+    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify({ visible: ["fastHash"], hidden: ["camera"] }));
+    await renderList();
+    expect(headers()).toContain("Fast Hash");
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset to default" }));
+    expect(headers()).toEqual(defaults);
+    expect(localStorage.getItem(ASSET_COLUMNS_STORAGE_KEY)).toBeNull();
+  });
+
+  it("follows another tab's write through the storage event", async () => {
+    await renderList();
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify({ visible: ["fastHash"], hidden: ["camera"] }));
+
+    act(() => {
+      window.dispatchEvent(makeStorageEvent("something-else"));
+    });
+    expect(headers()).toEqual(defaults);
+
+    act(() => {
+      window.dispatchEvent(makeStorageEvent(ASSET_COLUMNS_STORAGE_KEY));
+    });
+    expect(headers()).toContain("Fast Hash");
+    expect(headers()).not.toContain("Camera");
+    expect(screen.getByRole("checkbox", { name: "Fast Hash" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Camera" })).not.toBeChecked();
+  });
+
+  it("ignores unknown stored ids and gives unlisted columns their default", async () => {
+    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify({ visible: ["gone"], hidden: ["size", "old"] }));
+    await renderList();
+    expect(headers()).toEqual(defaults.filter((h) => h !== "Size"));
+  });
+
+  it.each(["not json", JSON.stringify(["camera"])])("falls back to the default set for %s", async (raw) => {
+    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, raw);
+    await renderList();
+    expect(headers()).toEqual(defaults);
+  });
+
+  it("does not offer or show Quality while smart search is disabled", async () => {
+    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify({ visible: ["quality"], hidden: [] }));
+    await renderList();
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    expect(screen.queryByRole("checkbox", { name: "Quality" })).not.toBeInTheDocument();
+    expect(headers()).toEqual(defaults);
+  });
+
+  it("offers Quality while smart search is enabled", async () => {
+    await renderList(true);
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Quality" }));
+    expect(screen.getByRole("cell", { name: "87.5" })).toBeInTheDocument();
   });
 });
