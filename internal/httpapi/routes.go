@@ -520,6 +520,12 @@ type assetDTO struct {
 	// parent. Companion edges are active and non-rejected: PROXY_OF for
 	// .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
 	OrphanedCompanion bool `json:"orphanedCompanion"`
+	// DisplayWidth and DisplayHeight are the size as shown (orientation and
+	// rotation applied), and DurationSec a video's or audio file's length.
+	// Filled by the asset list only; omitted when unknown.
+	DisplayWidth  int     `json:"displayWidth,omitempty"`
+	DisplayHeight int     `json:"displayHeight,omitempty"`
+	DurationSec   float64 `json:"durationSec,omitempty"`
 }
 
 // orphanedCompanionIDs returns the subset of ids that are orphaned companions
@@ -883,7 +889,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		return nil, err
 	}
 
-	rows, err := s.listAssetPage(ctx, f, in.Limit, in.Offset)
+	rows, display, err := s.listAssetPage(ctx, f, in.Limit, in.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -918,6 +924,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	out.Body.Assets = make([]assetDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Assets[i] = toAssetDTO(r)
+		setDisplayMetadata(&out.Body.Assets[i], display[r.ID])
 		out.Body.Assets[i].OrphanedCompanion = orphans[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
 			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
@@ -1064,8 +1071,9 @@ func splitIDs(ids, picked []int64) (rest, in []int64) {
 
 // listAssetPage runs one page of the asset list query for f, in the list's
 // order. It is the list handler's only definition of "the filtered assets",
-// shared with the metadata export's paging loop.
-func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, error) {
+// shared with the metadata export's paging loop. The map holds each node's
+// display_metadata column by id (see setDisplayMetadata).
+func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, map[int64]string, error) {
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey,
@@ -1074,9 +1082,15 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 		if err != nil {
-			return nil, huma.Error500InternalServerError("list assets", err)
+			return nil, nil, huma.Error500InternalServerError("list assets", err)
 		}
-		return rows, nil
+		nodes := make([]sqlcgen.MediaNode, len(rows))
+		display := make(map[int64]string, len(rows))
+		for i, r := range rows {
+			nodes[i] = r.MediaNode
+			display[r.MediaNode.ID] = r.DisplayMetadata
+		}
+		return nodes, display, nil
 	}
 	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
 		Limit:                limit,
@@ -1114,9 +1128,15 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		UploadedByUserID:     f.uploadedByUserID,
 	})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("list filtered assets", err)
+		return nil, nil, huma.Error500InternalServerError("list filtered assets", err)
 	}
-	return rows, nil
+	nodes := make([]sqlcgen.MediaNode, len(rows))
+	display := make(map[int64]string, len(rows))
+	for i, r := range rows {
+		nodes[i] = r.MediaNode
+		display[r.MediaNode.ID] = r.DisplayMetadata
+	}
+	return nodes, display, nil
 }
 
 // assetFilters is ListAssetsInput's filter params in the nullable shape

@@ -195,7 +195,7 @@ func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemp
 		return out, nil
 	}
 
-	assets, err := s.listAssetPage(ctx, assetFilters{sortKey: "created_desc"}, 5, 0)
+	assets, _, err := s.listAssetPage(ctx, assetFilters{sortKey: "created_desc"}, 5, 0)
 	if err != nil {
 		return nil, err
 	}

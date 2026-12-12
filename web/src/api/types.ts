@@ -177,6 +177,12 @@ export interface Asset {
   // resolves it via /api/v1/users when present.
   uploadedByUserId?: number;
   supersededBy?: number;
+  // displayWidth/displayHeight: the size as shown (orientation and rotation
+  // applied); durationSec: a video's or audio file's length. Set by the asset
+  // list only; absent when unknown.
+  displayWidth?: number;
+  displayHeight?: number;
+  durationSec?: number;
   // smartMatch is set on a smart (semantic) search result: cosine
   // similarity of the query to the best frame, and that frame's offset.
   smartMatch?: SmartMatch;

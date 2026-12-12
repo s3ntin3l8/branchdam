@@ -56,6 +56,10 @@ type Result struct {
 	GPSLatitude  *float64
 	GPSLongitude *float64
 
+	// ImageWidth and ImageHeight are exiftool's stored pixel size, 0 when
+	// unknown; persisted as node_metadata (source='exiftool', width/height).
+	ImageWidth, ImageHeight int
+
 	// ExifRaw is the bounded, explicit allowlist subset of probe.ExifResult.Raw
 	// the scan decided to persist. Empty means "nothing persisted". The full
 	// Raw map is deliberately never dumped -- see exifRawAllowlist.

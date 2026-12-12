@@ -1344,13 +1344,16 @@ type Querier interface {
 	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
 	// [id, score] pairs from the transcript index, with a proxy already
 	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
 	// fts_query is escaped prefix syntax; name_query retains exact UUID lookup.
 	// sort is whitelisted by the handler;
 	// an unknown value falls through every CASE to the id DESC tiebreak.
-	ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]MediaNode, error)
+	ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]ListMediaNodesRow, error)
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 	// smart is the smart (CLIP) search result, a JSON array of [id, score]
@@ -1358,6 +1361,9 @@ type Querier interface {
 	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
 	// [id, score] pairs from the transcript index, with a proxy already
 	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1371,7 +1377,7 @@ type Querier interface {
 	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 	// unfiltered path; those two are listed only when asked for by name.
 	// Purged trash (migration 00068) is gone for good and never listed.
-	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error)
+	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error)
 	// Lists all non-archived media nodes on a storage location for re-path planning.
 	// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
 	ListMediaNodesForRepath(ctx context.Context, storageLocationID int64) ([]ListMediaNodesForRepathRow, error)

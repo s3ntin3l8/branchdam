@@ -35,14 +35,14 @@ func TestBroadFTSSearchIsBounded(t *testing.T) {
 		}},
 		{"list", func(ctx context.Context) (int64, error) {
 			rows, err := database.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{NameQuery: name, FtsQuery: fts, Limit: 50})
-			if err == nil && (len(rows) != 50 || rows[0].ID != 8000 || rows[49].ID != 7951) {
+			if err == nil && (len(rows) != 50 || rows[0].MediaNode.ID != 8000 || rows[49].MediaNode.ID != 7951) {
 				t.Errorf("unstable broad-match page: %v", rows)
 			}
 			return int64(len(rows)), err
 		}},
 		{"filtered list", func(ctx context.Context) (int64, error) {
 			rows, err := database.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{NameQuery: name, FtsQuery: fts, LifecycleState: active, Limit: 50})
-			if err == nil && (len(rows) != 50 || rows[0].ID != 8000 || rows[49].ID != 7951) {
+			if err == nil && (len(rows) != 50 || rows[0].MediaNode.ID != 8000 || rows[49].MediaNode.ID != 7951) {
 				t.Errorf("unstable filtered broad-match page: %v", rows)
 			}
 			return int64(len(rows)), err

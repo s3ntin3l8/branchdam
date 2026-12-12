@@ -1164,7 +1164,7 @@ func reconcilePromotedColumns(ctx context.Context, q *sqlcgen.Queries, node sqlc
 // exifMetadata assembles the source='exiftool' rows for a fresh node: the
 // typed fields (grouped tag names) plus the allowlisted Raw subset.
 func exifMetadata(r Result) map[string]string {
-	kv := make(map[string]string, len(r.ExifRaw)+5)
+	kv := make(map[string]string, len(r.ExifRaw)+7)
 	if r.Make != "" {
 		kv["EXIF:Make"] = r.Make
 	}
@@ -1179,6 +1179,10 @@ func exifMetadata(r Result) map[string]string {
 	}
 	if r.GPSLongitude != nil {
 		kv["Composite:GPSLongitude"] = strconv.FormatFloat(*r.GPSLongitude, 'f', -1, 64)
+	}
+	if r.ImageWidth > 0 && r.ImageHeight > 0 {
+		kv["width"] = strconv.Itoa(r.ImageWidth)
+		kv["height"] = strconv.Itoa(r.ImageHeight)
 	}
 	// The allowlist is re-applied here (not only in selectExifRaw) so the
 	// unit test can bypass selectExifRaw by feeding ExifRaw directly, and so
@@ -1325,6 +1329,8 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		SerialNumber:      exif.SerialNumber,
 		GPSLatitude:       exif.GPSLatitude,
 		GPSLongitude:      exif.GPSLongitude,
+		ImageWidth:        exif.Width,
+		ImageHeight:       exif.Height,
 		CapturedAtSource:  exif.CapturedAtSource,
 		ExifRaw:           selectExifRaw(exif.Raw),
 		MetadataConflicts: exif.MetadataConflicts,

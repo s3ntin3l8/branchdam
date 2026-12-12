@@ -518,6 +518,11 @@ is kept in `NEEDS_REVIEW` (capped at `0.79`).
 
 ### Video production fields
 
+Standalone audio (`mediatype.IsAudio`) is probed with ffprobe too and stores
+the same keys where they apply (`format_name`, `duration_seconds`,
+`audio_codec`, the two `ffprobe:audio_*` rows, and `ffprobe:start_timecode` when
+the file carries one); it has no video-stream rows.
+
 For every video (`mediatype.IsVideo`) the scan stores the fields multicam
 sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,
 `pipeline.ffprobeMetadata`; #741). A key is written only when the probe
@@ -540,6 +545,11 @@ one, `none` when the transfer is not PQ or HLG (including when it is unknown).
 | `ffprobe:bit_depth` | `bits_per_raw_sample`, else derived from `pix_fmt` (`...p10le` is 10, planar 8-bit YUV is 8) |
 | `ffprobe:hdr` | `pq` (`smpte2084`), `hlg` (`arib-std-b67`) or `none`; derived from `color_transfer` |
 | `ffprobe:audio_channels`, `ffprobe:audio_sample_rate` | First audio stream's `channels` and `sample_rate` |
+
+Stills have no ffprobe rows: their pixel size is stored as `exiftool` `width`
+and `height` (`File:ImageWidth`/`File:ImageHeight`, else `Composite:ImageSize`,
+else `EXIF:ExifImageWidth`/`EXIF:ExifImageHeight`). A video carries these rows
+too, unrotated; the asset list ignores them there in favour of ffprobe's.
 
 `source = 'exiftool'`, through the ingest allowlist (`exifRawAllowlist` in
 `internal/pipeline/result.go`), under exiftool's `-G` group names:

@@ -53,7 +53,7 @@ func TestCommit_VersionCollisionCarriesCollectionItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(rows) != 1 || rows[0].ID != successor.ID {
+	if len(rows) != 1 || rows[0].MediaNode.ID != successor.ID {
 		t.Fatalf("hand-picked rows = %+v, want only successor %d", rows, successor.ID)
 	}
 	col, err := database.Reader.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: collectionID, UserID: userID})
