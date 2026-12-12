@@ -163,6 +163,7 @@ describe("AssetListPage search and sort", () => {
     renderWithLocation("/assets?page=2");
     await screen.findByText("/scratch/photo1.jpg");
 
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "23.976");
     await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "pq");
     await waitFor(() =>
@@ -214,6 +215,7 @@ describe("AssetListPage search and sort", () => {
     vi.mocked(api.listTags).mockResolvedValue({ tags: [{ tag: "night", count: 3 }] });
     renderAt("/assets");
     await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     await userEvent.click(await screen.findByRole("button", { name: "night 3" }));
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "night", offset: 0 }))

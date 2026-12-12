@@ -95,6 +95,42 @@ function isVideo(a: Asset): boolean {
   return VIDEO_EXTENSIONS.has(a.fileExt.toLowerCase().replace(/^\./, ""));
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// capturedLabel words the capture range of the chip: "2–25 Aug",
+// "28 Jul – 3 Aug", "from 2 Aug". Both days are valid YYYY-MM-DD or empty;
+// the year is shown only when it is not the current one.
+function capturedLabel(from: string, to: string): string {
+  const thisYear = new Date().getFullYear();
+  const parts = (day: string) => {
+    const [year, month, date] = day.split("-").map(Number);
+    return { year, month: MONTHS[month - 1], date };
+  };
+  const text = (day: string, withYear: boolean) => {
+    const { year, month, date } = parts(day);
+    return `${date} ${month}${withYear ? ` ${year}` : ""}`;
+  };
+  const single = (day: string) => text(day, parts(day).year !== thisYear);
+  if (!from) return `until ${single(to)}`;
+  if (!to) return `from ${single(from)}`;
+  if (from === to) return single(from);
+  const a = parts(from);
+  const b = parts(to);
+  if (a.year !== b.year) return `${text(from, true)} – ${text(to, true)}`;
+  if (a.month === b.month && from < to) return `${a.date}–${single(to)}`;
+  return `${text(from, false)} – ${single(to)}`;
+}
+
+// One active filter of the list, shown as a removable chip. `updates` is
+// what its ✕ hands to updateFilters; `inPanel` marks a filter whose control
+// lives under "More filters".
+interface ActiveFilter {
+  name: string;
+  text: string;
+  updates: Record<string, null>;
+  inPanel?: boolean;
+}
+
 type SearchMode = "words" | "smart";
 
 const MEDIA_TYPE_OPTIONS = [
@@ -627,11 +663,75 @@ export default function AssetListPage() {
     setSearchParams(nextParams);
   };
 
-  const hasDurationFilter = invalidDuration || minDuration !== undefined || maxDuration !== undefined;
-  const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || mediaType || hasDurationFilter || label || hdr || fps || hasMetadataConflicts || cameraMake || cameraModel || graphStatus || storageLocationId || unlinkedOnly || includeCompanions || undescribed || effectiveMyUploads || urlUploadedBy
+  // Every active filter, primary row first. The chips, the "More filters"
+  // count and the header's filter actions all derive from this one list, so
+  // a filter missing here would be invisible: add one with each new param.
+  const activeFilters: ActiveFilter[] = [];
+  const addFilter = (active: unknown, name: string, text: string, keys: string[], inPanel = false) => {
+    if (!active) return;
+    activeFilters.push({ name, text, updates: Object.fromEntries(keys.map((key) => [key, null])), inPanel });
+  };
+  const uploaderName = urlUploadedBy !== undefined ? (usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`) : "";
+  const storageName = locations.find((loc) => loc.id === storageLocationId)?.name ?? `#${storageLocationId}`;
+  addFilter(q, "search", `Search: ${q}`, ["q"]);
+  addFilter(smart, "description search", `Describe it: ${smart}`, ["smart"]);
+  addFilter(mediaType, "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType"]);
+  addFilter(minDuration !== undefined || invalidMin, "min length", `Min length: ${minLength}`, ["minDuration"]);
+  addFilter(maxDuration !== undefined || invalidMax, "max length", `Max length: ${maxLength}`, ["maxDuration"]);
+  addFilter(capturedFrom || capturedTo, "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
+  addFilter(location, "location", `Location: ${location}`, ["location"]);
+  addFilter(person, "person", `Person: ${person}`, ["person"]);
+  addFilter(tag, "tag", `Tag: ${tag}`, ["tag"], true);
+  addFilter(cameraMake, "camera make", `Make: ${cameraMake}`, ["cameraMake"], true);
+  addFilter(cameraModel, "camera model", `Camera: ${cameraModel}`, ["cameraModel"], true);
+  addFilter(graphStatus, "graph status", `Graph status: ${graphStatus}`, ["graphStatus"], true);
+  addFilter(lifecycleState, "lifecycle state", `Lifecycle: ${lifecycleState}`, ["lifecycleState"], true);
+  addFilter(storageLocationId, "storage location", `Storage: ${storageName}`, ["storageLocationId"], true);
+  addFilter(minRating, "rating", `Rating ≥ ${minRating}`, ["minRating"], true);
+  addFilter(label, "colour label", `Label: ${label}`, ["label"], true);
+  addFilter(fps, "frame rate", `Frame rate: ${fpsOption} fps`, ["fps"], true);
+  addFilter(hdr, "dynamic range", `Dynamic range: ${HDR_OPTIONS.find((o) => o.value === hdr)?.label}`, ["hdr"], true);
+  addFilter(minQuality, "minimum quality", `Quality ≥ ${minQuality}`, ["minQuality"], true);
+  addFilter(minAltitude, "min altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"], true);
+  addFilter(maxAltitude, "max altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"], true);
+  addFilter(hasMetadataConflicts, "metadata conflicts", "Has metadata conflicts", ["hasMetadataConflicts"], true);
+  addFilter(unlinkedOnly, "unlinked only", "Unlinked only", ["unlinkedOnly"], true);
+  addFilter(includeCompanions, "companions", "Including companions", ["includeCompanions"], true);
+  addFilter(undescribed, "undescribed", "Undescribed", ["undescribed"], true);
+  addFilter(effectiveMyUploads, "my uploads", "My uploads", ["myUploads"], true);
+  // A literal ?uploadedByUserId= (from an opened collection) has no control;
+  // its chip is where it is seen and removed. User names are admin-only;
+  // others see it labelled by id.
+  addFilter(
+    urlUploadedBy !== undefined && !effectiveMyUploads,
+    "uploader",
+    urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by ${uploaderName}`,
+    ["uploadedByUserId"],
+    true,
   );
-  const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
+  const panelFilterCount = activeFilters.filter((f) => f.inPanel).length;
+  const hasActiveFilters = activeFilters.length > 0;
+  const hasNonLifecycleFilters = activeFilters.length > (lifecycleState ? 1 : 0);
+
+  // "More filters" opens by itself when one of its filters becomes active (a
+  // shared link, or "My uploads" once /me resolves), and only the button
+  // closes it.
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [hadPanelFilters, setHadPanelFilters] = useState(false);
+  if (panelFilterCount > 0 !== hadPanelFilters) {
+    setHadPanelFilters(panelFilterCount > 0);
+    if (panelFilterCount > 0) setPanelOpen(true);
+  }
+
+  const removeFilter = (filter: ActiveFilter) => {
+    // Search text still waiting for its debounce would bring the search back.
+    if ("q" in filter.updates || "smart" in filter.updates) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    }
+    updateFilters(filter.updates);
+  };
+
   // "Empty trash" deletes every trashed asset the caller may delete, with
   // no filters: offer it only on the unfiltered trash view, so the count
   // the dialog confirms is the count it deletes. A filtered trash view
@@ -806,14 +906,13 @@ export default function AssetListPage() {
         />
       )}
 
-      {/* FILTERS PANEL */}
+      {/* FILTERS: the primary row, then everything else under "More filters". */}
       <div className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 space-y-4 text-xs">
-        <div className="font-semibold text-neutral-300 uppercase tracking-wider text-[11px]">Filters</div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+        <div className="flex flex-wrap items-end gap-3">
           {/* Server-side filename search (?q=) over the whole library. */}
           <form
             role="search"
-            className="sm:col-span-2"
+            className="min-w-[16rem] flex-[2_1_20rem]"
             onSubmit={(e) => {
               e.preventDefault();
               commitSearch(searchInput);
@@ -855,54 +954,6 @@ export default function AssetListPage() {
               />
             </div>
           </form>
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
-              <select
-                id="asset-sort"
-                value={sort}
-                onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
-                className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-              >
-                {sortOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <ColumnPicker
-              columns={offeredColumns}
-              visible={columns.visible}
-              onChange={columns.setColumnVisible}
-              onReset={columns.reset}
-            />
-          </div>
-        </div>
-        {(tagCounts.length > 0 || tag) && (
-          <div className="mt-4 flex flex-wrap gap-2" aria-label="Tag filters">
-            {(tag && !tagCounts.some((row) => row.tag === tag) ? [{ tag, count: 0 }, ...tagCounts] : tagCounts).map((row) => {
-              const active = row.tag === tag;
-              return (
-                <button
-                  key={row.tag}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => updateFilters({ tag: active ? null : row.tag })}
-                  className={
-                    active
-                      ? "rounded-full border border-emerald-700 bg-emerald-950 px-2.5 py-1 text-xs text-emerald-300"
-                      : "rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500"
-                  }
-                >
-                  {row.tag}
-                  {row.count > 0 ? ` ${row.count}` : ""}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
           <div>
             <div id="media-type-label" className="mb-1 text-neutral-400">Type</div>
             <div role="group" aria-labelledby="media-type-label" className="inline-flex max-w-full rounded border border-neutral-700 bg-neutral-800 p-0.5">
@@ -932,7 +983,7 @@ export default function AssetListPage() {
             const isMin = key === "minDuration";
             const invalid = invalidRange || (isMin ? invalidMin : invalidMax);
             return (
-              <div key={key}>
+              <div key={key} className="w-28">
                 <label htmlFor={key} className="block text-neutral-400 mb-1">{label}</label>
                 <input
                   id={key}
@@ -948,119 +999,10 @@ export default function AssetListPage() {
             );
           })}
           {invalidDuration && (
-            <p id="duration-filter-error" role="status" className="col-span-full text-sm text-red-400">
+            <p id="duration-filter-error" role="status" className="w-full text-sm text-red-400">
               {invalidRange ? "Max length must be greater than min length." : "Enter a length like 30s, 2m or 1:30."}
             </p>
           )}
-          {/* Camera Make */}
-          <div>
-            <label htmlFor="camera-make-filter" className="block text-neutral-400 mb-1">Camera Make</label>
-            <select
-              id="camera-make-filter"
-              value={cameraMake}
-              onChange={(e) => updateFilters({ cameraMake: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">All Makes</option>
-              {cameraMakes.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Camera Model */}
-          <div>
-            <label htmlFor="camera-model-filter" className="block text-neutral-400 mb-1">Camera Model</label>
-            <select
-              id="camera-model-filter"
-              value={cameraModel}
-              onChange={(e) => updateFilters({ cameraModel: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">All Cameras</option>
-              {cameraModels.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Graph Status */}
-          <div>
-            <label htmlFor="graph-status-filter" className="block text-neutral-400 mb-1">Graph Status</label>
-            <select
-              id="graph-status-filter"
-              value={unlinkedOnly ? "UNLINKED" : graphStatus}
-              disabled={unlinkedOnly}
-              onChange={(e) => updateFilters({ graphStatus: e.target.value, unlinkedOnly: null })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
-            >
-              <option value="">All Statuses</option>
-              <option value="UNLINKED">UNLINKED</option>
-              <option value="LINKED">LINKED</option>
-              <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
-              <option value="ROOT">ROOT</option>
-            </select>
-          </div>
-
-          {/* Lifecycle State */}
-          <div>
-            <label htmlFor="lifecycle-state-filter" className="block text-neutral-400 mb-1">Lifecycle State</label>
-            <select
-              id="lifecycle-state-filter"
-              value={lifecycleState}
-              onChange={(e) => updateFilters({ lifecycleState: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">All except Trashed &amp; Archived</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="MISSING">MISSING</option>
-              <option value="ARCHIVED">ARCHIVED</option>
-              <option value="TRASHED">TRASHED</option>
-              <option value="HIDDEN">HIDDEN</option>
-            </select>
-          </div>
-
-          {/* Storage Location */}
-          <div>
-            <label htmlFor="storage-location-filter" className="block text-neutral-400 mb-1">Storage Location</label>
-            <select
-              id="storage-location-filter"
-              value={storageLocationId ?? ""}
-              onChange={(e) => updateFilters({ storageLocationId: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">All Locations</option>
-              {locations.map((loc) => (
-                <option key={loc.id} value={loc.id}>
-                  {loc.name} ({loc.tier})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Person */}
-          <div>
-            <label htmlFor="person-filter" className="block text-neutral-400 mb-1">Person</label>
-            <select id="person-filter" value={person} onChange={(e) => updateFilters({ person: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500">
-              <option value="">All people</option>
-              {person && !(peopleData?.people ?? []).some((p) => p.name === person) && <option value={person}>{person}</option>}
-              {(peopleData?.people ?? []).map((p) => <option key={p.name} value={p.name}>{p.name} ({p.count})</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="location-filter" className="block text-neutral-400 mb-1">Location</label>
-            <LocationSelect
-              id="location-filter"
-              value={location}
-              onChange={(value) => updateFilters({ location: value })}
-            />
-          </div>
-
           {/* Capture date range: whole days, both ends inclusive. */}
           <div>
             <label htmlFor="captured-from-filter" className="block text-neutral-400 mb-1">Captured from</label>
@@ -1085,246 +1027,391 @@ export default function AssetListPage() {
             />
           </div>
 
-          {/* The file's own star rating and colour label (XMP). */}
-          <div>
-            <label htmlFor="rating-filter" className="block text-neutral-400 mb-1">Rating</label>
-            <select
-              id="rating-filter"
-              value={minRating || ""}
-              onChange={(e) => updateFilters({ minRating: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">Any rating</option>
-              {[5, 4, 3, 2, 1].map((n) => (
-                <option key={n} value={n}>
-                  {"★".repeat(n)}
-                  {n < 5 ? " or more" : ""}
-                </option>
-              ))}
-            </select>
+          <div className="w-44">
+            <label htmlFor="location-filter" className="block text-neutral-400 mb-1">Location</label>
+            <LocationSelect
+              id="location-filter"
+              value={location}
+              onChange={(value) => updateFilters({ location: value })}
+            />
           </div>
-          <div>
-            <label htmlFor="label-filter" className="block text-neutral-400 mb-1">Colour label</label>
-            <select
-              id="label-filter"
-              value={label}
-              onChange={(e) => updateFilters({ label: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">Any label</option>
-              {label && !LABEL_OPTIONS.some((l) => l.toLowerCase() === label.toLowerCase()) && (
-                <option value={label}>{label}</option>
-              )}
-              {LABEL_OPTIONS.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
+
+          {/* Person */}
+          <div className="w-44">
+            <label htmlFor="person-filter" className="block text-neutral-400 mb-1">Person</label>
+            <select id="person-filter" value={person} onChange={(e) => updateFilters({ person: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500">
+              <option value="">All people</option>
+              {person && !(peopleData?.people ?? []).some((p) => p.name === person) && <option value={person}>{person}</option>}
+              {(peopleData?.people ?? []).map((p) => <option key={p.name} value={p.name}>{p.name} ({p.count})</option>)}
             </select>
           </div>
 
-          {/* The video's own frame rate and dynamic range (ffprobe). */}
-          <div>
-            <label htmlFor="fps-filter" className="block text-neutral-400 mb-1">Frame rate</label>
-            <select
-              id="fps-filter"
-              value={fpsOption}
-              onChange={(e) => updateFilters({ fps: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">Any frame rate</option>
-              {fpsOption && !FPS_OPTIONS.includes(fpsOption) && <option value={fpsOption}>{fpsOption} fps</option>}
-              {FPS_OPTIONS.map((o) => (
-                <option key={o} value={o}>
-                  {o} fps
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="hdr-filter" className="block text-neutral-400 mb-1">Dynamic range</label>
-            <select
-              id="hdr-filter"
-              value={hdr ?? ""}
-              onChange={(e) => updateFilters({ hdr: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">Any dynamic range</option>
-              {HDR_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {smartAvailable && (
-            <div>
-              <label htmlFor="quality-filter" className="block text-neutral-400 mb-1">Minimum quality</label>
+          <div className="flex items-end gap-2">
+            <div className="w-44">
+              <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
               <select
-                id="quality-filter"
-                value={minQuality ?? ""}
-                onChange={(e) => updateFilters({ minQuality: e.target.value })}
+                id="asset-sort"
+                value={sort}
+                onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
                 className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
               >
-                <option value="">None</option>
-                {(minQuality !== undefined && !QUALITY_THRESHOLDS.includes(minQuality)
-                  ? [...QUALITY_THRESHOLDS, minQuality].sort((a, b) => a - b)
-                  : QUALITY_THRESHOLDS
-                ).map((score) => (
-                  <option key={score} value={score}>{score} / 100</option>
+                {sortOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
                 ))}
               </select>
             </div>
-          )}
-
-          <div>
-            <label htmlFor="min-altitude-filter" className="block text-neutral-400 mb-1">Min altitude (m)</label>
-            <input
-              id="min-altitude-filter"
-              type="number"
-              step="any"
-              placeholder="Any"
-              value={minAltitude ?? ""}
-              onChange={(e) => updateFilters({ minAltitude: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            <ColumnPicker
+              columns={offeredColumns}
+              visible={columns.visible}
+              onChange={columns.setColumnVisible}
+              onReset={columns.reset}
             />
           </div>
-
-          <div>
-            <label htmlFor="max-altitude-filter" className="block text-neutral-400 mb-1">Max altitude (m)</label>
-            <input
-              id="max-altitude-filter"
-              type="number"
-              step="any"
-              placeholder="Any"
-              value={maxAltitude ?? ""}
-              onChange={(e) => updateFilters({ maxAltitude: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
-            />
-          </div>
-
-          <label className="flex items-center gap-2 pb-2 font-medium text-neutral-300 select-none cursor-pointer">
-            <input
-              type="checkbox"
-              checked={hasMetadataConflicts}
-              onChange={(e) => updateFilters({ hasMetadataConflicts: e.target.checked ? "true" : null })}
-              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-            />
-            Has metadata conflicts
-          </label>
-
-          {/* Unlinked Only Checkbox */}
-          <div className="flex items-center pb-2 space-x-2">
-            <input
-              type="checkbox"
-              id="unlinked-only-checkbox"
-              checked={unlinkedOnly}
-              onChange={(e) =>
-                updateFilters({
-                  unlinkedOnly: e.target.checked ? "true" : null,
-                  graphStatus: null,
-                })
-              }
-              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-            />
-            <label htmlFor="unlinked-only-checkbox" className="text-neutral-300 font-medium select-none cursor-pointer">
-              Unlinked Only
-            </label>
-          </div>
-
-          {/* Undescribed Only Checkbox: assets with no description from
-              any source (user or assistant). */}
-          <div className="flex items-center pb-2 space-x-2">
-            <input
-              type="checkbox"
-              id="undescribed-checkbox"
-              checked={undescribed}
-              onChange={(e) => updateFilters({ undescribed: e.target.checked ? "true" : null })}
-              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-            />
-            <label htmlFor="undescribed-checkbox" className="text-neutral-300 font-medium select-none cursor-pointer">
-              Undescribed Only
-            </label>
-          </div>
-
-          {/* My Uploads Checkbox. Disabled when the request has no
-              resolved attribution user id (machine/anonymous
-              principal, or a deployment that hasn't wired attribution)
-              -- the filter would be a no-op in that case. */}
-          <div className="flex items-center pb-2 space-x-2">
-            <input
-              type="checkbox"
-              id="my-uploads-checkbox"
-              checked={effectiveMyUploads}
-              disabled={myUserID === 0}
-              onChange={(e) =>
-                updateFilters({
-                  myUploads: e.target.checked ? "true" : null,
-                })
-              }
-              className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
-            />
-            <label
-              htmlFor="my-uploads-checkbox"
-              className={`font-medium select-none cursor-pointer ${myUserID === 0 ? "text-neutral-500" : "text-neutral-300"}`}
-              title={myUserID === 0 ? "Attribution isn't wired for this request" : undefined}
-            >
-              My Uploads
-            </label>
-          </div>
-
-          {/* A literal ?uploadedByUserId= (from an opened collection) has
-              no other control; show it so it can be seen and removed.
-              User names are admin-only; others see it labelled by id. */}
-          {urlUploadedBy !== undefined && !effectiveMyUploads && (
-            <div className="flex items-center pb-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
-                {urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by ${usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`}`}
-                <button
-                  type="button"
-                  onClick={() => updateFilters({ uploadedByUserId: null })}
-                  aria-label="Remove uploader filter"
-                  className="text-neutral-400 hover:text-neutral-200"
-                >
-                  ×
-                </button>
-              </span>
-            </div>
-          )}
-
-          {undescribed && (
-            <div className="flex items-center pb-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
-                Undescribed
-                <button
-                  type="button"
-                  onClick={() => updateFilters({ undescribed: null })}
-                  aria-label="Remove undescribed filter"
-                  className="text-neutral-400 hover:text-neutral-200"
-                >
-                  ×
-                </button>
-              </span>
-            </div>
-          )}
-
-          {!smartAvailable && minQuality !== undefined && (
-            <div className="flex items-center pb-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
-                Quality ≥ {minQuality}
-                <button
-                  type="button"
-                  onClick={() => updateFilters({ minQuality: null })}
-                  aria-label="Remove minimum quality filter"
-                  className="text-neutral-400 hover:text-neutral-200"
-                >
-                  ×
-                </button>
-              </span>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setPanelOpen((open) => !open)}
+            aria-expanded={panelOpen}
+            aria-controls={panelOpen ? "more-filters" : undefined}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 hover:bg-neutral-700"
+          >
+            More filters{panelFilterCount > 0 ? ` (${panelFilterCount})` : ""}
+          </button>
         </div>
+        {hasActiveFilters && (
+          <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+            {activeFilters.map((filter) => (
+              <span
+                key={filter.name}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300"
+              >
+                <span className="truncate">{filter.text}</span>
+                <button
+                  type="button"
+                  onClick={() => removeFilter(filter)}
+                  aria-label={`Remove ${filter.name} filter`}
+                  className="text-neutral-400 hover:text-neutral-200"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {activeFilters.length > 1 && (
+              <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
+        {panelOpen && (
+          <section id="more-filters" aria-label="More filters" className="space-y-4 border-t border-neutral-800 pt-4">
+            {(tagCounts.length > 0 || tag) && (
+              <div className="flex flex-wrap gap-2" aria-label="Tag filters">
+                {(tag && !tagCounts.some((row) => row.tag === tag) ? [{ tag, count: 0 }, ...tagCounts] : tagCounts).map((row) => {
+                  const active = row.tag === tag;
+                  return (
+                    <button
+                      key={row.tag}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateFilters({ tag: active ? null : row.tag })}
+                      className={
+                        active
+                          ? "rounded-full border border-emerald-700 bg-emerald-950 px-2.5 py-1 text-xs text-emerald-300"
+                          : "rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500"
+                      }
+                    >
+                      {row.tag}
+                      {row.count > 0 ? ` ${row.count}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+              {/* Camera Make */}
+              <div>
+                <label htmlFor="camera-make-filter" className="block text-neutral-400 mb-1">Camera Make</label>
+                <select
+                  id="camera-make-filter"
+                  value={cameraMake}
+                  onChange={(e) => updateFilters({ cameraMake: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">All Makes</option>
+                  {cameraMakes.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Camera Model */}
+              <div>
+                <label htmlFor="camera-model-filter" className="block text-neutral-400 mb-1">Camera Model</label>
+                <select
+                  id="camera-model-filter"
+                  value={cameraModel}
+                  onChange={(e) => updateFilters({ cameraModel: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">All Cameras</option>
+                  {cameraModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Graph Status */}
+              <div>
+                <label htmlFor="graph-status-filter" className="block text-neutral-400 mb-1">Graph Status</label>
+                <select
+                  id="graph-status-filter"
+                  value={unlinkedOnly ? "UNLINKED" : graphStatus}
+                  disabled={unlinkedOnly}
+                  onChange={(e) => updateFilters({ graphStatus: e.target.value, unlinkedOnly: null })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="UNLINKED">UNLINKED</option>
+                  <option value="LINKED">LINKED</option>
+                  <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
+                  <option value="ROOT">ROOT</option>
+                </select>
+              </div>
+
+              {/* Lifecycle State */}
+              <div>
+                <label htmlFor="lifecycle-state-filter" className="block text-neutral-400 mb-1">Lifecycle State</label>
+                <select
+                  id="lifecycle-state-filter"
+                  value={lifecycleState}
+                  onChange={(e) => updateFilters({ lifecycleState: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">All except Trashed &amp; Archived</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="MISSING">MISSING</option>
+                  <option value="ARCHIVED">ARCHIVED</option>
+                  <option value="TRASHED">TRASHED</option>
+                  <option value="HIDDEN">HIDDEN</option>
+                </select>
+              </div>
+
+              {/* Storage Location */}
+              <div>
+                <label htmlFor="storage-location-filter" className="block text-neutral-400 mb-1">Storage Location</label>
+                <select
+                  id="storage-location-filter"
+                  value={storageLocationId ?? ""}
+                  onChange={(e) => updateFilters({ storageLocationId: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">All Locations</option>
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name} ({loc.tier})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* The file's own star rating and colour label (XMP). */}
+              <div>
+                <label htmlFor="rating-filter" className="block text-neutral-400 mb-1">Rating</label>
+                <select
+                  id="rating-filter"
+                  value={minRating || ""}
+                  onChange={(e) => updateFilters({ minRating: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">Any rating</option>
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {"★".repeat(n)}
+                      {n < 5 ? " or more" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="label-filter" className="block text-neutral-400 mb-1">Colour label</label>
+                <select
+                  id="label-filter"
+                  value={label}
+                  onChange={(e) => updateFilters({ label: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">Any label</option>
+                  {label && !LABEL_OPTIONS.some((l) => l.toLowerCase() === label.toLowerCase()) && (
+                    <option value={label}>{label}</option>
+                  )}
+                  {LABEL_OPTIONS.map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* The video's own frame rate and dynamic range (ffprobe). */}
+              <div>
+                <label htmlFor="fps-filter" className="block text-neutral-400 mb-1">Frame rate</label>
+                <select
+                  id="fps-filter"
+                  value={fpsOption}
+                  onChange={(e) => updateFilters({ fps: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">Any frame rate</option>
+                  {fpsOption && !FPS_OPTIONS.includes(fpsOption) && <option value={fpsOption}>{fpsOption} fps</option>}
+                  {FPS_OPTIONS.map((o) => (
+                    <option key={o} value={o}>
+                      {o} fps
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="hdr-filter" className="block text-neutral-400 mb-1">Dynamic range</label>
+                <select
+                  id="hdr-filter"
+                  value={hdr ?? ""}
+                  onChange={(e) => updateFilters({ hdr: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                >
+                  <option value="">Any dynamic range</option>
+                  {HDR_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {smartAvailable && (
+                <div>
+                  <label htmlFor="quality-filter" className="block text-neutral-400 mb-1">Minimum quality</label>
+                  <select
+                    id="quality-filter"
+                    value={minQuality ?? ""}
+                    onChange={(e) => updateFilters({ minQuality: e.target.value })}
+                    className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                  >
+                    <option value="">None</option>
+                    {(minQuality !== undefined && !QUALITY_THRESHOLDS.includes(minQuality)
+                      ? [...QUALITY_THRESHOLDS, minQuality].sort((a, b) => a - b)
+                      : QUALITY_THRESHOLDS
+                    ).map((score) => (
+                      <option key={score} value={score}>{score} / 100</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="min-altitude-filter" className="block text-neutral-400 mb-1">Min altitude (m)</label>
+                <input
+                  id="min-altitude-filter"
+                  type="number"
+                  step="any"
+                  placeholder="Any"
+                  value={minAltitude ?? ""}
+                  onChange={(e) => updateFilters({ minAltitude: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="max-altitude-filter" className="block text-neutral-400 mb-1">Max altitude (m)</label>
+                <input
+                  id="max-altitude-filter"
+                  type="number"
+                  step="any"
+                  placeholder="Any"
+                  value={maxAltitude ?? ""}
+                  onChange={(e) => updateFilters({ maxAltitude: e.target.value })}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 pb-2 font-medium text-neutral-300 select-none cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hasMetadataConflicts}
+                  onChange={(e) => updateFilters({ hasMetadataConflicts: e.target.checked ? "true" : null })}
+                  className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+                />
+                Has metadata conflicts
+              </label>
+
+              {/* Unlinked Only Checkbox */}
+              <div className="flex items-center pb-2 space-x-2">
+                <input
+                  type="checkbox"
+                  id="unlinked-only-checkbox"
+                  checked={unlinkedOnly}
+                  onChange={(e) =>
+                    updateFilters({
+                      unlinkedOnly: e.target.checked ? "true" : null,
+                      graphStatus: null,
+                    })
+                  }
+                  className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+                />
+                <label htmlFor="unlinked-only-checkbox" className="text-neutral-300 font-medium select-none cursor-pointer">
+                  Unlinked Only
+                </label>
+              </div>
+
+              {/* Undescribed Only Checkbox: assets with no description from
+                  any source (user or assistant). */}
+              <div className="flex items-center pb-2 space-x-2">
+                <input
+                  type="checkbox"
+                  id="undescribed-checkbox"
+                  checked={undescribed}
+                  onChange={(e) => updateFilters({ undescribed: e.target.checked ? "true" : null })}
+                  className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+                />
+                <label htmlFor="undescribed-checkbox" className="text-neutral-300 font-medium select-none cursor-pointer">
+                  Undescribed Only
+                </label>
+              </div>
+
+              {/* My Uploads Checkbox. Disabled when the request has no
+                  resolved attribution user id (machine/anonymous
+                  principal, or a deployment that hasn't wired attribution)
+                  -- the filter would be a no-op in that case. */}
+              <div className="flex items-center pb-2 space-x-2">
+                <input
+                  type="checkbox"
+                  id="my-uploads-checkbox"
+                  checked={effectiveMyUploads}
+                  disabled={myUserID === 0}
+                  onChange={(e) =>
+                    updateFilters({
+                      myUploads: e.target.checked ? "true" : null,
+                    })
+                  }
+                  className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
+                />
+                <label
+                  htmlFor="my-uploads-checkbox"
+                  className={`font-medium select-none cursor-pointer ${myUserID === 0 ? "text-neutral-500" : "text-neutral-300"}`}
+                  title={myUserID === 0 ? "Attribution isn't wired for this request" : undefined}
+                >
+                  My Uploads
+                </label>
+              </div>
+            </div>
+          </section>
+        )}
       </div>
 
       {someSelected &&
