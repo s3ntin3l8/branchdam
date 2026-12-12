@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +50,7 @@ func newGroupsFixture(t *testing.T, assets []groupAsset) groupsFixture {
 		for i, a := range assets {
 			p := sqlcgen.InsertMediaNodeParams{
 				NodeUuid: fmt.Sprintf("0198eeee-0000-7000-8000-%012d", i), StorageLocationID: loc.ID,
-				FilePath: "/g/" + a.name, FileName: a.name, FileExt: "jpg",
+				FilePath: "/g/" + a.name, FileName: a.name, FileExt: strings.TrimPrefix(filepath.Ext(a.name), "."),
 				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
 				CameraMake:  sql.NullString{String: a.make, Valid: a.make != ""},
 				CameraModel: sql.NullString{String: a.model, Valid: a.model != ""},
@@ -291,6 +294,28 @@ func TestAssetGroupsByCamera(t *testing.T) {
 	assert.Equal(t, []string{"2026-05-03: [sony.jpg]"},
 		f.sections(url.Values{"groupBy": {"day"}, "q": {"sony"}, "lifecycleState": {"ACTIVE"}}))
 	assert.Empty(t, f.sections(url.Values{"groupBy": {"day"}, "q": {"nothingmatches"}}))
+}
+
+// The list's media type and duration filters reach the groups through both id
+// queries, with and without a structural filter.
+func TestAssetGroupsMediaTypeAndDuration(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{
+		{name: "photo.jpg", captured: "2026-05-01T10:00:00Z", model: "A"},
+		{name: "clip.mp4", captured: "2026-05-02T10:00:00Z", model: "A"},
+	})
+	for _, structural := range []url.Values{{}, {"cameraModel": {"A"}}} {
+		query := url.Values{"groupBy": {"day"}}
+		maps.Copy(query, structural)
+		query.Set("mediaType", "video")
+		assert.Equal(t, []string{"2026-05-02: [clip.mp4]"}, f.sections(query))
+		// Neither asset has a probed duration, so any bound excludes both.
+		query.Del("mediaType")
+		query.Set("minDuration", "0")
+		assert.Empty(t, f.sections(query))
+		query.Del("minDuration")
+		query.Set("maxDuration", "60")
+		assert.Empty(t, f.sections(query))
+	}
 }
 
 func TestAssetGroupsCollection(t *testing.T) {
