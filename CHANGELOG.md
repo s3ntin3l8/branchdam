@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.35.0](https://github.com/s3ntin3l8/branchdam/compare/v0.34.2...v0.35.0) (2026-12-12)
+
+
+### Features
+
+* **api:** fold a DJI slow-mo .aac under its video as a companion ([da26193](https://github.com/s3ntin3l8/branchdam/commit/da2619399be14c5039109b577212e098a486fc6f))
+* **api:** hand-picked include and exclude lists on collections ([711bda9](https://github.com/s3ntin3l8/branchdam/commit/711bda9ee9bbe58281229131882f6ca09b0b26dc))
+* **upload:** add an audio value to the {media_type} naming token ([a9a096f](https://github.com/s3ntin3l8/branchdam/commit/a9a096f7030282ae24380f2010406a7bb99c16e4))
+* **web:** confirm proposed faces from a person's page ([783be3d](https://github.com/s3ntin3l8/branchdam/commit/783be3d6bc892bebc5c94d12b2ef048fecdb8805))
+* **web:** create a collection and edit its filters from the Collections tab ([db6b382](https://github.com/s3ntin3l8/branchdam/commit/db6b38281463f5c0ebecb6867aa7ee8ea82e5f74))
+
+
+### Bug Fixes
+
+* **api:** read metadata from videos over 4 GB with ExifTool's LargeFileSupport ([3dca7de](https://github.com/s3ntin3l8/branchdam/commit/3dca7dec857533af364d78207c3f01ca6bcb6722))
+* **graph:** pair a DJI .srt with its video even when it never got a GPS fix ([e0f73bf](https://github.com/s3ntin3l8/branchdam/commit/e0f73bfd2f4be999518ff94109bc26130b6ca463))
+* **graph:** pair a DJI slow-mo .aac under its video and never prune it ([3dfcce8](https://github.com/s3ntin3l8/branchdam/commit/3dfcce8046351987d9cf7258d66db5bb7bd76d57))
+* **web:** left-align Collections and People and summarize all collection filters ([804291d](https://github.com/s3ntin3l8/branchdam/commit/804291d670e94b8d84abc7e27d7213aa83917e2a))
+* **web:** stop face lists dimming on every live refresh during ingest ([05788a0](https://github.com/s3ntin3l8/branchdam/commit/05788a0f7c1e761a4805af6c3173d7e9f83f3a3a))
+
 ## [0.34.2](https://github.com/s3ntin3l8/branchdam/compare/v0.34.1...v0.34.2) (2026-12-10)
 
 
