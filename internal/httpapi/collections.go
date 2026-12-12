@@ -23,16 +23,27 @@ import (
 
 // Smart collections (issue #699): a saved asset-list search. The row
 // stores only the filter params; opening it runs the live list query.
+// Each collection also has hand-picked include and exclude lists (#998):
+// membership is (matches the filter AND not excluded) OR included, applied
+// by the list queries when ListAssetsInput.Collection is set.
 // Collections are private to their owner unless shared, which makes them
 // readable (never writable) by every user. A private collection of
 // another user is a 404, so its existence does not leak.
 
 const collectionNameMaxRunes = 80
 
-// listParamsUnstored are ListAssetsInput's paging and ordering params.
-// They belong to the request that opens a collection, not to the
-// collection, so validateListParams strips them.
-var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true}
+// collectionItemsMax caps each of add and remove in one items request.
+const collectionItemsMax = 500
+
+const (
+	collectionItemInclude = "INCLUDE"
+	collectionItemExclude = "EXCLUDE"
+)
+
+// listParamsUnstored are ListAssetsInput's paging and ordering params and
+// its collection selector. They belong to the request that opens a
+// collection, not to the collection, so validateListParams strips them.
+var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true, "collection": true}
 
 // listFilterField is one ListAssetsInput query param, with the rules
 // Huma enforces from its struct tags.
@@ -249,14 +260,18 @@ type collectionDTO struct {
 	// answer 422 for such a collection, and the SPA says so on its card
 	// instead of summarising the (empty) query as "All assets".
 	QueryValid bool `json:"queryValid"`
+	// IncludedCount and ExcludedCount are the sizes of the hand-picked
+	// lists, leaving out superseded nodes (their successors carry them).
+	IncludedCount int64 `json:"includedCount"`
+	ExcludedCount int64 `json:"excludedCount"`
 }
 
-func toCollectionDTO(id, userID int64, name, queryJSON string, shared, createdAt, updatedAt int64, ownerName string) collectionDTO {
+func toCollectionDTO(r sqlcgen.GetVisibleSavedSearchRow) collectionDTO {
 	query := map[string]any{}
 	// query_json is written only by this file, from listParamsMap; a row
 	// that fails to decode or validate is flagged rather than failing the
 	// whole list.
-	valid := json.Unmarshal([]byte(queryJSON), &query) == nil
+	valid := json.Unmarshal([]byte(r.QueryJson), &query) == nil
 	if valid {
 		_, err := validateListParams(query)
 		valid = err == nil
@@ -264,8 +279,9 @@ func toCollectionDTO(id, userID int64, name, queryJSON string, shared, createdAt
 		query = map[string]any{}
 	}
 	return collectionDTO{
-		ID: id, Name: name, Query: query, Shared: shared == 1, QueryValid: valid,
-		OwnerUserID: userID, OwnerName: ownerName, CreatedAt: createdAt, UpdatedAt: updatedAt,
+		ID: r.ID, Name: r.Name, Query: query, Shared: r.Shared == 1, QueryValid: valid,
+		OwnerUserID: r.UserID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		IncludedCount: r.IncludedCount, ExcludedCount: r.ExcludedCount,
 	}
 }
 
@@ -320,6 +336,28 @@ func collectionListInput(row sqlcgen.GetVisibleSavedSearchRow) (ListAssetsInput,
 	return validateListParams(params)
 }
 
+// applyCollectionMembership makes f's list and count queries apply
+// collection id's hand-picked lists. The caller must be able to see the
+// collection. An empty stored query means "hand-picked only", whatever
+// filters the request itself carries.
+func (s *Server) applyCollectionMembership(ctx context.Context, id int64, f *assetFilters) error {
+	userID, err := s.collectionReader(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := s.visibleCollection(ctx, id, userID)
+	if err != nil {
+		return err
+	}
+	stored := map[string]any{}
+	if err := json.Unmarshal([]byte(row.QueryJson), &stored); err != nil {
+		return huma.Error500InternalServerError("decode collection query", err)
+	}
+	f.collection = sql.NullInt64{Int64: row.ID, Valid: true}
+	f.handPickedOnly = len(stored) == 0
+	return nil
+}
+
 // --- GET /api/v1/collections ---
 
 type ListCollectionsOutput struct {
@@ -343,7 +381,7 @@ func (s *Server) handleListCollections(ctx context.Context, _ *struct{}) (*ListC
 	out := &ListCollectionsOutput{}
 	out.Body.Collections = make([]collectionDTO, len(rows))
 	for i, r := range rows {
-		out.Body.Collections[i] = toCollectionDTO(r.ID, r.UserID, r.Name, r.QueryJson, r.Shared, r.CreatedAt, r.UpdatedAt, r.OwnerName)
+		out.Body.Collections[i] = toCollectionDTO(sqlcgen.GetVisibleSavedSearchRow(r))
 	}
 	return out, nil
 }
@@ -373,6 +411,7 @@ func (s *Server) handleCollectionCount(ctx context.Context, in *CollectionPathIn
 	if err != nil {
 		return nil, err
 	}
+	listIn.Collection = row.ID
 	f, _, err := s.prepareAssetSearch(ctx, &listIn)
 	if err != nil {
 		return nil, err
@@ -411,6 +450,7 @@ func (s *Server) handleCollectionAssets(ctx context.Context, in *CollectionAsset
 		return nil, err
 	}
 	listIn.Limit, listIn.Offset, listIn.Sort = in.Limit, in.Offset, in.Sort
+	listIn.Collection = row.ID
 	return s.handleListAssets(ctx, &listIn)
 }
 
@@ -535,6 +575,10 @@ func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathI
 	}
 	var deleted int64
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		// Items first: their foreign key is RESTRICT.
+		if err := q.DeleteSavedSearchItems(ctx, sqlcgen.DeleteSavedSearchItemsParams{SavedSearchID: in.ID, UserID: userID}); err != nil {
+			return err
+		}
 		deleted, err = q.DeleteSavedSearch(ctx, sqlcgen.DeleteSavedSearchParams{ID: in.ID, UserID: userID})
 		return err
 	})
@@ -552,6 +596,106 @@ func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathI
 		return nil, err
 	}
 	return okOutput(), nil
+}
+
+// --- POST /api/v1/collections/{id}/items ---
+
+type CollectionItemsInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Add    []int64 `json:"add,omitempty" maxItems:"500" doc:"node ids to include"`
+		Remove []int64 `json:"remove,omitempty" maxItems:"500" doc:"node ids to exclude"`
+	}
+}
+
+// uniqueNodeIDs drops repeats, keeping the first-seen order.
+func uniqueNodeIDs(ids []int64) []int64 {
+	seen := make(map[int64]bool, len(ids))
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// handleCollectionItems hand-picks assets into (add) and out of (remove) a
+// collection. Only the owner, and only a person, may. A node is included or
+// excluded, never both: each side replaces the other.
+func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsInput) (*CollectionOutput, error) {
+	if len(in.Body.Add) > collectionItemsMax || len(in.Body.Remove) > collectionItemsMax {
+		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("add and remove take at most %d ids each", collectionItemsMax))
+	}
+	add, remove := uniqueNodeIDs(in.Body.Add), uniqueNodeIDs(in.Body.Remove)
+	if len(add)+len(remove) == 0 {
+		return nil, huma.Error422UnprocessableEntity("add or remove must name at least one id")
+	}
+	for _, id := range add {
+		if slices.Contains(remove, id) {
+			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("id %d is in both add and remove", id))
+		}
+	}
+	userID, err := s.collectionEditor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.visibleCollection(ctx, in.ID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if existing.UserID != userID {
+		return nil, huma.Error403Forbidden("only the owner may change a collection")
+	}
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// Re-read on the writer: the collection may have been deleted since.
+		if _, err := q.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: in.ID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
+			return huma.Error404NotFound("collection not found")
+		} else if err != nil {
+			return err
+		}
+		for _, side := range []struct {
+			mode string
+			ids  []int64
+		}{{collectionItemInclude, add}, {collectionItemExclude, remove}} {
+			for _, id := range side.ids {
+				if _, err := q.GetMediaNodeByID(ctx, id); errors.Is(err, sql.ErrNoRows) {
+					return huma.Error422UnprocessableEntity(fmt.Sprintf("unknown asset id %d", id))
+				} else if err != nil {
+					return err
+				}
+				if err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
+					SavedSearchID: in.ID, NodeID: id, Mode: side.mode, AddedByUserID: userID,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	var statusErr huma.StatusError
+	if errors.As(err, &statusErr) {
+		return nil, statusErr
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("change collection items", err)
+	}
+	if s.audit != nil {
+		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), audit.EventCollectionItemsChanged, "collection", strconv.FormatInt(in.ID, 10), map[string]any{
+			"added": len(add), "removed": len(remove),
+		}); err != nil {
+			return nil, huma.Error500InternalServerError("write audit", err)
+		}
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+	full, err := s.visibleCollection(ctx, in.ID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &CollectionOutput{Body: toCollectionDTO(full)}, nil
 }
 
 // callerIsAdmin reports whether the request's principal is an admin, by
@@ -579,7 +723,7 @@ func (s *Server) collectionWritten(ctx context.Context, event string, row sqlcge
 	if err != nil {
 		return nil, err
 	}
-	return &CollectionOutput{Body: toCollectionDTO(full.ID, full.UserID, full.Name, full.QueryJson, full.Shared, full.CreatedAt, full.UpdatedAt, full.OwnerName)}, nil
+	return &CollectionOutput{Body: toCollectionDTO(full)}, nil
 }
 
 func (s *Server) writeCollectionAudit(ctx context.Context, event string, row sqlcgen.SavedSearch) error {

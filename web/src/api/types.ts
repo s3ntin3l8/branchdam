@@ -1316,6 +1316,9 @@ export interface Collection {
   // false when the stored query no longer decodes or validates; /count and
   // /assets answer 422 for such a collection.
   queryValid: boolean;
+  // Sizes of the hand-picked include and exclude lists.
+  includedCount: number;
+  excludedCount: number;
 }
 
 // CollectionInput is the POST and PUT body. PUT replaces all three.

@@ -551,6 +551,14 @@ type SavedSearch struct {
 	UpdatedAt int64
 }
 
+type SavedSearchItem struct {
+	SavedSearchID int64
+	NodeID        int64
+	Mode          string
+	AddedByUserID int64
+	CreatedAt     int64
+}
+
 type ScanJob struct {
 	ID                int64
 	StorageLocationID sql.NullInt64

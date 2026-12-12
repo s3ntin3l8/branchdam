@@ -251,6 +251,7 @@ Every migration after `00001_init.sql`, in order:
 | `00082_clip_scan_version.sql` | `clip_scan_state.version` (`TEXT NOT NULL DEFAULT ''`) | Stamps each `clip_scan_state` row with `smartsearch.EmbedVersion` so bumping it re-embeds stale nodes in the background while keeping existing vectors searchable until replaced. Backfills `'1'` on existing rows so deploying the migration does not re-embed the library. Down drops the column |
 | `00083_ingest_full_hash.sql` | `media_nodes.ingest_full_hash` (`TEXT`, NULL or 64 characters), partial index `ix_media_nodes_ingest_full_hash` | Keeps the BLAKE3 of the bytes as they arrived once the server rewrites a file in place (metadata inheritance clears `full_hash`; the first rewrite wins; a hash `internal/rehash` disproved is not kept). Upload, check-content and agent-event dedup also match it, so a re-import of the untouched original is recognised. It is only a dedup hint: prune, `node-status` `verified`, scans and the hash backfill never read it. No backfill, so files rewritten earlier stay NULL. Down drops the index and column |
 | `00084_ingest_fast_hash.sql` | `media_nodes.ingest_fast_hash` (`TEXT`, NULL or 16 characters), `media_nodes.ingest_size_bytes` (`INTEGER`), partial index `ix_media_nodes_ingest_fast_hash` | Keeps the xxHash64 `fast_hash` and `size_bytes` of the bytes as they arrived on the same first in-place rewrite that sets `ingest_full_hash` (all three `ingest_*` columns are set together while `ingest_full_hash` is NULL and `full_hash` is non-NULL and not a `MISMATCH`). `HasLiveNodeByFastHash` (`check-content` fast pre-screen) also matches it, so an untouched original answers `possibleMatch: true` and reaches `fullHash` confirmation instead of uploading blindly. Like `ingest_full_hash`, it is only a dedup hint: prune, `node-status` `verified` and scans never read it. No backfill, so files rewritten earlier stay NULL. Down drops the index and both columns |
+| `00085_saved_search_items.sql` | `saved_search_items` (`saved_search_id`, `node_id`, `added_by_user_id` all RESTRICT, `mode` CHECK `INCLUDE`/`EXCLUDE`, `created_at`, primary key `(saved_search_id, node_id)`), plus index `saved_search_items_node` | Hand-picked include and exclude lists on collections, see "Collections" below. Auxiliary table: deleting a collection deletes its items in the same transaction. Down drops the index and table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -1059,7 +1060,29 @@ only the ids they return.
 A smart collection (00060, issue #699) is a saved search over the asset list. `saved_searches`
 stores the filter params of `GET /api/v1/assets` as a JSON object in `query_json`, never the
 matching assets, so opening one runs the live list query and new matching footage appears
-without anyone adding it.
+without anyone adding it. Two hand-picked lists (00085, `saved_search_items`) correct it at the
+edges.
+
+- **Membership:** (matches the filter AND not excluded) OR included. Every list and count query
+  variant applies it (`media_nodes.sql` and the id-only smart-search variants in
+  `smart_search.sql`) when `GET /api/v1/assets` gets `collection=<id>`, with the request's other
+  params as the filter. The caller must see the collection (404 otherwise). `/{id}/assets`,
+  `/{id}/count` and so MCP's `get_collection_assets` set the param themselves. An included asset
+  skips every filter, companion folding and semantic-search match included, but not the
+  lifecycle rule: it is not listed while `ARCHIVED` or `TRASHED` unless the filter names that
+  state, and a superseded or purged node is never listed. `collection` is never stored in a
+  `query_json`.
+- **Empty filter:** a stored query of `{}` means hand-picked only. The filter part matches
+  nothing, whatever other params the request has, so the collection holds exactly its includes
+  (nothing at first). Before 00085, `{}` matched every asset.
+- **Items:** `POST /api/v1/collections/{id}/items` with `{add: [nodeId...], remove: [nodeId...]}`
+  (at most 500 each, at least one id in total, no id in both). `add` sets an `INCLUDE` row and
+  `remove` an `EXCLUDE` row, each replacing the other. An unknown id is a 422 and nothing is
+  written. Owner and person only, one transaction, audited as `collection.items_changed` with
+  the two counts, broadcast on the SSE hub. It returns the collection, whose `includedCount`
+  and `excludedCount` leave out superseded nodes.
+- **Supersede:** when a node is superseded, its items are copied to the successor in the same
+  transaction. An item the successor already has is kept.
 
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
@@ -1072,8 +1095,8 @@ without anyone adding it.
   after the start when both are supplied. The asset list shows the bounds as local calendar
   days with an inclusive end. `minRating` is an integer from 1 to 5 (0 clears the filter), and
   `label` is a string. An unknown key or a bad value is a 422.
-  `limit`, `offset` and `sort` belong to the request that opens a
-  collection and are stripped. Zero values (no filter) are dropped, so the stored object is
+  `limit`, `offset`, `sort` and `collection` belong to the request that
+  opens a collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
   every reader.
 - **Lifecycle:** like the asset list, a collection without `lifecycleState` lists every state
@@ -1089,7 +1112,7 @@ without anyone adding it.
 - **Counts:** `GET /api/v1/collections` carries no counts. Each collection's total comes from
   `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
   collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list
-  with the stored filters plus the request's `limit`, `offset` and `sort`.
+  with the stored filters and hand-picked lists plus the request's `limit`, `offset` and `sort`.
 - **Semantic search:** with a saved `smart` prompt, both the count and assets endpoints rank
   the assets that pass the other filters and use the same capped match set. The assets default
   to relevance order. Both endpoints return 503 when smart search is unavailable, including

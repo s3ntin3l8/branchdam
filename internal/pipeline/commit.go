@@ -337,7 +337,22 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	if err := carryOverCompanionEdges(ctx, q, existing.ID, newNode.ID, log); err != nil {
 		return err
 	}
+	if err := carryOverCollectionItems(ctx, q, existing.ID, newNode.ID); err != nil {
+		return err
+	}
 	stats.VersionCollisions++
+	return nil
+}
+
+// carryOverCollectionItems copies a superseded node's hand-picked
+// collection items to its successor, in the transaction that links them. An
+// item the successor already has is kept.
+func carryOverCollectionItems(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
+	if err := q.CopySavedSearchItems(ctx, sqlcgen.CopySavedSearchItemsParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over collection items of node %d: %w", supersededID, err)
+	}
 	return nil
 }
 
@@ -436,6 +451,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 				SupersededBy: sql.NullInt64{Int64: newNode.ID, Valid: true},
 			}); err != nil {
 				return fmt.Errorf("link superseded_by: %w", err)
+			}
+			if err := carryOverCollectionItems(ctx, q, latest.ID, newNode.ID); err != nil {
+				return err
 			}
 			stats.Inserted++
 			return nil

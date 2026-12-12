@@ -37,6 +37,8 @@ const LISBON: Collection = {
   createdAt: 1,
   updatedAt: 1,
   queryValid: true,
+  includedCount: 0,
+  excludedCount: 0,
 };
 
 const MINE: Collection = {

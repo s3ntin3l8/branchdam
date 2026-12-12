@@ -9,6 +9,26 @@ import (
 	"context"
 )
 
+const copySavedSearchItems = `-- name: CopySavedSearchItems :exec
+INSERT INTO saved_search_items (saved_search_id, node_id, mode, added_by_user_id, created_at)
+SELECT i.saved_search_id, CAST(?1 AS INTEGER), i.mode, i.added_by_user_id, i.created_at
+FROM saved_search_items AS i
+WHERE i.node_id = ?2
+ON CONFLICT (saved_search_id, node_id) DO NOTHING
+`
+
+type CopySavedSearchItemsParams struct {
+	SuccessorID  int64
+	SupersededID int64
+}
+
+// Carries a superseded node's items to its successor, in every collection.
+// A row the successor already has is kept.
+func (q *Queries) CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error {
+	_, err := q.db.ExecContext(ctx, copySavedSearchItems, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
 const createSavedSearch = `-- name: CreateSavedSearch :one
 
 INSERT INTO saved_searches (user_id, name, query_json, shared, created_at, updated_at)
@@ -66,10 +86,37 @@ func (q *Queries) DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchPa
 	return result.RowsAffected()
 }
 
+const deleteSavedSearchItems = `-- name: DeleteSavedSearchItems :exec
+DELETE FROM saved_search_items
+WHERE saved_search_items.saved_search_id = ?1
+  AND EXISTS (SELECT 1 FROM saved_searches AS s
+              WHERE s.id = ?1 AND (s.user_id = ?2 OR s.shared = 1))
+`
+
+type DeleteSavedSearchItemsParams struct {
+	SavedSearchID int64
+	UserID        int64
+}
+
+// Run before DeleteSavedSearch in the same transaction, under the same
+// visibility rule (owner ?2, or shared).
+func (q *Queries) DeleteSavedSearchItems(ctx context.Context, arg DeleteSavedSearchItemsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteSavedSearchItems, arg.SavedSearchID, arg.UserID)
+	return err
+}
+
 const getVisibleSavedSearch = `-- name: GetVisibleSavedSearch :one
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
-       u.username AS owner_name
+       u.username AS owner_name,
+       (SELECT COUNT(*) FROM saved_search_items AS i
+          JOIN media_nodes AS n ON n.id = i.node_id
+         WHERE i.saved_search_id = s.id AND i.mode = 'INCLUDE'
+           AND n.superseded_by IS NULL) AS included_count,
+       (SELECT COUNT(*) FROM saved_search_items AS i
+          JOIN media_nodes AS n ON n.id = i.node_id
+         WHERE i.saved_search_id = s.id AND i.mode = 'EXCLUDE'
+           AND n.superseded_by IS NULL) AS excluded_count
 FROM saved_searches AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.id = ?1 AND (s.user_id = ?2 OR s.shared = 1)
@@ -81,14 +128,16 @@ type GetVisibleSavedSearchParams struct {
 }
 
 type GetVisibleSavedSearchRow struct {
-	ID        int64
-	UserID    int64
-	Name      string
-	QueryJson string
-	Shared    int64
-	CreatedAt int64
-	UpdatedAt int64
-	OwnerName string
+	ID            int64
+	UserID        int64
+	Name          string
+	QueryJson     string
+	Shared        int64
+	CreatedAt     int64
+	UpdatedAt     int64
+	OwnerName     string
+	IncludedCount int64
+	ExcludedCount int64
 }
 
 // One collection by id if the caller (?2) owns it or it is shared.
@@ -104,6 +153,8 @@ func (q *Queries) GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSaved
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.OwnerName,
+		&i.IncludedCount,
+		&i.ExcludedCount,
 	)
 	return i, err
 }
@@ -111,7 +162,15 @@ func (q *Queries) GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSaved
 const listVisibleSavedSearches = `-- name: ListVisibleSavedSearches :many
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
-       u.username AS owner_name
+       u.username AS owner_name,
+       (SELECT COUNT(*) FROM saved_search_items AS i
+          JOIN media_nodes AS n ON n.id = i.node_id
+         WHERE i.saved_search_id = s.id AND i.mode = 'INCLUDE'
+           AND n.superseded_by IS NULL) AS included_count,
+       (SELECT COUNT(*) FROM saved_search_items AS i
+          JOIN media_nodes AS n ON n.id = i.node_id
+         WHERE i.saved_search_id = s.id AND i.mode = 'EXCLUDE'
+           AND n.superseded_by IS NULL) AS excluded_count
 FROM saved_searches AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.user_id = ?1 OR s.shared = 1
@@ -119,14 +178,16 @@ ORDER BY s.name, s.id
 `
 
 type ListVisibleSavedSearchesRow struct {
-	ID        int64
-	UserID    int64
-	Name      string
-	QueryJson string
-	Shared    int64
-	CreatedAt int64
-	UpdatedAt int64
-	OwnerName string
+	ID            int64
+	UserID        int64
+	Name          string
+	QueryJson     string
+	Shared        int64
+	CreatedAt     int64
+	UpdatedAt     int64
+	OwnerName     string
+	IncludedCount int64
+	ExcludedCount int64
 }
 
 // The caller's own collections plus every shared one, by name then id.
@@ -148,6 +209,8 @@ func (q *Queries) ListVisibleSavedSearches(ctx context.Context, userID int64) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.OwnerName,
+			&i.IncludedCount,
+			&i.ExcludedCount,
 		); err != nil {
 			return nil, err
 		}
@@ -197,4 +260,30 @@ func (q *Queries) UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchPa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertSavedSearchItem = `-- name: UpsertSavedSearchItem :exec
+INSERT INTO saved_search_items (saved_search_id, node_id, mode, added_by_user_id, created_at)
+VALUES (?1, ?2, ?3, ?4, unixepoch())
+ON CONFLICT (saved_search_id, node_id) DO UPDATE
+SET mode = excluded.mode, added_by_user_id = excluded.added_by_user_id, created_at = excluded.created_at
+WHERE saved_search_items.mode <> excluded.mode
+`
+
+type UpsertSavedSearchItemParams struct {
+	SavedSearchID int64
+	NodeID        int64
+	Mode          string
+	AddedByUserID int64
+}
+
+// One hand-picked node (00085). Setting the other mode flips the row.
+func (q *Queries) UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) error {
+	_, err := q.db.ExecContext(ctx, upsertSavedSearchItem,
+		arg.SavedSearchID,
+		arg.NodeID,
+		arg.Mode,
+		arg.AddedByUserID,
+	)
+	return err
 }

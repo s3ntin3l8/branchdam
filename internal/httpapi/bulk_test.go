@@ -925,6 +925,8 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 		"limit":  true,
 		"offset": true,
 		"sort":   true,
+		// Bulk filters do not resolve inside a collection yet (#1004).
+		"collection": true,
 	}
 
 	listTags := make(map[string]bool)
