@@ -254,6 +254,8 @@ var pathTokens = []struct {
 			return "video"
 		case mediatype.IsImage(ext):
 			return "photo"
+		case mediatype.IsAudio(ext):
+			return "audio"
 		default:
 			return "other"
 		}

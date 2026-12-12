@@ -222,6 +222,24 @@ func TestRenderPathTimeMediaTypeAndLens(t *testing.T) {
 	}
 }
 
+func TestRenderPathMediaType(t *testing.T) {
+	for want, exts := range map[string][]string{
+		"audio": {"mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus", "wma", "aif", "aiff", "alac"},
+		"video": {"mp4", "lrf", "braw"},
+		"photo": {"jpg", "arw"},
+		"other": {"srt", "xmp", "txt"},
+	} {
+		for _, ext := range exts {
+			for _, e := range []string{ext, strings.ToUpper(ext)} {
+				name := "file." + e
+				if got := RenderPath("{media_type}/{original_name}", TemplateVars{OriginalName: name}); got != want+"/"+name {
+					t.Errorf("RenderPath(%q) = %q, want %q", name, got, want+"/"+name)
+				}
+			}
+		}
+	}
+}
+
 // EXIF-derived directory names must stay within a single path segment and
 // cannot refer to the current or parent directory.
 func TestRenderPathRejectsRelativeSegments(t *testing.T) {
