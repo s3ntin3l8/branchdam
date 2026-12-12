@@ -815,7 +815,8 @@ but are never written into, so a companion's place is never stamped into its
 file.
 
 The same-stem `.aac` slow-motion audio link is a `DERIVED_FROM` edge and the
-audio remains a standalone asset.
+audio remains a standalone asset. Metadata inheritance skips `.aac` files
+to preserve the original audio, which may be the clip's only sound.
 
 A field the child's file already carries is never overwritten. The file
 itself is the source of truth here: the plan reads the child's file, so a

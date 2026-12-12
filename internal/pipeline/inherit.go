@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,10 +33,9 @@ const InheritWriteTimeout = 30 * time.Second
 var (
 	ErrNodeNotFound  = errors.New("asset not found")
 	ErrIsProjectFile = errors.New("cannot inherit metadata into a project file")
-	// ErrIsCompanionFile: the child is a camera companion (naming.IsCompanion:
-	// a DJI .LRF proxy, an .SRT or .XMP sidecar). Its lineage edge already
-	// records where it came from; rewriting it would make the stored copy
-	// differ from the one on the card.
+	// ErrIsCompanionFile: the child is a camera companion or an AAC file.
+	// Its lineage edge already records where it came from; rewriting it
+	// would make the stored copy differ from the one on the card.
 	ErrIsCompanionFile  = errors.New("cannot inherit metadata into a camera companion file")
 	ErrNoParent         = errors.New("asset has no resolved parent edge to inherit from")
 	ErrIneligibleParent = errors.New("cannot inherit from a Tier-3-resolved or non-ancestry (duplicate/sidecar) parent edge")
@@ -466,9 +467,11 @@ func loadInheritChild(ctx context.Context, deps InheritDeps, childID int64) (sql
 	if _, ok := projectfile.GetParser(child.FilePath); ok {
 		return child, ErrIsProjectFile
 	}
-	// The path too: it is what gets written, and a device sets file_name
-	// independently of it.
-	if naming.IsCompanion(child.FileName) || naming.IsCompanion(child.FilePath) {
+	// A DJI slow-motion clip may have its only audio in the .AAC.
+	// Check the path too: a device sets file_name independently of it.
+	if naming.IsCompanion(child.FileName) || naming.IsCompanion(child.FilePath) ||
+		strings.EqualFold(filepath.Ext(child.FileName), ".aac") ||
+		strings.EqualFold(filepath.Ext(child.FilePath), ".aac") {
 		return child, ErrIsCompanionFile
 	}
 

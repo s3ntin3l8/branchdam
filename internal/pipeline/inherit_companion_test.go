@@ -34,9 +34,8 @@ func (h levelRecorder) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// TestAutoInheritSkipsCameraCompanions: the DJI .LRF proxy and .SRT
-// telemetry beside a clip are camera originals. They get their lineage edge,
-// but auto-inherit must not write into them.
+// The DJI .LRF proxy, .SRT telemetry and .AAC audio beside a clip
+// get lineage edges and keep their original bytes with auto-inherit on.
 func TestAutoInheritSkipsCameraCompanions(t *testing.T) {
 	ctx := context.Background()
 	writeLog := exiftoolDouble(t)
@@ -53,8 +52,10 @@ func TestAutoInheritSkipsCameraCompanions(t *testing.T) {
 	deps.AutoInheritMetadata = true
 
 	const master = "DJI_20260817102518_0072_D.MP4"
+	const audio = "DJI_20260817102518_0072_D.AAC"
 	contents := map[string]string{
 		master:                          "master bytes\n",
+		audio:                           "audio bytes\n",
 		"DJI_20260817102518_0072_D.SRT": "1\n00:00:00,000 --> 00:00:00,033\n[latitude: 30.335120] [longitude: -81.655480]\n",
 		"DJI_20260817102518_0072_D.LRF": "proxy bytes\n",
 	}
@@ -74,7 +75,9 @@ func TestAutoInheritSkipsCameraCompanions(t *testing.T) {
 		// that puts the stem match over the auto-accept bar.
 		capturedAt := time.Date(2026, time.August, 17, 10, 25, 18, 0, time.UTC)
 		res.CapturedAt = &capturedAt
-		res.CameraModel = "FC8482"
+		if name != audio {
+			res.CameraModel = "FC8482"
+		}
 		results = append(results, *res)
 	}
 	if _, err := Commit(ctx, database, locationID, results, 0); err != nil {
