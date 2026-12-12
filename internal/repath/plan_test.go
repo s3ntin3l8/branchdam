@@ -600,3 +600,67 @@ func TestPlan_UploadNamingPrecedenceAndMetadataEdits(t *testing.T) {
 	}
 	assert.Equal(t, "2024/2024-05-06_CorrectedCam/IMG_0001.JPG", byID[uploaded.ID].To)
 }
+
+func TestPlan_AudioPlacement(t *testing.T) {
+	database := openTestDB(t)
+	root := t.TempDir()
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+	captured := time.Date(2026, 8, 14, 6, 16, 18, 0, time.UTC).Unix()
+	// Seed order is node id order: the .AAC is newer than the .LRF, so the
+	// two pick each other in the "cycle" directory.
+	for _, name := range []string{
+		"other/VOICE_0007.WAV",
+		"other/VOICE_0007.WAV.xmp",
+		"paired/DJI_0009.MP4",
+		"paired/DJI_0009.AAC",
+		"paired/DJI_0009.AAC.xmp",
+		"still/DJI_0010.JPG",
+		"still/DJI_0010.AAC",
+		"voice/DJI_0011.MP4",
+		"voice/DJI_0011.WAV",
+		"proxy/DJI_0012.LRF",
+		"proxy/DJI_0012.AAC",
+		"cycle/DJI_0013.JPG",
+		"cycle/DJI_0013.LRF",
+		"cycle/DJI_0013.AAC",
+	} {
+		seedNode(t, database, loc, nodeSeed{relPath: name, capturedAt: &captured, createOnDisk: true})
+	}
+	// An unindexed .aac follows its video too, not a higher ranked primary.
+	for _, name := range []string{"raw/DJI_0014.ARW", "raw/DJI_0014.MP4"} {
+		seedNode(t, database, loc, nodeSeed{relPath: name, capturedAt: &captured, createOnDisk: true})
+	}
+	for _, name := range []string{"DJI_0014.AAC", "DJI_0014.AAC.xmp"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "raw", name), []byte("data"), 0o644))
+	}
+
+	plan, err := Plan(t.Context(), database.Reader, PlanParams{
+		Location: loc, NamingTemplate: "{media_type}/{original_name}",
+	})
+	require.NoError(t, err)
+	require.Equal(t, Counts{Move: 18}, plan.Counts)
+	destinations := make(map[string]string)
+	for _, item := range plan.Items {
+		destinations[item.From] = item.To
+	}
+	require.Equal(t, map[string]string{
+		"other/VOICE_0007.WAV":     "audio/VOICE_0007.WAV",
+		"other/VOICE_0007.WAV.xmp": "audio/VOICE_0007.WAV.xmp",
+		"paired/DJI_0009.MP4":      "video/DJI_0009.MP4",
+		"paired/DJI_0009.AAC":      "video/DJI_0009.AAC",
+		"paired/DJI_0009.AAC.xmp":  "video/DJI_0009.AAC.xmp",
+		"still/DJI_0010.JPG":       "photo/DJI_0010.JPG",
+		"still/DJI_0010.AAC":       "audio/DJI_0010.AAC",
+		"voice/DJI_0011.MP4":       "video/DJI_0011.MP4",
+		"voice/DJI_0011.WAV":       "audio/DJI_0011.WAV",
+		"proxy/DJI_0012.LRF":       "video/DJI_0012.LRF",
+		"proxy/DJI_0012.AAC":       "video/DJI_0012.AAC",
+		"cycle/DJI_0013.JPG":       "photo/DJI_0013.JPG",
+		"cycle/DJI_0013.LRF":       "photo/DJI_0013.LRF",
+		"cycle/DJI_0013.AAC":       "photo/DJI_0013.AAC",
+		"raw/DJI_0014.ARW":         "photo/DJI_0014.ARW",
+		"raw/DJI_0014.MP4":         "video/DJI_0014.MP4",
+		"raw/DJI_0014.AAC":         "video/DJI_0014.AAC",
+		"raw/DJI_0014.AAC.xmp":     "video/DJI_0014.AAC.xmp",
+	}, destinations)
+}

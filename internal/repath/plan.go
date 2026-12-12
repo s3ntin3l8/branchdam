@@ -388,7 +388,7 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) []*group {
 	}
 	rendered := make(map[*member]target)
 	for _, m := range g.members {
-		if m == primary || (m.node != nil && !isRepathCompanion(m.fileName)) {
+		if m == primary || (m.node != nil && companionMaster(g.members, m, primary) == nil) {
 			dir, reason := renderTargetDir(tpl, m)
 			rendered[m] = target{dir: dir, reason: reason}
 		}
@@ -398,13 +398,19 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) []*group {
 	var groups []*group
 	byTarget := make(map[target]*group)
 	for _, m := range g.members {
-		dest, ok := rendered[m]
-		if !ok {
-			master := primary
-			if isRepathCompanion(m.fileName) {
-				master = selectCompanionMaster(g.members, m, primary)
+		// A master can be a companion itself (an .aac.xmp follows its .aac,
+		// which follows the video), so walk up to a member that renders.
+		cur, visited := m, make(map[*member]bool)
+		dest, ok := rendered[cur]
+		for !ok {
+			visited[cur] = true
+			master := companionMaster(g.members, cur, primary)
+			// An .lrf and an .aac can pick each other.
+			if master == nil || visited[master] {
+				master = primary
 			}
-			dest = rendered[master]
+			cur = master
+			dest, ok = rendered[cur]
 		}
 		dstGroup, ok := byTarget[dest]
 		if !ok {
@@ -454,10 +460,32 @@ func groupPrimary(g *group) (*member, string) {
 	return primary, ""
 }
 
-// Indexed audio keeps its own template during re-path, which groups by name
-// and directory without checking for a companion edge.
-func isRepathCompanion(fileName string) bool {
-	return naming.IsCompanion(fileName) && !strings.EqualFold(path.Ext(fileName), ".aac")
+// companionMaster returns the member whose directory m takes, or nil when m
+// does not follow one. An .aac is a companion only next to a video, as on
+// upload; without one it is standalone audio.
+func companionMaster(members []*member, m, primary *member) *member {
+	if m == primary || !naming.IsCompanion(m.fileName) {
+		return nil
+	}
+	master := selectCompanionMaster(members, m, primary)
+	// An .aac.xmp stays with its .aac, which may be unindexed and so is not
+	// a candidate above.
+	if ext := path.Ext(m.fileName); strings.EqualFold(ext, ".xmp") {
+		named := strings.TrimSuffix(m.fileName, ext)
+		if strings.EqualFold(path.Ext(named), ".aac") &&
+			naming.CompanionMasterPriority(master.fileName, m.fileName) < naming.PreferredCompanionMatch {
+			for _, candidate := range members {
+				if strings.EqualFold(candidate.fileName, named) {
+					return candidate
+				}
+			}
+		}
+	}
+	if strings.EqualFold(path.Ext(m.fileName), ".aac") &&
+		naming.CompanionMasterPriority(master.fileName, m.fileName) == 0 {
+		return nil
+	}
+	return master
 }
 
 func selectCompanionMaster(members []*member, companion, primary *member) *member {
@@ -524,7 +552,7 @@ func selectPrimaryMember(members []*member) *member {
 	bestRank := 999
 	for _, m := range members {
 		r := mediaRank(m.fileName)
-		if r >= 5 {
+		if r >= rankNotMedia {
 			continue
 		}
 		if best == nil || r < bestRank || (r == bestRank && preferMember(m, best)) {
@@ -544,6 +572,10 @@ func preferMember(a, b *member) bool {
 	return a.from < b.from
 }
 
+// rankNotMedia marks files that can never be a group's primary.
+const rankNotMedia = 6
+
+// mediaRank orders primary candidates; lower wins.
 func mediaRank(fileName string) int {
 	ext := strings.ToLower(path.Ext(fileName))
 	if ext == ".lrf" {
@@ -558,7 +590,10 @@ func mediaRank(fileName string) int {
 	if mediatype.IsImage(ext) {
 		return 3
 	}
-	return 5
+	if mediatype.IsAudio(ext) {
+		return 5
+	}
+	return rankNotMedia
 }
 
 func isProjectFile(fileName string) bool {

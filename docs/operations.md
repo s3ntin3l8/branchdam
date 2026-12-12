@@ -192,11 +192,11 @@ symlinked directory or a path under a regular file) or escapes the location root
 `422`. For large archives, pass `pathPrefix` to scope the plan within the request timeout
 (derived from `http.writeTimeoutSecs` and capped at `10s`; exceeding it answers `504`).
 
-**Target calculation.** In each eligible group, the primary file and each indexed non-companion
-render their target directories with `naming.RenderPath(ingest.namingTemplate, ...)` using their
-effective capture time in UTC (without camera clock offsets), `camera_make`, effective camera model,
-`lens_model`, and `file_name`.
-The filename also determines the media type.
+**Target calculation.** In each eligible group, the primary file, each indexed non-companion, and
+each indexed `.aac` with no video match render their target directories with
+`naming.RenderPath(ingest.namingTemplate, ...)` using their effective capture time in UTC (without
+camera clock offsets), `camera_make`, effective camera model, `lens_model`, and `file_name`. The
+filename also determines the media type.
 
 - **Precedence:** for nodes placed by an upload using `ingest.namingTemplate`, the planner prefers
   the stored upload naming inputs (`upload_captured_at_unix`, `upload_camera_model`) over the probed
@@ -221,12 +221,13 @@ so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with the
 
 - **Companion placement:** the re-path plan looks for companion masters within the same stem
   group. An XMP sidecar with an explicit master filename follows that file. DJI `.srt` and `.lrf`
-  companions prefer a video. Ties within the group use the highest indexed node ID. Uploads
-  look for matching masters across directories in the destination storage location.
-  Files that have neither a target nor a match follow the group's
-  primary media file (still RAW, then video, then still image, then a standalone `.lrf`). Files
-  with different destinations split into separate groups with their companions. Each file keeps
-  its filename.
+  companions prefer a video. A `.aac` follows only a video (including a `.lrf`); with none in the
+  group it is standalone audio and, when indexed, renders from the template. Ties within the group
+  use the highest indexed node ID. Uploads look for matching masters across directories in the
+  destination storage location. Files that have neither a target nor a match follow the group's
+  primary media file (still RAW, then video, then still image, then a standalone `.lrf`, then
+  audio, so a lone audio file is planned like any other media). Files with different destinations
+  split into separate groups with their companions. Each file keeps its filename.
 - **Whole-group skips:** a stem group containing a project file (`.drp`, `.fcpxml`, `.edl`,
   `.prproj`, `.dam.json`), a member whose `lifecycle_state` is not `ACTIVE` or `HIDDEN`, no primary
   media file, or an unindexed primary is marked `skipped`. Each resulting target group is also
