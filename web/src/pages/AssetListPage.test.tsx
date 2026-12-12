@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
@@ -72,6 +72,52 @@ describe("AssetListPage", () => {
     expect(screen.getByText("Showing 1 to 1 of 1 items")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
+  });
+});
+
+describe("AssetListPage media filters", () => {
+  it("writes media type and lengths to the URL and sends whole seconds", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });
+    const user = userEvent.setup();
+    function CurrentSearch() {
+      return <output aria-label="Current URL query">{useLocation().search}</output>;
+    }
+    const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+    renderWithClient(<><AssetListPage /><CurrentSearch /></>);
+
+    expect(screen.queryByLabelText("Min length")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Videos" }));
+    expect(query().get("mediaType")).toBe("video");
+    expect(screen.getByRole("button", { name: "Videos" })).toHaveAttribute("aria-pressed", "true");
+    const min = screen.getByLabelText("Min length");
+    const max = screen.getByLabelText("Max length");
+    await user.type(min, "30s");
+    await user.type(max, "1:30");
+    expect(query().get("minDuration")).toBe("30s");
+    expect(query().get("maxDuration")).toBe("1:30");
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mediaType: "video", minDuration: 30, maxDuration: 90 }),
+    ));
+
+    await user.clear(max);
+    await user.type(max, "1:75");
+    expect(max).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter a length like 30s, 2m or 1:30.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save as collection" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Photos" }));
+    expect(screen.queryByLabelText("Min length")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Max length")).not.toBeInTheDocument();
+    expect(query().has("maxDuration")).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Audio" }));
+    expect(screen.getByLabelText("Min length")).toHaveValue("");
+    await user.type(screen.getByLabelText("Max length"), "2m");
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mediaType: "audio", minDuration: undefined, maxDuration: 120 }),
+    ));
   });
 });
 

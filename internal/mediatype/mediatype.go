@@ -63,39 +63,40 @@ func IsAudio(ext string) bool {
 	return audioExts[normalize(ext)]
 }
 
+// PhotoExtensions returns the extensions recognized by IsImage.
+func PhotoExtensions() []string {
+	return sortedExtensions(imageExts, rawExts)
+}
+
+// VideoExtensions returns the extensions recognized by IsVideo.
+func VideoExtensions() []string {
+	return sortedExtensions(videoExts, cameraRawVideoExts)
+}
+
+// AudioExtensions returns the extensions recognized by IsAudio.
+func AudioExtensions() []string {
+	return sortedExtensions(audioExts)
+}
+
 // TranscribableExtensions returns every extension the transcription worker
 // considers: video (including camera-original video) and standalone audio,
 // lowercased and without a leading dot. The candidate query takes this list
 // as a JSON array, so this registry is the single source of truth for what
 // can carry speech.
 func TranscribableExtensions() []string {
-	exts := make([]string, 0, len(videoExts)+len(cameraRawVideoExts)+len(audioExts))
-	for ext := range videoExts {
-		exts = append(exts, ext)
-	}
-	for ext := range cameraRawVideoExts {
-		exts = append(exts, ext)
-	}
-	for ext := range audioExts {
-		exts = append(exts, ext)
-	}
-	sort.Strings(exts)
-	return exts
+	return sortedExtensions(videoExts, cameraRawVideoExts, audioExts)
 }
 
 func visualMediaExtensions() []string {
-	exts := make([]string, 0, len(videoExts)+len(cameraRawVideoExts)+len(imageExts)+len(rawExts))
-	for ext := range videoExts {
-		exts = append(exts, ext)
-	}
-	for ext := range cameraRawVideoExts {
-		exts = append(exts, ext)
-	}
-	for ext := range imageExts {
-		exts = append(exts, ext)
-	}
-	for ext := range rawExts {
-		exts = append(exts, ext)
+	return sortedExtensions(videoExts, cameraRawVideoExts, imageExts, rawExts)
+}
+
+func sortedExtensions(groups ...map[string]bool) []string {
+	var exts []string
+	for _, group := range groups {
+		for ext := range group {
+			exts = append(exts, ext)
+		}
 	}
 	sort.Strings(exts)
 	return exts

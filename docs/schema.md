@@ -518,6 +518,11 @@ is kept in `NEEDS_REVIEW` (capped at `0.79`).
 
 ### Video production fields
 
+Standalone audio (`mediatype.IsAudio`) is probed with ffprobe too and stores
+the same keys where they apply (`format_name`, `duration_seconds`,
+`audio_codec`, the two `ffprobe:audio_*` rows, and `ffprobe:start_timecode` when
+the file carries one); it has no video-stream rows.
+
 For every video (`mediatype.IsVideo`) the scan stores the fields multicam
 sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,
 `pipeline.ffprobeMetadata`; #741). A key is written only when the probe
@@ -540,6 +545,11 @@ one, `none` when the transfer is not PQ or HLG (including when it is unknown).
 | `ffprobe:bit_depth` | `bits_per_raw_sample`, else derived from `pix_fmt` (`...p10le` is 10, planar 8-bit YUV is 8) |
 | `ffprobe:hdr` | `pq` (`smpte2084`), `hlg` (`arib-std-b67`) or `none`; derived from `color_transfer` |
 | `ffprobe:audio_channels`, `ffprobe:audio_sample_rate` | First audio stream's `channels` and `sample_rate` |
+
+Stills have no ffprobe rows: their pixel size is stored as `exiftool` `width`
+and `height` (`File:ImageWidth`/`File:ImageHeight`, else `Composite:ImageSize`,
+else `EXIF:ExifImageWidth`/`EXIF:ExifImageHeight`). A video carries these rows
+too, unrotated; the asset list ignores them there in favour of ffprobe's.
 
 `source = 'exiftool'`, through the ingest allowlist (`exifRawAllowlist` in
 `internal/pipeline/result.go`), under exiftool's `-G` group names:
@@ -570,6 +580,12 @@ else is a 422), and `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
 are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
 without the row (a still, or a clip not yet fully scanned) never matches. The
 asset detail page's frame rate and dynamic range rows link to the filtered list.
+
+The same list accepts `mediaType=photo|video|audio` using the media extension registry.
+`minDuration` and `maxDuration` are inclusive bounds in whole seconds read against the
+`ffprobe` `duration_seconds` row for video and audio. Files without the row are excluded
+when either bound is present. Both bounds are at least zero, and the maximum must exceed
+the minimum when both are supplied.
 
 The OCR worker writes a slate's `Scene`/`Take` pair under the same
 `XMP:Scene` / `XMP:TakeNumber` keys with `source = 'ocr_evidence'`
@@ -1091,7 +1107,8 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`).
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`,
+  `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata
   checks (`metadataFilterParams`). The capture bounds are RFC 3339 strings. The collection

@@ -1,4 +1,4 @@
-import type { CollectionQuery, VideoHDR } from "../api/types";
+import type { AssetMediaType, CollectionQuery, VideoHDR } from "../api/types";
 import { localDayStart } from "./fileMetadata";
 
 // The asset list page keeps its filters in the URL as strings; a smart
@@ -23,6 +23,35 @@ export function altitudeFromParams(params: URLSearchParams, key: "minAltitude" |
   if (!raw) return undefined;
   const n = Number(raw);
   return Number.isFinite(n) ? raw : undefined;
+}
+
+export function mediaTypeFromParams(params: URLSearchParams): AssetMediaType | undefined {
+  const value = params.get("mediaType");
+  if (value === "photo" || value === "video" || value === "audio") return value;
+}
+
+function parseDuration(raw: string): number | undefined {
+  const value = raw.trim();
+  const clock = /^(\d+):([0-5]\d)$/.exec(value);
+  if (clock) {
+    const seconds = Number(clock[1]) * 60 + Number(clock[2]);
+    return Number.isSafeInteger(seconds) ? seconds : undefined;
+  }
+  const unit = /^(\d+)([sm]?)$/i.exec(value);
+  if (!unit) return undefined;
+  const seconds = Number(unit[1]) * (unit[2].toLowerCase() === "m" ? 60 : 1);
+  return Number.isSafeInteger(seconds) ? seconds : undefined;
+}
+
+export function durationFromParams(params: URLSearchParams) {
+  const minLength = params.get("minDuration") ?? "";
+  const maxLength = params.get("maxDuration") ?? "";
+  const minDuration = parseDuration(minLength);
+  const maxDuration = parseDuration(maxLength);
+  const invalidMin = minLength.trim() !== "" && minDuration === undefined;
+  const invalidMax = maxLength.trim() !== "" && maxDuration === undefined;
+  const invalidRange = minDuration !== undefined && maxDuration !== undefined && maxDuration <= minDuration;
+  return { minLength, maxLength, minDuration, maxDuration, invalidMin, invalidMax, invalidRange };
 }
 
 const HDR_VALUES: readonly VideoHDR[] = ["pq", "hlg", "none"];
@@ -77,6 +106,13 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (minAltitude !== undefined) query.minAltitude = minAltitude;
   const maxAltitude = altitudeFromParams(params, "maxAltitude");
   if (maxAltitude !== undefined) query.maxAltitude = maxAltitude;
+  const mediaType = mediaTypeFromParams(params);
+  if (mediaType) query.mediaType = mediaType;
+  const { minDuration, maxDuration, invalidRange } = durationFromParams(params);
+  if (!invalidRange) {
+    if (minDuration !== undefined) query.minDuration = minDuration;
+    if (maxDuration !== undefined) query.maxDuration = maxDuration;
+  }
   const hdr = hdrFromParams(params);
   if (hdr) query.hdr = hdr;
   const fps = fpsFromParams(params);
@@ -105,6 +141,9 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (query.minQuality) params.set("minQuality", String(query.minQuality));
   if (query.minAltitude) params.set("minAltitude", query.minAltitude);
   if (query.maxAltitude) params.set("maxAltitude", query.maxAltitude);
+  if (query.mediaType) params.set("mediaType", query.mediaType);
+  if (query.minDuration !== undefined) params.set("minDuration", String(query.minDuration));
+  if (query.maxDuration !== undefined) params.set("maxDuration", String(query.maxDuration));
   if (query.hdr) params.set("hdr", query.hdr);
   if (query.fps) params.set("fps", query.fps);
   params.set("collection", String(id));
