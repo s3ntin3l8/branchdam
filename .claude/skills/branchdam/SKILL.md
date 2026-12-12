@@ -65,7 +65,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
   - a live Tier-3 master whose 64-character `full_hash` has `full_hash_provenance.source = 'SERVER'`;
   - a path to it only through `CONFIRMED`/`AUTO_ACCEPTED` edges of type `PROXY_OF`, `DERIVED_FROM` or `DUPLICATE_OF`;
   - every node on that path `ACTIVE` or `HIDDEN`.
-- `NEEDS_REVIEW`, `PROJECT_SIDECAR` and `FINAL_EXPORT` never authorize a purge. Project files, `.xmp` and DJI `.srt` sidecars are never candidates.
+- `NEEDS_REVIEW`, `PROJECT_SIDECAR` and `FINAL_EXPORT` never authorize a purge. Project files, `.xmp` sidecars, DJI `.srt` sidecars and `.aac` files are never candidates.
 - Whenever code writes a new `full_hash`, call `db.RecordFullHashSource` **in the same transaction** with the correct source:
   - `HashSourceServer` for a scan, an upload stream or a rehash match;
   - `HashSourceAgent` for anything a device asserted, including `/agent/rebase`.

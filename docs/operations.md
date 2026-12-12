@@ -131,8 +131,8 @@ A Tier-1 node is eligible only if **all** of:
   paired device asserted -- see below), reached only through `CONFIRMED` or
   `AUTO_ACCEPTED` cache edges (`PROXY_OF`, `DERIVED_FROM`, `DUPLICATE_OF`) whose every
   intermediate node is also `ACTIVE` or `HIDDEN`,
-- it is not a project file (`.drp`, `.fcpxml`, `.edl`, `.prproj`, `.dam.json`) or an `.xmp`
-  sidecar.
+- its extension is outside the protected set for project files (`.drp`, `.fcpxml`, `.edl`,
+  `.prproj`, `.dam.json`), `.xmp` sidecars, `.srt` flight logs and `.aac` audio files.
 
 **Agent-asserted hashes (#505).** A workstation or mobile agent that copies a file onto the
 archive itself reports its `fullHash` in an event; the server records that hash as *asserted*

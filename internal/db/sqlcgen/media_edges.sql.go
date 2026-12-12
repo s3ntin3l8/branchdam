@@ -745,13 +745,22 @@ WITH RECURSIVE descendants(id) AS (
     FROM media_edges e
     JOIN descendants d ON e.source_node_id = d.id
     WHERE e.is_active = 1
+      AND NOT (
+          CAST(?3 AS BOOLEAN)
+          AND e.source_node_id = ?2
+          AND e.target_node_id = ?1
+          AND e.relationship_type IN ('DERIVED_FROM', 'PROXY_OF')
+          AND e.resolver = 'filename_stem'
+          AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+      )
 )
 SELECT EXISTS(SELECT 1 FROM descendants WHERE id = ?1) AS would_cycle
 `
 
 type WouldCreateCycleParams struct {
-	ParentNodeID int64
-	ChildNodeID  int64
+	ParentNodeID                 int64
+	ChildNodeID                  int64
+	ReplaceAudioCompanionReverse bool
 }
 
 // Walk the proposed child's descendants; if the proposed PARENT is already a
@@ -759,11 +768,13 @@ type WouldCreateCycleParams struct {
 // by internal/graph (PR 7) inside the same write transaction as the edge
 // insert -- DB.InTx's single writer connection is what makes this
 // check-then-insert sound without extra application-level locking.
+// Audio companion replacement ignores only the stale stem edges that the
+// writer must retire via InactivateAudioCompanionReverseEdges before insert.
 //
 // The bare-parameter anchor `SELECT sqlc.arg(...)` needed an explicit alias
 // to satisfy sqlc's SQLite parser -- see docs/schema.md's sqlc risk note.
 func (q *Queries) WouldCreateCycle(ctx context.Context, arg WouldCreateCycleParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, wouldCreateCycle, arg.ParentNodeID, arg.ChildNodeID)
+	row := q.db.QueryRowContext(ctx, wouldCreateCycle, arg.ParentNodeID, arg.ChildNodeID, arg.ReplaceAudioCompanionReverse)
 	var would_cycle bool
 	err := row.Scan(&would_cycle)
 	return would_cycle, err

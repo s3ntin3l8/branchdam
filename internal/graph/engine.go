@@ -205,6 +205,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merged []Candidate) ([]sqlcgen.MediaEdge, int, error) {
 	var committed []sqlcgen.MediaEdge
 	var created int
+	touched := make(map[int64]struct{})
 	for _, c := range merged {
 		if c.Confidence < NeedsReviewFloor {
 			continue
@@ -234,9 +235,25 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 			continue
 		}
 
+		key := sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+			SourceNodeID: c.ParentID, TargetNodeID: c.ChildID, RelationshipType: c.Rel,
+		}
+		if c.audioCompanion {
+			// A rejected or inactive human-locked forward edge cannot
+			// replace a stale reverse edge.
+			forward, err := q.GetMediaEdgeBySourceTargetRel(ctx, key)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, 0, fmt.Errorf("check existing audio companion edge: %w", err)
+			}
+			if forward.ReviewState == "REJECTED" || (forward.ReviewState == "CONFIRMED" && forward.IsActive == 0) {
+				continue
+			}
+		}
+
 		wouldCycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
-			ChildNodeID:  c.ChildID,
-			ParentNodeID: c.ParentID,
+			ChildNodeID:                  c.ChildID,
+			ParentNodeID:                 c.ParentID,
+			ReplaceAudioCompanionReverse: c.audioCompanion,
 		})
 		if err != nil {
 			return nil, 0, fmt.Errorf("cycle check %d->%d: %w", c.ParentID, c.ChildID, err)
@@ -246,17 +263,12 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 				"parent", c.ParentID, "child", c.ChildID, "rel", c.Rel, "resolver", c.Resolver)
 			continue
 		}
-
 		// Evidence references are a fallback for virtual/agent nodes when no
 		// authoritative edge exists yet. Never overwrite or resurrect an
 		// existing edge (e.g. an active or inactivated resolve_project_db
 		// membership edge) on the same (parent, child, rel) key.
 		if c.Resolver == "evidence_reference" {
-			if _, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
-				SourceNodeID:     c.ParentID,
-				TargetNodeID:     c.ChildID,
-				RelationshipType: c.Rel,
-			}); getErr == nil {
+			if _, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, key); getErr == nil {
 				continue
 			} else if !errors.Is(getErr, sql.ErrNoRows) {
 				return nil, 0, fmt.Errorf("check existing evidence edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
@@ -289,6 +301,20 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 			reviewState = "AUTO_ACCEPTED"
 		}
 
+		if c.audioCompanion {
+			// Retire the reverse edges excluded from the cycle check in the
+			// same transaction as the forward upsert.
+			retired, err := q.InactivateAudioCompanionReverseEdges(ctx, sqlcgen.InactivateAudioCompanionReverseEdgesParams{
+				AudioNodeID: c.ChildID, VideoNodeID: c.ParentID,
+			})
+			if err != nil {
+				return nil, 0, fmt.Errorf("inactivate reverse audio companion edges: %w", err)
+			}
+			if retired > 0 {
+				touched[c.ParentID] = struct{}{} // the old target
+			}
+		}
+
 		edge, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
 			SourceNodeID:     c.ParentID,
 			TargetNodeID:     c.ChildID,
@@ -309,11 +335,7 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 			// to the next candidate instead of aborting the batch --
 			// see ResolveAndCommit's doc comment and
 			// media_edges_resolve.sql.
-			locked, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
-				SourceNodeID:     c.ParentID,
-				TargetNodeID:     c.ChildID,
-				RelationshipType: c.Rel,
-			})
+			locked, getErr := q.GetMediaEdgeBySourceTargetRel(ctx, key)
 			if getErr != nil {
 				return nil, 0, fmt.Errorf("get human-locked edge %d->%d: %w", c.ParentID, c.ChildID, getErr)
 			}
@@ -338,19 +360,18 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 		// subset this pass emitted: a node already LINKED through a strong
 		// or human-confirmed edge must not be knocked back to
 		// NEEDS_REVIEW by an additional weak candidate -- and every full
-		// scan re-resolves every node. Only targets that had a non-REJECTED
-		// edge in this pass are touched, so a REJECTED-only pass still
-		// leaves graph_status alone.
-		touched := make(map[int64]struct{})
+		// scan re-resolves every node. A REJECTED-only pass leaves
+		// graph_status alone. Audio companion corrections also include
+		// the former target above.
 		for _, edge := range committed {
 			if edge.ReviewState != "REJECTED" {
 				touched[edge.TargetNodeID] = struct{}{}
 			}
 		}
-		for targetID := range touched {
-			if err := RecomputeStatusFromPersistedEdges(ctx, q, targetID); err != nil {
-				return nil, 0, fmt.Errorf("update graph_status: %w", err)
-			}
+	}
+	for targetID := range touched {
+		if err := RecomputeStatusFromPersistedEdges(ctx, q, targetID); err != nil {
+			return nil, 0, fmt.Errorf("update graph_status: %w", err)
 		}
 	}
 	return committed, created, nil
@@ -379,6 +400,7 @@ func mergeCandidates(candidates []Candidate) []Candidate {
 			continue
 		}
 		existing.Evidence[c.Resolver] = c.Evidence
+		existing.audioCompanion = existing.audioCompanion || c.audioCompanion
 		if c.Confidence > existing.Confidence {
 			existing.Confidence = c.Confidence
 			existing.Resolver = c.Resolver // the winning resolver's name is what's stored in the resolver column

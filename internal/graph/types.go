@@ -45,6 +45,7 @@ type Candidate struct {
 	Resolver          string
 	Evidence          map[string]any
 	checkCaptureTimes bool
+	audioCompanion    bool
 }
 
 // Lookup is the read-only view into live nodes a Resolver needs. Backed by

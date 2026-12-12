@@ -401,7 +401,7 @@ func TestPlanOnlyFollowsCacheRelationships(t *testing.T) {
 }
 
 // TestPlanNeverSelectsProjectFilesOrSidecars proves project files, .xmp and
-// .srt sidecars on a prunable Tier-1 location are never candidates, even when a
+// .srt sidecars and .aac audio on a prunable Tier-1 location are never candidates, even when a
 // verified Tier-3 master links to them. The PROJECT_SIDECAR case is the
 // shape the resolvers actually produce; the PROXY_OF/DERIVED_FROM cases
 // cover a mislabelled (manual or agent-attached) edge. A plain proxy in the
@@ -423,6 +423,7 @@ func TestPlanNeverSelectsProjectFilesOrSidecars(t *testing.T) {
 		// edge, but the video's hash says nothing about the log's bytes.
 		{"DJI_0001.SRT", "PROXY_OF"},
 		{"DJI_0001.srt", "DERIVED_FROM"},
+		{"DJI_0001.AAC", "DERIVED_FROM"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file+"/"+tt.rel, func(t *testing.T) {
@@ -442,6 +443,15 @@ func TestPlanNeverSelectsProjectFilesOrSidecars(t *testing.T) {
 			}
 			if len(got) != 1 || got[0].NodeID != proxy.ID {
 				t.Fatalf("Plan = %+v, want only the proxy %d (never %s %d)", got, proxy.ID, tt.file, project.ID)
+			}
+			// Execute must refuse the file even if a caller already has a
+			// candidate for it, such as one from an earlier plan.
+			results := Execute(context.Background(), database, storage.NewGuard(nil), []Candidate{{
+				NodeID: project.ID, FilePath: project.FilePath, FileName: project.FileName,
+				StorageLocationID: tier1ID, MtimeUnix: project.MtimeUnix, SizeBytes: project.SizeBytes,
+			}}, cutoffUnix)
+			if len(results) != 1 || results[0].Purged || !errors.Is(results[0].Err, ErrNoLongerEligible) {
+				t.Fatalf("Execute = %+v, want ErrNoLongerEligible for %s", results, tt.file)
 			}
 		})
 	}

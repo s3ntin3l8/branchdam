@@ -764,6 +764,9 @@ type Querier interface {
 	// A person removed the tag: no projection adds it back (asset_tags_hidden).
 	HideAssetTag(ctx context.Context, arg HideAssetTagParams) error
 	HideNodePerson(ctx context.Context, arg HideNodePersonParams) error
+	// Retire only the stale reverse edges excluded by WouldCreateCycle when
+	// replacing an audio companion. Keep the old rows and all review history.
+	InactivateAudioCompanionReverseEdges(ctx context.Context, arg InactivateAudioCompanionReverseEdgesParams) (int64, error)
 	InactivateResolveEdge(ctx context.Context, id int64) error
 	// actor_audit: append-only event log for admin actions that aren't
 	// otherwise audited (scan start, restart, settings PUT, storage location
@@ -1488,10 +1491,9 @@ type Querier interface {
 	//     connects through a MISSING, ARCHIVED or TRASHED node doesn't
 	//     describe the file currently on disk.
 	// Project files (.drp, .fcpxml, .edl, .prproj, .dam.json -- the
-	// internal/projectfile registry), .xmp sidecars and .srt flight-telemetry
-	// sidecars are never candidates, whatever edge links them: they hold edit
-	// decisions or data the master's bytes do not reproduce, not cached media
-	// (a DJI .srt hangs off its video by an auto-accepted PROXY_OF edge).
+	// internal/projectfile registry), .xmp sidecars, .srt flight-telemetry
+	// sidecars and .aac audio files are never candidates, whatever edge links
+	// them. They can hold edit decisions, telemetry or sound absent from the master.
 	// Matched on file_name, not file_ext, because scans store file_ext
 	// lowercase without the dot while agent events store it as sent.
 	// Tier-1-only and prunable-only are already schema-enforced
@@ -2374,6 +2376,8 @@ type Querier interface {
 	// by internal/graph (PR 7) inside the same write transaction as the edge
 	// insert -- DB.InTx's single writer connection is what makes this
 	// check-then-insert sound without extra application-level locking.
+	// Audio companion replacement ignores only the stale stem edges that the
+	// writer must retire via InactivateAudioCompanionReverseEdges before insert.
 	//
 	// The bare-parameter anchor `SELECT sqlc.arg(...)` needed an explicit alias
 	// to satisfy sqlc's SQLite parser -- see docs/schema.md's sqlc risk note.
