@@ -184,6 +184,21 @@ func (q *Queries) CreateMediaEdge(ctx context.Context, arg CreateMediaEdgeParams
 	return i, err
 }
 
+const deactivateFrameEdge = `-- name: DeactivateFrameEdge :exec
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id = ?1
+  AND relationship_type = 'FRAME_OF'
+  AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW')
+`
+
+// Retires a resolver-written frame edge when its set moves to a new first
+// frame or the frame leaves the set. A human decision is never touched.
+func (q *Queries) DeactivateFrameEdge(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deactivateFrameEdge, id)
+	return err
+}
+
 const getMediaEdge = `-- name: GetMediaEdge :one
 SELECT id, source_node_id, target_node_id, relationship_type, confidence,
        tier, resolver, evidence_json, review_state, reviewed_at, reviewed_by,
@@ -331,6 +346,143 @@ WHERE target_node_id = ?1 AND is_active = 1
 
 func (q *Queries) ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]MediaEdge, error) {
 	rows, err := q.db.QueryContext(ctx, listEdgesByTarget, targetNodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaEdge{}
+	for rows.Next() {
+		var i MediaEdge
+		if err := rows.Scan(
+			&i.ID,
+			&i.SourceNodeID,
+			&i.TargetNodeID,
+			&i.RelationshipType,
+			&i.Confidence,
+			&i.Tier,
+			&i.Resolver,
+			&i.EvidenceJson,
+			&i.ReviewState,
+			&i.ReviewedAt,
+			&i.ReviewedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IsActive,
+			&i.ReviewSource,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFrameDirNodes = `-- name: ListFrameDirNodes :many
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext, size_bytes, mtime_unix, fast_hash, full_hash, phash, indexing_status, graph_status, lifecycle_state, superseded_by, original_document_id, document_id, derived_from_id, captured_at_unix, camera_model, filename_stem, first_seen_at, last_seen_at, created_at, updated_at, camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash, uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
+FROM media_nodes
+WHERE +storage_location_id = ?1
+  AND file_path >= ?2
+  AND file_path < ?3
+ORDER BY id
+`
+
+type ListFrameDirNodesParams struct {
+	StorageLocationID int64
+	PathFrom          string
+	PathTo            string
+}
+
+// The nodes whose file_path starts with a directory prefix: path_from is
+// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
+// LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
+// subdirectories are included; the caller compares the parent directory.
+// The unary "+" keeps the planner on the file_path index: the location index
+// would walk the whole location.
+func (q *Queries) ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]MediaNode, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameDirNodes, arg.StorageLocationID, arg.PathFrom, arg.PathTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaNode{}
+	for rows.Next() {
+		var i MediaNode
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeUuid,
+			&i.StorageLocationID,
+			&i.FilePath,
+			&i.FileName,
+			&i.FileExt,
+			&i.SizeBytes,
+			&i.MtimeUnix,
+			&i.FastHash,
+			&i.FullHash,
+			&i.Phash,
+			&i.IndexingStatus,
+			&i.GraphStatus,
+			&i.LifecycleState,
+			&i.SupersededBy,
+			&i.OriginalDocumentID,
+			&i.DocumentID,
+			&i.DerivedFromID,
+			&i.CapturedAtUnix,
+			&i.CameraModel,
+			&i.FilenameStem,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CameraSerial,
+			&i.LensModel,
+			&i.ThumbState,
+			&i.ThumbAttempts,
+			&i.SourcePathHash,
+			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
+			&i.CaptureClockOffsetSeconds,
+			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
+			&i.UploadCameraModel,
+			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
+			&i.ThumbVersion,
+			&i.IngestFullHash,
+			&i.IngestFastHash,
+			&i.IngestSizeBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFrameEdges = `-- name: ListFrameEdges :many
+SELECT id, source_node_id, target_node_id, relationship_type, confidence, tier, resolver, evidence_json, review_state, reviewed_at, reviewed_by, created_at, updated_at, is_active, review_source
+FROM media_edges
+WHERE relationship_type = 'FRAME_OF'
+  AND (source_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+       OR target_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT))))
+ORDER BY id
+`
+
+// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
+func (q *Queries) ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameEdges, nodeIds)
 	if err != nil {
 		return nil, err
 	}

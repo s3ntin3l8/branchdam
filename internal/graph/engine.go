@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -35,6 +36,7 @@ var relationshipTypes = map[string]bool{
 	"PROXY_OF":        true,
 	"PROJECT_SIDECAR": true,
 	"DUPLICATE_OF":    true,
+	"FRAME_OF":        true,
 }
 
 // IsValidRelationshipType reports whether rel is a schema-legal
@@ -86,7 +88,26 @@ func (e *Engine) pathRewrites() []config.PathRewrite {
 	return nil
 }
 
-// ResolveAndCommit runs every resolver against child, merges their
+// ResolveAndCommit resolves child's lineage edges, then its frame set when a
+// FrameSetResolver is registered, then CLIP proposals for what is still
+// unlinked. Returns the edges committed and how many of those are new.
+func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.MediaEdge, int, error) {
+	committed, created, err := e.resolveCandidates(ctx, child)
+	if err != nil {
+		return nil, 0, err
+	}
+	if slices.ContainsFunc(e.resolvers, func(r Resolver) bool { _, ok := r.(FrameSetResolver); return ok }) {
+		frames, n, err := e.reconcileFrameSets(ctx, child.ID)
+		if err != nil {
+			return nil, 0, fmt.Errorf("resolver %s: %w", frameSetResolver, err)
+		}
+		committed = append(committed, frames...)
+		created += n
+	}
+	return e.withClipProposals(ctx, child, committed, created)
+}
+
+// resolveCandidates runs every resolver against child, merges their
 // candidates (max confidence per (parent, child, rel), evidence unioned),
 // and commits survivors inside one write transaction. Each candidate is
 // cycle-checked against the writer's single connection before insert --
@@ -103,7 +124,7 @@ func (e *Engine) pathRewrites() []config.PathRewrite {
 // whose confidence/evidence was merely refreshed -- UpsertMediaEdge's
 // RETURNING row looks the same either way, so the caller can't tell the two
 // apart without this. Backs scan_jobs.edges_created.
-func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.MediaEdge, int, error) {
+func (e *Engine) resolveCandidates(ctx context.Context, child Node) ([]sqlcgen.MediaEdge, int, error) {
 	if child.PHash != nil && child.PHashSource == "" && e.db != nil && mediatype.IsVideo(child.FileExt) {
 		if src, err := e.db.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
 			NodeID: child.ID,
@@ -172,7 +193,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 	}
 
 	if !eligible && !refsChanged {
-		return e.withClipProposals(ctx, child, nil, 0)
+		return nil, 0, nil
 	}
 
 	var committed []sqlcgen.MediaEdge
@@ -195,7 +216,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 	if err != nil {
 		return nil, 0, err
 	}
-	return e.withClipProposals(ctx, child, committed, created)
+	return committed, created, nil
 }
 
 // upsertCandidates writes merged's survivors inside the caller's writer

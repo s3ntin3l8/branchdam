@@ -660,7 +660,7 @@ type ListAssetsInput struct {
 	StorageLocationID int64  `query:"storageLocationId"`
 	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool   `query:"unlinkedOnly"`
-	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac) that are normally folded under a live parent"`
+	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) that are normally folded under a live parent"`
 
 	MediaType   string        `query:"mediaType" enum:"photo,video,audio"`
 	MinDuration durationParam `query:"minDuration" minimum:"0" doc:"Minimum duration in seconds (inclusive)"`

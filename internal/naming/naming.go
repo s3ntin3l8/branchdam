@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -216,6 +217,42 @@ func IsRenderedFrameSetFolder(folder, fileName string) bool {
 		}
 	}
 	return false
+}
+
+// FrameInfo identifies one frame of a timelapse or panorama set.
+type FrameInfo struct {
+	Kind string
+	// Folder is the card folder ("001_0189"), also when the file sits in a
+	// folder RenderPath named after it.
+	Folder string
+	Number int
+}
+
+// FrameSetMember reports whether fileName, found directly in folder, is a
+// frame still of a set. folder is either the card folder or the set folder
+// RenderPath renders.
+func FrameSetMember(folder, fileName string) (FrameInfo, bool) {
+	switch strings.ToLower(path.Ext(fileName)) {
+	case ".jpg", ".jpeg", ".dng":
+	default:
+		return FrameInfo{}, false
+	}
+	kind, ok := FrameSet(folder, fileName)
+	cardFolder := folder
+	if !ok {
+		if !IsRenderedFrameSetFolder(folder, fileName) {
+			return FrameInfo{}, false
+		}
+		kind, _, _ = strings.Cut(folder, "_")
+		// djiSetFolderRe's "NNN_NNNN".
+		cardFolder = folder[len(folder)-8:]
+	}
+	_, digits, _ := strings.Cut(fileName, "_")
+	number, err := strconv.Atoi(digits[:4])
+	if err != nil {
+		return FrameInfo{}, false
+	}
+	return FrameInfo{Kind: kind, Folder: cardFolder, Number: number}, true
 }
 
 // DefaultPathTemplate is the canonical folder and file naming template.

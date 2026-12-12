@@ -1,0 +1,350 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/workers"
+)
+
+type frameSetFixture struct {
+	t        *testing.T
+	database *db.DB
+	handler  http.Handler
+	cookie   string
+	root     string
+	loc      storage.Location
+	deps     pipeline.ScanDeps
+}
+
+func newFrameSetFixture(t *testing.T) *frameSetFixture {
+	t.Helper()
+	srv, database, _, _ := newMCPReviewServer(t)
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	var locID int64
+	require.NoError(t, database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		row, err := q.CreateStorageLocation(t.Context(), sqlcgen.CreateStorageLocationParams{
+			Name: "frames", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		locID = row.ID
+		return err
+	}))
+	loc := storage.Location{ID: locID, Name: "frames", RootPath: root, Tier: "TIER2_EXPORTS"}
+
+	pool := workers.New[string](1, 64)
+	poolCtx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	pool.Run(poolCtx)
+	return &frameSetFixture{
+		t: t, database: database, handler: srv.Handler(), cookie: cookie, root: root, loc: loc,
+		deps: pipeline.ScanDeps{
+			DB: database, Guard: storage.NewGuard([]storage.Location{loc}), Prober: probe.New(), Pool: pool,
+			FullHashPolicy: "never",
+			Engine: graph.NewEngine(database, nil,
+				graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{},
+				graph.HeuristicSpatialTemporalResolver{}, graph.FrameSetResolver{}),
+		},
+	}
+}
+
+func (f *frameSetFixture) write(paths ...string) {
+	f.t.Helper()
+	for _, p := range paths {
+		full := filepath.Join(f.root, p)
+		require.NoError(f.t, os.MkdirAll(filepath.Dir(full), 0o755))
+		// Distinct bytes, so no file is a duplicate of another.
+		require.NoError(f.t, os.WriteFile(full, []byte("frame "+p), 0o600))
+	}
+}
+
+func (f *frameSetFixture) scan() {
+	f.t.Helper()
+	id, err := pipeline.RunScan(f.t.Context(), f.deps, f.loc)
+	require.NoError(f.t, err)
+	require.Eventually(f.t, func() bool {
+		job, err := f.database.Reader.GetScanJob(f.t.Context(), id)
+		return err == nil && job.State != "RUNNING"
+	}, 30*time.Second, 20*time.Millisecond)
+	job, err := f.database.Reader.GetScanJob(f.t.Context(), id)
+	require.NoError(f.t, err)
+	require.Equal(f.t, "COMPLETED", job.State)
+}
+
+func (f *frameSetFixture) node(path string) sqlcgen.MediaNode {
+	f.t.Helper()
+	n, err := f.database.Reader.GetLiveNodeByPath(f.t.Context(), filepath.Join(f.root, path))
+	require.NoError(f.t, err, path)
+	return n
+}
+
+// frameEdges returns "source>target" (paths relative to the root) for every
+// FRAME_OF edge that is active or not, as asked.
+func (f *frameSetFixture) frameEdges(active bool) []string {
+	f.t.Helper()
+	want := 0
+	if active {
+		want = 1
+	}
+	rows, err := f.database.Reader.ListFrameEdges(f.t.Context(), f.allIDs())
+	require.NoError(f.t, err)
+	out := []string{}
+	for _, e := range rows {
+		if int(e.IsActive) == want {
+			out = append(out, f.rel(e.SourceNodeID)+">"+f.rel(e.TargetNodeID))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (f *frameSetFixture) allIDs() string {
+	f.t.Helper()
+	rows, err := f.database.Reader.ListFrameDirNodes(f.t.Context(), sqlcgen.ListFrameDirNodesParams{
+		StorageLocationID: f.loc.ID, PathFrom: f.root + "/", PathTo: f.root + "0",
+	})
+	require.NoError(f.t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	b, err := json.Marshal(ids)
+	require.NoError(f.t, err)
+	return string(b)
+}
+
+func (f *frameSetFixture) rel(id int64) string {
+	f.t.Helper()
+	n, err := f.database.Reader.GetMediaNodeByID(f.t.Context(), id)
+	require.NoError(f.t, err)
+	rel, err := filepath.Rel(f.root, n.FilePath)
+	require.NoError(f.t, err)
+	return rel
+}
+
+func (f *frameSetFixture) get(path string, out any) {
+	f.t.Helper()
+	rr := httptest.NewRecorder()
+	f.handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, path, f.cookie, nil))
+	require.Equal(f.t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	require.NoError(f.t, json.Unmarshal(rr.Body.Bytes(), out))
+}
+
+func (f *frameSetFixture) listed(query string) int {
+	f.t.Helper()
+	var body struct {
+		Assets []assetDTO `json:"assets"`
+	}
+	f.get("/api/v1/assets?limit=100"+query, &body)
+	return len(body.Assets)
+}
+
+func (f *frameSetFixture) edge(source, target string) sqlcgen.MediaEdge {
+	f.t.Helper()
+	e, err := f.database.Reader.GetMediaEdgeBySourceTargetRel(f.t.Context(), sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+		SourceNodeID: f.node(source).ID, TargetNodeID: f.node(target).ID, RelationshipType: "FRAME_OF",
+	})
+	require.NoError(f.t, err)
+	return e
+}
+
+func TestFrameSetScanFoldsFramesUnderFirst(t *testing.T) {
+	f := newFrameSetFixture(t)
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		f.write("001_0189/TIMELAPSE_000" + n + ".JPG")
+	}
+	f.scan()
+
+	assert.Equal(t, []string{
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0002.JPG",
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0003.JPG",
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0004.JPG",
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0005.JPG",
+	}, f.frameEdges(true))
+	e := f.edge("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG")
+	assert.Equal(t, "AUTO_ACCEPTED", e.ReviewState)
+	assert.Equal(t, int64(1), e.Tier)
+	assert.JSONEq(t, `{"frame_set":{"kind":"timelapse","folder":"001_0189","frames":5}}`, e.EvidenceJson)
+	assert.Equal(t, "LINKED", f.node("001_0189/TIMELAPSE_0002.JPG").GraphStatus)
+
+	assert.Equal(t, 1, f.listed(""))
+	assert.Equal(t, 5, f.listed("&includeCompanions=true"))
+
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		for i, n := range []string{"1", "2", "3", "4", "5"} {
+			if _, err := q.UpsertDerivedNodeLocation(t.Context(), sqlcgen.UpsertDerivedNodeLocationParams{
+				NodeID: f.node("001_0189/TIMELAPSE_000" + n + ".JPG").ID, Lat: 22 + float64(i)*0.01, Lon: 114,
+				Source: "exif", GeocoderVersion: 1,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	var points []map[string]any
+	f.get("/api/v1/locations/points?bbox=113,21,115,23&zoom=18", &points)
+	require.Len(t, points, 1)
+
+	// A settled set is not rewritten by a rescan.
+	before := e.UpdatedAt
+	time.Sleep(1100 * time.Millisecond)
+	f.scan()
+	assert.Equal(t, before, f.edge("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG").UpdatedAt)
+}
+
+func TestFrameSetOutOfOrderArrivalMovesFirstFrame(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
+	f.scan()
+	assert.Equal(t, []string{"001_0189/TIMELAPSE_0002.JPG>001_0189/TIMELAPSE_0003.JPG"}, f.frameEdges(true))
+
+	f.write("001_0189/TIMELAPSE_0001.JPG")
+	f.scan()
+	assert.Equal(t, []string{
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0002.JPG",
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0003.JPG",
+	}, f.frameEdges(true))
+	assert.Equal(t, []string{"001_0189/TIMELAPSE_0002.JPG>001_0189/TIMELAPSE_0003.JPG"}, f.frameEdges(false))
+	assert.Equal(t, "UNLINKED", f.node("001_0189/TIMELAPSE_0001.JPG").GraphStatus)
+	assert.Equal(t, 1, f.listed(""))
+}
+
+func TestFrameSetMembershipIsOneDirectory(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write(
+		"001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG",
+		"001_0190/TIMELAPSE_0001.JPG", "001_0190/TIMELAPSE_0002.JPG",
+		// "_" in the folder name must not act as a wildcard.
+		"001x0189/TIMELAPSE_0009.JPG",
+		"001_0189/sub/TIMELAPSE_0003.JPG",
+		"timelapse_DJI-Pocket-3_001_0191/TIMELAPSE_0001.JPG", "timelapse_DJI-Pocket-3_001_0191/TIMELAPSE_0002.JPG",
+		"DJI_001/DJI_20260801120000_0011_D.JPG", "DJI_001/DJI_20260801120001_0012_D.JPG",
+		"001_0192/PANO_0001.JPG",
+	)
+	f.scan()
+	assert.Equal(t, []string{
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0002.JPG",
+		"001_0190/TIMELAPSE_0001.JPG>001_0190/TIMELAPSE_0002.JPG",
+		"timelapse_DJI-Pocket-3_001_0191/TIMELAPSE_0001.JPG>timelapse_DJI-Pocket-3_001_0191/TIMELAPSE_0002.JPG",
+	}, f.frameEdges(true))
+	e := f.edge("timelapse_DJI-Pocket-3_001_0191/TIMELAPSE_0001.JPG", "timelapse_DJI-Pocket-3_001_0191/TIMELAPSE_0002.JPG")
+	assert.Contains(t, e.EvidenceJson, `"folder":"001_0191"`)
+}
+
+func TestFrameSetRejectedFrameStaysOut(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG", "001_0189/TIMELAPSE_0004.JPG")
+	f.scan()
+	rejected := f.edge("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		_, err := q.RejectMediaEdge(t.Context(), sqlcgen.RejectMediaEdgeParams{
+			ID: rejected.ID, ReviewedBy: sql.NullString{String: "admin", Valid: true},
+			ReviewSource: sql.NullString{String: "human", Valid: true},
+		})
+		return err
+	}))
+	f.scan()
+	assert.Equal(t, "REJECTED", f.edge("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG").ReviewState)
+	assert.Equal(t, 2, f.listed(""))
+
+	// A new first frame does not pull the rejected frame back in.
+	f.write("001_0189/TIMELAPSE_0001.JPG")
+	f.scan()
+	assert.Equal(t, []string{
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0002.JPG",
+		"001_0189/TIMELAPSE_0001.JPG>001_0189/TIMELAPSE_0004.JPG",
+		// The human's row is left exactly as it was.
+		"001_0189/TIMELAPSE_0002.JPG>001_0189/TIMELAPSE_0003.JPG",
+	}, f.frameEdges(true))
+	assert.Equal(t, 2, f.listed(""))
+}
+
+func TestFrameSetRawIsFirstDespiteFinalExport(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("001_0023/PANO_0001.DNG", "001_0023/PANO_0001.JPG")
+	// Without the resolver first, so the pair carries the stem resolver's
+	// edge before frame grouping sees it.
+	engine := f.deps.Engine
+	f.deps.Engine = nil
+	f.scan()
+	dng, jpg := f.node("001_0023/PANO_0001.DNG"), f.node("001_0023/PANO_0001.JPG")
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: dng.ID, TargetNodeID: jpg.ID, RelationshipType: "FINAL_EXPORT",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+	_, _, err := engine.ResolveAndCommit(t.Context(), graph.ToNode(jpg))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"001_0023/PANO_0001.DNG>001_0023/PANO_0001.JPG"}, f.frameEdges(true))
+	assert.Equal(t, 1, f.listed(""))
+}
+
+func TestFrameSetFirstFrameMovedOutReElects(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
+	f.scan()
+	first := f.node("001_0189/TIMELAPSE_0001.JPG")
+	moved := filepath.Join(f.root, "elsewhere", "TIMELAPSE_0001.JPG")
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		return q.RebaseMissingNodePath(t.Context(), sqlcgen.RebaseMissingNodePathParams{
+			ID: first.ID, FilePath: moved, FileName: first.FileName, StorageLocationID: f.loc.ID,
+		})
+	}))
+	node, err := f.database.Reader.GetMediaNodeByID(t.Context(), first.ID)
+	require.NoError(t, err)
+	_, _, err = f.deps.Engine.ResolveAndCommit(t.Context(), graph.ToNode(node))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"001_0189/TIMELAPSE_0002.JPG>001_0189/TIMELAPSE_0003.JPG"}, f.frameEdges(true))
+}
+
+func TestFrameSetUnreviewedEdgeDoesNotFold(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("a.jpg", "b.jpg")
+	f.scan()
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: f.node("a.jpg").ID, TargetNodeID: f.node("b.jpg").ID, RelationshipType: "FRAME_OF",
+			Confidence: 0.6, Tier: 2, Resolver: "agent", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+		})
+		return err
+	}))
+	assert.Equal(t, 2, f.listed(""))
+}
+
+func TestFrameSetFollowsFirstFrameThroughTrashAndRestore(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
+	f.scan()
+	first := f.node("001_0189/TIMELAPSE_0001.JPG")
+
+	_, err := pipeline.TrashAsset(t.Context(), f.database, f.deps.Guard, slog.New(slog.DiscardHandler), first.ID, false)
+	require.NoError(t, err)
+	assert.Equal(t, 0, f.listed("&includeCompanions=true"))
+
+	_, err = pipeline.RestoreTrashedAsset(t.Context(), f.database, f.deps.Guard, slog.New(slog.DiscardHandler), first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.listed(""))
+	assert.Equal(t, 3, f.listed("&includeCompanions=true"))
+}

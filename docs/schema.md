@@ -254,6 +254,8 @@ Every migration after `00001_init.sql`, in order:
 | `00085_saved_search_items.sql` | `saved_search_items` (`saved_search_id`, `node_id`, `added_by_user_id` all RESTRICT, `mode` CHECK `INCLUDE`/`EXCLUDE`, `created_at`, primary key `(saved_search_id, node_id)`), plus index `saved_search_items_node` | Hand-picked include and exclude lists on collections, see "Collections" below. Auxiliary table: deleting a collection deletes its items in the same transaction. Down drops the index and table |
 | `00086_companion_views.sql` | Views `companion_edges` and `companion_nodes` | The one definition of a companion file, see "Companion files" below. A migration that rebuilds `media_edges` or `media_nodes` must drop both views and recreate them. Down drops both views |
 | `00087_asset_group_views.sql` | Views `v_node_date_groups`, `v_node_place_groups` and `v_node_camera_groups` | The group keys of the asset list, see [asset-list.md](asset-list.md). A migration that rebuilds `media_nodes` or `node_locations` must drop the views that read it and recreate them. Down drops all three |
+| `00088_frame_of_edge.sql` | Rebuilds `media_edges` to add `FRAME_OF` to the `relationship_type` CHECK | Recreates its indexes, `v_media_edges_resolved` and the companion views unchanged. Down refuses while any `FRAME_OF` row exists, because lineage rows are never deleted |
+| `00089_companion_frames.sql` | Replaces `companion_edges` (and `companion_nodes` on top of it) | Adds the targets of accepted or human-decided `FRAME_OF` edges, see "Companion files". Down restores the 00086 rule |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -282,6 +284,29 @@ regardless of arrival order. The Tier-2 `DERIVED_FROM` edge scores `0.90` with
 `audio_companion: true` in the evidence and no camera-model boost. The usual index-suffix
 direction and confidence limits still apply. The audio remains eligible for its own
 transcription because it can hold the clip's only sound.
+
+### Timelapse and panorama frame sets
+
+`media_edges.relationship_type` is one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,
+`PROJECT_SIDECAR`, `DUPLICATE_OF` and `FRAME_OF`. `FRAME_OF` runs from a set's first frame
+(source) to each other frame (target). It never authorizes pruning and copies no tags.
+
+`internal/graph.FrameSetResolver` (Tier 1, `frame_set`) writes these edges:
+
+- A frame is a `.jpg`, `.jpeg` or `.dng` that `naming.FrameSetMember` matches: a `TIMELAPSE_NNNN`
+  or `PANO_NNNN` file in its `NNN_NNNN` card folder, or in the `<kind>_<model>_<NNN_NNNN>`
+  folder an upload renders.
+- A set is the frames of one kind in one directory of one storage location. The first frame is
+  the lowest number among its `ACTIVE`/`HIDDEN` frames; a DNG wins over a JPG of the same number.
+  A set of one gets no edges.
+- Edges are `AUTO_ACCEPTED`, with evidence
+  `{"frame_set":{"kind":"timelapse","folder":"001_0189","frames":N}}`. An existing
+  `FINAL_EXPORT` on the same pair (the stem match of a DNG and its JPG) does not hold one back.
+- It runs when a node is ingested or rebased. A lower-numbered frame arriving later moves the
+  set: the old edges are deactivated (`is_active = 0`) and new ones written in one writer
+  transaction.
+- A `CONFIRMED` or `REJECTED` edge is never changed. A rejected frame stays out of the set, and
+  a confirmed one stays where the person put it.
 
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.
@@ -1156,6 +1181,8 @@ accepted ones only. Add a new kind of companion to `companion_edges` only.
   - `PROXY_OF` for `.srt` and `.lrf` targets.
   - `PROJECT_SIDECAR` for `.xmp` targets.
   - `DERIVED_FROM` from a video to an `.aac` target. The audio keeps its own transcript.
+  - `FRAME_OF` for any target, the frames of a timelapse or panorama set. A `NEEDS_REVIEW`
+    one does not fold its target.
 
 - **Live parent:** an edge source whose `lifecycle_state` is `ACTIVE` or `HIDDEN`.
 - **Folded:** a live (`ACTIVE` or `HIDDEN`) companion with at least one live parent. Hidden from

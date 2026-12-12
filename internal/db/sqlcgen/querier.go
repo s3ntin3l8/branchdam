@@ -366,6 +366,9 @@ type Querier interface {
 	// layer; SQLite's json_valid CHECK on the column protects against
 	// malformed storage. expires_at is nullable for non-expiring tokens.
 	CreateUserPAT(ctx context.Context, arg CreateUserPATParams) (UserPat, error)
+	// Retires a resolver-written frame edge when its set moves to a new first
+	// frame or the frame leaves the set. A human decision is never touched.
+	DeactivateFrameEdge(ctx context.Context, id int64) error
 	// Backs M6: after seeding every location config.yaml currently lists,
 	// deactivate any PREVIOUSLY active location whose root_path is no longer
 	// among them -- an operator removing a location from config, rather than
@@ -1053,7 +1056,8 @@ type Querier interface {
 	// (master -> render -> export -> proxy). The walk starts from every
 	// non-lineage row on a live node. A node reachable from several parents
 	// gets the union; origin_id is the originating node (lowest id on a tie).
-	// A hidden tag stops the copy at that node and below it. UNION (not UNION
+	// FRAME_OF is left out on purpose: the frames of a set do not take the first
+	// frame's tags. A hidden tag stops the copy at that node and below it. UNION (not UNION
 	// ALL) ends a cycle: nothing enforces a DAG.
 	ListDerivedTagLineage(ctx context.Context) ([]ListDerivedTagLineageRow, error)
 	// ListDerivedTagLineage restricted to the given nodes (a JSON array of ids,
@@ -1168,6 +1172,15 @@ type Querier interface {
 	// arguments are JSON arrays.
 	ListFieldMetadata(ctx context.Context, arg ListFieldMetadataParams) ([]ListFieldMetadataRow, error)
 	ListFilenameStemsForBackfill(ctx context.Context, arg ListFilenameStemsForBackfillParams) ([]ListFilenameStemsForBackfillRow, error)
+	// The nodes whose file_path starts with a directory prefix: path_from is
+	// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
+	// LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
+	// subdirectories are included; the caller compares the parent directory.
+	// The unary "+" keeps the planner on the file_path index: the location index
+	// would walk the whole location.
+	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]MediaNode, error)
+	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
+	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
