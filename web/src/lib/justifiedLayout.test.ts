@@ -12,11 +12,19 @@ describe("justifiedLayout", () => {
       expect(rows.length).toBeGreaterThan(2);
       for (const row of rows.slice(0, -1)) {
         expect(Math.abs(rowWidth(row) - width)).toBeLessThan(1);
-        expect(row[0].height).toBeGreaterThan(180 * 0.7);
-        expect(row[0].height).toBeLessThan(180 * 1.35);
+        expect(row[0].height).toBeGreaterThan(180 * 0.75);
+        expect(row[0].height).toBeLessThanOrEqual(180 * 1.25);
       }
       expect(rows.flat().map((t) => t.index)).toEqual(mixed.map((_, i) => i));
     }
+  });
+
+  it("caps a row that a following panorama can't join, still filling the width", () => {
+    const items = [{ aspect: 1 }, { aspect: 1.5 }, { aspect: 3 }, { aspect: 1.5 }];
+    const [row] = justifiedLayout(items, 640, 180, GAP);
+    expect(row.map((t) => t.index)).toEqual([0, 1]);
+    expect(row[0].height).toBe(225);
+    expect(rowWidth(row)).toBeCloseTo(640);
   });
 
   it("leaves the last row at the target height", () => {

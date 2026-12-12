@@ -86,6 +86,10 @@ sort and selection are shared, and switching views keeps them.
   scaled to fit, within about 25 % of the target. Only the last row is
   left-aligned at the target height (with sections, the last row of each
   section).
+  A row is never taller than 1.25 times the target: where the next asset is
+  too wide to join it, the row is capped and its tiles are cropped to fill
+  the width. A row holding very wide assets can still come out shorter
+  than that; it is not capped from below.
 - Aspect ratios are clamped to 1:3 to 3:1; a wider panorama is cropped.
   An asset without a known size is laid out as 3:2.
 - Below 640 px wide: a fixed 3-column square grid.
@@ -122,6 +126,10 @@ thumbnails are regenerated in the background, at roughly 3-4x the disk space of 
 - The grid scrolls endlessly, loading 100 assets at a time. The table keeps
   its pages.
 - Only the rows near the viewport are mounted.
+- A live update refetches every loaded grid page, one request at a time, and
+  once more if a fetch was already running. The cost grows with how far the
+  grid has been scrolled (2,000 loaded assets are 20 requests per refresh),
+  unlike the table's single page.
 - A filter or sort change starts at the top. Browser back from an asset
   restores the scroll position and the loaded pages.
 

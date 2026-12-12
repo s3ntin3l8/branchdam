@@ -4,6 +4,8 @@
 
 export const MIN_ASPECT = 1 / 3;
 export const MAX_ASPECT = 3;
+// The tallest a justified row gets, as a share of the target height.
+export const MAX_ROW_SCALE = 1.25;
 // The shape of an asset whose size is unknown.
 export const DEFAULT_ASPECT = 3 / 2;
 
@@ -26,7 +28,9 @@ export function clampAspect(aspect: number | undefined): number {
 // justifiedLayout breaks items into rows greedily, so appending a page never
 // moves the rows already laid out. A row is closed where its height comes
 // closest to the target, and only a last row that doesn't fill the width is
-// left at the target height.
+// left at the target height. A row that would still be far taller than the
+// target (the next item is too wide to join it) is capped at MAX_ROW_SCALE,
+// and its wider tiles are cropped.
 export function justifiedLayout(
   items: LayoutItem[],
   containerWidth: number,
@@ -42,12 +46,13 @@ export function justifiedLayout(
   const off = (height: number) => Math.abs(Math.log(height / targetHeight));
 
   const justify = (start: number, end: number, sum: number) => {
-    const height = fit(sum, end - start);
+    const fitted = fit(sum, end - start);
+    const height = Math.min(fitted, MAX_ROW_SCALE * targetHeight);
     const row: LayoutTile[] = [];
     let used = 0;
     for (let i = start; i < end; i++) {
       // The last tile takes the remainder, so rounding never leaves a sliver.
-      const width = i === end - 1 ? containerWidth - used : aspects[i] * height;
+      const width = i === end - 1 ? containerWidth - used : aspects[i] * fitted;
       row.push({ index: i, width, height });
       used += width + gap;
     }
