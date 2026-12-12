@@ -105,6 +105,18 @@ SELECT EXISTS(
     WHERE source_node_id = ?1 AND target_node_id = ?2 AND relationship_type = ?3 AND is_active = 1
 ) AS edge_exists;
 
+-- name: InactivateAudioCompanionReverseEdges :execrows
+-- Retire only the stale reverse edges excluded by WouldCreateCycle when
+-- replacing an audio companion. Keep the old rows and all review history.
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE source_node_id = sqlc.arg(audio_node_id)
+  AND target_node_id = sqlc.arg(video_node_id)
+  AND is_active = 1
+  AND relationship_type IN ('DERIVED_FROM', 'PROXY_OF')
+  AND resolver = 'filename_stem'
+  AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED');
+
 -- name: PairHasBlockingFinalExport :one
 -- Reports whether (parent_id, child_id) is already joined in either direction
 -- by an active FINAL_EXPORT edge in AUTO_ACCEPTED or CONFIRMED, excluding a

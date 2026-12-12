@@ -88,6 +88,32 @@ func (q *Queries) GetMediaEdgeBySourceTargetRel(ctx context.Context, arg GetMedi
 	return i, err
 }
 
+const inactivateAudioCompanionReverseEdges = `-- name: InactivateAudioCompanionReverseEdges :execrows
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE source_node_id = ?1
+  AND target_node_id = ?2
+  AND is_active = 1
+  AND relationship_type IN ('DERIVED_FROM', 'PROXY_OF')
+  AND resolver = 'filename_stem'
+  AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+`
+
+type InactivateAudioCompanionReverseEdgesParams struct {
+	AudioNodeID int64
+	VideoNodeID int64
+}
+
+// Retire only the stale reverse edges excluded by WouldCreateCycle when
+// replacing an audio companion. Keep the old rows and all review history.
+func (q *Queries) InactivateAudioCompanionReverseEdges(ctx context.Context, arg InactivateAudioCompanionReverseEdgesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, inactivateAudioCompanionReverseEdges, arg.AudioNodeID, arg.VideoNodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const mediaEdgeExists = `-- name: MediaEdgeExists :one
 SELECT EXISTS(
     SELECT 1 FROM media_edges

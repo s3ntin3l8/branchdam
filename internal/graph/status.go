@@ -23,10 +23,8 @@ import (
 // Precedence mirrors Engine.ResolveAndCommit's LINKED/NEEDS_REVIEW rule (an
 // AUTO_ACCEPTED or CONFIRMED edge wins outright; a REJECTED edge is never
 // enough on its own to justify NEEDS_REVIEW), extended with the
-// no-edges-at-all-considered case Engine never has to handle (it only ever
-// runs after at least one candidate existed): if every edge is REJECTED, or
-// the node has none, the status reverts to UNLINKED rather than being left
-// stuck at whatever it was before.
+// no-edges-left case when retiring a reverse audio companion edge. If every
+// edge is REJECTED or the node has none, its status reverts to UNLINKED.
 func RecomputeStatusFromPersistedEdges(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
 	edges, err := q.ListEdgesByTarget(ctx, nodeID)
 	if err != nil {

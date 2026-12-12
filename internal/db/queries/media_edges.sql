@@ -4,6 +4,8 @@
 -- by internal/graph (PR 7) inside the same write transaction as the edge
 -- insert -- DB.InTx's single writer connection is what makes this
 -- check-then-insert sound without extra application-level locking.
+-- Audio companion replacement ignores only the stale stem edges that the
+-- writer must retire via InactivateAudioCompanionReverseEdges before insert.
 --
 -- The bare-parameter anchor `SELECT sqlc.arg(...)` needed an explicit alias
 -- to satisfy sqlc's SQLite parser -- see docs/schema.md's sqlc risk note.
@@ -14,6 +16,14 @@ WITH RECURSIVE descendants(id) AS (
     FROM media_edges e
     JOIN descendants d ON e.source_node_id = d.id
     WHERE e.is_active = 1
+      AND NOT (
+          CAST(sqlc.arg(replace_audio_companion_reverse) AS BOOLEAN)
+          AND e.source_node_id = sqlc.arg(child_node_id)
+          AND e.target_node_id = sqlc.arg(parent_node_id)
+          AND e.relationship_type IN ('DERIVED_FROM', 'PROXY_OF')
+          AND e.resolver = 'filename_stem'
+          AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+      )
 )
 SELECT EXISTS(SELECT 1 FROM descendants WHERE id = sqlc.arg(parent_node_id)) AS would_cycle;
 

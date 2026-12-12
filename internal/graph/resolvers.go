@@ -367,13 +367,24 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		// few lines above for other #132 violations.
 		childNode, parentNode := child, parent
 		proxySwapped := false
+		audioSwapped := false
+		audioCompanion := false
+		inSameDirectory := sameDirectory(child.FilePath, parent.FilePath)
+		childAAC := strings.EqualFold(strings.TrimPrefix(child.FileExt, "."), "aac")
+		parentAAC := strings.EqualFold(strings.TrimPrefix(parent.FileExt, "."), "aac")
 
 		isProxy := func(n Node) bool {
 			return isProxyExt(n.FileExt) || strings.Contains(strings.ToLower(n.FileName), "_proxy")
 		}
 
 		rawSwapped := false
-		if isProxy(parent) && !isProxy(child) {
+		if inSameDirectory && parentAAC && mediatype.IsVideo(child.FileExt) {
+			childNode, parentNode = parent, child
+			audioSwapped = true
+			audioCompanion = true
+		} else if inSameDirectory && childAAC && mediatype.IsVideo(parent.FileExt) {
+			audioCompanion = true
+		} else if isProxy(parent) && !isProxy(child) {
 			childNode, parentNode = parent, child
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
@@ -382,7 +393,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}
-		if (proxySwapped || rawSwapped) && indexGated {
+		if (proxySwapped || rawSwapped || audioSwapped) && indexGated {
 			continue
 		}
 
@@ -393,16 +404,23 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			confidence += 0.15
 			evidence["same_capture_day"] = true
 		}
-		if childNode.CameraModel != "" && childNode.CameraModel == parentNode.CameraModel {
+		if !audioCompanion && childNode.CameraModel != "" && childNode.CameraModel == parentNode.CameraModel {
 			confidence += 0.10
 			evidence["same_camera_model"] = childNode.CameraModel
 		}
-		if sameDirectory(childNode.FilePath, parentNode.FilePath) {
+		if inSameDirectory {
 			confidence += 0.10
 			evidence["same_directory"] = true
 		}
 		if confidence > 0.90 {
 			confidence = 0.90
+		}
+		rel := "DERIVED_FROM"
+		if audioCompanion {
+			confidence = AutoAcceptThresholdForTier(2)
+			evidence["audio_companion"] = true
+		} else {
+			rel = inferRelationship(childNode.FileName, childNode.FileExt, parentNode.FileExt)
 		}
 		if indexGated {
 			evidence["index_suffix_gated"] = true
@@ -416,13 +434,14 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		}
 
 		candidates = append(candidates, Candidate{
-			ParentID:   parentNode.ID,
-			ChildID:    childNode.ID,
-			Rel:        inferRelationship(childNode.FileName, childNode.FileExt, parentNode.FileExt),
-			Confidence: confidence,
-			Tier:       2,
-			Resolver:   "filename_stem",
-			Evidence:   evidence,
+			ParentID:       parentNode.ID,
+			ChildID:        childNode.ID,
+			Rel:            rel,
+			Confidence:     confidence,
+			Tier:           2,
+			Resolver:       "filename_stem",
+			Evidence:       evidence,
+			audioCompanion: audioCompanion,
 		})
 	}
 	return candidates, nil

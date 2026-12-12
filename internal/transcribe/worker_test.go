@@ -534,6 +534,33 @@ func TestWorkerSkipsProxy(t *testing.T) {
 	}
 }
 
+func TestAudioCompanionRemainsTranscriptionCandidate(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	videoID := e.node(filepath.Join(e.root, "archive", "DJI_0001.MP4"), MediaInfo{})
+	audioID := e.node(filepath.Join(e.root, "archive", "DJI_0001.AAC"), MediaInfo{HasAudio: true})
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: videoID, TargetNodeID: audioID, RelationshipType: "DERIVED_FROM",
+			Confidence: 0.90, Tier: 2, Resolver: "filename_stem",
+			EvidenceJson: `{"filename_stem":{"audio_companion":true}}`, ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	rows, err := e.db.Reader.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
+		Model: DefaultModel, Exts: CandidateExtensionsJSON(), MaxAttempts: MaxAttempts, Lim: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.ID == audioID {
+			return
+		}
+	}
+	t.Fatalf("ListTranscribeScanCandidates = %+v, missing AAC %d", rows, audioID)
+}
+
 func assertEmptyDir(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

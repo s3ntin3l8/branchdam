@@ -270,6 +270,16 @@ Every migration after `00001_init.sql`, in order:
 - Migration `00006_downgrade_index_suffix_stem_edges.sql` is the matching one-time data correction
   for historical edges. `CONFIRMED`/`REJECTED` rows are never touched, migrations included.
 
+### DJI filename-stem pairing
+
+DJI `.lrf` proxies and qualifying same-directory `.srt` telemetry link under their video
+with `PROXY_OF`. DJI slow-motion audio uses a separate rule. When a video and an `.aac`
+share a normalized stem and directory, the video is the parent and the audio is the child,
+regardless of arrival order. The Tier-2 `DERIVED_FROM` edge scores `0.90` with
+`audio_companion: true` in the evidence and no camera-model boost. The usual index-suffix
+direction and confidence limits still apply. The audio remains eligible for its own
+transcription because it can hold the clip's only sound.
+
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.
 - Plus the `ListLiveNodesForSync` enqueue source (#55) and the `ListRemoteSyncStateByNode` sync-status read (#156).
@@ -287,7 +297,8 @@ Every migration after `00001_init.sql`, in order:
   `REJECTED` edges excluded — on a `TIER3_MASTER_ARCHIVE` location has a non-NULL, 64-length
   `full_hash`. (Since tightened: only `CONFIRMED`/`AUTO_ACCEPTED` edges of the cache types
   `PROXY_OF`/`DERIVED_FROM`/`DUPLICATE_OF` are walked, every node on the walk must be `ACTIVE` or
-  `HIDDEN`, and project files, `.xmp` and DJI `.srt` sidecars are never candidates. `ListVerifiedTier3Ancestors`,
+  `HIDDEN`, and project files, `.xmp` sidecars, DJI `.srt` sidecars and `.aac` files are never
+  candidates. `ListVerifiedTier3Ancestors`,
   `Execute`'s re-check, walks the same way.) Uses `length(full_hash) = 64` instead of a `GLOB` hex check — see the sqlc risk
   section above for why.
 - Added `internal/prune` (`Plan`/`Execute`): `Execute` is `storage.Guard.Remove`'s first real
@@ -803,6 +814,9 @@ files (DJI `.LRF` proxies, `.SRT` and `.XMP` sidecars) keep their lineage edge
 but are never written into, so a companion's place is never stamped into its
 file.
 
+The same-stem `.aac` slow-motion audio link is a `DERIVED_FROM` edge and the
+audio remains a standalone asset.
+
 A field the child's file already carries is never overwritten. The file
 itself is the source of truth here: the plan reads the child's file, so a
 city an editor or the user wrote into it is kept even when the asset was
@@ -1087,6 +1101,8 @@ without anyone adding it.
   is `xmp` and that is the target of an active, non-`REJECTED` `PROJECT_SIDECAR` edge. Project
   files (`.drp`, `.fcpxml`, ...) targeted by `PROJECT_SIDECAR` are not companions. An `.srt` with
   no such edge, or only a `REJECTED` one, is a normal asset.
+- **Slow-motion audio:** Same-directory, same-stem `.aac` audio linked under a video by
+  `DERIVED_FROM` stays visible as a standalone asset and is eligible for transcription.
 - **Live parent:** an edge source whose `lifecycle_state` is `ACTIVE` or `HIDDEN`.
 - **Folded:** a live (`ACTIVE` or `HIDDEN`) companion with at least one live parent. Hidden from
   the default `GET /api/v1/assets` list and count (on both the search and filtered paths), and

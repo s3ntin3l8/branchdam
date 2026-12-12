@@ -177,6 +177,192 @@ func newEngine(database *db.DB) *Engine {
 	return NewEngine(database, nil, XMPOriginalDocumentIDResolver{}, FilenameStemResolver{})
 }
 
+type stemLookup struct {
+	Lookup
+	nodes []Node
+}
+
+func (l stemLookup) ByFilenameStem(_ context.Context, stem string) ([]Node, error) {
+	var matches []Node
+	for _, node := range l.nodes {
+		if node.FilenameStem == stem {
+			matches = append(matches, node)
+		}
+	}
+	return matches, nil
+}
+
+func TestFilenameStemAudioCompanion(t *testing.T) {
+	const audioName = "DJI_20260814061618_0027_D.AAC"
+	const videoName = "DJI_20260814061618_0027_D.MP4"
+	for _, tt := range []struct {
+		name        string
+		audioPath   string
+		siblingPath string
+		companion   bool
+		skip        bool
+	}{
+		{"same directory", "/dcim/" + audioName, "/dcim/" + videoName, true, false},
+		{"different directories", "/dcim/" + audioName, "/other/" + videoName, false, false},
+		{"two audio files", "/dcim/clip.aac", "/dcim/clip.mp3", false, false},
+		{"index-suffixed video", "/dcim/clip.aac", "/dcim/clip-2.mp4", false, true},
+		{"proxy suffix", "/dcim/clip_proxy.aac", "/dcim/clip_proxy.mp4", true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			node := func(id int64, path string) Node {
+				name := filepath.Base(path)
+				return Node{ID: id, FilePath: path, FileName: name, FileExt: filepath.Ext(path),
+					FilenameStem: naming.Stem(name), CameraModel: "shared model"}
+			}
+			audio, sibling := node(1, tt.audioPath), node(2, tt.siblingPath)
+			l := stemLookup{nodes: []Node{audio, sibling}}
+			for _, child := range l.nodes {
+				got, err := (FilenameStemResolver{}).Resolve(context.Background(), child, l)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tt.skip {
+					if len(got) != 0 {
+						t.Fatalf("resolving %s: got %+v, want no candidate", child.FileName, got)
+					}
+					continue
+				}
+				if len(got) != 1 {
+					t.Fatalf("resolving %s: got %+v, want one candidate", child.FileName, got)
+				}
+				c := got[0]
+				if tt.companion {
+					if c.ParentID != sibling.ID || c.ChildID != audio.ID || c.Rel != "DERIVED_FROM" ||
+						c.Confidence != 0.90 || c.Evidence["audio_companion"] != true || c.Evidence["same_camera_model"] != nil {
+						t.Errorf("resolving %s: got %+v, want video → AAC at 0.90 with audio-companion evidence", child.FileName, c)
+					}
+				} else if c.ChildID != child.ID || c.Rel != "DERIVED_FROM" || c.Evidence["audio_companion"] != nil {
+					t.Errorf("resolving %s: got %+v, want ordinary filename-stem candidate", child.FileName, c)
+				}
+			}
+		})
+	}
+}
+
+func TestAudioCompanionEngine(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name          string
+		reverseState  string
+		resolveAudio  bool
+		wantForward   bool
+		alternatePath bool
+	}{
+		{"AAC arrives first", "", false, true, false},
+		{"stale edge, resolve video", "NEEDS_REVIEW", false, true, false},
+		{"stale edge, resolve audio", "NEEDS_REVIEW", true, true, false},
+		{"confirmed reverse", "CONFIRMED", false, false, false},
+		{"rejected reverse", "REJECTED", true, false, false},
+		{"alternate path from AAC to video", "NEEDS_REVIEW", false, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			database := openTestDB(t)
+			locationID := seedLocation(t, database)
+			engine := newEngine(database)
+			audio := seedNode(t, database, locationID, nodeFixture{
+				Path: "/dcim/DJI_0001.AAC", FileName: "DJI_0001.AAC", FileExt: "AAC",
+			})
+			if edges, _, err := engine.ResolveAndCommit(ctx, asGraphNode(audio)); err != nil || len(edges) != 0 {
+				t.Fatalf("resolve standalone AAC: edges=%+v, err=%v", edges, err)
+			}
+			video := seedNode(t, database, locationID, nodeFixture{
+				Path: "/dcim/DJI_0001.MP4", FileName: "DJI_0001.MP4", FileExt: "mp4",
+			})
+
+			var bridgeID int64
+			if tt.alternatePath {
+				bridge := seedNode(t, database, locationID, nodeFixture{
+					Path: "/dcim/bridge.mov", FileName: "bridge.mov", FileExt: "mov",
+				})
+				bridgeID = bridge.ID
+			}
+			var reverse sqlcgen.MediaEdge
+			if tt.reverseState != "" {
+				err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+					edge, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+						SourceNodeID: audio.ID, TargetNodeID: video.ID, RelationshipType: "DERIVED_FROM",
+						Confidence: 0.85, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+					})
+					if err != nil {
+						return err
+					}
+					switch tt.reverseState {
+					case "CONFIRMED":
+						_, err = q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{ID: edge.ID})
+					case "REJECTED":
+						_, err = q.RejectMediaEdge(ctx, sqlcgen.RejectMediaEdgeParams{ID: edge.ID})
+					}
+					if err != nil {
+						return err
+					}
+					if tt.alternatePath {
+						for _, pair := range [][2]int64{{audio.ID, bridgeID}, {bridgeID, video.ID}} {
+							if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+								SourceNodeID: pair[0], TargetNodeID: pair[1], RelationshipType: "DERIVED_FROM",
+								Confidence: 0.90, Tier: 2, Resolver: "other", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+							}); err != nil {
+								return err
+							}
+						}
+					}
+					return RecomputeStatusFromPersistedEdges(ctx, q, video.ID)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reverse, err = database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+					SourceNodeID: audio.ID, TargetNodeID: video.ID, RelationshipType: "DERIVED_FROM",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			input := video
+			if tt.resolveAudio {
+				input = audio
+			}
+			if _, _, err := engine.ResolveAndCommit(ctx, asGraphNode(input)); err != nil {
+				t.Fatal(err)
+			}
+			forward, err := database.Reader.ListEdgesByTarget(ctx, audio.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantForward {
+				if len(forward) != 1 || forward[0].SourceNodeID != video.ID ||
+					forward[0].RelationshipType != "DERIVED_FROM" || forward[0].ReviewState != "AUTO_ACCEPTED" {
+					t.Fatalf("AAC edges = %+v, want one AUTO_ACCEPTED DERIVED_FROM video edge", forward)
+				}
+				got, err := database.Reader.GetMediaNodeByID(ctx, video.ID)
+				if err != nil || got.GraphStatus != "UNLINKED" {
+					t.Fatalf("video graph status = %s, err=%v, want UNLINKED", got.GraphStatus, err)
+				}
+			} else if len(forward) != 0 {
+				t.Fatalf("AAC edges = %+v, want none while the reverse path blocks the replacement", forward)
+			}
+			if reverse.ID != 0 {
+				got, err := database.Reader.GetMediaEdge(ctx, reverse.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tt.wantForward {
+					reverse.IsActive = 0
+					reverse.UpdatedAt = got.UpdatedAt
+				}
+				if got != reverse {
+					t.Errorf("reverse edge = %+v, want %+v", got, reverse)
+				}
+			}
+		})
+	}
+}
+
 // TestXMPOriginalDocumentIDMatch: matching XMP:OriginalDocumentID / document_id
 // is a 0.95-confidence DERIVED_FROM edge, auto-accepted.
 func TestXMPOriginalDocumentIDMatch(t *testing.T) {
