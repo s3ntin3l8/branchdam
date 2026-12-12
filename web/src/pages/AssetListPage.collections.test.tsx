@@ -92,6 +92,18 @@ describe("AssetListPage smart collections", () => {
     expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ collection: 4 }));
   });
 
+  it("lists the URL's filters when the collection in it is no longer available", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [] });
+    vi.mocked(api.listAssets).mockClear();
+    renderAt("/assets?location=Lisbon&collection=4");
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ location: "Lisbon", collection: undefined }),
+      ),
+    );
+    expect(screen.getByText("Collection: #4")).toBeInTheDocument();
+  });
+
   it.each([
     { includedCount: 0, excludedCount: 0, offered: true },
     { includedCount: 1, excludedCount: 0, offered: false },

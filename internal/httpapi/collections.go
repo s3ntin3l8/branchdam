@@ -368,8 +368,8 @@ type ListCollectionsOutput struct {
 }
 
 // handleListCollections lists the caller's collections and every shared
-// one. It carries no counts: each card asks /{id}/count on its own, so a
-// slow or failing query never holds up the list.
+// one. It carries no asset totals: each card asks /{id}/count on its own,
+// so a slow or failing query never holds up the list.
 func (s *Server) handleListCollections(ctx context.Context, _ *struct{}) (*ListCollectionsOutput, error) {
 	userID, err := s.collectionReader(ctx)
 	if err != nil {

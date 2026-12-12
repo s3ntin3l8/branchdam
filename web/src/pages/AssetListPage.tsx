@@ -177,7 +177,11 @@ export default function AssetListPage() {
   // filters themselves are ordinary URL params; removing the chip keeps
   // them and drops the collection's hand-picked lists. The collections
   // list names the chip and says whether there are any such lists.
-  const { data: collectionsData, isPending: collectionsPending } = useCollections({ enabled: collectionId !== undefined });
+  const {
+    data: collectionsData,
+    isPending: collectionsPending,
+    isFetching: collectionsFetching,
+  } = useCollections({ enabled: collectionId !== undefined });
   const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
   // ?edit=1 (the Collections tab's "Edit filters") keeps the collection
   // while its filters change, so they can be saved back to it. Anyone can
@@ -234,8 +238,10 @@ export default function AssetListPage() {
   };
   const filterQuery: AssetQueryParams = {
     ...currentBulkFilter,
-    // List and export only; see BulkAssetFilter.
-    collection: collectionId,
+    // List and export only; see BulkAssetFilter. Dropped once the loaded
+    // collections lack the id (deleted or unshared): the server would 404,
+    // and the URL's filters can still be listed.
+    collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
