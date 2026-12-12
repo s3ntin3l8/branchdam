@@ -170,6 +170,47 @@ func HasSpaceIndex(fileName string) bool {
 	return spaceIndex
 }
 
+// frameSetLayouts is the one table of camera frame-set layouts: a folder of
+// numbered stills that together form one timelapse or panorama. A new
+// camera's layout is one line here.
+var frameSetLayouts = []struct {
+	kind         string
+	file, folder *regexp.Regexp
+}{
+	{"timelapse", regexp.MustCompile(`(?i)^TIMELAPSE_[0-9]{4}\.[A-Za-z0-9]+$`), djiSetFolderRe},
+	{"panorama", regexp.MustCompile(`(?i)^PANO_[0-9]{4}\.[A-Za-z0-9]+$`), djiSetFolderRe},
+}
+
+var djiSetFolderRe = regexp.MustCompile(`^[0-9]{3}_[0-9]{4}$`)
+
+// FrameSet reports whether fileName, found directly in the card folder
+// sourceFolder, is a frame of a timelapse or panorama set. sourceFolder is a
+// folder name, never a path; anything else does not match.
+func FrameSet(sourceFolder, fileName string) (kind string, ok bool) {
+	for _, l := range frameSetLayouts {
+		if l.folder.MatchString(sourceFolder) && l.file.MatchString(fileName) {
+			return l.kind, true
+		}
+	}
+	return "", false
+}
+
+// IsRenderedFrameSetFolder reports whether folder is a set folder RenderPath
+// produced ("<kind>_<model>_<source folder>") for the kind of frame fileName is.
+func IsRenderedFrameSetFolder(folder, fileName string) bool {
+	for _, l := range frameSetLayouts {
+		rest, found := strings.CutPrefix(folder, l.kind+"_")
+		// The model may itself contain "_", so split off the source folder
+		// from the end.
+		for i := len(rest) - 1; found && i > 0; i-- {
+			if rest[i-1] == '_' && l.folder.MatchString(rest[i:]) && l.file.MatchString(fileName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // DefaultPathTemplate is the canonical folder and file naming template.
 const DefaultPathTemplate = "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}"
 
@@ -180,6 +221,9 @@ type TemplateVars struct {
 	CameraModel  string
 	LensModel    string
 	OriginalName string
+	// SourceFolder is the name of the card folder the file came from. It only
+	// affects frame-set files (see FrameSet).
+	SourceFolder string
 }
 
 func splitBase(name string) (stem, ext string) {
@@ -289,6 +333,15 @@ func SupportedTokens() []TemplateToken {
 
 var placeholderPattern = regexp.MustCompile(`\{[^{}]*\}`)
 
+// ExampleFrameSetVars is the sample timelapse frame shown in the preview.
+func ExampleFrameSetVars() TemplateVars {
+	return TemplateVars{
+		CapturedAt: time.Date(2025, time.June, 15, 14, 30, 45, 0, time.UTC),
+		CameraMake: "DJI", CameraModel: "DJI-Pocket-3",
+		OriginalName: "TIMELAPSE_0001.JPG", SourceFolder: "001_0189",
+	}
+}
+
 // ValidatePathTemplate reports the errors that prevent saving a template.
 // An empty template selects DefaultPathTemplate, as it does in RenderPath.
 func ValidatePathTemplate(tpl string) []string {
@@ -322,7 +375,9 @@ func ValidatePathTemplate(tpl string) []string {
 	return problems
 }
 
-// RenderPath renders a relative path using tpl and vars.
+// RenderPath renders a relative path using tpl and vars. A frame-set file
+// gets its set's folder, "<kind>_<camera model>_<source folder>", between the
+// template's directory and the file name.
 func RenderPath(tpl string, vars TemplateVars) string {
 	if tpl == "" {
 		tpl = DefaultPathTemplate
@@ -343,5 +398,13 @@ func RenderPath(tpl string, vars TemplateVars) string {
 	for _, token := range pathTokens {
 		replacements = append(replacements, placeholder(token.name), sanitizeSegment(token.value(vars)))
 	}
-	return strings.NewReplacer(replacements...).Replace(tpl)
+	rendered := strings.NewReplacer(replacements...).Replace(tpl)
+
+	kind, ok := FrameSet(vars.SourceFolder, vars.OriginalName)
+	if !ok {
+		return rendered
+	}
+	folder := kind + "_" + sanitizeSegment(vars.CameraModel) + "_" + vars.SourceFolder
+	name := strings.LastIndex(rendered, "/") + 1
+	return rendered[:name] + folder + "/" + rendered[name:]
 }

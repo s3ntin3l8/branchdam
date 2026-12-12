@@ -21,6 +21,7 @@ var agentUploadHeaders = struct {
 	SourcePathHash   string
 	CaptureTimestamp string
 	StorageLocation  string
+	SourceFolder     string
 }{
 	Filename:         "X-Filename",
 	CameraModel:      "X-Camera-Model",
@@ -28,6 +29,7 @@ var agentUploadHeaders = struct {
 	SourcePathHash:   "X-Source-Path-Hash",
 	CaptureTimestamp: "X-Capture-Timestamp",
 	StorageLocation:  "X-Storage-Location-Id",
+	SourceFolder:     "X-Source-Folder",
 }
 
 type AgentUploadResponse struct {
@@ -138,6 +140,7 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 		ApplyNamingTemplate: true,
 		CameraModel:         cameraModel,
 		CapturedAtUnix:      capturedAtUnix,
+		SourceFolder:        r.Header.Get(agentUploadHeaders.SourceFolder),
 		ExpectedBlake3:      expectedBlake3,
 		SourcePathHash:      sourcePathHash,
 		StorageLocationID:   storageLocationID,

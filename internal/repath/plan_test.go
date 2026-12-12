@@ -600,3 +600,46 @@ func TestPlan_UploadNamingPrecedenceAndMetadataEdits(t *testing.T) {
 	}
 	assert.Equal(t, "2024/2024-05-06_CorrectedCam/IMG_0001.JPG", byID[uploaded.ID].To)
 }
+
+func TestPlan_FrameSetFolderMovesAsAWhole(t *testing.T) {
+	database := openTestDB(t)
+	root := t.TempDir()
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC).Unix()
+	september := august + 4
+	const rendered = "2026/08/timelapse_DJI-Pocket-3_001_0189/"
+	for _, file := range []struct {
+		name     string
+		captured *int64
+	}{
+		// An uploaded set: a later frame crosses the month, one has no time.
+		{rendered + "TIMELAPSE_0001.JPG", &august},
+		{rendered + "TIMELAPSE_0002.JPG", &september},
+		{rendered + "TIMELAPSE_0003.JPG", nil},
+		// A card folder copied into the archive as it was.
+		{"card/001_0023/PANO_0001.JPG", &august},
+		{"card/001_0023/PANO_0002.JPG", &september},
+	} {
+		seedNode(t, database, loc, nodeSeed{
+			relPath: file.name, capturedAt: file.captured, cameraModel: "Other", createOnDisk: true,
+		})
+	}
+
+	plan, err := Plan(t.Context(), database.Reader, PlanParams{
+		Location: loc, NamingTemplate: "{yyyy}/{mm}/{dd}/{original_name}",
+	})
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, item := range plan.Items {
+		got[item.From] = item.To
+	}
+	const moved = "2026/08/31/timelapse_DJI-Pocket-3_001_0189/"
+	const card = "2026/08/31/panorama_Other_001_0023/"
+	assert.Equal(t, map[string]string{
+		rendered + "TIMELAPSE_0001.JPG": moved + "TIMELAPSE_0001.JPG",
+		rendered + "TIMELAPSE_0002.JPG": moved + "TIMELAPSE_0002.JPG",
+		rendered + "TIMELAPSE_0003.JPG": moved + "TIMELAPSE_0003.JPG",
+		"card/001_0023/PANO_0001.JPG":   card + "PANO_0001.JPG",
+		"card/001_0023/PANO_0002.JPG":   card + "PANO_0002.JPG",
+	}, got)
+}

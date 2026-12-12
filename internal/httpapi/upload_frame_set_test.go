@@ -1,0 +1,110 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+)
+
+type frameUpload struct {
+	name, sourceFolder, content string
+	captured                    time.Time
+}
+
+// frameUploaders sends one frame through each real upload route and returns
+// the location-relative path it was stored at.
+var frameUploaders = map[string]func(t *testing.T, srv *Server, f frameUpload) string{
+	"multipart": func(t *testing.T, srv *Server, f frameUpload) string {
+		t.Helper()
+		fields := map[string]string{
+			"overrideCameraModel": "DJI-Pocket-3",
+			"overrideCapturedAt":  strconv.FormatInt(f.captured.Unix(), 10),
+		}
+		if f.sourceFolder != "" {
+			fields["sourceFolder"] = f.sourceFolder
+		}
+		req, _ := createMultipartUploadRequest(t, f.name, []byte(f.content), fields)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp WebUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp.RelativePath
+	},
+	"tus": func(t *testing.T, srv *Server, f frameUpload) string {
+		t.Helper()
+		ts := httptest.NewServer(srv.Handler())
+		defer ts.Close()
+		location := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(f.content)), tusMeta(
+			"filename", f.name, "cameraModel", "DJI-Pocket-3",
+			"capturedAt", strconv.FormatInt(f.captured.Unix(), 10), "sourceFolder", f.sourceFolder))
+		resp := tusPatch(t, location, "alice", 0, []byte(f.content))
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", body)
+		return resp.Header.Get("X-Relative-Path")
+	},
+	"agent": func(t *testing.T, srv *Server, f frameUpload) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader([]byte(f.content)))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", f.name)
+		req.Header.Set("X-Camera-Model", "DJI-Pocket-3")
+		req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(f.captured.Unix(), 10))
+		req.Header.Set("X-Source-Folder", f.sourceFolder)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp.RelativePath
+	},
+}
+
+func TestUploadFrameSetFolders(t *testing.T) {
+	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
+	september := august.Add(4 * time.Second)
+
+	for route, upload := range frameUploaders {
+		t.Run(route, func(t *testing.T) {
+			var srv *Server
+			var loc *sqlcgen.StorageLocation
+			srv, loc, _ = setupTUSUploadServer(t)
+			require.NotNil(t, loc)
+
+			const first = "2026/2026-08-31_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189"
+			const second = "2026/2026-08-31_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0190"
+
+			// Two sets with the same frame name stay apart, unrenamed.
+			assert.Equal(t, first+"/TIMELAPSE_0001.JPG",
+				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "a", august}))
+			assert.Equal(t, second+"/TIMELAPSE_0001.JPG",
+				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0190", "b", august}))
+
+			// A frame past midnight and the month end joins its set.
+			assert.Equal(t, first+"/TIMELAPSE_0002.JPG",
+				upload(t, srv, frameUpload{"TIMELAPSE_0002.JPG", "001_0189", "c", september}))
+
+			// A set with nothing placed yet is filed by its own date.
+			assert.Equal(t, "2026/2026-09-01_DJI-Pocket-3/panorama_DJI-Pocket-3_001_0023/PANO_0001.JPG",
+				upload(t, srv, frameUpload{"PANO_0001.JPG", "001_0023", "d", september}))
+
+			// An invalid source folder is ignored.
+			for i, bad := range []string{"DJI_001", "../001_0189", "001_0189/x"} {
+				got := upload(t, srv, frameUpload{"TIMELAPSE_0009.JPG", bad, "bad" + strconv.Itoa(i), september})
+				assert.Equal(t, "2026/2026-09-01_DJI-Pocket-3", path.Dir(got), bad)
+			}
+		})
+	}
+}

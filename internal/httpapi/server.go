@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
@@ -298,13 +299,16 @@ type Server struct {
 	dedup         *workers.Deduper[string]
 	readLimiter   *pipeline.ReadLimiter
 	engine        *graph.Engine
-	hub           *sse.Hub
-	sseSlot       *limiter
-	ssePerKey     *keyedLimiter
-	sseCache      ssePayloadCache
-	imports       *importRegistry
-	spa           fs.FS
-	version       string
+	// frameSetMu serialises the first frame of a new timelapse or panorama
+	// set, from the directory lookup to its commit (joinFrameSet).
+	frameSetMu sync.Mutex
+	hub        *sse.Hub
+	sseSlot    *limiter
+	ssePerKey  *keyedLimiter
+	sseCache   ssePayloadCache
+	imports    *importRegistry
+	spa        fs.FS
+	version    string
 	// spaBuildId is the identifier the vite branchdamBuildStamp plugin
 	// wrote into web/dist/BUILD_ID at build time (see web/vite.config.ts).
 	// Empty when the embedded bundle is the ci-prebuild.sh stub, which

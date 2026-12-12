@@ -315,6 +315,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		"SourcePathHash":   fxPathHash,
 		"CaptureTimestamp": "1759990000",
 		"StorageLocation":  "3",
+		"SourceFolder":     "001_0189",
 	}
 	headers := map[string]string{}
 	hv := reflect.ValueOf(agentUploadHeaders)
@@ -346,7 +347,59 @@ func contractFixtures(t *testing.T) map[string]any {
 			OriginalName: uploadExamples["Filename"],
 		}),
 	}
+	fx["frame_set_paths"] = frameSetPathCases
 	return fx
+}
+
+// frameSetPathCase is one docs/contract/fixtures/frame_set_paths.json entry:
+// what naming.RenderPath must produce. The agent renders the same paths.
+type frameSetPathCase struct {
+	SourceFolder string `json:"sourceFolder"`
+	FileName     string `json:"fileName"`
+	CameraModel  string `json:"cameraModel"`
+	CapturedAt   int64  `json:"capturedAt"` // Unix seconds, rendered in UTC
+	Template     string `json:"template"`
+	Expected     string `json:"expected"`
+}
+
+// Expected paths are written out by hand: computing them with RenderPath
+// would make the naming test prove nothing.
+var frameSetPathCases = []frameSetPathCase{
+	{ // timelapse, default template
+		SourceFolder: "001_0189", FileName: "TIMELAPSE_0001.JPG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{original_name}",
+		Expected: "2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+	},
+	{ // raw frames, dated folder template
+		SourceFolder: "001_0190", FileName: "TIMELAPSE_0412.DNG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}",
+		Expected: "2026/2026-08-06_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0190/TIMELAPSE_0412.DNG",
+	},
+	{ // one set folder imported on its own, lower-case name
+		SourceFolder: "001_0023", FileName: "pano_0007.jpg", CameraModel: "DJI-OsmoAction4",
+		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{original_name}",
+		Expected: "2026/08/panorama_DJI-OsmoAction4_001_0023/pano_0007.jpg",
+	},
+	{ // the camera model is sanitized as a path segment; spaces stay
+		SourceFolder: "001_0023", FileName: "PANO_0001.JPG", CameraModel: "Osmo Action 4/Pro",
+		CapturedAt: 1786000000, Template: "{original_name}",
+		Expected: "panorama_Osmo Action 4_Pro_001_0023/PANO_0001.JPG",
+	},
+	{ // the folder goes before whatever the template names the file
+		SourceFolder: "001_0189", FileName: "TIMELAPSE_0001.JPG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}/{stem}_{dd}.{ext}",
+		Expected: "2026/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001_06.JPG",
+	},
+	{ // not a set folder: renders as before
+		SourceFolder: "DJI_001", FileName: "TIMELAPSE_0001.JPG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{original_name}",
+		Expected: "2026/08/TIMELAPSE_0001.JPG",
+	},
+	{ // not a frame name: renders as before
+		SourceFolder: "001_0189", FileName: "DJI_0001.JPG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{original_name}",
+		Expected: "2026/08/DJI_0001.JPG",
+	},
 }
 
 // queryFixture renders a query-parameter input struct as a JSON object

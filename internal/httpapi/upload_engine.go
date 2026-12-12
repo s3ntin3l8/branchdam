@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -74,10 +75,13 @@ type UploadParams struct {
 	ApplyNamingTemplate bool
 	CameraModel         string
 	CapturedAtUnix      int64
-	ExpectedBlake3      string
-	SourcePathHash      string
-	MaxBytes            int64 // Maximum allowed bytes (<= 0 defaults to DefaultMaxUploadSizeBytes)
-	UserID              int64 // attribution: caller's user ID; 0 -> NULL (no attribution)
+	// SourceFolder is the card folder the file came from (untrusted; used only
+	// when naming.FrameSet accepts it).
+	SourceFolder   string
+	ExpectedBlake3 string
+	SourcePathHash string
+	MaxBytes       int64 // Maximum allowed bytes (<= 0 defaults to DefaultMaxUploadSizeBytes)
+	UserID         int64 // attribution: caller's user ID; 0 -> NULL (no attribution)
 	// CreatorAgentID, when set, records the uploading paired device as the
 	// node's creator (node_creators) in the SAME transaction as the insert,
 	// so an upload can never succeed without its creator being recorded.
@@ -427,11 +431,13 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	// move that master between the lookup and the placement.
 	placeWithMaster := params.ApplyNamingTemplate && naming.IsCompanion(cleanFilename)
 	releaseRewrite := func() {}
+	releaseFrameSet := func() {}
+	// Closures: both funcs are reassigned below.
+	defer func() { releaseRewrite(); releaseFrameSet() }()
 	if placeWithMaster {
 		pipeline.FileRewriteLock.RLock()
 		releaseRewrite = sync.OnceFunc(pipeline.FileRewriteLock.RUnlock)
 	}
-	defer releaseRewrite()
 
 	placedWithMaster := false
 	if params.ApplyNamingTemplate {
@@ -478,7 +484,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				CameraModel:  cameraModel,
 				LensModel:    lensModel,
 				OriginalName: cleanFilename,
+				SourceFolder: params.SourceFolder,
 			})
+			if _, ok := naming.FrameSet(params.SourceFolder, cleanFilename); ok {
+				relPath, releaseRewrite, releaseFrameSet = s.joinFrameSet(ctx, targetLoc, cleanFilename, relPath)
+			}
 		}
 
 		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
@@ -578,6 +588,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	procResult.IngestOverNonLive = true
 
 	stats, err := pipeline.Commit(ctx, s.db, targetLoc.ID, []pipeline.Result{*procResult}, params.UserID, s.log)
+	releaseFrameSet() // committed: the next frame's lookup sees this one
 	if err != nil {
 		_ = s.removeFile(targetPath)
 		if s.db != nil && computedBlake3 != "" {
@@ -1048,6 +1059,81 @@ func (s *Server) findCompanionMasterDir(
 		}
 	}
 	return bestDir, bestPriority != 0
+}
+
+// joinFrameSet moves a timelapse or panorama frame's rendered path into the
+// directory its set already has, so a set that crosses a day or month boundary
+// stays together. It returns holding pipeline.FileRewriteLock for reading, and
+// for a set with no placed frame also s.frameSetMu, so two first frames cannot
+// pick different directories. The caller calls releaseRewrite after placing
+// the file and releaseSet after committing it.
+func (s *Server) joinFrameSet(
+	ctx context.Context,
+	targetLoc *storage.StorageLocationRow,
+	fileName, relPath string,
+) (joined string, releaseRewrite, releaseSet func()) {
+	folder := path.Base(path.Dir(relPath))
+	rewriteLock := func() func() {
+		pipeline.FileRewriteLock.RLock()
+		return sync.OnceFunc(pipeline.FileRewriteLock.RUnlock)
+	}
+
+	releaseRewrite = rewriteLock()
+	releaseSet = func() {}
+	dir, found := s.findFrameSetDir(ctx, targetLoc, fileName, folder)
+	if !found {
+		// frameSetMu is always taken before FileRewriteLock: its holder
+		// may still be waiting for that lock behind a re-path.
+		releaseRewrite()
+		s.frameSetMu.Lock()
+		releaseSet = sync.OnceFunc(s.frameSetMu.Unlock)
+		releaseRewrite = rewriteLock()
+		if dir, found = s.findFrameSetDir(ctx, targetLoc, fileName, folder); found {
+			releaseSet()
+		}
+	}
+	if found {
+		relPath = path.Join(dir, path.Base(relPath))
+	}
+	return relPath, releaseRewrite, releaseSet
+}
+
+// findFrameSetDir returns the location-relative directory of an already placed
+// frame of the set whose folder is named folder.
+func (s *Server) findFrameSetDir(
+	ctx context.Context,
+	targetLoc *storage.StorageLocationRow,
+	fileName, folder string,
+) (string, bool) {
+	if s.db == nil {
+		return "", false
+	}
+	// Frames of one kind share their stem up to the number, which keeps the
+	// lookup on the stem index instead of the whole location.
+	prefix, _, _ := strings.Cut(strings.ToLower(fileName), "_")
+	paths, err := s.db.Reader.ListPlacedFrameSetPaths(ctx, sqlcgen.ListPlacedFrameSetPathsParams{
+		StemFrom:          sql.NullString{String: prefix + "_", Valid: true},
+		StemTo:            sql.NullString{String: prefix + "`", Valid: true}, // "`" follows "_"
+		StorageLocationID: targetLoc.ID,
+		FolderSegment:     "/" + folder + "/",
+	})
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("upload: frame set lookup failed",
+				"storageLocationID", targetLoc.ID, "err", sanitizeForLog(err.Error()))
+		}
+		return "", false
+	}
+	for _, filePath := range paths {
+		rel := s.targetRelativePath(targetLoc, filePath)
+		if rel == "" {
+			continue
+		}
+		if dir := filepath.ToSlash(filepath.Dir(rel)); path.Base(dir) == folder {
+			return dir, true
+		}
+	}
+	return "", false
 }
 
 func (s *Server) linkStagedFile(src, dst string) error {

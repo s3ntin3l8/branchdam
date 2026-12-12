@@ -102,7 +102,10 @@ func TestNamingTemplatePreview(t *testing.T) {
 
 	sample := preview("{camera_make}/{hh}-{min}-{ss}_{media_type}/{stem}.{ext}").Body
 	if !sample.Example || len(sample.Errors) != 0 ||
-		!slices.Equal(sample.Paths, []string{"Sony/14-30-45_photo/DSC01234.ARW"}) {
+		!slices.Equal(sample.Paths, []string{
+			"Sony/14-30-45_photo/DSC01234.ARW",
+			"DJI/14-30-45_photo/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+		}) {
 		t.Fatalf("unexpected example: %+v", sample)
 	}
 	if !slices.ContainsFunc(sample.Tokens, func(token naming.TemplateToken) bool {
@@ -125,6 +128,7 @@ func TestNamingTemplatePreview(t *testing.T) {
 	want := []string{
 		"photo/unknown_camera/IMG6.jpg", "photo/unknown_camera/IMG5.jpg", "photo/unknown_camera/IMG4.jpg",
 		"photo/unknown_camera/IMG3.jpg", "photo/unknown_camera/IMG2.jpg",
+		"photo/DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
 	}
 	if recent.Example || len(recent.Errors) != 0 || !slices.Equal(recent.Paths, want) {
 		t.Fatalf("recent paths = %+v, want %v", recent, want)

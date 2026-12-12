@@ -563,6 +563,12 @@ server's Master Archive without intermediate staging mounts.
   `ingest.namingTemplate` applies, the server probes the staged file's capture timestamp in UTC
   (falling back to the current UTC time). Client-supplied values win, except for companion files
   placed with their matching master.
+- `X-Source-Folder`: Optional name of the card folder the file came from (`001_0189`), the
+  immediate parent only, never a path. With `X-Filename` it identifies a timelapse or panorama
+  frame, whose set folder is kept in the rendered path (see
+  [Timelapse and panorama folders](configuration.md#timelapse-and-panorama-folders);
+  `contract/fixtures/frame_set_paths.json` lists the cases client and server must agree on). A
+  value other than three digits, `_` and four digits is ignored without an error.
 - `X-Blake3-Hash`: Optional pre-computed 64-character BLAKE3 hex digest for integrity verification.
 - `X-Storage-Location-Id`: Optional target `storage_locations.id` (see the handshake's
   `storageLocations`). Omitted, empty or `0` = the first writable `TIER3_MASTER_ARCHIVE`. A read-only,
@@ -643,6 +649,7 @@ branchDAM reads these `Upload-Metadata` keys (all tus base64-encoded values):
 | `relativePath` | subdirectory when `applyNamingTemplate=false`; `400` if it escapes the location root. |
 | `cameraModel` | optional device model, used by the naming template (`Pixel 9 Pro`). When omitted or empty and `applyNamingTemplate=true`, the server probes the staged file (falling back to `unknown_camera`); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
 | `capturedAt` | optional EXIF capture time as a Unix timestamp. When omitted or `0` and `applyNamingTemplate=true`, the server probes the staged file's UTC capture time (falling back to current UTC time); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
+| `sourceFolder` | optional card folder name (`001_0189`), as `X-Source-Folder` above. Ignored if it is not three digits, `_` and four digits. The browser's multipart upload takes it as the `sourceFolder` form field or query parameter. |
 | `blake3` | pre-computed 64-character hex BLAKE3 of the whole file; the server verifies it at completion and responds `400` on a mismatch. A hash that already exists in the library still short-circuits to `DEDUPLICATED`. |
 | `sourcePathHash` | SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`. |
 
