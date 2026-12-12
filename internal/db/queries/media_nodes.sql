@@ -27,14 +27,16 @@ transcript AS (
     FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
-       size_bytes, mtime_unix, fast_hash, full_hash, phash,
-       indexing_status, graph_status, lifecycle_state, superseded_by,
-       original_document_id, document_id, derived_from_id,
-       captured_at_unix, camera_model, filename_stem,
-       first_seen_at, last_seen_at, created_at, updated_at,
-       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
+SELECT sqlc.embed(media_nodes),
+       -- The stored size, orientation and duration behind displayWidth,
+       -- displayHeight and durationSec, as one JSON object keyed
+       -- "source/key": one primary-key lookup per node, no second query.
+       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
+             FROM node_metadata AS dm
+             WHERE dm.node_id = media_nodes.id
+               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
+                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
+            AS TEXT) AS display_metadata
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -368,14 +370,16 @@ transcript AS (
     FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
-       size_bytes, mtime_unix, fast_hash, full_hash, phash,
-       indexing_status, graph_status, lifecycle_state, superseded_by,
-       original_document_id, document_id, derived_from_id,
-       captured_at_unix, camera_model, filename_stem,
-       first_seen_at, last_seen_at, created_at, updated_at,
-       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
+SELECT sqlc.embed(media_nodes),
+       -- The stored size, orientation and duration behind displayWidth,
+       -- displayHeight and durationSec, as one JSON object keyed
+       -- "source/key": one primary-key lookup per node, no second query.
+       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
+             FROM node_metadata AS dm
+             WHERE dm.node_id = media_nodes.id
+               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
+                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
+            AS TEXT) AS display_metadata
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a

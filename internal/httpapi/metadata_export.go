@@ -387,7 +387,7 @@ func (s *Server) forEachExportPage(ctx context.Context, plan exportPlan, fn func
 		if s.exportInterrupted() {
 			return errExportShuttingDown
 		}
-		nodes, err := s.listAssetPage(ctx, plan.f, exportPageSize, offset)
+		nodes, _, err := s.listAssetPage(ctx, plan.f, exportPageSize, offset)
 		if err != nil {
 			return err
 		}

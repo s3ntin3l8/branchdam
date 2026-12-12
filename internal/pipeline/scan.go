@@ -1423,6 +1423,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.SerialNumber = exif.SerialNumber
 			result.GPSLatitude = exif.GPSLatitude
 			result.GPSLongitude = exif.GPSLongitude
+			result.ImageWidth, result.ImageHeight = exif.Width, exif.Height
 			result.ExifRaw = selectExifRaw(exif.Raw)
 			result.MetadataConflicts = exif.MetadataConflicts
 			result.ExifProbed = true

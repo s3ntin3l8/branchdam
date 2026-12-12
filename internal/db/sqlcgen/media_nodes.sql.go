@@ -2034,14 +2034,16 @@ transcript AS (
     FROM json_each(coalesce(?20, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
-       size_bytes, mtime_unix, fast_hash, full_hash, phash,
-       indexing_status, graph_status, lifecycle_state, superseded_by,
-       original_document_id, document_id, derived_from_id,
-       captured_at_unix, camera_model, filename_stem,
-       first_seen_at, last_seen_at, created_at, updated_at,
-       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes,
+       -- The stored size, orientation and duration behind displayWidth,
+       -- displayHeight and durationSec, as one JSON object keyed
+       -- "source/key": one primary-key lookup per node, no second query.
+       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
+             FROM node_metadata AS dm
+             WHERE dm.node_id = media_nodes.id
+               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
+                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
+            AS TEXT) AS display_metadata
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -2212,6 +2214,11 @@ type ListMediaNodesParams struct {
 	Sort                 string
 }
 
+type ListMediaNodesRow struct {
+	MediaNode       MediaNode
+	DisplayMetadata string
+}
+
 // Backs GET /api/v1/assets. Excludes archived rows by default -- an
 // archived node is reachable via its successor's superseded history, not
 // the main asset list.
@@ -2228,7 +2235,7 @@ type ListMediaNodesParams struct {
 // fts_query is escaped prefix syntax; name_query retains exact UUID lookup.
 // sort is whitelisted by the handler;
 // an unknown value falls through every CASE to the id DESC tiebreak.
-func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]MediaNode, error) {
+func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]ListMediaNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodes,
 		arg.Limit,
 		arg.Offset,
@@ -2259,53 +2266,54 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MediaNode{}
+	items := []ListMediaNodesRow{}
 	for rows.Next() {
-		var i MediaNode
+		var i ListMediaNodesRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.NodeUuid,
-			&i.StorageLocationID,
-			&i.FilePath,
-			&i.FileName,
-			&i.FileExt,
-			&i.SizeBytes,
-			&i.MtimeUnix,
-			&i.FastHash,
-			&i.FullHash,
-			&i.Phash,
-			&i.IndexingStatus,
-			&i.GraphStatus,
-			&i.LifecycleState,
-			&i.SupersededBy,
-			&i.OriginalDocumentID,
-			&i.DocumentID,
-			&i.DerivedFromID,
-			&i.CapturedAtUnix,
-			&i.CameraModel,
-			&i.FilenameStem,
-			&i.FirstSeenAt,
-			&i.LastSeenAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.CameraSerial,
-			&i.LensModel,
-			&i.ThumbState,
-			&i.ThumbAttempts,
-			&i.SourcePathHash,
-			&i.UploadedByUserID,
-			&i.ThumbNextAttemptUnix,
-			&i.ThumbCapability,
-			&i.CaptureClockOffsetSeconds,
-			&i.CapturedAtCorrectedUnix,
-			&i.CameraMake,
-			&i.UploadCameraModel,
-			&i.UploadCapturedAtUnix,
-			&i.ProbeFingerprint,
-			&i.ThumbVersion,
-			&i.IngestFullHash,
-			&i.IngestFastHash,
-			&i.IngestSizeBytes,
+			&i.MediaNode.ID,
+			&i.MediaNode.NodeUuid,
+			&i.MediaNode.StorageLocationID,
+			&i.MediaNode.FilePath,
+			&i.MediaNode.FileName,
+			&i.MediaNode.FileExt,
+			&i.MediaNode.SizeBytes,
+			&i.MediaNode.MtimeUnix,
+			&i.MediaNode.FastHash,
+			&i.MediaNode.FullHash,
+			&i.MediaNode.Phash,
+			&i.MediaNode.IndexingStatus,
+			&i.MediaNode.GraphStatus,
+			&i.MediaNode.LifecycleState,
+			&i.MediaNode.SupersededBy,
+			&i.MediaNode.OriginalDocumentID,
+			&i.MediaNode.DocumentID,
+			&i.MediaNode.DerivedFromID,
+			&i.MediaNode.CapturedAtUnix,
+			&i.MediaNode.CameraModel,
+			&i.MediaNode.FilenameStem,
+			&i.MediaNode.FirstSeenAt,
+			&i.MediaNode.LastSeenAt,
+			&i.MediaNode.CreatedAt,
+			&i.MediaNode.UpdatedAt,
+			&i.MediaNode.CameraSerial,
+			&i.MediaNode.LensModel,
+			&i.MediaNode.ThumbState,
+			&i.MediaNode.ThumbAttempts,
+			&i.MediaNode.SourcePathHash,
+			&i.MediaNode.UploadedByUserID,
+			&i.MediaNode.ThumbNextAttemptUnix,
+			&i.MediaNode.ThumbCapability,
+			&i.MediaNode.CaptureClockOffsetSeconds,
+			&i.MediaNode.CapturedAtCorrectedUnix,
+			&i.MediaNode.CameraMake,
+			&i.MediaNode.UploadCameraModel,
+			&i.MediaNode.UploadCapturedAtUnix,
+			&i.MediaNode.ProbeFingerprint,
+			&i.MediaNode.ThumbVersion,
+			&i.MediaNode.IngestFullHash,
+			&i.MediaNode.IngestFastHash,
+			&i.MediaNode.IngestSizeBytes,
+			&i.DisplayMetadata,
 		); err != nil {
 			return nil, err
 		}
@@ -2339,14 +2347,16 @@ transcript AS (
     FROM json_each(coalesce(?20, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
-       size_bytes, mtime_unix, fast_hash, full_hash, phash,
-       indexing_status, graph_status, lifecycle_state, superseded_by,
-       original_document_id, document_id, derived_from_id,
-       captured_at_unix, camera_model, filename_stem,
-       first_seen_at, last_seen_at, created_at, updated_at,
-       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes,
+       -- The stored size, orientation and duration behind displayWidth,
+       -- displayHeight and durationSec, as one JSON object keyed
+       -- "source/key": one primary-key lookup per node, no second query.
+       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
+             FROM node_metadata AS dm
+             WHERE dm.node_id = media_nodes.id
+               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
+                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
+            AS TEXT) AS display_metadata
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -2534,6 +2544,11 @@ type ListMediaNodesFilteredParams struct {
 	UploadedByUserID     sql.NullInt64
 }
 
+type ListMediaNodesFilteredRow struct {
+	MediaNode       MediaNode
+	DisplayMetadata string
+}
+
 // Materialize once: flattening this join makes MATCH/rank quadratic.
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // smart is the smart (CLIP) search result, a JSON array of [id, score]
@@ -2554,7 +2569,7 @@ type ListMediaNodesFilteredParams struct {
 // No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 // unfiltered path; those two are listed only when asked for by name.
 // Purged trash (migration 00068) is gone for good and never listed.
-func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error) {
+func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
 		arg.Limit,
 		arg.Offset,
@@ -2591,53 +2606,54 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MediaNode{}
+	items := []ListMediaNodesFilteredRow{}
 	for rows.Next() {
-		var i MediaNode
+		var i ListMediaNodesFilteredRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.NodeUuid,
-			&i.StorageLocationID,
-			&i.FilePath,
-			&i.FileName,
-			&i.FileExt,
-			&i.SizeBytes,
-			&i.MtimeUnix,
-			&i.FastHash,
-			&i.FullHash,
-			&i.Phash,
-			&i.IndexingStatus,
-			&i.GraphStatus,
-			&i.LifecycleState,
-			&i.SupersededBy,
-			&i.OriginalDocumentID,
-			&i.DocumentID,
-			&i.DerivedFromID,
-			&i.CapturedAtUnix,
-			&i.CameraModel,
-			&i.FilenameStem,
-			&i.FirstSeenAt,
-			&i.LastSeenAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.CameraSerial,
-			&i.LensModel,
-			&i.ThumbState,
-			&i.ThumbAttempts,
-			&i.SourcePathHash,
-			&i.UploadedByUserID,
-			&i.ThumbNextAttemptUnix,
-			&i.ThumbCapability,
-			&i.CaptureClockOffsetSeconds,
-			&i.CapturedAtCorrectedUnix,
-			&i.CameraMake,
-			&i.UploadCameraModel,
-			&i.UploadCapturedAtUnix,
-			&i.ProbeFingerprint,
-			&i.ThumbVersion,
-			&i.IngestFullHash,
-			&i.IngestFastHash,
-			&i.IngestSizeBytes,
+			&i.MediaNode.ID,
+			&i.MediaNode.NodeUuid,
+			&i.MediaNode.StorageLocationID,
+			&i.MediaNode.FilePath,
+			&i.MediaNode.FileName,
+			&i.MediaNode.FileExt,
+			&i.MediaNode.SizeBytes,
+			&i.MediaNode.MtimeUnix,
+			&i.MediaNode.FastHash,
+			&i.MediaNode.FullHash,
+			&i.MediaNode.Phash,
+			&i.MediaNode.IndexingStatus,
+			&i.MediaNode.GraphStatus,
+			&i.MediaNode.LifecycleState,
+			&i.MediaNode.SupersededBy,
+			&i.MediaNode.OriginalDocumentID,
+			&i.MediaNode.DocumentID,
+			&i.MediaNode.DerivedFromID,
+			&i.MediaNode.CapturedAtUnix,
+			&i.MediaNode.CameraModel,
+			&i.MediaNode.FilenameStem,
+			&i.MediaNode.FirstSeenAt,
+			&i.MediaNode.LastSeenAt,
+			&i.MediaNode.CreatedAt,
+			&i.MediaNode.UpdatedAt,
+			&i.MediaNode.CameraSerial,
+			&i.MediaNode.LensModel,
+			&i.MediaNode.ThumbState,
+			&i.MediaNode.ThumbAttempts,
+			&i.MediaNode.SourcePathHash,
+			&i.MediaNode.UploadedByUserID,
+			&i.MediaNode.ThumbNextAttemptUnix,
+			&i.MediaNode.ThumbCapability,
+			&i.MediaNode.CaptureClockOffsetSeconds,
+			&i.MediaNode.CapturedAtCorrectedUnix,
+			&i.MediaNode.CameraMake,
+			&i.MediaNode.UploadCameraModel,
+			&i.MediaNode.UploadCapturedAtUnix,
+			&i.MediaNode.ProbeFingerprint,
+			&i.MediaNode.ThumbVersion,
+			&i.MediaNode.IngestFullHash,
+			&i.MediaNode.IngestFastHash,
+			&i.MediaNode.IngestSizeBytes,
+			&i.DisplayMetadata,
 		); err != nil {
 			return nil, err
 		}

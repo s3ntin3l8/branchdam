@@ -749,7 +749,7 @@ func TestPlacesMembershipAndSearch(t *testing.T) {
 		}
 		var ids []int64
 		for _, r := range rows {
-			ids = append(ids, r.ID)
+			ids = append(ids, r.MediaNode.ID)
 		}
 		return ids
 	}

@@ -68,7 +68,7 @@ import (
 // whenever a change alters what a file yields (a new tag read, a new
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
-const Version = "2"
+const Version = "3"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -601,6 +601,10 @@ type ExifResult struct {
 
 	Orientation int // EXIF:Orientation (1-8, 0 if absent/invalid)
 
+	// Width and Height are the stored pixel size, before any orientation is
+	// applied (see DisplaySize). Both are 0 when unknown.
+	Width, Height int
+
 	Raw map[string]string
 }
 
@@ -707,6 +711,7 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 		Orientation:        valOrientation(row, "EXIF:Orientation"),
 		Raw:                flattenToStrings(row),
 	}
+	result.Width, result.Height = imageSize(row)
 	result.CapturedAt, result.CapturedAtSource = capturedAt(row)
 	result.Make, result.Model = cameraMakeModel(row)
 	result.SerialNumber = cameraSerial(row)
