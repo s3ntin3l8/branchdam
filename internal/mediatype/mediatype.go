@@ -7,6 +7,8 @@ import (
 )
 
 // "ts" is an MPEG transport stream and "lrf" is DJI's low-resolution video proxy.
+// The SQL view companion_edges (migration 00086) repeats videoExts and
+// cameraRawVideoExts to decide which .aac parents are videos.
 var videoExts = map[string]bool{
 	"mp4": true, "mov": true, "m4v": true, "mkv": true, "avi": true,
 	"webm": true, "wmv": true, "mts": true, "m2ts": true, "ts": true,

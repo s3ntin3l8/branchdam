@@ -252,6 +252,7 @@ Every migration after `00001_init.sql`, in order:
 | `00083_ingest_full_hash.sql` | `media_nodes.ingest_full_hash` (`TEXT`, NULL or 64 characters), partial index `ix_media_nodes_ingest_full_hash` | Keeps the BLAKE3 of the bytes as they arrived once the server rewrites a file in place (metadata inheritance clears `full_hash`; the first rewrite wins; a hash `internal/rehash` disproved is not kept). Upload, check-content and agent-event dedup also match it, so a re-import of the untouched original is recognised. It is only a dedup hint: prune, `node-status` `verified`, scans and the hash backfill never read it. No backfill, so files rewritten earlier stay NULL. Down drops the index and column |
 | `00084_ingest_fast_hash.sql` | `media_nodes.ingest_fast_hash` (`TEXT`, NULL or 16 characters), `media_nodes.ingest_size_bytes` (`INTEGER`), partial index `ix_media_nodes_ingest_fast_hash` | Keeps the xxHash64 `fast_hash` and `size_bytes` of the bytes as they arrived on the same first in-place rewrite that sets `ingest_full_hash` (all three `ingest_*` columns are set together while `ingest_full_hash` is NULL and `full_hash` is non-NULL and not a `MISMATCH`). `HasLiveNodeByFastHash` (`check-content` fast pre-screen) also matches it, so an untouched original answers `possibleMatch: true` and reaches `fullHash` confirmation instead of uploading blindly. Like `ingest_full_hash`, it is only a dedup hint: prune, `node-status` `verified` and scans never read it. No backfill, so files rewritten earlier stay NULL. Down drops the index and both columns |
 | `00085_saved_search_items.sql` | `saved_search_items` (`saved_search_id`, `node_id`, `added_by_user_id` all RESTRICT, `mode` CHECK `INCLUDE`/`EXCLUDE`, `created_at`, primary key `(saved_search_id, node_id)`), plus index `saved_search_items_node` | Hand-picked include and exclude lists on collections, see "Collections" below. Auxiliary table: deleting a collection deletes its items in the same transaction. Down drops the index and table |
+| `00086_companion_views.sql` | Views `companion_edges` and `companion_nodes` | The one definition of a companion file, see "Companion files" below. A migration that rebuilds `media_edges` or `media_nodes` must drop both views and recreate them. Down drops both views |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -1122,6 +1123,13 @@ edges.
   when it is disabled. The collections list can still show the saved queries.
 
 ## Companion files
+
+The rule is defined once, in the view `companion_nodes(node_id, parent_id)` (00086), which
+every query that hides or cascades companions reads. It has one row per companion and parent,
+and does not look at either node's `lifecycle_state`. It filters `companion_edges`, which holds
+the type and extension rule for edges in any state, for callers with their own edge-state rule:
+a version collision also copies `REJECTED` ones, and the transcript audio-companion lookups take
+accepted ones only. Add a new kind of companion to `companion_edges` only.
 
 - **Companion:** the target of an active (`is_active = 1`), non-`REJECTED` edge of one of
   these types. Extensions are normalized using `lower(ltrim(file_ext, '.'))`. A file

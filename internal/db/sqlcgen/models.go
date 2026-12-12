@@ -107,6 +107,19 @@ type ClipScanState struct {
 	Version   string
 }
 
+type CompanionEdge struct {
+	EdgeID      int64
+	NodeID      int64
+	ParentID    int64
+	IsActive    int64
+	ReviewState string
+}
+
+type CompanionNode struct {
+	NodeID   int64
+	ParentID int64
+}
+
 type CompanionPairingAudit struct {
 	ID        int64
 	PairingID int64

@@ -2,9 +2,12 @@ import { Link } from "react-router";
 import type { Asset, LineageResponse } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
 
+// A copy of the companion rule whose source of truth is the SQL view
+// companion_edges (internal/db/migrations/00086_companion_views.sql). Adding a
+// companion kind there means editing the sets below and selectCompanionAssets.
 const COMPANION_EXTENSIONS = new Set(["srt", "lrf", "xmp"]);
 const COMPANION_EDGE_TYPES = new Set(["PROXY_OF", "PROJECT_SIDECAR"]);
-// Match the video extensions used by the API's companion queries.
+// The video parents of an .aac companion, as listed in companion_edges.
 const VIDEO_EXTENSIONS = new Set([
   "3gp", "ari", "avi", "braw", "crm", "flv", "lrf", "m2ts", "m4v", "mkv",
   "mov", "mp4", "mpeg", "mpg", "mts", "mxf", "r3d", "ts", "webm", "wmv",

@@ -62,21 +62,20 @@ func (q *Queries) DeleteTranscriptSegments(ctx context.Context, nodeID int64) er
 const getAudioCompanionNodeID = `-- name: GetAudioCompanionNodeID :one
 SELECT e.target_node_id
 FROM media_edges e
-JOIN media_nodes pn ON pn.id = e.source_node_id
+JOIN companion_edges comp ON comp.edge_id = e.id
 JOIN media_nodes n ON n.id = e.target_node_id
 WHERE e.is_active = 1
   AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
   AND e.relationship_type = 'DERIVED_FROM'
   AND lower(ltrim(n.file_ext, '.')) = 'aac'
-  AND lower(ltrim(pn.file_ext, '.')) IN (
-    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
-    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv')
   AND e.source_node_id = ?1
 ORDER BY e.target_node_id
 LIMIT 1
 `
 
 // The first audio companion of a video on an active, accepted edge.
+// companion_edges (00086) supplies the video-parent rule. Not companion_nodes:
+// only accepted edges count here.
 func (q *Queries) GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getAudioCompanionNodeID, videoID)
 	var target_node_id int64
@@ -152,15 +151,12 @@ func (q *Queries) InsertTranscriptSegment(ctx context.Context, arg InsertTranscr
 const listAudioCompanionVideos = `-- name: ListAudioCompanionVideos :many
 SELECT e.target_node_id AS audio_id, e.source_node_id AS video_id
 FROM media_edges e
-JOIN media_nodes pn ON pn.id = e.source_node_id
+JOIN companion_edges comp ON comp.edge_id = e.id
 JOIN media_nodes n ON n.id = e.target_node_id
 WHERE e.is_active = 1
   AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
   AND e.relationship_type = 'DERIVED_FROM'
   AND lower(ltrim(n.file_ext, '.')) = 'aac'
-  AND lower(ltrim(pn.file_ext, '.')) IN (
-    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
-    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv')
 ORDER BY e.target_node_id, e.source_node_id
 `
 
@@ -170,6 +166,8 @@ type ListAudioCompanionVideosRow struct {
 }
 
 // (audio, video) pairs on active, accepted companion edges for transcript search.
+// Accepted edges only, and the companion_edges view, like
+// GetAudioCompanionNodeID.
 func (q *Queries) ListAudioCompanionVideos(ctx context.Context) ([]ListAudioCompanionVideosRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAudioCompanionVideos)
 	if err != nil {
