@@ -502,9 +502,20 @@ through `storage.Guard` — see `internal/thumbs`' package doc.
 |---|---|---|---|
 | `enabled` | bool | `true` | Turns the background thumbnail worker on or off. Reads of a JPEG already on disk still work either way; disabling just stops new/invalidated thumbnails from ever leaving `PENDING`. |
 | `cacheDir` | string | `/data/thumbs` | Root directory thumbnails are written under, sharded `<uuid[0:2]>/<uuid[2:4]>/<uuid>.jpg`. Must be absolute, same constraint as `database.path`. Already covered by the `branchdam-data` volume mount — no separate compose change needed. |
-| `maxEdgePx` | int | `0` (auto: `thumbs.DefaultMaxEdgePx`, 512px) | Longest-edge target in pixels a thumbnail is scaled to; never upscaled. |
+| `maxEdgePx` | int | `0` (auto: `thumbs.DefaultMaxEdgePx`, 512px) | Longest-edge target in pixels a thumbnail is scaled to; never upscaled. The settings UI accepts `0` or 256-2048. See "Thumbnail size" below. |
 | `workers` | int | `0` (auto: `min(4, NumCPU)`) | Goroutine count the worker fans a batch out across for `Generate`/encode, which is CPU/exiftool-subprocess-bound. Mirrors `workers.hashWorkers`' "0 = auto" convention. Each node's DB write still serializes through the single-connection writer pool regardless of this value. |
 | `intervalSecs` | int | `0` (auto: `thumbs.DefaultInterval`, 5s) | Polling interval between batches when the pending-thumbnail queue is empty, mirroring `storageLocations[].sweepIntervalSecs`. |
+
+### Thumbnail size
+
+After a restart with a different `maxEdgePx`, the worker regenerates the existing `READY`
+thumbnails in the background, after any `PENDING` ones. Each old JPEG is served until its
+replacement is written. Thumbnail URLs include the generation version and browsers revalidate
+thumbnails on each use, so they pick up the new one. A thumbnail whose regeneration fails (for example, its source is unreachable) keeps the old
+JPEG and is not retried until the size or the generation rules change again.
+
+1024 keeps large tiles sharp on high-density screens, at roughly 3-4x the disk space of the
+default 512 under `cacheDir`. Going back to a smaller size regenerates again.
 
 `thumb_state` is `PENDING` while a thumbnail is queued or waiting for its retry deadline,
 `READY` when the cached JPEG exists, `UNSUPPORTED` when generation finds no usable decoder,

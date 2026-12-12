@@ -70,6 +70,18 @@ func (c *Cache) capabilityFingerprint(version string) string {
 	return fmt.Sprintf("%s;ffmpeg=%t;exiftool=%t", version, ffmpeg, exiftool)
 }
 
+// generationVersion is the thumb_version the worker stamps and compares for
+// this cache: GenerationVersion plus the max edge, so changing
+// thumbnails.maxEdgePx regenerates existing thumbnails. The default edge keeps
+// the plain GenerationVersion, which is what rows written before the edge was
+// part of the version carry, so upgrading regenerates nothing.
+func (c *Cache) generationVersion() string {
+	if c.maxEdgePx == DefaultMaxEdgePx {
+		return GenerationVersion
+	}
+	return fmt.Sprintf("%s;edge=%d", GenerationVersion, c.maxEdgePx)
+}
+
 // New returns a Cache rooted at root, reading source media through guard
 // and falling back to RAW preview extraction via prober. maxEdgePx <= 0
 // uses DefaultMaxEdgePx.

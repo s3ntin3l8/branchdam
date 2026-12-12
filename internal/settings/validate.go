@@ -57,3 +57,16 @@ func absolutePath(v any) error {
 	}
 	return nil
 }
+
+// thumbnailMaxEdge accepts 0 (the default, thumbs.DefaultMaxEdgePx) or a
+// longest edge between 256 and 2048 pixels.
+func thumbnailMaxEdge(v any) error {
+	n, ok := v.(int)
+	if !ok {
+		return fmt.Errorf("must be an integer")
+	}
+	if n != 0 && (n < 256 || n > 2048) {
+		return fmt.Errorf("must be 0 (default) or between 256 and 2048")
+	}
+	return nil
+}

@@ -34,7 +34,8 @@ const CapabilityVersion = "1"
 // choice). Bumping it causes the worker to regenerate stale READY thumbnails
 // in the background while keeping the existing JPEG servable until replaced.
 // CapabilityVersion keeps its separate meaning: retrying earlier terminal
-// failures after a decoder or tool change.
+// failures after a decoder or tool change. A changed max edge needs no bump:
+// Cache.generationVersion adds it to the stored version.
 const GenerationVersion = "1"
 
 const (
@@ -136,7 +137,7 @@ func NewWorker(database *db.DB, cache *Cache, log *slog.Logger, opts ...WorkerOp
 		batchSize:         DefaultBatchSize,
 		concurrency:       min(4, runtime.NumCPU()),
 		capability:        cache.capabilityFingerprint(CapabilityVersion),
-		generationVersion: GenerationVersion,
+		generationVersion: cache.generationVersion(),
 	}
 	w.pass = w.ProcessPending
 	w.newTicker = func(d time.Duration) (<-chan time.Time, func()) {
@@ -267,7 +268,7 @@ type Stats struct {
 // ProcessPending claims up to the worker's batch size PENDING nodes
 // oldest-first and generates a thumbnail for each. When no PENDING nodes are
 // claimable, it claims up to batch size stale READY nodes (thumb_version <>
-// GenerationVersion) in keyset id order and regenerates them in place without
+// the cache's generation version) in keyset id order and regenerates them in place without
 // leaving READY.
 func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	var stats Stats

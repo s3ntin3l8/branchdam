@@ -64,3 +64,13 @@ Takes the list's filter parameters (including `collection`), a required
 - `place` is only on day groups: the most common `city, country` among the
   day's assets, omitted when none has a location.
 - At most 5000 groups are returned; `truncated: true` says there are more.
+
+## Asset list views
+
+### Thumbnail size
+
+Thumbnails are 512 px on the long edge by default. For a 3:2 photo on a 2x screen, that is sharp
+up to a row height of about 170 px; larger rows look soft. To keep them sharp, raise
+`thumbnails.maxEdgePx` (Settings -> Thumbnails, for example to 1024) and restart. Existing
+thumbnails are regenerated in the background, at roughly 3-4x the disk space of 512
+(see [configuration.md](configuration.md#thumbnail-size)).

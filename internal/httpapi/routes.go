@@ -489,6 +489,9 @@ type assetDTO struct {
 	CapturedAtUnix     *int64  `json:"capturedAtUnix,omitempty"`
 	CapturedAtRawUnix  *int64  `json:"capturedAtRawUnix,omitempty"`
 	ThumbState         string  `json:"thumbState"`
+	// ThumbVersion is the generation version of the cached thumbnail, empty
+	// until there is one. It changes when the thumbnail is regenerated.
+	ThumbVersion string `json:"thumbVersion,omitempty"`
 	// UploadedByUserID is the nullable attribution FK
 	// (media_nodes.uploaded_by_user_id, migration 00020). NULL = no
 	// resolved attribution (legacy rows, background scans, system
@@ -596,6 +599,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		LifecycleState:    n.LifecycleState,
 		StorageLocationID: n.StorageLocationID,
 		ThumbState:        n.ThumbState,
+		ThumbVersion:      n.ThumbVersion,
 	}
 	if n.SupersededBy.Valid {
 		v := n.SupersededBy.Int64

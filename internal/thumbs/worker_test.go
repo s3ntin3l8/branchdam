@@ -1211,3 +1211,88 @@ func TestWorkerStaleReadyLatchDoesNotStrandUnaccountedRowBeforeEmptyPage(t *test
 		t.Errorf("node0 thumb_version = %q, want %q", got0.ThumbVersion, GenerationVersion)
 	}
 }
+
+func longEdge(t *testing.T, path string) int {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open thumbnail: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		t.Fatalf("decode thumbnail: %v", err)
+	}
+	return max(cfg.Width, cfg.Height)
+}
+
+// seedReadyAt512 generates a thumbnail of a 1600px source at the default size.
+func seedReadyAt512(t *testing.T) (*db.DB, string, sqlcgen.MediaNode) {
+	t.Helper()
+	database := openWorkerTestDB(t)
+	mediaDir, cacheDir := t.TempDir(), t.TempDir()
+	locID := seedTestLocation(t, database, mediaDir)
+	imgPath := filepath.Join(mediaDir, "large.png")
+	f, err := os.Create(imgPath)
+	if err != nil {
+		t.Fatalf("create source: %v", err)
+	}
+	if err := png.Encode(f, image.NewRGBA(image.Rect(0, 0, 1600, 1200))); err != nil {
+		t.Fatalf("encode source: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close source: %v", err)
+	}
+	node := seedTestNode(t, database, locID, "e1", imgPath)
+
+	cache := New(cacheDir, tempDirGuard(t), probe.New(), 0)
+	if _, err := NewWorker(database, cache, nil).ProcessPending(context.Background()); err != nil {
+		t.Fatalf("initial ProcessPending: %v", err)
+	}
+	if got := longEdge(t, cache.Path(node.NodeUuid)); got != DefaultMaxEdgePx {
+		t.Fatalf("initial long edge = %d, want %d", got, DefaultMaxEdgePx)
+	}
+	return database, cacheDir, node
+}
+
+func TestWorkerRegeneratesAfterMaxEdgeChange(t *testing.T) {
+	database, cacheDir, node := seedReadyAt512(t)
+	ctx := context.Background()
+	cache := New(cacheDir, tempDirGuard(t), probe.New(), 1024)
+
+	stats, err := NewWorker(database, cache, nil).ProcessPending(ctx)
+	if err != nil || stats.Generated != 1 {
+		t.Fatalf("ProcessPending = %+v, %v; want 1 regenerated", stats, err)
+	}
+	if got := longEdge(t, cache.Path(node.NodeUuid)); got != 1024 {
+		t.Fatalf("long edge = %d, want 1024", got)
+	}
+	got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+	if err != nil || got.ThumbState != "READY" || got.ThumbVersion != GenerationVersion+";edge=1024" {
+		t.Fatalf("node = %q/%q, %v; want READY stamped with the new edge", got.ThumbState, got.ThumbVersion, err)
+	}
+
+	again, err := NewWorker(database, cache, nil).ProcessPending(ctx)
+	if err != nil || again.Claimed != 0 {
+		t.Fatalf("second worker = %+v, %v; want nothing claimed", again, err)
+	}
+}
+
+func TestWorkerKeepsPlainVersionAtDefaultEdge(t *testing.T) {
+	database, cacheDir, node := seedReadyAt512(t)
+	ctx := context.Background()
+	// The value migration 00081 backfilled, before the edge was versioned.
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{ID: node.ID, ThumbState: "READY", ThumbVersion: "1"})
+	}); err != nil {
+		t.Fatalf("stamp plain version: %v", err)
+	}
+
+	for _, edge := range []int{0, DefaultMaxEdgePx} {
+		cache := New(cacheDir, tempDirGuard(t), probe.New(), edge)
+		stats, err := NewWorker(database, cache, nil).ProcessPending(ctx)
+		if err != nil || stats.Claimed != 0 {
+			t.Fatalf("maxEdgePx %d: ProcessPending = %+v, %v; want nothing claimed", edge, stats, err)
+		}
+	}
+}

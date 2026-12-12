@@ -3,6 +3,7 @@ import Dialog from "./Dialog";
 import { useAssets } from "../hooks/queries";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import Thumbnail from "./Thumbnail";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 import type { Asset } from "../api/types";
 
 export interface NodePickerModalProps {
@@ -156,6 +157,7 @@ function NodePickerDialog({
                     assetId={asset.id}
                     thumbState={asset.thumbState}
                     alt={asset.fileName}
+                    version={thumbnailVersion(asset)}
                     className="h-12 w-12 shrink-0 rounded object-cover border border-neutral-800"
                   />
                   <div className="min-w-0 flex-1">
