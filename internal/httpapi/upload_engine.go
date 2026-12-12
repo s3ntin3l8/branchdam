@@ -442,7 +442,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	placedWithMaster := false
 	if params.ApplyNamingTemplate {
 		if placeWithMaster {
-			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.CreatorAgentID, params.UserID); ok {
+			if masterDirRel, ok := s.findCompanionMasterDir(ctx, targetLoc, cleanFilename, params.SourceFolder, params.CreatorAgentID, params.UserID); ok {
 				relPath = filepath.Clean(filepath.Join(masterDirRel, cleanFilename))
 				placedWithMaster = true
 			}
@@ -487,6 +487,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				SourceFolder: params.SourceFolder,
 			})
 			if _, ok := naming.FrameSet(params.SourceFolder, cleanFilename); ok {
+				// A frame-named sidecar with no master already holds the
+				// read lock; joinFrameSet takes it again, in its own order.
+				releaseRewrite()
 				relPath, releaseRewrite, releaseFrameSet = s.joinFrameSet(ctx, targetLoc, cleanFilename, relPath)
 			}
 		}
@@ -992,7 +995,7 @@ func (s *Server) targetRelativePath(targetLoc *storage.StorageLocationRow, fileP
 func (s *Server) findCompanionMasterDir(
 	ctx context.Context,
 	targetLoc *storage.StorageLocationRow,
-	companionFilename, creatorAgentID string,
+	companionFilename, sourceFolder, creatorAgentID string,
 	userID int64,
 ) (string, bool) {
 	if s.db == nil || targetLoc == nil {
@@ -1010,12 +1013,25 @@ func (s *Server) findCompanionMasterDir(
 		return "", false
 	}
 
+	// Every set has a TIMELAPSE_0001, so a frame's sidecar only follows a
+	// master filed for its own card folder.
+	frameName := companionFilename
+	if _, ok := naming.FrameSet(sourceFolder, frameName); !ok {
+		frameName = strings.TrimSuffix(frameName, filepath.Ext(frameName)) // name.ext.xmp
+	}
+	_, isFrame := naming.FrameSet(sourceFolder, frameName)
+	inOwnSet := func(dir string) bool {
+		folder := filepath.Base(dir)
+		return !isFrame || folder == sourceFolder ||
+			(strings.HasSuffix(folder, "_"+sourceFolder) && naming.IsRenderedFrameSetFolder(folder, frameName))
+	}
+
 	// Both queries return newest first. Keep that order for equally good matches.
 	bestDir, bestPriority := "", 0
 	consider := func(fileName, filePath string) {
 		priority := naming.CompanionMasterPriority(fileName, companionFilename)
 		if priority > bestPriority {
-			if rel := s.targetRelativePath(targetLoc, filePath); rel != "" {
+			if rel := s.targetRelativePath(targetLoc, filePath); rel != "" && inOwnSet(filepath.Dir(rel)) {
 				bestDir, bestPriority = filepath.Dir(rel), priority
 			}
 		}
