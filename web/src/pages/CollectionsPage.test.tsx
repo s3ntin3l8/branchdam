@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CollectionsPage from "./CollectionsPage";
 import { api } from "../api/client";
-import type { Collection } from "../api/types";
+import type { Collection, CollectionQuery } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -118,6 +118,79 @@ describe("CollectionsPage", () => {
       "href",
       "/assets?minRating=4&minQuality=80&collection=1",
     );
+  });
+
+  it("summarizes saved capture bounds as inclusive local days", async () => {
+    vi.stubEnv("TZ", "UTC");
+    try {
+      const capturedFrom = "2026-08-02T22:00:00.000Z";
+      const capturedTo = "2026-08-25T22:00:00.000Z";
+      vi.mocked(api.listCollections).mockResolvedValue({
+        collections: [
+          { ...MINE, query: { capturedFrom, capturedTo } },
+          { ...MINE, id: 2, query: { capturedFrom } },
+          { ...MINE, id: 3, query: { capturedTo: "2026-08-26T00:00:00.000Z" } },
+          { ...MINE, id: 4, query: { capturedFrom: "0013-08-02T22:00:00.000Z" } },
+        ],
+      });
+      renderPage();
+      expect(await screen.findByText("2 Aug – 25 Aug 2026")).toBeInTheDocument();
+      expect(screen.getByText("from 2 Aug 2026")).toBeInTheDocument();
+      expect(screen.getByText("until 25 Aug 2026")).toBeInTheDocument();
+      expect(screen.getByText("from 2 Aug 13")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("names a saved colour label", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query: { label: "Red" } }] });
+    renderPage();
+    expect(await screen.findByText("label: Red")).toBeInTheDocument();
+  });
+
+  it("summarizes every collection filter on its own", async () => {
+    const filters = {
+      q: "tram",
+      smart: "sunset at sea",
+      tag: "boat",
+      person: "Anna",
+      location: "Lisbon",
+      cameraMake: "DJI",
+      cameraModel: "Osmo Action 5 Pro",
+      graphStatus: "UNLINKED",
+      lifecycleState: "ACTIVE",
+      storageLocationId: 1,
+      unlinkedOnly: true,
+      includeCompanions: true,
+      undescribed: true,
+      uploadedByUserId: 3,
+      capturedFrom: "2026-08-02T22:00:00.000Z",
+      capturedTo: "2026-08-25T22:00:00.000Z",
+      minRating: 4,
+      label: "Red",
+      minQuality: 80,
+      hasMetadataConflicts: true,
+      minAltitude: "0",
+      maxAltitude: "120",
+      hdr: "hlg",
+      fps: "29.97",
+    } satisfies Required<CollectionQuery>;
+    const collections = Object.entries(filters).map(([key, value], index) => ({
+      ...MINE,
+      id: index + 10,
+      name: key,
+      query: { [key]: value },
+    }));
+    vi.mocked(api.listCollections).mockResolvedValue({ collections });
+    renderPage();
+    await screen.findByRole("link", { name: "q" });
+    for (const { id, name } of collections) {
+      const summary = screen.getByTestId(`collection-${id}`).querySelector("p[title]");
+      expect(summary?.textContent, name).toBeTruthy();
+      expect(summary, name).not.toHaveTextContent("All assets");
+    }
+    expect(screen.getByText("with companions")).toBeInTheDocument();
   });
 
   it("summarizes a saved semantic search and carries it into the asset list link", async () => {

@@ -91,7 +91,7 @@ export default function PersonPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6">
+    <div className="p-6 space-y-6">
       <Link to="/people" className="text-sm text-indigo-400 hover:underline">
         ← People
       </Link>

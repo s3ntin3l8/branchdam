@@ -1286,6 +1286,7 @@ export interface CollectionQuery {
   lifecycleState?: string;
   storageLocationId?: number;
   unlinkedOnly?: boolean;
+  includeCompanions?: boolean;
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
   uploadedByUserId?: number;

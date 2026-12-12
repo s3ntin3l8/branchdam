@@ -40,7 +40,7 @@ export default function PeoplePage() {
   const hiddenFailed = showHidden && hidden.isError;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6">
+    <div className="p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-neutral-100">People</h1>

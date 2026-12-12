@@ -96,12 +96,9 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (query.undescribed) params.set("undescribed", "true");
   if (query.hasMetadataConflicts) params.set("hasMetadataConflicts", "true");
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
-  const from = query.capturedFrom ? localDay(query.capturedFrom) : undefined;
-  if (from) params.set("capturedFrom", from);
-  // capturedTo is the exclusive end, so the page's inclusive last day is
-  // the local day just before it.
-  const to = query.capturedTo ? localDay(query.capturedTo, -1) : undefined;
-  if (to) params.set("capturedTo", to);
+  const { from, to } = collectionCaptureDays(query);
+  if (from) params.set("capturedFrom", localDay(from));
+  if (to) params.set("capturedTo", localDay(to));
   if (query.minRating) params.set("minRating", String(query.minRating));
   if (query.minQuality) params.set("minQuality", String(query.minQuality));
   if (query.minAltitude) params.set("minAltitude", query.minAltitude);
@@ -112,12 +109,22 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   return `/assets?${params.toString()}`;
 }
 
-// localDay is the viewer's local YYYY-MM-DD of an RFC 3339 instant shifted
-// by offsetMs, or undefined when it does not parse.
-function localDay(instant: string, offsetMs = 0): string | undefined {
+// capturedTo is exclusive. The inclusive end is the local day containing
+// the last millisecond in the range.
+export function collectionCaptureDays({ capturedFrom, capturedTo }: CollectionQuery) {
+  return {
+    from: capturedFrom ? parseCaptureInstant(capturedFrom) : undefined,
+    to: capturedTo ? parseCaptureInstant(capturedTo, -1) : undefined,
+  };
+}
+
+function parseCaptureInstant(instant: string, offsetMs = 0): Date | undefined {
   const t = Date.parse(instant);
-  if (Number.isNaN(t)) return undefined;
-  const d = new Date(t + offsetMs);
+  return Number.isNaN(t) ? undefined : new Date(t + offsetMs);
+}
+
+// localDay is the viewer's local YYYY-MM-DD for the asset-list URL.
+function localDay(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
