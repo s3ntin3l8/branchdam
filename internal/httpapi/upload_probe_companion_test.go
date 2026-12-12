@@ -312,6 +312,21 @@ func TestAgentUpload_StandaloneAudioMediaType(t *testing.T) {
 		assert.Equal(t, "audio/"+name, resp.RelativePath)
 		assert.FileExists(t, filepath.Join(archiveDir, resp.RelativePath))
 	}
+
+	// A paired .aac still follows its video, not the audio directory.
+	for _, name := range []string{"DJI_0010.MP4", "DJI_0010.AAC"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("paired "+name))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", name)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "video/"+name, resp.RelativePath)
+		assert.FileExists(t, filepath.Join(archiveDir, resp.RelativePath))
+	}
 }
 
 func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
