@@ -96,6 +96,7 @@ func TestRequestPasswordReset_HappyPath_MintsToken(t *testing.T) {
 	assert.NotEmpty(t, issue.PlaintextToken, "operator-facing plaintext must be returned")
 	assert.Greater(t, issue.Token.ID, int64(0))
 	assert.Equal(t, now.Add(ttl), issue.ExpiresAt)
+	assert.Equal(t, now.Add(ttl).Unix(), issue.Token.ExpiresAt)
 }
 
 func TestRequestPasswordReset_DisabledUser_SilentlyIgnored(t *testing.T) {
