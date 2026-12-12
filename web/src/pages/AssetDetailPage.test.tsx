@@ -1004,7 +1004,7 @@ describe("AssetDetailPage camera fields", () => {
 });
 
 describe("AssetDetailPage companion files", () => {
-  it("lists paired .srt and .lrf companions under Companion files with links and sizes", async () => {
+  it("lists paired .srt, .lrf and .aac companions under Companion files with links and sizes", async () => {
     const mp4Asset = {
       ...asset,
       id: 42,
@@ -1030,11 +1030,20 @@ describe("AssetDetailPage companion files", () => {
       mimeType: "video/mp4",
       sizeBytes: 1048576,
     };
+    const aacCompanion = {
+      ...asset,
+      id: 45,
+      nodeUuid: "uuid-45",
+      fileName: "DJI_0001.AAC",
+      fileExt: ".AAC",
+      mimeType: "audio/aac",
+      sizeBytes: 4096,
+    };
     vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
     vi.mocked(api.getAsset).mockResolvedValueOnce(mp4Asset);
     vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
       rootId: 42,
-      nodes: [mp4Asset, srtCompanion, lrfCompanion],
+      nodes: [mp4Asset, srtCompanion, lrfCompanion, aacCompanion],
       edges: [
         {
           id: 1,
@@ -1050,6 +1059,15 @@ describe("AssetDetailPage companion files", () => {
           sourceNodeId: 42,
           targetNodeId: 44,
           relationshipType: "PROXY_OF",
+          confidence: 0.95,
+          reviewState: "AUTO_ACCEPTED",
+          resolver: "filename_stem",
+        },
+        {
+          id: 3,
+          sourceNodeId: 42,
+          targetNodeId: 45,
+          relationshipType: "DERIVED_FROM",
           confidence: 0.95,
           reviewState: "AUTO_ACCEPTED",
           resolver: "filename_stem",
@@ -1071,6 +1089,10 @@ describe("AssetDetailPage companion files", () => {
     const lrfLink = screen.getByRole("link", { name: "DJI_0001.LRF" });
     expect(lrfLink).toHaveAttribute("href", "/assets/44");
     expect(section).toHaveTextContent("1 MB");
+
+    const aacLink = within(section).getByRole("link", { name: "DJI_0001.AAC" });
+    expect(aacLink).toHaveAttribute("href", "/assets/45");
+    expect(section).toHaveTextContent("4 KB");
   });
 
   it("renders no Companion files section when the video has no paired companions", async () => {

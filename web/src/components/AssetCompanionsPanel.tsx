@@ -4,14 +4,20 @@ import { formatBytes } from "../lib/formatBytes";
 
 const COMPANION_EXTENSIONS = new Set(["srt", "lrf", "xmp"]);
 const COMPANION_EDGE_TYPES = new Set(["PROXY_OF", "PROJECT_SIDECAR"]);
+// Match the video extensions used by the API's companion queries.
+const VIDEO_EXTENSIONS = new Set([
+  "3gp", "ari", "avi", "braw", "crm", "flv", "lrf", "m2ts", "m4v", "mkv",
+  "mov", "mp4", "mpeg", "mpg", "mts", "mxf", "r3d", "ts", "webm", "wmv",
+]);
 
-function isCompanionExt(fileExt: string): boolean {
-  return COMPANION_EXTENSIONS.has(fileExt.toLowerCase().replace(/^\./, ""));
+function normalizedExtension(fileExt: string): string {
+  return fileExt.toLowerCase().replace(/^\.+/, "");
 }
 
 /**
- * Lists companion files (.srt, .lrf, .xmp) linked from the current asset via
- * non-rejected PROXY_OF or PROJECT_SIDECAR edges in the already-loaded lineage response.
+ * Lists .srt, .lrf and .xmp companions linked by PROXY_OF or PROJECT_SIDECAR,
+ * plus .aac companions linked from a video by DERIVED_FROM. Lineage supplies
+ * the active edges, and rejected edges are ignored.
  */
 function selectCompanionAssets(assetId: number, lineage?: LineageResponse): Asset[] {
   if (!lineage) return [];
@@ -19,11 +25,11 @@ function selectCompanionAssets(assetId: number, lineage?: LineageResponse): Asse
   for (const node of lineage.nodes) {
     nodeById.set(node.id, node);
   }
+  const isVideo = VIDEO_EXTENSIONS.has(normalizedExtension(nodeById.get(assetId)?.fileExt ?? ""));
   const seen = new Set<number>();
   const companions: Asset[] = [];
   for (const edge of lineage.edges) {
     if (
-      !COMPANION_EDGE_TYPES.has(edge.relationshipType) ||
       edge.sourceNodeId !== assetId ||
       edge.reviewState === "REJECTED" ||
       seen.has(edge.targetNodeId)
@@ -31,7 +37,13 @@ function selectCompanionAssets(assetId: number, lineage?: LineageResponse): Asse
       continue;
     }
     const target = nodeById.get(edge.targetNodeId);
-    if (!target || !isCompanionExt(target.fileExt)) {
+    if (!target) {
+      continue;
+    }
+    const ext = normalizedExtension(target.fileExt);
+    const isSidecarOrProxy = COMPANION_EXTENSIONS.has(ext) && COMPANION_EDGE_TYPES.has(edge.relationshipType);
+    const isAudioCompanion = ext === "aac" && isVideo && edge.relationshipType === "DERIVED_FROM";
+    if (!isSidecarOrProxy && !isAudioCompanion) {
       continue;
     }
     seen.add(target.id);

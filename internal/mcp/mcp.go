@@ -57,7 +57,7 @@ type SearchAssetsInput struct {
 	LifecycleState       string   `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
 	StorageLocationID    int64    `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
 	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
-	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp) folded under a live parent"`
+	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp, .aac) folded under a live parent"`
 	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
 	Sort                 string   `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality (best quality score first, for culling; unscored assets last)"`
 	Tag                  string   `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
