@@ -21,7 +21,7 @@ import (
 // the Issue 10 clearing assertions.
 func newPasswordResetService(t *testing.T, ttl time.Duration) (*Service, *PasswordResetService, *db.DB) {
 	t.Helper()
-	svc, reset, database, _ := newPasswordResetServiceWithPath(t, ttl)
+	svc, reset, database, _ := newPasswordResetServiceWithPath(t, ttl, ServiceOptions{})
 	return svc, reset, database
 }
 
@@ -29,14 +29,14 @@ func newPasswordResetService(t *testing.T, ttl time.Duration) (*Service, *Passwo
 // database file's path, for the test that reads the login_audit rows
 // straight from the file (the generated query layer does not select the
 // details column).
-func newPasswordResetServiceWithPath(t *testing.T, ttl time.Duration) (*Service, *PasswordResetService, *db.DB, string) {
+func newPasswordResetServiceWithPath(t *testing.T, ttl time.Duration, opts ServiceOptions) (*Service, *PasswordResetService, *db.DB, string) {
 	t.Helper()
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "users.db")
 	database, err := db.Open(context.Background(), dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
-	svc := NewService(database, testSecretBase64, ServiceOptions{})
+	svc := NewService(database, testSecretBase64, opts)
 	reset := NewPasswordResetService(svc, PasswordResetServiceOptions{TokenTTL: ttl})
 	return svc, reset, database, dbPath
 }
@@ -84,15 +84,18 @@ func TestRequestPasswordReset_NoSuchUser_ReturnsFalse(t *testing.T) {
 }
 
 func TestRequestPasswordReset_HappyPath_MintsToken(t *testing.T) {
-	svc, reset, _ := newPasswordResetService(t, time.Hour)
+	const ttl = time.Hour
+	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	svc, reset, _, _ := newPasswordResetServiceWithPath(t, ttl, ServiceOptions{
+		Now: func() time.Time { return now },
+	})
 	_ = makeLocalUser(t, svc, "alice", "alice@example.com", "correct horse battery staple", true)
 	issue, ok, err := reset.RequestPasswordReset(context.Background(), "alice@example.com", "127.0.0.1", "test")
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.NotEmpty(t, issue.PlaintextToken, "operator-facing plaintext must be returned")
 	assert.Greater(t, issue.Token.ID, int64(0))
-	assert.Equal(t, int64(time.Now().Add(time.Hour).Unix()), issue.ExpiresAt.Unix(),
-		"ExpiresAt should be exactly TokenTTL from now; not tested on boundary but the field must be populated")
+	assert.Equal(t, now.Add(ttl), issue.ExpiresAt)
 }
 
 func TestRequestPasswordReset_DisabledUser_SilentlyIgnored(t *testing.T) {
@@ -376,7 +379,7 @@ func TestConfirmPasswordReset_BadTokenDoesNotRevoke(t *testing.T) {
 // reads the rows straight from the database file: the generated query
 // layer does not select the details column.
 func TestAdminResetPassword_PlaintextNeverReachesTheAuditTrail(t *testing.T) {
-	svc, reset, _, dbPath := newPasswordResetServiceWithPath(t, time.Hour)
+	svc, reset, _, dbPath := newPasswordResetServiceWithPath(t, time.Hour, ServiceOptions{})
 	id := makeLocalUser(t, svc, "alice", "alice@example.com", "old password", false)
 
 	result, err := reset.AdminResetPassword(context.Background(), id, "admin:bob", "127.0.0.1", "test")
