@@ -116,6 +116,9 @@ export function collectionHref(id: number, query: CollectionQuery): string {
 // not changed keeps its stored instant (another time zone would otherwise
 // shift and widen the range). A stored filter that does not survive the trip
 // through the list's URL (one this page does not know) is copied as it is.
+// So every key collectionHref writes, collectionQueryFromParams must read,
+// and the reverse: a key on one side only would be carried into every save,
+// with no way to clear it. The "every stored key" test holds them to that.
 export function keepStoredValues(next: CollectionQuery, stored: CollectionQuery): CollectionQuery {
   const href = collectionHref(0, stored);
   const listable = collectionQueryFromParams(new URLSearchParams(href.slice(href.indexOf("?"))), 0);

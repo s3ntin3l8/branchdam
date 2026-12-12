@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { CollectionQuery } from "../api/types";
 import { collectionHref, collectionQueryFromParams } from "./collectionParams";
 
 describe("collectionQueryFromParams", () => {
@@ -30,6 +31,39 @@ describe("collectionHref", () => {
     const params = new URLSearchParams(href.slice("/assets?".length));
     expect(params.get("collection")).toBe("12");
     expect(collectionQueryFromParams(params, 99)).toEqual(query);
+  });
+
+  // keepStoredValues relies on this. Required<> makes the typecheck fail here
+  // when CollectionQuery gains a key.
+  it("round-trips every stored key", () => {
+    const query: Required<CollectionQuery> = {
+      q: "tram",
+      smart: "sunset",
+      tag: "boat",
+      person: "Anna",
+      location: "Lisbon",
+      label: "Red",
+      cameraMake: "Sony",
+      cameraModel: "A7",
+      graphStatus: "linked",
+      lifecycleState: "ACTIVE",
+      storageLocationId: 3,
+      unlinkedOnly: true,
+      includeCompanions: true,
+      undescribed: true,
+      uploadedByUserId: 2,
+      capturedFrom: new Date(2025, 5, 1).toISOString(),
+      capturedTo: new Date(2025, 6, 1).toISOString(),
+      minRating: 4,
+      minQuality: 73,
+      hasMetadataConflicts: true,
+      minAltitude: "15.5",
+      maxAltitude: "120",
+      hdr: "hlg",
+      fps: "29.97",
+    };
+    const params = new URLSearchParams(collectionHref(1, query).slice("/assets?".length));
+    expect(collectionQueryFromParams(params, 0)).toEqual(query);
   });
 
   it("round-trips the undescribed filter", () => {
