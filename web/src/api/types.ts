@@ -1044,6 +1044,8 @@ export interface PairingAuditResponse {
   total: number;
 }
 
+export type AssetMediaType = "photo" | "video" | "audio";
+
 export interface AssetQueryParams {
   // The open smart collection: applies its hand-picked includes and
   // excludes on top of the filters.
@@ -1052,6 +1054,10 @@ export interface AssetQueryParams {
   offset?: number;
   cameraMake?: string;
   cameraModel?: string;
+  mediaType?: AssetMediaType;
+  // Inclusive duration bounds in whole seconds.
+  minDuration?: number;
+  maxDuration?: number;
   graphStatus?: Asset["graphStatus"];
   storageLocationId?: number;
   lifecycleState?: Asset["lifecycleState"];
@@ -1285,6 +1291,10 @@ export interface CollectionQuery {
   location?: string;
   cameraMake?: string;
   cameraModel?: string;
+  mediaType?: AssetMediaType;
+  // Inclusive duration bounds in whole seconds.
+  minDuration?: number;
+  maxDuration?: number;
   graphStatus?: string;
   lifecycleState?: string;
   storageLocationId?: number;

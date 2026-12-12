@@ -571,6 +571,12 @@ are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
 without the row (a still, or a clip not yet fully scanned) never matches. The
 asset detail page's frame rate and dynamic range rows link to the filtered list.
 
+The same list accepts `mediaType=photo|video|audio` using the media extension registry.
+`minDuration` and `maxDuration` are inclusive bounds in whole seconds read against the
+`ffprobe` `duration_seconds` row for video and audio. Files without the row are excluded
+when either bound is present. Both bounds are at least zero, and the maximum must exceed
+the minimum when both are supplied.
+
 The OCR worker writes a slate's `Scene`/`Take` pair under the same
 `XMP:Scene` / `XMP:TakeNumber` keys with `source = 'ocr_evidence'`
 (migration 00075 and [ocr.md](ocr.md)). `ListNodeMetadata` orders by source,
@@ -1091,7 +1097,8 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`).
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`,
+  `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata
   checks (`metadataFilterParams`). The capture bounds are RFC 3339 strings. The collection

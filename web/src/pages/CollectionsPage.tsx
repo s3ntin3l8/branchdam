@@ -195,6 +195,9 @@ function describeQuery(query: CollectionQuery): string {
   const captureRange = describeCaptureRange(query);
   if (captureRange) parts.push(captureRange);
   if (query.tag) parts.push(`#${query.tag}`);
+  if (query.mediaType) parts.push({ photo: "photos", video: "videos", audio: "audio" }[query.mediaType]);
+  if (query.minDuration !== undefined) parts.push(`length ≥ ${query.minDuration} s`);
+  if (query.maxDuration !== undefined) parts.push(`length ≤ ${query.maxDuration} s`);
   if (query.cameraMake) parts.push(query.cameraMake);
   if (query.cameraModel) parts.push(query.cameraModel);
   if (query.graphStatus) parts.push(query.graphStatus.toLowerCase().replace("_", " "));

@@ -48,11 +48,12 @@ var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": 
 // listFilterField is one ListAssetsInput query param, with the rules
 // Huma enforces from its struct tags.
 type listFilterField struct {
-	index     int
-	kind      reflect.Kind
-	maxLength int
-	enum      []string
-	min, max  *float64
+	index       int
+	kind        reflect.Kind
+	optionalInt bool
+	maxLength   int
+	enum        []string
+	min, max    *float64
 }
 
 // listFilterFields maps every ListAssetsInput query param to its rules.
@@ -68,6 +69,10 @@ var listFilterFields = func() map[string]listFilterField {
 			continue
 		}
 		f := listFilterField{index: i, kind: sf.Type.Kind()}
+		if sf.Type == reflect.TypeFor[durationParam]() {
+			f.kind = reflect.Int64
+			f.optionalInt = true
+		}
 		switch f.kind {
 		case reflect.String, reflect.Int64, reflect.Bool:
 		default:
@@ -126,7 +131,15 @@ func checkListFilters(in *ListAssetsInput) error {
 		if listParamsUnstored[name] {
 			continue
 		}
-		if err := checkListField(name, f, rv.Field(f.index)); err != nil {
+		v := rv.Field(f.index)
+		if f.optionalInt {
+			bound := v.Interface().(durationParam)
+			if !bound.Valid {
+				continue
+			}
+			v = reflect.ValueOf(bound.Int64)
+		}
+		if err := checkListField(name, f, v); err != nil {
 			return err
 		}
 	}
@@ -185,7 +198,11 @@ func validateListParams(params map[string]any) (ListAssetsInput, error) {
 			if n < 0 {
 				return ListAssetsInput{}, huma.Error422UnprocessableEntity(name + " must be >= 0")
 			}
-			field.SetInt(n)
+			if f.optionalInt {
+				field.Set(reflect.ValueOf(durationFromPointer(&n)))
+			} else {
+				field.SetInt(n)
+			}
 		}
 	}
 	if err := checkListFilters(&in); err != nil {
@@ -216,8 +233,7 @@ func jsonInt(raw any) (int64, bool) {
 }
 
 // listParamsMap is the stored form of in's filters: every non-zero
-// filter field under its query name. Zero values mean "no filter" in the
-// list handler, so dropping them keeps the stored query minimal.
+// filter field under its query name, plus any explicitly set duration bound.
 func listParamsMap(in ListAssetsInput) map[string]any {
 	out := map[string]any{}
 	rv := reflect.ValueOf(in)
@@ -226,6 +242,12 @@ func listParamsMap(in ListAssetsInput) map[string]any {
 			continue
 		}
 		v := rv.Field(f.index)
+		if f.optionalInt {
+			if bound := v.Interface().(durationParam); bound.Valid {
+				out[name] = bound.Int64
+			}
+			continue
+		}
 		if v.IsZero() {
 			continue
 		}

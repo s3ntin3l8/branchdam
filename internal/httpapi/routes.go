@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -614,6 +616,29 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 	return dto
 }
 
+// durationParam lets Huma expose an optional integer query parameter and
+// distinguish an omitted bound from an explicit zero.
+type durationParam sql.NullInt64
+
+func (p durationParam) Schema(r huma.Registry) *huma.Schema {
+	return huma.SchemaFromType(r, reflect.TypeOf(p.Int64))
+}
+
+func (p *durationParam) Receiver() reflect.Value {
+	return reflect.ValueOf(&p.Int64).Elem()
+}
+
+func (p *durationParam) OnParamSet(isSet bool, _ any) {
+	p.Valid = isSet
+}
+
+func durationFromPointer(seconds *int64) durationParam {
+	if seconds == nil {
+		return durationParam{}
+	}
+	return durationParam{Int64: *seconds, Valid: true}
+}
+
 type ListAssetsInput struct {
 	Limit             int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	Offset            int64  `query:"offset" default:"0" minimum:"0"`
@@ -624,6 +649,11 @@ type ListAssetsInput struct {
 	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool   `query:"unlinkedOnly"`
 	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac) that are normally folded under a live parent"`
+
+	MediaType   string        `query:"mediaType" enum:"photo,video,audio"`
+	MinDuration durationParam `query:"minDuration" minimum:"0" doc:"Minimum duration in seconds (inclusive)"`
+	MaxDuration durationParam `query:"maxDuration" minimum:"0" doc:"Maximum duration in seconds (inclusive); greater than minDuration when both are set"`
+
 	// UploadedByUserID, when > 0, restricts the list to assets the
 	// given user uploaded (media_nodes.uploaded_by_user_id). The SPA's
 	// "My uploads" filter pins it to the request's own id via the
@@ -724,9 +754,9 @@ func assetFTSQuery(q string) sql.NullString {
 	return sql.NullString{String: strings.Join(terms, " AND "), Valid: true}
 }
 
-// metadataFilters are the capture-range, rating, label and quality filters in the
-// nullable form the list queries take.
+// metadataFilters holds the metadata filters in the nullable form the list queries take.
 type metadataFilters struct {
+	minDuration, maxDuration sql.NullInt64
 	capturedFrom, capturedTo sql.NullInt64
 	minRating                sql.NullInt64
 	label                    sql.NullString
@@ -743,6 +773,13 @@ type metadataFilters struct {
 // because the MCP backend calls handleListAssets directly.
 func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	f := metadataFilters{hasMetadataConflicts: in.HasMetadataConflicts}
+	f.minDuration, f.maxDuration = sql.NullInt64(in.MinDuration), sql.NullInt64(in.MaxDuration)
+	if (f.minDuration.Valid && f.minDuration.Int64 < 0) || (f.maxDuration.Valid && f.maxDuration.Int64 < 0) {
+		return f, huma.Error422UnprocessableEntity("duration bounds must be >= 0")
+	}
+	if f.minDuration.Valid && f.maxDuration.Valid && f.maxDuration.Int64 <= f.minDuration.Int64 {
+		return f, huma.Error422UnprocessableEntity("maxDuration must be greater than minDuration")
+	}
 	parse := func(name, v string) (sql.NullInt64, error) {
 		v = strings.TrimSpace(v)
 		if v == "" {
@@ -947,6 +984,7 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
@@ -954,6 +992,7 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
@@ -1030,6 +1069,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey,
+			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
@@ -1049,6 +1089,9 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Smart:                f.smart,
 		Transcript:           f.transcript,
 		IncludeCompanions:    f.includeCompanions,
+		MediaExtensions:      f.mediaExtensions,
+		MinDuration:          f.meta.minDuration,
+		MaxDuration:          f.meta.maxDuration,
 		Collection:           f.collection,
 		HandPickedOnly:       f.handPickedOnly,
 		Sort:                 f.sortKey,
@@ -1099,6 +1142,7 @@ type assetFilters struct {
 	// above, so the list query needs no second match parameter.
 	ocrSources        map[int64]int64
 	includeCompanions bool
+	mediaExtensions   sql.NullString
 	sortKey           string
 	// collection is the collection whose hand-picked lists apply, NULL for
 	// none; handPickedOnly turns the filter part off for a collection with
@@ -1120,6 +1164,25 @@ func (f assetFilters) hasFilters() bool {
 func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	var f assetFilters
 	f.includeCompanions = in.IncludeCompanions
+	var extensions []string
+	switch in.MediaType {
+	case "":
+	case "photo":
+		extensions = mediatype.PhotoExtensions()
+	case "video":
+		extensions = mediatype.VideoExtensions()
+	case "audio":
+		extensions = mediatype.AudioExtensions()
+	default:
+		return f, huma.Error422UnprocessableEntity("mediaType must be one of photo, video, audio")
+	}
+	if extensions != nil {
+		encoded, err := json.Marshal(extensions)
+		if err != nil {
+			return f, huma.Error500InternalServerError("encode media extensions", err)
+		}
+		f.mediaExtensions = sql.NullString{String: string(encoded), Valid: true}
+	}
 	if in.LifecycleState != "" {
 		f.lifecycleState = sql.NullString{String: in.LifecycleState, Valid: true}
 	}
@@ -1168,6 +1231,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
@@ -1181,6 +1245,9 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Smart:                f.smart,
 		Transcript:           f.transcript,
 		IncludeCompanions:    f.includeCompanions,
+		MediaExtensions:      f.mediaExtensions,
+		MinDuration:          f.meta.minDuration,
+		MaxDuration:          f.meta.maxDuration,
 		Collection:           f.collection,
 		HandPickedOnly:       f.handPickedOnly,
 		CapturedFrom:         f.meta.capturedFrom,

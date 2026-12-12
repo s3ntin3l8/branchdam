@@ -11,9 +11,11 @@ import {
   altitudeFromParams,
   collectionHref,
   collectionQueryFromParams,
+  durationFromParams,
   fpsFromParams,
   hdrFromParams,
   keepStoredValues,
+  mediaTypeFromParams,
   minQualityFromParams,
 } from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
@@ -105,11 +107,27 @@ function isVideo(a: Asset): boolean {
 
 type SearchMode = "words" | "smart";
 
+const MEDIA_TYPE_OPTIONS = [
+  { value: "", label: "All" },
+  { value: "photo", label: "Photos" },
+  { value: "video", label: "Videos" },
+  { value: "audio", label: "Audio" },
+] as const;
+
+const DURATION_FIELDS = [
+  { key: "minDuration", label: "Min length" },
+  { key: "maxDuration", label: "Max length" },
+] as const;
+
 export default function AssetListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const cameraMake = searchParams.get("cameraMake") || "";
   const cameraModel = searchParams.get("cameraModel") || "";
+  const mediaType = mediaTypeFromParams(searchParams);
+  const showDurationFilters = mediaType === "video" || mediaType === "audio";
+  const { minLength, maxLength, minDuration, maxDuration, invalidMin, invalidMax, invalidRange } = durationFromParams(searchParams);
+  const invalidDuration = invalidMin || invalidMax || invalidRange;
   const graphStatus = (searchParams.get("graphStatus") as Asset["graphStatus"]) || "";
   const rawStorageLocationId = Number(searchParams.get("storageLocationId"));
   // A malformed ?storageLocationId= must not reach the API as NaN.
@@ -213,6 +231,9 @@ export default function AssetListPage() {
   const currentBulkFilter: BulkAssetFilter = {
     cameraMake: cameraMake || undefined,
     cameraModel: cameraModel || undefined,
+    mediaType,
+    minDuration,
+    maxDuration,
     graphStatus: graphStatus || undefined,
     storageLocationId,
     lifecycleState: lifecycleState || undefined,
@@ -250,7 +271,7 @@ export default function AssetListPage() {
     limit: PAGE_SIZE,
     offset,
     ...filterQuery,
-  });
+  }, { enabled: !invalidDuration });
   // A 503 is smart search being off, its engine unreachable or its index
   // still loading: an inline notice, not a broken page.
   const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
@@ -260,8 +281,9 @@ export default function AssetListPage() {
   const cameraMakes = facetsData?.cameraMakes ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
   const locations = locsData?.locations ?? [];
-  const assets = useMemo(() => data?.assets ?? [], [data?.assets]);
-  const total = data?.total ?? 0;
+  const listedAssets = useMemo(() => data?.assets ?? [], [data?.assets]);
+  const assets = invalidDuration ? [] : listedAssets;
+  const total = invalidDuration ? 0 : data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
@@ -602,8 +624,9 @@ export default function AssetListPage() {
     setSearchParams(nextParams);
   };
 
+  const hasDurationFilter = invalidDuration || minDuration !== undefined || maxDuration !== undefined;
   const hasNonLifecycleFilters = Boolean(
-    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || label || hdr || fps || hasMetadataConflicts || cameraMake || cameraModel || graphStatus || storageLocationId || unlinkedOnly || includeCompanions || undescribed || effectiveMyUploads || urlUploadedBy
+    q || smart || tag || location || person || capturedFrom || capturedTo || minRating || minQuality || minAltitude || maxAltitude || mediaType || hasDurationFilter || label || hdr || fps || hasMetadataConflicts || cameraMake || cameraModel || graphStatus || storageLocationId || unlinkedOnly || includeCompanions || undescribed || effectiveMyUploads || urlUploadedBy
   );
   const hasActiveFilters = hasNonLifecycleFilters || Boolean(lifecycleState);
   // "Empty trash" deletes every trashed asset the caller may delete, with
@@ -700,12 +723,12 @@ export default function AssetListPage() {
               Empty trash
             </button>
           )}
-          <ExportMetadataMenu filterQuery={filterQuery} selectedIds={Array.from(selectedIds)} />
+          {!invalidDuration && <ExportMetadataMenu filterQuery={filterQuery} selectedIds={Array.from(selectedIds)} />}
           {hasActiveFilters && (
             <button
               type="button"
               onClick={() => setSaving(true)}
-              disabled={myUploadsPending}
+              disabled={myUploadsPending || invalidDuration}
               className="disabled:opacity-50 text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
             >
               Save as collection
@@ -742,7 +765,7 @@ export default function AssetListPage() {
               <button
                 type="button"
                 onClick={saveToCollection}
-                disabled={myUploadsPending || updateCollection.isPending}
+                disabled={myUploadsPending || updateCollection.isPending || invalidDuration}
                 className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
               >
                 {updateCollection.isPending ? "Saving…" : `Save to ${openCollection.name}`}
@@ -768,7 +791,7 @@ export default function AssetListPage() {
       {saving && (
         <SaveCollectionDialog
           query={collectionQueryFromParams(searchParams, myUserID)}
-          filtersPending={myUploadsPending}
+          filtersPending={myUploadsPending || invalidDuration}
           onClose={() => setSaving(false)}
           onSaved={(id) => {
             setSaving(false);
@@ -869,6 +892,55 @@ export default function AssetListPage() {
           </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+          <div>
+            <div id="media-type-label" className="mb-1 text-neutral-400">Type</div>
+            <div role="group" aria-labelledby="media-type-label" className="inline-flex max-w-full rounded border border-neutral-700 bg-neutral-800 p-0.5">
+              {MEDIA_TYPE_OPTIONS.map(({ value, label }) => {
+                const active = (mediaType ?? "") === value;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateFilters(
+                      value === "video" || value === "audio"
+                        ? { mediaType: value }
+                        : { mediaType: value, minDuration: null, maxDuration: null },
+                    )}
+                    className={`rounded px-2 py-1 focus-visible:outline focus-visible:outline-indigo-400 ${
+                      active ? "bg-indigo-950 text-indigo-300" : "text-neutral-300 hover:bg-neutral-700"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {showDurationFilters && DURATION_FIELDS.map(({ key, label }) => {
+            const isMin = key === "minDuration";
+            const invalid = invalidRange || (isMin ? invalidMin : invalidMax);
+            return (
+              <div key={key}>
+                <label htmlFor={key} className="block text-neutral-400 mb-1">{label}</label>
+                <input
+                  id={key}
+                  type="text"
+                  placeholder={isMin ? "e.g. 30s" : "e.g. 1:30"}
+                  value={isMin ? minLength : maxLength}
+                  onChange={(e) => updateFilters({ [key]: e.target.value })}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={invalid ? "duration-filter-error" : undefined}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+                />
+              </div>
+            );
+          })}
+          {invalidDuration && (
+            <p id="duration-filter-error" role="status" className="col-span-full text-sm text-red-400">
+              {invalidRange ? "Max length must be greater than min length." : "Enter a length like 30s, 2m or 1:30."}
+            </p>
+          )}
           {/* Camera Make */}
           <div>
             <label htmlFor="camera-make-filter" className="block text-neutral-400 mb-1">Camera Make</label>
@@ -1302,7 +1374,7 @@ export default function AssetListPage() {
         </p>
       )}
 
-      {isLoading ? (
+      {invalidDuration ? null : isLoading ? (
         <div className="p-6 text-neutral-400">Loading assets…</div>
       ) : smartUnavailable ? (
         <div role="alert" className="rounded-lg border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300">

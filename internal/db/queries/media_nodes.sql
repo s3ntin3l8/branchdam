@@ -62,6 +62,9 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
                    CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
+                   CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
+                   CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -79,6 +82,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -243,6 +254,9 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
                    CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
+                   CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
+                   CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -259,6 +273,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -403,6 +425,9 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
                    CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
+                   CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
+                   CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions,
                    CAST(sqlc.arg('sort') AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
@@ -438,6 +463,14 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (media_nodes.graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
   AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -590,6 +623,9 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
                    CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
+                   CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
+                   CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -624,6 +660,14 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (media_nodes.graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
   AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
