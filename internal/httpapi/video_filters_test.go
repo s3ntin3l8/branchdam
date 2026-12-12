@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 // TestListAssetsVideoProductionFilters covers hdr and fps (#785): both are
@@ -179,4 +181,133 @@ func TestListAssetsVideoProductionFilters(t *testing.T) {
 	assert.EqualValues(t, hlg2997, assets[0]["id"])
 	bad := callMCP(t, session, "search_assets", map[string]any{"hdr": "dolby"})
 	assert.True(t, bad.IsError, "hdr=dolby should be an error")
+}
+
+func TestAssetMediaTypeAndDurationFilters(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	readToken, _, err := patSvc.Mint(ctx, userID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	files := []struct {
+		ext, duration string
+		id            int64
+	}{
+		{ext: ".MP4", duration: "30"},
+		{ext: "mov", duration: "20"},
+		{ext: ".lrf", duration: "45.5"},
+		{ext: "braw", duration: "60"},
+		{ext: ".jpg"},
+		{ext: "arw"},
+		{ext: "aac", duration: "0"},
+	}
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "trip", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i := range files {
+			f := &files[i]
+			name := fmt.Sprintf("trip-%d", i)
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: name, StorageLocationID: loc.ID, FilePath: root + "/" + name,
+				FileName: name, FileExt: f.ext, IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			f.id = node.ID
+			if f.duration != "" {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: node.ID, Source: "ffprobe", Key: "duration_seconds", Value: f.duration,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		// Metadata with the same key from another source is ignored.
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: files[4].id, Source: "exiftool", Key: "duration_seconds", Value: "60",
+		})
+	}))
+	mp4, mov, lrf, braw, jpg, raw, aac := files[0].id, files[1].id, files[2].id, files[3].id, files[4].id, files[5].id, files[6].id
+
+	// High-scoring stills and short clips must be filtered out before
+	// ranking, or they consume the result cap and hide eligible clips.
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.18, MaxResults: 1}
+	index := smartsearch.NewIndex()
+	index.Reset(model)
+	for id, score := range map[int64]float64{jpg: 0.99, mov: 0.95, mp4: 0.8, lrf: 0.6} {
+		require.NoError(t, index.Set(model, id, []smartsearch.Frame{{Vec: scoreVec(score)}}))
+	}
+	srv.smartSearch = smartsearch.NewSearcher(index, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder { return &fakeCLIP{} })
+	handler := srv.Handler()
+
+	assertList := func(t *testing.T, path string, want ...int64) {
+		t.Helper()
+		out := getJSON[collectionAssetsOut](t, handler, withSessionCookie(http.MethodGet, path, cookie, nil))
+		var ids []int64
+		for _, asset := range out.Assets {
+			ids = append(ids, asset.ID)
+		}
+		assert.ElementsMatch(t, want, ids)
+		assert.EqualValues(t, len(want), out.Total)
+	}
+	for _, tc := range []struct {
+		query string
+		want  []int64
+	}{
+		{"mediaType=video", []int64{mp4, mov, lrf, braw}},
+		{"q=trip&mediaType=video", []int64{mp4, mov, lrf, braw}},
+		{"mediaType=photo", []int64{jpg, raw}},
+		{"minDuration=30", []int64{mp4, lrf, braw}},
+		{"minDuration=0", []int64{mp4, mov, lrf, braw, aac}},
+		{"maxDuration=0", []int64{aac}},
+		{"mediaType=video&minDuration=30&maxDuration=45", []int64{mp4}},
+		{"lifecycleState=ACTIVE&q=trip&mediaType=video&minDuration=30", []int64{mp4, lrf, braw}},
+		{"smart=trip&mediaType=video&minDuration=30", []int64{mp4}},
+		{"smart=trip&lifecycleState=ACTIVE&mediaType=video&minDuration=30", []int64{mp4}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			assertList(t, "/api/v1/assets?"+tc.query, tc.want...)
+		})
+	}
+	for _, bad := range []string{"mediaType=image", "minDuration=30&maxDuration=30", "minDuration=30&maxDuration=20", "minDuration=0&maxDuration=0", "minDuration=-1", "maxDuration=1.5"} {
+		rr := doCollection(t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?"+bad, cookie, nil))
+		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
+	}
+
+	t.Run("collection", func(t *testing.T) {
+		collection := getJSON[collectionDTO](t, handler, withSessionCookie(http.MethodPost, "/api/v1/collections", cookie,
+			[]byte(`{"name":"Long trip clips","query":{"mediaType":"video","minDuration":30}}`)))
+		assert.Equal(t, map[string]any{"mediaType": "video", "minDuration": float64(30)}, collection.Query)
+		path := fmt.Sprintf("/api/v1/collections/%d", collection.ID)
+		assertList(t, path+"/assets", mp4, lrf, braw)
+		count := getJSON[collectionCountOut](t, handler, withSessionCookie(http.MethodGet, path+"/count", cookie, nil))
+		assert.EqualValues(t, 3, count.Total)
+	})
+
+	t.Run("bulk", func(t *testing.T) {
+		rr := doCollection(t, handler, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", cookie,
+			[]byte(`{"filter":{"mediaType":"audio"},"operations":{"addTags":["trip-audio"]}}`)))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertList(t, "/api/v1/assets?tag=trip-audio", aac)
+	})
+
+	t.Run("MCP", func(t *testing.T) {
+		session := dialMCP(t, handler, readToken)
+		search := callMCP(t, session, "search_assets", map[string]any{
+			"mediaType": "video", "minDuration": 30, "maxDuration": 45,
+		})
+		require.False(t, search.IsError, "search: %s", mcpText(search))
+		assets := structuredSlice(t, search, "assets")
+		require.Len(t, assets, 1)
+		assert.EqualValues(t, mp4, assets[0]["id"])
+	})
 }

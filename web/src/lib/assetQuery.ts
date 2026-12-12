@@ -9,6 +9,9 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.collection) qs.set("collection", String(params.collection));
   if (params.cameraMake) qs.set("cameraMake", params.cameraMake);
   if (params.cameraModel) qs.set("cameraModel", params.cameraModel);
+  if (params.mediaType) qs.set("mediaType", params.mediaType);
+  if (params.minDuration !== undefined) qs.set("minDuration", String(params.minDuration));
+  if (params.maxDuration !== undefined) qs.set("maxDuration", String(params.maxDuration));
   if (params.graphStatus) qs.set("graphStatus", params.graphStatus);
   if (params.storageLocationId) qs.set("storageLocationId", String(params.storageLocationId));
   if (params.lifecycleState) qs.set("lifecycleState", params.lifecycleState);

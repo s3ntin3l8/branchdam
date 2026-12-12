@@ -36,6 +36,9 @@ const (
 type BulkAssetFilter struct {
 	CameraMake           string   `json:"cameraMake,omitempty"`
 	CameraModel          string   `json:"cameraModel,omitempty"`
+	MediaType            string   `json:"mediaType,omitempty" enum:"photo,video,audio"`
+	MinDuration          *int64   `json:"minDuration,omitempty" minimum:"0"`
+	MaxDuration          *int64   `json:"maxDuration,omitempty" minimum:"0"`
 	GraphStatus          string   `json:"graphStatus,omitempty"`
 	StorageLocationID    int64    `json:"storageLocationId,omitempty"`
 	LifecycleState       string   `json:"lifecycleState,omitempty"`
@@ -249,6 +252,9 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	listIn := ListAssetsInput{
 		CameraMake:           filter.CameraMake,
 		CameraModel:          filter.CameraModel,
+		MediaType:            filter.MediaType,
+		MinDuration:          durationFromPointer(filter.MinDuration),
+		MaxDuration:          durationFromPointer(filter.MaxDuration),
 		GraphStatus:          filter.GraphStatus,
 		StorageLocationID:    filter.StorageLocationID,
 		LifecycleState:       filter.LifecycleState,
@@ -287,11 +293,13 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	if !f.hasFilters() {
 		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
+			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
+			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,

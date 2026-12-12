@@ -1120,6 +1120,47 @@ func TestFFProbeVideoFixturePersistsThroughScan(t *testing.T) {
 	}
 }
 
+func TestScanPersistsAudioDuration(t *testing.T) {
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+	writeProbe := []byte(`#!/bin/sh
+printf '%s\n' '{"format":{"format_name":"wav","duration":"90.25"},"streams":[{"codec_type":"audio","codec_name":"pcm_s16le"}]}'
+`)
+	if err := os.WriteFile(filepath.Join(binDir, "ffprobe"), writeProbe, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "recorder.wav")
+	writeFile(t, path, "audio fixture")
+	database := openTestDB(t)
+	locationID := seedPipelineLocation(t, database, root)
+	deps := scanTestDeps(t, database, root, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-export", RootPath: root, Tier: "TIER2_EXPORTS"}
+
+	jobID, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+		t.Fatalf("scan job state = %q (last_error=%v)", job.State, job.LastError)
+	}
+	node := mustGetLiveNode(t, database, path)
+	rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.Source == "ffprobe" && row.Key == "duration_seconds" && row.Value == "90.25" {
+			return
+		}
+	}
+	t.Fatalf("audio duration was not persisted: %+v", rows)
+}
+
 func TestScanProbesMXF(t *testing.T) {
 	binDir := t.TempDir()
 	callLog := filepath.Join(binDir, "ffprobe-call")

@@ -1391,7 +1391,7 @@ func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Lo
 
 // probeFile is the CPU- and subprocess-bound second half of processFile:
 // exiftool metadata, the image or video perceptual hash, and ffprobe for
-// videos, each under its own probeTimeout budget. Its failures are logged and
+// video and audio, each under its own probeTimeout budget. Its failures are logged and
 // degrade gracefully (spec directive 9.4) -- it returns nothing, so a single
 // unreadable tag or a missing ffmpeg never fails the file. It runs on the
 // probe pool's worker, outside any database transaction.
@@ -1442,7 +1442,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 		}
 	}
 
-	if deps.Prober != nil && deps.Prober.HasFFProbe() && mediatype.IsVideo(ext) {
+	if deps.Prober != nil && deps.Prober.HasFFProbe() && (mediatype.IsVideo(ext) || mediatype.IsAudio(ext)) {
 		// spec directive 9.4: ffprobe failure is logged and the file still
 		// indexes -- same graceful-degradation rule as the Exif call.
 		ffCtx, cancel := context.WithTimeout(ctx, probeTimeout)
