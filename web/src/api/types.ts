@@ -186,6 +186,11 @@ export interface Asset {
   displayWidth?: number;
   displayHeight?: number;
   durationSec?: number;
+  // hasMetadataConflicts: the file and its sidecar disagree on a value;
+  // companionCount: companion files folded under the asset. Set by the asset
+  // list only; absent when false or zero.
+  hasMetadataConflicts?: boolean;
+  companionCount?: number;
   // smartMatch is set on a smart (semantic) search result: cosine
   // similarity of the query to the best frame, and that frame's offset.
   smartMatch?: SmartMatch;

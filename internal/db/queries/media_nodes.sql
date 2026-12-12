@@ -1751,3 +1751,22 @@ WHERE m.filename_stem >= sqlc.arg(stem_from)
   AND instr(m.file_path, sqlc.arg(folder_segment)) > 0
 ORDER BY m.filename_stem, m.id
 LIMIT 8;
+
+-- name: ListMetadataConflictIDs :many
+-- Returns the subset of node_ids (JSON array) with at least one recorded
+-- metadata conflict (the hasMetadataConflicts list filter's condition).
+SELECT DISTINCT nm.node_id
+FROM node_metadata nm
+WHERE nm.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND nm.source = 'internal'
+  AND nm.key GLOB 'internal:conflict:*';
+
+-- name: ListCompanionCounts :many
+-- The number of companions of each node in node_ids (JSON array) that has
+-- any. Trashed and archived companions are not counted.
+SELECT comp.parent_id, COUNT(DISTINCT comp.node_id) AS companions
+FROM companion_nodes AS comp
+JOIN media_nodes n ON n.id = comp.node_id
+WHERE comp.parent_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+GROUP BY comp.parent_id;

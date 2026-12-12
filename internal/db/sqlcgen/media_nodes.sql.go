@@ -1354,6 +1354,45 @@ func (q *Queries) ListCameraModelFacets(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listCompanionCounts = `-- name: ListCompanionCounts :many
+SELECT comp.parent_id, COUNT(DISTINCT comp.node_id) AS companions
+FROM companion_nodes AS comp
+JOIN media_nodes n ON n.id = comp.node_id
+WHERE comp.parent_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+GROUP BY comp.parent_id
+`
+
+type ListCompanionCountsRow struct {
+	ParentID   int64
+	Companions int64
+}
+
+// The number of companions of each node in node_ids (JSON array) that has
+// any. Trashed and archived companions are not counted.
+func (q *Queries) ListCompanionCounts(ctx context.Context, nodeIds string) ([]ListCompanionCountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCompanionCounts, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanionCountsRow{}
+	for rows.Next() {
+		var i ListCompanionCountsRow
+		if err := rows.Scan(&i.ParentID, &i.Companions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanionMastersByCreatorAgent = `-- name: ListCompanionMastersByCreatorAgent :many
 SELECT m.id, m.file_path, m.file_name
 FROM media_nodes m
@@ -2839,6 +2878,39 @@ func (q *Queries) ListMediaNodesForRepath(ctx context.Context, storageLocationID
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMetadataConflictIDs = `-- name: ListMetadataConflictIDs :many
+SELECT DISTINCT nm.node_id
+FROM node_metadata nm
+WHERE nm.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND nm.source = 'internal'
+  AND nm.key GLOB 'internal:conflict:*'
+`
+
+// Returns the subset of node_ids (JSON array) with at least one recorded
+// metadata conflict (the hasMetadataConflicts list filter's condition).
+func (q *Queries) ListMetadataConflictIDs(ctx context.Context, nodeIds string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listMetadataConflictIDs, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

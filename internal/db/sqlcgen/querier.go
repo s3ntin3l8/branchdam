@@ -1026,6 +1026,9 @@ type Querier interface {
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
 	ListClockOffsetBatch(ctx context.Context, arg ListClockOffsetBatchParams) ([]ListClockOffsetBatchRow, error)
+	// The number of companions of each node in node_ids (JSON array) that has
+	// any. Trashed and archived companions are not counted.
+	ListCompanionCounts(ctx context.Context, nodeIds string) ([]ListCompanionCountsRow, error)
 	// Lists companion edges from source_node_id ?1 (active non-REJECTED edges to
 	// companions, plus any REJECTED companion edges) so commitVersionCollision can
 	// carry them over to the successor without downgrading CONFIRMED or
@@ -1389,6 +1392,9 @@ type Querier interface {
 	// Lists all non-archived media nodes on a storage location for re-path planning.
 	// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
 	ListMediaNodesForRepath(ctx context.Context, storageLocationID int64) ([]ListMediaNodesForRepathRow, error)
+	// Returns the subset of node_ids (JSON array) with at least one recorded
+	// metadata conflict (the hasMetadataConflicts list filter's condition).
+	ListMetadataConflictIDs(ctx context.Context, nodeIds string) ([]int64, error)
 	// Pillar 5 move detection: a file vanished (lifecycle_state='MISSING') and
 	// a new file elsewhere hashes the same -- likely the same file, moved.
 	// Returns a few candidates (oldest first); the caller decides which one is

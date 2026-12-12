@@ -27,6 +27,38 @@
       "settle": "[role=\"group\"][aria-label=\"Visible columns\"]"
     },
     {
+      "name": "assets-grid",
+      "path": "/assets?view=grid",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]"
+    },
+    {
+      "name": "assets-grid-selected",
+      "path": "/assets?view=grid",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[data-testid=\"asset-tile\"] input >> nth=0" },
+        { "click": "[data-testid=\"asset-tile\"] input >> nth=1" }
+      ],
+      "settle": "[aria-label=\"Bulk selection actions\"]"
+    },
+    {
+      "name": "assets-grid-search",
+      "path": "/assets?view=grid&q=Gondel",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]:has-text(\"Gondel\")"
+    },
+    {
+      "name": "assets-grid-mobile",
+      "path": "/assets?view=grid",
+      "viewports": ["mobile"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]"
+    },
+    {
       "name": "assets-orphaned-companion",
       "path": "/assets?q=DSC01305.ARW.xmp",
       "tags": ["check"],

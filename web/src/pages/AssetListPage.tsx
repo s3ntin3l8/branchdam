@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, Link } from "react-router";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
@@ -34,6 +34,10 @@ import type {
 import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
 import { formatMediaTime } from "../lib/videoMetadata";
+import AssetGrid from "../components/AssetGrid";
+import AssetViewControls from "../components/AssetViewControls";
+import { assetViewFrom, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
+import { scrollParentOf } from "../lib/scrollParent";
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -82,17 +86,6 @@ function sameFps(a: string, b: string): boolean {
 // invariant 1 and relinks itself if the file reappears.
 function canTrash(a: Asset): boolean {
   return a.lifecycleState !== "ARCHIVED" && a.lifecycleState !== "TRASHED" && a.lifecycleState !== "MISSING";
-}
-
-// The video extensions the smart search worker samples frames from
-// (internal/db/queries/smart_search.sql). A still matches as a whole, so
-// only a video's match carries a meaningful frame time.
-const VIDEO_EXTENSIONS = new Set([
-  "mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "mts", "m2ts", "ts", "3gp", "flv", "mpg", "mpeg", "mxf",
-]);
-
-function isVideo(a: Asset): boolean {
-  return VIDEO_EXTENSIONS.has(a.fileExt.toLowerCase().replace(/^\./, ""));
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -212,6 +205,13 @@ export default function AssetListPage() {
 
   const offset = (page - 1) * PAGE_SIZE;
 
+  // ?view= names the view, so a shared link opens in it; without it, the
+  // browser's last choice applies.
+  const view: AssetView = assetViewFrom(searchParams.get("view")) ?? storedAssetView() ?? "table";
+  const grid = view === "grid";
+  const [rowHeight, setRowHeight] = useState(storedRowHeight);
+  const { key: historyKey } = useLocation();
+
   const { data: facetsData } = useAssetFacets();
   const { data: locsData } = useStorageLocations();
   const { data: meData, isPending: mePending } = useMe();
@@ -297,11 +297,15 @@ export default function AssetListPage() {
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
   };
-  const { data, isLoading, isError, error } = useAssets({
+  const paged = useAssets({
     limit: PAGE_SIZE,
     offset,
     ...filterQuery,
-  }, { enabled: !invalidDuration });
+  }, { enabled: !invalidDuration && !grid });
+  const infinite = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && grid });
+  const { isLoading, error } = grid ? infinite : paged;
+  // A failed next page keeps the loaded ones on screen.
+  const isError = grid ? infinite.isError && !infinite.data : paged.isError;
   // A 503 is smart search being off, its engine unreachable or its index
   // still loading: an inline notice, not a broken page.
   const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
@@ -311,9 +315,20 @@ export default function AssetListPage() {
   const cameraMakes = facetsData?.cameraMakes ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
   const locations = locsData?.locations ?? [];
-  const listedAssets = useMemo(() => data?.assets ?? [], [data?.assets]);
+  const listedAssets = useMemo(() => {
+    if (!grid) return paged.data?.assets ?? [];
+    // Assets added or removed between two page requests shift the offsets,
+    // so a row can arrive twice.
+    const seen = new Set<number>();
+    return (infinite.data?.pages ?? [])
+      .flatMap((p) => p.assets)
+      .filter((a) => !seen.has(a.id) && seen.add(a.id));
+  }, [grid, paged.data?.assets, infinite.data?.pages]);
   const assets = invalidDuration ? [] : listedAssets;
-  const total = invalidDuration ? 0 : data?.total ?? 0;
+  const listTotal = grid ? infinite.data?.pages.at(-1)?.total : paged.data?.total;
+  const total = invalidDuration ? 0 : listTotal ?? 0;
+  const { fetchNextPage } = infinite;
+  const loadMore = useCallback(() => void fetchNextPage({ cancelRefetch: false }), [fetchNextPage]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
@@ -461,6 +476,7 @@ export default function AssetListPage() {
   const selectionFilterParams = new URLSearchParams(searchParams);
   selectionFilterParams.delete("page");
   selectionFilterParams.delete("sort");
+  selectionFilterParams.delete("view");
   const filterKey = selectionFilterParams.toString();
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
@@ -643,6 +659,29 @@ export default function AssetListPage() {
     setSearchParams(nextParams);
   };
 
+  // Changing the view keeps the page, the collection and the selection.
+  const changeView = (next: AssetView) => {
+    storeAssetView(next);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("view", next);
+    setSearchParams(nextParams);
+  };
+  const changeRowHeight = (next: number) => {
+    storeRowHeight(next);
+    setRowHeight(next);
+  };
+
+  // A different list starts at its top. Not on mount: coming back from an
+  // asset restores the grid's position.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const listKey = `${filterKey}|${sort}`;
+  const shownListKey = useRef(listKey);
+  useLayoutEffect(() => {
+    if (shownListKey.current === listKey) return;
+    shownListKey.current = listKey;
+    if (grid && pageRef.current) scrollParentOf(pageRef.current).scrollTop = 0;
+  }, [listKey, grid]);
+
   const handlePageChange = (newPage: number) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", String(newPage));
@@ -656,6 +695,8 @@ export default function AssetListPage() {
     searchTimer.current = null;
     const nextParams = new URLSearchParams();
     if (sort !== "newest" && sort !== "relevance") nextParams.set("sort", sort);
+    const urlView = searchParams.get("view");
+    if (urlView) nextParams.set("view", urlView);
     if (editing) {
       nextParams.set("collection", String(collectionId));
       nextParams.set("edit", "1");
@@ -763,8 +804,10 @@ export default function AssetListPage() {
     setSearchInput(query.smart || query.q || "");
     const href = collectionHref(id, query);
     const nextParams = new URLSearchParams(href.slice(href.indexOf("?")));
-    const keptSort = latestParams.current.get("sort");
-    if (keptSort) nextParams.set("sort", keptSort);
+    for (const key of ["sort", "view"]) {
+      const kept = latestParams.current.get(key);
+      if (kept) nextParams.set(key, kept);
+    }
     setSearchParams(nextParams);
   };
   const saveToCollection = () => {
@@ -804,7 +847,7 @@ export default function AssetListPage() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div ref={pageRef} className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-neutral-100">Assets</h1>
@@ -1047,7 +1090,7 @@ export default function AssetListPage() {
             </select>
           </div>
 
-          <div className="flex items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <div className="w-44">
               <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
               <select
@@ -1069,6 +1112,7 @@ export default function AssetListPage() {
               onChange={columns.setColumnVisible}
               onReset={columns.reset}
             />
+            <AssetViewControls view={view} onViewChange={changeView} rowHeight={rowHeight} onRowHeightChange={changeRowHeight} />
           </div>
           <button
             type="button"
@@ -1491,6 +1535,20 @@ export default function AssetListPage() {
             "No assets match the selected filters."
           )}
         </div>
+      ) : grid ? (
+        <AssetGrid
+          assets={assets}
+          rowHeight={rowHeight}
+          restoreKey={historyKey}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          canSelect={canSelect}
+          onToggle={toggleRow}
+          hasMore={infinite.hasNextPage}
+          busy={infinite.isFetching}
+          loadFailed={infinite.isFetchNextPageError}
+          onLoadMore={loadMore}
+        />
       ) : (
         <>
           <div className="overflow-x-auto">

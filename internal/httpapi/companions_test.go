@@ -113,7 +113,12 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 			ID: rejected, ReviewedBy: sql.NullString{String: "admin", Valid: true},
 			ReviewSource: sql.NullString{String: "human", Valid: true},
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: ids["IMG_0001.CR3"], Source: "internal", Key: "internal:conflict:rating", Value: "1",
+		})
 	}))
 
 	get := func(path string, out any) {
@@ -163,6 +168,18 @@ func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
 		for _, name := range got {
 			assert.Equal(t, wantOrphans[name], flags[name], "orphanedCompanion mismatch for %s on %s", name, path)
 		}
+	}
+
+	// The list counts each parent's live or missing companions (not trashed
+	// ones, nor rejected edges) and flags a recorded metadata conflict.
+	var marked struct {
+		Assets []assetDTO `json:"assets"`
+	}
+	get("/api/v1/assets?limit=50", &marked)
+	for _, a := range marked.Assets {
+		want := map[string]int64{"DJI_0001.MP4": 3, "IMG_0001.CR3": 1, "DJI_H001.MP4": 1, "IMG_H001.CR3": 1, "IMG_SHARED_A.CR3": 1, "DJI_0007.MP4": 1}
+		assert.Equal(t, want[a.FileName], a.CompanionCount, "companionCount of %s", a.FileName)
+		assert.Equal(t, a.FileName == "IMG_0001.CR3", a.HasMetadataConflicts, "hasMetadataConflicts of %s", a.FileName)
 	}
 
 	// includeCompanions=true resurfaces the 6 folded companions with orphanedCompanion=false.

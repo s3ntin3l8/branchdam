@@ -1,4 +1,11 @@
-import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
@@ -235,6 +242,28 @@ export function useAssets(
     queryFn: () => api.listAssets(params),
     enabled: options.enabled ?? true,
     placeholderData: options.keepPreviousData ? keepPreviousData : undefined,
+  });
+}
+
+export const ASSET_GRID_PAGE_SIZE = 100;
+
+// useInfiniteAssets backs the asset grid's infinite scroll. Its key sits
+// under ["assets"], so the same invalidations refresh it. The loaded pages
+// are kept for a while, so coming back from an asset shows them again.
+export function useInfiniteAssets(
+  params: import("../api/types").AssetQueryParams,
+  options: { enabled?: boolean } = {}
+) {
+  return useInfiniteQuery({
+    queryKey: ["assets", "infinite", params],
+    queryFn: ({ pageParam }) => api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _pages, lastOffset) => {
+      const next = lastOffset + lastPage.assets.length;
+      return lastPage.assets.length > 0 && next < lastPage.total ? next : undefined;
+    },
+    enabled: options.enabled ?? true,
+    gcTime: 30 * 60_000,
   });
 }
 
