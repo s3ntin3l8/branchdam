@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"io/fs"
 	"os"
@@ -1077,10 +1078,23 @@ func (s *Server) findCompanionMasterDir(
 	return bestDir, bestPriority != 0
 }
 
+// frameSetLocks is a fixed set of mutexes striped by set folder name, so the
+// first frame of one new set rarely waits for that of another.
+type frameSetLocks struct {
+	once    sync.Once
+	seed    maphash.Seed
+	stripes [64]sync.Mutex
+}
+
+func (l *frameSetLocks) forFolder(folder string) *sync.Mutex {
+	l.once.Do(func() { l.seed = maphash.MakeSeed() })
+	return &l.stripes[maphash.String(l.seed, folder)%uint64(len(l.stripes))]
+}
+
 // joinFrameSet moves a timelapse or panorama frame's rendered path into the
 // directory its set already has, so a set that crosses a day or month boundary
 // stays together. It returns holding pipeline.FileRewriteLock for reading, and
-// for a set with no placed frame also s.frameSetMu, so two first frames cannot
+// for a set with no placed frame also the set's lock, so two first frames cannot
 // pick different directories. The caller calls releaseRewrite after placing
 // the file and releaseSet after committing it.
 func (s *Server) joinFrameSet(
@@ -1098,11 +1112,12 @@ func (s *Server) joinFrameSet(
 	releaseSet = func() {}
 	dir, found := s.findFrameSetDir(ctx, targetLoc, fileName, folder)
 	if !found {
-		// frameSetMu is always taken before FileRewriteLock: its holder
+		// A set lock is always taken before FileRewriteLock: its holder
 		// may still be waiting for that lock behind a re-path.
 		releaseRewrite()
-		s.frameSetMu.Lock()
-		releaseSet = sync.OnceFunc(s.frameSetMu.Unlock)
+		setMu := s.frameSetLocks.forFolder(folder)
+		setMu.Lock()
+		releaseSet = sync.OnceFunc(setMu.Unlock)
 		releaseRewrite = rewriteLock()
 		if dir, found = s.findFrameSetDir(ctx, targetLoc, fileName, folder); found {
 			releaseSet()

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,6 +108,44 @@ func TestUploadFrameSetFolders(t *testing.T) {
 				assert.Equal(t, "2026/2026-09-01_DJI-Pocket-3", path.Dir(got), bad)
 			}
 		})
+	}
+}
+
+// Two first frames of one new set, either side of a month boundary, must not
+// pick two directories. Several rounds give the race a chance to happen.
+func TestUploadFrameSetConcurrentFirstFrames(t *testing.T) {
+	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
+	srv, _, _ := setupTUSUploadServer(t)
+	handler := srv.Handler()
+
+	for round := range 5 {
+		folder := "001_020" + strconv.Itoa(round)
+		var recs [2]*httptest.ResponseRecorder
+		var reqs [2]*http.Request
+		for i, at := range []time.Time{august, august.Add(4 * time.Second)} {
+			name := "TIMELAPSE_000" + strconv.Itoa(i+1) + ".JPG"
+			reqs[i], _ = createMultipartUploadRequest(t, name, []byte(folder+name), map[string]string{
+				"overrideCameraModel": "DJI-Pocket-3",
+				"overrideCapturedAt":  strconv.FormatInt(at.Unix(), 10),
+				"sourceFolder":        folder,
+			})
+			recs[i] = httptest.NewRecorder()
+		}
+
+		var wg sync.WaitGroup
+		for i := range reqs {
+			wg.Go(func() { handler.ServeHTTP(recs[i], reqs[i]) })
+		}
+		wg.Wait()
+
+		var dirs [2]string
+		for i, rec := range recs {
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			var resp WebUploadResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+			dirs[i] = path.Dir(resp.RelativePath)
+		}
+		assert.Equal(t, dirs[0], dirs[1], folder)
 	}
 }
 
