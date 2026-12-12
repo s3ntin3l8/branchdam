@@ -189,8 +189,15 @@ export default function AssetListPage() {
     (canSaveTo || collectionsPending || mePending);
   // A changed filter means the list no longer is the open collection's
   // saved search, unless it is being edited.
+  // Read through a ref: the search box's debounce calls this after the
+  // render that scheduled it, when edit mode may since have turned out not
+  // to apply.
+  const editingRef = useRef(editing);
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
   const forgetCollection = (params: URLSearchParams) => {
-    if (editing) return;
+    if (editingRef.current) return;
     params.delete("collection");
     params.delete("edit");
   };
@@ -1596,7 +1603,7 @@ function SaveCollectionDialog({
         </label>
         {create.isError && (
           <p role="alert" className="text-red-400">
-            Could not save: {String(create.error)}
+            Could not save: {create.error.message}
           </p>
         )}
         <div className="flex justify-end gap-2">

@@ -208,6 +208,22 @@ describe("AssetListPage smart collections", () => {
     await waitFor(() => expect(api.updateCollection).toHaveBeenCalledWith(5, { name: "Trams", shared: true, query }));
   });
 
+  it("saves a stored filter the list has no URL param for, but not one removed from the list", async () => {
+    const query = { location: "Lisbon", hdr: "pq", futureFilter: "kept" } as Collection["query"];
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query }] });
+    vi.mocked(api.updateCollection).mockClear().mockResolvedValue({ ...MINE, query });
+    // The list as it looks once the HDR filter has been taken off.
+    renderAt("/assets?location=Lisbon&collection=5&edit=1");
+    await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
+    await waitFor(() =>
+      expect(api.updateCollection).toHaveBeenCalledWith(5, {
+        name: "Trams",
+        shared: true,
+        query: { location: "Lisbon", futureFilter: "kept" },
+      }),
+    );
+  });
+
   it("stays in edit mode when a filter changes while the save is in flight", async () => {
     vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
     let respond: (c: Collection) => void = () => {};
@@ -233,6 +249,17 @@ describe("AssetListPage smart collections", () => {
     expect(screen.queryByRole("button", { name: /Save to/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
     await waitFor(() => expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument());
+  });
+
+  it("drops the chip when a search typed before edit mode was ruled out commits after it", async () => {
+    let respond: (value: { collections: Collection[] }) => void = () => {};
+    vi.mocked(api.listCollections).mockImplementation(() => new Promise((resolve) => (respond = resolve)));
+    renderAt(`${collectionHref(4, LISBON.query)}&edit=1`);
+    await userEvent.type(screen.getByLabelText("Search"), "boat");
+    respond({ collections: [LISBON] });
+    expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ q: "boat" })));
+    expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument();
   });
 
   it("offers no save button without filters", async () => {
