@@ -30,7 +30,7 @@ interface AssetGridProps {
   canSelect: (a: Asset) => boolean;
   onToggle: (id: number) => void;
   hasMore: boolean;
-  // Any fetch of the list is running.
+  // The next page is being fetched.
   busy: boolean;
   loadFailed: boolean;
   onLoadMore: () => void;
@@ -105,9 +105,14 @@ export default function AssetGrid({
     if (!grid) return;
     const viewTop = Math.floor(-grid.getBoundingClientRect().top / WINDOW_STEP_PX) * WINDOW_STEP_PX;
     const top = viewTop - OVERSCAN_PX;
-    const bottom = viewTop + window.innerHeight + WINDOW_STEP_PX + OVERSCAN_PX;
+    // The first screenful stays mounted while the grid is still below the fold.
+    const bottom = Math.max(viewTop, 0) + window.innerHeight + WINDOW_STEP_PX + OVERSCAN_PX;
     setRange((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
   }, []);
+
+  // Content above the grid can move it without a scroll, so re-check the
+  // window after each render. An unchanged window is not a state change.
+  useLayoutEffect(updateRange);
 
   // Restore once, when the layout first has a height.
   const restored = useRef(false);
@@ -161,7 +166,9 @@ export default function AssetGrid({
       <div ref={gridRef} className="relative w-full" style={{ height: layout.height }}>
         {layout.rows
           .filter((row) => row.top + row.tiles[0].height >= range.top && row.top <= range.bottom)
-          .map((row) => {
+          // One flat list, so a tile keeps its DOM node (and focus) while rows
+          // above it leave the window.
+          .flatMap((row) => {
             let left = 0;
             return row.tiles.map((tile) => {
               const asset = assets[tile.index];

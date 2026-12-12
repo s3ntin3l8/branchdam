@@ -247,6 +247,34 @@ export function useAssets(
 
 export const ASSET_GRID_PAGE_SIZE = 100;
 
+const GRID_QUERY_KEY = ["assets", "infinite"] as const;
+
+// createAssetListRefresh returns the live-update refresh of the asset lists.
+// The grid refetches every loaded page in turn, so a change event must not
+// cancel a fetch already running: frequent events would then keep the pages
+// stale and drop the next one. It refetches once more afterwards instead.
+export function createAssetListRefresh(queryClient: QueryClient) {
+  let running = false;
+  let again = false;
+  const refreshGrid = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    do {
+      // A fetch already under way may have read from before this event.
+      again = queryClient.isFetching({ queryKey: GRID_QUERY_KEY }) > 0;
+      await queryClient.invalidateQueries({ queryKey: GRID_QUERY_KEY }, { cancelRefetch: false });
+    } while (again);
+    running = false;
+  };
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ["assets"], predicate: (q) => q.queryKey[1] !== GRID_QUERY_KEY[1] });
+    void refreshGrid();
+  };
+}
+
 // useInfiniteAssets backs the asset grid's infinite scroll. Its key sits
 // under ["assets"], so the same invalidations refresh it. The loaded pages
 // are kept for a while, so coming back from an asset shows them again.
@@ -255,7 +283,7 @@ export function useInfiniteAssets(
   options: { enabled?: boolean } = {}
 ) {
   return useInfiniteQuery({
-    queryKey: ["assets", "infinite", params],
+    queryKey: [...GRID_QUERY_KEY, params],
     queryFn: ({ pageParam }) => api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset: pageParam }),
     initialPageParam: 0,
     getNextPageParam: (lastPage, _pages, lastOffset) => {

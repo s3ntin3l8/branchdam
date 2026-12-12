@@ -54,7 +54,7 @@
     {
       "name": "assets-grid-mobile",
       "path": "/assets?view=grid",
-      "viewports": ["mobile"],
+      "viewports": ["phone"],
       "tags": ["check", "audit"],
       "settle": "[data-testid=\"asset-tile\"]"
     },

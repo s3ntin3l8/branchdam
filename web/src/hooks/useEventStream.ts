@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Collection } from "../api/types";
-import { ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS, TAG_RULE_QUERY_KEYS } from "./queries";
+import { createAssetListRefresh, ASSET_DETAIL_QUERY_KEYS, FACE_QUERY_KEYS, TAG_RULE_QUERY_KEYS } from "./queries";
 
 const EVENTS_URL = "/api/v1/events";
 
@@ -51,6 +51,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    const refreshAssetLists = createAssetListRefresh(queryClient);
 
     const onOpen = () => {
       attempt = 0;
@@ -64,7 +65,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
       }
       debounceTimer = setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: ["progress"] });
-        void queryClient.invalidateQueries({ queryKey: ["assets"] });
+        refreshAssetLists();
         void queryClient.invalidateQueries({ queryKey: ["asset-metadata"] });
         void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });
         // The ingest jobs page (#52) and storage-health page (#51) were both

@@ -328,7 +328,9 @@ export default function AssetListPage() {
   const listTotal = grid ? infinite.data?.pages.at(-1)?.total : paged.data?.total;
   const total = invalidDuration ? 0 : listTotal ?? 0;
   const { fetchNextPage } = infinite;
-  const loadMore = useCallback(() => void fetchNextPage({ cancelRefetch: false }), [fetchNextPage]);
+  // Cancels a background refresh of the loaded pages, which would otherwise
+  // hold back the next one.
+  const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
@@ -1545,7 +1547,7 @@ export default function AssetListPage() {
           canSelect={canSelect}
           onToggle={toggleRow}
           hasMore={infinite.hasNextPage}
-          busy={infinite.isFetching}
+          busy={infinite.isFetchingNextPage}
           loadFailed={infinite.isFetchNextPageError}
           onLoadMore={loadMore}
         />

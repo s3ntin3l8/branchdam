@@ -161,6 +161,16 @@ export async function settle({ page, scene }) {
     if (await chip.isVisible()) await chip.click();
   }
 
+  // The asset grid sits below the filter panel inside <main>: bring it (or the bulk bar above it) into the frame.
+  // Its rows are windowed, so this happens before the wait for the images.
+  if (scene.name.startsWith("assets-grid")) {
+    const tile = page.locator('[data-testid="asset-tile"]').first();
+    await tile.waitFor();
+    const bar = page.locator('[aria-label="Bulk selection actions"]');
+    const top = (await bar.count()) ? bar : tile.locator("xpath=..");
+    await top.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  }
+
   // Thumbnails are lazy (`loading="lazy"`) and fade in. A full-page shot would catch the ones below the fold unloaded,
   // so scroll the whole page once, then wait until every image is in.
   await page.evaluate(async () => {

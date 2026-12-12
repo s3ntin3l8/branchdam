@@ -168,6 +168,27 @@ describe("AssetListPage grid view", () => {
     expect(tiles().length).toBeLessThan(300);
   }, 30_000);
 
+  it("keeps a tile's DOM node while rows above it leave the window", async () => {
+    listing(Array.from({ length: 60 }, (_, i) => asset(i + 1)));
+    renderPage();
+    const before = await tileLink("photo13.jpg");
+    before.focus();
+    const grid = tiles()[0].parentElement as HTMLElement;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({ top: -800 } as DOMRect);
+    fireEvent.scroll(window);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "photo1.jpg" })).not.toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "photo13.jpg" })).toBe(before);
+    expect(before).toHaveFocus();
+  });
+
+  it("mounts the first rows while the grid is far below the fold", async () => {
+    listing([asset(1)]);
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 5000 } as DOMRect);
+    renderPage();
+    expect(await tileLink("photo1.jpg")).toBeInTheDocument();
+    rect.mockRestore();
+  });
+
   it("shows a selection in the bulk bar, then toggles tiles on click instead of opening them", async () => {
     listing([asset(1), asset(2)], 2);
     const user = userEvent.setup();
