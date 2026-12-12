@@ -170,13 +170,18 @@ FROM node_locations l
 JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
-  AND NOT EXISTS (  -- companion: a flight log, low-res proxy, or XMP sidecar
+  AND NOT EXISTS (  -- companion regardless of parent liveness
     SELECT 1 FROM media_edges ce
+    JOIN media_nodes pn ON pn.id = ce.source_node_id
     WHERE ce.target_node_id = n.id
       AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
       AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND ((ce.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
-           OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')))
+           OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')
+           OR (ce.relationship_type = 'DERIVED_FROM' AND lower(ltrim(n.file_ext, '.')) = 'aac'
+               AND lower(ltrim(pn.file_ext, '.')) IN (
+                 '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+                 'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))))
   AND l.city <> ''
 GROUP BY l.city, l.admin1, l.country_code, l.country
 ORDER BY count DESC, l.city, l.country_code
@@ -226,13 +231,18 @@ FROM node_locations l
 JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
-  AND NOT EXISTS (  -- companion: a flight log, low-res proxy, or XMP sidecar
+  AND NOT EXISTS (  -- companion regardless of parent liveness
     SELECT 1 FROM media_edges ce
+    JOIN media_nodes pn ON pn.id = ce.source_node_id
     WHERE ce.target_node_id = n.id
       AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
       AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND ((ce.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
-           OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')))
+           OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')
+           OR (ce.relationship_type = 'DERIVED_FROM' AND lower(ltrim(n.file_ext, '.')) = 'aac'
+               AND lower(ltrim(pn.file_ext, '.')) IN (
+                 '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+                 'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))))
   AND l.country_code <> ''
 GROUP BY l.country_code, l.country
 ORDER BY count DESC, l.country
@@ -490,13 +500,18 @@ FROM node_locations l
 JOIN media_nodes n ON n.id = l.node_id
 WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   AND n.superseded_by IS NULL
-  AND NOT EXISTS (  -- companion: a flight log, low-res proxy, or XMP sidecar
+  AND NOT EXISTS (  -- companion regardless of parent liveness
     SELECT 1 FROM media_edges ce
+    JOIN media_nodes pn ON pn.id = ce.source_node_id
     WHERE ce.target_node_id = n.id
       AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
       AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND ((ce.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
-           OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')))
+           OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')
+           OR (ce.relationship_type = 'DERIVED_FROM' AND lower(ltrim(n.file_ext, '.')) = 'aac'
+               AND lower(ltrim(pn.file_ext, '.')) IN (
+                 '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+                 'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))))
   AND l.lat >= ?1 AND l.lat <= ?2
   AND (
     (?3 <= ?4 AND l.lon >= ?3 AND l.lon <= ?4)
@@ -602,13 +617,18 @@ LEFT JOIN node_places np ON np.place_id = p.id
 LEFT JOIN media_nodes n ON n.id = np.node_id
      AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
      AND n.superseded_by IS NULL
-     AND NOT EXISTS (  -- companion: a flight log, low-res proxy, or XMP sidecar
+     AND NOT EXISTS (  -- companion regardless of parent liveness
        SELECT 1 FROM media_edges ce
+       JOIN media_nodes pn ON pn.id = ce.source_node_id
        WHERE ce.target_node_id = n.id
          AND ce.is_active = 1 AND ce.review_state <> 'REJECTED'
          AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
          AND ((ce.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
-              OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')))
+              OR (ce.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')
+              OR (ce.relationship_type = 'DERIVED_FROM' AND lower(ltrim(n.file_ext, '.')) = 'aac'
+                  AND lower(ltrim(pn.file_ext, '.')) IN (
+                    '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+                    'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))))
 GROUP BY p.id, p.name
 ORDER BY p.name COLLATE NOCASE, p.id
 `

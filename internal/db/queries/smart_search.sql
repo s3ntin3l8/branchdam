@@ -46,10 +46,10 @@ LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
-  -- Companion: a flight log (.srt) or low-res proxy (.lrf) with an active,
-  -- non-rejected PROXY_OF edge, or an .xmp sidecar with an active, non-rejected
-  -- PROJECT_SIDECAR edge. Folded when live (ACTIVE/HIDDEN) with at least one
-  -- live (ACTIVE/HIDDEN) parent; orphaned companions list normally.
+  -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
+  -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
+  -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
+  -- orphaned companions list normally.
   AND (p.include_companions
        OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
                AND ((lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
@@ -67,7 +67,18 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
                                       AND ce.relationship_type = 'PROJECT_SIDECAR'
                                       AND ce.is_active = 1
                                       AND ce.review_state <> 'REJECTED'
-                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))))
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+                    OR (lower(ltrim(media_nodes.file_ext, '.')) = 'aac'
+                        AND EXISTS (SELECT 1 FROM media_edges ce
+                                    JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                    WHERE ce.target_node_id = media_nodes.id
+                                      AND ce.relationship_type = 'DERIVED_FROM'
+                                      AND ce.is_active = 1
+                                      AND ce.review_state <> 'REJECTED'
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+                                      AND lower(ltrim(pn.file_ext, '.')) IN (
+                                        '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+                                        'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))))))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (
@@ -195,10 +206,10 @@ WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
   AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND media_nodes.superseded_by IS NULL
-  -- Companion: a flight log (.srt) or low-res proxy (.lrf) with an active,
-  -- non-rejected PROXY_OF edge, or an .xmp sidecar with an active, non-rejected
-  -- PROJECT_SIDECAR edge. Folded when live (ACTIVE/HIDDEN) with at least one
-  -- live (ACTIVE/HIDDEN) parent; orphaned companions list normally.
+  -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
+  -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
+  -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
+  -- orphaned companions list normally.
   AND (p.include_companions
        OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
                AND ((lower(ltrim(media_nodes.file_ext, '.')) IN ('srt', 'lrf')
@@ -216,7 +227,18 @@ WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
                                       AND ce.relationship_type = 'PROJECT_SIDECAR'
                                       AND ce.is_active = 1
                                       AND ce.review_state <> 'REJECTED'
-                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))))
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+                    OR (lower(ltrim(media_nodes.file_ext, '.')) = 'aac'
+                        AND EXISTS (SELECT 1 FROM media_edges ce
+                                    JOIN media_nodes pn ON pn.id = ce.source_node_id
+                                    WHERE ce.target_node_id = media_nodes.id
+                                      AND ce.relationship_type = 'DERIVED_FROM'
+                                      AND ce.is_active = 1
+                                      AND ce.review_state <> 'REJECTED'
+                                      AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+                                      AND lower(ltrim(pn.file_ext, '.')) IN (
+                                        '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+                                        'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))))))
   AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
        OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
   AND (p.tag_query IS NULL OR EXISTS (

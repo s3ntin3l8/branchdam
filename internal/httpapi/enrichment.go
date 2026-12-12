@@ -133,43 +133,36 @@ func (s *Server) handleGetAssetEnrichment(ctx context.Context, in *AssetPathInpu
 	out.Body.SmartSearch = derive(on.clip, own.Clip == 1, hasClip, isProxy,
 		storedEnrichment{clipRow.State, clipRow.Reason, clipRow.ScannedAt}, "")
 
-	// Transcript and OCR resolve like their routes (transcriptSource, the
-	// OCR handler): the node's own row, else its master's when it is a proxy.
-	tr, err := s.db.Reader.GetTranscript(ctx, in.ID)
-	hasTr, err := rowFound(err, "get transcript")
-	if err != nil {
+	trSource, tr, trNote, err := s.resolveTranscript(ctx, in.ID)
+	hasTr := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	trApp := own.Transcribe == 1
+	if trSource != in.ID {
+		app, err := s.applicability(ctx, trSource)
+		if err != nil {
+			return nil, err
+		}
+		trApp = app.Transcribe == 1
+	}
+	out.Body.Transcript = derive(on.transcribe, trApp, hasTr, false,
+		storedEnrichment{tr.State, tr.Error, tr.UpdatedAt}, trNote)
+
+	// OCR can use a proxy's master for its frames.
 	scan, err := s.db.Reader.GetOcrScan(ctx, in.ID)
 	hasOcr, err := rowFound(err, "get ocr scan")
 	if err != nil {
 		return nil, err
 	}
 	master := int64(0)
-	if !hasTr || !hasOcr {
+	if !hasOcr {
 		m, merr := s.db.Reader.GetProxyMasterNodeID(ctx, in.ID)
 		if merr != nil && !errors.Is(merr, sql.ErrNoRows) {
 			return nil, huma.Error500InternalServerError("get proxy master", merr)
 		}
 		master = m
 	}
-	trSource, trApp, trNote := in.ID, own.Transcribe == 1, ""
-	if !hasTr && master != 0 {
-		trSource, trNote = master, "from the master"
-		if tr, err = s.db.Reader.GetTranscript(ctx, master); err == nil {
-			hasTr = true
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return nil, huma.Error500InternalServerError("get transcript", err)
-		}
-		ma, err := s.applicability(ctx, master)
-		if err != nil {
-			return nil, err
-		}
-		trApp = ma.Transcribe == 1
-	}
-	out.Body.Transcript = derive(on.transcribe, trApp, hasTr, false,
-		storedEnrichment{tr.State, tr.Error, tr.UpdatedAt}, trNote)
-
 	ocrApp, ocrNote := own.Ocr == 1, ""
 	if !hasOcr && master != 0 {
 		ocrNote = "from the master"
@@ -187,7 +180,7 @@ func (s *Server) handleGetAssetEnrichment(ctx context.Context, in *AssetPathInpu
 	out.Body.Ocr = derive(on.ocr, ocrApp, hasOcr, false,
 		storedEnrichment{scan.State, scan.Error, scan.UpdatedAt}, ocrNote)
 
-	if out.Body.Summary, err = s.summaryEntry(ctx, on.summary, trSource, trSource != in.ID, tr, out.Body.Transcript); err != nil {
+	if out.Body.Summary, err = s.summaryEntry(ctx, on.summary, trSource, trNote, tr, out.Body.Transcript); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -196,15 +189,11 @@ func (s *Server) handleGetAssetEnrichment(ctx context.Context, in *AssetPathInpu
 // summaryEntry derives the summary from the transcript it is made from. The
 // summary worker takes a DONE transcript with segments; a stored row for an
 // older transcript version is regenerated, so it reads as pending.
-func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, fromMaster bool, tr sqlcgen.Transcript, transcript enrichmentEntryDTO) (enrichmentEntryDTO, error) {
+func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, note string, tr sqlcgen.Transcript, transcript enrichmentEntryDTO) (enrichmentEntryDTO, error) {
 	row, err := s.db.Reader.GetTranscriptSummary(ctx, source)
 	hasRow, err := rowFound(err, "get transcript summary")
 	if err != nil {
 		return enrichmentEntryDTO{}, err
-	}
-	note := ""
-	if fromMaster {
-		note = "from the master"
 	}
 	if hasRow && row.Stamp == summaryStamp(tr) {
 		reason := row.Error

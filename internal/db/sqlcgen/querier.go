@@ -550,6 +550,8 @@ type Querier interface {
 	// "SQL Syntax Traps" note.
 	GetAttributionUserByExternalUID(ctx context.Context, arg GetAttributionUserByExternalUIDParams) (GetAttributionUserByExternalUIDRow, error)
 	GetAttributionUserByID(ctx context.Context, id int64) (GetAttributionUserByIDRow, error)
+	// The first audio companion of a video on an active, accepted edge.
+	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
 	// the writer-side re-check of a scored pair. All proposals land in review.
@@ -900,6 +902,8 @@ type Querier interface {
 	// the handler; this query is unbounded by design (an admin-only endpoint,
 	// no pagination UI yet).
 	ListAttributionUsers(ctx context.Context, arg ListAttributionUsersParams) ([]ListAttributionUsersRow, error)
+	// (audio, video) pairs on active, accepted companion edges for transcript search.
+	ListAudioCompanionVideos(ctx context.Context) ([]ListAudioCompanionVideosRow, error)
 	// The audit queue (spec sec. 7) is this query over review_state, not a second
 	// table. v_media_edges_resolved's parent_missing works for every
 	// relationship_type -- the spec's deleted trigger never did. See
@@ -1016,10 +1020,11 @@ type Querier interface {
 	// filename_stem matches the companion (or inner master name for name.ext.xmp)
 	// and that were uploaded by the same user, newest node id first.
 	ListCompanionMastersByUploaderUser(ctx context.Context, arg ListCompanionMastersByUploaderUserParams) ([]ListCompanionMastersByUploaderUserRow, error)
-	// Returns the companion nodes of parent ?1: .srt/.lrf targeted by an active,
-	// non-REJECTED PROXY_OF edge from ?1, or .xmp targeted by an active,
-	// non-REJECTED PROJECT_SIDECAR edge from ?1. Project files (.drp, .fcpxml,
-	// ...) are excluded by extension.
+	// Returns the companion nodes of parent ?1 on active, non-REJECTED edges:
+	// .srt/.lrf via PROXY_OF, .xmp via PROJECT_SIDECAR, or .aac via DERIVED_FROM
+	// where the parent is a video.
+	// Process .aac last so trash checks a shared audio companion after its
+	// other video parent (.lrf) has been trashed in the same cascade.
 	ListCompanionsOfNode(ctx context.Context, sourceNodeID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
@@ -1417,9 +1422,7 @@ type Querier interface {
 	// its parent comes back.
 	ListOpenTrashCascadeExports(ctx context.Context, parentNodeID int64) ([]int64, error)
 	// Returns the subset of node_ids (JSON array) that are orphaned companions:
-	// a companion (.srt/.lrf with active non-rejected PROXY_OF, or .xmp with
-	// active non-rejected PROJECT_SIDECAR) that has no live (ACTIVE/HIDDEN)
-	// parent on any such companion edge.
+	// a companion with no live (ACTIVE/HIDDEN) parent on any companion edge.
 	ListOrphanedCompanionIDs(ctx context.Context, nodeIds string) ([]int64, error)
 	// Video nodes paired to a DJI .srt node by the same rule as ListUnreadDJITelemetry:
 	// active, non-rejected PROXY_OF from an mp4/mov in the same directory with the

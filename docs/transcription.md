@@ -69,6 +69,8 @@ found through its transcript carries:
 
 `startMs` is the start of the earliest matching segment. A proxy returns its
 master's match, the way a proxy is ranked with its master's CLIP vectors.
+A match on an `.aac` companion also finds the video when the companion edge
+is active and accepted.
 
 The full transcript is available from `GET /api/v1/assets/{id}/transcript`:
 
@@ -89,6 +91,12 @@ The full transcript is available from `GET /api/v1/assets/{id}/transcript`:
 `no audio stream` or `longer than 120 minutes`). An asset that was never
 transcribed answers `404`. A proxy answers with its master's transcript and
 names it in `sourceNodeId`.
+
+A video with no transcript of its own, including a video skipped for having
+no audio stream, shows the transcript of its `.aac` companion on an active,
+accepted `DERIVED_FROM` edge. If several companions qualify, the lowest node ID
+wins. `sourceNodeId` names the audio file, which keeps its own transcript,
+summary and chapters.
 
 MCP exposes the same data: `get_transcript` returns the whole transcript, and
 `get_asset` includes a short `transcript` excerpt (language, state, segment
@@ -135,6 +143,9 @@ signed-in person. The asset page's "Processing" row shows it; a failed chip link
 
 A proxy has no transcript or OCR scan of its own, so it reports its master's, with reason
 `from the master`, the same way `GET .../transcript` and `GET .../ocr` resolve it.
+When a video's transcript comes from its `.aac` companion, its transcript and
+summary status use the audio file and report `from the audio companion` for
+completed results.
 
 ## Compose profile
 

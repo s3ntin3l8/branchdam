@@ -388,7 +388,7 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) []*group {
 	}
 	rendered := make(map[*member]target)
 	for _, m := range g.members {
-		if m == primary || (m.node != nil && !naming.IsCompanion(m.fileName)) {
+		if m == primary || (m.node != nil && !isRepathCompanion(m.fileName)) {
 			dir, reason := renderTargetDir(tpl, m)
 			rendered[m] = target{dir: dir, reason: reason}
 		}
@@ -401,7 +401,7 @@ func evaluateGroup(locRoot, realRoot string, g *group, tpl string) []*group {
 		dest, ok := rendered[m]
 		if !ok {
 			master := primary
-			if naming.IsCompanion(m.fileName) {
+			if isRepathCompanion(m.fileName) {
 				master = selectCompanionMaster(g.members, m, primary)
 			}
 			dest = rendered[master]
@@ -452,6 +452,12 @@ func groupPrimary(g *group) (*member, string) {
 		return nil, "primary media file is not indexed"
 	}
 	return primary, ""
+}
+
+// Indexed audio keeps its own template during re-path, which groups by name
+// and directory without checking for a companion edge.
+func isRepathCompanion(fileName string) bool {
+	return naming.IsCompanion(fileName) && !strings.EqualFold(path.Ext(fileName), ".aac")
 }
 
 func selectCompanionMaster(members []*member, companion, primary *member) *member {
