@@ -195,13 +195,34 @@ In **Settings → Maintenance → Ingest & Archive**, build the naming template 
 tokens, folder separators (`/`), hyphens, underscores, and free text into place. Click a palette
 chip to append it. Focus a layout chip and press Left or Right to move it, or Delete to remove
 it. **Edit as text** opens the same template as a raw string. The preview shows paths calculated
-by the server for up to five recent assets, or a sample asset if the library is empty.
+by the server for up to five recent assets, or a sample asset if the library is empty, followed
+by one sample timelapse frame.
 
 Settings saves reject unknown `{...}` tokens, a leading `/`, and path segments equal to `.`
 or `..`. The last segment must include `{original_name}` or `{stem}`. An empty template uses
 the default. Existing templates from `config.yaml` or saved Settings overrides stay in effect.
 The preview shows any validation errors so you can correct the template before saving.
 Changes apply to new uploads only. Use **Re-organise archive** to re-path existing files.
+
+### Timelapse and panorama folders
+
+DJI cameras write each timelapse and panorama into its own card folder, and every set restarts at
+frame 0001. A file is a frame of a set when both its name and the name of its card folder (the
+upload's `sourceFolder`) match, ignoring case:
+
+| Set | File name | Card folder |
+|---|---|---|
+| `timelapse` | `TIMELAPSE_NNNN.<ext>` | `NNN_NNNN` |
+| `panorama` | `PANO_NNNN.<ext>` | `NNN_NNNN` |
+
+For such a file one folder, `<set>_<camera model>_<card folder>`, goes between the template's
+folders and the file name: `2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG`. The camera
+model keeps two cameras' identical folder numbers apart. Once a frame of a set is stored, later
+frames go to the same directory, whatever their own capture date, so upload frame 0001 first. This
+looks only at the set folder's name, so if a camera ever reuses a folder number, the new set joins
+the old folder and clashing names get a `_1` suffix. Other files render as before. **Re-organise
+archive** moves a set folder as a whole, dating it from its lowest-numbered frame; it also files a
+`NNN_NNNN` folder that was copied into the archive the same way.
 
 ## `pruning`
 
