@@ -1133,7 +1133,11 @@ export type AssetGroupsParams = Omit<AssetListParams, "limit" | "offset" | "grou
 
 export interface AssetGroup {
   // key is "2026-08-16", "2026-08", "2026", "PT/Lisbon", a camera name, or
-  // "none" for the group without a value.
+  // "none" for the group without a value. A place stored under two spellings
+  // makes two groups, the later one numbered ("PT/Lisbon~2"). The number
+  // depends on which spellings are in the response, so compare keys only
+  // between responses with the same filters; offset is what a refetch of the
+  // group passes. Not a display string: show label, never parse the key.
   key: string;
   // label is "city, country" for a place; date groups repeat the ISO key.
   label: string;
