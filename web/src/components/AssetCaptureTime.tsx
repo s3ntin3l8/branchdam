@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { Asset, AssetDetail } from "../api/types";
 import { useMe, useSetCaptureClockOffset } from "../hooks/queries";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { isPreviewableVideo } from "../lib/videoMetadata";
 import NodePickerModal from "./NodePickerModal";
 
@@ -101,7 +102,7 @@ function FramePosition({ asset, label, name }: { asset: Asset; label: string; na
           ref={playerRef}
           controls
           preload="metadata"
-          poster={api.thumbnailUrl(asset.id, asset.fullHash ?? asset.fastHash)}
+          poster={api.thumbnailUrl(asset.id, thumbnailVersion(asset))}
           src={api.streamUrl(asset.id, asset.fullHash ?? asset.fastHash)}
           onLoadedMetadata={() => setReady(true)}
           onError={() => setReady(false)}

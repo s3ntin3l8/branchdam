@@ -155,7 +155,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
             onLoadedMetadata={handleLoadedMetadata}
             controls
             preload="metadata"
-            poster={api.thumbnailUrl(activeAsset.id, version)}
+            poster={api.thumbnailUrl(activeAsset.id, thumbnailVersion(activeAsset))}
             className="max-h-[500px] w-full object-contain"
             data-testid="asset-video-player"
           >

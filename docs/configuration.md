@@ -515,7 +515,8 @@ thumbnails on each use, so they pick up the new one. A thumbnail whose regenerat
 JPEG and is not retried until the size or the generation rules change again.
 
 1024 keeps large tiles sharp on high-density screens, at roughly 3-4x the disk space of the
-default 512 under `cacheDir`. Going back to a smaller size regenerates again.
+default 512 under `cacheDir`. Going back to a smaller size regenerates again. See
+[Asset list views](asset-list.md#thumbnail-size) for the row heights each size stays sharp at.
 
 `thumb_state` is `PENDING` while a thumbnail is queued or waiting for its retry deadline,
 `READY` when the cached JPEG exists, `UNSUPPORTED` when generation finds no usable decoder,
