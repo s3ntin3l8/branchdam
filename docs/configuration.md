@@ -221,7 +221,8 @@ model keeps two cameras' identical folder numbers apart. Once a frame of a set i
 frames go to the same directory, whatever their own capture date, so upload frame 0001 first. This
 looks only at the set folder's name, so if a camera ever reuses a folder number, the new set joins
 the old folder and clashing names get a `_1` suffix. Other files render as before. **Re-organise
-archive** moves a set folder as a whole, dating it from its lowest-numbered frame; it also files a
+archive** moves a set folder as a whole (renamed `_1` frames included), dating it from its
+lowest-numbered frame; it also files a
 `NNN_NNNN` folder that was copied into the archive the same way.
 
 ## `pruning`

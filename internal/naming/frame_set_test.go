@@ -40,6 +40,8 @@ func TestIsRenderedFrameSetFolder(t *testing.T) {
 	}{
 		{"timelapse_DJI-Pocket-3_001_0189", "TIMELAPSE_0001.JPG", true},
 		{"panorama_unknown_camera_001_0023", "PANO_0001.JPG", true},
+		{"timelapse_DJI-Pocket-3_001_0189", "TIMELAPSE_0001_1.JPG", true},
+		{"timelapse_DJI-Pocket-3_001_0189", "TIMELAPSE_1.JPG", false},
 		{"timelapse_DJI-Pocket-3_001_0189", "PANO_0001.JPG", false},
 		{"timelapse_001_0189", "TIMELAPSE_0001.JPG", false},
 		{"holiday_001_0189", "TIMELAPSE_0001.JPG", false},

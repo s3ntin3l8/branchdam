@@ -643,3 +643,40 @@ func TestPlan_FrameSetFolderMovesAsAWhole(t *testing.T) {
 		"card/001_0023/PANO_0002.JPG":   card + "PANO_0002.JPG",
 	}, got)
 }
+
+func TestPlan_FrameSetStraysRejoinTheirSet(t *testing.T) {
+	database := openTestDB(t)
+	root := t.TempDir()
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC).Unix()
+	september := august + 4
+	const moved = "2026/08/31/timelapse_DJI-Pocket-3_001_0189/"
+	const behind = "2026/08/timelapse_DJI-Pocket-3_001_0189/"
+	for _, file := range []struct {
+		name     string
+		captured *int64
+	}{
+		{moved + "TIMELAPSE_0001.JPG", &august},
+		{behind + "TIMELAPSE_0002.JPG", &september},
+		{behind + "TIMELAPSE_0001_1.JPG", &september},
+	} {
+		seedNode(t, database, loc, nodeSeed{
+			relPath: file.name, capturedAt: file.captured, cameraModel: "DJI-Pocket-3", createOnDisk: true,
+		})
+	}
+
+	// The prefix leaves the already-moved anchor out of the plan.
+	plan, err := Plan(t.Context(), database.Reader, PlanParams{
+		Location: loc, PathPrefix: "2026/08/timelapse_DJI-Pocket-3_001_0189",
+		NamingTemplate: "{yyyy}/{mm}/{dd}/{original_name}",
+	})
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, item := range plan.Items {
+		got[item.From] = item.To
+	}
+	assert.Equal(t, map[string]string{
+		behind + "TIMELAPSE_0002.JPG":   moved + "TIMELAPSE_0002.JPG",
+		behind + "TIMELAPSE_0001_1.JPG": moved + "TIMELAPSE_0001_1.JPG",
+	}, got)
+}

@@ -3083,7 +3083,7 @@ FROM media_nodes m
 WHERE m.filename_stem >= ?1
   AND m.filename_stem < ?2
   AND +m.storage_location_id = ?3
-  AND m.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND m.lifecycle_state IN ('ACTIVE','HIDDEN')
   AND instr(m.file_path, ?4) > 0
 ORDER BY m.file_name, m.id
 LIMIT 8
@@ -3099,7 +3099,8 @@ type ListPlacedFrameSetPathsParams struct {
 // Upload naming: paths of live frames under a timelapse or panorama set folder
 // in one location, lowest frame name first. The stem range selects one kind of
 // frame through ix_media_nodes_stem; the unary plus keeps the planner off the
-// location index. The caller confirms the folder is the direct parent.
+// location index. A missing frame does not decide where its set lives. The
+// caller confirms the folder is the direct parent.
 func (q *Queries) ListPlacedFrameSetPaths(ctx context.Context, arg ListPlacedFrameSetPathsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listPlacedFrameSetPaths,
 		arg.StemFrom,

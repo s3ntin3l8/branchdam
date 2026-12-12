@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 )
 
 type frameUpload struct {
@@ -107,4 +108,32 @@ func TestUploadFrameSetFolders(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A sidecar named like a frame is both a companion and a frame.
+func TestUploadFrameSetSidecars(t *testing.T) {
+	at := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
+	upload := frameUploaders["agent"]
+	srv, _, _ := setupTUSUploadServer(t)
+	const base = "2026/2026-08-31_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_"
+	lockIsFree := func() {
+		t.Helper()
+		require.True(t, pipeline.FileRewriteLock.TryLock(), "FileRewriteLock still read-held after upload")
+		pipeline.FileRewriteLock.Unlock()
+	}
+
+	// Before any master: filed as a frame of its set.
+	assert.Equal(t, base+"0189/TIMELAPSE_0001.xmp",
+		upload(t, srv, frameUpload{"TIMELAPSE_0001.xmp", "001_0189", "early", at}))
+	lockIsFree()
+
+	// After two sets with the same frame name: follows its own set's master,
+	// not the newest one.
+	upload(t, srv, frameUpload{"TIMELAPSE_0002.DNG", "001_0189", "first", at})
+	upload(t, srv, frameUpload{"TIMELAPSE_0002.DNG", "001_0190", "second", at})
+	assert.Equal(t, base+"0189/TIMELAPSE_0002.xmp",
+		upload(t, srv, frameUpload{"TIMELAPSE_0002.xmp", "001_0189", "sidecar", at}))
+	assert.Equal(t, base+"0189/TIMELAPSE_0002.DNG.xmp",
+		upload(t, srv, frameUpload{"TIMELAPSE_0002.DNG.xmp", "001_0189", "long sidecar", at}))
+	lockIsFree()
 }

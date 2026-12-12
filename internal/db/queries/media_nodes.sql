@@ -1818,13 +1818,14 @@ SELECT EXISTS (
 -- Upload naming: paths of live frames under a timelapse or panorama set folder
 -- in one location, lowest frame name first. The stem range selects one kind of
 -- frame through ix_media_nodes_stem; the unary plus keeps the planner off the
--- location index. The caller confirms the folder is the direct parent.
+-- location index. A missing frame does not decide where its set lives. The
+-- caller confirms the folder is the direct parent.
 SELECT m.file_path
 FROM media_nodes m
 WHERE m.filename_stem >= sqlc.arg(stem_from)
   AND m.filename_stem < sqlc.arg(stem_to)
   AND +m.storage_location_id = sqlc.arg(storage_location_id)
-  AND m.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND m.lifecycle_state IN ('ACTIVE','HIDDEN')
   AND instr(m.file_path, sqlc.arg(folder_segment)) > 0
 ORDER BY m.file_name, m.id
 LIMIT 8;

@@ -195,15 +195,22 @@ func FrameSet(sourceFolder, fileName string) (kind string, ok bool) {
 	return "", false
 }
 
+// collisionSuffixRe matches the "_N" an upload or scan appends to a clashing
+// name.
+var collisionSuffixRe = regexp.MustCompile(`_[0-9]+(\.[A-Za-z0-9]+)$`)
+
 // IsRenderedFrameSetFolder reports whether folder is a set folder RenderPath
 // produced ("<kind>_<model>_<source folder>") for the kind of frame fileName is.
+// A frame renamed on a clash ("TIMELAPSE_0001_1.JPG") still belongs to it.
 func IsRenderedFrameSetFolder(folder, fileName string) bool {
+	original := collisionSuffixRe.ReplaceAllString(fileName, "$1")
 	for _, l := range frameSetLayouts {
 		rest, found := strings.CutPrefix(folder, l.kind+"_")
 		// The model may itself contain "_", so split off the source folder
 		// from the end.
 		for i := len(rest) - 1; found && i > 0; i-- {
-			if rest[i-1] == '_' && l.folder.MatchString(rest[i:]) && l.file.MatchString(fileName) {
+			if rest[i-1] == '_' && l.folder.MatchString(rest[i:]) &&
+				(l.file.MatchString(fileName) || l.file.MatchString(original)) {
 				return true
 			}
 		}

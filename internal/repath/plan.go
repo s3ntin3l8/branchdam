@@ -217,7 +217,7 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 		tpl = naming.DefaultPathTemplate
 	}
 
-	anchors := frameSetAnchors(groupsMap)
+	anchors := frameSetAnchors(dbByRel)
 
 	// Pass 1: evaluate each group's eligibility and render target paths.
 	targetCounts := make(map[string]int)
@@ -479,47 +479,50 @@ func selectCompanionMaster(members []*member, companion, primary *member) *membe
 	return best
 }
 
-// frameSetKey names one timelapse or panorama folder as it is on disk.
+// frameSetKey names one timelapse or panorama set. A rendered set folder is
+// one set wherever it is, so a partly moved set keeps one date. Card folders
+// repeat across cards, so those are told apart by directory.
 type frameSetKey struct {
-	dir  string
-	kind string
+	cardDir  string
+	kind     string
+	rendered string
 }
 
-// memberFrameSet reports whether m is a frame in a set folder: a card folder
-// (sourceFolder is its name) or one an upload already rendered (rendered).
-func memberFrameSet(m *member) (key frameSetKey, sourceFolder, rendered string, ok bool) {
-	dir := dirOf(m.from)
+// memberFrameSet reports whether the file at from is a frame in a set folder:
+// a card folder (sourceFolder is its name) or one an upload already rendered.
+func memberFrameSet(from string) (key frameSetKey, sourceFolder string, ok bool) {
+	dir, name := dirOf(from), path.Base(from)
 	parent := path.Base(dir)
-	if kind, raw := naming.FrameSet(parent, m.fileName); raw {
-		return frameSetKey{dir, kind}, parent, "", true
+	if kind, raw := naming.FrameSet(parent, name); raw {
+		return frameSetKey{cardDir: dir, kind: kind}, parent, true
 	}
-	if naming.IsRenderedFrameSetFolder(parent, m.fileName) {
-		kind, _, _ := strings.Cut(parent, "_")
-		return frameSetKey{dir, kind}, "", parent, true
+	if naming.IsRenderedFrameSetFolder(parent, name) {
+		return frameSetKey{rendered: parent}, "", true
 	}
-	return frameSetKey{}, "", "", false
+	return frameSetKey{}, "", false
 }
 
-// frameSetAnchors picks, per set folder, the lowest-named live frame with a
-// capture time. Every frame of the set is filed by the anchor's metadata, so a
-// set that crosses a day or month boundary moves as one folder.
-func frameSetAnchors(groups map[groupKey]*group) map[frameSetKey]*member {
+// frameSetAnchors picks, per set, the lowest-named live frame with a capture
+// time. Every frame of the set is filed by the anchor's metadata, so a set that
+// crosses a day or month boundary moves as one folder. It reads every row of
+// the location, so a path prefix does not change a set's anchor.
+func frameSetAnchors(rows map[string]sqlcgen.ListMediaNodesForRepathRow) map[frameSetKey]*member {
 	anchors := make(map[frameSetKey]*member)
-	for _, g := range groups {
-		for _, m := range g.members {
-			key, _, _, ok := memberFrameSet(m)
-			if !ok || m.node == nil || captureUnix(m.node) == 0 ||
-				(m.node.LifecycleState != "ACTIVE" && m.node.LifecycleState != "HIDDEN") {
-				continue
-			}
-			cur := anchors[key]
-			a, b := strings.ToLower(m.fileName), ""
-			if cur != nil {
-				b = strings.ToLower(cur.fileName)
-			}
-			if cur == nil || a < b || (a == b && m.from < cur.from) {
-				anchors[key] = m
-			}
+	for from, row := range rows {
+		key, _, ok := memberFrameSet(from)
+		if !ok || captureUnix(&row) == 0 ||
+			(row.LifecycleState != "ACTIVE" && row.LifecycleState != "HIDDEN") {
+			continue
+		}
+		m := &member{fileName: path.Base(from), from: from, node: &row}
+		cur := anchors[key]
+		if cur == nil {
+			anchors[key] = m
+			continue
+		}
+		a, b := strings.ToLower(m.fileName), strings.ToLower(cur.fileName)
+		if a < b || (a == b && m.from < cur.from) {
+			anchors[key] = m
 		}
 	}
 	return anchors
@@ -537,7 +540,7 @@ func captureUnix(node *sqlcgen.ListMediaNodesForRepathRow) int64 {
 
 func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (dir, reason string) {
 	node := m.node
-	key, sourceFolder, renderedFolder, isFrame := memberFrameSet(m)
+	key, sourceFolder, isFrame := memberFrameSet(m.from)
 	if anchor := anchors[key]; isFrame && anchor != nil {
 		node = anchor.node
 	}
@@ -557,9 +560,9 @@ func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (di
 		OriginalName: m.fileName,
 		SourceFolder: sourceFolder,
 	})
-	if renderedFolder != "" {
+	if key.rendered != "" {
 		// An already-rendered set folder keeps its name as it is.
-		rendered = path.Join(path.Dir(rendered), renderedFolder, path.Base(rendered))
+		rendered = path.Join(path.Dir(rendered), key.rendered, path.Base(rendered))
 	}
 	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))
 	if !filepath.IsLocal(filepath.FromSlash(cleanRel)) {
