@@ -675,9 +675,7 @@ export default function AssetListPage() {
   const storageName = locations.find((loc) => loc.id === storageLocationId)?.name ?? `#${storageLocationId}`;
   addFilter(q, "search", `Search: ${q}`, ["q"]);
   addFilter(smart, "description search", `Describe it: ${smart}`, ["smart"]);
-  // Like the "All" button: lengths only mean something with a video or
-  // audio type, so they go with it.
-  addFilter(mediaType, "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType", "minDuration", "maxDuration"]);
+  addFilter(mediaType, "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType"]);
   addFilter(minDuration !== undefined || invalidMin, "min length", `Min length: ${minLength}`, ["minDuration"]);
   addFilter(maxDuration !== undefined || invalidMax, "max length", `Max length: ${maxLength}`, ["maxDuration"]);
   addFilter(capturedFrom || capturedTo, "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
@@ -1082,6 +1080,31 @@ export default function AssetListPage() {
             More filters{panelFilterCount > 0 ? ` (${panelFilterCount})` : ""}
           </button>
         </div>
+        {hasActiveFilters && (
+          <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+            {activeFilters.map((filter) => (
+              <span
+                key={filter.name}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300"
+              >
+                <span className="truncate">{filter.text}</span>
+                <button
+                  type="button"
+                  onClick={() => removeFilter(filter)}
+                  aria-label={`Remove ${filter.name} filter`}
+                  className="text-neutral-400 hover:text-neutral-200"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {activeFilters.length > 1 && (
+              <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
         {panelOpen && (
           <section id="more-filters" aria-label="More filters" className="space-y-4 border-t border-neutral-800 pt-4">
             {(tagCounts.length > 0 || tag) && (
@@ -1390,32 +1413,6 @@ export default function AssetListPage() {
           </section>
         )}
       </div>
-
-      {hasActiveFilters && (
-        <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Active filters">
-          {activeFilters.map((filter) => (
-            <span
-              key={filter.name}
-              className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300"
-            >
-              <span className="truncate">{filter.text}</span>
-              <button
-                type="button"
-                onClick={() => removeFilter(filter)}
-                aria-label={`Remove ${filter.name} filter`}
-                className="text-neutral-400 hover:text-neutral-200"
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {activeFilters.length > 1 && (
-            <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
-              Clear all
-            </button>
-          )}
-        </div>
-      )}
 
       {someSelected &&
         (trashView ? (

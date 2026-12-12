@@ -748,6 +748,9 @@ describe("AssetListPage compact filter bar", () => {
     expect(chips()).toHaveLength(2);
     expect(screen.getByText("Camera: X")).toBeInTheDocument();
     expect(screen.getByText("Rating ≥ 3")).toBeInTheDocument();
+    // The chips sit between the bar and the panel.
+    const chipGroup = screen.getByRole("group", { name: "Active filters" });
+    expect(chipGroup.compareDocumentPosition(screen.getByRole("region", { name: "More filters" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await userEvent.click(moreFilters());
     expect(screen.queryByLabelText("Rating")).not.toBeInTheDocument();
     expect(chips()).toHaveLength(2);
@@ -762,6 +765,15 @@ describe("AssetListPage compact filter bar", () => {
     expect(query().get("sort")).toBe("name_asc");
     expect(moreFilters()).toHaveTextContent("More filters (1)");
     expect(screen.getByLabelText("Rating")).toBeInTheDocument();
+  });
+
+  it("keeps the length filters when the type chip is removed", async () => {
+    renderAt("/assets?mediaType=video&minDuration=30s&maxDuration=2m");
+    await userEvent.click(screen.getByRole("button", { name: "Remove type filter" }));
+    expect(query().has("mediaType")).toBe(false);
+    expect(query().get("minDuration")).toBe("30s");
+    expect(query().get("maxDuration")).toBe("2m");
+    expect(chips()).toHaveLength(2);
   });
 
   it("removes both capture days with one chip", async () => {
