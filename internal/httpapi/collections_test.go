@@ -390,6 +390,9 @@ func TestValidateListParams(t *testing.T) {
 	samples := map[string]any{
 		"capturedFrom": "2025-06-01T00:00:00Z",
 		"capturedTo":   "2025-07-01T00:00:00Z",
+		"mediaType":    "video",
+		"minDuration":  float64(0),
+		"maxDuration":  float64(30),
 		"minAltitude":  "10",
 		"maxAltitude":  "100",
 		"hdr":          "hlg",
@@ -415,7 +418,11 @@ func TestValidateListParams(t *testing.T) {
 		}
 		in, err := validateListParams(map[string]any{name: v})
 		require.NoError(t, err, name)
-		assert.Equal(t, map[string]any{name: reflect.ValueOf(in).Field(i).Interface()}, listParamsMap(in), name)
+		expected := reflect.ValueOf(in).Field(i).Interface()
+		if bound, ok := expected.(durationParam); ok {
+			expected = bound.Int64
+		}
+		assert.Equal(t, map[string]any{name: expected}, listParamsMap(in), name)
 	}
 
 	smart := strings.Repeat("é", 256)

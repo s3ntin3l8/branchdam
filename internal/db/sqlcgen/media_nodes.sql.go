@@ -155,7 +155,10 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?18 AS TEXT) AS transcript_matches,
                    CAST(?19 AS INTEGER) AS collection_id,
                    CAST(?20 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?21 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?21 AS TEXT) AS media_extensions,
+                   CAST(?22 AS INTEGER) AS min_duration,
+                   CAST(?23 AS INTEGER) AS max_duration,
+                   CAST(?24 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -169,19 +172,27 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?22
+        AND (media_nodes.lifecycle_state = ?25
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?22
-       OR (?22 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?23 OR ?23 IS NULL)
-  AND (media_nodes.camera_model = ?24 OR ?24 IS NULL)
-  AND (media_nodes.graph_status = ?25 OR ?25 IS NULL)
-  AND (media_nodes.storage_location_id = ?26 OR ?26 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?27 OR ?27 IS NULL)
+  AND (media_nodes.lifecycle_state = ?25
+       OR (?25 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?26 OR ?26 IS NULL)
+  AND (media_nodes.camera_model = ?27 OR ?27 IS NULL)
+  AND (media_nodes.graph_status = ?28 OR ?28 IS NULL)
+  AND (media_nodes.storage_location_id = ?29 OR ?29 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?30 OR ?30 IS NULL)
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -287,6 +298,9 @@ type CountMediaNodesFilteredParams struct {
 	Transcript           sql.NullString
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
+	MediaExtensions      sql.NullString
+	MinDuration          sql.NullInt64
+	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
 	LifecycleState       sql.NullString
 	CameraMake           sql.NullString
@@ -332,6 +346,9 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.Transcript,
 		arg.Collection,
 		arg.HandPickedOnly,
+		arg.MediaExtensions,
+		arg.MinDuration,
+		arg.MaxDuration,
 		arg.IncludeCompanions,
 		arg.LifecycleState,
 		arg.CameraMake,
@@ -386,7 +403,10 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?18 AS TEXT) AS transcript_matches,
                    CAST(?19 AS INTEGER) AS collection_id,
                    CAST(?20 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?21 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?21 AS TEXT) AS media_extensions,
+                   CAST(?22 AS INTEGER) AS min_duration,
+                   CAST(?23 AS INTEGER) AS max_duration,
+                   CAST(?24 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -402,6 +422,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -507,6 +535,9 @@ type CountMediaNodesSearchParams struct {
 	Transcript           sql.NullString
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
+	MediaExtensions      sql.NullString
+	MinDuration          sql.NullInt64
+	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
 }
 
@@ -543,6 +574,9 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.Transcript,
 		arg.Collection,
 		arg.HandPickedOnly,
+		arg.MediaExtensions,
+		arg.MinDuration,
+		arg.MaxDuration,
 		arg.IncludeCompanions,
 	)
 	var count int64
@@ -2063,8 +2097,11 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?20 AS TEXT) AS transcript_matches,
                    CAST(?21 AS INTEGER) AS collection_id,
                    CAST(?22 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?23 AS BOOLEAN) AS include_companions,
-                   CAST(?24 AS TEXT) AS sort_key) AS p
+                   CAST(?23 AS TEXT) AS media_extensions,
+                   CAST(?24 AS INTEGER) AS min_duration,
+                   CAST(?25 AS INTEGER) AS max_duration,
+                   CAST(?26 AS BOOLEAN) AS include_companions,
+                   CAST(?27 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -2080,6 +2117,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -2208,6 +2253,9 @@ type ListMediaNodesParams struct {
 	Transcript           sql.NullString
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
+	MediaExtensions      sql.NullString
+	MinDuration          sql.NullInt64
+	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
 	Sort                 string
 }
@@ -2252,6 +2300,9 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.Transcript,
 		arg.Collection,
 		arg.HandPickedOnly,
+		arg.MediaExtensions,
+		arg.MinDuration,
+		arg.MaxDuration,
 		arg.IncludeCompanions,
 		arg.Sort,
 	)
@@ -2368,8 +2419,11 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?20 AS TEXT) AS transcript_matches,
                    CAST(?21 AS INTEGER) AS collection_id,
                    CAST(?22 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?23 AS BOOLEAN) AS include_companions,
-                   CAST(?24 AS TEXT) AS sort_key) AS p
+                   CAST(?23 AS TEXT) AS media_extensions,
+                   CAST(?24 AS INTEGER) AS min_duration,
+                   CAST(?25 AS INTEGER) AS max_duration,
+                   CAST(?26 AS BOOLEAN) AS include_companions,
+                   CAST(?27 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -2383,19 +2437,27 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?25
+        AND (media_nodes.lifecycle_state = ?28
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?25
-       OR (?25 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?26 OR ?26 IS NULL)
-  AND (media_nodes.camera_model = ?27 OR ?27 IS NULL)
-  AND (media_nodes.graph_status = ?28 OR ?28 IS NULL)
-  AND (media_nodes.storage_location_id = ?29 OR ?29 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?30 OR ?30 IS NULL)
+  AND (media_nodes.lifecycle_state = ?28
+       OR (?28 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?29 OR ?29 IS NULL)
+  AND (media_nodes.camera_model = ?30 OR ?30 IS NULL)
+  AND (media_nodes.graph_status = ?31 OR ?31 IS NULL)
+  AND (media_nodes.storage_location_id = ?32 OR ?32 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?33 OR ?33 IS NULL)
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
   -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
   -- least one live parent; orphaned companions list normally.
   AND (p.include_companions
@@ -2524,6 +2586,9 @@ type ListMediaNodesFilteredParams struct {
 	Transcript           sql.NullString
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
+	MediaExtensions      sql.NullString
+	MinDuration          sql.NullInt64
+	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
 	Sort                 string
 	LifecycleState       sql.NullString
@@ -2578,6 +2643,9 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.Transcript,
 		arg.Collection,
 		arg.HandPickedOnly,
+		arg.MediaExtensions,
+		arg.MinDuration,
+		arg.MaxDuration,
 		arg.IncludeCompanions,
 		arg.Sort,
 		arg.LifecycleState,

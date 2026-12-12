@@ -179,7 +179,7 @@
     },
     {
       "name": "assets-video-filters",
-      "path": "/assets?fps=24&hdr=none",
+      "path": "/assets?mediaType=video&fps=24&hdr=none",
       "tags": ["check", "audit"],
       "settle": "text=DSC01101_proxy.mp4"
     },
