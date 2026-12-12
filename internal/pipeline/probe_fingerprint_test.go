@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -39,6 +41,9 @@ done
 printf '%s\n' "$path" >> "$EXIFTOOL_READ_LOG"
 tags=""
 while IFS= read -r line; do
+  if [ "$path" = "$EXIFTOOL_LEGACY_VIDEO_PATH" ]; then
+    case "$line" in QuickTime:Model=*|QuickTime:CreateDate=*) continue ;; esac
+  fi
   case "$line" in
     *:*=*)
       name="${line%%=*}"
@@ -234,6 +239,119 @@ func TestDifferentialSweepReprobesStaleFingerprint(t *testing.T) {
 	}
 	if got := countExiftoolReads(t, readLog, currentPath); got != currentReadsAfter1 {
 		t.Errorf("sweep 2 re-probed current.jpg: reads %d -> %d", currentReadsAfter1, got)
+	}
+}
+
+func TestDifferentialSweepRescoresProxyEdgeAfterReprobe(t *testing.T) {
+	for _, state := range []string{"NEEDS_REVIEW", "CONFIRMED", "REJECTED"} {
+		t.Run(state, func(t *testing.T) {
+			readLog := countingExiftoolDouble(t)
+			database := openTestDB(t)
+			ctx := t.Context()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			locationID := seedPipelineLocation(t, database, root)
+			deps := scanTestDeps(t, database, root, locationID)
+			deps.DisablePerceptualHash = true
+			deps.Engine = graph.NewEngine(database, nil, graph.FilenameStemResolver{})
+			loc := storage.Location{ID: locationID, Name: "proxy-reprobe", RootPath: root, Tier: "TIER2_EXPORTS"}
+			mp4 := filepath.Join(root, "DJI_20260814064338_0042_D.MP4")
+			lrf := filepath.Join(root, "DJI_20260814064338_0042_D.LRF")
+			const model = "Osmo Action 4"
+			writeFile(t, mp4, "QuickTime:CreateDate=2026:08:14 03:43:39\nQuickTime:MediaCreateDate=2026:08:14 03:48:13\nQuickTime:Model="+model+"\n")
+			writeFile(t, lrf, "QuickTime:CreateDate=2026:08:14 03:43:39\nQuickTime:Model="+model+"\n")
+			t.Setenv("EXIFTOOL_LEGACY_VIDEO_PATH", mp4)
+
+			jobID, err := RunScan(ctx, deps, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+				t.Fatalf("scan state = %s: %v", job.State, job.LastError)
+			}
+			master := mustGetLiveNode(t, database, mp4)
+			proxy := mustGetLiveNode(t, database, lrf)
+			if master.CameraModel.Valid || !proxy.CameraModel.Valid || proxy.CameraModel.String != model {
+				t.Fatalf("unexpected camera models before reprobe: MP4=%+v LRF=%+v", master.CameraModel, proxy.CameraModel)
+			}
+			if want := time.Date(2026, 8, 14, 3, 48, 13, 0, time.UTC).Unix(); master.CapturedAtUnix != (sql.NullInt64{Int64: want, Valid: true}) {
+				t.Fatalf("initial capture time = %+v, want MediaCreateDate (%d)", master.CapturedAtUnix, want)
+			}
+			before, err := database.Reader.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+				SourceNodeID: master.ID, TargetNodeID: proxy.ID, RelationshipType: "PROXY_OF",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if before.Confidence != 0.85 || before.ReviewState != "NEEDS_REVIEW" || before.Resolver != "filename_stem" {
+				t.Fatalf("initial edge = %+v, want filename_stem at 0.85 NEEDS_REVIEW", before)
+			}
+
+			// Only the MP4 has the old fingerprint. The LRF must take the
+			// unchanged sweep path, so only resolving the MP4 can upgrade
+			// the pair.
+			oldFP := "1" + strings.TrimPrefix(deps.Prober.Fingerprint(), probe.Version)
+			if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				if err := q.UpdateMediaNodeProbeFingerprint(ctx, sqlcgen.UpdateMediaNodeProbeFingerprintParams{
+					ID: master.ID, ProbeFingerprint: oldFP,
+				}); err != nil {
+					return err
+				}
+				reviewer := sql.NullString{String: "operator", Valid: true}
+				source := sql.NullString{String: "human", Valid: true}
+				var err error
+				switch state {
+				case "CONFIRMED":
+					_, err = q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{ID: before.ID, ReviewedBy: reviewer, ReviewSource: source})
+				case "REJECTED":
+					_, err = q.RejectMediaEdge(ctx, sqlcgen.RejectMediaEdgeParams{ID: before.ID, ReviewedBy: reviewer, ReviewSource: source})
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			before, err = database.Reader.GetMediaEdge(ctx, before.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if before.ReviewState != state {
+				t.Fatalf("edge before sweep = %s, want %s", before.ReviewState, state)
+			}
+
+			lrfReads := countExiftoolReads(t, readLog, lrf)
+			t.Setenv("EXIFTOOL_LEGACY_VIDEO_PATH", "")
+			jobID, err = RunSweep(ctx, deps, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+				t.Fatalf("sweep state = %s: %v", job.State, job.LastError)
+			}
+			if countExiftoolReads(t, readLog, lrf) != lrfReads {
+				t.Fatal("sweep unexpectedly re-probed the LRF")
+			}
+			got := mustGetLiveNode(t, database, mp4)
+			if got.ID != master.ID || !got.CameraModel.Valid ||
+				got.CameraModel.String != model || got.ProbeFingerprint != deps.Prober.Fingerprint() {
+				t.Fatalf("unexpected MP4 node after reprobe: %+v", got)
+			}
+			if want := time.Date(2026, 8, 14, 3, 43, 39, 0, time.UTC).Unix(); got.CapturedAtUnix != (sql.NullInt64{Int64: want, Valid: true}) {
+				t.Errorf("refreshed capture time = %+v, want CreateDate (%d)", got.CapturedAtUnix, want)
+			}
+			after, err := database.Reader.GetMediaEdge(ctx, before.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state == "NEEDS_REVIEW" {
+				if after.Confidence != 0.90 || after.ReviewState != "AUTO_ACCEPTED" || !strings.Contains(after.EvidenceJson, "same_camera_model") {
+					t.Errorf("refreshed edge = %+v, want 0.90 AUTO_ACCEPTED with matching camera evidence", after)
+				}
+			} else if after != before {
+				t.Errorf("reviewed edge changed from %+v to %+v", before, after)
+			}
+		})
 	}
 }
 

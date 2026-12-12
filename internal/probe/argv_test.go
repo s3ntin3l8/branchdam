@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,7 +38,7 @@ var adversarialPaths = []string{
 // makes that safe; this test proves it holds across the whole allowlist.
 func TestExiftoolArgsNeverWrite(t *testing.T) {
 	for _, path := range adversarialPaths {
-		args := exiftoolArgs(path)
+		args := exiftoolReadArgs(exiftoolArgs(path))
 
 		// Only the portion BEFORE "--" matters for this check: anything
 		// after it (including a path deliberately crafted to look like a
@@ -47,7 +48,7 @@ func TestExiftoolArgsNeverWrite(t *testing.T) {
 		// fail on the very adversarial inputs this test exists to prove
 		// are handled safely.
 		sawSeparator := false
-		for _, a := range args {
+		for i, a := range args {
 			if a == "--" {
 				sawSeparator = true
 				continue
@@ -57,6 +58,9 @@ func TestExiftoolArgsNeverWrite(t *testing.T) {
 			}
 			if a == "-overwrite_original" {
 				t.Errorf("exiftoolArgs(%q) contains -overwrite_original before --: %v", path, args)
+			}
+			if a == "-api" && (i+1 == len(args) || args[i+1] != "LargeFileSupport=1") {
+				t.Errorf("exiftoolArgs(%q) contains an unexpected API option: %v", path, args)
 			}
 			if tagAssignmentRe.MatchString(a) {
 				t.Errorf("exiftoolArgs(%q) contains a tag assignment before --: %v", path, args)
@@ -70,6 +74,71 @@ func TestExiftoolArgsNeverWrite(t *testing.T) {
 		if args[len(args)-1] != path {
 			t.Errorf("exiftoolArgs(%q) does not end with the path: %v", path, args)
 		}
+	}
+}
+
+func TestExiftoolLargeFileSupportReadArgs(t *testing.T) {
+	exiftool := requireTool(t, "exiftool")
+	path := makeFixtureJPEG(t, t.TempDir())
+	// Force Exif to issue a separate sidecar read.
+	if err := os.WriteFile(stemSidecarPath(path), []byte("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	wrapper := filepath.Join(dir, "exiftool")
+	logPath := filepath.Join(dir, "args.log")
+	t.Setenv("REAL_EXIFTOOL", exiftool)
+	t.Setenv("EXIFTOOL_ARG_LOG", logPath)
+	script := `#!/bin/sh
+if [ "$1" = "-stay_open" ]; then
+    while IFS= read -r arg; do
+        printf '%s\n' "$arg" >> "$EXIFTOOL_ARG_LOG"
+        printf '%s\n' "$arg"
+        [ "$arg" != "False" ] || break
+    done | "$REAL_EXIFTOOL" "$@"
+else
+    printf '%s\n' "$@" >> "$EXIFTOOL_ARG_LOG"
+    exec "$REAL_EXIFTOOL" "$@"
+fi
+`
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	for _, mode := range []struct {
+		name string
+		pool int
+	}{{"one-shot", 0}, {"stay-open", 1}} {
+		t.Run(mode.name, func(t *testing.T) {
+			p := pooledProber(t, mode.pool)
+			ctx := exiftoolTestContext(t)
+			reads := []struct {
+				name string
+				run  func() error
+				want int
+			}{
+				{"metadata and sidecar", func() error { _, err := p.Exif(ctx, path); return err }, 2},
+				{"orientation", func() error { _, err := p.ExifOrientation(ctx, path); return err }, 1},
+				{"preview fallbacks", func() error { _, err := p.ExtractPreviewJPEG(ctx, path); return err }, 3},
+			}
+			for _, read := range reads {
+				if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := read.run(); err != nil {
+					t.Fatalf("%s: %v", read.name, err)
+				}
+				log, err := os.ReadFile(logPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := strings.Count(string(log), "-api\nLargeFileSupport=1\n"); got != read.want {
+					t.Errorf("%s: got %d LargeFileSupport options, want %d in %q", read.name, got, read.want, log)
+				}
+			}
+		})
 	}
 }
 
