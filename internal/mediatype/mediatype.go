@@ -56,6 +56,11 @@ func IsImage(ext string) bool {
 	return imageExts[ext] || rawExts[ext]
 }
 
+// IsAudio reports whether ext is a recognized standalone audio extension.
+func IsAudio(ext string) bool {
+	return audioExts[normalize(ext)]
+}
+
 // TranscribableExtensions returns every extension the transcription worker
 // considers: video (including camera-original video) and standalone audio,
 // lowercased and without a leading dot. The candidate query takes this list

@@ -290,6 +290,45 @@ func TestAgentUpload_TimeMediaTypeAndLensTemplate(t *testing.T) {
 	}
 }
 
+func TestAgentUpload_StandaloneAudioMediaType(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Ingest: config.Ingest{NamingTemplate: "{media_type}/{original_name}"},
+	}}
+
+	// A .aac is a companion name, but without a master it is templated too.
+	for _, name := range []string{"note.wav", "DJI_0009.aac"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("audio "+name))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", name)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "audio/"+name, resp.RelativePath)
+		assert.FileExists(t, filepath.Join(archiveDir, resp.RelativePath))
+	}
+
+	// A paired .aac still follows its video, not the audio directory.
+	for _, name := range []string{"DJI_0010.MP4", "DJI_0010.AAC"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("paired "+name))
+		req.Header.Set("X-API-Key", routeTestAgentKey)
+		req.Header.Set("X-Filename", name)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		var resp AgentUploadResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "video/"+name, resp.RelativePath)
+		assert.FileExists(t, filepath.Join(archiveDir, resp.RelativePath))
+	}
+}
+
 func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 	installUploadExiftoolDouble(t)
 	legacy, loc, root := setupUploadTestArchive(t)
@@ -327,7 +366,7 @@ func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 	newAudio := upload(current, "IMG_0005.WAV", metadata+"voice note\n")
 	assert.Equal(t, "photo/FE 35mm/2026-08-16/04-05-06/IMG_0005.JPG", newPhoto.RelativePath)
 	assert.Equal(t, "video/FE 24mm/2026-08-16/04-05-06/IMG_0005.MP4", newVideo.RelativePath)
-	assert.Equal(t, "other/unknown_lens/2026-08-16/04-05-06/IMG_0005.WAV", newAudio.RelativePath)
+	assert.Equal(t, "audio/unknown_lens/2026-08-16/04-05-06/IMG_0005.WAV", newAudio.RelativePath)
 
 	want := []repath.Item{
 		{NodeID: storedOlderVideo.NodeID, From: storedOlderVideo.RelativePath, To: newOlderVideo.RelativePath, Status: repath.StatusMove},

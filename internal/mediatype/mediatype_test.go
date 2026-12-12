@@ -107,13 +107,15 @@ func TestExtensionSets(t *testing.T) {
 			[]string{"jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif",
 				"arw", "cr2", "cr3", "nef", "dng", "raf", "rw2", "orf", "pef", "srw"},
 		},
+		{"audio", IsAudio,
+			[]string{"mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus", "wma", "aif", "aiff", "alac"}},
 		{"raw", IsRaw, []string{"arw", "cr2", "cr3", "nef", "dng", "raf", "rw2", "orf", "pef", "srw"}},
 		{"camera raw video", IsCameraRawVideo, []string{"braw", "r3d", "crm", "ari", "mxf"}},
 		{"sidecar", IsSidecar, []string{"xmp", "srt"}},
 	}
 
 	extensions := map[string]bool{}
-	for _, group := range []map[string]bool{videoExts, imageExts, rawExts, cameraRawVideoExts, sidecarExts} {
+	for _, group := range []map[string]bool{videoExts, imageExts, rawExts, cameraRawVideoExts, sidecarExts, audioExts} {
 		for ext := range group {
 			extensions[ext] = true
 		}
