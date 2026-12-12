@@ -37,6 +37,11 @@ SELECT sqlc.embed(media_nodes),
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
             AS TEXT) AS display_metadata
+-- The inner query picks and orders the page, so the metadata subquery
+-- runs only for returned rows, not for every row the sort sees. CROSS
+-- JOIN keeps page as the outer loop, which keeps its order.
+FROM (
+SELECT media_nodes.id AS page_id
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -183,7 +188,9 @@ ORDER BY
          AND nq.key = 'quality:score') END DESC,
   CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
   id DESC
-LIMIT ?1 OFFSET ?2;
+LIMIT ?1 OFFSET ?2
+) AS page
+CROSS JOIN media_nodes ON media_nodes.id = page.page_id;
 
 -- name: CountMediaNodes :one
 -- Count of live nodes, matching ListMediaNodes' ARCHIVED/TRASHED and
@@ -380,6 +387,11 @@ SELECT sqlc.embed(media_nodes),
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
             AS TEXT) AS display_metadata
+-- The inner query picks and orders the page, so the metadata subquery
+-- runs only for returned rows, not for every row the sort sees. CROSS
+-- JOIN keeps page as the outer loop, which keeps its order.
+FROM (
+SELECT media_nodes.id AS page_id
 FROM media_nodes
 -- p carries the search/sort params as a one-row derived table: sqlc's
 -- SQLite engine neither rewrites a param inside ORDER BY nor survives a
@@ -544,7 +556,9 @@ ORDER BY
          AND nq.key = 'quality:score') END DESC,
   CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
   id DESC
-LIMIT ?1 OFFSET ?2;
+LIMIT ?1 OFFSET ?2
+) AS page
+CROSS JOIN media_nodes ON media_nodes.id = page.page_id;
 
 -- name: CountMediaNodesFiltered :one
 -- Materialize once: flattening this join makes MATCH/rank quadratic.

@@ -1344,6 +1344,9 @@ type Querier interface {
 	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
 	// [id, score] pairs from the transcript index, with a proxy already
 	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -1358,6 +1361,9 @@ type Querier interface {
 	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
 	// [id, score] pairs from the transcript index, with a proxy already
 	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
 	// p carries the search/sort params as a one-row derived table: sqlc's
 	// SQLite engine neither rewrites a param inside ORDER BY nor survives a
 	// LIKE ... ESCAPE clause, so both go through p's columns instead.

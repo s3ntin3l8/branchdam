@@ -2044,6 +2044,8 @@ SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, m
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
             AS TEXT) AS display_metadata
+FROM (
+SELECT media_nodes.id AS page_id
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -2185,6 +2187,8 @@ ORDER BY
   CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
   id DESC
 LIMIT ?1 OFFSET ?2
+) AS page
+CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 `
 
 type ListMediaNodesParams struct {
@@ -2229,6 +2233,9 @@ type ListMediaNodesRow struct {
 // transcript is the spoken-word FTS hits of the same q= (a JSON array of
 // [id, score] pairs from the transcript index, with a proxy already
 // resolved to its master's hit); NULL when q is blank.
+// The inner query picks and orders the page, so the metadata subquery
+// runs only for returned rows, not for every row the sort sees. CROSS
+// JOIN keeps page as the outer loop, which keeps its order.
 // p carries the search/sort params as a one-row derived table: sqlc's
 // SQLite engine neither rewrites a param inside ORDER BY nor survives a
 // LIKE ... ESCAPE clause, so both go through p's columns instead.
@@ -2357,6 +2364,8 @@ SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, m
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
             AS TEXT) AS display_metadata
+FROM (
+SELECT media_nodes.id AS page_id
 FROM media_nodes
 CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?4 AS TEXT) AS fts_query,
@@ -2509,6 +2518,8 @@ ORDER BY
   CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
   id DESC
 LIMIT ?1 OFFSET ?2
+) AS page
+CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 `
 
 type ListMediaNodesFilteredParams struct {
@@ -2556,6 +2567,9 @@ type ListMediaNodesFilteredRow struct {
 // transcript is the spoken-word FTS hits of the same q= (a JSON array of
 // [id, score] pairs from the transcript index, with a proxy already
 // resolved to its master's hit); NULL when q is blank.
+// The inner query picks and orders the page, so the metadata subquery
+// runs only for returned rows, not for every row the sort sees. CROSS
+// JOIN keeps page as the outer loop, which keeps its order.
 // p carries the search/sort params as a one-row derived table: sqlc's
 // SQLite engine neither rewrites a param inside ORDER BY nor survives a
 // LIKE ... ESCAPE clause, so both go through p's columns instead.
