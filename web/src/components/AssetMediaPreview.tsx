@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { api } from "../api/client";
 import Dialog from "./Dialog";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "./Thumbnail";
 import { formatMediaTime, isPreviewableVideo } from "../lib/videoMetadata";
 import type { Asset, LineageResponse } from "../api/types";
@@ -154,7 +155,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
             onLoadedMetadata={handleLoadedMetadata}
             controls
             preload="metadata"
-            poster={api.thumbnailUrl(activeAsset.id, version)}
+            poster={api.thumbnailUrl(activeAsset.id, thumbnailVersion(activeAsset))}
             className="max-h-[500px] w-full object-contain"
             data-testid="asset-video-player"
           >
@@ -175,7 +176,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
             assetId={activeAsset.id}
             thumbState={activeAsset.thumbState}
             alt={activeAsset.fileName}
-            version={version}
+            version={thumbnailVersion(activeAsset)}
             className="max-h-[480px] min-h-[200px] max-w-full rounded object-contain"
           />
           <button
@@ -211,7 +212,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
               assetId={activeAsset.id}
               thumbState={activeAsset.thumbState}
               alt={activeAsset.fileName}
-              version={version}
+              version={thumbnailVersion(activeAsset)}
               className="max-h-[400px] max-w-full rounded object-contain"
             />
           </div>

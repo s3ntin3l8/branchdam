@@ -8,6 +8,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 )
 
@@ -593,5 +594,44 @@ func TestStoreApplyCaptureTimezones(t *testing.T) {
 	}
 	if store.Effective().Metadata.DefaultTimezone != "" {
 		t.Error("empty default override not applied")
+	}
+}
+
+func TestStoreKeepsStoredThumbnailMaxEdgeOutsideRange(t *testing.T) {
+	ctx := context.Background()
+	database := testDB(t)
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertAppSetting(ctx, sqlcgen.UpsertAppSettingParams{
+			Key: "thumbnails.maxEdgePx", Value: "4096", UpdatedBy: "tester",
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("seed override: %v", err)
+	}
+	store, err := NewStore(ctx, database, config.Config{}, testBox(t), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if got := store.Effective().Thumbnails.MaxEdgePx; got != 4096 {
+		t.Errorf("MaxEdgePx = %d, want the stored 4096", got)
+	}
+}
+
+func TestStoreApplyThumbnailMaxEdgeRange(t *testing.T) {
+	ctx := context.Background()
+	store, err := NewStore(ctx, testDB(t), config.Config{}, testBox(t), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	for _, n := range []int{100, 255, 2049, 4096} {
+		err := store.Apply(ctx, map[string]any{"thumbnails.maxEdgePx": n}, nil, "tester")
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("Apply(thumbnails.maxEdgePx=%d) = %v, want ErrInvalidInput", n, err)
+		}
+	}
+	for _, n := range []int{0, 256, 1024, 2048} {
+		if err := store.Apply(ctx, map[string]any{"thumbnails.maxEdgePx": n}, nil, "tester"); err != nil {
+			t.Errorf("Apply(thumbnails.maxEdgePx=%d) = %v, want nil", n, err)
+		}
 	}
 }

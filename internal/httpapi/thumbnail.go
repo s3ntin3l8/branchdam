@@ -90,13 +90,15 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = f.Close() }()
 
-	// ETag keys off node_uuid + updated_at rather than a file hash: cheap
-	// (no re-read), and InvalidateThumbnail/SetThumbState both bump
-	// updated_at whenever the cached JPEG could have changed, so a stale
-	// client-cached copy is never served past the next thumb_state write.
+	// ETag keys off node_uuid + updated_at + thumb_version rather than a file
+	// hash: cheap (no re-read). Every thumb_state or thumb_version write bumps
+	// updated_at, and thumb_version separates a background regeneration from
+	// the original generation within the same second. no-cache makes the
+	// browser revalidate on each use (a 304 when unchanged), so a regenerated
+	// thumbnail replaces the cached one even though the URL stays the same.
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("ETag", `"`+node.NodeUuid+"-"+strconv.FormatInt(node.UpdatedAt, 10)+`"`)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("ETag", `"`+node.NodeUuid+"-"+strconv.FormatInt(node.UpdatedAt, 10)+"-"+node.ThumbVersion+`"`)
+	w.Header().Set("Cache-Control", "private, no-cache")
 	http.ServeContent(w, r, "", time.Unix(node.UpdatedAt, 0), f)
 }
 

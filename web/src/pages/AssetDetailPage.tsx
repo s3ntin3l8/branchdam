@@ -30,6 +30,7 @@ import AssetTagsPanel from "../components/AssetTagsPanel";
 import { AssetQualityBadge, AssetQualityBreakdown } from "../components/AssetQuality";
 import type { Asset, InheritMetadataResponse, MetadataConflict } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { parseKeywords, summarizeFileMetadata } from "../lib/fileMetadata";
 import { summarizeVideoProduction } from "../lib/videoMetadata";
 
@@ -681,7 +682,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
             assetId={asset.id}
             thumbState={asset.thumbState}
             alt={asset.fileName}
-            version={asset.fullHash ?? asset.fastHash}
+            version={thumbnailVersion(asset)}
             className="h-24 w-24 shrink-0 rounded-lg object-cover"
           />
           <div className="min-w-0">

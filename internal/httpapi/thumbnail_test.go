@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -91,8 +94,8 @@ func TestHandleThumbnailServesReadyNode(t *testing.T) {
 	if rr.Header().Get("ETag") == "" {
 		t.Error("ETag header missing")
 	}
-	if cc := rr.Header().Get("Cache-Control"); cc != "private, max-age=3600" {
-		t.Errorf("Cache-Control = %q, want %q", cc, "private, max-age=3600")
+	if cc := rr.Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Errorf("Cache-Control = %q, want %q", cc, "private, no-cache")
 	}
 	if rr.Body.String() != string(jpegBytes) {
 		t.Errorf("body = %v, want %v", rr.Body.Bytes(), jpegBytes)
@@ -438,5 +441,93 @@ func TestHandleThumbnailServesOldImageDuringStaleReadyRegeneration(t *testing.T)
 	srv.Handler().ServeHTTP(rr2, req2)
 	if rr2.Code != http.StatusOK || !bytes.Equal(rr2.Body.Bytes(), oldJPEG) {
 		t.Fatalf("post-pass GET: code=%d body=%v, want 200 oldJPEG", rr2.Code, rr2.Body.Bytes())
+	}
+}
+
+func TestHandleThumbnailRevalidatesAfterRegeneration(t *testing.T) {
+	database := openThumbnailTestDB(t)
+	locDir := t.TempDir()
+	imgPath := filepath.Join(locDir, "photo.png")
+	var src bytes.Buffer
+	if err := png.Encode(&src, image.NewRGBA(image.Rect(0, 0, 1600, 1200))); err != nil {
+		t.Fatalf("encode source: %v", err)
+	}
+	if err := os.WriteFile(imgPath, src.Bytes(), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	ctx := context.Background()
+	var loc sqlcgen.StorageLocation
+	var node sqlcgen.MediaNode
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		loc, err = q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "thumb-etag", RootPath: locDir, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		node, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abcd-0000-7000-8000-000000000098", StorageLocationID: loc.ID,
+			FilePath: imgPath, FileName: "photo.png", FileExt: "png",
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
+	guard := storage.NewGuard([]storage.Location{{ID: loc.ID, Name: loc.Name, RootPath: locDir, Tier: loc.Tier}})
+	cacheDir := t.TempDir()
+	cache := thumbs.New(cacheDir, guard, probe.New(), 0)
+	if _, err := thumbs.NewWorker(database, cache, nil).ProcessPending(ctx); err != nil {
+		t.Fatalf("initial ProcessPending: %v", err)
+	}
+	srv := New(Deps{DB: database, Engine: graph.NewEngine(database, nil), Hub: sse.New(), Version: "test", ThumbCache: cache, agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey)})
+
+	get := func(ifNoneMatch string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/assets/"+fmt.Sprint(node.ID)+"/thumbnail", nil)
+		if ifNoneMatch != "" {
+			req.Header.Set("If-None-Match", ifNoneMatch)
+		}
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+
+	dtoVersion := func() string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/assets/"+fmt.Sprint(node.ID), nil))
+		var body struct {
+			ThumbVersion string `json:"thumbVersion"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || rr.Code != http.StatusOK {
+			t.Fatalf("GET asset: code=%d err=%v", rr.Code, err)
+		}
+		return body.ThumbVersion
+	}
+
+	versionBefore := dtoVersion()
+	first := get("")
+	etag := first.Header().Get("ETag")
+	if first.Code != http.StatusOK || etag == "" {
+		t.Fatalf("first GET: code=%d etag=%q", first.Code, etag)
+	}
+	if got := first.Header().Get("Cache-Control"); got != "private, no-cache" {
+		t.Fatalf("Cache-Control = %q, want private, no-cache so the browser revalidates", got)
+	}
+	if rr := get(etag); rr.Code != http.StatusNotModified {
+		t.Fatalf("unchanged conditional GET: code=%d, want 304", rr.Code)
+	}
+
+	bigger := thumbs.New(cacheDir, guard, probe.New(), 1024)
+	if _, err := thumbs.NewWorker(database, bigger, nil).ProcessPending(ctx); err != nil {
+		t.Fatalf("regenerating ProcessPending: %v", err)
+	}
+	after := get(etag)
+	if after.Code != http.StatusOK || after.Header().Get("ETag") == etag || bytes.Equal(after.Body.Bytes(), first.Body.Bytes()) {
+		t.Fatalf("after regeneration: code=%d etag=%q, want 200 with a new ETag and image", after.Code, after.Header().Get("ETag"))
+	}
+	if versionAfter := dtoVersion(); versionBefore == "" || versionAfter == versionBefore {
+		t.Fatalf("thumbVersion %q -> %q, want the asset DTO to change so the image URL does", versionBefore, versionAfter)
 	}
 }

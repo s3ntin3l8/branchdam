@@ -499,9 +499,9 @@ export const api = {
   // Huma's JSON response path. The browser's own session cookie carries
   // auth, same as any other same-origin image request.
   // version is a cache-buster (content hash): these URLs are otherwise
-  // stable and the server marks them cacheable for an hour, so a
-  // regenerated thumbnail or rewritten file would keep showing the old
-  // bytes until the cache expired.
+  // stable. The server marks streams cacheable for an hour, so a rewritten
+  // file would keep showing the old bytes until the cache expired.
+  // Thumbnails are revalidated by ETag on each fetch.
   thumbnailUrl: (id: number, version?: string) =>
     `/api/v1/assets/${id}/thumbnail${version ? `?v=${encodeURIComponent(version)}` : ""}`,
   streamUrl: (id: number, version?: string) =>

@@ -340,8 +340,12 @@ var thumbnailsFields = []Field{
 		Apply:    ApplyRestart,
 		Get:      func(cfg *config.Config) any { return cfg.Thumbnails.MaxEdgePx },
 		Set:      func(cfg *config.Config, v any) error { cfg.Thumbnails.MaxEdgePx = v.(int); return nil },
-		Validate: nonNegativeInt,
-		Editable: true,
+		Validate: thumbnailMaxEdge,
+		// A size stored before the range existed still applies; dropping it
+		// would silently leave the library at the old size under version "1".
+		ValidateOnWriteOnly: true,
+		Editable:            true,
+		Doc:                 "Longest edge of generated thumbnails, 256-2048; 0 = default (512). 1024 keeps large grid tiles sharp on high-density screens, at roughly 3-4x the disk space of 512. Existing thumbnails are regenerated in the background after the restart.",
 	},
 	{
 		Key:      "thumbnails.workers",

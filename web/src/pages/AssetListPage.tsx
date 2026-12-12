@@ -22,6 +22,7 @@ import { AssetQualityBadge } from "../components/AssetQuality";
 import ColumnPicker from "../components/ColumnPicker";
 import { useAssetColumns } from "../hooks/useAssetColumns";
 import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext } from "../lib/assetColumns";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "../components/Thumbnail";
 import type {
   Asset,
@@ -1443,7 +1444,7 @@ export default function AssetListPage() {
                     />
                   </td>
                   <td className="py-2 pr-4">
-                    <Thumbnail assetId={a.id} thumbState={a.thumbState} alt={a.fileName} version={a.fullHash ?? a.fastHash} />
+                    <Thumbnail assetId={a.id} thumbState={a.thumbState} alt={a.fileName} version={thumbnailVersion(a)} />
                   </td>
                   <td className="py-2 pr-4">
                     <Link to={`/assets/${a.id}`} className="text-sky-400 hover:underline font-mono text-xs">

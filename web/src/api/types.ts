@@ -170,6 +170,9 @@ export interface Asset {
   capturedAtUnix?: number;
   capturedAtRawUnix?: number;
   thumbState: ThumbState;
+  // thumbVersion: generation version of the cached thumbnail; changes when it
+  // is regenerated.
+  thumbVersion?: string;
   // uploadedByUserID carries the resolved attribution user id from
   // media_nodes.uploaded_by_user_id (migration 00020). Optional: legacy
   // rows and background-scan writes have null. The SPA's "My uploads"
