@@ -4,16 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CollectionsPage from "./CollectionsPage";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Collection, CollectionQuery } from "../api/types";
 
-vi.mock("../api/client", () => ({
+vi.mock("../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client")>()),
   api: {
     me: vi.fn(),
     listCollections: vi.fn(),
     getCollectionCount: vi.fn(),
     updateCollection: vi.fn(),
     deleteCollection: vi.fn(),
+    createCollection: vi.fn(),
+    listLocations: vi.fn(),
   },
 }));
 
@@ -60,6 +63,62 @@ describe("CollectionsPage", () => {
       if (id === 2) throw new Error("boom");
       return { total: 12 };
     });
+    vi.mocked(api.listLocations).mockResolvedValue({
+      countries: [],
+      cities: [],
+      places: [{ id: 1, name: "Ubud", count: 3 }],
+    } as never);
+  });
+
+  it("creates a collection from the New collection dialog, with an exclusive end day", async () => {
+    vi.mocked(api.createCollection).mockResolvedValue({ ...MINE, id: 9 });
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "New collection" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Indonesia 2026");
+    await userEvent.type(within(dialog).getByLabelText("Captured from"), "2026-08-03");
+    await userEvent.type(within(dialog).getByLabelText("Captured to"), "2026-08-25");
+    await within(dialog).findByRole("option", { name: "Ubud (3)" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Location"), "Ubud");
+    await userEvent.click(within(dialog).getByLabelText("Share with every user"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.createCollection).toHaveBeenCalledWith({
+        name: "Indonesia 2026",
+        shared: true,
+        query: {
+          capturedFrom: new Date(2026, 7, 3).toISOString(),
+          capturedTo: new Date(2026, 7, 26).toISOString(),
+          location: "Ubud",
+        },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The list is fetched again, which shows the new collection.
+    await waitFor(() => expect(api.listCollections).toHaveBeenCalledTimes(2));
+  });
+
+  it("omits empty fields and shows the API's message on a name collision", async () => {
+    vi.mocked(api.createCollection).mockRejectedValue(new ApiError(409, "you already have a collection with that name"));
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "New collection" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Lisbon trams");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("you already have a collection with that name");
+    expect(api.createCollection).toHaveBeenCalledWith({ name: "Lisbon trams", shared: false, query: {} });
+  });
+
+  it("offers Edit filters on own collections only", async () => {
+    renderPage();
+    const mine = await screen.findByTestId("collection-1");
+    await waitFor(() =>
+      expect(within(mine).getByRole("link", { name: "Edit filters" })).toHaveAttribute(
+        "href",
+        "/assets?q=tram&location=Lisbon&collection=1&edit=1",
+      ),
+    );
+    expect(within(screen.getByTestId("collection-2")).queryByRole("link", { name: "Edit filters" })).not.toBeInTheDocument();
   });
 
   it("lists cards with owner, shared badge and a lazily loaded count", async () => {

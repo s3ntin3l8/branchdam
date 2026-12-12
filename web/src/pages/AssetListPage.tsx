@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useLocationFacets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
+import LocationSelect from "../components/LocationSelect";
 import BulkSelectionBar from "../components/BulkSelectionBar";
 import {
   altitudeFromParams,
+  collectionHref,
   collectionQueryFromParams,
   fpsFromParams,
   hdrFromParams,
@@ -170,6 +172,27 @@ export default function AssetListPage() {
   // would silently show an empty list, which is misleading -- treat
   // the toggle as off in that case.
   const effectiveMyUploads = myUploads && myUserID > 0;
+  // The open smart collection (?collection=<id>), named in a chip. The
+  // filters themselves are ordinary URL params; removing the chip keeps
+  // them and only forgets which collection they came from.
+  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
+  const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
+  // ?edit=1 (the Collections tab's "Edit filters") keeps the collection
+  // while its filters change, so they can be saved back to it. Anyone can
+  // type the URL, so it is ignored once the collection turns out not to be
+  // the caller's (writes are owner-only).
+  const canSaveTo = openCollection !== undefined && openCollection.queryValid && openCollection.ownerUserId === myUserID;
+  const editing =
+    collectionId !== undefined &&
+    searchParams.get("edit") === "1" &&
+    (canSaveTo || !collectionsData || !meData);
+  // A changed filter means the list no longer is the open collection's
+  // saved search, unless it is being edited.
+  const forgetCollection = (params: URLSearchParams) => {
+    if (editing) return;
+    params.delete("collection");
+    params.delete("edit");
+  };
   // The list's filters, in the shape the server's ListAssetsInput takes
   // (also sent directly as BulkAssetFilter when select-all-matching is active).
   // The metadata export links to the same object without paging, so the
@@ -216,7 +239,6 @@ export default function AssetListPage() {
   const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
 
   const { data: tagData } = useTagCounts();
-  const { data: locationFacets } = useLocationFacets();
   const tagCounts = tagData?.tags ?? [];
   const cameraMakes = facetsData?.cameraMakes ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
@@ -284,7 +306,7 @@ export default function AssetListPage() {
       if ((prev.get(key) || "") === next) return prev;
       const nextParams = new URLSearchParams(prev);
       nextParams.set("page", "1");
-      nextParams.delete("collection"); // the list no longer is the saved search
+      forgetCollection(nextParams);
       if (next) nextParams.set(key, next);
       else nextParams.delete(key);
       return nextParams;
@@ -531,9 +553,8 @@ export default function AssetListPage() {
   const updateFilters = (updates: Record<string, string | null>) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", "1"); // Reset to first page on filter change
-    // A changed filter means the list no longer is the open collection's
-    // saved search; sort is a view preference and keeps it.
-    if (Object.keys(updates).some((key) => key !== "sort")) nextParams.delete("collection");
+    // Sort is a view preference, not part of the saved search.
+    if (Object.keys(updates).some((key) => key !== "sort")) forgetCollection(nextParams);
     Object.entries(updates).forEach(([key, value]) => {
       if (value === null || value === "") {
         nextParams.delete(key);
@@ -557,6 +578,10 @@ export default function AssetListPage() {
     searchTimer.current = null;
     const nextParams = new URLSearchParams();
     if (sort !== "newest" && sort !== "relevance") nextParams.set("sort", sort);
+    if (editing) {
+      nextParams.set("collection", String(collectionId));
+      nextParams.set("edit", "1");
+    }
     setSearchParams(nextParams);
   };
 
@@ -570,12 +595,6 @@ export default function AssetListPage() {
   // deletes by selection instead.
   const canEmptyTrash = trashView && !hasNonLifecycleFilters && total > 0;
 
-  // The open smart collection (?collection=<id>), named in a chip. The
-  // filters themselves are ordinary URL params; removing the chip keeps
-  // them and only forgets which collection they came from.
-  // The collections list is only fetched to name that chip.
-  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
-  const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
   const [saving, setSaving] = useState(false);
   // "My uploads" is saved as the caller's literal user id; until /me has
   // resolved it the saved query would be narrower than the list shown.
@@ -583,7 +602,44 @@ export default function AssetListPage() {
   const removeCollectionChip = () => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("collection");
+    nextParams.delete("edit");
     setSearchParams(nextParams);
+  };
+  const updateCollection = useUpdateCollection();
+  // Leaving edit mode shows the collection as it is saved: unsaved filter
+  // changes are dropped.
+  const leaveEditMode = (id: number, query: CollectionQuery) => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    updateCollection.reset();
+    setSearchInput(query.smart || query.q || "");
+    const href = collectionHref(id, query);
+    const nextParams = new URLSearchParams(href.slice(href.indexOf("?")));
+    const keptSort = searchParams.get("sort");
+    if (keptSort) nextParams.set("sort", keptSort);
+    setSearchParams(nextParams);
+  };
+  const saveToCollection = () => {
+    if (!openCollection) return;
+    const params = new URLSearchParams(searchParams);
+    // Include search text still waiting for its debounce.
+    if (searchTimer.current) {
+      const text = searchInput.trim();
+      if (text) params.set(searchKey, text);
+      else params.delete(searchKey);
+      commitSearch(searchInput);
+    }
+    updateCollection.mutate(
+      {
+        id: openCollection.id,
+        body: {
+          name: openCollection.name,
+          query: collectionQueryFromParams(params, myUserID),
+          shared: openCollection.shared,
+        },
+      },
+      { onSuccess: (saved) => leaveEditMode(saved.id, saved.query) },
+    );
   };
 
   return (
@@ -632,18 +688,45 @@ export default function AssetListPage() {
       </div>
 
       {collectionId && (
-        <div className="flex flex-wrap gap-2" aria-label="Open collection">
+        <div className="flex flex-wrap items-center gap-2" aria-label="Open collection">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-800/60 bg-indigo-950/40 px-2.5 py-0.5 text-xs text-indigo-300">
             Collection: {openCollection?.name ?? `#${collectionId}`}
-            <button
-              type="button"
-              onClick={removeCollectionChip}
-              aria-label="Remove collection"
-              className="text-indigo-400 hover:text-indigo-300"
-            >
-              ×
-            </button>
+            {!editing && (
+              <button
+                type="button"
+                onClick={removeCollectionChip}
+                aria-label="Remove collection"
+                className="text-indigo-400 hover:text-indigo-300"
+              >
+                ×
+              </button>
+            )}
           </span>
+          {editing && canSaveTo && (
+            <>
+              <button
+                type="button"
+                onClick={saveToCollection}
+                disabled={myUploadsPending || updateCollection.isPending}
+                className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {updateCollection.isPending ? "Saving…" : `Save to ${openCollection.name}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => leaveEditMode(openCollection.id, openCollection.query)}
+                disabled={updateCollection.isPending}
+                className="text-xs text-neutral-400 hover:underline disabled:opacity-50"
+              >
+                Cancel editing
+              </button>
+            </>
+          )}
+          {editing && updateCollection.isError && (
+            <p role="alert" className="text-xs text-red-400">
+              Could not save: {updateCollection.error.message}
+            </p>
+          )}
         </div>
       )}
 
@@ -656,6 +739,7 @@ export default function AssetListPage() {
             setSaving(false);
             const nextParams = new URLSearchParams(searchParams);
             nextParams.set("collection", String(id));
+            nextParams.delete("edit");
             setSearchParams(nextParams);
           }}
         />
@@ -852,67 +936,11 @@ export default function AssetListPage() {
           </div>
           <div>
             <label htmlFor="location-filter" className="block text-neutral-400 mb-1">Location</label>
-            <select
+            <LocationSelect
               id="location-filter"
               value={location}
-              onChange={(e) => updateFilters({ location: e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              <option value="">Any Location</option>
-              {location &&
-                !(locationFacets?.countries ?? []).some((c) => (c.country || c.countryCode) === location) &&
-                !(locationFacets?.cities ?? []).some((c) => c.city === location) &&
-                !(locationFacets?.places ?? []).some((p) => p.name === location) && (
-                  <option value={location}>{location}</option>
-                )}
-              {(locationFacets?.places ?? []).length > 0 && (
-                <optgroup label="Places">
-                  {locationFacets!.places.map((p) => (
-                    <option key={p.id} value={p.name}>
-                      {p.name} ({p.count})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {(() => {
-                const byName = new Map<
-                  string,
-                  { city: string; admin1: string; countryCode: string; count: number; ambiguous: boolean }
-                >();
-                for (const c of locationFacets?.cities ?? []) {
-                  const existing = byName.get(c.city);
-                  if (!existing) {
-                    byName.set(c.city, { ...c, ambiguous: false });
-                  } else {
-                    existing.count += c.count;
-                    existing.ambiguous = true;
-                  }
-                }
-                const cities = Array.from(byName.values());
-                return (
-                  cities.length > 0 && (
-                    <optgroup label="Cities">
-                      {cities.map((c) => (
-                        <option key={c.city} value={c.city}>
-                          {c.city}
-                          {!c.ambiguous && c.admin1 ? `, ${c.admin1}` : ""}
-                          {!c.ambiguous && c.countryCode ? `, ${c.countryCode}` : ""} ({c.count})
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                );
-              })()}
-              {(locationFacets?.countries ?? []).length > 0 && (
-                <optgroup label="Countries">
-                  {locationFacets!.countries.map((c) => (
-                    <option key={c.countryCode || c.country} value={c.country || c.countryCode}>
-                      {c.country || c.countryCode} ({c.count})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+              onChange={(value) => updateFilters({ location: value })}
+            />
           </div>
 
           {/* Capture date range: whole days, both ends inclusive. */}

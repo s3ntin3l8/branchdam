@@ -431,6 +431,13 @@
       "settle": "ul:not(:has([data-count-loading])) > li[data-testid^=\"collection-\"]:has-text(\"Shared\")"
     },
     {
+      "name": "collections-new",
+      "path": "/collections",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=New collection" }],
+      "settle": "[role=\"dialog\"]"
+    },
+    {
       "name": "people-detail",
       "path": "/people",
       "tags": ["check", "audit"],
