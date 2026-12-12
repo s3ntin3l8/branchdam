@@ -468,6 +468,19 @@ func companionMaster(members []*member, m, primary *member) *member {
 		return nil
 	}
 	master := selectCompanionMaster(members, m, primary)
+	// An .aac.xmp stays with its .aac, which may be unindexed and so is not
+	// a candidate above.
+	if ext := path.Ext(m.fileName); strings.EqualFold(ext, ".xmp") {
+		named := strings.TrimSuffix(m.fileName, ext)
+		if strings.EqualFold(path.Ext(named), ".aac") &&
+			naming.CompanionMasterPriority(master.fileName, m.fileName) < naming.PreferredCompanionMatch {
+			for _, candidate := range members {
+				if strings.EqualFold(candidate.fileName, named) {
+					return candidate
+				}
+			}
+		}
+	}
 	if strings.EqualFold(path.Ext(m.fileName), ".aac") &&
 		naming.CompanionMasterPriority(master.fileName, m.fileName) == 0 {
 		return nil

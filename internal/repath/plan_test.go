@@ -630,13 +630,15 @@ func TestPlan_AudioPlacement(t *testing.T) {
 	for _, name := range []string{"raw/DJI_0014.ARW", "raw/DJI_0014.MP4"} {
 		seedNode(t, database, loc, nodeSeed{relPath: name, capturedAt: &captured, createOnDisk: true})
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(root, "raw", "DJI_0014.AAC"), []byte("data"), 0o644))
+	for _, name := range []string{"DJI_0014.AAC", "DJI_0014.AAC.xmp"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "raw", name), []byte("data"), 0o644))
+	}
 
 	plan, err := Plan(t.Context(), database.Reader, PlanParams{
 		Location: loc, NamingTemplate: "{media_type}/{original_name}",
 	})
 	require.NoError(t, err)
-	require.Equal(t, Counts{Move: 17}, plan.Counts)
+	require.Equal(t, Counts{Move: 18}, plan.Counts)
 	destinations := make(map[string]string)
 	for _, item := range plan.Items {
 		destinations[item.From] = item.To
@@ -659,5 +661,6 @@ func TestPlan_AudioPlacement(t *testing.T) {
 		"raw/DJI_0014.ARW":         "photo/DJI_0014.ARW",
 		"raw/DJI_0014.MP4":         "video/DJI_0014.MP4",
 		"raw/DJI_0014.AAC":         "video/DJI_0014.AAC",
+		"raw/DJI_0014.AAC.xmp":     "video/DJI_0014.AAC.xmp",
 	}, destinations)
 }

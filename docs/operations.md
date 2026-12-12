@@ -221,10 +221,12 @@ so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with the
 
 - **Companion placement:** the re-path plan looks for companion masters within the same stem
   group. An XMP sidecar with an explicit master filename follows that file. DJI `.srt` and `.lrf`
-  companions prefer a video. Ties within the group use the highest indexed node ID. Uploads
+  companions prefer a video. A `.aac` follows only a video (including a `.lrf`); with none in the
+  group it is standalone audio and, when indexed, renders from the template. Ties within the group use the highest indexed node ID. Uploads
   look for matching masters across directories in the destination storage location.
   Files that have neither a target nor a match follow the group's
-  primary media file (still RAW, then video, then still image, then a standalone `.lrf`). Files
+  primary media file (still RAW, then video, then still image, then a standalone `.lrf`, then
+  audio, so a lone audio file is planned like any other media). Files
   with different destinations split into separate groups with their companions. Each file keeps
   its filename.
 - **Whole-group skips:** a stem group containing a project file (`.drp`, `.fcpxml`, `.edl`,
