@@ -127,6 +127,8 @@ LIMIT 1;
 
 -- name: GetAudioCompanionNodeID :one
 -- The first audio companion of a video on an active, accepted edge.
+-- Not the companion_nodes view: only accepted edges count here, and nothing
+-- is hidden. Keep the video list in step with companion_edges (00086).
 SELECT e.target_node_id
 FROM media_edges e
 JOIN media_nodes pn ON pn.id = e.source_node_id
@@ -144,6 +146,8 @@ LIMIT 1;
 
 -- name: ListAudioCompanionVideos :many
 -- (audio, video) pairs on active, accepted companion edges for transcript search.
+-- Accepted edges only, like GetAudioCompanionNodeID; keep the video list in
+-- step with the view companion_edges (00086).
 SELECT e.target_node_id AS audio_id, e.source_node_id AS video_id
 FROM media_edges e
 JOIN media_nodes pn ON pn.id = e.source_node_id

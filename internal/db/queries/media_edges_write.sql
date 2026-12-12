@@ -74,22 +74,12 @@ SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type,
        e.reviewed_at, e.reviewed_by, e.created_at, e.updated_at, e.is_active,
        e.review_source
 FROM media_edges e
-JOIN media_nodes n ON n.id = e.target_node_id
-JOIN media_nodes pn ON pn.id = e.source_node_id
+-- companion_edges, not companion_nodes: REJECTED edges are carried over too.
+JOIN companion_edges AS comp ON comp.edge_id = e.id
 WHERE e.source_node_id = ?1
   AND (
     (e.is_active = 1 AND e.review_state <> 'REJECTED')
     OR e.review_state = 'REJECTED'
-  )
-  AND (
-    (lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf') AND e.relationship_type = 'PROXY_OF')
-    OR
-    (lower(ltrim(n.file_ext, '.')) = 'xmp' AND e.relationship_type = 'PROJECT_SIDECAR')
-    OR
-    (lower(ltrim(n.file_ext, '.')) = 'aac' AND e.relationship_type = 'DERIVED_FROM'
-     AND lower(ltrim(pn.file_ext, '.')) IN (
-       '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
-       'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))
   )
 ORDER BY e.id;
 

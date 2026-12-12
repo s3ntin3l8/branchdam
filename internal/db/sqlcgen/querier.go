@@ -558,6 +558,8 @@ type Querier interface {
 	GetAttributionUserByExternalUID(ctx context.Context, arg GetAttributionUserByExternalUIDParams) (GetAttributionUserByExternalUIDRow, error)
 	GetAttributionUserByID(ctx context.Context, id int64) (GetAttributionUserByIDRow, error)
 	// The first audio companion of a video on an active, accepted edge.
+	// Not the companion_nodes view: only accepted edges count here, and nothing
+	// is hidden. Keep the video list in step with companion_edges (00086).
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
@@ -768,7 +770,7 @@ type Querier interface {
 	// proof of content; the caller must confirm with the full hash.
 	HasLiveNodeByFastHash(ctx context.Context, arg HasLiveNodeByFastHashParams) (bool, error)
 	// Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent
-	// other than exclude_parent_id on an active, non-REJECTED companion edge.
+	// other than exclude_parent_id (view companion_nodes).
 	HasOtherLiveCompanionParent(ctx context.Context, arg HasOtherLiveCompanionParentParams) (bool, error)
 	// A person removed the tag: no projection adds it back (asset_tags_hidden).
 	HideAssetTag(ctx context.Context, arg HideAssetTagParams) error
@@ -910,6 +912,8 @@ type Querier interface {
 	// no pagination UI yet).
 	ListAttributionUsers(ctx context.Context, arg ListAttributionUsersParams) ([]ListAttributionUsersRow, error)
 	// (audio, video) pairs on active, accepted companion edges for transcript search.
+	// Accepted edges only, like GetAudioCompanionNodeID; keep the video list in
+	// step with the view companion_edges (00086).
 	ListAudioCompanionVideos(ctx context.Context) ([]ListAudioCompanionVideosRow, error)
 	// The audit queue (spec sec. 7) is this query over review_state, not a second
 	// table. v_media_edges_resolved's parent_missing works for every
@@ -1018,6 +1022,7 @@ type Querier interface {
 	// companions, plus any REJECTED companion edges) so commitVersionCollision can
 	// carry them over to the successor without downgrading CONFIRMED or
 	// reactivating REJECTED.
+	// companion_edges, not companion_nodes: REJECTED edges are carried over too.
 	ListCompanionEdgesToCopy(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	// Upload companion placement: live nodes in the target location whose
 	// filename_stem matches the companion (or inner master name for name.ext.xmp)
@@ -1027,12 +1032,11 @@ type Querier interface {
 	// filename_stem matches the companion (or inner master name for name.ext.xmp)
 	// and that were uploaded by the same user, newest node id first.
 	ListCompanionMastersByUploaderUser(ctx context.Context, arg ListCompanionMastersByUploaderUserParams) ([]ListCompanionMastersByUploaderUserRow, error)
-	// Returns the companion nodes of parent ?1 on active, non-REJECTED edges:
-	// .srt/.lrf via PROXY_OF, .xmp via PROJECT_SIDECAR, or .aac via DERIVED_FROM
-	// where the parent is a video.
+	// Returns the companion nodes of parent ?1 (view companion_nodes), in any
+	// lifecycle state.
 	// Process .aac last so trash checks a shared audio companion after its
 	// other video parent (.lrf) has been trashed in the same cascade.
-	ListCompanionsOfNode(ctx context.Context, sourceNodeID int64) ([]MediaNode, error)
+	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:

@@ -77,6 +77,8 @@ LIMIT 1
 `
 
 // The first audio companion of a video on an active, accepted edge.
+// Not the companion_nodes view: only accepted edges count here, and nothing
+// is hidden. Keep the video list in step with companion_edges (00086).
 func (q *Queries) GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getAudioCompanionNodeID, videoID)
 	var target_node_id int64
@@ -170,6 +172,8 @@ type ListAudioCompanionVideosRow struct {
 }
 
 // (audio, video) pairs on active, accepted companion edges for transcript search.
+// Accepted edges only, like GetAudioCompanionNodeID; keep the video list in
+// step with the view companion_edges (00086).
 func (q *Queries) ListAudioCompanionVideos(ctx context.Context) ([]ListAudioCompanionVideosRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAudioCompanionVideos)
 	if err != nil {
