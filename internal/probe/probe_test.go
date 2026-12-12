@@ -3,6 +3,7 @@ package probe
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -80,6 +81,76 @@ func makeFixtureMP4(t *testing.T, dir string) string {
 		t.Fatalf("generate fixture mp4: %v\n%s", err, out)
 	}
 	return path
+}
+
+func TestExifSparseLargeMP4(t *testing.T) {
+	requireTool(t, "exiftool")
+	ffmpeg := requireTool(t, "ffmpeg")
+	path := filepath.Join(t.TempDir(), "large.mp4")
+	ctx := exiftoolTestContext(t)
+	wantTime := time.Date(2026, 8, 14, 3, 43, 39, 0, time.UTC)
+	cmd := exec.CommandContext(ctx, ffmpeg, "-f", "lavfi", "-i", "color=s=64x64",
+		"-frames:v", "1", "-c:v", "mpeg4", "-metadata", "creation_time="+wantTime.Format(time.RFC3339), path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generate fixture MP4: %v\n%s", err, out)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Insert a sparse, extended-size free atom before moov so ExifTool
+	// must seek past 4 GiB to reach CreateDate. The media data stays at
+	// its original offset, so the movie's sample offsets remain valid.
+	var offset int
+	for offset+8 <= len(data) && string(data[offset+4:offset+8]) != "moov" {
+		size := int(binary.BigEndian.Uint32(data[offset:]))
+		if size < 8 || size > len(data)-offset {
+			t.Fatalf("invalid fixture atom size %d at offset %d", size, offset)
+		}
+		offset += size
+	}
+	if offset+8 > len(data) {
+		t.Fatal("fixture is missing a moov atom")
+	}
+	const freeSize = 1 << 32
+	var free [16]byte
+	binary.BigEndian.PutUint32(free[:4], 1)
+	copy(free[4:8], "free")
+	binary.BigEndian.PutUint64(free[8:], freeSize)
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if _, err := file.WriteAt(free[:], int64(offset)); err != nil {
+		t.Fatal(err)
+	}
+	moovOffset := int64(offset) + freeSize
+	if err := file.Truncate(moovOffset); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt(data[offset:], moovOffset); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, mode := range []struct {
+		name string
+		pool int
+	}{{"one-shot", 0}, {"stay-open", 1}} {
+		t.Run(mode.name, func(t *testing.T) {
+			got, err := pooledProber(t, mode.pool).Exif(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if date := got.Raw["QuickTime:CreateDate"]; date != wantTime.Format(exifTimeLayoutNoOffset) {
+				t.Errorf("QuickTime:CreateDate = %q, want %v", date, wantTime)
+			}
+			if got.CapturedAt == nil || !got.CapturedAt.Equal(wantTime) || got.CapturedAtSource != CaptureSourceQuickTimeUTC {
+				t.Errorf("capture time = %v (%s), want %v (%s)", got.CapturedAt, got.CapturedAtSource, wantTime, CaptureSourceQuickTimeUTC)
+			}
+		})
+	}
 }
 
 func TestExifRealFile(t *testing.T) {

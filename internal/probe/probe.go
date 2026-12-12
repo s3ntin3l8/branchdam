@@ -68,7 +68,7 @@ import (
 // whenever a change alters what a file yields (a new tag read, a new
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
-const Version = "1"
+const Version = "2"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -451,9 +451,8 @@ var ErrTagNotAllowed = errors.New("probe: tag not on exiftool write allowlist")
 // exiftoolWriteArgs builds exiftool's argv for an in-place metadata write:
 // -overwrite_original -TAG=value ... -- path. Deliberately SEPARATE from
 // exiftoolArgs (the read path), so the read path's prove-never-writes
-// property is never contaminated -- TestExiftoolArgsNeverWrite must keep
-// passing unchanged. Tags are sorted for a deterministic argv, and every tag
-// is validated against exiftoolWriteAllowlist before it is emitted.
+// property is never contaminated. Tags are sorted for a deterministic argv,
+// and every tag is validated against exiftoolWriteAllowlist before it is emitted.
 func exiftoolWriteArgs(tags map[string]string, path string) ([]string, error) {
 	keys := make([]string, 0, len(tags))
 	for k := range tags {
@@ -605,8 +604,15 @@ type ExifResult struct {
 	Raw map[string]string
 }
 
+// exiftoolReadArgs adds the API options shared by every read. In stay-open
+// mode ExifTool needs these options in each request.
+func exiftoolReadArgs(args []string) []string {
+	return append([]string{"-api", "LargeFileSupport=1"}, args...)
+}
+
 // readExiftool runs a read command built by the pure argv constructors.
 func (p *Prober) readExiftool(ctx context.Context, args []string) (exiftoolResponse, error) {
+	args = exiftoolReadArgs(args)
 	path := args[len(args)-1]
 	// ExifTool treats -executeN as a filename after "--", so that
 	// separator only works in one-shot argv. Absolute Unix paths start
