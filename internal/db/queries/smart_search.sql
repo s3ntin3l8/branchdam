@@ -41,11 +41,23 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
+                   CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  AND (EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
   -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
   -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
   -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
@@ -147,7 +159,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY media_nodes.id;
 
 -- name: ListMediaNodeIDsFiltered :many
@@ -187,6 +199,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
+                   CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -196,16 +210,30 @@ LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- makes it fall back to interface{} for every param.
 -- No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 -- unfiltered path; those two are listed only when asked for by name.
-WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+-- Purged trash (migration 00068) is gone for good and never listed.
+WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
+  AND media_nodes.superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  -- An included node bypasses the filters, but not the lifecycle rule:
+  -- ARCHIVED and TRASHED are listed only when lifecycle_state names them.
+  AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+        AND (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+             OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
        OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  -- Purged trash (migration 00068) is gone for good and never listed.
-  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND (media_nodes.camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
   AND (media_nodes.camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
   AND (media_nodes.graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
   AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
   AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
-  AND media_nodes.superseded_by IS NULL
   -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
   -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
   -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
@@ -307,7 +335,7 @@ WHERE (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY media_nodes.id;
 
 -- name: ListClipScanCandidates :many

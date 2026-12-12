@@ -153,20 +153,35 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?16 AS INTEGER) AS undescribed,
                    CAST(?17 AS TEXT) AS smart_query,
                    CAST(?18 AS TEXT) AS transcript_matches,
-                   CAST(?19 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?19 AS INTEGER) AS collection_id,
+                   CAST(?20 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?21 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE (media_nodes.lifecycle_state = ?20
-       OR (?20 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  -- Purged trash (migration 00068) is gone for good and never listed.
-  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (media_nodes.camera_make = ?21 OR ?21 IS NULL)
-  AND (media_nodes.camera_model = ?22 OR ?22 IS NULL)
-  AND (media_nodes.graph_status = ?23 OR ?23 IS NULL)
-  AND (media_nodes.storage_location_id = ?24 OR ?24 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?25 OR ?25 IS NULL)
+WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND media_nodes.superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  -- An included node bypasses the filters, but not the lifecycle rule:
+  -- ARCHIVED and TRASHED are listed only when lifecycle_state names them.
+  AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+        AND (media_nodes.lifecycle_state = ?22
+             OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (media_nodes.lifecycle_state = ?22
+       OR (?22 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?23 OR ?23 IS NULL)
+  AND (media_nodes.camera_model = ?24 OR ?24 IS NULL)
+  AND (media_nodes.graph_status = ?25 OR ?25 IS NULL)
+  AND (media_nodes.storage_location_id = ?26 OR ?26 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?27 OR ?27 IS NULL)
   -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
   -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
   -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
@@ -273,7 +288,7 @@ WHERE (media_nodes.lifecycle_state = ?20
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 `
 
 type CountMediaNodesFilteredParams struct {
@@ -295,6 +310,8 @@ type CountMediaNodesFilteredParams struct {
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
 	Transcript           sql.NullString
+	Collection           sql.NullInt64
+	HandPickedOnly       bool
 	IncludeCompanions    bool
 	LifecycleState       sql.NullString
 	CameraMake           sql.NullString
@@ -317,6 +334,7 @@ type CountMediaNodesFilteredParams struct {
 // makes it fall back to interface{} for every param.
 // No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 // unfiltered path; those two are listed only when asked for by name.
+// Purged trash (migration 00068) is gone for good and never listed.
 func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaNodesFiltered,
 		arg.NameQuery,
@@ -337,6 +355,8 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,
+		arg.Collection,
+		arg.HandPickedOnly,
 		arg.IncludeCompanions,
 		arg.LifecycleState,
 		arg.CameraMake,
@@ -389,12 +409,24 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?16 AS INTEGER) AS undescribed,
                    CAST(?17 AS TEXT) AS smart_query,
                    CAST(?18 AS TEXT) AS transcript_matches,
-                   CAST(?19 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?19 AS INTEGER) AS collection_id,
+                   CAST(?20 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?21 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  AND (EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
   -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
   -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
   -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
@@ -501,7 +533,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 `
 
 type CountMediaNodesSearchParams struct {
@@ -523,6 +555,8 @@ type CountMediaNodesSearchParams struct {
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
 	Transcript           sql.NullString
+	Collection           sql.NullInt64
+	HandPickedOnly       bool
 	IncludeCompanions    bool
 }
 
@@ -557,6 +591,8 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,
+		arg.Collection,
+		arg.HandPickedOnly,
 		arg.IncludeCompanions,
 	)
 	var count int64
@@ -2102,13 +2138,25 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?18 AS INTEGER) AS undescribed,
                    CAST(?19 AS TEXT) AS smart_query,
                    CAST(?20 AS TEXT) AS transcript_matches,
-                   CAST(?21 AS BOOLEAN) AS include_companions,
-                   CAST(?22 AS TEXT) AS sort_key) AS p
+                   CAST(?21 AS INTEGER) AS collection_id,
+                   CAST(?22 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?23 AS BOOLEAN) AS include_companions,
+                   CAST(?24 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  AND (EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
   -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
   -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
   -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
@@ -2215,7 +2263,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -2260,6 +2308,8 @@ type ListMediaNodesParams struct {
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
 	Transcript           sql.NullString
+	Collection           sql.NullInt64
+	HandPickedOnly       bool
 	IncludeCompanions    bool
 	Sort                 string
 }
@@ -2302,6 +2352,8 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,
+		arg.Collection,
+		arg.HandPickedOnly,
 		arg.IncludeCompanions,
 		arg.Sort,
 	)
@@ -2416,21 +2468,36 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?18 AS INTEGER) AS undescribed,
                    CAST(?19 AS TEXT) AS smart_query,
                    CAST(?20 AS TEXT) AS transcript_matches,
-                   CAST(?21 AS BOOLEAN) AS include_companions,
-                   CAST(?22 AS TEXT) AS sort_key) AS p
+                   CAST(?21 AS INTEGER) AS collection_id,
+                   CAST(?22 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?23 AS BOOLEAN) AS include_companions,
+                   CAST(?24 AS TEXT) AS sort_key) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE (media_nodes.lifecycle_state = ?23
-       OR (?23 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  -- Purged trash (migration 00068) is gone for good and never listed.
-  AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND (media_nodes.camera_make = ?24 OR ?24 IS NULL)
-  AND (media_nodes.camera_model = ?25 OR ?25 IS NULL)
-  AND (media_nodes.graph_status = ?26 OR ?26 IS NULL)
-  AND (media_nodes.storage_location_id = ?27 OR ?27 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?28 OR ?28 IS NULL)
+WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND media_nodes.superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  -- An included node bypasses the filters, but not the lifecycle rule:
+  -- ARCHIVED and TRASHED are listed only when lifecycle_state names them.
+  AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+        AND (media_nodes.lifecycle_state = ?25
+             OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (media_nodes.lifecycle_state = ?25
+       OR (?25 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?26 OR ?26 IS NULL)
+  AND (media_nodes.camera_model = ?27 OR ?27 IS NULL)
+  AND (media_nodes.graph_status = ?28 OR ?28 IS NULL)
+  AND (media_nodes.storage_location_id = ?29 OR ?29 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?30 OR ?30 IS NULL)
   -- Companion edges are active and non-rejected: PROXY_OF for .srt/.lrf,
   -- PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac.
   -- Folded when live (ACTIVE/HIDDEN) with at least one live parent;
@@ -2537,7 +2604,7 @@ WHERE (media_nodes.lifecycle_state = ?23
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
   CASE WHEN p.sort_key = 'relevance' THEN sm.sscore END DESC,
   CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
@@ -2582,6 +2649,8 @@ type ListMediaNodesFilteredParams struct {
 	Undescribed          sql.NullInt64
 	Smart                sql.NullString
 	Transcript           sql.NullString
+	Collection           sql.NullInt64
+	HandPickedOnly       bool
 	IncludeCompanions    bool
 	Sort                 string
 	LifecycleState       sql.NullString
@@ -2611,6 +2680,7 @@ type ListMediaNodesFilteredParams struct {
 // makes it fall back to interface{} for every param.
 // No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 // unfiltered path; those two are listed only when asked for by name.
+// Purged trash (migration 00068) is gone for good and never listed.
 func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
 		arg.Limit,
@@ -2633,6 +2703,8 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,
+		arg.Collection,
+		arg.HandPickedOnly,
 		arg.IncludeCompanions,
 		arg.Sort,
 		arg.LifecycleState,

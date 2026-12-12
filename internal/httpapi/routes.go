@@ -154,6 +154,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/collections/{id}/assets", s.handleCollectionAssets)
 	huma.Put(api, "/api/v1/collections/{id}", s.handleUpdateCollection)
 	huma.Delete(api, "/api/v1/collections/{id}", s.handleDeleteCollection)
+	huma.Post(api, "/api/v1/collections/{id}/items", s.handleCollectionItems)
 	huma.Get(api, "/api/v1/location-suggestions", s.handleListLocationSuggestions)
 	huma.Post(api, "/api/v1/location-suggestions/{id}/confirm", s.handleConfirmLocationSuggestion)
 	huma.Post(api, "/api/v1/location-suggestions/{id}/reject", s.handleRejectLocationSuggestion)
@@ -685,6 +686,11 @@ type ListAssetsInput struct {
 	// quality orders by quality score, best first, unscored assets last.
 	// Every sort tiebreaks on id so paging stays stable.
 	Sort string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc,quality"`
+	// Collection applies a collection's hand-picked lists on top of the
+	// other filters: (matches them AND not excluded) OR included. It must
+	// be visible to the caller. 0 disables it; it is never stored in a
+	// collection's query (listParamsUnstored).
+	Collection int64 `query:"collection" default:"0" minimum:"0" doc:"apply this collection's included and excluded assets to the list"`
 }
 
 // nameQueryParam normalises literal asset/user search input into
@@ -903,6 +909,11 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 	if err != nil {
 		return f, nil, err
 	}
+	if in.Collection > 0 {
+		if err := s.applyCollectionMembership(ctx, in.Collection, &f); err != nil {
+			return f, nil, err
+		}
+	}
 
 	// Spoken words and on-screen text are part of q=: both auxiliary FTS
 	// indexes contribute hits to the list's own match list, so a word only
@@ -936,12 +947,14 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
@@ -953,9 +966,27 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		if ids == nil {
 			ids = []int64{}
 		}
+		// A collection's included assets are listed whatever they score, so
+		// they are ranked apart and never take a maxResults slot from an
+		// asset that has to match the filter.
+		var included []int64
+		if f.collection.Valid {
+			picked, err := s.db.Reader.ListSavedSearchIncludedIDs(ctx, f.collection.Int64)
+			if err != nil {
+				return f, nil, huma.Error500InternalServerError("list included assets", err)
+			}
+			ids, included = splitIDs(ids, picked)
+		}
 		matches, err := s.smartSearchMatches(ctx, text, ids)
 		if err != nil {
 			return f, nil, err
+		}
+		if len(included) > 0 {
+			extra, err := s.smartSearchMatches(ctx, text, included)
+			if err != nil {
+				return f, nil, err
+			}
+			matches = append(matches, extra...)
 		}
 		smartBy = make(map[int64]smartsearch.Match, len(matches))
 		pairs := make([][2]float64, len(matches))
@@ -974,6 +1005,24 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 	return f, smartBy, nil
 }
 
+// splitIDs partitions ids into those not in picked and those in it. Neither
+// result is nil.
+func splitIDs(ids, picked []int64) (rest, in []int64) {
+	set := make(map[int64]bool, len(picked))
+	for _, id := range picked {
+		set[id] = true
+	}
+	rest, in = []int64{}, []int64{}
+	for _, id := range ids {
+		if set[id] {
+			in = append(in, id)
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	return rest, in
+}
+
 // listAssetPage runs one page of the asset list query for f, in the list's
 // order. It is the list handler's only definition of "the filtered assets",
 // shared with the metadata export's paging loop.
@@ -981,6 +1030,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
 			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey,
+			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 		if err != nil {
@@ -999,6 +1049,8 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Smart:                f.smart,
 		Transcript:           f.transcript,
 		IncludeCompanions:    f.includeCompanions,
+		Collection:           f.collection,
+		HandPickedOnly:       f.handPickedOnly,
 		Sort:                 f.sortKey,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
@@ -1048,6 +1100,11 @@ type assetFilters struct {
 	ocrSources        map[int64]int64
 	includeCompanions bool
 	sortKey           string
+	// collection is the collection whose hand-picked lists apply, NULL for
+	// none; handPickedOnly turns the filter part off for a collection with
+	// an empty stored query. Both are set by applyCollectionMembership.
+	collection     sql.NullInt64
+	handPickedOnly bool
 	// meta is the capture-range, rating and label filters; they apply on
 	// both paths, like q.
 	meta metadataFilters
@@ -1111,6 +1168,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	}
@@ -1123,6 +1181,8 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Smart:                f.smart,
 		Transcript:           f.transcript,
 		IncludeCompanions:    f.includeCompanions,
+		Collection:           f.collection,
+		HandPickedOnly:       f.handPickedOnly,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
 		MinRating:            f.meta.minRating,

@@ -462,12 +462,15 @@ func TestValidateListParams(t *testing.T) {
 // TestCollectionDTOQueryValid: a stored query that no longer decodes or
 // validates is flagged on the list DTO rather than shown as "All assets".
 func TestCollectionDTOQueryValid(t *testing.T) {
-	assert.True(t, toCollectionDTO(1, 1, "ok", `{"person":"Anna"}`, 0, 0, 0, "a").QueryValid)
-	assert.True(t, toCollectionDTO(1, 1, "all", `{}`, 0, 0, 0, "a").QueryValid)
-	bad := toCollectionDTO(1, 1, "bad", `{"minRating":9}`, 0, 0, 0, "a")
+	dto := func(query string) collectionDTO {
+		return toCollectionDTO(sqlcgen.GetVisibleSavedSearchRow{ID: 1, UserID: 1, Name: "n", QueryJson: query, OwnerName: "a"})
+	}
+	assert.True(t, dto(`{"person":"Anna"}`).QueryValid)
+	assert.True(t, dto(`{}`).QueryValid)
+	bad := dto(`{"minRating":9}`)
 	assert.False(t, bad.QueryValid)
 	assert.Equal(t, map[string]any{"minRating": float64(9)}, bad.Query)
-	broken := toCollectionDTO(1, 1, "broken", `[1]`, 0, 0, 0, "a")
+	broken := dto(`[1]`)
 	assert.False(t, broken.QueryValid)
 	assert.Equal(t, map[string]any{}, broken.Query)
 }

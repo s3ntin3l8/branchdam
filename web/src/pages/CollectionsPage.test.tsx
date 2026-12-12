@@ -30,6 +30,8 @@ const MINE: Collection = {
   createdAt: 1,
   updatedAt: 1,
   queryValid: true,
+  includedCount: 0,
+  excludedCount: 0,
 };
 const THEIRS: Collection = {
   id: 2,
@@ -41,10 +43,13 @@ const THEIRS: Collection = {
   createdAt: 1,
   updatedAt: 1,
   queryValid: true,
+  includedCount: 0,
+  excludedCount: 0,
 };
 
-function renderPage() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function renderPage(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
@@ -138,6 +143,20 @@ describe("CollectionsPage", () => {
     await waitFor(() => expect(theirs).toHaveTextContent("Count unavailable"));
     // Not the owner, not an admin: no controls.
     expect(within(theirs).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("refetches a total when the hand-picked list sizes change", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    renderPage(queryClient);
+    const mine = await screen.findByTestId("collection-1");
+    await waitFor(() => expect(mine).toHaveTextContent("12 assets"));
+
+    // Another session hand-picks an asset; the live nudge refetches the list.
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, includedCount: 1 }] });
+    vi.mocked(api.getCollectionCount).mockResolvedValue({ total: 13 });
+    await queryClient.invalidateQueries({ queryKey: ["collections"] });
+    await waitFor(() => expect(mine).toHaveTextContent("13 assets"));
   });
 
   it("lets the owner rename, share and delete", async () => {

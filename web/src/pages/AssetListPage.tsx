@@ -175,8 +175,13 @@ export default function AssetListPage() {
   const effectiveMyUploads = myUploads && myUserID > 0;
   // The open smart collection (?collection=<id>), named in a chip. The
   // filters themselves are ordinary URL params; removing the chip keeps
-  // them and only forgets which collection they came from.
-  const { data: collectionsData, isPending: collectionsPending } = useCollections({ enabled: collectionId !== undefined });
+  // them and drops the collection's hand-picked lists. The collections
+  // list names the chip and says whether there are any such lists.
+  const {
+    data: collectionsData,
+    isPending: collectionsPending,
+    isFetching: collectionsFetching,
+  } = useCollections({ enabled: collectionId !== undefined });
   const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
   // ?edit=1 (the Collections tab's "Edit filters") keeps the collection
   // while its filters change, so they can be saved back to it. Anyone can
@@ -233,6 +238,10 @@ export default function AssetListPage() {
   };
   const filterQuery: AssetQueryParams = {
     ...currentBulkFilter,
+    // List and export only; see BulkAssetFilter. Dropped once the loaded
+    // collections lack the id (deleted or unshared): the server would 404,
+    // and the URL's filters can still be listed.
+    collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: !smart && sort === "newest" ? undefined : sort,
@@ -601,7 +610,7 @@ export default function AssetListPage() {
   // no filters: offer it only on the unfiltered trash view, so the count
   // the dialog confirms is the count it deletes. A filtered trash view
   // deletes by selection instead.
-  const canEmptyTrash = trashView && !hasNonLifecycleFilters && total > 0;
+  const canEmptyTrash = trashView && !hasNonLifecycleFilters && !collectionId && total > 0;
 
   const [saving, setSaving] = useState(false);
   // "My uploads" is saved as the caller's literal user id; until /me has
@@ -1271,6 +1280,12 @@ export default function AssetListPage() {
             selectAllMatching={selectAllMatching}
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
+            // A bulk filter cannot express a collection's hand-picked
+            // lists (#1004), so it would act on a different set. Unknown
+            // until the collection has loaded.
+            allowSelectAllMatching={
+              !collectionId || (openCollection?.includedCount === 0 && openCollection.excludedCount === 0)
+            }
             batchError={batchError}
             onSelectAllMatching={() => {
               setSelectAllMatching(true);

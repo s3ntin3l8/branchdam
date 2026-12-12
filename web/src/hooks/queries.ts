@@ -944,8 +944,14 @@ export function useCollections({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: ["collections"], queryFn: api.listCollections, enabled });
 }
 
-export function useCollectionCount(id: number) {
-  return useQuery({ queryKey: ["collection-count", id], queryFn: () => api.getCollectionCount(id), retry: false });
+// itemsRevision changes when the collection's hand-picked lists do, so a
+// write from another session refetches the total along with the list.
+export function useCollectionCount(id: number, itemsRevision: string) {
+  return useQuery({
+    queryKey: ["collection-count", id, itemsRevision],
+    queryFn: () => api.getCollectionCount(id),
+    retry: false,
+  });
 }
 
 export function useCreateCollection() {

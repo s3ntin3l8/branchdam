@@ -112,6 +112,9 @@ type Querier interface {
 	// confidence, tier, resolver, evidence_json, review_state, reviewed_at,
 	// reviewed_by, is_active, and review_source.
 	CopyMediaEdgeToSource(ctx context.Context, arg CopyMediaEdgeToSourceParams) error
+	// Carries a superseded node's items to its successor, in every collection.
+	// A row the successor already has is kept.
+	CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error
 	// Counterpart to ListActorAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
@@ -173,6 +176,7 @@ type Querier interface {
 	// makes it fall back to interface{} for every param.
 	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 	// unfiltered path; those two are listed only when asked for by name.
+	// Purged trash (migration 00068) is gone for good and never listed.
 	CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error)
 	// Backs GET /api/v1/assets' search-aware total (q, no structural filter;
 	// the plain unfiltered count is CountMediaNodes). Matches ListMediaNodes
@@ -449,6 +453,9 @@ type Querier interface {
 	// Repeats the visibility rule (owner ?2, or shared) so a collection made
 	// private after the handler's check is never deleted by someone else.
 	DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error)
+	// Run before DeleteSavedSearch in the same transaction, under the same
+	// visibility rule (owner ?2, or shared).
+	DeleteSavedSearchItems(ctx context.Context, arg DeleteSavedSearchItemsParams) error
 	// node_people rows from faces that no assigned appearance of a named,
 	// visible cluster explains any more (renamed, hidden, forgotten, rejected).
 	DeleteStaleFacePeople(ctx context.Context) (int64, error)
@@ -1304,6 +1311,7 @@ type Querier interface {
 	// makes it fall back to interface{} for every param.
 	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 	// unfiltered path; those two are listed only when asked for by name.
+	// Purged trash (migration 00068) is gone for good and never listed.
 	ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error)
 	// Smart (CLIP) search: the id-only variants of the asset list filters
 	// (GET /api/v1/assets with smart= and another filter scores only these
@@ -1358,6 +1366,7 @@ type Querier interface {
 	// makes it fall back to interface{} for every param.
 	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 	// unfiltered path; those two are listed only when asked for by name.
+	// Purged trash (migration 00068) is gone for good and never listed.
 	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]MediaNode, error)
 	// Lists all non-archived media nodes on a storage location for re-path planning.
 	// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
@@ -1557,6 +1566,7 @@ type Querier interface {
 	ListRepathMoves(ctx context.Context) ([]RepathMove, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
+	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
 	// The values a person (or the assistant) set on a page of nodes: the asset
 	// fields the sidecar write-back owns. Embedded rows are the file's own and
@@ -2351,6 +2361,8 @@ type Querier interface {
 	// kept. Every transition sets updated_at explicitly -- no triggers, per this
 	// repo's invariant. This is the ONLY way a (node_id, remote) row is created.
 	UpsertRemoteSyncState(ctx context.Context, arg UpsertRemoteSyncStateParams) (RemoteSyncState, error)
+	// One hand-picked node (00085). Setting the other mode flips the row.
+	UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) (int64, error)
 	// Backs config-driven seeding at startup (cmd/branchdam): config.yaml's
 	// storageLocations list is applied idempotently on every restart, keyed on
 	// root_path's UNIQUE constraint, so re-running it against an

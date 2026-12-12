@@ -1045,6 +1045,9 @@ export interface PairingAuditResponse {
 }
 
 export interface AssetQueryParams {
+  // The open smart collection: applies its hand-picked includes and
+  // excludes on top of the filters.
+  collection?: number;
   limit?: number;
   offset?: number;
   cameraMake?: string;
@@ -1114,7 +1117,8 @@ export type AssetSort =
   // quality: best quality score first, unscored assets last.
   | "quality";
 
-export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort">;
+// No collection: bulk filters do not resolve inside a collection yet (#1004).
+export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "collection">;
 
 export interface BulkLocationOp {
   lat: number;
@@ -1316,6 +1320,9 @@ export interface Collection {
   // false when the stored query no longer decodes or validates; /count and
   // /assets answer 422 for such a collection.
   queryValid: boolean;
+  // Sizes of the hand-picked include and exclude lists.
+  includedCount: number;
+  excludedCount: number;
 }
 
 // CollectionInput is the POST and PUT body. PUT replaces all three.
