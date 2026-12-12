@@ -6,6 +6,7 @@ import type { AssetQueryParams } from "../api/types";
 // two can never drift apart.
 export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   const qs = new URLSearchParams();
+  if (params.collection) qs.set("collection", String(params.collection));
   if (params.cameraMake) qs.set("cameraMake", params.cameraMake);
   if (params.cameraModel) qs.set("cameraModel", params.cameraModel);
   if (params.graphStatus) qs.set("graphStatus", params.graphStatus);

@@ -1079,7 +1079,7 @@ edges.
   (at most 500 each, at least one id in total, no id in both). `add` sets an `INCLUDE` row and
   `remove` an `EXCLUDE` row, each replacing the other. An unknown id is a 422 and nothing is
   written. The id of a superseded node picks its current successor. Owner and person only, one
-  transaction, audited as `collection.items_changed` with the two counts, broadcast on the SSE
+  transaction, audited as `collection.items_changed` with the counts of rows that changed, broadcast on the SSE
   hub. It returns the collection, whose `includedCount` and `excludedCount` leave out superseded
   and purged nodes. They are the sizes of the two lists, not the collection's asset total.
 - **Smart search:** included assets are ranked apart from the filter matches, so they never
@@ -1112,7 +1112,7 @@ edges.
   the owner, and a person only (assistants and `mcp:*` tokens read). An admin may also delete
   a shared collection. Each write is audited (`collection.created`, `collection.updated`,
   `collection.deleted`) and broadcast on the SSE hub.
-- **Counts:** `GET /api/v1/collections` carries no counts. Each collection's total comes from
+- **Counts:** `GET /api/v1/collections` carries no asset totals. Each collection's total comes from
   `GET /api/v1/collections/{id}/count`, the list's own count query, so one slow or failing
   collection never breaks the list. `GET /api/v1/collections/{id}/assets` is the asset list
   with the stored filters and hand-picked lists plus the request's `limit`, `offset` and `sort`.

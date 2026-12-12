@@ -2362,7 +2362,7 @@ type Querier interface {
 	// repo's invariant. This is the ONLY way a (node_id, remote) row is created.
 	UpsertRemoteSyncState(ctx context.Context, arg UpsertRemoteSyncStateParams) (RemoteSyncState, error)
 	// One hand-picked node (00085). Setting the other mode flips the row.
-	UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) error
+	UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) (int64, error)
 	// Backs config-driven seeding at startup (cmd/branchdam): config.yaml's
 	// storageLocations list is applied idempotently on every restart, keyed on
 	// root_path's UNIQUE constraint, so re-running it against an

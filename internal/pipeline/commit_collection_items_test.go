@@ -34,9 +34,10 @@ func TestCommit_VersionCollisionCarriesCollectionItems(t *testing.T) {
 			return err
 		}
 		collectionID = col.ID
-		return q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
+		_, err = q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
 			SavedSearchID: col.ID, NodeID: old.ID, Mode: "INCLUDE", AddedByUserID: userID,
 		})
+		return err
 	}); err != nil {
 		t.Fatalf("seed collection: %v", err)
 	}
@@ -88,7 +89,7 @@ func TestCommit_ArchivedSuccessorCarriesCollectionItems(t *testing.T) {
 			return err
 		}
 		collectionID = col.ID
-		if err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
+		if _, err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
 			SavedSearchID: col.ID, NodeID: old.ID, Mode: "EXCLUDE", AddedByUserID: userID,
 		}); err != nil {
 			return err

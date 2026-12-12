@@ -666,6 +666,9 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 	if existing.UserID != userID {
 		return nil, huma.Error403Forbidden("only the owner may change a collection")
 	}
+	// Rows actually written per mode, for the audit: re-adding an included
+	// node or naming two versions of one asset changes less than was asked.
+	changed := map[string]int64{}
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		// Re-read on the writer: the collection may have been deleted since.
 		if _, err := q.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: in.ID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
@@ -692,11 +695,13 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 			}
 		}
 		for id, mode := range modes {
-			if err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
+			rows, err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
 				SavedSearchID: in.ID, NodeID: id, Mode: mode, AddedByUserID: userID,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
+			changed[mode] += rows
 		}
 		return nil
 	})
@@ -709,7 +714,7 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 	}
 	if s.audit != nil {
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), audit.EventCollectionItemsChanged, "collection", strconv.FormatInt(in.ID, 10), map[string]any{
-			"added": len(add), "removed": len(remove),
+			"added": changed[collectionItemInclude], "removed": changed[collectionItemExclude],
 		}); err != nil {
 			return nil, huma.Error500InternalServerError("write audit", err)
 		}

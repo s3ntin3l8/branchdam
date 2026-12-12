@@ -80,6 +80,39 @@ describe("AssetListPage smart collections", () => {
     expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument();
   });
 
+  it("sends the open collection to the list and the export, and drops it with the chip", async () => {
+    vi.mocked(api.listAssets).mockClear();
+    renderAt("/assets?location=Lisbon&collection=4");
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ collection: 4 })));
+    await userEvent.click(screen.getByRole("button", { name: "Export metadata" }));
+    expect(screen.getByRole("menuitem", { name: "CSV — current filter" }).getAttribute("href")).toContain("collection=4");
+    vi.mocked(api.listAssets).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Remove collection" }));
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalled());
+    expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ collection: 4 }));
+  });
+
+  it.each([
+    { includedCount: 0, excludedCount: 0, offered: true },
+    { includedCount: 1, excludedCount: 0, offered: false },
+    { includedCount: 0, excludedCount: 1, offered: false },
+  ])(
+    "offers select-all-matching only in a collection without hand-picked assets (+$includedCount -$excludedCount)",
+    async ({ includedCount, excludedCount, offered }) => {
+      vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...LISBON, includedCount, excludedCount }] });
+      vi.mocked(api.listAssets).mockResolvedValue({
+        assets: [{ id: 1, fileName: "tram.jpg", lifecycleState: "ACTIVE" }],
+        total: 120,
+      } as never);
+      renderAt("/assets?location=Lisbon&collection=4");
+      await screen.findByText(/Collection: Lisbon/);
+      await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
+      expect(screen.getByText("1 selected")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Select all 120 matching" }) !== null).toBe(offered);
+      vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 } as never);
+    },
+  );
+
   it("shows a literal uploader id as a removable filter after the collection chip is gone", async () => {
     renderAt("/assets?location=Lisbon&uploadedByUserId=2&collection=4");
     await userEvent.click(await screen.findByRole("button", { name: "Remove collection" }));

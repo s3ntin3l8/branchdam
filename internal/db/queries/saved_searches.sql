@@ -59,7 +59,7 @@ RETURNING *;
 -- private after the handler's check is never deleted by someone else.
 DELETE FROM saved_searches WHERE id = ?1 AND (user_id = ?2 OR shared = 1);
 
--- name: UpsertSavedSearchItem :exec
+-- name: UpsertSavedSearchItem :execrows
 -- One hand-picked node (00085). Setting the other mode flips the row.
 INSERT INTO saved_search_items (saved_search_id, node_id, mode, added_by_user_id, created_at)
 VALUES (?1, ?2, ?3, ?4, unixepoch())

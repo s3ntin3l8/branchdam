@@ -246,6 +246,25 @@ func TestCollectionItemsDelete(t *testing.T) {
 	assert.Contains(t, events, "collection.items_changed")
 }
 
+// The audit records what changed, not what was asked for.
+func TestCollectionItems_AuditCountsChanges(t *testing.T) {
+	f := newItemsFixture(t)
+	ids := seedCollectionNodes(t, f.db, "lisbon.jpg", "porto.jpg")
+	c := f.create(`{"name":"Lisbon","query":{}}`)
+
+	lastDetails := func() string {
+		rows, err := f.db.Reader.ListActorAudit(context.Background(), sqlcgen.ListActorAuditParams{Limit: 1})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, "collection.items_changed", rows[0].Event)
+		return rows[0].DetailsJson
+	}
+	f.items(c.ID, fmt.Sprintf(`{"add":[%d]}`, ids[0]))
+	assert.JSONEq(t, `{"added":1,"removed":0}`, lastDetails())
+	f.items(c.ID, fmt.Sprintf(`{"add":[%d],"remove":[%d]}`, ids[0], ids[1]))
+	assert.JSONEq(t, `{"added":0,"removed":1}`, lastDetails())
+}
+
 func TestMCPCollectionItems(t *testing.T) {
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "lisbon.jpg", "porto.jpg")

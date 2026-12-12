@@ -293,7 +293,7 @@ func (q *Queries) UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchPa
 	return i, err
 }
 
-const upsertSavedSearchItem = `-- name: UpsertSavedSearchItem :exec
+const upsertSavedSearchItem = `-- name: UpsertSavedSearchItem :execrows
 INSERT INTO saved_search_items (saved_search_id, node_id, mode, added_by_user_id, created_at)
 VALUES (?1, ?2, ?3, ?4, unixepoch())
 ON CONFLICT (saved_search_id, node_id) DO UPDATE
@@ -309,12 +309,15 @@ type UpsertSavedSearchItemParams struct {
 }
 
 // One hand-picked node (00085). Setting the other mode flips the row.
-func (q *Queries) UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) error {
-	_, err := q.db.ExecContext(ctx, upsertSavedSearchItem,
+func (q *Queries) UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertSavedSearchItem,
 		arg.SavedSearchID,
 		arg.NodeID,
 		arg.Mode,
 		arg.AddedByUserID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

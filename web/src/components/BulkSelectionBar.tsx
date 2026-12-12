@@ -15,6 +15,8 @@ export interface BulkSelectionBarProps {
   selectAllMatching: boolean;
   selectedIds: number[];
   currentFilter: BulkAssetFilter;
+  // False when currentFilter cannot describe the listed set.
+  allowSelectAllMatching?: boolean;
   batchError: { count: number; message: string } | null;
   onSelectAllMatching: () => void;
   onClearSelection: () => void;
@@ -34,6 +36,7 @@ export default function BulkSelectionBar({
   selectAllMatching,
   selectedIds,
   currentFilter,
+  allowSelectAllMatching = true,
   batchError,
   onSelectAllMatching,
   onClearSelection,
@@ -55,7 +58,7 @@ export default function BulkSelectionBar({
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
-  const canSelectAllMatching = !selectAllMatching && totalMatching > selectedCount;
+  const canSelectAllMatching = allowSelectAllMatching && !selectAllMatching && totalMatching > selectedCount;
 
   const openAction = (kind: BulkActionKind) => {
     setActiveAction(kind);
