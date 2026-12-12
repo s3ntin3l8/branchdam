@@ -966,9 +966,27 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		if ids == nil {
 			ids = []int64{}
 		}
+		// A collection's included assets are listed whatever they score, so
+		// they are ranked apart and never take a maxResults slot from an
+		// asset that has to match the filter.
+		var included []int64
+		if f.collection.Valid {
+			picked, err := s.db.Reader.ListSavedSearchIncludedIDs(ctx, f.collection.Int64)
+			if err != nil {
+				return f, nil, huma.Error500InternalServerError("list included assets", err)
+			}
+			ids, included = splitIDs(ids, picked)
+		}
 		matches, err := s.smartSearchMatches(ctx, text, ids)
 		if err != nil {
 			return f, nil, err
+		}
+		if len(included) > 0 {
+			extra, err := s.smartSearchMatches(ctx, text, included)
+			if err != nil {
+				return f, nil, err
+			}
+			matches = append(matches, extra...)
 		}
 		smartBy = make(map[int64]smartsearch.Match, len(matches))
 		pairs := make([][2]float64, len(matches))
@@ -985,6 +1003,24 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		f.smart = sql.NullString{String: string(raw), Valid: true}
 	}
 	return f, smartBy, nil
+}
+
+// splitIDs partitions ids into those not in picked and those in it. Neither
+// result is nil.
+func splitIDs(ids, picked []int64) (rest, in []int64) {
+	set := make(map[int64]bool, len(picked))
+	for _, id := range picked {
+		set[id] = true
+	}
+	rest, in = []int64{}, []int64{}
+	for _, id := range ids {
+		if set[id] {
+			in = append(in, id)
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	return rest, in
 }
 
 // listAssetPage runs one page of the asset list query for f, in the list's

@@ -112,11 +112,13 @@ SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_j
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'INCLUDE'
-           AND n.superseded_by IS NULL) AS included_count,
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS included_count,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'EXCLUDE'
-           AND n.superseded_by IS NULL) AS excluded_count
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS excluded_count
 FROM saved_searches AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.id = ?1 AND (s.user_id = ?2 OR s.shared = 1)
@@ -159,6 +161,33 @@ func (q *Queries) GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSaved
 	return i, err
 }
 
+const listSavedSearchIncludedIDs = `-- name: ListSavedSearchIncludedIDs :many
+SELECT node_id FROM saved_search_items WHERE saved_search_id = ?1 AND mode = 'INCLUDE'
+`
+
+func (q *Queries) ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listSavedSearchIncludedIDs, savedSearchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVisibleSavedSearches = `-- name: ListVisibleSavedSearches :many
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
@@ -166,11 +195,13 @@ SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_j
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'INCLUDE'
-           AND n.superseded_by IS NULL) AS included_count,
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS included_count,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'EXCLUDE'
-           AND n.superseded_by IS NULL) AS excluded_count
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS excluded_count
 FROM saved_searches AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.user_id = ?1 OR s.shared = 1

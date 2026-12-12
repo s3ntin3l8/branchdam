@@ -261,7 +261,8 @@ type collectionDTO struct {
 	// instead of summarising the (empty) query as "All assets".
 	QueryValid bool `json:"queryValid"`
 	// IncludedCount and ExcludedCount are the sizes of the hand-picked
-	// lists, leaving out superseded nodes (their successors carry them).
+	// lists, leaving out superseded nodes (their successors carry them) and
+	// purged ones.
 	IncludedCount int64 `json:"includedCount"`
 	ExcludedCount int64 `json:"excludedCount"`
 }
@@ -621,6 +622,23 @@ func uniqueNodeIDs(ids []int64) []int64 {
 	return out
 }
 
+// currentVersionID follows superseded_by from id to the node the list can
+// show, so an id read before a rescan still picks the asset. An unknown id
+// is a 422.
+func currentVersionID(ctx context.Context, q *sqlcgen.Queries, id int64) (int64, error) {
+	node, err := q.GetMediaNodeByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, huma.Error422UnprocessableEntity(fmt.Sprintf("unknown asset id %d", id))
+	}
+	for err == nil && node.SupersededBy.Valid {
+		node, err = q.GetMediaNodeByID(ctx, node.SupersededBy.Int64)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return node.ID, nil
+}
+
 // handleCollectionItems hand-picks assets into (add) and out of (remove) a
 // collection. Only the owner, and only a person, may. A node is included or
 // excluded, never both: each side replaces the other.
@@ -655,21 +673,29 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 		} else if err != nil {
 			return err
 		}
+		// Resolve both sides before writing: two ids of one version chain
+		// are the same asset, which cannot be in both.
+		modes := map[int64]string{}
 		for _, side := range []struct {
 			mode string
 			ids  []int64
 		}{{collectionItemInclude, add}, {collectionItemExclude, remove}} {
 			for _, id := range side.ids {
-				if _, err := q.GetMediaNodeByID(ctx, id); errors.Is(err, sql.ErrNoRows) {
-					return huma.Error422UnprocessableEntity(fmt.Sprintf("unknown asset id %d", id))
-				} else if err != nil {
+				live, err := currentVersionID(ctx, q, id)
+				if err != nil {
 					return err
 				}
-				if err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
-					SavedSearchID: in.ID, NodeID: id, Mode: side.mode, AddedByUserID: userID,
-				}); err != nil {
-					return err
+				if m, ok := modes[live]; ok && m != side.mode {
+					return huma.Error422UnprocessableEntity(fmt.Sprintf("id %d names an asset that is in both add and remove", id))
 				}
+				modes[live] = side.mode
+			}
+		}
+		for id, mode := range modes {
+			if err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
+				SavedSearchID: in.ID, NodeID: id, Mode: mode, AddedByUserID: userID,
+			}); err != nil {
+				return err
 			}
 		}
 		return nil

@@ -15,6 +15,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 // itemsFixture is a server with alice and bob, and helpers over the
@@ -253,4 +254,61 @@ func TestMCPCollectionItems(t *testing.T) {
 	require.False(t, res.IsError, mcpText(res))
 	assert.Len(t, structuredSlice(t, res, "assets"), 2)
 	assert.Equal(t, float64(2), structuredMap(t, res)["total"])
+}
+
+// The id-only queries that feed smart search apply the same membership, on
+// both query paths.
+func TestCollectionItemsSmartSearch(t *testing.T) {
+	f := newItemsFixture(t)
+	ids := seedCollectionNodes(t, f.db, "coast-best.jpg", "coast-good.jpg", "inland.jpg")
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.18, MaxResults: 10}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	f.srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder {
+		return &fakeCLIP{}
+	})
+	for i, score := range []float64{0.9, 0.8, 0.7} {
+		require.NoError(t, idx.Set(model, ids[i], []smartsearch.Frame{{Vec: scoreVec(score)}}))
+	}
+	for _, c := range []struct{ name, query, listQuery string }{
+		{"Smart", `{"smart":"beach","q":"coast"}`, "&smart=beach&q=coast"},
+		{"Smart structured", `{"smart":"beach","q":"coast","graphStatus":"UNLINKED"}`, "&smart=beach&q=coast&graphStatus=UNLINKED"},
+	} {
+		col := f.create(`{"name":"` + c.name + `","query":` + c.query + `}`)
+		f.items(col.ID, fmt.Sprintf(`{"add":[%d],"remove":[%d]}`, ids[2], ids[0]))
+		assert.ElementsMatch(t, []int64{ids[1], ids[2]}, f.members(col.ID, c.listQuery), c.name)
+
+		// An excluded asset takes no maxResults slot.
+		cfg.MaxResults = 1
+		assert.Contains(t, f.members(col.ID, c.listQuery), ids[1], c.name)
+		// Nor does an included one, even when it outranks every match.
+		f.items(col.ID, fmt.Sprintf(`{"add":[%d]}`, ids[0]))
+		assert.ElementsMatch(t, ids, f.members(col.ID, c.listQuery), c.name)
+		f.items(col.ID, fmt.Sprintf(`{"add":[%d],"remove":[%d]}`, ids[0], ids[2]))
+		assert.ElementsMatch(t, []int64{ids[0], ids[1]}, f.members(col.ID, c.listQuery), c.name)
+		cfg.MaxResults = 10
+	}
+}
+
+// An id read before a rescan superseded it still picks the asset.
+func TestCollectionItemsFollowSuccessor(t *testing.T) {
+	f := newItemsFixture(t)
+	ids := seedCollectionNodes(t, f.db, "old.jpg", "new.jpg")
+	f.exec(func(q *sqlcgen.Queries) error {
+		ctx := context.Background()
+		if err := q.ArchiveMediaNode(ctx, ids[0]); err != nil {
+			return err
+		}
+		return q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{ID: ids[0], SupersededBy: sql.NullInt64{Int64: ids[1], Valid: true}})
+	})
+	c := f.create(`{"name":"Picks","query":{}}`)
+	got := f.items(c.ID, fmt.Sprintf(`{"add":[%d]}`, ids[0]))
+	assert.EqualValues(t, 1, got.IncludedCount)
+	assert.Equal(t, []int64{ids[1]}, f.members(c.ID, ""))
+
+	// Both versions are one asset, so it cannot be added and removed at once.
+	rr := doCollection(t, f.handler, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/collections/%d/items", c.ID), f.alice,
+		[]byte(fmt.Sprintf(`{"add":[%d],"remove":[%d]}`, ids[0], ids[1]))))
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, rr.Body.String())
 }

@@ -1566,6 +1566,7 @@ type Querier interface {
 	ListRepathMoves(ctx context.Context) ([]RepathMove, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
+	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
 	// The values a person (or the assistant) set on a page of nodes: the asset
 	// fields the sidecar write-back owns. Embedded rows are the file's own and

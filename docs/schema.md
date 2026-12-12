@@ -1078,9 +1078,12 @@ edges.
 - **Items:** `POST /api/v1/collections/{id}/items` with `{add: [nodeId...], remove: [nodeId...]}`
   (at most 500 each, at least one id in total, no id in both). `add` sets an `INCLUDE` row and
   `remove` an `EXCLUDE` row, each replacing the other. An unknown id is a 422 and nothing is
-  written. Owner and person only, one transaction, audited as `collection.items_changed` with
-  the two counts, broadcast on the SSE hub. It returns the collection, whose `includedCount`
-  and `excludedCount` leave out superseded nodes.
+  written. The id of a superseded node picks its current successor. Owner and person only, one
+  transaction, audited as `collection.items_changed` with the two counts, broadcast on the SSE
+  hub. It returns the collection, whose `includedCount` and `excludedCount` leave out superseded
+  and purged nodes. They are the sizes of the two lists, not the collection's asset total.
+- **Smart search:** included assets are ranked apart from the filter matches, so they never
+  take a `smartSearch.maxResults` slot.
 - **Supersede:** when a node is superseded, its items are copied to the successor in the same
   transaction. An item the successor already has is kept.
 

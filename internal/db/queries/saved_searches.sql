@@ -16,11 +16,13 @@ SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_j
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'INCLUDE'
-           AND n.superseded_by IS NULL) AS included_count,
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS included_count,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'EXCLUDE'
-           AND n.superseded_by IS NULL) AS excluded_count
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS excluded_count
 FROM saved_searches AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.id = ?1 AND (s.user_id = ?2 OR s.shared = 1);
@@ -33,11 +35,13 @@ SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_j
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'INCLUDE'
-           AND n.superseded_by IS NULL) AS included_count,
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS included_count,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
          WHERE i.saved_search_id = s.id AND i.mode = 'EXCLUDE'
-           AND n.superseded_by IS NULL) AS excluded_count
+           AND n.superseded_by IS NULL
+           AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = n.id)) AS excluded_count
 FROM saved_searches AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.user_id = ?1 OR s.shared = 1
@@ -62,6 +66,9 @@ VALUES (?1, ?2, ?3, ?4, unixepoch())
 ON CONFLICT (saved_search_id, node_id) DO UPDATE
 SET mode = excluded.mode, added_by_user_id = excluded.added_by_user_id, created_at = excluded.created_at
 WHERE saved_search_items.mode <> excluded.mode;
+
+-- name: ListSavedSearchIncludedIDs :many
+SELECT node_id FROM saved_search_items WHERE saved_search_id = ?1 AND mode = 'INCLUDE';
 
 -- name: CopySavedSearchItems :exec
 -- Carries a superseded node's items to its successor, in every collection.

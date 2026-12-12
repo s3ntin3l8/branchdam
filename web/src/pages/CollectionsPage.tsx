@@ -215,8 +215,8 @@ function describeQuery(query: CollectionQuery): string {
   return parts.length > 0 ? parts.join(" · ") : "All assets";
 }
 
-function CollectionCount({ id }: { id: number }) {
-  const { data, isLoading, isError } = useCollectionCount(id);
+function CollectionCount({ id, includedCount, excludedCount }: Collection) {
+  const { data, isLoading, isError } = useCollectionCount(id, `${includedCount}:${excludedCount}`);
   if (isLoading) return <span data-count-loading className="text-neutral-500">Counting…</span>;
   if (isError || !data) return <span className="text-neutral-500">Count unavailable</span>;
   return (
@@ -307,7 +307,7 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
         <p className="text-xs text-amber-400">Saved query is no longer valid</p>
       )}
       <p className="text-xs text-neutral-300">
-        {collection.queryValid ? <CollectionCount id={collection.id} /> : <span className="text-neutral-500">No count</span>}
+        {collection.queryValid ? <CollectionCount {...collection} /> : <span className="text-neutral-500">No count</span>}
         <span className="text-neutral-400"> · by {isOwner ? "you" : collection.ownerName}</span>
       </p>
       {update.isError && (
