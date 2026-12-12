@@ -1,0 +1,5291 @@
+{
+  "total": 192,
+  "changed": 42,
+  "new": 0,
+  "removed": 0,
+  "same": 150,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-capture-clock.desktop.dark.png",
+      "scene": "asset-capture-clock",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          701
+        ],
+        "head": [
+          1216,
+          701
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-clock.desktop.light.png",
+      "scene": "asset-capture-clock",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          701
+        ],
+        "head": [
+          1216,
+          701
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-clock.phone.dark.png",
+      "scene": "asset-capture-clock",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          794
+        ],
+        "head": [
+          390,
+          794
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-clock.phone.light.png",
+      "scene": "asset-capture-clock",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          794
+        ],
+        "head": [
+          390,
+          794
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.desktop.dark.png",
+      "scene": "asset-capture-provenance",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          198
+        ],
+        "head": [
+          1216,
+          198
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.desktop.light.png",
+      "scene": "asset-capture-provenance",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          198
+        ],
+        "head": [
+          1216,
+          198
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.phone.dark.png",
+      "scene": "asset-capture-provenance",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          198
+        ],
+        "head": [
+          390,
+          198
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.phone.light.png",
+      "scene": "asset-capture-provenance",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          198
+        ],
+        "head": [
+          390,
+          198
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          974
+        ],
+        "head": [
+          390,
+          974
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          974
+        ],
+        "head": [
+          390,
+          974
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-duplicate-copies.desktop.dark.png",
+      "scene": "asset-duplicate-copies",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-duplicate-copies.desktop.light.png",
+      "scene": "asset-duplicate-copies",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-duplicate-copies.phone.dark.png",
+      "scene": "asset-duplicate-copies",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1084
+        ],
+        "head": [
+          390,
+          1084
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-duplicate-copies.phone.light.png",
+      "scene": "asset-duplicate-copies",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1084
+        ],
+        "head": [
+          390,
+          1084
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.desktop.dark.png",
+      "scene": "asset-fields",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          244
+        ],
+        "head": [
+          1216,
+          244
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.desktop.light.png",
+      "scene": "asset-fields",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          244
+        ],
+        "head": [
+          1216,
+          244
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.phone.dark.png",
+      "scene": "asset-fields",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          448
+        ],
+        "head": [
+          390,
+          448
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.phone.light.png",
+      "scene": "asset-fields",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          448
+        ],
+        "head": [
+          390,
+          448
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-file-metadata.desktop.dark.png",
+      "scene": "asset-file-metadata",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          70
+        ],
+        "head": [
+          1216,
+          70
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-file-metadata.desktop.light.png",
+      "scene": "asset-file-metadata",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          70
+        ],
+        "head": [
+          1216,
+          70
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-file-metadata.phone.dark.png",
+      "scene": "asset-file-metadata",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          70
+        ],
+        "head": [
+          390,
+          70
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-file-metadata.phone.light.png",
+      "scene": "asset-file-metadata",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          70
+        ],
+        "head": [
+          390,
+          70
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-graph.desktop.dark.png",
+      "scene": "asset-graph",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          468
+        ],
+        "head": [
+          1216,
+          468
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-graph.desktop.light.png",
+      "scene": "asset-graph",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          468
+        ],
+        "head": [
+          1216,
+          468
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-graph.phone.dark.png",
+      "scene": "asset-graph",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          468
+        ],
+        "head": [
+          390,
+          468
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-graph.phone.light.png",
+      "scene": "asset-graph",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          468
+        ],
+        "head": [
+          390,
+          468
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-metadata-conflicts.desktop.dark.png",
+      "scene": "asset-metadata-conflicts",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          888
+        ],
+        "head": [
+          1216,
+          888
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-metadata-conflicts.desktop.light.png",
+      "scene": "asset-metadata-conflicts",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          888
+        ],
+        "head": [
+          1216,
+          888
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-metadata-conflicts.phone.dark.png",
+      "scene": "asset-metadata-conflicts",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          945
+        ],
+        "head": [
+          390,
+          945
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-metadata-conflicts.phone.light.png",
+      "scene": "asset-metadata-conflicts",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          945
+        ],
+        "head": [
+          390,
+          945
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-people.desktop.dark.png",
+      "scene": "asset-people",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          261
+        ],
+        "head": [
+          1216,
+          261
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-people.desktop.light.png",
+      "scene": "asset-people",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          261
+        ],
+        "head": [
+          1216,
+          261
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-people.phone.dark.png",
+      "scene": "asset-people",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          285
+        ],
+        "head": [
+          390,
+          285
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-people.phone.light.png",
+      "scene": "asset-people",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          285
+        ],
+        "head": [
+          390,
+          285
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-detail.desktop.dark.png",
+      "scene": "asset-quality-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          176
+        ],
+        "head": [
+          1216,
+          176
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-detail.desktop.light.png",
+      "scene": "asset-quality-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          176
+        ],
+        "head": [
+          1216,
+          176
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-detail.phone.dark.png",
+      "scene": "asset-quality-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          312
+        ],
+        "head": [
+          390,
+          312
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-detail.phone.light.png",
+      "scene": "asset-quality-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          312
+        ],
+        "head": [
+          390,
+          312
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-disabled.desktop.dark.png",
+      "scene": "asset-quality-disabled",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 263,
+      "resized": false,
+      "size": {
+        "base": [
+          320,
+          78
+        ],
+        "head": [
+          320,
+          78
+        ]
+      },
+      "region": {
+        "x": 35,
+        "y": 25,
+        "width": 285,
+        "height": 46,
+        "share": 52.5
+      },
+      "element": {
+        "label": "span.inline-flex",
+        "x": 24,
+        "y": 24,
+        "width": 99,
+        "height": 22
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-disabled.desktop.light.png",
+      "scene": "asset-quality-disabled",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 239,
+      "resized": false,
+      "size": {
+        "base": [
+          320,
+          78
+        ],
+        "head": [
+          320,
+          78
+        ]
+      },
+      "region": {
+        "x": 35,
+        "y": 30,
+        "width": 88,
+        "height": 11,
+        "share": 3.9
+      },
+      "element": {
+        "label": "span.inline-flex",
+        "x": 24,
+        "y": 24,
+        "width": 99,
+        "height": 22
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-disabled.phone.dark.png",
+      "scene": "asset-quality-disabled",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          78
+        ],
+        "head": [
+          356,
+          78
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality-disabled.phone.light.png",
+      "scene": "asset-quality-disabled",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          78
+        ],
+        "head": [
+          356,
+          78
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality.desktop.dark.png",
+      "scene": "asset-quality",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 18588,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 647,
+        "share": 56.6
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 37
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality.desktop.light.png",
+      "scene": "asset-quality",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 17276,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 647,
+        "share": 56.6
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 37
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality.phone.dark.png",
+      "scene": "asset-quality",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2605,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 37
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-quality.phone.light.png",
+      "scene": "asset-quality",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2594,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 37
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-video-production.desktop.dark.png",
+      "scene": "asset-video-production",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          118
+        ],
+        "head": [
+          1216,
+          118
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-video-production.desktop.light.png",
+      "scene": "asset-video-production",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          118
+        ],
+        "head": [
+          1216,
+          118
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-video-production.phone.dark.png",
+      "scene": "asset-video-production",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          118
+        ],
+        "head": [
+          390,
+          118
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-video-production.phone.light.png",
+      "scene": "asset-video-production",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          118
+        ],
+        "head": [
+          390,
+          118
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.desktop.dark.png",
+      "scene": "assets-bulk-selection",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          92
+        ],
+        "head": [
+          1216,
+          92
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.desktop.light.png",
+      "scene": "assets-bulk-selection",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          92
+        ],
+        "head": [
+          1216,
+          92
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.phone.dark.png",
+      "scene": "assets-bulk-selection",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          164
+        ],
+        "head": [
+          390,
+          164
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.phone.light.png",
+      "scene": "assets-bulk-selection",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          164
+        ],
+        "head": [
+          390,
+          164
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-export-menu.desktop.dark.png",
+      "scene": "assets-export-menu",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          256,
+          205
+        ],
+        "head": [
+          256,
+          205
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-export-menu.desktop.light.png",
+      "scene": "assets-export-menu",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          256,
+          205
+        ],
+        "head": [
+          256,
+          205
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-export-menu.phone.dark.png",
+      "scene": "assets-export-menu",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          256,
+          205
+        ],
+        "head": [
+          256,
+          205
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-export-menu.phone.light.png",
+      "scene": "assets-export-menu",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          256,
+          205
+        ],
+        "head": [
+          256,
+          205
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-transcript-match.desktop.dark.png",
+      "scene": "assets-transcript-match",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 19366,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 449,
+        "share": 39.3
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-transcript-match.desktop.light.png",
+      "scene": "assets-transcript-match",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 17960,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 449,
+        "share": 39.3
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-transcript-match.phone.dark.png",
+      "scene": "assets-transcript-match",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2605,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-transcript-match.phone.light.png",
+      "scene": "assets-transcript-match",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2594,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash-empty-dialog.desktop.dark.png",
+      "scene": "assets-trash-empty-dialog",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 7267,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1003,
+        "height": 430,
+        "share": 33.3
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash-empty-dialog.desktop.light.png",
+      "scene": "assets-trash-empty-dialog",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 7450,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1003,
+        "height": 434,
+        "share": 33.6
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash-empty-dialog.phone.dark.png",
+      "scene": "assets-trash-empty-dialog",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 1179,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 550,
+        "width": 89,
+        "height": 275,
+        "share": 7.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash-empty-dialog.phone.light.png",
+      "scene": "assets-trash-empty-dialog",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 1251,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 550,
+        "width": 89,
+        "height": 275,
+        "share": 7.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash.desktop.dark.png",
+      "scene": "assets-trash",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 15879,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 435,
+        "share": 38
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash.desktop.light.png",
+      "scene": "assets-trash",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 15194,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 433,
+        "share": 37.9
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash.phone.dark.png",
+      "scene": "assets-trash",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2403,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 89,
+        "height": 369,
+        "share": 10
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-trash.phone.light.png",
+      "scene": "assets-trash",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2401,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 89,
+        "height": 369,
+        "share": 10
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED ILCE-7RM5 INDEXED…",
+          "+ row \"Select DSC01305.ARW DSC01305.ARW /tmp/branchdam-demo/archive/2026/atacama/DSC01305.ARW TRASHED SONY ILCE-7RM5 IN…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-undescribed.desktop.dark.png",
+      "scene": "assets-undescribed",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 66743,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 248,
+        "y": 253,
+        "width": 1168,
+        "height": 647,
+        "share": 58.3
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.overflow-x-auto",
+        "x": 248,
+        "y": 625,
+        "width": 1168,
+        "height": 275
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-undescribed.desktop.light.png",
+      "scene": "assets-undescribed",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 43014,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 248,
+        "y": 253,
+        "width": 1151,
+        "height": 647,
+        "share": 57.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.overflow-x-auto",
+        "x": 248,
+        "y": 625,
+        "width": 1168,
+        "height": 275
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-undescribed.phone.dark.png",
+      "scene": "assets-undescribed",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2605,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-undescribed.phone.light.png",
+      "scene": "assets-undescribed",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2593,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-video-filters.desktop.dark.png",
+      "scene": "assets-video-filters",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 33900,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 248,
+        "y": 253,
+        "width": 1151,
+        "height": 647,
+        "share": 57.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.overflow-x-auto",
+        "x": 248,
+        "y": 579,
+        "width": 1168,
+        "height": 321
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-video-filters.desktop.light.png",
+      "scene": "assets-video-filters",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 29759,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 248,
+        "y": 253,
+        "width": 1151,
+        "height": 647,
+        "share": 57.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.overflow-x-auto",
+        "x": 248,
+        "y": 579,
+        "width": 1168,
+        "height": 321
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-video-filters.phone.dark.png",
+      "scene": "assets-video-filters",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2605,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-video-filters.phone.light.png",
+      "scene": "assets-video-filters",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2594,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-with-metadata-conflicts.desktop.dark.png",
+      "scene": "assets-with-metadata-conflicts",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 15792,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 265,
+        "y": 253,
+        "width": 1134,
+        "height": 431,
+        "share": 37.7
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-with-metadata-conflicts.desktop.light.png",
+      "scene": "assets-with-metadata-conflicts",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 15027,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 265,
+        "y": 253,
+        "width": 1134,
+        "height": 431,
+        "share": 37.7
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-with-metadata-conflicts.phone.dark.png",
+      "scene": "assets-with-metadata-conflicts",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2605,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-with-metadata-conflicts.phone.light.png",
+      "scene": "assets-with-metadata-conflicts",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2594,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 1
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 14828,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 632,
+        "share": 55.3
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 14136,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 632,
+        "share": 55.3
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2756,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 440,
+        "width": 173,
+        "height": 404,
+        "share": 21.2
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 437,
+        "width": 308,
+        "height": 407
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2740,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 440,
+        "width": 173,
+        "height": 404,
+        "share": 21.2
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "+ row \"Select DSC01402_edit.jpg DSC01402_edit.jpg /tmp/branchdam-demo/exports/midsummer/DSC01402_edit.jpg Quality 72.8/…",
+          "- cell \"X-T5\""
+        ],
+        "more": 149
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 437,
+        "width": 308,
+        "height": 407
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-faces.desktop.dark.png",
+      "scene": "audit-queue-faces",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-faces.desktop.light.png",
+      "scene": "audit-queue-faces",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-faces.phone.dark.png",
+      "scene": "audit-queue-faces",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-faces.phone.light.png",
+      "scene": "audit-queue-faces",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.desktop.dark.png",
+      "scene": "audit-queue-locations",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.desktop.light.png",
+      "scene": "audit-queue-locations",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.phone.dark.png",
+      "scene": "audit-queue-locations",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.phone.light.png",
+      "scene": "audit-queue-locations",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "collections.desktop.dark.png",
+      "scene": "collections",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "collections.desktop.light.png",
+      "scene": "collections",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "collections.phone.dark.png",
+      "scene": "collections",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "collections.phone.light.png",
+      "scene": "collections",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "jobs.desktop.dark.png",
+      "scene": "jobs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "jobs.desktop.light.png",
+      "scene": "jobs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "jobs.phone.dark.png",
+      "scene": "jobs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "jobs.phone.light.png",
+      "scene": "jobs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map-track.desktop.dark.png",
+      "scene": "map-track",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map-track.desktop.light.png",
+      "scene": "map-track",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map-track.phone.dark.png",
+      "scene": "map-track",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map-track.phone.light.png",
+      "scene": "map-track",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map.desktop.dark.png",
+      "scene": "map",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map.desktop.light.png",
+      "scene": "map",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map.phone.dark.png",
+      "scene": "map",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "map.phone.light.png",
+      "scene": "map",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people-detail.desktop.dark.png",
+      "scene": "people-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people-detail.desktop.light.png",
+      "scene": "people-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people-detail.phone.dark.png",
+      "scene": "people-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people-detail.phone.light.png",
+      "scene": "people-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people.desktop.dark.png",
+      "scene": "people",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people.desktop.light.png",
+      "scene": "people",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people.phone.dark.png",
+      "scene": "people",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "people.phone.light.png",
+      "scene": "people",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.desktop.dark.png",
+      "scene": "processing",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.desktop.light.png",
+      "scene": "processing",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.phone.dark.png",
+      "scene": "processing",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.phone.light.png",
+      "scene": "processing",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.desktop.dark.png",
+      "scene": "settings-camera-clock",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          222
+        ],
+        "head": [
+          1016,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.desktop.light.png",
+      "scene": "settings-camera-clock",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          222
+        ],
+        "head": [
+          1016,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.phone.dark.png",
+      "scene": "settings-camera-clock",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          292
+        ],
+        "head": [
+          390,
+          292
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.phone.light.png",
+      "scene": "settings-camera-clock",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          292
+        ],
+        "head": [
+          390,
+          292
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.desktop.dark.png",
+      "scene": "settings-llm",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          312
+        ],
+        "head": [
+          1016,
+          312
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.desktop.light.png",
+      "scene": "settings-llm",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          312
+        ],
+        "head": [
+          1016,
+          312
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.phone.dark.png",
+      "scene": "settings-llm",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          416
+        ],
+        "head": [
+          390,
+          416
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.phone.light.png",
+      "scene": "settings-llm",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          416
+        ],
+        "head": [
+          390,
+          416
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          900
+        ],
+        "head": [
+          1016,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.light.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          900
+        ],
+        "head": [
+          1016,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.light.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.desktop.dark.png",
+      "scene": "settings-ocr",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          153
+        ],
+        "head": [
+          982,
+          153
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.desktop.light.png",
+      "scene": "settings-ocr",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          153
+        ],
+        "head": [
+          982,
+          153
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.phone.dark.png",
+      "scene": "settings-ocr",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          185
+        ],
+        "head": [
+          356,
+          185
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.phone.light.png",
+      "scene": "settings-ocr",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          185
+        ],
+        "head": [
+          356,
+          185
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.desktop.dark.png",
+      "scene": "settings-places",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.desktop.light.png",
+      "scene": "settings-places",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.phone.dark.png",
+      "scene": "settings-places",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.phone.light.png",
+      "scene": "settings-places",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.desktop.dark.png",
+      "scene": "settings-smart-search-model",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          199
+        ],
+        "head": [
+          982,
+          199
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.desktop.light.png",
+      "scene": "settings-smart-search-model",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          199
+        ],
+        "head": [
+          982,
+          199
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.phone.dark.png",
+      "scene": "settings-smart-search-model",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          311
+        ],
+        "head": [
+          356,
+          311
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.phone.light.png",
+      "scene": "settings-smart-search-model",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          311
+        ],
+        "head": [
+          356,
+          311
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.desktop.dark.png",
+      "scene": "settings-smart-search",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.desktop.light.png",
+      "scene": "settings-smart-search",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.phone.dark.png",
+      "scene": "settings-smart-search",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.phone.light.png",
+      "scene": "settings-smart-search",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.desktop.dark.png",
+      "scene": "settings-tag-rules",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          279
+        ],
+        "head": [
+          1016,
+          279
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.desktop.light.png",
+      "scene": "settings-tag-rules",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          279
+        ],
+        "head": [
+          1016,
+          279
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.phone.dark.png",
+      "scene": "settings-tag-rules",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          397
+        ],
+        "head": [
+          390,
+          397
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.phone.light.png",
+      "scene": "settings-tag-rules",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          397
+        ],
+        "head": [
+          390,
+          397
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.desktop.dark.png",
+      "scene": "settings-transcription",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.desktop.light.png",
+      "scene": "settings-transcription",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.phone.dark.png",
+      "scene": "settings-transcription",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.phone.light.png",
+      "scene": "settings-transcription",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search-save-collection.desktop.dark.png",
+      "scene": "smart-search-save-collection",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 6764,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1035,
+        "height": 625,
+        "share": 49.9
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search-save-collection.desktop.light.png",
+      "scene": "smart-search-save-collection",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 6887,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1035,
+        "height": 625,
+        "share": 49.9
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search-save-collection.phone.dark.png",
+      "scene": "smart-search-save-collection",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 1383,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 550,
+        "width": 173,
+        "height": 275,
+        "share": 14.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search-save-collection.phone.light.png",
+      "scene": "smart-search-save-collection",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 1459,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 550,
+        "width": 173,
+        "height": 275,
+        "share": 14.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search.desktop.dark.png",
+      "scene": "smart-search",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 18045,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 624,
+        "share": 54.6
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search.desktop.light.png",
+      "scene": "smart-search",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 16737,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 266,
+        "y": 253,
+        "width": 1133,
+        "height": 623,
+        "share": 54.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 265,
+        "y": 250,
+        "width": 1134,
+        "height": 288
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search.phone.dark.png",
+      "scene": "smart-search",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2605,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "smart-search.phone.light.png",
+      "scene": "smart-search",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2594,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 456,
+        "width": 173,
+        "height": 369,
+        "share": 19.4
+      },
+      "text": {
+        "lines": [
+          "+ text: Camera Make",
+          "+ combobox \"Camera Make\":",
+          "+ option \"All Makes\" [selected]",
+          "+ option \"FUJIFILM\"",
+          "+ option \"SONY\"",
+          "- row \"Select all on this page Path Lifecycle Camera Model Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "+ row \"Select all on this page Path Lifecycle Camera Tier status Graph status Uploaded by Fast Hash Actions\":",
+          "- columnheader \"Camera Model\"",
+          "+ columnheader \"Camera\"",
+          "- row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "+ row \"Select DSC01101.ARW DSC01101.ARW /tmp/branchdam-demo/archive/2026/dolomites/DSC01101.ARW Quality 93.8/100 ACTIVE…",
+          "- cell \"ILCE-7RM5\""
+        ],
+        "more": 9
+      },
+      "element": {
+        "label": "div.grid",
+        "x": 41,
+        "y": 453,
+        "width": 308,
+        "height": 391
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit-read-only.desktop.dark.png",
+      "scene": "storage-health-edit-read-only",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          560,
+          849
+        ],
+        "head": [
+          560,
+          849
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit-read-only.desktop.light.png",
+      "scene": "storage-health-edit-read-only",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          560,
+          849
+        ],
+        "head": [
+          560,
+          849
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit-read-only.phone.dark.png",
+      "scene": "storage-health-edit-read-only",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          358,
+          799
+        ],
+        "head": [
+          358,
+          799
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit-read-only.phone.light.png",
+      "scene": "storage-health-edit-read-only",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          358,
+          799
+        ],
+        "head": [
+          358,
+          799
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit.desktop.dark.png",
+      "scene": "storage-health-edit",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          560,
+          829
+        ],
+        "head": [
+          560,
+          829
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit.desktop.light.png",
+      "scene": "storage-health-edit",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          560,
+          829
+        ],
+        "head": [
+          560,
+          829
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit.phone.dark.png",
+      "scene": "storage-health-edit",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          358,
+          799
+        ],
+        "head": [
+          358,
+          799
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health-edit.phone.light.png",
+      "scene": "storage-health-edit",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          358,
+          799
+        ],
+        "head": [
+          358,
+          799
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health.desktop.dark.png",
+      "scene": "storage-health",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health.desktop.light.png",
+      "scene": "storage-health",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health.phone.dark.png",
+      "scene": "storage-health",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "storage-health.phone.light.png",
+      "scene": "storage-health",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "tag-rules.desktop.dark.png",
+      "scene": "tag-rules",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          876
+        ],
+        "head": [
+          1016,
+          876
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "tag-rules.desktop.light.png",
+      "scene": "tag-rules",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          876
+        ],
+        "head": [
+          1016,
+          876
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "tag-rules.phone.dark.png",
+      "scene": "tag-rules",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          791
+        ],
+        "head": [
+          390,
+          791
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "tag-rules.phone.light.png",
+      "scene": "tag-rules",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          791
+        ],
+        "head": [
+          390,
+          791
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "transcript.desktop.dark.png",
+      "scene": "transcript",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          246
+        ],
+        "head": [
+          1216,
+          246
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "transcript.desktop.light.png",
+      "scene": "transcript",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          246
+        ],
+        "head": [
+          1216,
+          246
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "transcript.phone.dark.png",
+      "scene": "transcript",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          308
+        ],
+        "head": [
+          390,
+          308
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "transcript.phone.light.png",
+      "scene": "transcript",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          308
+        ],
+        "head": [
+          390,
+          308
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}
