@@ -221,6 +221,9 @@ func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemp
 			LensModel: asset.LensModel.String, OriginalName: asset.FileName,
 		}))
 	}
+	// Always last: how a timelapse frame is filed, which recent assets
+	// rarely show.
+	out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.ExampleFrameSetVars()))
 	return out, nil
 }
 

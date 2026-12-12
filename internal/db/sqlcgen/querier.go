@@ -1471,6 +1471,12 @@ type Querier interface {
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
+	// Upload naming: paths of live frames under a timelapse or panorama set folder
+	// in one location, lowest frame name first. The stem range selects one kind of
+	// frame through ix_media_nodes_stem; the unary plus keeps the planner off the
+	// location index. A missing frame does not decide where its set lives. The
+	// caller confirms the folder is the direct parent.
+	ListPlacedFrameSetPaths(ctx context.Context, arg ListPlacedFrameSetPathsParams) ([]string, error)
 	ListPlaces(ctx context.Context) ([]Place, error)
 	ListPresentDuplicateCopiesForLocation(ctx context.Context, storageLocationID int64) ([]DuplicateCopy, error)
 	// (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy

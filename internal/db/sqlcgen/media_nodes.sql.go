@@ -3077,6 +3077,58 @@ func (q *Queries) ListPendingThumbnails(ctx context.Context, arg ListPendingThum
 	return items, nil
 }
 
+const listPlacedFrameSetPaths = `-- name: ListPlacedFrameSetPaths :many
+SELECT m.file_path
+FROM media_nodes m
+WHERE m.filename_stem >= ?1
+  AND m.filename_stem < ?2
+  AND +m.storage_location_id = ?3
+  AND m.lifecycle_state IN ('ACTIVE','HIDDEN')
+  AND instr(m.file_path, ?4) > 0
+ORDER BY m.filename_stem, m.id
+LIMIT 8
+`
+
+type ListPlacedFrameSetPathsParams struct {
+	StemFrom          sql.NullString
+	StemTo            sql.NullString
+	StorageLocationID int64
+	FolderSegment     string
+}
+
+// Upload naming: paths of live frames under a timelapse or panorama set folder
+// in one location, lowest frame name first. The stem range selects one kind of
+// frame through ix_media_nodes_stem; the unary plus keeps the planner off the
+// location index. A missing frame does not decide where its set lives. The
+// caller confirms the folder is the direct parent.
+func (q *Queries) ListPlacedFrameSetPaths(ctx context.Context, arg ListPlacedFrameSetPathsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPlacedFrameSetPaths,
+		arg.StemFrom,
+		arg.StemTo,
+		arg.StorageLocationID,
+		arg.FolderSegment,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var file_path string
+		if err := rows.Scan(&file_path); err != nil {
+			return nil, err
+		}
+		items = append(items, file_path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrunableNodes = `-- name: ListPrunableNodes :many
 WITH RECURSIVE lineage(root, id) AS (
     SELECT n.id AS root, n.id AS id
