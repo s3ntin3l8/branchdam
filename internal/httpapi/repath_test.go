@@ -26,7 +26,8 @@ import (
 )
 
 type repathPlanResp struct {
-	Items []struct {
+	Fingerprint string `json:"fingerprint"`
+	Items       []struct {
 		NodeID int64  `json:"nodeId"`
 		From   string `json:"from"`
 		To     string `json:"to"`
@@ -218,6 +219,8 @@ func TestRepathPlanRoute_CollisionsSkipsAndPagination(t *testing.T) {
 	require.Equal(t, http.StatusOK, rrAll.Code)
 	var all repathPlanResp
 	require.NoError(t, json.Unmarshal(rrAll.Body.Bytes(), &all))
+	require.NotEmpty(t, all.Fingerprint)
+	assert.Equal(t, all.Fingerprint, page.Fingerprint)
 	for _, it := range all.Items {
 		assert.NotEqual(t, "move", it.Status, "expected no moves for %s", it.From)
 		assert.NotEmpty(t, it.Reason, "expected reason for %s", it.From)

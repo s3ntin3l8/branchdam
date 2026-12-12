@@ -116,6 +116,7 @@ describe("SettingsPage: Re-organise archive", () => {
         },
       ],
       counts: { move: 1, collision: 1, read_only: 0, skipped: 1 },
+      fingerprint: "preview",
     };
     vi.mocked(api.planRepath).mockResolvedValue(plan);
 
@@ -149,6 +150,7 @@ describe("SettingsPage: Re-organise archive", () => {
         { nodeId: 11, from: "old/b.arw", to: "2025/b.arw", status: "move" },
       ],
       counts: { move: 2, collision: 0, read_only: 0, skipped: 0 },
+      fingerprint: "preview",
     };
     vi.mocked(api.planRepath).mockResolvedValue(plan);
     vi.mocked(api.applyRepath).mockResolvedValue({
@@ -207,10 +209,12 @@ describe("SettingsPage: Re-organise archive", () => {
         { nodeId: 2, from: "b.arw", to: "new/b.arw", status: "skipped", reason: "already at target" },
       ],
       counts: { move: 2, collision: 0, read_only: 0, skipped: 1 },
+      fingerprint: "preview",
     };
     const page2: RepathPlanResponse = {
       items: [{ nodeId: 3, from: "c.arw", to: "new/c.arw", status: "move" }],
       counts: { move: 2, collision: 0, read_only: 0, skipped: 1 },
+      fingerprint: "preview",
     };
     vi.mocked(api.planRepath).mockImplementation(async (req) => {
       if ((req.offset ?? 0) === 0) return page1;
@@ -257,6 +261,33 @@ describe("SettingsPage: Re-organise archive", () => {
     });
   });
 
+  it("requires a fresh preview if the plan changes while fetching pages for apply", async () => {
+    const preview: RepathPlanResponse = {
+      items: [{ nodeId: 1, from: "X.JPG", to: "photo/X.JPG", status: "move" }],
+      counts: { move: 2, collision: 0, read_only: 0, skipped: 0 },
+      fingerprint: "preview",
+    };
+    vi.mocked(api.planRepath)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce({
+        ...preview,
+        items: [{ nodeId: 2, from: "X.MP4", to: "video/X.MP4", status: "move" }],
+        fingerprint: "changed",
+      });
+
+    const user = userEvent.setup();
+    renderSettings();
+
+    const card = await screen.findByTestId("repath-card");
+    await user.click(await within(card).findByRole("button", { name: "Preview" }));
+    await user.click(await within(card).findByRole("button", { name: "Apply re-path" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move 2 files" }));
+
+    expect(await within(card).findByRole("alert")).toHaveTextContent("The re-path plan changed. Preview again before applying.");
+    expect(api.applyRepath).not.toHaveBeenCalled();
+  });
+
   it("disables location and prefix inputs while preview is in flight", async () => {
     let resolvePlan!: (value: RepathPlanResponse) => void;
     vi.mocked(api.planRepath).mockImplementation(
@@ -287,6 +318,7 @@ describe("SettingsPage: Re-organise archive", () => {
       resolvePlan({
         items: [{ nodeId: 1, from: "old/a.arw", to: "new/a.arw", status: "move" }],
         counts: { move: 1, collision: 0, read_only: 0, skipped: 0 },
+        fingerprint: "preview",
       });
       await Promise.resolve();
     });
@@ -301,6 +333,7 @@ describe("SettingsPage: Re-organise archive", () => {
     vi.mocked(api.planRepath).mockResolvedValue({
       items: [{ nodeId: 1, from: "a.arw", to: "new/a.arw", status: "read_only", reason: "location is read-only" }],
       counts: { move: 0, collision: 0, read_only: 1, skipped: 0 },
+      fingerprint: "preview",
     });
 
     const user = userEvent.setup();
@@ -350,6 +383,7 @@ describe("SettingsPage: Re-organise archive", () => {
     vi.mocked(api.planRepath).mockResolvedValue({
       items: [{ nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move" }],
       counts: { move: 1, collision: 0, read_only: 0, skipped: 0 },
+      fingerprint: "preview",
     });
     vi.mocked(api.applyRepath).mockRejectedValue(
       new ApiError(409, "storage location is being watched; disable its watcher to re-path it"),

@@ -891,6 +891,7 @@ export interface RepathPlanItem {
   to: string;
   status: RepathPlanStatus;
   reason?: string;
+  sourceFingerprint?: string;
 }
 
 export interface RepathPlanCounts {
@@ -903,6 +904,7 @@ export interface RepathPlanCounts {
 export interface RepathPlanResponse {
   items: RepathPlanItem[];
   counts: RepathPlanCounts;
+  fingerprint: string;
 }
 
 // One previewed move. A plan item can be sent back unchanged; the server
@@ -913,6 +915,7 @@ export interface RepathApplyItem {
   to: string;
   status?: RepathPlanStatus;
   reason?: string;
+  sourceFingerprint?: string;
 }
 
 // Applying moves archive files. Editing projects and other tools that point at

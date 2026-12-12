@@ -182,6 +182,32 @@ func TestRepathApply_MismatchedItemsAreNotMoved(t *testing.T) {
 	}
 }
 
+func TestRepathApply_NewInPlaceSiblingSkipsMove(t *testing.T) {
+	srv, loc, dir := setupUploadTestArchive(t)
+	from := repathTargetDir + "/X.JPG"
+	seedArchiveNode(t, srv, loc.ID, dir, from, "ACTIVE", &repathCaptured, "DJI", "Other", true)
+	items := previewMoves(t, srv, loc.ID)
+	require.Len(t, items, 1)
+	require.Equal(t, "move", items[0].Status)
+	require.NotEmpty(t, items[0].SourceFingerprint)
+
+	sibling := repathTargetDir + "/X.MP4"
+	seedArchiveNode(t, srv, loc.ID, dir, sibling, "ACTIVE", &repathCaptured, "DJI", "Air 3", true)
+	st := applyAndWait(t, srv, loc.ID, items)
+	assert.Zero(t, st.Moved)
+	assert.Equal(t, 1, st.Skipped)
+	assert.FileExists(t, filepath.Join(dir, from))
+	assert.FileExists(t, filepath.Join(dir, sibling))
+	assert.NoFileExists(t, filepath.Join(dir, items[0].To))
+
+	// Clients using the original request shape still get the strict preflight.
+	items[0].SourceFingerprint = ""
+	st = applyAndWait(t, srv, loc.ID, items)
+	assert.Zero(t, st.Moved)
+	assert.Equal(t, 1, st.Skipped)
+	assert.FileExists(t, filepath.Join(dir, from))
+}
+
 func TestRepathApply_RecoversFromCrash(t *testing.T) {
 	for _, stage := range []string{"linked", "committed"} {
 		t.Run(stage, func(t *testing.T) {

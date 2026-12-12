@@ -53,6 +53,9 @@ async function fetchAllMoveItems(
       limit: REPATH_FETCH_ALL_LIMIT,
       offset: pageOffset,
     });
+    if (page.fingerprint !== initialPreview.fingerprint) {
+      throw new Error("The re-path plan changed. Preview again before applying.");
+    }
     for (const item of page.items) {
       if (item.status === "move") {
         moveItems.push(item);

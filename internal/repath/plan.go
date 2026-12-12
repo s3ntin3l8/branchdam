@@ -5,6 +5,8 @@ package repath
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -67,8 +69,27 @@ type PlanResult struct {
 
 	// groups splits Items into target groups, which apply moves as one unit.
 	// stored holds each node row's file_path as stored, by item From.
-	groups [][]Item
-	stored map[string]string
+	// sources retains the original stem membership across target groups.
+	groups  [][]Item
+	stored  map[string]string
+	sources map[groupKey]sourceGroup
+}
+
+// SourceFingerprint identifies the on-disk stem members seen by the preview,
+// including files headed for different directories and files staying in place.
+func (p *PlanResult) SourceFingerprint(from string) string {
+	return p.sources[sourceGroupKey(from)].fingerprint
+}
+
+// Fingerprint identifies the full plan so a client can collect pages from
+// the same preview before submitting the selected moves.
+func (p *PlanResult) Fingerprint() string {
+	hash := sha256.New()
+	for _, item := range p.Items {
+		_, _ = fmt.Fprintf(hash, "%d\x00%s\x00%s\x00%s\x00%s\x00",
+			item.NodeID, item.From, item.To, item.Status, p.SourceFingerprint(item.From))
+	}
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // PlanParams configures a dry-run re-path plan for one location.
@@ -81,6 +102,29 @@ type PlanParams struct {
 type groupKey struct {
 	dir  string
 	stem string
+}
+
+func sourceGroupKey(from string) groupKey {
+	return groupKey{dir: dirOf(from), stem: groupStem(path.Base(from))}
+}
+
+type sourceGroup struct {
+	names       map[string]bool
+	fingerprint string
+}
+
+func snapshotSourceGroup(members []*member, diskFiles map[string]bool) sourceGroup {
+	names := make(map[string]bool, len(members))
+	hash := sha256.New()
+	// Members are sorted by path. NUL separates names unambiguously.
+	for _, m := range members {
+		if diskFiles[m.from] {
+			names[m.fileName] = true
+			_, _ = hash.Write([]byte(m.fileName))
+			_, _ = hash.Write([]byte{0})
+		}
+	}
+	return sourceGroup{names: names, fingerprint: hex.EncodeToString(hash.Sum(nil))}
 }
 
 type member struct {
@@ -163,9 +207,8 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 			return
 		}
 		seen[relSlash] = true
-		dir := dirOf(relSlash)
 		name := path.Base(relSlash)
-		key := groupKey{dir: dir, stem: groupStem(name)}
+		key := sourceGroupKey(relSlash)
 		g, ok := groupsMap[key]
 		if !ok {
 			g = &group{key: key}
@@ -245,8 +288,9 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 
 	// Pass 2: check collisions and read-only status across all moving groups.
 	res := &PlanResult{
-		Items:  make([]Item, 0),
-		stored: make(map[string]string),
+		Items:   make([]Item, 0),
+		stored:  make(map[string]string),
+		sources: make(map[groupKey]sourceGroup),
 	}
 	readOnly := params.Location.ReadOnly != 0
 
@@ -264,6 +308,9 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, params PlanParams) (*Pla
 			} else {
 				g.status = StatusMove
 				g.reason = ""
+				if _, exists := res.sources[g.key]; !exists {
+					res.sources[g.key] = snapshotSourceGroup(groupsMap[g.key].members, diskFiles)
+				}
 			}
 		}
 
@@ -362,7 +409,7 @@ func walkDisk(ctx context.Context, locRoot, walkRoot string, diskFiles map[strin
 			return nil
 		}
 		name := d.Name()
-		if strings.HasPrefix(name, ".") || strings.HasSuffix(strings.ToLower(name), ".part") {
+		if ignoreDiskFile(name) {
 			return nil
 		}
 		rel, relErr := filepath.Rel(locRoot, p)
@@ -375,6 +422,10 @@ func walkDisk(ctx context.Context, locRoot, walkRoot string, diskFiles map[strin
 		}
 		return nil
 	})
+}
+
+func ignoreDiskFile(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasSuffix(strings.ToLower(name), ".part")
 }
 
 func evaluateGroup(locRoot, realRoot string, g *group, tpl string, anchors map[frameSetKey]*member) []*group {
