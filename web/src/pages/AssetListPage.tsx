@@ -19,6 +19,9 @@ import {
   minQualityFromParams,
 } from "../lib/collectionParams";
 import { AssetQualityBadge } from "../components/AssetQuality";
+import ColumnPicker from "../components/ColumnPicker";
+import { useAssetColumns } from "../hooks/useAssetColumns";
+import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext } from "../lib/assetColumns";
 import Thumbnail from "../components/Thumbnail";
 import type {
   Asset,
@@ -31,22 +34,8 @@ import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
 import { formatMediaTime } from "../lib/videoMetadata";
 
-const statusColor: Record<string, string> = {
-  LINKED: "text-emerald-400 font-medium",
-  UNLINKED: "text-neutral-500",
-  NEEDS_REVIEW: "text-amber-300 font-medium",
-  ROOT: "text-sky-400 font-medium",
-};
-
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
-
-function formatCamera(make?: string | null, model?: string | null): string {
-  if (make && model) {
-    return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
-  }
-  return make || model || "—";
-}
 
 // The server's whitelist (internal/httpapi's ListAssetsInput.Sort). A
 // ?sort= outside it falls back to "newest" here instead of a 422.
@@ -164,6 +153,10 @@ export default function AssetListPage() {
   const smart = searchParams.get("smart") || "";
   const { data: smartStatus } = useSmartSearchStatus();
   const smartAvailable = smartStatus?.enabled === true && smartStatus.configured;
+  const columns = useAssetColumns();
+  const offeredColumns = ASSET_COLUMNS.filter((c) => !c.needsSmartSearch || smartStatus?.enabled === true);
+  const shownColumns = offeredColumns.filter((c) => columns.visible.has(c.id));
+  const tableMinWidth = shownColumns.reduce((sum, c) => sum + c.minWidth, FIXED_COLUMNS_MIN_WIDTH);
   // Stored scores can still filter and sort assets when the worker is off.
   const minQuality = minQualityFromParams(searchParams);
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");
@@ -589,6 +582,15 @@ export default function AssetListPage() {
     });
   };
 
+  const cellContext: AssetCellContext = {
+    formatUploadedBy,
+    onRestore: handleRestore,
+    onTrash: openArchiveDialog,
+    restorePending: restoreAsset.isPending,
+    restoreTargetId,
+    restoreError: restoreAsset.isError ? restoreAsset.error : null,
+  };
+
   const updateFilters = (updates: Record<string, string | null>) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", "1"); // Reset to first page on filter change
@@ -852,20 +854,28 @@ export default function AssetListPage() {
               />
             </div>
           </form>
-          <div>
-            <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
-            <select
-              id="asset-sort"
-              value={sort}
-              onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-            >
-              {sortOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
+              <select
+                id="asset-sort"
+                value={sort}
+                onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
+                className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+              >
+                {sortOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <ColumnPicker
+              columns={offeredColumns}
+              visible={columns.visible}
+              onChange={columns.setColumnVisible}
+              onReset={columns.reset}
+            />
           </div>
         </div>
         {(tagCounts.length > 0 || tag) && (
@@ -1396,7 +1406,7 @@ export default function AssetListPage() {
       ) : (
         <>
           <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-left text-sm">
+          <table className="w-full text-left text-sm" style={{ minWidth: tableMinWidth }}>
             <thead className="border-b border-neutral-800 text-neutral-400">
               <tr>
                 <th className="py-2 pr-4">
@@ -1413,13 +1423,9 @@ export default function AssetListPage() {
                 </th>
                 <th className="py-2 pr-4"></th>
                 <th className="py-2 pr-4">Path</th>
-                <th className="py-2 pr-4">Lifecycle</th>
-                <th className="py-2 pr-4">Camera</th>
-                <th className="py-2 pr-4">Tier status</th>
-                <th className="py-2 pr-4">Graph status</th>
-                <th className="py-2 pr-4">Uploaded by</th>
-                <th className="py-2 pr-4">Fast Hash</th>
-                <th className="py-2 pr-4">Actions</th>
+                {shownColumns.map((c) => (
+                  <th key={c.id} className="py-2 pr-4">{c.label}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -1458,66 +1464,11 @@ export default function AssetListPage() {
                       </Link>
                     )}
                   </td>
-                  <td className="py-2 pr-4 text-xs">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                        a.lifecycleState === "ACTIVE" ? "bg-emerald-950 text-emerald-300 border border-emerald-800/60" :
-                        a.lifecycleState === "MISSING" ? "bg-red-950 text-red-300 border border-red-800/60" :
-                        a.lifecycleState === "ARCHIVED" ? "bg-neutral-800 text-neutral-400 border border-neutral-700" :
-                        a.lifecycleState === "TRASHED" ? "bg-orange-950 text-orange-300 border border-orange-800/60" :
-                        "bg-amber-950 text-amber-300 border border-amber-800/60"
-                      }`}>
-                        {a.lifecycleState}
-                      </span>
-                      {a.orphanedCompanion && (
-                        <span
-                          className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-950 text-amber-300 border border-amber-800/60"
-                          title="Companion file whose parent is missing, trashed or archived"
-                        >
-                          Orphaned
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="py-2 pr-4 text-neutral-400 text-xs">{formatCamera(a.cameraMake, a.cameraModel)}</td>
-                  <td className="py-2 pr-4 text-neutral-400 text-xs">{a.indexingStatus}</td>
-                  <td className={`py-2 pr-4 text-xs ${statusColor[a.graphStatus] ?? ""}`}>{a.graphStatus}</td>
-                  <td className="py-2 pr-4 text-neutral-500 text-xs">{formatUploadedBy(a.uploadedByUserId)}</td>
-                  <td className="py-2 pr-4 font-mono text-xs text-neutral-500">{a.fastHash ?? "—"}</td>
-                  <td className="py-2 pr-4 text-xs">
-                    {a.lifecycleState === "ARCHIVED" || a.lifecycleState === "TRASHED" ? (
-                      <div className="flex flex-col items-start gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleRestore(a.id)}
-                          disabled={restoreAsset.isPending}
-                          className="rounded border border-emerald-800/80 bg-emerald-950/60 px-2 py-1 font-medium text-emerald-300 hover:bg-emerald-900/60 disabled:opacity-50"
-                        >
-                          {restoreAsset.isPending && restoreTargetId === a.id ? "Restoring…" : "Restore"}
-                        </button>
-                        {restoreAsset.isError && restoreTargetId === a.id && (
-                          <span className="text-[10px] text-red-400">
-                            Failed to restore: {String(restoreAsset.error)}
-                          </span>
-                        )}
-                      </div>
-                    ) : a.lifecycleState === "MISSING" ? (
-                      <span
-                        className="text-neutral-500"
-                        title="The file was not found at its recorded path on the last scan, so there is nothing to trash."
-                      >
-                        —
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openArchiveDialog(a)}
-                        className="rounded border border-red-800/80 bg-red-950/60 px-2 py-1 font-medium text-red-300 hover:bg-red-900/60"
-                      >
-                        Trash
-                      </button>
-                    )}
-                  </td>
+                  {shownColumns.map((c) => (
+                    <td key={c.id} className={`py-2 pr-4 text-xs ${c.cellClassName ?? ""}`}>
+                      {c.cell(a, cellContext)}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>

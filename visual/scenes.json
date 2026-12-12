@@ -20,6 +20,13 @@
       "tags": ["presentation", "check", "audit"]
     },
     {
+      "name": "assets-columns",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "button:text-is(\"Columns\")" }],
+      "settle": "[role=\"group\"][aria-label=\"Visible columns\"]"
+    },
+    {
       "name": "assets-orphaned-companion",
       "path": "/assets?q=DSC01305.ARW.xmp",
       "tags": ["check"],
