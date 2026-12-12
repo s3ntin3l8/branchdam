@@ -438,6 +438,12 @@
       "settle": "[role=\"dialog\"]"
     },
     {
+      "name": "assets-collection-edit",
+      "path": "/assets?location=Dolomites+Basecamp&collection=2&edit=1",
+      "tags": ["check", "audit"],
+      "settle": "button:has-text(\"Save to Dolomites trip\")"
+    },
+    {
       "name": "people-detail",
       "path": "/people",
       "tags": ["check", "audit"],
