@@ -1111,6 +1111,46 @@ export interface AssetQueryParams {
   sort?: AssetSort;
 }
 
+// GET /api/v1/assets' sections (docs/asset-list.md). Kept out of
+// AssetQueryParams: grouping is not a filter.
+export type AssetGroupBy = "day" | "month" | "year" | "place" | "camera";
+
+export interface AssetListParams extends AssetQueryParams {
+  // groupBy orders the list by group first. It cannot be combined with
+  // smart or sort: "relevance" (422).
+  groupBy?: AssetGroupBy;
+  // tzOffsetMin is the browser's current UTC offset in minutes
+  // (-new Date().getTimezoneOffset()), used by day, month and year.
+  tzOffsetMin?: number;
+}
+
+// GET /api/v1/assets/groups takes the list's filters; limit and offset
+// are ignored.
+export type AssetGroupsParams = Omit<AssetListParams, "limit" | "offset" | "groupBy" | "tzOffsetMin"> & {
+  groupBy: AssetGroupBy;
+  tzOffsetMin: number;
+};
+
+export interface AssetGroup {
+  // key is "2026-08-16", "2026-08", "2026", "PT/Lisbon", a camera name, or
+  // "none" for the group without a value.
+  key: string;
+  // label is "city, country" for a place; date groups repeat the ISO key.
+  label: string;
+  count: number;
+  // offset is the position of the group's first asset in the list with the
+  // same filters and groupBy.
+  offset: number;
+  // place is a day group's most common "city, country".
+  place?: string;
+}
+
+export interface AssetGroupsResponse {
+  groups: AssetGroup[];
+  // truncated reports more than 5000 groups.
+  truncated?: boolean;
+}
+
 export type AssetSort =
   | "newest"
   | "relevance"

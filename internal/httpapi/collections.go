@@ -40,10 +40,10 @@ const (
 	collectionItemExclude = "EXCLUDE"
 )
 
-// listParamsUnstored are ListAssetsInput's paging and ordering params and
-// its collection selector. They belong to the request that opens a
+// listParamsUnstored are ListAssetsInput's paging, ordering and grouping
+// params and its collection selector. They belong to the request that opens a
 // collection, not to the collection, so validateListParams strips them.
-var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true, "collection": true}
+var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true, "collection": true, "groupBy": true, "tzOffsetMin": true}
 
 // listFilterField is one ListAssetsInput query param, with the rules
 // Huma enforces from its struct tags.

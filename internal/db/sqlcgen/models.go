@@ -757,9 +757,23 @@ type VMediaNodesSearch struct {
 	Meta         interface{}
 }
 
+type VNodeCameraGroup struct {
+	NodeID      int64
+	CameraOrder interface{}
+	Camera      interface{}
+}
+
 type VNodeClockOffset struct {
 	ID            int64
 	OffsetSeconds int64
+}
+
+type VNodePlaceGroup struct {
+	NodeID      int64
+	PlaceOrder  interface{}
+	CountryCode string
+	Country     string
+	City        string
 }
 
 type WorkerFingerprint struct {

@@ -7,6 +7,9 @@ import type {
   AssetDetail,
   AssetAnnotation,
   AssetGraph,
+  AssetGroupsParams,
+  AssetGroupsResponse,
+  AssetListParams,
   AssetLocation,
   AssetFace,
   AssetPerson,
@@ -24,7 +27,6 @@ import type {
   LLMTestResult,
   OcrStatus,
   PersonCount,
-  AssetQueryParams,
   AssetSyncStatus,
   AssetTag,
   AssetTrackGeoJSON,
@@ -326,11 +328,19 @@ export const api = {
   revokePat: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/users/me/pats/${id}/revoke`, { method: "POST" }),
 
-  listAssets: (params: AssetQueryParams = {}) => {
+  listAssets: (params: AssetListParams = {}) => {
     const qs = assetFilterQuery(params);
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
+    if (params.groupBy) qs.set("groupBy", params.groupBy);
+    if (params.tzOffsetMin) qs.set("tzOffsetMin", String(params.tzOffsetMin));
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
+  },
+  listAssetGroups: (params: AssetGroupsParams) => {
+    const qs = assetFilterQuery(params);
+    qs.set("groupBy", params.groupBy);
+    qs.set("tzOffsetMin", String(params.tzOffsetMin));
+    return request<AssetGroupsResponse>(`/api/v1/assets/groups?${qs.toString()}`);
   },
   bulkAssets: (body: BulkAssetsRequest, signal?: AbortSignal) =>
     request<BulkAssetsResponse>("/api/v1/assets/bulk", {
