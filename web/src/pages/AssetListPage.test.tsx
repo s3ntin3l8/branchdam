@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -70,6 +70,7 @@ describe("AssetListPage", () => {
     });
 
     expect(screen.getAllByText("Sony A7IV").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     expect(screen.getByText("Unlinked Only")).toBeInTheDocument();
     expect(screen.getByText("Showing 1 to 1 of 1 items")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeInTheDocument();
@@ -133,6 +134,7 @@ describe("AssetListPage undescribed filter", () => {
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: undefined }));
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     await userEvent.click(screen.getByLabelText("Undescribed Only"));
     await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: true })));
     expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
@@ -547,6 +549,7 @@ describe("AssetListPage cameraMake filter and column", () => {
     expect(screen.getByRole("cell", { name: "Canon EOS 600D" })).toBeInTheDocument();
     expect(screen.queryByText("Canon Canon EOS 600D")).not.toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     await userEvent.selectOptions(screen.getByLabelText("Camera Make"), "DJI");
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ cameraMake: "DJI" })),
@@ -697,5 +700,99 @@ describe("AssetListPage columns", () => {
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: "Quality" }));
     expect(screen.getByRole("cell", { name: "87.5" })).toBeInTheDocument();
+  });
+});
+describe("AssetListPage compact filter bar", () => {
+  function CurrentSearch() {
+    return <output aria-label="Current URL query">{useLocation().search}</output>;
+  }
+  const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+  const moreFilters = () => screen.getByRole("button", { name: /^More filters/ });
+  const chips = () => within(screen.getByRole("group", { name: "Active filters" })).getAllByRole("button", { name: /^Remove / });
+
+  function renderAt(url: string) {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["DJI"], cameraModels: ["X"] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[url]}>
+          <AssetListPage />
+          <CurrentSearch />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+
+  it("shows only the primary controls without filters", () => {
+    renderAt("/assets");
+    for (const label of ["Search", "Sort", "Captured from", "Captured to", "Location", "Person"]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Type" })).toBeInTheDocument();
+    for (const label of ["Camera Make", "Camera Model", "Rating", "Undescribed Only", "My Uploads"]) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    expect(moreFilters()).toHaveTextContent(/^More filters$/);
+    expect(moreFilters()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("group", { name: "Active filters" })).not.toBeInTheDocument();
+  });
+
+  it("opens the panel with a count and chips for a shared link", async () => {
+    renderAt("/assets?cameraModel=X&minRating=3");
+    expect(moreFilters()).toHaveTextContent("More filters (2)");
+    expect(moreFilters()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Rating")).toHaveValue("3");
+    expect(chips()).toHaveLength(2);
+    expect(screen.getByText("Camera: X")).toBeInTheDocument();
+    expect(screen.getByText("Rating ≥ 3")).toBeInTheDocument();
+    await userEvent.click(moreFilters());
+    expect(screen.queryByLabelText("Rating")).not.toBeInTheDocument();
+    expect(chips()).toHaveLength(2);
+  });
+
+  it("removes exactly the chip's param", async () => {
+    renderAt("/assets?cameraModel=X&minRating=3&person=Alice&sort=name_asc");
+    await userEvent.click(screen.getByRole("button", { name: "Remove camera model filter" }));
+    expect(query().has("cameraModel")).toBe(false);
+    expect(query().get("minRating")).toBe("3");
+    expect(query().get("person")).toBe("Alice");
+    expect(query().get("sort")).toBe("name_asc");
+    expect(moreFilters()).toHaveTextContent("More filters (1)");
+    expect(screen.getByLabelText("Rating")).toBeInTheDocument();
+  });
+
+  it("removes both capture days with one chip", async () => {
+    renderAt("/assets?capturedFrom=2020-08-02&capturedTo=2020-08-25");
+    expect(screen.getByText("Captured: 2–25 Aug 2020")).toBeInTheDocument();
+    expect(moreFilters()).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Remove captured filter" }));
+    expect(query().has("capturedFrom")).toBe(false);
+    expect(query().has("capturedTo")).toBe(false);
+  });
+
+  it("clears every filter but keeps the sort with Clear all", async () => {
+    renderAt("/assets?q=tram&tag=night&mediaType=video&minDuration=30s&cameraModel=X&includeCompanions=true&sort=name_asc");
+    await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(query().toString()).toBe("sort=name_asc");
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(screen.queryByRole("group", { name: "Active filters" })).not.toBeInTheDocument();
+  });
+
+  it("offers Clear all only from two filters on", () => {
+    renderAt("/assets?minRating=3");
+    expect(chips()).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
+  });
+
+  it("does not let a pending search come back after its chip is removed", async () => {
+    renderAt("/assets?q=tram");
+    await userEvent.type(screen.getByLabelText("Search"), "s");
+    await userEvent.click(screen.getByRole("button", { name: "Remove search filter" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(query().has("q")).toBe(false);
+    expect(screen.getByLabelText("Search")).toHaveValue("");
   });
 });

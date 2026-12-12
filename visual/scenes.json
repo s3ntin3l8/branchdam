@@ -80,7 +80,7 @@
       "name": "asset-flight-path",
       "path": "/assets?q=DJI_0001.mp4",
       "tags": ["presentation", "check", "audit"],
-      "steps": [{ "click": "text=DJI_0001.mp4" }],
+      "steps": [{ "click": "table >> text=DJI_0001.mp4" }],
       "settle": "text=From DJI flight log",
       "target": "section:has(> div > h2:text-is(\"Location\"))",
       "padding": 16
@@ -89,7 +89,7 @@
       "name": "asset-detail-companions",
       "path": "/assets?q=DJI_0001.mp4",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DJI_0001.mp4" }],
+      "steps": [{ "click": "table >> text=DJI_0001.mp4" }],
       "settle": "#asset-companions-heading",
       "target": "section[aria-labelledby=\"asset-companions-heading\"]",
       "padding": 24
