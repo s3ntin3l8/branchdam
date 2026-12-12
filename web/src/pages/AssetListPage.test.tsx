@@ -575,6 +575,14 @@ describe("AssetListPage orphaned companion badge", () => {
   });
 });
 
+// CodeQL models StorageEvent as zero-parameter, so Reflect.construct keeps the
+// type argument without its superfluous-argument alert (as in useTheme.test).
+function makeStorageEvent(key: string): StorageEvent {
+  const event = Reflect.construct(StorageEvent, ["storage"]) as StorageEvent;
+  Object.defineProperty(event, "key", { value: key });
+  return event;
+}
+
 describe("AssetListPage columns", () => {
   const defaults = ["Path", "Lifecycle", "Camera", "Captured", "Size", "Graph status", "Uploaded by", "Actions"];
 
@@ -643,6 +651,25 @@ describe("AssetListPage columns", () => {
     await userEvent.click(screen.getByRole("button", { name: "Reset to default" }));
     expect(headers()).toEqual(defaults);
     expect(localStorage.getItem(ASSET_COLUMNS_STORAGE_KEY)).toBeNull();
+  });
+
+  it("follows another tab's write through the storage event", async () => {
+    await renderList();
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify({ visible: ["fastHash"], hidden: ["camera"] }));
+
+    act(() => {
+      window.dispatchEvent(makeStorageEvent("something-else"));
+    });
+    expect(headers()).toEqual(defaults);
+
+    act(() => {
+      window.dispatchEvent(makeStorageEvent(ASSET_COLUMNS_STORAGE_KEY));
+    });
+    expect(headers()).toContain("Fast Hash");
+    expect(headers()).not.toContain("Camera");
+    expect(screen.getByRole("checkbox", { name: "Fast Hash" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Camera" })).not.toBeChecked();
   });
 
   it("ignores unknown stored ids and gives unlisted columns their default", async () => {
