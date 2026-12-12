@@ -3085,7 +3085,7 @@ WHERE m.filename_stem >= ?1
   AND +m.storage_location_id = ?3
   AND m.lifecycle_state IN ('ACTIVE','HIDDEN')
   AND instr(m.file_path, ?4) > 0
-ORDER BY m.file_name, m.id
+ORDER BY m.filename_stem, m.id
 LIMIT 8
 `
 

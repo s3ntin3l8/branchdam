@@ -1827,5 +1827,5 @@ WHERE m.filename_stem >= sqlc.arg(stem_from)
   AND +m.storage_location_id = sqlc.arg(storage_location_id)
   AND m.lifecycle_state IN ('ACTIVE','HIDDEN')
   AND instr(m.file_path, sqlc.arg(folder_segment)) > 0
-ORDER BY m.file_name, m.id
+ORDER BY m.filename_stem, m.id
 LIMIT 8;
