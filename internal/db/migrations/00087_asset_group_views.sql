@@ -1,7 +1,7 @@
--- The group keys of GET /api/v1/assets?groupBy=place|camera and of
--- GET /api/v1/assets/groups (docs/asset-list.md). The list orders by
--- *_order and the groups query groups and orders by the same column, so a
--- group is always a contiguous run of the list. The order column is a
+-- The group keys of GET /api/v1/assets?groupBy= and of
+-- GET /api/v1/assets/groups (docs/asset-list.md). The list and the groups
+-- query both read them here, so a group is always a contiguous run of the
+-- list. The place and camera order column is a
 -- case-insensitive sort key with the exact spelling as a tiebreak, joined
 -- by char(1) so a shorter name sorts before a longer one.
 --
@@ -12,6 +12,15 @@
 -- while a view points at a dropped one.
 
 -- +goose Up
+-- The capture times a date group can bucket: years 1 to 9999. An agent or an
+-- upload may record any integer (milliseconds, say), which SQLite's date()
+-- rejects or formats unsortably; such a node groups as undated. The upper
+-- bound leaves a day for the time zone offset.
+CREATE VIEW v_node_date_groups AS
+SELECT id AS node_id, captured_at_corrected_unix AS group_unix
+FROM media_nodes
+WHERE captured_at_corrected_unix BETWEEN -62135596800 AND 253402214399;
+
 CREATE VIEW v_node_place_groups AS
 SELECT node_id,
        lower(country) || char(1) || country || char(1) || country_code || char(1)
@@ -40,3 +49,4 @@ WHERE camera IS NOT NULL;
 -- +goose Down
 DROP VIEW v_node_camera_groups;
 DROP VIEW v_node_place_groups;
+DROP VIEW v_node_date_groups;

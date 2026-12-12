@@ -24,7 +24,9 @@ the summary of those sections.
 - A location with neither a country nor a city counts as no location. A
   `place` group is one country and city, so two cities of the same name in
   different regions of one country share a group.
-- The capture time is the corrected one (`captured_at_corrected_unix`).
+- The capture time is the corrected one (`captured_at_corrected_unix`). A
+  value outside the years 1 to 9999 (a device that sent milliseconds, say)
+  counts as no capture time for the date groups.
 - Without `groupBy` the order is unchanged.
 
 ### Time zone

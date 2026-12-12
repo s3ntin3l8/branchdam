@@ -12,9 +12,9 @@ import (
 const countAssetGroups = `-- name: CountAssetGroups :many
 SELECT CAST(coalesce(
            CASE p.group_by
-               WHEN 'day' THEN date(media_nodes.captured_at_corrected_unix + p.tz_seconds, 'unixepoch')
-               WHEN 'month' THEN strftime('%Y-%m', media_nodes.captured_at_corrected_unix + p.tz_seconds, 'unixepoch')
-               WHEN 'year' THEN strftime('%Y', media_nodes.captured_at_corrected_unix + p.tz_seconds, 'unixepoch')
+               WHEN 'day' THEN date(gd.group_unix + p.tz_seconds, 'unixepoch')
+               WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + p.tz_seconds, 'unixepoch')
+               WHEN 'year' THEN strftime('%Y', gd.group_unix + p.tz_seconds, 'unixepoch')
                WHEN 'place' THEN gp.place_order
                WHEN 'camera' THEN gc.camera_order
            END, '') AS TEXT) AS group_order,
@@ -29,6 +29,7 @@ CROSS JOIN (SELECT CAST(?2 AS TEXT) AS group_by,
                    CAST(?3 AS INTEGER) AS tz_seconds,
                    CAST(?4 AS BOOLEAN) AS newest_first) AS p
 JOIN media_nodes ON media_nodes.id = j.value
+LEFT JOIN v_node_date_groups AS gd ON gd.node_id = media_nodes.id
 LEFT JOIN v_node_place_groups AS gp ON gp.node_id = media_nodes.id
 LEFT JOIN v_node_camera_groups AS gc ON gc.node_id = media_nodes.id
 GROUP BY 1, 2
@@ -60,7 +61,8 @@ type CountAssetGroupsRow struct {
 // clauses are not repeated here. One row per group, except that a day is
 // split by place so the caller can pick its most common one. Rows come in
 // the list's order: group_order as the list sorts it, no value last.
-// day, month and year bucket on the capture time shifted by tz_seconds.
+// day, month and year bucket on the groupable capture time shifted by
+// tz_seconds.
 func (q *Queries) CountAssetGroups(ctx context.Context, arg CountAssetGroupsParams) ([]CountAssetGroupsRow, error) {
 	rows, err := q.db.QueryContext(ctx, countAssetGroups,
 		arg.Ids,

@@ -180,6 +180,37 @@ func TestAssetGroupsByDate(t *testing.T) {
 	assert.Equal(t, "undated1.jpg", names[len(names)-1])
 }
 
+// A capture time SQLite cannot format groups as undated, and the list puts
+// it there too, so later offsets do not shift.
+func TestAssetGroupsOutOfRangeCapture(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{
+		{name: "undated.jpg"},
+		{name: "millis.jpg"},
+		{name: "ancient.jpg"},
+		{name: "ok.jpg", captured: "2023-11-14T10:00:00Z"},
+	})
+	f.exec(func(q *sqlcgen.Queries) error {
+		for name, at := range map[string]int64{"millis.jpg": 1700000000000, "ancient.jpg": -100000000000} {
+			if err := q.UpdateMediaNodePromotedColumns(context.Background(), sqlcgen.UpdateMediaNodePromotedColumnsParams{
+				ID: f.ids[name], CapturedAtUnix: sql.NullInt64{Int64: at, Valid: true},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	for _, groupBy := range []string{"day", "month", "year"} {
+		for _, sort := range []string{"", "captured_asc"} {
+			groups := f.sections(url.Values{"groupBy": {groupBy}, "sort": {sort}})
+			require.Len(t, groups, 2)
+			assert.Contains(t, groups[0], "[ok.jpg]")
+			assert.Contains(t, groups[1], "none: [")
+			assert.Contains(t, groups[1], "millis.jpg")
+			assert.Contains(t, groups[1], "ancient.jpg")
+		}
+	}
+}
+
 func TestAssetGroupsTimeZone(t *testing.T) {
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "late.jpg", captured: "2025-12-31T23:30:00Z"},

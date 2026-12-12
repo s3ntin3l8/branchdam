@@ -124,7 +124,8 @@ type Querier interface {
 	// clauses are not repeated here. One row per group, except that a day is
 	// split by place so the caller can pick its most common one. Rows come in
 	// the list's order: group_order as the list sorts it, no value last.
-	// day, month and year bucket on the capture time shifted by tz_seconds.
+	// day, month and year bucket on the groupable capture time shifted by
+	// tz_seconds.
 	CountAssetGroups(ctx context.Context, arg CountAssetGroupsParams) ([]CountAssetGroupsRow, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
 	// Count only nodes that ListPendingThumbnails can claim once reset.

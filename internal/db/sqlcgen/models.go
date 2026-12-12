@@ -768,6 +768,11 @@ type VNodeClockOffset struct {
 	OffsetSeconds int64
 }
 
+type VNodeDateGroup struct {
+	NodeID    int64
+	GroupUnix sql.NullInt64
+}
+
 type VNodePlaceGroup struct {
 	NodeID      int64
 	PlaceOrder  interface{}

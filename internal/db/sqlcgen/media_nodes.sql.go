@@ -2209,10 +2209,13 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
-  -- groupBy=place|camera orders by group first, the node without a value
-  -- last; the sort keys below then order within a group (the handler sets
-  -- sort to captured_desc). The date groups need no term: a fixed time zone
-  -- offset keeps capture order. See v_node_place_groups (migration 00087).
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups only need the nodes
+  -- without a groupable date moved last: a fixed time zone offset keeps
+  -- capture order. See the v_node_*_groups views (migration 00087).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -2557,10 +2560,13 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 ORDER BY
-  -- groupBy=place|camera orders by group first, the node without a value
-  -- last; the sort keys below then order within a group (the handler sets
-  -- sort to captured_desc). The date groups need no term: a fixed time zone
-  -- offset keeps capture order. See v_node_place_groups (migration 00087).
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups only need the nodes
+  -- without a groupable date moved last: a fixed time zone offset keeps
+  -- capture order. See the v_node_*_groups views (migration 00087).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
