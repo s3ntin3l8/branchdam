@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Collection, CollectionQuery } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { collectionCaptureDays, collectionHref } from "../lib/collectionParams";
-import { useCollectionCount, useCollections, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
+import Dialog from "../components/Dialog";
+import LocationSelect from "../components/LocationSelect";
+import { collectionCaptureDays, collectionHref, collectionQueryFromParams } from "../lib/collectionParams";
+import { useCollectionCount, useCollections, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
 
 // The Collections page: smart collections are saved asset-list searches
 // that fill themselves. It lists the caller's own and every shared one.
@@ -14,15 +16,26 @@ export default function CollectionsPage() {
   const { data: me } = useMe();
   const myUserId = me?.attributionUserId ?? 0;
   const collections = data?.collections ?? [];
+  const [creating, setCreating] = useState(false);
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-neutral-100">Collections</h1>
-        <p className="text-sm text-neutral-400">
-          Saved searches that fill themselves. Save one from the asset list&apos;s filters.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-neutral-100">Collections</h1>
+          <p className="text-sm text-neutral-400">
+            Saved searches that fill themselves. Create one here or save the asset list&apos;s filters.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+        >
+          New collection
+        </button>
       </div>
+      {creating && <NewCollectionDialog onClose={() => setCreating(false)} />}
 
       {isLoading ? (
         <p className="text-neutral-400">Loading collections…</p>
@@ -32,8 +45,9 @@ export default function CollectionsPage() {
         </p>
       ) : collections.length === 0 ? (
         <p className="text-neutral-400">
-          No collections yet. Filter the <Link to="/assets" className="text-indigo-400 hover:underline">asset list</Link>{" "}
-          and choose &ldquo;Save as collection&rdquo;.
+          No collections yet. Choose &ldquo;New collection&rdquo;, or filter the{" "}
+          <Link to="/assets" className="text-indigo-400 hover:underline">asset list</Link> and choose &ldquo;Save as
+          collection&rdquo;.
         </p>
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
@@ -58,6 +72,117 @@ function describeCaptureRange(query: CollectionQuery): string | undefined {
   }
   if (from) return `from ${from.toLocaleDateString("en-GB", captureDate)}`;
   if (to) return `until ${to.toLocaleDateString("en-GB", captureDate)}`;
+}
+
+const fieldClass =
+  "w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500";
+
+// NewCollectionDialog creates a collection from a trip's capture days and
+// place. Other filters are added afterwards with "Edit filters".
+function NewCollectionDialog({ onClose }: { onClose: () => void }) {
+  const create = useCreateCollection();
+  const [name, setName] = useState("");
+  const [shared, setShared] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [location, setLocation] = useState("");
+  const trimmed = name.trim();
+  const submit = () => {
+    if (!trimmed) return;
+    // The same params the asset list keeps in its URL, so the inclusive
+    // days convert exactly as its date filter does.
+    const params = new URLSearchParams({ capturedFrom: from, capturedTo: to, location });
+    create.mutate({ name: trimmed, shared, query: collectionQueryFromParams(params, 0) }, { onSuccess: onClose });
+  };
+  return (
+    <Dialog title="New collection" onClose={onClose} dismissible={!create.isPending}>
+      <form
+        className="space-y-4 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <div>
+          <label htmlFor="new-collection-name" className="block text-neutral-400 mb-1">
+            Name
+          </label>
+          <input
+            id="new-collection-name"
+            value={name}
+            maxLength={80}
+            onChange={(e) => setName(e.target.value)}
+            className={fieldClass}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="new-collection-from" className="block text-neutral-400 mb-1">
+              Captured from
+            </label>
+            <input
+              id="new-collection-from"
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => setFrom(e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="new-collection-to" className="block text-neutral-400 mb-1">
+              Captured to
+            </label>
+            <input
+              id="new-collection-to"
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => setTo(e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="new-collection-location" className="block text-neutral-400 mb-1">
+            Location
+          </label>
+          <LocationSelect id="new-collection-location" value={location} onChange={setLocation} />
+        </div>
+        <label className="flex items-center gap-2 text-neutral-300">
+          <input
+            type="checkbox"
+            checked={shared}
+            onChange={(e) => setShared(e.target.checked)}
+            className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+          />
+          Share with every user
+        </label>
+        {create.isError && (
+          <p role="alert" className="text-red-400">
+            Could not save: {create.error.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={create.isPending}
+            className="rounded border border-neutral-700 px-3 py-1.5 text-neutral-300 hover:bg-neutral-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!trimmed || create.isPending}
+            className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {create.isPending ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
 }
 
 // describeQuery is the one-line summary of a collection's filters.
@@ -192,6 +317,11 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
       )}
       {(canEdit || canDelete) && (
         <div className="mt-auto flex flex-wrap gap-3 pt-1 text-xs">
+          {canEdit && (
+            <Link to={`${collectionHref(collection.id, collection.query)}&edit=1`} className="text-neutral-300 hover:underline">
+              Edit filters
+            </Link>
+          )}
           {canEdit && !renaming && (
             <button type="button" onClick={() => setRenaming(true)} className="text-neutral-300 hover:underline">
               Rename

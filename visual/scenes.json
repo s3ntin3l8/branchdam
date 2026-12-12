@@ -431,6 +431,19 @@
       "settle": "ul:not(:has([data-count-loading])) > li[data-testid^=\"collection-\"]:has-text(\"Shared\")"
     },
     {
+      "name": "collections-new",
+      "path": "/collections",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=New collection" }],
+      "settle": "[role=\"dialog\"]"
+    },
+    {
+      "name": "assets-collection-edit",
+      "path": "/assets?location=Dolomites+Basecamp&collection=2&edit=1",
+      "tags": ["check", "audit"],
+      "settle": "button:has-text(\"Save to Dolomites trip\")"
+    },
+    {
       "name": "people-detail",
       "path": "/people",
       "tags": ["check", "audit"],

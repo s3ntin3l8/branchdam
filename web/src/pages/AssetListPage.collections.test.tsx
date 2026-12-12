@@ -20,6 +20,7 @@ vi.mock("../api/client", () => ({
     listCollections: vi.fn(),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true, reachable: true }),
     createCollection: vi.fn(),
+    updateCollection: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     deleteAsset: vi.fn(),
     restoreAsset: vi.fn(),
@@ -36,6 +37,15 @@ const LISBON: Collection = {
   createdAt: 1,
   updatedAt: 1,
   queryValid: true,
+};
+
+const MINE: Collection = {
+  ...LISBON,
+  id: 5,
+  name: "Trams",
+  query: { q: "tram", location: "Lisbon" },
+  ownerUserId: 7,
+  ownerName: "me",
 };
 
 function renderAt(url: string) {
@@ -141,6 +151,115 @@ describe("AssetListPage smart collections", () => {
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ includeCompanions: undefined })),
     );
+  });
+
+  it("edit mode keeps the collection while filters change and saves them back to it", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    vi.mocked(api.updateCollection).mockImplementation(async (_id, body) => ({ ...MINE, query: body.query }));
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    const save = await screen.findByRole("button", { name: "Save to Trams" });
+    expect(screen.queryByRole("button", { name: "Remove collection" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    expect(screen.getByText(/Collection: Trams/)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    // Saved while the search box's debounce is still pending.
+    await userEvent.type(screen.getByLabelText("Search"), "boat");
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(api.updateCollection).toHaveBeenCalledWith(5, {
+        name: "Trams",
+        shared: true,
+        query: { q: "boat", undescribed: true },
+      }),
+    );
+    // Back on the normal list with the saved collection open.
+    expect(await screen.findByRole("button", { name: "Remove collection" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save to Trams" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ q: "boat", undescribed: true })),
+    );
+  });
+
+  it("cancelling edit mode drops the unsaved changes and keeps the collection open", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    vi.mocked(api.updateCollection).mockClear();
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    await screen.findByRole("button", { name: "Save to Trams" });
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel editing" }));
+    expect(screen.getByLabelText("Undescribed Only")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Remove collection" })).toBeInTheDocument();
+    expect(api.updateCollection).not.toHaveBeenCalled();
+  });
+
+  it("keeps unchanged capture instants and includeCompanions when saving", async () => {
+    // Stored from another time zone: neither instant is a local midnight here.
+    const query = {
+      capturedFrom: new Date(2026, 7, 3, 2).toISOString(),
+      capturedTo: new Date(2026, 7, 26, 2).toISOString(),
+      includeCompanions: true,
+    };
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query }] });
+    vi.mocked(api.updateCollection).mockClear().mockResolvedValue({ ...MINE, query });
+    renderAt(`${collectionHref(5, query)}&edit=1`);
+    await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
+    await waitFor(() => expect(api.updateCollection).toHaveBeenCalledWith(5, { name: "Trams", shared: true, query }));
+  });
+
+  it("saves a stored filter the list has no URL param for, but not one removed from the list", async () => {
+    const query = { location: "Lisbon", hdr: "pq", futureFilter: "kept" } as Collection["query"];
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query }] });
+    vi.mocked(api.updateCollection).mockClear().mockResolvedValue({ ...MINE, query });
+    // The list as it looks once the HDR filter has been taken off.
+    renderAt("/assets?location=Lisbon&collection=5&edit=1");
+    await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
+    await waitFor(() =>
+      expect(api.updateCollection).toHaveBeenCalledWith(5, {
+        name: "Trams",
+        shared: true,
+        query: { location: "Lisbon", futureFilter: "kept" },
+      }),
+    );
+  });
+
+  it("stays in edit mode when a filter changes while the save is in flight", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    let respond: (c: Collection) => void = () => {};
+    vi.mocked(api.updateCollection).mockImplementation(() => new Promise<Collection>((resolve) => (respond = resolve)));
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    respond(MINE);
+    expect(await screen.findByRole("button", { name: "Save to Trams" })).toBeEnabled();
+    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
+  });
+
+  it("leaves edit mode when the collections cannot be loaded", async () => {
+    vi.mocked(api.listCollections).mockRejectedValue(new Error("boom"));
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    expect(await screen.findByRole("button", { name: "Remove collection" })).toBeInTheDocument();
+  });
+
+  it("ignores edit mode on another user's shared collection", async () => {
+    renderAt(`${collectionHref(4, LISBON.query)}&edit=1`);
+    expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove collection" })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Save to/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    await waitFor(() => expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument());
+  });
+
+  it("drops the chip when a search typed before edit mode was ruled out commits after it", async () => {
+    let respond: (value: { collections: Collection[] }) => void = () => {};
+    vi.mocked(api.listCollections).mockImplementation(() => new Promise((resolve) => (respond = resolve)));
+    renderAt(`${collectionHref(4, LISBON.query)}&edit=1`);
+    await userEvent.type(screen.getByLabelText("Search"), "boat");
+    respond({ collections: [LISBON] });
+    expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ q: "boat" })));
+    expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument();
   });
 
   it("offers no save button without filters", async () => {

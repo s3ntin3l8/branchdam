@@ -111,6 +111,25 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   return `/assets?${params.toString()}`;
 }
 
+// keepStoredValues is what "Edit filters" saves: the list's filters, keeping
+// what the list cannot carry from the stored query. A capture day that was
+// not changed keeps its stored instant (another time zone would otherwise
+// shift and widen the range). A stored filter that does not survive the trip
+// through the list's URL (one this page does not know) is copied as it is.
+// So every key collectionHref writes, collectionQueryFromParams must read,
+// and the reverse: a key on one side only would be carried into every save,
+// with no way to clear it. The "every stored key" test holds them to that.
+export function keepStoredValues(next: CollectionQuery, stored: CollectionQuery): CollectionQuery {
+  const href = collectionHref(0, stored);
+  const listable = collectionQueryFromParams(new URLSearchParams(href.slice(href.indexOf("?"))), 0);
+  const unlisted = Object.fromEntries(Object.entries(stored).filter(([key]) => !(key in listable)));
+  const query: CollectionQuery = { ...unlisted, ...next };
+  const { from, to } = collectionCaptureDays(stored);
+  if (from && query.capturedFrom === localDayStart(localDay(from))) query.capturedFrom = stored.capturedFrom;
+  if (to && query.capturedTo === localDayStart(localDay(to), 1)) query.capturedTo = stored.capturedTo;
+  return query;
+}
+
 // capturedTo is exclusive. The inclusive end is the local day containing
 // the last millisecond in the range.
 export function collectionCaptureDays({ capturedFrom, capturedTo }: CollectionQuery) {
