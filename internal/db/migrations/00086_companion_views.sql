@@ -9,7 +9,8 @@
 
 -- +goose Up
 -- Every edge of a companion type, whatever its state. Only for callers that
--- need REJECTED or inactive edges too; everything else reads companion_nodes.
+-- apply their own edge-state rule (REJECTED edges too, or accepted edges
+-- only); everything else reads companion_nodes.
 CREATE VIEW companion_edges AS
 SELECT e.id AS edge_id,
        e.target_node_id AS node_id,

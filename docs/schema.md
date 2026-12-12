@@ -1127,8 +1127,9 @@ edges.
 The rule is defined once, in the view `companion_nodes(node_id, parent_id)` (00086), which
 every query that hides or cascades companions reads. It has one row per companion and parent,
 and does not look at either node's `lifecycle_state`. It filters `companion_edges`, which holds
-the type and extension rule for edges in any state (a version collision also copies `REJECTED`
-ones). Add a new kind of companion to `companion_edges` only.
+the type and extension rule for edges in any state, for callers with their own edge-state rule:
+a version collision also copies `REJECTED` ones, and the transcript audio-companion lookups take
+accepted ones only. Add a new kind of companion to `companion_edges` only.
 
 - **Companion:** the target of an active (`is_active = 1`), non-`REJECTED` edge of one of
   these types. Extensions are normalized using `lower(ltrim(file_ext, '.'))`. A file
