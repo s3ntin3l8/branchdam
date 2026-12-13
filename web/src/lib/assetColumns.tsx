@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import type { Asset, AssetSort } from "../api/types";
 import { LabelCell, RatingCell, TagsCell } from "../components/AssetRowEditors";
+import { captureTimeLabels } from "./captureTimeLabels";
 import { formatBytes } from "./formatBytes";
 import { formatMediaTime } from "./videoMetadata";
 
@@ -57,12 +58,12 @@ function editorProps(a: Asset, ctx: AssetCellContext) {
   return { asset: a, canEdit: ctx.canEdit && a.lifecycleState !== "ARCHIVED", onError: ctx.onEditError };
 }
 
-function timestampCell(epoch: number | undefined): ReactNode {
+function timestampCell(epoch: number | undefined, title?: string): ReactNode {
   if (epoch === undefined) return "—";
   const date = new Date(epoch * 1000);
   if (!Number.isFinite(date.getTime())) return "—";
   return (
-    <time dateTime={date.toISOString()}>
+    <time dateTime={date.toISOString()} title={title}>
       {date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
     </time>
   );
@@ -112,7 +113,11 @@ export const ASSET_COLUMNS: AssetColumn[] = [
     defaultVisible: true,
     minWidth: 110,
     cellClassName: "text-neutral-400",
-    cell: (a) => timestampCell(a.capturedAtUnix),
+    cell: (a) =>
+      timestampCell(
+        a.capturedAtUnix,
+        a.captureTimeSource && (captureTimeLabels.get(a.captureTimeSource) ?? a.captureTimeSource),
+      ),
   },
   {
     id: "indexed",

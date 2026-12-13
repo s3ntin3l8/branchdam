@@ -532,6 +532,10 @@ type assetDTO struct {
 	// GET /api/v1/assets and GET /api/v1/assets/{id}; omitted when the node
 	// is unscored.
 	QualityScore *float64 `json:"qualityScore,omitempty"`
+	// CaptureTimeSource names the tag that produced capturedAtUnix (the
+	// probe.CaptureTimeSourceMetadataKey metadata row), set by
+	// GET /api/v1/assets and GET /api/v1/assets/{id}; omitted when absent.
+	CaptureTimeSource string `json:"captureTimeSource,omitempty"`
 	// TranscriptMatch is set on a list result the spoken-word search found:
 	// the earliest matching segment's offset in milliseconds and its text
 	// (docs/transcription.md).
@@ -639,6 +643,29 @@ func qualityScores(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[in
 			continue
 		}
 		out[r.NodeID] = v
+	}
+	return out, nil
+}
+
+// captureTimeSources reads the capture-time source of the given nodes in one
+// query. Nodes without one are absent from the map.
+func captureTimeSources(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListNodeMetadataValuesByKey(ctx, sqlcgen.ListNodeMetadataValuesByKeyParams{
+		Key: probe.CaptureTimeSourceMetadataKey, NodeIds: string(raw),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]string, len(rows))
+	for _, r := range rows {
+		out[r.NodeID] = r.Value
 	}
 	return out, nil
 }
@@ -986,6 +1013,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list quality scores", err)
 	}
+	captureSources, err := captureTimeSources(ctx, s.db.Reader, ids)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list capture time sources", err)
+	}
 	orphans, err := orphanedCompanionIDs(ctx, s.db.Reader, ids)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list orphaned companions", err)
@@ -1012,6 +1043,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		out.Body.Assets[i].PreviewNodeID = columns[r.ID].previewNodeID
 		out.Body.Assets[i].LensModel = r.LensModel.String
 		out.Body.Assets[i].OrphanedCompanion = orphans[r.ID]
+		out.Body.Assets[i].CaptureTimeSource = captureSources[r.ID]
 		out.Body.Assets[i].HasMetadataConflicts = conflicts[r.ID]
 		out.Body.Assets[i].CompanionCount = companions[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
@@ -1493,7 +1525,6 @@ type metadataConflictDTO struct {
 type GetAssetOutput struct {
 	Body struct {
 		AssetDTO
-		CaptureTimeSource string                `json:"captureTimeSource,omitempty"`
 		CaptureTz         string                `json:"captureTz,omitempty"`
 		CaptureTzSource   string                `json:"captureTzSource,omitempty"`
 		DuplicateCopies   []duplicateCopyDTO    `json:"duplicateCopies"`

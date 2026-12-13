@@ -147,6 +147,48 @@ func (q *Queries) ListNodeMetadataConflicts(ctx context.Context, nodeID int64) (
 	return items, nil
 }
 
+const listNodeMetadataValuesByKey = `-- name: ListNodeMetadataValuesByKey :many
+SELECT node_id, value
+FROM node_metadata
+WHERE source = 'internal' AND key = ?1
+  AND node_id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
+`
+
+type ListNodeMetadataValuesByKeyParams struct {
+	Key     string
+	NodeIds string
+}
+
+type ListNodeMetadataValuesByKeyRow struct {
+	NodeID int64
+	Value  string
+}
+
+// One internal metadata value per node, for the given nodes; node_ids is a
+// JSON array. Backs the captureTimeSource field of the asset list.
+func (q *Queries) ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeMetadataValuesByKey, arg.Key, arg.NodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeMetadataValuesByKeyRow{}
+	for rows.Next() {
+		var i ListNodeMetadataValuesByKeyRow
+		if err := rows.Scan(&i.NodeID, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQualityScores = `-- name: ListQualityScores :many
 SELECT node_id, value
 FROM node_metadata

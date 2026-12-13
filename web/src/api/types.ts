@@ -177,6 +177,9 @@ export interface Asset {
   cameraSerial?: string;
   capturedAtUnix?: number;
   capturedAtRawUnix?: number;
+  // captureTimeSource: the tag capturedAtUnix came from. Set by the asset
+  // list and the single asset read; absent when unknown.
+  captureTimeSource?: string;
   indexedAtUnix?: number;
   thumbState: ThumbState;
   // thumbVersion: generation version of the cached thumbnail; changes when it
@@ -271,7 +274,6 @@ export interface MetadataConflict {
 }
 
 export interface AssetDetail extends Asset {
-  captureTimeSource?: string;
   captureTz?: string;
   captureTzSource?: string;
   metadataConflicts: MetadataConflict[];
