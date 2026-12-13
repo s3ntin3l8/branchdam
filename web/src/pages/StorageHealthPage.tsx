@@ -697,7 +697,7 @@ function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
               confirmLabel="Dismiss"
               pendingLabel="Dismissing…"
               isPending={deleteAgent.isPending}
-              error={deleteAgent.error?.message}
+              error={deleteAgent.isError ? deleteAgent.error : undefined}
               errorLabel="Failed to dismiss"
               onConfirm={handleDelete}
               onCancel={() => setConfirmDelete(false)}

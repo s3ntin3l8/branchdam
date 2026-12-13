@@ -781,7 +781,7 @@ describe("StorageHealthPage", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Dismiss" }));
 
-    expect(await within(dialog).findByText("Failed to dismiss: database is locked")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Failed to dismiss: Error: database is locked")).toBeInTheDocument();
     expect(dialog).toBeInTheDocument();
 
     // Reopening starts clean.
