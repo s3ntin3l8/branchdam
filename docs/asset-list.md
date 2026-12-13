@@ -15,6 +15,8 @@ Besides the asset's own record, each entry of `GET /api/v1/assets` (and of
 | `place` | `city, country` of the asset's location; empty when it has none |
 | `width`, `height` | the size as shown (orientation and rotation applied), same as `displayWidth` and `displayHeight`; omitted when unknown |
 | `fps` | a video's frame rate; omitted when unknown |
+| `lensModel` | the lens's name; omitted when unknown |
+| `previewNodeId` | the live (`ACTIVE`/`HIDDEN`) video child over a `CONFIRMED` or `AUTO_ACCEPTED` `PROXY_OF` edge, such as a DJI `.LRF`; the lowest id of several. A preview plays it instead of the original. Omitted when there is none |
 
 `durationSec`, `displayWidth` and `displayHeight` are also present where known.
 Single-asset and graph responses do not carry the fields in the table. Each is
@@ -153,8 +155,50 @@ thumbnails are regenerated in the background, at roughly 3-4x the disk space of 
   count. The list response carries `hasMetadataConflicts` and
   `companionCount` for this; trashed and archived companions aren't counted.
 - On hover or focus: file name, capture time, quality score and the selection
-  checkbox. Screens without hover show the checkbox always.
+  checkbox, plus the preview button (see "Peek"). Screens without hover show
+  the checkbox and the button always.
 - During a search: a one-line strip with the table's match snippet.
+
+### Peek
+
+One popover, the same in both views and at every row height, plays an asset's
+preview and shows its key details. Nothing plays inside a tile or a cell.
+
+**Opening.**
+
+- The pointer rests 400 ms on a grid tile or a table thumbnail. This does
+  nothing on touch devices, with the browser's data saver on, or when "Preview
+  on hover" is off (Settings -> Appearance, stored per browser).
+- The button on the tile or thumbnail: ▶ on videos, ⓘ on everything else. It
+  opens at once, and on touch it is the only way.
+- `P` on a focused grid tile (with or without sections) or with the focus in a
+  table row, outside its text fields. Focus alone never opens it.
+
+**Closing.** A hover-opened peek closes when the pointer leaves both the
+trigger and the peek. A button or key opened one takes the focus and closes on
+Escape, a click outside, `P` or the button again, and gives the focus back.
+Every peek closes on scroll and on a change of the list's URL. Only one is
+open; a resting pointer doesn't replace a button or key opened one. Escape
+closes the peek first, and only a second Escape clears the grid's selection.
+
+**Size and place.** The media area is 540 px tall and follows the asset's
+aspect ratio (3:2 when unknown) up to 960 px wide; the whole peek fits 90 % of
+the viewport's width and 70 % of its height. It sits right of, left of, below
+or above its trigger, whichever holds it, else over the middle of the list, and
+doesn't move while open.
+
+**Media.** A video plays muted and looping from the proxy (`previewNodeId`),
+else the original if the browser can play its format, else the thumbnail is
+shown. It starts at the smart-search or transcript match, else 10 % in.
+Nothing is requested from `/stream` before the peek opens, and closing it
+cancels the download. Images and other types show the thumbnail: with the
+default 512 px thumbnails photos are slightly soft in the peek (more so on 2x
+screens); `thumbnails.maxEdgePx: 1024` keeps them sharp.
+
+**Details.** Up to three lines: file name, capture time and place; camera and
+lens, size, duration, frame rate and file size; rating, label, quality,
+people, tags (five, then "+N"), lineage state (linked, needs review, missing),
+companion count and an "Open" link. Missing fields are left out.
 
 ### Paging and scrolling
 
@@ -243,7 +287,8 @@ focused tile has a focus ring and shows what it shows on hover.
 | Enter | Open the asset; toggle it when something is already selected |
 | Shift + a key that moves | Extend the selection from the anchor |
 | Ctrl+A, Cmd+A | Select all matching |
-| Escape | Clear the selection |
+| P | Open or close the peek |
+| Escape | Close the peek; else clear the selection |
 
 Moving the focus scrolls the tile into view and loads more at the end. A range
 that reaches past the last loaded tile selects only loaded assets, and the
