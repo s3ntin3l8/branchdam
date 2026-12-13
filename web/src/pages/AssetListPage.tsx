@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssetGroups, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
@@ -28,6 +28,8 @@ import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "../components/Thumbnail";
 import type {
   Asset,
+  AssetGroup,
+  AssetListParams,
   AssetQueryParams,
   AssetSort,
   BulkAssetFilter,
@@ -38,6 +40,8 @@ import ExportMetadataMenu from "../components/ExportMetadataMenu";
 import { formatMediaTime } from "../lib/videoMetadata";
 import AssetGrid from "../components/AssetGrid";
 import AssetViewControls from "../components/AssetViewControls";
+import AssetSectionGrid from "../components/AssetSectionGrid";
+import { isDateGroup, SECTION_OPTIONS, sectionIdsKey, sectionsFrom } from "../lib/assetSections";
 import { assetViewFrom, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
 import { scrollParentOf } from "../lib/scrollParent";
 
@@ -57,6 +61,9 @@ const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "captured_asc", label: "Captured (oldest)" },
   { value: "quality", label: "Best quality first" },
 ];
+
+const SECTION_SORT_HINT = "Each section is ordered newest capture first";
+const SECTIONS_OFF_HINT = "Sections are off while results are ordered by relevance";
 
 const QUALITY_THRESHOLDS = [40, 60, 80];
 
@@ -214,6 +221,19 @@ export default function AssetListPage() {
   const [rowHeight, setRowHeight] = useState(storedRowHeight);
   const { key: historyKey } = useLocation();
 
+  // ?sections= splits the grid. A relevance order has no sections; it is
+  // also a ?q= search's order until another sort is picked.
+  const sections = sectionsFrom(searchParams.get("sections"));
+  const relevanceOrdered = Boolean(smart) || sort === "relevance" || (Boolean(q) && sort === "newest");
+  const groupBy = grid && !relevanceOrdered && sections !== "none" ? sections : undefined;
+  // Date sections follow one of the two capture orders; place and camera
+  // sections are each newest first.
+  const sectionSort: AssetSort | undefined = !groupBy
+    ? undefined
+    : isDateGroup(groupBy) && sort === "captured_asc"
+      ? "captured_asc"
+      : "captured_desc";
+
   const { data: facetsData } = useAssetFacets();
   const { data: locsData } = useStorageLocations();
   const { data: meData, isPending: mePending } = useMe();
@@ -297,17 +317,24 @@ export default function AssetListPage() {
     collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
-    sort: !smart && sort === "newest" ? undefined : sort,
+    sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
   };
+  const tzOffsetMin = -new Date().getTimezoneOffset();
+  const sectionParams: AssetListParams | undefined = groupBy && !invalidDuration ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
+  const groupsParams = groupBy && sectionParams ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
   const paged = useAssets({
     limit: PAGE_SIZE,
     offset,
     ...filterQuery,
   }, { enabled: !invalidDuration && !grid });
-  const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && grid });
-  const { isLoading, error } = grid ? infinite : paged;
+  const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && grid && !groupBy });
+  const groups = useAssetGroups(groupsParams);
+  const sectioned = useSectionAssets(sectionParams);
+  const groupList = groups.data?.groups;
+  const listQuery = groupBy ? groups : grid ? infinite : paged;
+  const { isLoading, error } = listQuery;
   // A failed next page keeps the loaded ones on screen.
-  const isError = grid ? infinite.isError && !infinite.data : paged.isError;
+  const isError = grid ? listQuery.isError && !listQuery.data : paged.isError;
   // A 503 is smart search being off, its engine unreachable or its index
   // still loading: an inline notice, not a broken page.
   const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
@@ -317,13 +344,21 @@ export default function AssetListPage() {
   const cameraMakes = facetsData?.cameraMakes ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
   const locations = locsData?.locations ?? [];
+  const sectionAssets = sectioned.assets;
+  const inSections = Boolean(groupBy);
   const listedAssets = useMemo(() => {
     if (!grid) return paged.data?.assets ?? [];
-    return gridAssets;
-  }, [grid, paged.data?.assets, gridAssets]);
+    return inSections ? [...sectionAssets.values()] : gridAssets;
+  }, [grid, inSections, paged.data?.assets, gridAssets, sectionAssets]);
   const assets = invalidDuration ? [] : listedAssets;
   // A page a refresh left stale still has the total from before it.
-  const listTotal = grid ? infinite.data?.pages.filter((p) => !p.stale).at(-1)?.total : paged.data?.total;
+  // Past the group limit the sections' counts no longer add up to the list.
+  const sectionTotal = groups.data?.truncated ? sectioned.total : groupList?.reduce((sum, g) => sum + g.count, 0);
+  const listTotal = groupBy
+    ? sectionTotal
+    : grid
+      ? infinite.data?.pages.filter((p) => !p.stale).at(-1)?.total
+      : paged.data?.total;
   const total = invalidDuration ? 0 : listTotal ?? 0;
   const { fetchNextPage } = infinite;
   // Cancels a background refresh of the loaded pages, which would otherwise
@@ -469,6 +504,17 @@ export default function AssetListPage() {
   const [batchPending, setBatchPending] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [batchError, setBatchError] = useState<{ count: number; message: string } | null>(null);
+  // The selectable ids of each section read for selection, so its header
+  // knows whether it is selected while its assets aren't loaded.
+  const [sectionSelection, setSectionSelection] = useState<{ key: string; ids: Map<string, number[]> }>({
+    key: "",
+    ids: new Map(),
+  });
+  // Bumped when the selection is replaced, so a section still being read
+  // doesn't add to it afterwards.
+  const selectionEpoch = useRef(0);
+  const [busySection, setBusySection] = useState<string | null>(null);
+  const [sectionError, setSectionError] = useState("");
 
   // Reset selection synchronously during render when any filter changes,
   // rather than in a useEffect -- this is React's documented "adjusting
@@ -477,6 +523,7 @@ export default function AssetListPage() {
   selectionFilterParams.delete("page");
   selectionFilterParams.delete("sort");
   selectionFilterParams.delete("view");
+  selectionFilterParams.delete("sections");
   const filterKey = selectionFilterParams.toString();
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
@@ -486,6 +533,7 @@ export default function AssetListPage() {
     setBatchError(null);
     setRestoreTargetId(null);
     setPurgeNotice(null);
+    setSectionError("");
   }
 
   // A selected row that became untrashable (a refetch shows it TRASHED or
@@ -538,7 +586,47 @@ export default function AssetListPage() {
     });
   };
 
+  // A section's ids are only good for the list they were read from.
+  const selectionScope = `${filterKey}|${groupBy}`;
+  const selectionScopeRef = useRef(selectionScope);
+  useEffect(() => {
+    selectionScopeRef.current = selectionScope;
+  }, [selectionScope]);
+  const sectionIds = sectionSelection.key === selectionScope ? sectionSelection.ids : new Map<string, number[]>();
+
+  // Selects or deselects every asset of one section, loaded or not.
+  const selectSection = async (group: AssetGroup, select: boolean) => {
+    if (!sectionParams || !groupsParams) return;
+    setBusySection(group.key);
+    setSectionError("");
+    const epoch = selectionEpoch.current;
+    try {
+      const found = await fetchSectionAssets(sectionParams, groupsParams, group.key);
+      if (selectionScopeRef.current !== selectionScope || selectionEpoch.current !== epoch) return;
+      const ids = found.filter(canSelect).map((a) => a.id);
+      setSectionSelection((prev) => ({
+        key: selectionScope,
+        ids: new Map(prev.key === selectionScope ? prev.ids : []).set(sectionIdsKey(group), ids),
+      }));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) {
+          if (select) next.add(id);
+          else next.delete(id);
+        }
+        return next;
+      });
+    } catch (err) {
+      if (selectionScopeRef.current === selectionScope) {
+        setSectionError(`Could not read the section: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    } finally {
+      setBusySection(null);
+    }
+  };
+
   const clearSelection = () => {
+    selectionEpoch.current++;
     setSelectAllMatching(false);
     setSelectedIds(new Set());
   };
@@ -670,6 +758,12 @@ export default function AssetListPage() {
     nextParams.set("view", next);
     setSearchParams(nextParams);
   };
+  // Like the view, a choice of sections keeps the collection and selection.
+  const changeSections = (next: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("sections", next);
+    setSearchParams(nextParams);
+  };
   const changeRowHeight = (next: number) => {
     storeRowHeight(next);
     setRowHeight(next);
@@ -678,7 +772,7 @@ export default function AssetListPage() {
   // A different list starts at its top. Not on mount: coming back from an
   // asset restores the grid's position.
   const pageRef = useRef<HTMLDivElement>(null);
-  const listKey = `${filterKey}|${sort}`;
+  const listKey = `${filterKey}|${sort}|${sections}`;
   const shownListKey = useRef(listKey);
   useLayoutEffect(() => {
     if (shownListKey.current === listKey) return;
@@ -699,8 +793,10 @@ export default function AssetListPage() {
     searchTimer.current = null;
     const nextParams = new URLSearchParams();
     if (sort !== "newest" && sort !== "relevance") nextParams.set("sort", sort);
-    const urlView = searchParams.get("view");
-    if (urlView) nextParams.set("view", urlView);
+    for (const key of ["view", "sections"]) {
+      const kept = searchParams.get(key);
+      if (kept) nextParams.set(key, kept);
+    }
     if (editing) {
       nextParams.set("collection", String(collectionId));
       nextParams.set("edit", "1");
@@ -808,7 +904,7 @@ export default function AssetListPage() {
     setSearchInput(query.smart || query.q || "");
     const href = collectionHref(id, query);
     const nextParams = new URLSearchParams(href.slice(href.indexOf("?")));
-    for (const key of ["sort", "view"]) {
+    for (const key of ["sort", "view", "sections"]) {
       const kept = latestParams.current.get(key);
       if (kept) nextParams.set(key, kept);
     }
@@ -1099,17 +1195,47 @@ export default function AssetListPage() {
               <label htmlFor="asset-sort" className="block text-neutral-400 mb-1">Sort</label>
               <select
                 id="asset-sort"
-                value={sort}
-                onChange={(e) => updateFilters({ sort: e.target.value === defaultSort ? null : e.target.value })}
-                className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+                value={sectionSort ?? sort}
+                // Picking a capture order by name keeps it: without ?sort=,
+                // a ?q= search would go back to relevance.
+                onChange={(e) => updateFilters({ sort: !groupBy && e.target.value === defaultSort ? null : e.target.value })}
+                disabled={groupBy === "place" || groupBy === "camera"}
+                aria-describedby={groupBy === "place" || groupBy === "camera" ? "asset-sort-hint" : undefined}
+                title={groupBy === "place" || groupBy === "camera" ? SECTION_SORT_HINT : undefined}
+                className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
               >
-                {sortOptions.map((o) => (
+                {(groupBy ? SORT_OPTIONS.filter((o) => o.value === "captured_desc" || o.value === "captured_asc") : sortOptions).map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
                   </option>
                 ))}
               </select>
+              {(groupBy === "place" || groupBy === "camera") && (
+                <span id="asset-sort-hint" className="sr-only">{SECTION_SORT_HINT}</span>
+              )}
             </div>
+            {grid && (
+              <div className="w-28" title={relevanceOrdered ? SECTIONS_OFF_HINT : undefined}>
+                <label htmlFor="asset-sections" className="block text-neutral-400 mb-1">Sections</label>
+                <select
+                  id="asset-sections"
+                  value={relevanceOrdered ? "none" : sections}
+                  onChange={(e) => changeSections(e.target.value)}
+                  disabled={relevanceOrdered}
+                  aria-describedby={relevanceOrdered ? "asset-sections-hint" : undefined}
+                  className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
+                >
+                  {SECTION_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {relevanceOrdered && (
+                  <span id="asset-sections-hint" className="sr-only">{SECTIONS_OFF_HINT}</span>
+                )}
+              </div>
+            )}
             <ColumnPicker
               columns={offeredColumns}
               visible={columns.visible}
@@ -1464,7 +1590,7 @@ export default function AssetListPage() {
 
       {someSelected &&
         (trashView ? (
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
+          <div data-sticky-top className="sticky top-0 z-10 flex items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
             <span className="text-indigo-200">{selectedIds.size} selected</span>
             <div className="flex items-center gap-3">
               {batchError && (
@@ -1506,6 +1632,7 @@ export default function AssetListPage() {
             }
             batchError={batchError}
             onSelectAllMatching={() => {
+              selectionEpoch.current++;
               setSelectAllMatching(true);
               setSelectedIds(new Set());
             }}
@@ -1517,6 +1644,12 @@ export default function AssetListPage() {
       {purgeNotice && (
         <p role="status" className="text-xs text-neutral-300">
           {purgeNotice}
+        </p>
+      )}
+
+      {sectionError && (
+        <p role="alert" className="text-xs text-red-400">
+          {sectionError}
         </p>
       )}
 
@@ -1540,7 +1673,7 @@ export default function AssetListPage() {
         </div>
       ) : isError ? (
         <div className="p-6 text-red-400">Failed to load assets: {String(error)}</div>
-      ) : assets.length === 0 ? (
+      ) : (groupBy ? groupList?.length === 0 : assets.length === 0) ? (
         <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
           {smart ? (
             <>No footage matches &ldquo;{smart}&rdquo; with the selected filters.</>
@@ -1550,6 +1683,27 @@ export default function AssetListPage() {
             "No assets match the selected filters."
           )}
         </div>
+      ) : groupBy ? (
+        <AssetSectionGrid
+          // A different list starts over: its layout has nothing to keep.
+          key={listKey}
+          groupBy={groupBy}
+          groups={groupList ?? []}
+          truncated={groups.data?.truncated === true}
+          assets={sectioned.assets}
+          onWant={sectioned.want}
+          loadFailed={sectioned.failed}
+          onRetry={sectioned.retry}
+          rowHeight={rowHeight}
+          restoreKey={historyKey}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          canSelect={canSelect}
+          onToggle={toggleRow}
+          sectionIds={sectionIds}
+          busySection={busySection}
+          onSelectSection={(group, select) => void selectSection(group, select)}
+        />
       ) : grid ? (
         <AssetGrid
           assets={assets}

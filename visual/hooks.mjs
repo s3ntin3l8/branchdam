@@ -12,7 +12,12 @@ const BLANK_TILE_PNG = Buffer.from(
   "base64",
 );
 
-export async function beforeScene({ context, scene }) {
+export async function beforeScene({ context, page, scene }) {
+  if (scene.name.startsWith("assets-grid")) {
+    // The grid's day boundaries follow the browser's zone; the demo's clock (DEMO_NOW) decides the rest.
+    const session = await context.newCDPSession(page);
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+  }
   if (scene.name === "assets-grid-selected") {
     // Problem markers on narrow tiles, next to their selection checkboxes. The demo's one portrait photo sorts below
     // the rows the grid mounts for the shot, so give the first two tiles (the ones the scene selects) its shape.

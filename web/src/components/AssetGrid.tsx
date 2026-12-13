@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
 import { Link } from "react-router";
 import type { Asset } from "../api/types";
 import { isVideo } from "../lib/assetView";
@@ -7,18 +7,11 @@ import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
+import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, useGridSize, useViewRange } from "../hooks/useGridWindow";
 
-const GAP = 4;
-// Below this viewport width the grid is three columns of squares.
-const SMALL_SCREEN_PX = 640;
-const SMALL_SCREEN_COLUMNS = 3;
 // On a narrower tile the widest problem marker would reach the checkbox, so
 // the markers go below it.
 const MARKERS_BESIDE_CHECKBOX_PX = 132;
-// How far outside the viewport rows stay mounted, and the step the mounted
-// window moves in.
-const OVERSCAN_PX = 600;
-const WINDOW_STEP_PX = 200;
 
 // Where each history entry's grid was scrolled to, relative to the grid's
 // top, so browser back from an asset returns there.
@@ -43,13 +36,6 @@ interface AssetGridProps {
   onScroll: () => void;
 }
 
-// scrolledPast is how many pixels of the grid are above its scroller's top.
-function scrolledPast(grid: Element): number {
-  const scroller = scrollParentOf(grid);
-  const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-  return top - grid.getBoundingClientRect().top;
-}
-
 // AssetGrid shows the asset list as justified rows. Only the rows near the
 // viewport are mounted; the container keeps the full height, so the page
 // scrolls like an ordinary document.
@@ -70,26 +56,8 @@ export default function AssetGrid({
 }: AssetGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, small: false });
-  const [range, setRange] = useState({ top: -OVERSCAN_PX, bottom: window.innerHeight + OVERSCAN_PX });
-
-  useLayoutEffect(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    const measure = () => {
-      const width = grid.offsetWidth;
-      const small = window.innerWidth < SMALL_SCREEN_PX;
-      setSize((prev) => (prev.width === width && prev.small === small ? prev : { width, small }));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(grid);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
+  const size = useGridSize(gridRef);
+  const [range, updateRange] = useViewRange(gridRef);
 
   const layout = useMemo(() => {
     const rows = size.small
@@ -108,16 +76,6 @@ export default function AssetGrid({
     }
     return { rows: placed, height: Math.max(0, height - GAP) };
   }, [assets, size, rowHeight]);
-
-  const updateRange = useCallback(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    const viewTop = Math.floor(-grid.getBoundingClientRect().top / WINDOW_STEP_PX) * WINDOW_STEP_PX;
-    const top = viewTop - OVERSCAN_PX;
-    // The first screenful stays mounted while the grid is still below the fold.
-    const bottom = Math.max(viewTop, 0) + window.innerHeight + WINDOW_STEP_PX + OVERSCAN_PX;
-    setRange((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
-  }, []);
 
   // Content above the grid can move it without a scroll, so re-check the
   // window after each render. An unchanged window is not a state change.
@@ -241,7 +199,7 @@ interface TileProps {
   onOpen: () => void;
 }
 
-function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen }: TileProps) {
+export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen }: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
   const match =
     a.smartMatch && isVideo(a)

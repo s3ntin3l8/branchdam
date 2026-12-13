@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   keepPreviousData,
   type InfiniteData,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { Asset } from "../api/types";
+import type { Asset, AssetGroupsParams } from "../api/types";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
 // useAssetGraph, useAssetLineage) -- "asset" (singular) is a DIFFERENT
@@ -435,6 +436,148 @@ export function useInfiniteAssets(
   return { query, assets, setVisibleAssets, onScroll };
 }
 
+// useAssetGroups is the grid's section summary. Its key sits under the grid's,
+// so it refreshes with the list and a live update doesn't cancel it.
+export function useAssetGroups(params: AssetGroupsParams | undefined) {
+  return useQuery({
+    queryKey: [...GRID_QUERY_KEY, "groups", params],
+    queryFn: () => api.listAssetGroups(params!),
+    enabled: params !== undefined,
+    gcTime: 30 * 60_000,
+  });
+}
+
+// Positions first to last of one section, which holds the positions from
+// `start` up to `end`.
+export interface SectionRange {
+  start: number;
+  end: number;
+  first: number;
+  last: number;
+}
+
+// useSectionAssets loads the sectioned grid's assets in chunks, by position in
+// the grouped list. A section's chunks start at its own offset; a chunk that
+// starts before a section is reused only when it holds all of it, so one
+// request fills several small sections. Only the chunks holding
+// wanted positions are refetched after a change; the others are marked stale
+// by the invalidation and requested when they are wanted again.
+export function useSectionAssets(params: import("../api/types").AssetListParams | undefined) {
+  const queryClient = useQueryClient();
+  const prefix = [...GRID_QUERY_KEY, "section-page", params];
+  const paramsKey = JSON.stringify(params ?? null);
+  // Chunks still cached from before, so coming back from an asset shows them.
+  const cachedOffsets = () =>
+    params === undefined
+      ? []
+      : queryClient
+          .getQueryCache()
+          .findAll({ queryKey: prefix })
+          .filter((q) => q.state.data !== undefined)
+          .map((q) => q.queryKey[4] as number);
+  const [chunks, setChunks] = useState(() => ({ paramsKey, known: cachedOffsets(), wanted: [] as number[] }));
+  if (chunks.paramsKey !== paramsKey) setChunks({ paramsKey, known: cachedOffsets(), wanted: [] });
+
+  const want = useCallback((ranges: SectionRange[]) => {
+    setChunks((prev) => {
+      const known = new Set(prev.known);
+      const wanted = new Set<number>();
+      for (const { start, end, first, last } of ranges) {
+        for (let position = first; position <= last; ) {
+          let offset: number | undefined;
+          for (const o of known) {
+            const reusable = o >= start || end <= o + ASSET_GRID_PAGE_SIZE;
+            if (reusable && o <= position && position < o + ASSET_GRID_PAGE_SIZE && o >= (offset ?? o)) offset = o;
+          }
+          offset ??= position - ((position - start) % ASSET_GRID_PAGE_SIZE);
+          known.add(offset);
+          wanted.add(offset);
+          position = offset + ASSET_GRID_PAGE_SIZE;
+        }
+      }
+      const next = [...wanted];
+      return known.size === prev.known.length && next.join() === prev.wanted.join()
+        ? prev
+        : { ...prev, known: [...known], wanted: next };
+    });
+    // A new identity for new params makes the grid say what it wants again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramsKey]);
+
+  const wanted = new Set(chunks.wanted);
+  const results = useQueries({
+    queries: chunks.known.map((offset) => ({
+      queryKey: [...prefix, offset],
+      queryFn: () => api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset }),
+      enabled: params !== undefined && wanted.has(offset),
+      gcTime: 30 * 60_000,
+    })),
+  });
+
+  // Changes when any chunk's data does.
+  const version = `${paramsKey}|${results.map((r, i) => `${chunks.known[i]}:${r.dataUpdatedAt}`).join()}`;
+  const { assets, total } = useMemo(() => {
+    const assets = new Map<number, Asset>();
+    const positions = new Map<number, number>();
+    let total: number | undefined;
+    // The newest answer wins, both for a position and for an asset that a
+    // change moved between two requests.
+    const answers = results
+      .map((r, i) => ({ offset: chunks.known[i], data: r.data, at: r.dataUpdatedAt }))
+      .sort((a, b) => a.at - b.at);
+    for (const { offset, data } of answers) {
+      if (!data) continue;
+      total = data.total;
+      data.assets.forEach((a, i) => {
+        const before = positions.get(a.id);
+        if (before !== undefined) assets.delete(before);
+        const replaced = assets.get(offset + i);
+        if (replaced) positions.delete(replaced.id);
+        assets.set(offset + i, a);
+        positions.set(a.id, offset + i);
+      });
+    }
+    return { assets, total };
+    // results is a new array each render; version names what it holds.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+
+  const failed = results.some((r, i) => r.isError && wanted.has(chunks.known[i]));
+  const retry = () => {
+    results.forEach((r, i) => {
+      if (r.isError && wanted.has(chunks.known[i])) void r.refetch();
+    });
+  };
+  return { assets, total, want, failed, retry };
+}
+
+// The list's largest page (internal/httpapi ListAssetsInput.Limit).
+const MAX_LIST_LIMIT = 500;
+
+// fetchSectionAssets reads every asset of one section from the grouped list.
+// The groups are read before and after: if the section moved or grew in
+// between, its positions held other assets, and it is read again.
+export async function fetchSectionAssets(
+  params: import("../api/types").AssetListParams,
+  groupsParams: AssetGroupsParams,
+  key: string,
+): Promise<Asset[]> {
+  const find = async () => (await api.listAssetGroups(groupsParams)).groups.find((g) => g.key === key);
+  let group = await find();
+  for (let attempt = 0; attempt < 3 && group; attempt++) {
+    const assets: Asset[] = [];
+    for (let done = 0; done < group.count; done += MAX_LIST_LIMIT) {
+      const limit = Math.min(MAX_LIST_LIMIT, group.count - done);
+      assets.push(...(await api.listAssets({ ...params, limit, offset: group.offset + done })).assets);
+    }
+    const after = await find();
+    if (after && after.offset === group.offset && after.count === group.count) return assets;
+    group = after;
+  }
+  if (group) throw new Error("The list kept changing while the section was read.");
+  return [];
+}
+
 export function useAssetFacets() {
   return useQuery({
     queryKey: ["asset-facets"],
@@ -716,23 +859,35 @@ export function useTrashAsset() {
 // caller may delete). The server answers in bounded batches; this follows
 // hasMore/nextAfterId until done and returns the merged result: what was
 // purged and what was skipped and why (a skip is not an error).
+// The most assetIds one purge request takes (internal/httpapi maxPurgeIDs).
+const MAX_PURGE_IDS = 1000;
+
 export function usePurgeTrash() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: import("../api/types").PurgeTrashRequest) => {
       const merged: import("../api/types").PurgeTrashResponse = { purged: [], skipped: [], hasMore: false, nextAfterId: 0 };
-      let afterId = body.afterId ?? 0;
-      for (;;) {
-        const res = await api.purgeTrash({ ...body, afterId });
-        merged.purged.push(...res.purged);
-        merged.skipped.push(...res.skipped);
-        merged.nextAfterId = res.nextAfterId;
-        merged.hasMore = res.hasMore;
-        // Stop on no progress too, so a misbehaving server can't loop us
-        // (hasMore then stays true: the purge did not finish).
-        if (!res.hasMore || res.nextAfterId <= afterId) return merged;
-        afterId = res.nextAfterId;
+      // Selecting whole sections can pass the request limit.
+      const batches = [];
+      for (let i = 0; i < (body.assetIds?.length ?? 0); i += MAX_PURGE_IDS) {
+        batches.push({ ...body, assetIds: body.assetIds!.slice(i, i + MAX_PURGE_IDS) });
       }
+      for (const batch of batches.length ? batches : [body]) {
+        let afterId = batch.afterId ?? 0;
+        for (;;) {
+          const res = await api.purgeTrash({ ...batch, afterId });
+          merged.purged.push(...res.purged);
+          merged.skipped.push(...res.skipped);
+          merged.nextAfterId = res.nextAfterId;
+          merged.hasMore = res.hasMore;
+          // Stop on no progress too, so a misbehaving server can't loop us
+          // (hasMore then stays true: the purge did not finish).
+          if (!res.hasMore) break;
+          if (res.nextAfterId <= afterId) return merged;
+          afterId = res.nextAfterId;
+        }
+      }
+      return merged;
     },
     onSettled: (data) => {
       // Also after a failure part-way: earlier batches did delete.
