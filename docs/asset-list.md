@@ -149,7 +149,8 @@ sort and selection are shared, and switching views keeps them.
 - An explicit link with its own query (such as `/assets?person=…` or a
   collection) opens as linked without merging, and becomes the remembered
   query.
-- **Clear filters** and signing out clear the remembered query.
+- **Clear filters** clears the remembered filters (`sort`, `view` and
+  `sections` stay), and signing out clears the remembered query entirely.
 
 ### Which view
 

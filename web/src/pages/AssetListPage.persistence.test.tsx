@@ -58,6 +58,7 @@ function renderApp(initialEntries: string[] = ["/assets"]) {
         path: "/",
         element: <Layout />,
         children: [
+          { index: true, element: <AssetListPage /> },
           { path: "assets", element: <AssetListPage /> },
           { path: "assets/:id", element: <AssetDetailPage /> },
           { path: "collections", element: <div>Collections page</div> },
@@ -193,6 +194,31 @@ describe("AssetListPage filter persistence across navigation", () => {
     await user.click(screen.getByRole("link", { name: "Assets" }));
     expect(router.state.location.pathname).toBe("/assets");
     expect(router.state.location.search).toBe("?mediaType=video");
+  });
+
+  it("keeps filters when filtering on the index route and clicking sidebar Assets", async () => {
+    const user = userEvent.setup();
+    const router = renderApp(["/"]);
+
+    await waitFor(() => {
+      expect(api.listAssets).toHaveBeenCalled();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Videos" }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain("mediaType=video");
+    });
+
+    await user.click(screen.getByRole("link", { name: "Assets" }));
+    expect(router.state.location.pathname).toBe("/assets");
+    expect(new URLSearchParams(router.state.location.search).get("mediaType")).toBe("video");
+
+    await user.click(screen.getByRole("link", { name: "Collections" }));
+    expect(await screen.findByText("Collections page")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Assets" }));
+    expect(router.state.location.pathname).toBe("/assets");
+    expect(new URLSearchParams(router.state.location.search).get("mediaType")).toBe("video");
   });
 
   it("does not store unsaved query changes while editing a collection", async () => {

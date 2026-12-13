@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, NavLink, Outlet, useLocation } from "react-router";
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEventStream } from "./hooks/useEventStream";
 import { useMe, useUnlinkedCount, useConfig, usePeopleNavVisible } from "./hooks/queries";
@@ -22,10 +22,19 @@ function isAuthFailure(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-function NavItem({ to, children }: { to: string; children: React.ReactNode }) {
+function NavItem({
+  to,
+  onClick,
+  children,
+}: {
+  to: string;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+  children: React.ReactNode;
+}) {
   return (
     <NavLink
       to={to}
+      onClick={onClick}
       className={({ isActive }) =>
         `flex items-center justify-between rounded px-3 py-2 text-sm font-medium ${
           isActive ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200"
@@ -57,6 +66,7 @@ export function Layout() {
   const meQuery = useMe();
   const me = meQuery.data;
   const location = useLocation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   // Below the md breakpoint the sidebar collapses behind a menu button in
@@ -180,6 +190,9 @@ export function Layout() {
     );
   }
 
+  const onAssetList = location.pathname === "/assets" || location.pathname === "/";
+  const assetsHref = onAssetList ? `/assets${location.search}` : storedAssetsPath();
+
   return (
     <div className="flex h-screen flex-col md:flex-row">
       <AuthErrorBanner />
@@ -220,7 +233,16 @@ export function Layout() {
           </span>
         </div>
         <div className="space-y-1">
-          <NavItem to={location.pathname === "/assets" ? `/assets${location.search}` : storedAssetsPath()}>
+          <NavItem
+            to={assetsHref}
+            onClick={(e) => {
+              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) {
+                return;
+              }
+              e.preventDefault();
+              void navigate(onAssetList ? `/assets${location.search}` : storedAssetsPath());
+            }}
+          >
             <span>Assets</span>
             {unlinkedCount && unlinkedCount > 0 ? (
               <span className="rounded bg-amber-900 px-1.5 py-0.5 text-xs text-amber-200" title={`${unlinkedCount} unlinked nodes`}>
