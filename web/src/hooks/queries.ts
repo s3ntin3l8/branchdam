@@ -290,6 +290,7 @@ type GridPage = Awaited<ReturnType<typeof api.listAssets>> & {
 };
 type GridData = InfiniteData<GridPage>;
 
+// Keyed by the pages array: replace it, never mutate it or a page in place.
 const shownCache = new WeakMap<GridPage[], ReturnType<typeof listShown>>();
 
 // shownAssets is the grid's list: every loaded asset once, and for each the
