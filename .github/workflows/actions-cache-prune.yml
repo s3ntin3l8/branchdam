@@ -30,9 +30,10 @@ jobs:
       # read by every build, so only superseded ones age out; at the default 7 days they pile up into gigabytes.
       # A quiet stretch longer than this costs one cold build.
       max-age-days: 3
-      # Not `buildkit-blob`: those are the layers of the Docker build cache. Open pull requests look for their
-      # merge base's render, so keep more than the few commits they are usually behind main.
+      # Not `buildkit-blob`: those are the layers of the Docker build cache, and the age rule above already retires
+      # the superseded ones. Open pull requests look for their merge base's render, so `keep` covers about a day of
+      # commits to main.
       prune-prefixes: |
         visual-kit-base-
-      keep: 8
+      keep: 16
       dry-run: ${{ inputs.dry-run || false }}

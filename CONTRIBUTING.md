@@ -87,7 +87,7 @@ The screenshots and the per-change visual check run in a pinned
 
 GitHub caps a repository's Actions cache at 10 GB and evicts the least recently used entries beyond it, base renders
 included. `actions-cache-prune.yml` (weekly, when a PR closes, or from the Actions tab, where it is a dry run by
-default) drops closed PRs' caches, entries unused for 3 days and all but the newest 8 base renders per ref. In the
+default) drops closed PRs' caches, entries unused for 3 days and all but the newest 16 base renders per ref. In the
 `Dockerfile`'s final stage keep the `branchdam` binary's `COPY` below the other layers: a layer after it is rebuilt,
 and cached again, on every commit.
 
