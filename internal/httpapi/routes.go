@@ -83,6 +83,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/repath/status", s.handleRepathStatus)
 
 	huma.Get(api, "/api/v1/assets", s.handleListAssets)
+	huma.Get(api, "/api/v1/assets/{id}/stack", s.handleAssetStack)
 	huma.Post(api, "/api/v1/assets/bulk", s.handleBulkAssets)
 	huma.Get(api, "/api/v1/assets/facets", s.handleListAssetFacets)
 	huma.Get(api, "/api/v1/assets/groups", s.handleListAssetGroups)
@@ -562,6 +563,10 @@ type assetDTO struct {
 	// under the asset. Filled by the asset list only; omitted when false/zero.
 	HasMetadataConflicts bool  `json:"hasMetadataConflicts,omitempty"`
 	CompanionCount       int64 `json:"companionCount,omitempty"`
+	// StackCount is the number of versions folded under this row: descendants
+	// in the list's result set (docs/schema.md "Version stacks"). 0 when none
+	// or when the list is not stacked.
+	StackCount int64 `json:"stackCount"`
 	// PreviewNodeID is the live (ACTIVE/HIDDEN) video child over a CONFIRMED
 	// or AUTO_ACCEPTED PROXY_OF edge, which a preview plays instead of the
 	// original, and LensModel the lens's name. Filled by the asset list only;
@@ -834,6 +839,11 @@ type ListAssetsInput struct {
 	// TzOffsetMin is the caller's current UTC offset in minutes. The day,
 	// month and year groups break at that zone's midnight.
 	TzOffsetMin int64 `query:"tzOffsetMin" default:"0" minimum:"-840" maximum:"840" doc:"caller's UTC offset in minutes, used by the day, month and year groups"`
+	// Stack folds versions into one row per original (docs/schema.md
+	// "Version stacks"). It is a view setting, never stored in a collection.
+	// Huma's default applies to HTTP requests only: an input built in Go
+	// lists every node unless it sets this.
+	Stack bool `query:"stack" default:"true" doc:"fold each asset's versions into one row (stackCount)"`
 }
 
 // nameQueryParam normalises literal asset/user search input into
@@ -1005,6 +1015,31 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		total = int64(len(rows))
 	}
 
+	out := &ListAssetsOutput{}
+	out.Body.Assets, err = s.assetListDTOs(ctx, f, smartBy, in.Q, rows, columns)
+	if err != nil {
+		return nil, err
+	}
+	if f.stack {
+		ids := make([]int64, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		counts, err := s.stackCounts(ctx, f, ids)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("count version stacks", err)
+		}
+		for i := range out.Body.Assets {
+			out.Body.Assets[i].StackCount = counts[out.Body.Assets[i].ID]
+		}
+	}
+	out.Body.Total = total
+	return out, nil
+}
+
+// assetListDTOs decorates list rows with everything the asset list shows
+// beside the node, in the rows' order. q and smartBy annotate search matches.
+func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[int64]smartsearch.Match, q string, rows []sqlcgen.MediaNode, columns map[int64]pageColumns) ([]assetDTO, error) {
 	ids := make([]int64, len(rows))
 	for i, r := range rows {
 		ids[i] = r.ID
@@ -1026,51 +1061,49 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		return nil, huma.Error500InternalServerError("list asset markers", err)
 	}
 
-	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, in.Q)
+	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, q)
 	if err != nil {
 		return nil, err
 	}
-	ocrMatches, err := s.annotateOcrMatches(ctx, rows, f.ocrSources, in.Q)
+	ocrMatches, err := s.annotateOcrMatches(ctx, rows, f.ocrSources, q)
 	if err != nil {
 		return nil, err
 	}
 
-	out := &ListAssetsOutput{}
-	out.Body.Assets = make([]assetDTO, len(rows))
+	assets := make([]assetDTO, len(rows))
 	for i, r := range rows {
-		out.Body.Assets[i] = toAssetDTO(r)
-		setDisplayMetadata(&out.Body.Assets[i], columns[r.ID].display)
-		out.Body.Assets[i].PreviewNodeID = columns[r.ID].previewNodeID
-		out.Body.Assets[i].LensModel = r.LensModel.String
-		out.Body.Assets[i].OrphanedCompanion = orphans[r.ID]
-		out.Body.Assets[i].CaptureTimeSource = captureSources[r.ID]
-		out.Body.Assets[i].HasMetadataConflicts = conflicts[r.ID]
-		out.Body.Assets[i].CompanionCount = companions[r.ID]
+		assets[i] = toAssetDTO(r)
+		setDisplayMetadata(&assets[i], columns[r.ID].display)
+		assets[i].PreviewNodeID = columns[r.ID].previewNodeID
+		assets[i].LensModel = r.LensModel.String
+		assets[i].OrphanedCompanion = orphans[r.ID]
+		assets[i].CaptureTimeSource = captureSources[r.ID]
+		assets[i].HasMetadataConflicts = conflicts[r.ID]
+		assets[i].CompanionCount = companions[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
-			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
+			assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
 		}
 		if m, ok := transcriptMatches[r.ID]; ok {
-			out.Body.Assets[i].TranscriptMatch = &m
+			assets[i].TranscriptMatch = &m
 		}
 		if m, ok := ocrMatches[r.ID]; ok {
-			out.Body.Assets[i].OcrMatch = &m
+			assets[i].OcrMatch = &m
 		}
 		if v, ok := scores[r.ID]; ok {
-			out.Body.Assets[i].QualityScore = &v
+			assets[i].QualityScore = &v
 		}
 	}
-	if err := fillAssetListFields(ctx, s.db.Reader, out.Body.Assets); err != nil {
+	if err := fillAssetListFields(ctx, s.db.Reader, assets); err != nil {
 		return nil, huma.Error500InternalServerError("list asset fields", err)
 	}
-	listed := make([]*assetDTO, len(out.Body.Assets))
-	for i := range out.Body.Assets {
-		listed[i] = &out.Body.Assets[i]
+	listed := make([]*assetDTO, len(assets))
+	for i := range assets {
+		listed[i] = &assets[i]
 	}
 	if err := fillFrameSets(ctx, s.db.Reader, listed...); err != nil {
 		return nil, huma.Error500InternalServerError("list frame sets", err)
 	}
-	out.Body.Total = total
-	return out, nil
+	return assets, nil
 }
 
 // prepareAssetSearch builds the list filters and, when in.Smart is set,
@@ -1116,7 +1149,10 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		// intersecting with a global top-N. With no other filter this is
 		// every live asset: the maxResults cap then counts only assets the
 		// list can show (never a trashed or superseded one).
-		ids, err := s.listAssetIDs(ctx, f)
+		// Ranking sees every node: stacking applies to what matched.
+		unstacked := f
+		unstacked.stack = false
+		ids, err := s.listAssetIDs(ctx, unstacked)
 		if err != nil {
 			return f, nil, err
 		}
@@ -1167,6 +1203,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 	var err error
 	if !f.hasFilters() {
 		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
+			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
@@ -1175,6 +1212,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
@@ -1223,6 +1261,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 	previewExtensions := sql.NullString{String: string(encoded), Valid: true}
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
+			Stack:             f.stack,
 			PreviewExtensions: previewExtensions,
 			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
@@ -1241,6 +1280,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		return nodes, columns, nil
 	}
 	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
+		Stack:                f.stack,
 		PreviewExtensions:    previewExtensions,
 		Limit:                limit,
 		Offset:               offset,
@@ -1321,9 +1361,12 @@ type assetFilters struct {
 	// above, so the list query needs no second match parameter.
 	ocrSources        map[int64]int64
 	includeCompanions bool
-	mediaExtensions   sql.NullString
-	frameKind         sql.NullString
-	sortKey           string
+	// stack keeps only the roots of each version stack (docs/schema.md
+	// "Version stacks").
+	stack           bool
+	mediaExtensions sql.NullString
+	frameKind       sql.NullString
+	sortKey         string
 	// groupBy is the list's group dimension, "" for none. With it set,
 	// sortKey is the order within a group.
 	groupBy     string
@@ -1348,6 +1391,7 @@ func (f assetFilters) hasFilters() bool {
 func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	var f assetFilters
 	f.includeCompanions = in.IncludeCompanions
+	f.stack = in.Stack
 	var extensions []string
 	switch in.MediaType {
 	case "":
@@ -1436,6 +1480,7 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error) {
 	if !f.hasFilters() {
 		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
+			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
@@ -1443,6 +1488,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		})
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
+		Stack:                f.stack,
 		NameQuery:            f.nameQuery,
 		FtsQuery:             f.ftsQuery,
 		Tag:                  f.tag,

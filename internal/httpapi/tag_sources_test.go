@@ -99,7 +99,7 @@ func TestTagSourcesWritePaths(t *testing.T) {
 	require.Equal(t, map[string]string{"beach": "lineage", "lisbon": "lineage"}, sources(child))
 	byTag := getJSON[struct {
 		Assets []assetDTO `json:"assets"`
-	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?tag=lisbon", userCookie, nil))
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?tag=lisbon&stack=false", userCookie, nil))
 	assert.Len(t, byTag.Assets, 2)
 
 	// A user add reaches the child in the same transaction.

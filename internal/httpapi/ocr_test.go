@@ -110,7 +110,7 @@ func TestListAssetsOcrMatch(t *testing.T) {
 
 	// A word only shown on screen finds the master and, through it, the
 	// proxy, with the moment it appeared.
-	res := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=Harbor", cookie, nil))
+	res := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=Harbor&stack=false", cookie, nil))
 	require.EqualValues(t, 2, res.Total)
 	require.Len(t, res.Assets, 2)
 	byID := map[int64]int{}
@@ -127,7 +127,7 @@ func TestListAssetsOcrMatch(t *testing.T) {
 	}
 
 	// A German slate word matches too.
-	de := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=SZENE", cookie, nil))
+	de := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=SZENE&stack=false", cookie, nil))
 	require.Len(t, de.Assets, 2)
 	assert.EqualValues(t, 1000, de.Assets[0].OcrMatch.FrameMs)
 	assert.Equal(t, "SZENE 12 TAKE 3", de.Assets[0].OcrMatch.Text)

@@ -925,6 +925,8 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 		"limit":  true,
 		"offset": true,
 		"sort":   true,
+		// A view setting: a bulk filter covers folded versions too.
+		"stack": true,
 		// Bulk filters do not resolve inside a collection yet (#1004).
 		"collection": true,
 		// Grouping orders the list; it selects nothing.

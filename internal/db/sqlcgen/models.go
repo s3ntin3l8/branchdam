@@ -796,6 +796,11 @@ type VNodePlaceGroup struct {
 	City        string
 }
 
+type VersionEdge struct {
+	ParentID int64
+	NodeID   int64
+}
+
 type WorkerFingerprint struct {
 	Worker      string
 	Fingerprint string

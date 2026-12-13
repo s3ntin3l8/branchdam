@@ -292,6 +292,8 @@ func (s *Server) prepareMetadataExport(ctx context.Context, in *ExportMetadataIn
 		plan.selectionNodes = nodes
 		plan.total = int64(len(nodes))
 	} else {
+		// An export covers every matching file, not one row per version stack.
+		in.Stack = false
 		f, _, err := s.prepareAssetSearch(ctx, &in.ListAssetsInput)
 		if err != nil {
 			return exportPlan{}, err

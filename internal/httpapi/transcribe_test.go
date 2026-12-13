@@ -126,7 +126,7 @@ func TestListAssetsTranscriptMatch(t *testing.T) {
 
 	// A word only in the transcript finds the master and, through it, the
 	// proxy.
-	res := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=Hafen", cookie, nil))
+	res := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?q=Hafen&stack=false", cookie, nil))
 	require.EqualValues(t, 2, res.Total)
 	require.Len(t, res.Assets, 2)
 	byID := map[int64]int{}
@@ -145,7 +145,7 @@ func TestListAssetsTranscriptMatch(t *testing.T) {
 	// q= ANDs its terms across the whole transcript: "Wetter" is in the
 	// first segment and "Hafen" in the second, and both still match.
 	cross := getJSON[listOut](t, handler,
-		withSessionCookie(http.MethodGet, "/api/v1/assets?q=Wetter%20Hafen", cookie, nil))
+		withSessionCookie(http.MethodGet, "/api/v1/assets?q=Wetter%20Hafen&stack=false", cookie, nil))
 	require.EqualValues(t, 2, cross.Total)
 	require.Len(t, cross.Assets, 2)
 	for _, a := range cross.Assets {
