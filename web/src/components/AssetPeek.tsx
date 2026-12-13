@@ -3,13 +3,15 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Asset } from "../api/types";
+import type { Asset, AssetFrame, FrameSet } from "../api/types";
 import { useAssetPeople } from "../hooks/queries";
+import { useFrameFlip } from "../hooks/useFrameFlip";
 import { formatCamera } from "../lib/assetColumns";
 import { formatBytes } from "../lib/formatBytes";
 import { DETAILS_HEIGHT, matchStartMs, peekSize, placePeek, previewSource } from "../lib/peek";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
+import PeekFrames from "./PeekFrames";
 import Thumbnail from "./Thumbnail";
 
 const SHOWN_TAGS = 5;
@@ -64,7 +66,19 @@ function PeekVideo({ src, poster, startMs, onError }: { src: string; poster?: st
 
 const join = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
 
-function PeekDetails({ asset }: { asset: Asset }) {
+// "Timelapse · 240 frames · spanning 20:00", without the span when the first or
+// the last frame has no capture time.
+function frameSetSummary(set: FrameSet, frames: AssetFrame[]): string {
+  const first = frames[0]?.capturedAtUnix;
+  const last = frames.at(-1)?.capturedAtUnix;
+  return join([
+    set.kind === "panorama" ? "Panorama" : "Timelapse",
+    `${set.frameCount} frames`,
+    first !== undefined && last !== undefined && `spanning ${formatMediaTime((last - first) * 1000)}`,
+  ]);
+}
+
+function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) {
   const detail = useQuery({ queryKey: ["asset", asset.id], queryFn: () => api.getAsset(asset.id), staleTime: 60_000 });
   const people = useAssetPeople(asset.id);
   const a: Asset = { ...detail.data, ...asset };
@@ -81,7 +95,10 @@ function PeekDetails({ asset }: { asset: Asset }) {
         : a.graphStatus === "LINKED"
           ? "Linked"
           : undefined;
+  // A set's frames are companions too; the frame set summary counts those.
+  const companions = (a.companionCount ?? 0) - (a.frameSet?.foldedCount ?? 0);
   const media = join([
+    a.frameSet && frameSetSummary(a.frameSet, frames),
     camera,
     a.lensModel,
     a.displayWidth && a.displayHeight ? `${a.displayWidth}×${a.displayHeight}` : undefined,
@@ -97,7 +114,7 @@ function PeekDetails({ asset }: { asset: Asset }) {
     tags.length > 0 &&
       tags.slice(0, SHOWN_TAGS).join(", ") + (tags.length > SHOWN_TAGS ? ` +${tags.length - SHOWN_TAGS}` : ""),
     lineage,
-    a.companionCount ? `${a.companionCount} companion${a.companionCount === 1 ? "" : "s"}` : undefined,
+    companions > 0 && `${companions} companion${companions === 1 ? "" : "s"}`,
   ]);
 
   return (
@@ -132,11 +149,22 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
   // Fixed at open, so a refreshed row doesn't restart the download.
   const [source] = useState(() => previewSource(asset));
   const [startMs] = useState(() => matchStartMs(asset));
+  const flip = useFrameFlip(asset);
   const poster = asset.thumbState === "READY" ? api.thumbnailUrl(asset.id, thumbnailVersion(asset)) : undefined;
 
   useEffect(() => {
     if (pinned) ref.current?.focus({ preventScroll: true });
   }, [pinned, ref]);
+
+  const thumbnail = (
+    <Thumbnail
+      assetId={asset.id}
+      thumbState={asset.thumbState}
+      alt={asset.fileName}
+      version={thumbnailVersion(asset)}
+      className="h-full w-full object-contain"
+    />
+  );
 
   return createPortal(
     <div
@@ -150,6 +178,13 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onKeyDown={(e) => {
+        if (flip.manual && asset.frameSet && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          // Scrolling the page would close the peek.
+          e.preventDefault();
+          flip.step(e.key === "ArrowRight" ? 1 : -1);
+          return;
+        }
         if (e.key.toLowerCase() !== "p" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
         e.preventDefault();
         onClose();
@@ -157,20 +192,16 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
     >
       <div className="flex justify-center bg-neutral-950">
         <div data-testid="asset-peek-media" style={{ width: size.mediaWidth, height: size.mediaHeight }}>
-          {source.kind === "video" && !videoFailed ? (
+          {asset.frameSet ? (
+            <PeekFrames flip={flip}>{thumbnail}</PeekFrames>
+          ) : source.kind === "video" && !videoFailed ? (
             <PeekVideo src={source.url} poster={poster} startMs={startMs} onError={() => setVideoFailed(true)} />
           ) : (
-            <Thumbnail
-              assetId={asset.id}
-              thumbState={asset.thumbState}
-              alt={asset.fileName}
-              version={thumbnailVersion(asset)}
-              className="h-full w-full object-contain"
-            />
+            thumbnail
           )}
         </div>
       </div>
-      <PeekDetails asset={asset} />
+      <PeekDetails asset={asset} frames={flip.frames} />
     </div>,
     document.body,
   );

@@ -249,9 +249,10 @@ export async function settle({ page, scene }) {
     });
 
   // The asset peek is opened here rather than by scene steps: the merge base has no preview buttons, and is shot
-  // without one. An image (the ⓘ button) keeps the render deterministic. Last, as a scroll closes the peek.
+  // without one. A still keeps the render deterministic (a frame set's peek flips), and it is named so that the
+  // markers on other tiles don't change which one opens. Last, as a scroll closes the peek.
   if (scene.name === "assets-peek" || scene.name === "assets-grid-peek") {
-    const info = 'button:has(span:text-is("ⓘ"))';
+    const info = 'button[aria-label="Preview DSC01103.jpg"]';
     if (await page.locator(info).count()) {
       if (scene.name === "assets-peek") await page.locator(`[data-peek-anchor]:has(${info})`).first().hover();
       else await page.locator(info).first().click();
