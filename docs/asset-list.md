@@ -1,5 +1,7 @@
 # Asset list
 
+The list has a table and a grid view, see "Asset list views" below.
+
 ## Grouping
 
 `GET /api/v1/assets` accepts `groupBy` = `day`, `month`, `year`, `place` or
@@ -67,6 +69,40 @@ Takes the list's filter parameters (including `collection`), a required
 
 ## Asset list views
 
+The asset list has two views of the same list, a table and a grid. Filters,
+sort and selection are shared, and switching views keeps them.
+
+### Which view
+
+- `?view=grid` or `?view=table` names the view, so a shared link or a
+  collection opens in the same view.
+- Without it, the browser's last choice applies (`localStorage`), then a
+  server setting (`assetList.defaultView`, a follow-up), then the table.
+
+### Grid layout
+
+- Justified rows at each asset's real aspect ratio
+  (`web/src/lib/justifiedLayout.ts`). Every row fills the width, its height
+  scaled to fit, within about 25 % of the target. Only the last row is
+  left-aligned at the target height (with sections, the last row of each
+  section).
+  A row is never taller than 1.25 times the target: where the next asset is
+  too wide to join it, the row is capped and its tiles are cropped to fill
+  the width. A row holding very wide assets can still come out shorter
+  than that; it is not capped from below.
+- Aspect ratios are clamped to 1:3 to 3:1; a wider panorama is cropped.
+  An asset without a known size is laid out as 3:2.
+- Below 640 px wide: a fixed 3-column square grid.
+- The layout uses `displayWidth` and `displayHeight` from the list response,
+  so it doesn't move when thumbnails load.
+
+### Tile size
+
+A row-height slider with minus and plus buttons: 100 to 400 px in steps of
+20, default 180. It is stored per browser, not in the URL; a server default
+(`assetList.defaultRowHeightPx`) is a follow-up. Large rows can look soft, see
+"Thumbnail size".
+
 ### Thumbnail size
 
 Thumbnails are 512 px on the long edge by default. For a 3:2 photo on a 2x screen, that is sharp
@@ -74,3 +110,42 @@ up to a row height of about 170 px; larger rows look soft. To keep them sharp, r
 `thumbnails.maxEdgePx` (Settings -> Thumbnails, for example to 1024) and restart. Existing
 thumbnails are regenerated in the background, at roughly 3-4x the disk space of 512
 (see [configuration.md](configuration.md#thumbnail-size)).
+
+### Tiles
+
+- Always: a duration badge on video and audio (`m:ss` or `h:mm:ss`), problem
+  markers (`MISSING`, `NEEDS_REVIEW`, metadata conflict) and a companion
+  count. The list response carries `hasMetadataConflicts` and
+  `companionCount` for this; trashed and archived companions aren't counted.
+- On hover or focus: file name, capture time, quality score and the selection
+  checkbox. Screens without hover show the checkbox always.
+- During a search: a one-line strip with the table's match snippet.
+
+### Paging and scrolling
+
+- The grid scrolls endlessly, loading 100 assets at a time. The table keeps
+  its pages.
+- Only the rows near the viewport are mounted.
+- A live update refetches every loaded grid page, one request at a time, and
+  once more if a fetch was already running. The cost grows with how far the
+  grid has been scrolled (2,000 loaded assets are 20 requests per refresh),
+  unlike the table's single page.
+- A filter or sort change starts at the top. Browser back from an asset
+  restores the scroll position and the loaded pages.
+
+### Selection
+
+The grid uses the table's selection, bulk bar and "select all matching", which
+means everything that matches, not only the loaded tiles. A checkbox toggles a
+tile; once something is selected, a click on a tile toggles it instead of
+opening it.
+
+### Planned
+
+- Sections by day, month, year, place or camera, with a timeline scrubber for
+  date sections. Sections follow the sort (see "Grouping" above).
+- Keyboard navigation and shift-click ranges.
+- A server-wide default view, sections and row height.
+- Grouping by person, later. No grouping by collection: a collection is a
+  saved filter, so grouping by it would run every filter per asset and repeat
+  assets across sections.

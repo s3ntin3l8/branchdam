@@ -42,7 +42,7 @@ const BODIES = [
   { make: "FUJIFILM", model: "X-T5", serial: "2KQ04117", lens: "XF16-55mmF2.8 R LM WR", ext: "RAF" },
 ];
 
-function landscape(file, palette, seed, grade = "") {
+function landscape(file, palette, seed, grade = "", size = "1200x800") {
   const [top, bot, sun, h1, h2] = PALETTES[palette];
   const sx = 0.25 + 0.5 * ((seed * 0.37) % 1);
   const sy = 0.34 + 0.14 * ((seed * 0.53) % 1);
@@ -58,7 +58,7 @@ function landscape(file, palette, seed, grade = "") {
   const filters = [`geq=r='${channel(0)}':g='${channel(1)}':b='${channel(2)}'`, "noise=alls=3:allf=t"];
   if (grade) filters.push(grade);
   execFileSync("ffmpeg", [
-    "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=s=1200x800:c=black",
+    "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=s=${size}:c=black`,
     "-vf", filters.join(","), "-frames:v", "1", "-q:v", "4", file,
   ]);
 }
@@ -189,6 +189,21 @@ export function generateMedia(roots) {
     rmSync(still, { force: true });
     counts.proxy++;
   }
+
+  // Shapes the justified grid has to cope with: a portrait photo, a panorama wider than 3:1 and a 16:9
+  // video. No camera metadata, GPS or shared stem, so none of them joins a version graph or the map.
+  const socialDir = path.join(roots.exports, "social");
+  mkdirSync(socialDir, { recursive: true });
+  landscape(path.join(socialDir, "ridge-portrait.jpg"), "dusk", 1501, "", "800x1200");
+  landscape(path.join(socialDir, "valley-panorama.jpg"), "alpine", 1502, "", "2400x600");
+  const trailStill = path.join(socialDir, ".trail-frame.jpg");
+  landscape(trailStill, "desert", 1503, "", "1280x720");
+  execFileSync("ffmpeg", [
+    "-loglevel", "error", "-y", "-loop", "1", "-t", "4", "-i", trailStill,
+    "-vf", "format=yuv420p", "-c:v", "libx264", "-r", "24",
+    path.join(socialDir, "trailhead-walkthrough.mp4"),
+  ]);
+  rmSync(trailStill, { force: true });
 
   // A DJI drone clip + .srt flight telemetry sidecar at an isolated coordinate
   // so it renders as a single-asset marker on /map and carries a full flight track.

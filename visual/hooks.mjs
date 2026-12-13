@@ -13,6 +13,20 @@ const BLANK_TILE_PNG = Buffer.from(
 );
 
 export async function beforeScene({ context, scene }) {
+  if (scene.name === "assets-grid-selected") {
+    // Problem markers on narrow tiles, next to their selection checkboxes. The demo's one portrait photo sorts below
+    // the rows the grid mounts for the shot, so give the first two tiles (the ones the scene selects) its shape.
+    await context.route(/\/api\/v1\/assets\?/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const assets = body.assets.map((a, i) =>
+        i < 2
+          ? { ...a, displayWidth: 800, displayHeight: 1200, graphStatus: "NEEDS_REVIEW", hasMetadataConflicts: true }
+          : a,
+      );
+      await route.fulfill({ response, json: { ...body, assets } });
+    });
+  }
   if (scene.name === "storage-health") {
     // Exercise the watcher warnings without making the demo's filesystem watcher fail.
     await context.route("**/api/v1/storage-health", async (route) => {
@@ -159,6 +173,16 @@ export async function settle({ page, scene }) {
     // The merge base has no conflict disclosure.
     const chip = page.getByText("3 metadata conflicts", { exact: true });
     if (await chip.isVisible()) await chip.click();
+  }
+
+  // The asset grid sits below the filter panel inside <main>: bring it (or the bulk bar above it) into the frame.
+  // Its rows are windowed, so this happens before the wait for the images.
+  if (scene.name.startsWith("assets-grid")) {
+    const tile = page.locator('[data-testid="asset-tile"]').first();
+    await tile.waitFor();
+    const bar = page.locator('[aria-label="Bulk selection actions"]');
+    const top = (await bar.count()) ? bar : tile.locator("xpath=..");
+    await top.evaluate((el) => el.scrollIntoView({ block: "start" }));
   }
 
   // Thumbnails are lazy (`loading="lazy"`) and fade in. A full-page shot would catch the ones below the fold unloaded,

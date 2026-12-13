@@ -531,6 +531,40 @@ type assetDTO struct {
 	DisplayWidth  int     `json:"displayWidth,omitempty"`
 	DisplayHeight int     `json:"displayHeight,omitempty"`
 	DurationSec   float64 `json:"durationSec,omitempty"`
+	// HasMetadataConflicts is true when the file and its sidecar disagree on
+	// a value, and CompanionCount is the number of companion files folded
+	// under the asset. Filled by the asset list only; omitted when false/zero.
+	HasMetadataConflicts bool  `json:"hasMetadataConflicts,omitempty"`
+	CompanionCount       int64 `json:"companionCount,omitempty"`
+}
+
+// tileMarkers returns, for the given nodes, which have a metadata conflict
+// and how many companions each has, in two batched queries.
+func tileMarkers(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]bool, map[int64]int64, error) {
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	conflictIDs, err := q.ListMetadataConflictIDs(ctx, string(raw))
+	if err != nil {
+		return nil, nil, err
+	}
+	conflicts := make(map[int64]bool, len(conflictIDs))
+	for _, id := range conflictIDs {
+		conflicts[id] = true
+	}
+	rows, err := q.ListCompanionCounts(ctx, string(raw))
+	if err != nil {
+		return nil, nil, err
+	}
+	companions := make(map[int64]int64, len(rows))
+	for _, r := range rows {
+		companions[r.ParentID] = r.Companions
+	}
+	return conflicts, companions, nil
 }
 
 // orphanedCompanionIDs returns the subset of ids that are orphaned companions
@@ -924,6 +958,10 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list orphaned companions", err)
 	}
+	conflicts, companions, err := tileMarkers(ctx, s.db.Reader, ids)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list asset markers", err)
+	}
 
 	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, in.Q)
 	if err != nil {
@@ -940,6 +978,8 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		out.Body.Assets[i] = toAssetDTO(r)
 		setDisplayMetadata(&out.Body.Assets[i], display[r.ID])
 		out.Body.Assets[i].OrphanedCompanion = orphans[r.ID]
+		out.Body.Assets[i].HasMetadataConflicts = conflicts[r.ID]
+		out.Body.Assets[i].CompanionCount = companions[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
 			out.Body.Assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
 		}
