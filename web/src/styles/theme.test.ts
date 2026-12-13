@@ -167,6 +167,7 @@ describe("theme.css dual-theme contract", () => {
     "--graph-edge-proxy",
     "--graph-edge-sidecar",
     "--graph-edge-duplicate",
+    "--graph-edge-frame",
     "--graph-edge-default",
     "--graph-text",
   ];
@@ -235,11 +236,17 @@ describe("theme.css dual-theme contract", () => {
     "--graph-edge-proxy",
     "--graph-edge-sidecar",
     "--graph-edge-duplicate",
+    "--graph-edge-frame",
   ];
 
   for (const token of themeInvariantTokens) {
     it(`${token} stays constant across themes (category identity)`, () => {
       expect(darkTokens.get(token)).toBe(lightTokens.get(token));
+    });
+    // Equal strings say nothing about an undeclared var() target.
+    it(`${token} resolves to a hex declared in theme.css`, () => {
+      expect(() => resolveHex(darkTokens.get(token)!, darkTokens)).not.toThrow();
+      expect(() => resolveHex(lightTokens.get(token)!, lightTokens)).not.toThrow();
     });
   }
 

@@ -8,6 +8,7 @@ const relColor: Record<string, string> = {
   PROXY_OF: "var(--graph-edge-proxy)",
   PROJECT_SIDECAR: "var(--graph-edge-sidecar)",
   DUPLICATE_OF: "var(--graph-edge-duplicate)",
+  FRAME_OF: "var(--graph-edge-frame)",
 };
 
 // edgeVisual is how the lineage graph draws one edge. The relationship type

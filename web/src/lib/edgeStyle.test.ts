@@ -12,6 +12,11 @@ describe("edgeVisual", () => {
     }
   });
 
+  it("gives a frame-set edge its own colour", () => {
+    const v = edgeVisual({ ...base, relationshipType: "FRAME_OF", reviewState: "CONFIRMED" });
+    expect(v.style.stroke).toBe("var(--graph-edge-frame)");
+  });
+
   it("dashes and labels an unreviewed edge", () => {
     const v = edgeVisual({ ...base, reviewState: "NEEDS_REVIEW" }, 2);
     expect(v.style.strokeDasharray).toBe("6 4");

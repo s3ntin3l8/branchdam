@@ -820,6 +820,7 @@ function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                 id="manual-link-relationship"
                 value={relType}
                 onChange={(e) => setRelType(e.target.value as EdgeAuditEntry["relationshipType"])}
+                aria-describedby={relType === "FRAME_OF" ? "manual-link-frame-hint" : undefined}
                 className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-neutral-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
                 <option value="DERIVED_FROM">DERIVED_FROM</option>
@@ -827,7 +828,13 @@ function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                 <option value="PROXY_OF">PROXY_OF</option>
                 <option value="PROJECT_SIDECAR">PROJECT_SIDECAR</option>
                 <option value="DUPLICATE_OF">DUPLICATE_OF</option>
+                <option value="FRAME_OF">FRAME_OF</option>
               </select>
+              {relType === "FRAME_OF" && (
+                <p id="manual-link-frame-hint" className="mt-1 text-xs text-neutral-400">
+                  Source must be the set&apos;s first frame; target is another frame of that set.
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
