@@ -107,7 +107,7 @@ describe("AssetListPage search and sort", () => {
     renderAt("/assets?q=Strand");
 
     const link = await screen.findByRole("link", { name: "At 1:42 · “Wir fliegen jetzt über den Strand.”" });
-    expect(link).toHaveAttribute("href", "/assets/1?startMs=102500");
+    expect(link).toHaveAttribute("href", expect.stringMatching(/^\/assets\/1\?startMs=102500&ctx=/));
   });
 
   it("sends picked capture days as local-midnight instants, with rating and label", async () => {

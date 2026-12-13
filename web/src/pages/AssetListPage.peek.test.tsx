@@ -281,7 +281,7 @@ describe("asset peek", () => {
     ]) {
       expect(peek()).toHaveTextContent(text);
     }
-    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/assets/1");
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", expect.stringMatching(/^\/assets\/1\?ctx=/));
 
     vi.mocked(api.getAssetPeople).mockResolvedValue({ people: [] });
     fireEvent.click(button("photo2.jpg"));

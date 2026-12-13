@@ -153,6 +153,13 @@
       "settle": "text=Multi-hop Lineage Graph"
     },
     {
+      "name": "asset-detail-stepping",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "table tbody tr:first-child a[href^=\"/assets/\"]" }],
+      "settle": "[data-testid=list-position]"
+    },
+    {
       "name": "asset-flight-path",
       "path": "/assets?q=DJI_0001.mp4",
       "tags": ["presentation", "check", "audit"],
