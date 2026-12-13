@@ -26,6 +26,11 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (s.node_id IS NULL
        OR s.model <> ?1
        OR s.version <> ?2
@@ -94,6 +99,15 @@ func (q *Queries) DeleteClipFramesForNode(ctx context.Context, nodeID int64) err
 	return err
 }
 
+const deleteClipScanState = `-- name: DeleteClipScanState :exec
+DELETE FROM clip_scan_state WHERE node_id = ?1
+`
+
+func (q *Queries) DeleteClipScanState(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteClipScanState, nodeID)
+	return err
+}
+
 const insertClipFrame = `-- name: InsertClipFrame :exec
 INSERT INTO node_clip_frames (node_id, frame_ms, embedding, model) VALUES (?1, ?2, ?3, ?4)
 `
@@ -113,6 +127,53 @@ func (q *Queries) InsertClipFrame(ctx context.Context, arg InsertClipFrameParams
 		arg.Model,
 	)
 	return err
+}
+
+const listClipFrameSetLeftovers = `-- name: ListClipFrameSetLeftovers :many
+SELECT n.id FROM media_nodes n
+WHERE n.id > ?1
+  AND (EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF'))
+  AND (EXISTS (SELECT 1 FROM clip_scan_state s WHERE s.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM node_clip_frames c WHERE c.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM node_metadata qv
+                  WHERE qv.node_id = n.id AND qv.source = 'internal'
+                    AND qv.key = 'quality:version'))
+ORDER BY n.id
+LIMIT ?2
+`
+
+type ListClipFrameSetLeftoversParams struct {
+	AfterID int64
+	Lim     int64
+}
+
+// Set frames (same test as ListClipScanCandidates leaves out) that still
+// have vectors, a scan state or quality scores from before they joined.
+func (q *Queries) ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFrameSetLeftoversParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listClipFrameSetLeftovers, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listClipFrames = `-- name: ListClipFrames :many
@@ -178,6 +239,11 @@ WHERE n.id > ?3
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (s.node_id IS NULL
        OR s.model <> ?1
        OR s.version <> ?2
@@ -220,6 +286,9 @@ type ListClipScanCandidatesRow struct {
 // is not quality_version. clip_current says its CLIP scan is already
 // settled for this stamp, model, and version, so the worker recomputes only
 // the quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
+// The frames of a timelapse or panorama set (targets of an active FRAME_OF
+// edge that is not REJECTED) are left out: near-identical stills. The first
+// frame stays, so a search still finds the set and it has one quality score.
 func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClipScanCandidates,
 		arg.Model,

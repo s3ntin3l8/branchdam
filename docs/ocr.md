@@ -70,7 +70,11 @@ does not change.
 ## What the worker does
 
 The worker (`internal/ocr`) runs every five minutes and when a setting
-changes. For each live video or still that has no current scan:
+changes. It skips timelapse and panorama sets whole: the first frame and every
+frame joined to it by an active `FRAME_OF` edge that is not `REJECTED`. A frame
+read before its set formed loses its lines, scan state and slate proposal on the
+next pass; a frame rejected from its set is read again. For each other live video
+or still that has no current scan:
 
 - **Video**: samples the first five seconds densely (one frame per second;
   slates are usually at the head), then one frame every thirty seconds,

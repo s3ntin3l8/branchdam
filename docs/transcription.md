@@ -138,7 +138,7 @@ signed-in person. The asset page's "Processing" row shows it; a failed chip link
 |---|---|
 | `done`, `failed`, `skipped` | The stored outcome, as is, with its reason. `updatedAt` (unix seconds) is set for `done` and `failed`. A summary the user removed is `skipped` with reason `removed`. |
 | `pending` | The asset is a candidate, the worker is on, and there is no result yet (or the stored summary is for an older transcript). |
-| `notApplicable` | The asset is outside the worker's candidate rules, such as a still image for transcription, or a proxy for faces and smart search (covered through its master). |
+| `notApplicable` | The asset is outside the worker's candidate rules, such as a still image for transcription, a proxy for faces and smart search (covered through its master), or a timelapse or panorama set member a worker skips. |
 | `disabled` | The worker's setting is off (the same checks the worker runs: `enabled` plus its engine URL and model; summaries also need `llm.summaries.enabled`). A disabled worker never reads as `pending`. A stored result is still reported as it is. |
 
 A proxy has no transcript or OCR scan of its own, so it reports its master's, with reason

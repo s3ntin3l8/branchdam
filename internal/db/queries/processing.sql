@@ -69,6 +69,9 @@ WHERE state = 'FAILED' AND node_id IN (
             AND e.relationship_type IN ('PROXY_OF')));
 
 -- name: CountFailedOcr :one
+-- Failed scans of a skipped frame set are not retried and do not count as
+-- failures (CountFailedOcr, ListFailedOcr, RetryOcr match
+-- ListOcrScanCandidates).
 SELECT COUNT(*)
 FROM ocr_scans o
 JOIN media_nodes n ON n.id = o.node_id
@@ -83,7 +86,17 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-        AND e.relationship_type IN ('PROXY_OF'));
+        AND e.relationship_type IN ('PROXY_OF'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF');
 
 -- name: ListFailedOcr :many
 SELECT n.id AS node_id, n.file_path,
@@ -104,6 +117,16 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type IN ('PROXY_OF'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
 ORDER BY n.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 
@@ -124,9 +147,22 @@ WHERE state = 'FAILED' AND node_id IN (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-            AND e.relationship_type IN ('PROXY_OF')));
+            AND e.relationship_type IN ('PROXY_OF'))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges f
+          WHERE f.target_node_id = n.id AND f.is_active = 1
+            AND f.review_state <> 'REJECTED'
+            AND f.relationship_type = 'FRAME_OF')
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges f
+          WHERE f.source_node_id = n.id AND f.is_active = 1
+            AND f.review_state <> 'REJECTED'
+            AND f.relationship_type = 'FRAME_OF'));
 
 -- name: CountFailedClip :one
+-- Failed scans of a skipped frame (FRAME_OF target) are not retried and do
+-- not count as failures (CountFailedClip, ListFailedClip, RetryClip match
+-- ListClipScanCandidates).
 SELECT COUNT(*)
 FROM clip_scan_state s
 JOIN media_nodes n ON n.id = s.node_id
@@ -146,7 +182,12 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-        AND e.relationship_type IN ('PROXY_OF'));
+        AND e.relationship_type IN ('PROXY_OF'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF');
 
 -- name: ListFailedClip :many
 SELECT n.id AS node_id, n.file_path,
@@ -172,6 +213,11 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type IN ('PROXY_OF'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
 ORDER BY n.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 
@@ -197,9 +243,17 @@ WHERE state = 'FAILED' AND node_id IN (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-            AND e.relationship_type IN ('PROXY_OF')));
+            AND e.relationship_type IN ('PROXY_OF'))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges f
+          WHERE f.target_node_id = n.id AND f.is_active = 1
+            AND f.review_state <> 'REJECTED'
+            AND f.relationship_type = 'FRAME_OF'));
 
 -- name: CountFailedFace :one
+-- Failed scans of a skipped frame set are not retried and do not count as
+-- failures (CountFailedFace, ListFailedFace, RetryFace match
+-- ListFaceScanCandidates).
 SELECT COUNT(*)
 FROM face_scan_state s
 JOIN media_nodes n ON n.id = s.node_id
@@ -220,7 +274,17 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'));
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF');
 
 -- name: ListFailedFace :many
 SELECT n.id AS node_id, n.file_path,
@@ -247,6 +311,16 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
 ORDER BY n.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 
@@ -273,7 +347,17 @@ WHERE state = 'FAILED' AND node_id IN (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-            AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT')));
+            AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges f
+          WHERE f.target_node_id = n.id AND f.is_active = 1
+            AND f.review_state <> 'REJECTED'
+            AND f.relationship_type = 'FRAME_OF')
+      AND NOT EXISTS (
+          SELECT 1 FROM media_edges f
+          WHERE f.source_node_id = n.id AND f.is_active = 1
+            AND f.review_state <> 'REJECTED'
+            AND f.relationship_type = 'FRAME_OF'));
 
 -- name: CountFailedSummary :one
 SELECT COUNT(*)
@@ -493,10 +577,11 @@ SELECT
     CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
                AND x.ext IN (SELECT value FROM json_each(CAST(sqlc.arg('transcribe_exts') AS TEXT)))
               THEN 1 ELSE 0 END AS INTEGER) AS transcribe,
-    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_set_first = 0 AND x.is_set_frame = 0
                AND x.ext IN (SELECT value FROM json_each(CAST(sqlc.arg('ocr_exts') AS TEXT)))
               THEN 1 ELSE 0 END AS INTEGER) AS ocr,
     CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_final_export = 0
+               AND x.is_set_first = 0 AND x.is_set_frame = 0
                AND x.tier <> 'TIER2_EXPORTS'
                AND x.ext IN (
                    'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
@@ -504,7 +589,7 @@ SELECT
                    'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
                    '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
               THEN 1 ELSE 0 END AS INTEGER) AS faces,
-    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_set_frame = 0
                AND x.ext IN (
                    'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
                    'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
@@ -527,7 +612,17 @@ FROM (
             SELECT 1 FROM media_edges e
             WHERE e.target_node_id = n.id AND e.is_active = 1
               AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-              AND e.relationship_type = 'FINAL_EXPORT') AS INTEGER) AS is_final_export
+              AND e.relationship_type = 'FINAL_EXPORT') AS INTEGER) AS is_final_export,
+        CAST(EXISTS (
+            SELECT 1 FROM media_edges f
+            WHERE f.source_node_id = n.id AND f.is_active = 1
+              AND f.review_state <> 'REJECTED'
+              AND f.relationship_type = 'FRAME_OF') AS INTEGER) AS is_set_first,
+        CAST(EXISTS (
+            SELECT 1 FROM media_edges f
+            WHERE f.target_node_id = n.id AND f.is_active = 1
+              AND f.review_state <> 'REJECTED'
+              AND f.relationship_type = 'FRAME_OF') AS INTEGER) AS is_set_frame
     FROM media_nodes n
     JOIN storage_locations l ON l.id = n.storage_location_id
     WHERE n.id = sqlc.arg('node_id')

@@ -13,6 +13,9 @@
 -- clip skipped by a cap became eligible after the live frame cap grew or
 -- the live confidence threshold dropped; a FAILED scan is retried until it
 -- has failed max_attempts times for the same stamp.
+-- Timelapse and panorama sets are left out whole (first frame and frames,
+-- any active FRAME_OF edge that is not REJECTED): reading hundreds of
+-- near-identical stills is hours of work for nothing.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN o.state = 'FAILED'
@@ -30,6 +33,16 @@ WHERE n.id > sqlc.arg('after_id')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (o.node_id IS NULL
        OR o.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (o.state = 'FAILED' AND o.attempts < sqlc.arg('max_attempts'))
@@ -53,6 +66,16 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (o.node_id IS NULL
        OR o.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (o.state = 'FAILED' AND o.attempts < sqlc.arg('max_attempts'))
@@ -109,3 +132,26 @@ SELECT CAST(ocr_fts.rowid AS INTEGER) AS node_id,
        CAST(rank AS REAL) AS score
 FROM ocr_fts
 WHERE ocr_fts MATCH CAST(sqlc.arg('fts_query') AS TEXT);
+
+-- name: ListOcrFrameSetLeftovers :many
+-- Set members (same test as ListOcrScanCandidates leaves out) that still
+-- have a scan or lines from before they joined the set.
+SELECT n.id FROM media_nodes n
+WHERE n.id > sqlc.arg('after_id')
+  AND (EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+       OR EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF'))
+  AND (EXISTS (SELECT 1 FROM ocr_scans o WHERE o.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM ocr_lines ol WHERE ol.node_id = n.id))
+ORDER BY n.id
+LIMIT sqlc.arg('lim');
+
+-- name: DeleteOcrScan :exec
+DELETE FROM ocr_scans WHERE node_id = ?1;
