@@ -147,6 +147,20 @@ describe("AssetListPage columns with inline editing", () => {
     expect(api.putAssetField).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a pointer pick replace a label stepped to from the keyboard", async () => {
+    vi.mocked(api.putAssetField).mockReturnValue(new Promise(() => {}));
+    show(["label"]);
+    const menu = await screen.findByRole("combobox", { name: "Label for DJI_0042.MP4" });
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.change(menu, { target: { value: "Yellow" } });
+    fireEvent.pointerDown(menu);
+    fireEvent.change(menu, { target: { value: "Blue" } });
+    fireEvent.blur(menu);
+    await waitFor(() => expect(menu).toHaveValue("Blue"));
+    expect(api.putAssetField).toHaveBeenCalledTimes(1);
+    expect(api.putAssetField).toHaveBeenCalledWith(7, "label", "Blue");
+  });
+
   it("removes a tag chip", async () => {
     vi.mocked(api.deleteAssetTag).mockImplementation(async () => {
       listed = { ...listed, tags: ["sunset"] };

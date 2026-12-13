@@ -101,7 +101,12 @@ export function LabelCell({ asset, canEdit, onError }: EditorProps) {
       <select
         aria-label={`Label for ${asset.fileName}`}
         value={draft ?? current}
-        onChange={(e) => (byKeyboard.current ? setDraft(e.target.value) : write(e.target.value))}
+        onChange={(e) => {
+          if (byKeyboard.current) return setDraft(e.target.value);
+          // A pointer pick replaces a draft, or blur would write it over.
+          setDraft(null);
+          write(e.target.value);
+        }}
         onKeyDown={(e) => {
           byKeyboard.current = true;
           if (e.key === "Enter") commit();
