@@ -80,3 +80,24 @@ func TestRenderPathFrameSetFixture(t *testing.T) {
 		}
 	}
 }
+
+func TestFrameSetMember(t *testing.T) {
+	for _, tc := range []struct {
+		folder, file string
+		want         FrameInfo
+	}{
+		{"001_0189", "TIMELAPSE_0012.JPG", FrameInfo{"timelapse", "001_0189", 12}},
+		{"001_0023", "pano_0001.dng", FrameInfo{"panorama", "001_0023", 1}},
+		{"timelapse_DJI-Pocket-3_001_0189", "TIMELAPSE_0007.JPG", FrameInfo{"timelapse", "001_0189", 7}},
+		{"panorama_unknown_camera_001_0023", "PANO_0002_1.JPG", FrameInfo{"panorama", "001_0023", 2}},
+		{"001_0189", "TIMELAPSE_0001.XMP", FrameInfo{}},
+		{"001_0189", "TIMELAPSE_0001.MP4", FrameInfo{}},
+		{"DJI_001", "DJI_20260801120000_0011_D.JPG", FrameInfo{}},
+		{"DJI_001", "TIMELAPSE_0001.JPG", FrameInfo{}},
+	} {
+		got, ok := FrameSetMember(tc.folder, tc.file)
+		if got != tc.want || ok != (tc.want != FrameInfo{}) {
+			t.Errorf("FrameSetMember(%q, %q) = %+v, %v; want %+v", tc.folder, tc.file, got, ok, tc.want)
+		}
+	}
+}

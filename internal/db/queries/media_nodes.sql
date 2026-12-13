@@ -1711,6 +1711,8 @@ WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
 -- lifecycle state.
 -- Process .aac last so trash checks a shared audio companion after its
 -- other video parent (.lrf) has been trashed in the same cascade.
+-- For the same reason a companion with companions of its own goes first: a
+-- frame a person confirmed under an earlier first frame has both as parents.
 SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_name, n.file_ext,
        n.size_bytes, n.mtime_unix, n.fast_hash, n.full_hash, n.phash,
        n.indexing_status, n.graph_status, n.lifecycle_state, n.superseded_by,
@@ -1722,7 +1724,9 @@ SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_na
 FROM media_nodes n
 JOIN companion_nodes AS comp ON comp.node_id = n.id
 WHERE comp.parent_id = ?1
-ORDER BY lower(ltrim(n.file_ext, '.')) = 'aac', n.id;
+ORDER BY lower(ltrim(n.file_ext, '.')) = 'aac',
+         EXISTS (SELECT 1 FROM companion_nodes AS own WHERE own.parent_id = n.id) DESC,
+         n.id;
 
 -- name: HasOtherLiveCompanionParent :one
 -- Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent

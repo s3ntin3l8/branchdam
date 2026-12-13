@@ -95,3 +95,35 @@ INSERT INTO media_edges (
     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
 )
 ON CONFLICT (source_node_id, target_node_id, relationship_type) DO NOTHING;
+
+-- name: ListFrameDirNodes :many
+-- The nodes whose file_path starts with a directory prefix: path_from is
+-- "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
+-- LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
+-- subdirectories are included; the caller compares the parent directory.
+SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by
+FROM media_nodes
+-- The unary "+" keeps the planner on the file_path index: the location index
+-- would walk the whole location.
+WHERE +storage_location_id = sqlc.arg(storage_location_id)
+  AND file_path >= sqlc.arg(path_from)
+  AND file_path < sqlc.arg(path_to)
+ORDER BY id;
+
+-- name: ListFrameEdges :many
+-- Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
+SELECT *
+FROM media_edges
+WHERE relationship_type = 'FRAME_OF'
+  AND (source_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+       OR target_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT))))
+ORDER BY id;
+
+-- name: DeactivateFrameEdge :exec
+-- Retires a resolver-written frame edge when its set moves to a new first
+-- frame or the frame leaves the set. A human decision is never touched.
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id = ?1
+  AND relationship_type = 'FRAME_OF'
+  AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW');

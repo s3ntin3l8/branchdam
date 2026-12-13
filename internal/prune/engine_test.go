@@ -370,6 +370,7 @@ func TestPlanOnlyFollowsCacheRelationships(t *testing.T) {
 		{"DUPLICATE_OF", true},
 		{"PROJECT_SIDECAR", false},
 		{"FINAL_EXPORT", false},
+		{"FRAME_OF", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.rel, func(t *testing.T) {

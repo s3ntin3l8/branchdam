@@ -448,7 +448,8 @@ type ListDerivedTagLineageRow struct {
 // (master -> render -> export -> proxy). The walk starts from every
 // non-lineage row on a live node. A node reachable from several parents
 // gets the union; origin_id is the originating node (lowest id on a tie).
-// A hidden tag stops the copy at that node and below it. UNION (not UNION
+// FRAME_OF is left out on purpose: the frames of a set do not take the first
+// frame's tags. A hidden tag stops the copy at that node and below it. UNION (not UNION
 // ALL) ends a cycle: nothing enforces a DAG.
 func (q *Queries) ListDerivedTagLineage(ctx context.Context) ([]ListDerivedTagLineageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDerivedTagLineage)

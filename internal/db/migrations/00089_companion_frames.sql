@@ -1,0 +1,56 @@
+-- Frames of a timelapse or panorama set fold under the set's first frame
+-- (docs/schema.md "Companion files").
+
+-- +goose Up
+DROP VIEW companion_nodes;
+DROP VIEW companion_edges;
+
+CREATE VIEW companion_edges AS
+SELECT e.id AS edge_id,
+       e.target_node_id AS node_id,
+       e.source_node_id AS parent_id,
+       e.is_active,
+       e.review_state
+FROM media_edges e
+JOIN media_nodes n ON n.id = e.target_node_id
+JOIN media_nodes pn ON pn.id = e.source_node_id
+WHERE (e.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
+   OR (e.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')
+   OR (e.relationship_type = 'DERIVED_FROM' AND lower(ltrim(n.file_ext, '.')) = 'aac'
+       AND lower(ltrim(pn.file_ext, '.')) IN (
+         '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+         'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'))
+   -- A frame folds only on an accepted or human-decided edge: a NEEDS_REVIEW
+   -- proposal must not hide a photo. REJECTED stays for version carry-over;
+   -- companion_nodes drops it.
+   OR (e.relationship_type = 'FRAME_OF' AND e.review_state <> 'NEEDS_REVIEW');
+
+CREATE VIEW companion_nodes AS
+SELECT node_id, parent_id
+FROM companion_edges
+WHERE is_active = 1 AND review_state <> 'REJECTED';
+
+-- +goose Down
+DROP VIEW companion_nodes;
+DROP VIEW companion_edges;
+
+CREATE VIEW companion_edges AS
+SELECT e.id AS edge_id,
+       e.target_node_id AS node_id,
+       e.source_node_id AS parent_id,
+       e.is_active,
+       e.review_state
+FROM media_edges e
+JOIN media_nodes n ON n.id = e.target_node_id
+JOIN media_nodes pn ON pn.id = e.source_node_id
+WHERE (e.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('srt', 'lrf'))
+   OR (e.relationship_type = 'PROJECT_SIDECAR' AND lower(ltrim(n.file_ext, '.')) = 'xmp')
+   OR (e.relationship_type = 'DERIVED_FROM' AND lower(ltrim(n.file_ext, '.')) = 'aac'
+       AND lower(ltrim(pn.file_ext, '.')) IN (
+         '3gp', 'ari', 'avi', 'braw', 'crm', 'flv', 'lrf', 'm2ts', 'm4v', 'mkv',
+         'mov', 'mp4', 'mpeg', 'mpg', 'mts', 'mxf', 'r3d', 'ts', 'webm', 'wmv'));
+
+CREATE VIEW companion_nodes AS
+SELECT node_id, parent_id
+FROM companion_edges
+WHERE is_active = 1 AND review_state <> 'REJECTED';

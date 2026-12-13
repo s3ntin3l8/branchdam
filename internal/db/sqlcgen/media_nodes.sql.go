@@ -1475,13 +1475,17 @@ SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_na
 FROM media_nodes n
 JOIN companion_nodes AS comp ON comp.node_id = n.id
 WHERE comp.parent_id = ?1
-ORDER BY lower(ltrim(n.file_ext, '.')) = 'aac', n.id
+ORDER BY lower(ltrim(n.file_ext, '.')) = 'aac',
+         EXISTS (SELECT 1 FROM companion_nodes AS own WHERE own.parent_id = n.id) DESC,
+         n.id
 `
 
 // Returns the companion nodes of parent ?1 (view companion_nodes), in any
 // lifecycle state.
 // Process .aac last so trash checks a shared audio companion after its
 // other video parent (.lrf) has been trashed in the same cascade.
+// For the same reason a companion with companions of its own goes first: a
+// frame a person confirmed under an earlier first frame has both as parents.
 func (q *Queries) ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error) {
 	rows, err := q.db.QueryContext(ctx, listCompanionsOfNode, parentID)
 	if err != nil {
