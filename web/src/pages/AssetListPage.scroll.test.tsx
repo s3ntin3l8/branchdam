@@ -82,6 +82,7 @@ function scrollTo(top: number) {
 type Router = ReturnType<typeof renderApp>["router"];
 const go = (router: Router, to: string | number) =>
   act(async () => {
+    // The branches narrow `to` for navigate's two overloads.
     if (typeof to === "number") await router.navigate(to);
     else await router.navigate(to);
   });
@@ -145,6 +146,18 @@ describe("AssetListPage scroll position", () => {
     await go(router, 1);
     await row(51);
     expect(main().scrollTop).toBe(300);
+  });
+
+  it("starts at the top when a filter changes", async () => {
+    renderApp();
+    await row(1);
+    await userEvent.click(screen.getByRole("button", { name: /More filters/ }));
+    scrollTo(640);
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Colour label" }), "Red");
+    await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Red" })));
+    await row(1);
+    expect(main().scrollTop).toBe(0);
   });
 
   it("returns to the top on Back to an entry that was never scrolled", async () => {

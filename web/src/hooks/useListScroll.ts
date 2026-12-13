@@ -84,7 +84,12 @@ export function useListScroll(ref: RefObject<Element | null>, { grid, ready }: L
     // An entry can be left without ever scrolling, after a view switch.
     save();
     // Capture: the scrolling element is <main>, and scroll doesn't bubble.
-    window.addEventListener("scroll", save, true);
-    return () => window.removeEventListener("scroll", save, true);
+    // Other elements' scrolls (the table's sideways one, a dialog's) don't
+    // move it. The document's own scroll events target the document.
+    const onScroll = ({ target }: Event) => {
+      if (target === scroller || (target === document && scroller === document.scrollingElement)) save();
+    };
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
   }, [ref, grid, listening, storageKey, navigationType]);
 }
