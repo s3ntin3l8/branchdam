@@ -146,8 +146,8 @@ describe("SettingsPage: Re-organise archive", () => {
   it("requires ConfirmDialog with location name, count and relinking warning before calling apply", async () => {
     const plan: RepathPlanResponse = {
       items: [
-        { nodeId: 10, from: "old/a.arw", to: "2025/a.arw", status: "move" },
-        { nodeId: 11, from: "old/b.arw", to: "2025/b.arw", status: "move" },
+        { nodeId: 10, from: "old/a.arw", to: "2025/a.arw", status: "move", sourceFingerprint: "source-a" },
+        { nodeId: 11, from: "old/b.arw", to: "2025/b.arw", status: "move", sourceFingerprint: "source-b" },
       ],
       counts: { move: 2, collision: 0, read_only: 0, skipped: 0 },
       fingerprint: "preview",
@@ -205,14 +205,14 @@ describe("SettingsPage: Re-organise archive", () => {
   it("fetches every page of move items before applying and discards preview on scope change", async () => {
     const page1: RepathPlanResponse = {
       items: [
-        { nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move" },
+        { nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move", sourceFingerprint: "source-a" },
         { nodeId: 2, from: "b.arw", to: "new/b.arw", status: "skipped", reason: "already at target" },
       ],
       counts: { move: 2, collision: 0, read_only: 0, skipped: 1 },
       fingerprint: "preview",
     };
     const page2: RepathPlanResponse = {
-      items: [{ nodeId: 3, from: "c.arw", to: "new/c.arw", status: "move" }],
+      items: [{ nodeId: 3, from: "c.arw", to: "new/c.arw", status: "move", sourceFingerprint: "source-c" }],
       counts: { move: 2, collision: 0, read_only: 0, skipped: 1 },
       fingerprint: "preview",
     };
@@ -254,8 +254,8 @@ describe("SettingsPage: Re-organise archive", () => {
         storageLocationId: 3,
         pathPrefix: "2025",
         items: [
-          { nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move" },
-          { nodeId: 3, from: "c.arw", to: "new/c.arw", status: "move" },
+          { nodeId: 1, from: "a.arw", to: "new/a.arw", status: "move", sourceFingerprint: "source-a" },
+          { nodeId: 3, from: "c.arw", to: "new/c.arw", status: "move", sourceFingerprint: "source-c" },
         ],
       });
     });
