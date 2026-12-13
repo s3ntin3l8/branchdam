@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, type NavigateFunction } from "react-router";
@@ -1276,7 +1276,7 @@ describe("AssetDetailPage companion files", () => {
 });
 
 // 51 assets, ids 101..151, so the list has two pages of 50 and 1.
-const LIST = Array.from({ length: 51 }, (_, i) => ({ ...asset, id: 101 + i, fileName: `clip${101 + i}.mp4`, fileExt: "mp4" }));
+const LIST = Array.from({ length: 51 }, (_, i) => ({ ...asset, id: 101 + i, fileName: `clip${101 + i}.mp4`, fileExt: "mp4", thumbState: "READY" as const }));
 
 function LocationProbe() {
   const location = useLocation();
@@ -1312,13 +1312,19 @@ const heading = (name: string) => screen.findByRole("heading", { level: 1, name 
 
 describe("AssetDetailPage stepping through the list", () => {
   it("disables Previous at the start, and → replaces the entry with the second asset", async () => {
+    // Set by property only for the prefetch; rendered images use attributes.
+    const imageSrc = vi.spyOn(window.HTMLImageElement.prototype, "src", "set");
     renderStepping(101, 0);
     await heading("clip101.mp4");
     expect(await screen.findByText("1 of 51")).toBeVisible();
     expect(previousButton()).toBeDisabled();
+    // With nowhere to go, the arrow is left to the browser.
+    expect(fireEvent.keyDown(window, { key: "ArrowLeft" })).toBe(true);
     expect(api.listAssets).toHaveBeenCalledWith({ mediaType: "video", limit: 50, offset: 0 });
     // The next asset's detail data is read ahead.
     await waitFor(() => expect(api.getAsset).toHaveBeenCalledWith(102));
+    expect(imageSrc).toHaveBeenCalledWith("/api/v1/assets/102/thumbnail");
+    imageSrc.mockRestore();
 
     await userEvent.keyboard("{ArrowRight}");
 

@@ -146,9 +146,11 @@ function Stepper({ assetId, context }: { assetId: number; context: ListContext }
       if (target.closest(TEXT_ENTRY) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         if (target.closest(ARROW_USERS)) return;
+        const to = e.key === "ArrowLeft" ? previous : next;
+        // Nowhere to go (yet): leave the key to the browser.
+        if (!to) return;
         e.preventDefault();
-        if (e.key === "ArrowLeft") step(previous, previousPos);
-        else step(next, nextPos);
+        step(to, e.key === "ArrowLeft" ? previousPos : nextPos);
       } else if (/^[0-5]$/.test(e.key) && !e.repeat) {
         e.preventDefault();
         rate(e.key);
