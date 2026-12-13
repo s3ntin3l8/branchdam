@@ -606,10 +606,13 @@ describe("AssetListPage columns", () => {
     vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
-      assets: [baseAsset({ fastHash: "abc123", capturedAtUnix: 1_700_000_000, qualityScore: 87.5 })],
+      assets: [baseAsset({ fastHash: "abc123", capturedAtUnix: 1_700_000_000, indexedAtUnix: 1_700_000_060, qualityScore: 87.5 })],
       total: 1,
     });
-    const view = renderWithClient(<AssetListPage />);
+    function CurrentSearch() {
+      return <output aria-label="Current URL query">{useLocation().search}</output>;
+    }
+    const view = renderWithClient(<><AssetListPage /><CurrentSearch /></>);
     await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
     return view;
   }
@@ -626,12 +629,39 @@ describe("AssetListPage columns", () => {
   it("shows the hidden columns when picked", async () => {
     await renderList();
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
-    for (const name of ["Type", "Tier status", "Fast Hash"]) {
+    for (const name of ["Indexed", "Type", "Tier status", "Fast Hash"]) {
       await userEvent.click(screen.getByRole("checkbox", { name }));
     }
     expect(screen.getByRole("cell", { name: "JPG" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "INDEXED_FULL" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "abc123" })).toBeInTheDocument();
+    expect(screen.getByRole("table").querySelector('time[datetime="2023-11-14T22:14:20.000Z"]')).toBeInTheDocument();
+  });
+
+  it("keeps sortable headers, the URL, and the Sort select in sync", async () => {
+    await renderList();
+    const user = userEvent.setup();
+    const header = (name: string) => screen.getByRole("columnheader", { name });
+    const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+    const select = screen.getByLabelText("Sort");
+
+    expect(within(header("Duration")).queryByRole("button")).toBeNull();
+    expect(header("Size")).not.toHaveAttribute("aria-sort");
+
+    await user.click(within(header("Size")).getByRole("button"));
+    expect(query().get("sort")).toBe("size_desc");
+    expect(select).toHaveValue("size_desc");
+    expect(await screen.findByRole("columnheader", { name: "Size" })).toHaveAttribute("aria-sort", "descending");
+
+    expect(within(header("Size")).getByRole("button")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(query().get("sort")).toBe("size_asc");
+    expect(select).toHaveValue("size_asc");
+    expect(await screen.findByRole("columnheader", { name: "Size" })).toHaveAttribute("aria-sort", "ascending");
+
+    await user.selectOptions(select, "camera_desc");
+    expect(await screen.findByRole("columnheader", { name: "Camera" })).toHaveAttribute("aria-sort", "descending");
+    expect(header("Size")).not.toHaveAttribute("aria-sort");
   });
 
   it("hides a column and remembers it across a remount", async () => {
@@ -704,6 +734,10 @@ describe("AssetListPage columns", () => {
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: "Quality" }));
     expect(screen.getByRole("cell", { name: "87.5" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Quality" }));
+    expect(await screen.findByRole("columnheader", { name: "Quality" })).toHaveAttribute("aria-sort", "descending");
+    await userEvent.click(screen.getByRole("button", { name: "Quality" }));
+    expect(screen.getByLabelText("Sort")).toHaveValue("quality");
   });
 });
 describe("AssetListPage compact filter bar", () => {

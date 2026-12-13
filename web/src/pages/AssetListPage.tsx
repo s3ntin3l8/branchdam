@@ -21,7 +21,7 @@ import {
 import { AssetQualityBadge } from "../components/AssetQuality";
 import ColumnPicker from "../components/ColumnPicker";
 import { useAssetColumns } from "../hooks/useAssetColumns";
-import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext } from "../lib/assetColumns";
+import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext, type AssetColumnSort } from "../lib/assetColumns";
 import { TAG_SUGGESTIONS_ID } from "../components/AssetRowEditors";
 import { Toast } from "../components/faces";
 import FrameSetBadge from "../components/FrameSetBadge";
@@ -60,8 +60,41 @@ const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "created_asc", label: "Indexed (oldest)" },
   { value: "captured_desc", label: "Captured (newest)" },
   { value: "captured_asc", label: "Captured (oldest)" },
+  { value: "size_desc", label: "Size (largest)" },
+  { value: "size_asc", label: "Size (smallest)" },
+  { value: "camera_asc", label: "Camera (A-Z)" },
+  { value: "camera_desc", label: "Camera (Z-A)" },
   { value: "quality", label: "Best quality first" },
 ];
+
+function AssetColumnHeader({ label, order, sort, onSort }: {
+  label: string;
+  order?: AssetColumnSort;
+  sort: AssetSort;
+  onSort: (value: AssetSort, button: HTMLButtonElement) => void;
+}) {
+  const active = order?.includes(sort);
+  const direction = sort.endsWith("_asc") ? "ascending" : "descending";
+  const next = order && sort === order[0] ? order[1] : order?.[0];
+  return (
+    <th scope="col" className="py-2 pr-4" aria-sort={active ? direction : undefined}>
+      {order ? (
+        <button
+          type="button"
+          className={`relative cursor-pointer rounded-sm bg-neutral-800 text-neutral-300 ring-4 ring-neutral-800 hover:bg-neutral-700 hover:text-neutral-100 hover:ring-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400${active ? " -mr-3 pr-3" : ""}`}
+          onClick={(event) => { if (next) onSort(next, event.currentTarget); }}
+        >
+          {label}
+          {active && (
+            <span aria-hidden="true" className="absolute right-0 top-0">
+              {direction === "ascending" ? "↑" : "↓"}
+            </span>
+          )}
+        </button>
+      ) : label}
+    </th>
+  );
+}
 
 const SECTION_SORT_HINT = "Each section is ordered newest capture first";
 const SECTIONS_OFF_HINT = "Sections are off while results are ordered by relevance";
@@ -788,6 +821,12 @@ function AssetList() {
     });
     setSearchParams(nextParams);
   };
+  const changeSort = (value: string) => updateFilters({ sort: !groupBy && value === defaultSort ? null : value });
+  const pendingSortFocus = useRef<AssetSort | null>(null);
+  const sortFromHeader = (value: AssetSort, button: HTMLButtonElement) => {
+    pendingSortFocus.current = document.activeElement === button ? value : null;
+    changeSort(value);
+  };
 
   // Changing the view keeps the page, the collection and the selection.
   const changeView = (next: AssetView) => {
@@ -810,6 +849,13 @@ function AssetList() {
   // A different list starts at its top. Not on mount: coming back from an
   // asset restores the grid's position.
   const pageRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (isLoading || pendingSortFocus.current === null) return;
+    const restoreFocus = pendingSortFocus.current === sort && document.activeElement === document.body;
+    pendingSortFocus.current = null;
+    // An uncached sort briefly replaces the table with the loading state.
+    if (restoreFocus) pageRef.current?.querySelector<HTMLButtonElement>("thead th[aria-sort] > button")?.focus();
+  }, [isLoading, sort]);
   const listKey = `${filterKey}|${sort}|${sections}`;
   const shownListKey = useRef(listKey);
   useLayoutEffect(() => {
@@ -1236,7 +1282,7 @@ function AssetList() {
                 value={sectionSort ?? sort}
                 // Picking a capture order by name keeps it: without ?sort=,
                 // a ?q= search would go back to relevance.
-                onChange={(e) => updateFilters({ sort: !groupBy && e.target.value === defaultSort ? null : e.target.value })}
+                onChange={(e) => changeSort(e.target.value)}
                 disabled={groupBy === "place" || groupBy === "camera"}
                 aria-describedby={groupBy === "place" || groupBy === "camera" ? "asset-sort-hint" : undefined}
                 title={groupBy === "place" || groupBy === "camera" ? SECTION_SORT_HINT : undefined}
@@ -1778,9 +1824,9 @@ function AssetList() {
                   />
                 </th>
                 <th className="py-2 pr-4"></th>
-                <th className="py-2 pr-4">Path</th>
+                <AssetColumnHeader label="Path" order={["name_asc", "name_desc"]} sort={sort} onSort={sortFromHeader} />
                 {shownColumns.map((c) => (
-                  <th key={c.id} className="py-2 pr-4">{c.label}</th>
+                  <AssetColumnHeader key={c.id} label={c.label} order={c.sort} sort={sort} onSort={sortFromHeader} />
                 ))}
               </tr>
             </thead>

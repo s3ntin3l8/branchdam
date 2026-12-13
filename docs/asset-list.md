@@ -39,6 +39,28 @@ frame included, in frame-number order with RAW before its JPG: `id`,
 `fileName`, `thumbnailUrl`, `capturedAtUnix` and the `total`. It answers 404
 for any other asset.
 
+## Sorting
+
+The Sort menu and the table headers share the current order in the URL. Click
+Path or Camera to sort A–Z, Captured or Indexed to show the newest first, or
+Size to show the largest first. Click again to reverse the order. The optional
+Quality column sorts best first. Indexed shows `indexedAtUnix`, the time the
+asset record was created.
+
+`GET /api/v1/assets` and `GET /api/v1/collections/{id}/assets` accept these
+`sort` values:
+
+| Values | Order |
+|---|---|
+| `newest` | newest record ID first |
+| `relevance` | semantic search relevance |
+| `name_asc`, `name_desc` | file name, case-insensitive |
+| `created_asc`, `created_desc` | index time |
+| `captured_asc`, `captured_desc` | corrected capture time, missing values last |
+| `size_asc`, `size_desc` | file size in bytes, newest record ID first for equal sizes |
+| `camera_asc`, `camera_desc` | camera model, case-insensitive, empty and missing models last, newest record ID first for ties |
+| `quality` | quality score, best first, unscored assets last |
+
 ## Grouping
 
 `GET /api/v1/assets` accepts `groupBy` = `day`, `month`, `year`, `place` or

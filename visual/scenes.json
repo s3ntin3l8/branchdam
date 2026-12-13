@@ -346,6 +346,11 @@
       "name": "asset-quality",
       "path": "/assets?sort=quality&minQuality=80",
       "tags": ["check", "audit"],
+      "steps": [
+        { "click": "button:text-is(\"Columns\")" },
+        { "click": "label:text-is(\"Quality\")" },
+        { "click": "button:text-is(\"Columns\")" }
+      ],
       "settle": "text=Quality 93.8/100"
     },
     {

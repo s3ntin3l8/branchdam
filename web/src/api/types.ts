@@ -169,6 +169,7 @@ export interface Asset {
   cameraSerial?: string;
   capturedAtUnix?: number;
   capturedAtRawUnix?: number;
+  indexedAtUnix?: number;
   thumbState: ThumbState;
   // thumbVersion: generation version of the cached thumbnail; changes when it
   // is regenerated.
@@ -1221,6 +1222,10 @@ export type AssetSort =
   | "created_desc"
   | "captured_asc"
   | "captured_desc"
+  | "size_asc"
+  | "size_desc"
+  | "camera_asc"
+  | "camera_desc"
   // quality: best quality score first, unscored assets last.
   | "quality";
 

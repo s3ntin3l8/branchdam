@@ -489,6 +489,7 @@ type assetDTO struct {
 	CameraSerial       string  `json:"cameraSerial,omitempty"`
 	CapturedAtUnix     *int64  `json:"capturedAtUnix,omitempty"`
 	CapturedAtRawUnix  *int64  `json:"capturedAtRawUnix,omitempty"`
+	IndexedAtUnix      int64   `json:"indexedAtUnix"`
 	ThumbState         string  `json:"thumbState"`
 	// ThumbVersion is the generation version of the cached thumbnail, empty
 	// until there is one. It changes when the thumbnail is regenerated.
@@ -644,6 +645,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		GraphStatus:       n.GraphStatus,
 		LifecycleState:    n.LifecycleState,
 		StorageLocationID: n.StorageLocationID,
+		IndexedAtUnix:     n.CreatedAt,
 		ThumbState:        n.ThumbState,
 		ThumbVersion:      n.ThumbVersion,
 	}
@@ -773,7 +775,7 @@ type ListAssetsInput struct {
 	// explicit newest uses id DESC. relevance without smart is id DESC.
 	// quality orders by quality score, best first, unscored assets last.
 	// Every sort tiebreaks on id so paging stays stable.
-	Sort string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc,quality"`
+	Sort string `query:"sort" enum:"newest,relevance,name_asc,name_desc,created_asc,created_desc,captured_asc,captured_desc,size_asc,size_desc,camera_asc,camera_desc,quality"`
 	// Collection applies a collection's hand-picked lists on top of the
 	// other filters: (matches them AND not excluded) OR included. It must
 	// be visible to the caller. 0 disables it; it is never stored in a

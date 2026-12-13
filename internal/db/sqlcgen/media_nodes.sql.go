@@ -2460,6 +2460,12 @@ ORDER BY
   CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
   CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_corrected_unix END ASC,
   CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_corrected_unix END DESC,
+  CASE WHEN p.sort_key = 'size_asc' THEN size_bytes END ASC,
+  CASE WHEN p.sort_key = 'size_desc' THEN size_bytes END DESC,
+  -- Treat NULL and empty camera models alike, after all named models.
+  CASE WHEN p.sort_key IN ('camera_asc', 'camera_desc') THEN NULLIF(camera_model, '') IS NULL END ASC,
+  CASE WHEN p.sort_key = 'camera_asc' THEN NULLIF(camera_model, '') COLLATE NOCASE END ASC,
+  CASE WHEN p.sort_key = 'camera_desc' THEN NULLIF(camera_model, '') COLLATE NOCASE END DESC,
   -- quality: best quality:score first; unscored nodes (NULL) sort last.
   CASE WHEN p.sort_key = 'quality' THEN (
        SELECT CAST(nq.value AS REAL) FROM node_metadata nq
@@ -2843,6 +2849,12 @@ ORDER BY
   CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
   CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_corrected_unix END ASC,
   CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_corrected_unix END DESC,
+  CASE WHEN p.sort_key = 'size_asc' THEN size_bytes END ASC,
+  CASE WHEN p.sort_key = 'size_desc' THEN size_bytes END DESC,
+  -- Treat NULL and empty camera models alike, after all named models.
+  CASE WHEN p.sort_key IN ('camera_asc', 'camera_desc') THEN NULLIF(camera_model, '') IS NULL END ASC,
+  CASE WHEN p.sort_key = 'camera_asc' THEN NULLIF(camera_model, '') COLLATE NOCASE END ASC,
+  CASE WHEN p.sort_key = 'camera_desc' THEN NULLIF(camera_model, '') COLLATE NOCASE END DESC,
   -- quality: best quality:score first; unscored nodes (NULL) sort last.
   CASE WHEN p.sort_key = 'quality' THEN (
        SELECT CAST(nq.value AS REAL) FROM node_metadata nq
