@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.35.0](https://github.com/s3ntin3l8/branchdam/compare/v0.34.2...v0.35.0) (2026-12-13)
+
+
+### Features
+
+* **api:** add display width, height and duration to the asset list ([76af57c](https://github.com/s3ntin3l8/branchdam/commit/76af57c1b5bbc3833ea84a02a97955fc51d61fec))
+* **api:** add indexed time and capture-time source to the asset list ([38635b8](https://github.com/s3ntin3l8/branchdam/commit/38635b86e8b51895bc6464ab2a0fe6a9951dd9ac)), closes [#1053](https://github.com/s3ntin3l8/branchdam/issues/1053)
+* **api:** add server defaults for the asset list view, sections and row height ([b1807eb](https://github.com/s3ntin3l8/branchdam/commit/b1807ebe9518fb2f89cd6565dbceb0a4dedfe313))
+* **api:** add timelapse and panorama to the media type filter and the {media_type} token ([2d328f9](https://github.com/s3ntin3l8/branchdam/commit/2d328f9c2408cda3b02d166ee468f9badf0dc9a1))
+* **api:** duration, rating, label, tags and place columns with inline editing ([cbc2b7b](https://github.com/s3ntin3l8/branchdam/commit/cbc2b7b7ba09bc77a037f507c8bba8ad1645d768))
+* **api:** filter the asset list by media type and duration ([c17d790](https://github.com/s3ntin3l8/branchdam/commit/c17d790e453a7a1b1d6d49f5d3d040ea0d49d685))
+* **api:** fold a DJI slow-mo .aac under its video as a companion ([da26193](https://github.com/s3ntin3l8/branchdam/commit/da2619399be14c5039109b577212e098a486fc6f))
+* **api:** generate low-resolution preview clips for videos without a proxy ([b01b72b](https://github.com/s3ntin3l8/branchdam/commit/b01b72bdf81bd5084131c03197a04304f05b7acd))
+* **api:** group the asset list into sections by date, place or camera ([8893d70](https://github.com/s3ntin3l8/branchdam/commit/8893d7042b78a27e99c2055be898d022f16de77d))
+* **api:** hand-picked include and exclude lists on collections ([711bda9](https://github.com/s3ntin3l8/branchdam/commit/711bda9ee9bbe58281229131882f6ca09b0b26dc))
+* **api:** regenerate thumbnails when the thumbnail size setting changes ([b7d28dd](https://github.com/s3ntin3l8/branchdam/commit/b7d28dd4cd53e854af3ada06160e03b7f79a1b87))
+* **api:** skip timelapse and panorama frames in face, text and smart-search workers ([0dfb6c5](https://github.com/s3ntin3l8/branchdam/commit/0dfb6c580110acdcacb34615f54d8f5cfd2127d0))
+* **graph:** group a timelapse or panorama's frames under its first frame ([a13c8fe](https://github.com/s3ntin3l8/branchdam/commit/a13c8fecec6c2c54e2bff3fc2a9d7a1322e71f23))
+* **graph:** group frames that were ingested without their set folder ([8ca858d](https://github.com/s3ntin3l8/branchdam/commit/8ca858dfa32e28de2c7932b91cabdda0fbd0fbf7))
+* **graph:** link a timelapse or panorama set to the camera's rendered result ([956b2fe](https://github.com/s3ntin3l8/branchdam/commit/956b2fe1625c39200eaecd1a642638eb8f5f4447))
+* **upload:** add an audio value to the {media_type} naming token ([a9a096f](https://github.com/s3ntin3l8/branchdam/commit/a9a096f7030282ae24380f2010406a7bb99c16e4))
+* **upload:** keep a timelapse or panorama's camera folder when naming an upload ([4a26b94](https://github.com/s3ntin3l8/branchdam/commit/4a26b949099653e856702e822e79e691ddd0b089))
+* **web:** choose which columns the asset list shows ([7a6cf61](https://github.com/s3ntin3l8/branchdam/commit/7a6cf61b211fdf8a480074b6744454102f2c997e))
+* **web:** compact asset filter bar with active-filter chips ([a5c039e](https://github.com/s3ntin3l8/branchdam/commit/a5c039e5508b4b41feec219e528bd7f2747c8f88))
+* **web:** confirm proposed faces from a person's page ([783be3d](https://github.com/s3ntin3l8/branchdam/commit/783be3d6bc892bebc5c94d12b2ef048fecdb8805))
+* **web:** create a collection and edit its filters from the Collections tab ([db6b382](https://github.com/s3ntin3l8/branchdam/commit/db6b38281463f5c0ebecb6867aa7ee8ea82e5f74))
+* **web:** explain watch and periodic sweep in the storage location edit form ([2e343d9](https://github.com/s3ntin3l8/branchdam/commit/2e343d9cabe5a187874840254e59b7979f8fd9e2))
+* **web:** filter and style FRAME_OF edges in the review queue and graph ([#1093](https://github.com/s3ntin3l8/branchdam/issues/1093)) ([041193f](https://github.com/s3ntin3l8/branchdam/commit/041193f5721f94ee7c4bea826d8c5ea3d0c9ad6a))
+* **web:** flip through a timelapse's frames in the asset peek ([e4bd127](https://github.com/s3ntin3l8/branchdam/commit/e4bd127883efb2874dae66886df8009e18955814))
+* **web:** navigate and range-select the asset grid with the keyboard ([3c2b08f](https://github.com/s3ntin3l8/branchdam/commit/3c2b08f37f2990a5f0b3650fee66e279f3d339bc))
+* **web:** peek at an asset's preview and details from the grid and table ([8fabd03](https://github.com/s3ntin3l8/branchdam/commit/8fabd031863d857234d8fb8c83e2cae2a1035ef1))
+* **web:** show a frame set as one card with a frame strip ([db64c10](https://github.com/s3ntin3l8/branchdam/commit/db64c10b9630ead20c3a92e68fbfb796873b2745))
+* **web:** show the asset list as a justified grid ([bd56725](https://github.com/s3ntin3l8/branchdam/commit/bd56725871f3ae6a24d5fe74bbb8c89318df407d))
+* **web:** sort the asset list by clicking a column header ([8fb87fb](https://github.com/s3ntin3l8/branchdam/commit/8fb87fb02991b2d61fc6d8c0e0ee6dad1b50aecb))
+* **web:** split the asset grid into day, month, place or camera sections with a timeline scrubber ([26eb99a](https://github.com/s3ntin3l8/branchdam/commit/26eb99a29bfa8a052d382234cf2145a6216d2398))
+
+
+### Bug Fixes
+
+* **api:** read metadata from videos over 4 GB with ExifTool's LargeFileSupport ([3dca7de](https://github.com/s3ntin3l8/branchdam/commit/3dca7dec857533af364d78207c3f01ca6bcb6722))
+* **api:** retry failed thumbnail regeneration with a bounded backoff ([97bfd1d](https://github.com/s3ntin3l8/branchdam/commit/97bfd1dc5589bd683d27c49b93daad1ee067bf35))
+* **ci:** open the asset-detail visual scenes through a filtered list ([#1069](https://github.com/s3ntin3l8/branchdam/issues/1069)) ([d3eb1e1](https://github.com/s3ntin3l8/branchdam/commit/d3eb1e1169fb6e4a3d6ec3d41d4720f7e09d5f3a))
+* **graph:** a frame set's rendered result is skipped by face scanning ([#1094](https://github.com/s3ntin3l8/branchdam/issues/1094)) ([1ebed9c](https://github.com/s3ntin3l8/branchdam/commit/1ebed9c40726f50a97308b1cbfc007e1e1587c3d))
+* **graph:** pair a DJI .srt with its video even when it never got a GPS fix ([e0f73bf](https://github.com/s3ntin3l8/branchdam/commit/e0f73bfd2f4be999518ff94109bc26130b6ca463))
+* **graph:** pair a DJI slow-mo .aac under its video and never prune it ([3dfcce8](https://github.com/s3ntin3l8/branchdam/commit/3dfcce8046351987d9cf7258d66db5bb7bd76d57))
+* **graph:** propose a set again after its frames leave the set folder ([#1095](https://github.com/s3ntin3l8/branchdam/issues/1095)) ([1f55cfd](https://github.com/s3ntin3l8/branchdam/commit/1f55cfdc1fa22253e9481f64e8e0bf9f46f94426))
+* **graph:** trashing a frame set's first frame also trashes the camera's rendered result ([d253edd](https://github.com/s3ntin3l8/branchdam/commit/d253edd8d70c626326fb600daa3885f20a422ef5))
+* **upload:** place audio on repath the same way upload does ([77f9aa8](https://github.com/s3ntin3l8/branchdam/commit/77f9aa8ee2f64cd983cac267435cb5033c90be7f))
+* **upload:** re-path apply skips every stem group that splits into two directories ([fa74bf8](https://github.com/s3ntin3l8/branchdam/commit/fa74bf8d91f581353178a11b5902dd632470c3d8))
+* **web:** confirm in a dialog before dismissing a workstation from storage health ([5b70f51](https://github.com/s3ntin3l8/branchdam/commit/5b70f51e9db703384c829784a2bd5db2d2b1e46b))
+* **web:** left-align Collections and People and summarize all collection filters ([804291d](https://github.com/s3ntin3l8/branchdam/commit/804291d670e94b8d84abc7e27d7213aa83917e2a))
+* **web:** stop face lists dimming on every live refresh during ingest ([05788a0](https://github.com/s3ntin3l8/branchdam/commit/05788a0f7c1e761a4805af6c3173d7e9f83f3a3a))
+
+
+### Performance Improvements
+
+* **web:** bound the cost of refreshing the asset grid on live updates ([e5682ad](https://github.com/s3ntin3l8/branchdam/commit/e5682ad0fb83aeb17c81bbeee0db671a88c37cd3))
+
 ## [0.34.2](https://github.com/s3ntin3l8/branchdam/compare/v0.34.1...v0.34.2) (2026-12-10)
 
 
