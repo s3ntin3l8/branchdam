@@ -271,12 +271,14 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
   };
 
   const nameInvalid = draft.name.trim() === "";
-  const sweepSecsInvalid = Number.isNaN(draft.sweepIntervalSecs) || draft.sweepIntervalSecs < 0;
-  const cacheTtlInvalid = Number.isNaN(draft.cacheTtlHours) || draft.cacheTtlHours < 0;
-  const canSave = dirty && !nameInvalid && !sweepSecsInvalid && !cacheTtlInvalid;
   // The server never watches or sweeps the archive or a virtual location.
   const watchSweepUnused = loc.tier === "TIER3_MASTER_ARCHIVE" || (loc.isVirtual ?? false);
   const watchSweepReason = watchSweepUnused ? NEVER_SCANNED_REASON : undefined;
+  // A disabled interval cannot be corrected, so it must not block Save.
+  const sweepSecsInvalid =
+    !watchSweepUnused && (Number.isNaN(draft.sweepIntervalSecs) || draft.sweepIntervalSecs < 0);
+  const cacheTtlInvalid = Number.isNaN(draft.cacheTtlHours) || draft.cacheTtlHours < 0;
+  const canSave = dirty && !nameInvalid && !sweepSecsInvalid && !cacheTtlInvalid;
   const sidecarsDisabled = loc.readOnly || (loc.isVirtual ?? false);
   const sidecarsDisabledReason = loc.isVirtual
     ? "Virtual locations never write sidecars."

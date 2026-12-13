@@ -544,6 +544,25 @@ describe("StorageHealthPage", () => {
     expect(screen.queryByText("Watching and sweeping the same location does the work twice.")).not.toBeInTheDocument();
   });
 
+  it("still saves an archive location whose configured sweep interval is negative", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.putStorageLocation).mockClear();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ tier: "TIER3_MASTER_ARCHIVE", prunable: false, sweepIntervalSecs: -1 })],
+      queues: emptyQueues(),
+    });
+    vi.mocked(api.putStorageLocation).mockResolvedValueOnce({ ok: true });
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Name"), " 2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(api.putStorageLocation).toHaveBeenCalledWith(1, { set: { name: "Scratch Mount 2" } }),
+    );
+  });
+
   it("notes that watching and sweeping together does the work twice", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getStorageHealth).mockResolvedValue({
