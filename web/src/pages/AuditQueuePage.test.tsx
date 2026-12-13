@@ -299,6 +299,19 @@ describe("AuditQueuePage", () => {
     );
   });
 
+  it("shows the FRAME_OF direction hint in the manual link modal", async () => {
+    vi.mocked(api.listAuditQueue).mockResolvedValue({ entries: [], total: 0 });
+
+    renderWithClient(<AuditQueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: /\+ manual link edge/i }));
+
+    const select = screen.getByLabelText("Relationship Type");
+    expect(screen.queryByText(/set's first frame/i)).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(select, "FRAME_OF");
+    expect(select).toHaveAccessibleDescription(/source must be the set's first frame/i);
+  });
+
   it("surfaces error message when confirmEdge fails", async () => {
     vi.mocked(api.listAuditQueue).mockResolvedValue({
       entries: [

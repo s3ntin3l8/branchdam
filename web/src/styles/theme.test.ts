@@ -243,6 +243,11 @@ describe("theme.css dual-theme contract", () => {
     it(`${token} stays constant across themes (category identity)`, () => {
       expect(darkTokens.get(token)).toBe(lightTokens.get(token));
     });
+    // Equal strings say nothing about an undeclared var() target.
+    it(`${token} resolves to a hex declared in theme.css`, () => {
+      expect(() => resolveHex(darkTokens.get(token)!, darkTokens)).not.toThrow();
+      expect(() => resolveHex(lightTokens.get(token)!, lightTokens)).not.toThrow();
+    });
   }
 
   /*

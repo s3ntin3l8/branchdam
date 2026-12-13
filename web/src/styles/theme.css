@@ -133,6 +133,9 @@
   /* Orange (sidecar edge strokes) */
   --color-orange-400: #fb923c;
 
+  /* Pink (frame-set edge strokes) */
+  --color-pink-400: #f472b6;
+
   /* Slate (graph labels -- readable on dark node fills) */
   --color-slate-300: #cbd5e1;
   --color-slate-800: #1e293b;
@@ -271,9 +274,10 @@
   --color-blue-900: #dbeafe;
   --color-blue-950: #eff6ff;
 
-  /* Violet / orange: theme-invariant edges stay constant across themes */
+  /* Violet / orange / pink: theme-invariant edges stay constant across themes */
   --color-violet-400: #a78bfa;
   --color-orange-400: #fb923c;
+  --color-pink-400: #f472b6;
 
   /* Slate (graph labels) */
   --color-slate-300: #cbd5e1;
