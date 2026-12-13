@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
+import { parseListContext } from "../lib/listContext";
 import { api } from "../api/client";
 import type { Asset, AttributionUser, ListUsersParams } from "../api/types";
 
@@ -303,4 +304,22 @@ it("filters by a recognised person and resets pagination", async () => {
  await screen.findByRole("option", { name:"Alice (2)" });
  await userEvent.selectOptions(screen.getByLabelText("Person"), "Alice");
  await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ person:"Alice",offset:0 })));
+});
+
+describe("AssetListPage list context", () => {
+  it("gives each row's link the query the list read and the asset's position in the whole list", async () => {
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [asset({ id: 7, filePath: "/scratch/a.jpg" }), asset({ id: 8, filePath: "/scratch/b.jpg" })],
+      total: 52,
+    });
+    renderAt("/assets?q=Strand&page=2");
+
+    const link = await screen.findByRole("link", { name: "/scratch/b.jpg" });
+    const href = new URL(link.getAttribute("href")!, "http://list.test");
+    const context = parseListContext(href.searchParams.get("ctx"))!;
+    expect(context.pos).toBe(51);
+    expect(context.search).toBe("q=Strand&page=2");
+    // The same params the list asked with, so the detail page shares its cache.
+    expect(api.listAssets).toHaveBeenCalledWith({ ...context.params, limit: 50, offset: 50 });
+  });
 });

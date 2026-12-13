@@ -1365,6 +1365,38 @@ describe("AssetDetailPage stepping through the list", () => {
     expect(screen.getByText("2 of 50")).toBeVisible();
   });
 
+  it("finds an asset that has moved onto the next page", async () => {
+    // Saved at position 48; it is now at 50.
+    renderStepping(151, 48);
+    expect(await screen.findByText("51 of 51")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to list" })).toHaveAttribute("href", "/assets?mediaType=video&page=2");
+    await userEvent.click(previousButton());
+    await heading("clip150.mp4");
+  });
+
+  it("uses where the asset was last seen once it leaves the list", async () => {
+    // Saved at position 1, found at 2, then filtered out by the rating.
+    let listed = LIST;
+    renderStepping(103, 1);
+    vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
+      assets: listed.slice(offset, offset + limit),
+      total: listed.length,
+    }));
+    await screen.findByText("3 of 51");
+    listed = LIST.filter((a) => a.id !== 103);
+
+    await userEvent.keyboard("1");
+    expect(await screen.findByText("3 of 50")).toBeVisible();
+    await userEvent.click(nextButton());
+    await heading("clip104.mp4");
+  });
+
+  it("links back to the list's last page when the asset at its end leaves it", async () => {
+    renderStepping(151, 50, LIST.slice(0, 50));
+    expect(await screen.findByText("50 of 50")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to list" })).toHaveAttribute("href", "/assets?mediaType=video&page=1");
+  });
+
   it("removes the previous asset's player when stepping", async () => {
     const { container } = renderStepping(101, 0);
     await heading("clip101.mp4");

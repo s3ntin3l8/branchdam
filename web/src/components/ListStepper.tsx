@@ -34,16 +34,23 @@ export default function ListStepper({ assetId }: { assetId: number | undefined }
 // useStepTargets finds the current asset in its list and its two neighbours.
 // The list is read by id first: a rating or an ingest can move the asset, or
 // drop it from a filtered list, after the context was made.
-function useStepTargets(assetId: number, { params, pos }: ListContext) {
+function useStepTargets(assetId: number, { params, pos: contextPos }: ListContext) {
+  // Where the asset was last found, so that if it then leaves the list its
+  // neighbours are taken from there.
+  const [seen, setSeen] = useState<{ assetId: number; pos: number }>();
+  const pos = seen?.assetId === assetId ? seen.pos : contextPos;
   const pageStart = pos - (pos % LIST_PAGE_SIZE);
   const page = useAssets({ ...params, limit: LIST_PAGE_SIZE, offset: pageStart });
   const total = page.data?.total;
   const onPage = page.data?.assets.findIndex((a) => a.id === assetId) ?? -1;
   const anchor = onPage < 0 ? pos : pageStart + onPage;
 
-  // The neighbouring page, when a neighbour is on it.
-  const needPrevious = pageStart > 0 && anchor === pageStart;
-  const needNext = total !== undefined && anchor === pageStart + LIST_PAGE_SIZE - 1 && total > anchor + 1;
+  // The neighbouring pages, when a neighbour is on one, or when the asset has
+  // moved off its own page.
+  const moved = page.data !== undefined && onPage < 0;
+  const needPrevious = pageStart > 0 && (moved || anchor === pageStart);
+  const needNext =
+    total !== undefined && total > pageStart + LIST_PAGE_SIZE && (moved || anchor === pageStart + LIST_PAGE_SIZE - 1);
   const previousPage = useAssets(
     { ...params, limit: LIST_PAGE_SIZE, offset: pageStart - LIST_PAGE_SIZE },
     { enabled: needPrevious },
@@ -56,15 +63,16 @@ function useStepTargets(assetId: number, { params, pos }: ListContext) {
   add(page.data?.assets, pageStart);
   if (needNext) add(nextPage.data?.assets, pageStart + LIST_PAGE_SIZE);
 
-  const found = [...loaded].find(([, a]) => a.id === assetId);
-  const here = found?.[0] ?? anchor;
+  const found = onPage < 0 ? [...loaded].find(([, a]) => a.id === assetId)?.[0] : anchor;
+  if (found !== undefined && (seen?.assetId !== assetId || seen.pos !== found)) setSeen({ assetId, pos: found });
+  const here = found ?? pos;
   // An asset no longer listed left its position to the one after it.
-  const nextPos = found ? here + 1 : here;
+  const nextPos = found === undefined ? here : here + 1;
   return {
     total,
     failed: page.isError,
     here,
-    current: found?.[1],
+    current: found === undefined ? undefined : loaded.get(found),
     previous: loaded.get(here - 1),
     previousPos: here - 1,
     next: loaded.get(nextPos),
@@ -104,7 +112,7 @@ function Stepper({ assetId, context }: { assetId: number; context: ListContext }
     if (nextThumbnail) new Image().src = nextThumbnail;
   }, [nextId, nextThumbnail, queryClient]);
 
-  const { mutate: setField } = useSetAssetField(assetId);
+  const { mutateAsync: setField } = useSetAssetField(assetId);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
   useEffect(() => {
     if (!toast) return;
@@ -116,15 +124,15 @@ function Stepper({ assetId, context }: { assetId: number; context: ListContext }
   const rate = useCallback(
     (rating: string) => {
       const name = fileName ? `: ${fileName}` : "";
-      setField(
-        { field: "rating", value: rating },
-        {
-          onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: ["asset", assetId] });
-            setToast({ message: `Rated ${rating} of 5 stars${name}`, tone: "success" });
-          },
-          onError: () => setToast({ message: `Could not save the rating${name}`, tone: "error" }),
+      // Awaited per call: mutate()'s own callbacks run only for the latest
+      // rating, and the hook's follow the asset now shown.
+      setField({ field: "rating", value: rating }).then(
+        () => {
+          void queryClient.invalidateQueries({ queryKey: ["asset-fields", assetId] });
+          void queryClient.invalidateQueries({ queryKey: ["asset", assetId] });
+          setToast({ message: `Rated ${rating} of 5 stars${name}`, tone: "success" });
         },
+        () => setToast({ message: `Could not save the rating${name}`, tone: "error" }),
       );
     },
     [assetId, fileName, queryClient, setField],
@@ -151,11 +159,13 @@ function Stepper({ assetId, context }: { assetId: number; context: ListContext }
   }, [step, rate, previous, previousPos, next, nextPos]);
 
   const listSearch = new URLSearchParams(context.search);
-  listSearch.set("page", String(Math.floor(here / LIST_PAGE_SIZE) + 1));
+  // The list may have shrunk under an asset that was last on its page.
+  const listedPos = total === undefined ? here : Math.max(0, Math.min(here, total - 1));
+  listSearch.set("page", String(Math.floor(listedPos / LIST_PAGE_SIZE) + 1));
 
   return (
     <nav aria-label="List navigation" className="flex flex-wrap items-center gap-3 px-6 pt-6">
-      <Link to={`/assets?${listSearch}`} className="text-sm text-brand hover:underline">
+      <Link to={`/assets?${listSearch}`} className="text-sm text-sky-400 hover:underline">
         Back to list
       </Link>
       <div className="flex items-center gap-2">
@@ -172,7 +182,7 @@ function Stepper({ assetId, context }: { assetId: number; context: ListContext }
         </button>
       </div>
       {failed && <span className="text-xs text-red-400">Couldn't load the list.</span>}
-      <p className="ml-auto text-xs text-neutral-500">
+      <p className="ml-auto text-xs text-neutral-400">
         Keyboard shortcuts: <kbd>←</kbd> <kbd>→</kbd> step · <kbd>0</kbd>–<kbd>5</kbd> rate
       </p>
       {toast && (
