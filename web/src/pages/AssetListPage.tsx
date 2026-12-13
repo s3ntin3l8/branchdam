@@ -21,7 +21,7 @@ import {
 import { AssetQualityBadge } from "../components/AssetQuality";
 import ColumnPicker from "../components/ColumnPicker";
 import { useAssetColumns } from "../hooks/useAssetColumns";
-import { useListScroll } from "../hooks/useListScroll";
+import { KEEP_SCROLL, useListScroll } from "../hooks/useListScroll";
 import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext, type AssetColumnSort } from "../lib/assetColumns";
 import { TAG_SUGGESTIONS_ID } from "../components/AssetRowEditors";
 import { Toast } from "../components/faces";
@@ -849,7 +849,7 @@ function AssetList() {
     storeAssetView(next);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("view", next);
-    setSearchParams(nextParams);
+    setSearchParams(nextParams, { state: KEEP_SCROLL });
   };
   // Like the view, a choice of sections keeps the collection and selection.
   const changeSections = (next: string) => {
@@ -872,7 +872,6 @@ function AssetList() {
   }, [isLoading, sort]);
   const listKey = `${filterKey}|${sort}|${sections}`;
   useListScroll(pageRef, {
-    listId: `${listKey}|${page}`,
     grid,
     ready: !awaitingDefaults && paged.data !== undefined,
   });

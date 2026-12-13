@@ -179,6 +179,26 @@ describe("AssetListPage table scroll position", () => {
     rect.mockRestore();
   });
 
+  it("keeps its place when only the view changes", async () => {
+    renderApp("/assets?sections=none");
+    await row(1);
+    scrollTo(120);
+
+    await userEvent.click(screen.getByRole("radio", { name: "Grid" }));
+    await screen.findByRole("link", { name: "clip1.mp4" });
+    expect(main().scrollTop).toBe(120);
+  });
+
+  it("starts at the top on a link to the list it already shows", async () => {
+    const { router } = renderApp("/assets?view=table");
+    await row(1);
+    scrollTo(640);
+
+    await go(router, "/assets");
+    await row(1);
+    expect(main().scrollTop).toBe(0);
+  });
+
   it("starts at the top when a link leads to the list", async () => {
     const { router } = renderApp();
     await row(1);
