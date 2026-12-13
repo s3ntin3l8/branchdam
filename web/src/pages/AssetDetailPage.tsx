@@ -35,6 +35,7 @@ import { formatBytes } from "../lib/formatBytes";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { parseKeywords, summarizeFileMetadata } from "../lib/fileMetadata";
 import { summarizeVideoProduction } from "../lib/videoMetadata";
+import { storedAssetsPath } from "../lib/assetView";
 
 // identityTags are the two tags Plan (internal/metadata) always emits
 // regardless of whether there was anything to inherit -- excluded from the
@@ -607,7 +608,7 @@ function DetailMessage({
     <div className="p-6">
       <h1 className={`mb-2 text-lg font-semibold ${tone === "error" ? "text-red-400" : "text-neutral-100"}`}>{title}</h1>
       <div className="mb-4 text-sm text-neutral-400">{children}</div>
-      <Link to="/assets" className="text-sm text-brand hover:underline">
+      <Link to={storedAssetsPath()} className="text-sm text-brand hover:underline">
         Back to assets
       </Link>
     </div>

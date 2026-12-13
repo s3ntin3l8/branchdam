@@ -29,6 +29,8 @@ vi.mock("./api/client", async (importOriginal) => {
 
 import { useMe, useConfig, usePeopleNavVisible } from "./hooks/queries";
 import { useEventStream } from "./hooks/useEventStream";
+import { api } from "./api/client";
+import { storeAssetListQuery, storedAssetListQuery } from "./lib/assetView";
 
 function renderLayout(meData: ReturnType<typeof useMe>["data"]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -126,6 +128,28 @@ describe("Layout MFA challenge gate", () => {
     });
 
     expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
+  });
+
+  it("clears stored asset list query when signing out from challenge view", async () => {
+    window.sessionStorage.clear();
+    storeAssetListQuery("mediaType=video");
+    const user = (await import("@testing-library/user-event")).default.setup();
+
+    renderLayout({
+      kind: "user",
+      authenticated: true,
+      isAdmin: false,
+      isLocal: true,
+      localUserId: 1,
+      mfaRequired: true,
+      mfaVerified: false,
+    });
+
+    await user.click(screen.getByRole("button", { name: /sign out/i }));
+    await vi.waitFor(() => {
+      expect(api.logout).toHaveBeenCalled();
+      expect(storedAssetListQuery()).toBe("");
+    });
   });
 });
 

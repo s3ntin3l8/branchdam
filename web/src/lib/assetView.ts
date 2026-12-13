@@ -7,6 +7,7 @@ export type AssetView = "table" | "grid";
 const VIEW_KEY = "branchdam.assetList.view";
 const ROW_HEIGHT_KEY = "branchdam.assetList.rowHeight";
 const PREVIEW_ON_HOVER_KEY = "branchdam.assetList.previewOnHover";
+const LIST_QUERY_KEY = "branchdam.assetList.query";
 
 export const MIN_ROW_HEIGHT = 100;
 export const MAX_ROW_HEIGHT = 400;
@@ -52,6 +53,41 @@ export const storeRowHeight = (height: number) => write(ROW_HEIGHT_KEY, String(h
 // "Preview on hover" (Settings -> Appearance) is on unless turned off.
 export const storedPreviewOnHover = () => read(PREVIEW_ON_HOVER_KEY) !== "false";
 export const storePreviewOnHover = (on: boolean) => write(PREVIEW_ON_HOVER_KEY, String(on));
+
+export function storedAssetListQuery(): string {
+  try {
+    const raw = window.sessionStorage.getItem(LIST_QUERY_KEY) ?? "";
+    return raw.startsWith("?") ? raw.slice(1) : raw;
+  } catch {
+    return "";
+  }
+}
+
+export function storeAssetListQuery(query: string): void {
+  const clean = query.startsWith("?") ? query.slice(1) : query;
+  try {
+    if (clean) {
+      window.sessionStorage.setItem(LIST_QUERY_KEY, clean);
+    } else {
+      window.sessionStorage.removeItem(LIST_QUERY_KEY);
+    }
+  } catch {
+    // Storage can be unavailable or full; filters then last only for this page.
+  }
+}
+
+export function clearAssetListQuery(): void {
+  try {
+    window.sessionStorage.removeItem(LIST_QUERY_KEY);
+  } catch {
+    // Ignore storage errors on sign-out.
+  }
+}
+
+export function storedAssetsPath(): string {
+  const query = storedAssetListQuery();
+  return query ? `/assets?${query}` : "/assets";
+}
 
 // The video extensions the smart search worker samples frames from
 // (internal/db/queries/smart_search.sql). A still matches as a whole, so
