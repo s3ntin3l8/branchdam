@@ -63,6 +63,8 @@ export function useFrameFlip(asset: Asset): FrameFlip {
     queryKey: ["asset-frames", asset.id, "peek"],
     queryFn: ({ signal }) => fetchSample(asset.id, signal),
     enabled: kind !== undefined && !sample,
+    // Reopening the peek starts from the cache instead of listing every page again.
+    staleTime: 60_000,
   });
   const manual = useReducedMotion();
   // Each image's URL, and whether it loaded.

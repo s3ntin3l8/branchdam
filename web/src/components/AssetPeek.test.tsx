@@ -160,6 +160,8 @@ describe("AssetPeek on a frame set", () => {
 
     act(() => void fireEvent.error(third));
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    // The first frame's thumbnail gives way to the frames.
+    expect(screen.getAllByRole("img").filter((img) => !img.dataset.testid)).toHaveLength(0);
     // The failed frame is left out.
     expect(await watch(100, 3)).toEqual([0, 1, 0, 1]);
   });

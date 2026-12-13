@@ -15,13 +15,13 @@ const stepButton =
   "absolute top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-neutral-900/90 text-neutral-100 hover:bg-neutral-800 disabled:opacity-50";
 
 // PeekFrames is the peek's media area for a frame set: the first frame's
-// thumbnail (children), and over it the sampled frames, stacked so that
-// flipping requests nothing.
+// thumbnail (children) until a sampled frame shows, and the sampled frames,
+// stacked so that flipping requests nothing.
 export default function PeekFrames({ flip, children }: { flip: FrameFlip; children: ReactNode }) {
   const { frames, current, settledCount, loading, manual, canStep, step, settle } = flip;
   return (
     <div className="relative h-full w-full">
-      {children}
+      {!current && children}
       {frames.map((frame) => (
         <img
           key={frame.thumbnailUrl}
