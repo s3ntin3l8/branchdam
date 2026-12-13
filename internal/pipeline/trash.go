@@ -80,7 +80,8 @@ var (
 // TrashAsset moves the master file to <root>/.trash/<rel_path>, marks the node
 // TRASHED, and (when keepExports is false) moves the files of linked Tier-2
 // exports -- reviewed (AUTO_ACCEPTED or CONFIRMED) FINAL_EXPORT or
-// immich_export edges only, never a frame_set_result edge -- into .trash/ and
+// immich_export edges only, never a frame set's camera-rendered result (unless
+// a person created the edge with resolver "manual") -- into .trash/ and
 // marks their nodes TRASHED too. When keepExports is true, only the master
 // moves -- Tier-2 exports stay ACTIVE on disk so the cloud gallery is not
 // disturbed.
@@ -192,7 +193,7 @@ func trashAssetTx(
 	trashedAt := clock.Unix()
 
 	if !keepExports {
-		if err := purgeLinkedExports(ctx, q, guard, log, loaded.ID, trashedAt, ml); err != nil {
+		if err := purgeLinkedExports(ctx, q, guard, log, loaded, trashedAt, ml); err != nil {
 			return sqlcgen.MediaNode{}, fmt.Errorf("purge linked exports: %w", err)
 		}
 	}
@@ -210,7 +211,7 @@ func trashAssetTx(
 	}
 
 	if !keepExports {
-		if err := purgeRemoteSyncStateForLinkedExports(ctx, q, loaded.ID); err != nil {
+		if err := purgeRemoteSyncStateForLinkedExports(ctx, q, loaded); err != nil {
 			log.Warn("delete remote sync state for linked exports", "nodeID", loaded.ID, "err", err)
 		}
 	}
@@ -657,10 +658,12 @@ func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog
 // a FINAL_EXPORT or immich_export edge that is AUTO_ACCEPTED or CONFIRMED.
 // A frame_set_result edge never cascades, even once confirmed: it points at a
 // timelapse or panorama the camera rendered itself, an original that cannot be
-// exported again. NEEDS_REVIEW is an unreviewed guess and REJECTED is a human
-// saying "not linked"; trashing a file the user never agreed belongs to the
-// master is data loss, so both are skipped. ListEdgesBySource already drops
-// inactive edges.
+// exported again. Callers also check isFrameSetResultExport so a non-manual
+// FINAL_EXPORT written by another resolver (such as heuristic_spatial_temporal)
+// to a set's rendered result does not cascade either. NEEDS_REVIEW is an
+// unreviewed guess and REJECTED is a human saying "not linked"; trashing a
+// file the user never agreed belongs to the master is data loss, so both are
+// skipped. ListEdgesBySource already drops inactive edges.
 func isCascadeExportEdge(edge sqlcgen.MediaEdge) bool {
 	if edge.Resolver == (graph.FrameSetResultResolver{}).Name() {
 		return false
@@ -671,9 +674,21 @@ func isCascadeExportEdge(edge sqlcgen.MediaEdge) bool {
 	return edge.ReviewState == "AUTO_ACCEPTED" || edge.ReviewState == "CONFIRMED"
 }
 
+// isFrameSetResultExport reports whether edge points to a camera-rendered
+// result of parent's frame set, even when another automated resolver (such as
+// heuristic_spatial_temporal) wrote the FINAL_EXPORT row. Manual and
+// immich_export edges are never treated as set results.
+func isFrameSetResultExport(ctx context.Context, q *sqlcgen.Queries, parent sqlcgen.MediaNode, edge sqlcgen.MediaEdge, exp sqlcgen.MediaNode) (bool, error) {
+	if edge.RelationshipType != "FINAL_EXPORT" || edge.Resolver == "manual" || edge.Resolver == "immich_export" {
+		return false, nil
+	}
+	return graph.IsFrameSetResult(ctx, q, parent, exp)
+}
+
 // purgeLinkedExports moves the files for every Tier-2 export node linked to
 // the master via a reviewed FINAL_EXPORT or immich_export edge (see
-// isCascadeExportEdge) into .trash/ and marks those nodes TRASHED. The caller
+// isCascadeExportEdge and isFrameSetResultExport) into .trash/ and marks those
+// nodes TRASHED. The caller
 // runs MarkNodeTrashed on the master AFTER this returns. Each export trashed
 // here is recorded in trash_cascades against the master, so restoring the
 // master brings back exactly these exports (restoreLinkedExports) and not
@@ -683,8 +698,8 @@ func isCascadeExportEdge(edge sqlcgen.MediaEdge) bool {
 // call. If a linked export's file is in a read-only tier (Immich's exports
 // can be on TIER2_EXPORTS which is read-write per the storage policy), the
 // guard refuses the Remove and the transaction rolls back.
-func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, ml *moveLog) error {
-	edges, err := q.ListEdgesBySource(ctx, parentID)
+func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parent sqlcgen.MediaNode, trashedAt int64, ml *moveLog) error {
+	edges, err := q.ListEdgesBySource(ctx, parent.ID)
 	if err != nil {
 		return fmt.Errorf("list edges by source: %w", err)
 	}
@@ -695,6 +710,13 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 		exp, err := q.GetMediaNodeByID(ctx, edge.TargetNodeID)
 		if err != nil {
 			log.Warn("load export node", "nodeID", edge.TargetNodeID, "err", err)
+			continue
+		}
+		isSetResult, err := isFrameSetResultExport(ctx, q, parent, edge, exp)
+		if err != nil {
+			return fmt.Errorf("check frame set result for export %d: %w", exp.ID, err)
+		}
+		if isSetResult {
 			continue
 		}
 		if exp.LifecycleState == "TRASHED" || exp.LifecycleState == "MISSING" {
@@ -731,7 +753,7 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 		if err := markTrashedAt(ctx, q, exp.ID, trashedAt); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
-		if err := q.RecordTrashCascade(ctx, sqlcgen.RecordTrashCascadeParams{ParentNodeID: parentID, ExportNodeID: exp.ID}); err != nil {
+		if err := q.RecordTrashCascade(ctx, sqlcgen.RecordTrashCascadeParams{ParentNodeID: parent.ID, ExportNodeID: exp.ID}); err != nil {
 			return fmt.Errorf("record trash cascade: %w", err)
 		}
 		if err := q.DeleteRemoteSyncStateForNode(ctx, exp.ID); err != nil {
@@ -800,14 +822,27 @@ func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *stora
 	return nil
 }
 
-func purgeRemoteSyncStateForLinkedExports(ctx context.Context, q *sqlcgen.Queries, parentID int64) error {
-	edges, err := q.ListEdgesBySource(ctx, parentID)
+func purgeRemoteSyncStateForLinkedExports(ctx context.Context, q *sqlcgen.Queries, parent sqlcgen.MediaNode) error {
+	edges, err := q.ListEdgesBySource(ctx, parent.ID)
 	if err != nil {
 		return err
 	}
 	for _, edge := range edges {
 		if !isCascadeExportEdge(edge) {
 			continue
+		}
+		if edge.RelationshipType == "FINAL_EXPORT" && edge.Resolver != "manual" && edge.Resolver != "immich_export" {
+			exp, err := q.GetMediaNodeByID(ctx, edge.TargetNodeID)
+			if err != nil {
+				return err
+			}
+			isSetResult, err := isFrameSetResultExport(ctx, q, parent, edge, exp)
+			if err != nil {
+				return err
+			}
+			if isSetResult {
+				continue
+			}
 		}
 		if err := q.DeleteRemoteSyncStateForNode(ctx, edge.TargetNodeID); err != nil {
 			return err

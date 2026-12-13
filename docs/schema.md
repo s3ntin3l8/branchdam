@@ -312,9 +312,11 @@ transcription because it can hold the clip's only sound.
 `internal/graph.FrameSetResultResolver` (Tier 3, `frame_set_result`) links a set to what the
 camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source) to the result
 (target). `FINAL_EXPORT` never authorizes pruning: the result is a camera original. For the same
-reason, trashing the first frame with `keepExports=false` leaves a `frame_set_result` result in
-place, whether the edge is `AUTO_ACCEPTED` or `CONFIRMED`. A `FINAL_EXPORT` a person creates by
-hand, including over the same pair (its resolver becomes `manual`), cascades like any other.
+reason, trashing the first frame with `keepExports=false` leaves a set's rendered result in
+place, whether the edge is `AUTO_ACCEPTED` or `CONFIRMED` and even when another automated
+resolver (such as `heuristic_spatial_temporal`) wrote the `FINAL_EXPORT` row. A `FINAL_EXPORT` a
+person creates by hand (`resolver = 'manual'`), including over the same pair, cascades like any
+other.
 
 - A candidate is a video for a timelapse, or a still for a panorama, that is not itself a frame
   or a proxy. It has the set's camera serial (the model when either side has no serial), and its

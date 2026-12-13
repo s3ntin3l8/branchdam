@@ -260,6 +260,56 @@ func setFrameIDs(ctx context.Context, r resultReader, first sqlcgen.MediaNode, k
 	return frames, nil
 }
 
+// IsFrameSetResult reports whether target matches FrameSetResultResolver's
+// rules for a camera-rendered result of the frame set led by first: first is
+// a set folder's first frame with an active non-REJECTED outgoing FRAME_OF
+// edge, and target is a video (timelapse) or non-frame still (panorama) from
+// the same camera captured between first and 10 minutes after the set's last
+// frame.
+func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, first, target sqlcgen.MediaNode) (bool, error) {
+	info, ok := frameInfoOf(first.FilePath, first.FileName)
+	if !ok || !first.CapturedAtCorrectedUnix.Valid || !target.CapturedAtCorrectedUnix.Valid {
+		return false, nil
+	}
+	if !resultOfKind(info.Kind, target.FileExt) ||
+		!resultCandidateFile(target.FileName, target.FileExt) ||
+		!sameSetCamera(first, target) ||
+		target.CapturedAtCorrectedUnix.Int64 < first.CapturedAtCorrectedUnix.Int64 {
+		return false, nil
+	}
+	ids, err := idList([]int64{first.ID})
+	if err != nil {
+		return false, err
+	}
+	frameEdges, err := q.ListFrameEdges(ctx, ids)
+	if err != nil {
+		return false, fmt.Errorf("list frame edges: %w", err)
+	}
+	members := map[int64]bool{first.ID: true}
+	for _, e := range frameEdges {
+		if e.IsActive != 1 || e.ReviewState == "REJECTED" {
+			continue
+		}
+		// A frame folded under another one heads no set of its own.
+		if e.TargetNodeID == first.ID {
+			return false, nil
+		}
+		members[e.TargetNodeID] = true
+	}
+	if len(members) == 1 {
+		return false, nil
+	}
+	ids, err = idList(slices.Sorted(maps.Keys(members)))
+	if err != nil {
+		return false, err
+	}
+	lastUnix, err := q.LastCaptureUnix(ctx, ids)
+	if err != nil {
+		return false, fmt.Errorf("get last capture time: %w", err)
+	}
+	return target.CapturedAtCorrectedUnix.Int64 <= lastUnix+resultWindowSec, nil
+}
+
 // resultOfKind reports whether ext is the medium a set of kind renders to.
 func resultOfKind(kind, ext string) bool {
 	if kind == "panorama" {
