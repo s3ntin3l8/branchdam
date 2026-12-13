@@ -251,6 +251,16 @@ Configures the `/map` view and the DJI flight path previews in the Location pane
 
 The Location panel shows a read-only flight path with start and end markers for clips with DJI telemetry. It shows flight distance and maximum altitude when available, including when tiles are disabled or unconfigured. On the Map page, a dashed outline identifies individual pins with a flight path. Selecting a pin loads the path and fits the map to it.
 
+## `assetList`
+
+Defaults for the asset list in the web UI; see [asset-list.md](asset-list.md#asset-list-views). A link's `?view=` or `?sections=`, and a browser's own stored view or row height, come first. All three fields are live-editable via the settings API.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `defaultView` | string | `table` | `table` or `grid`, for a browser that hasn't chosen a view. |
+| `defaultSections` | string | `day` | How the grid view is split: `day`, `month`, `year`, `place`, `camera` or `none`. |
+| `defaultRowHeightPx` | int | `180` | The grid view's row height for a browser that hasn't chosen one: 100 to 400 in steps of 20. Any other value in `config.yaml` is moved to the nearest step, with a warning in the log. |
+
 ## `faces`
 
 Face recognition on originals; see [people.md](people.md). Off by default, because face fingerprints are biometric data. Detection runs in an `immich-machine-learning` service at `mlUrl`, which receives sampled frames **without authentication**: keep it on a private network. All fields are live-editable via the settings API except `concurrency`, which applies on restart.

@@ -120,6 +120,13 @@ export interface MapConfig {
   attribution: string;
 }
 
+// The server's asset list defaults, for what the link and browser don't name.
+export interface AssetListConfig {
+  defaultView: "table" | "grid";
+  defaultSections: AssetGroupBy | "none";
+  defaultRowHeightPx: number;
+}
+
 export interface Config {
   version: string;
   // spaBuildId is the identifier the backend read from
@@ -131,6 +138,7 @@ export interface Config {
   spaBuildId?: string;
   pathRewrites?: PathRewrite[];
   map?: MapConfig;
+  assetList?: AssetListConfig;
 }
 
 export interface StorageLocation {

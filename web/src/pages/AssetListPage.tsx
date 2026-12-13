@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useSearchParams, Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssetGroups, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
@@ -43,7 +43,7 @@ import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
 import AssetSectionGrid from "../components/AssetSectionGrid";
 import { isDateGroup, SECTION_OPTIONS, sectionIdsKey, sectionsFrom } from "../lib/assetSections";
-import { assetViewFrom, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
+import { assetViewFrom, clampRowHeight, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
 import { scrollParentOf } from "../lib/scrollParent";
 
 const PAGE_SIZE = 50;
@@ -224,15 +224,27 @@ function AssetList() {
   const offset = (page - 1) * PAGE_SIZE;
 
   // ?view= names the view, so a shared link opens in it; without it, the
-  // browser's last choice applies.
-  const view: AssetView = assetViewFrom(searchParams.get("view")) ?? storedAssetView() ?? "table";
+  // browser's last choice applies, then the server's default.
+  const config = useConfig();
+  const defaults = config.data?.assetList;
+  const chosenView = assetViewFrom(searchParams.get("view")) ?? storedAssetView();
+  const view: AssetView = chosenView ?? assetViewFrom(defaults?.defaultView ?? null) ?? "table";
   const grid = view === "grid";
-  const [rowHeight, setRowHeight] = useState(storedRowHeight);
+  const [chosenRowHeight, setRowHeight] = useState(storedRowHeight);
+  const rowHeight = chosenRowHeight ?? clampRowHeight(defaults?.defaultRowHeightPx ?? 0);
+  const chosenSections = sectionsFrom(searchParams.get("sections"));
+  // Nothing is listed until the server's defaults are here, where the list
+  // depends on one: it would load as one view and switch to another. Only the
+  // first request is waited for: isPending returns on each retry of a failed one.
+  const awaitingDefaults =
+    !config.isFetched &&
+    (chosenView === undefined ||
+      (chosenView === "grid" && (chosenSections === undefined || chosenRowHeight === undefined)));
   const { key: historyKey } = useLocation();
 
   // ?sections= splits the grid. A relevance order has no sections; it is
   // also a ?q= search's order until another sort is picked.
-  const sections = sectionsFrom(searchParams.get("sections"));
+  const sections = chosenSections ?? sectionsFrom(defaults?.defaultSections) ?? "day";
   const relevanceOrdered = Boolean(smart) || sort === "relevance" || (Boolean(q) && sort === "newest");
   const groupBy = grid && !relevanceOrdered && sections !== "none" ? sections : undefined;
   // Date sections follow one of the two capture orders; place and camera
@@ -329,14 +341,14 @@ function AssetList() {
     sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
   };
   const tzOffsetMin = -new Date().getTimezoneOffset();
-  const sectionParams: AssetListParams | undefined = groupBy && !invalidDuration ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
+  const sectionParams: AssetListParams | undefined = groupBy && !invalidDuration && !awaitingDefaults ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
   const groupsParams = groupBy && sectionParams ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
   const paged = useAssets({
     limit: PAGE_SIZE,
     offset,
     ...filterQuery,
-  }, { enabled: !invalidDuration && !grid });
-  const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && grid && !groupBy });
+  }, { enabled: !invalidDuration && !awaitingDefaults && !grid });
+  const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && !awaitingDefaults && grid && !groupBy });
   const groups = useAssetGroups(groupsParams);
   const sectioned = useSectionAssets(sectionParams);
   const groupList = groups.data?.groups;
@@ -1699,7 +1711,7 @@ function AssetList() {
         ))}
       </datalist>
 
-      {invalidDuration ? null : isLoading ? (
+      {invalidDuration ? null : awaitingDefaults || isLoading ? (
         <div className="p-6 text-neutral-400">Loading assets…</div>
       ) : smartUnavailable ? (
         <div role="alert" className="rounded-lg border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300">

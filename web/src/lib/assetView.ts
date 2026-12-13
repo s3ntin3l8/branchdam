@@ -42,7 +42,11 @@ export function clampRowHeight(value: number): number {
   return Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, stepped));
 }
 
-export const storedRowHeight = () => clampRowHeight(Number(read(ROW_HEIGHT_KEY)));
+// undefined when this browser hasn't chosen one, so the server's default applies.
+export function storedRowHeight(): number | undefined {
+  const stored = Number(read(ROW_HEIGHT_KEY));
+  return stored > 0 ? clampRowHeight(stored) : undefined;
+}
 export const storeRowHeight = (height: number) => write(ROW_HEIGHT_KEY, String(height));
 
 // "Preview on hover" (Settings -> Appearance) is on unless turned off.

@@ -10,6 +10,7 @@ import { collectionHref } from "../lib/collectionParams";
 
 vi.mock("../api/client", () => ({
   api: {
+    config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),

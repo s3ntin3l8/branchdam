@@ -135,6 +135,7 @@ type Config struct {
 	Trash      Trash      `yaml:"trash"`
 	Metadata   Metadata   `yaml:"metadata"`
 	Map        Map        `yaml:"map"`
+	AssetList  AssetList  `yaml:"assetList"`
 	Faces      Faces      `yaml:"faces"`
 	// SmartSearch configures semantic search over footage (docs/smart-search.md).
 	SmartSearch SmartSearch `yaml:"smartSearch"`
@@ -296,6 +297,19 @@ type Faces struct {
 	// Concurrency is how many assets are sampled and detected at once
 	// (default 1).
 	Concurrency int `yaml:"concurrency"`
+}
+
+// AssetList holds the web UI's asset list defaults. They apply where the
+// link and the browser name nothing (docs/asset-list.md, "Asset list views").
+type AssetList struct {
+	// DefaultView is "table" (default) or "grid".
+	DefaultView string `yaml:"defaultView"`
+	// DefaultSections is how the grid is split: "day" (default), "month",
+	// "year", "place", "camera" or "none".
+	DefaultSections string `yaml:"defaultSections"`
+	// DefaultRowHeightPx is the grid's row height, 100-400 in steps of 20
+	// (default 180).
+	DefaultRowHeightPx int `yaml:"defaultRowHeightPx"`
 }
 
 // Map configures the asset location map view in the web UI.
@@ -883,6 +897,11 @@ func defaultConfig() Config {
 			Concurrency:      1,
 		},
 		Graph: Graph{ClipLineage: ClipLineage{MinScore: 90, MaxCandidates: 5}},
+		AssetList: AssetList{
+			DefaultView:        "table",
+			DefaultSections:    "day",
+			DefaultRowHeightPx: 180,
+		},
 		Map: Map{
 			Enabled:     true,
 			TileURL:     "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -940,6 +959,12 @@ func Load(path string) (Config, error) {
 		cfg.Immich.APIKey = ""
 	}
 
+	if px := snapRowHeight(cfg.AssetList.DefaultRowHeightPx); px != cfg.AssetList.DefaultRowHeightPx {
+		slog.Warn("assetList.defaultRowHeightPx is not 100-400 in steps of 20; adjusted",
+			"value", cfg.AssetList.DefaultRowHeightPx, "using", px)
+		cfg.AssetList.DefaultRowHeightPx = px
+	}
+
 	if err := validateSecretExpansion(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
@@ -969,6 +994,17 @@ func Load(path string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// snapRowHeight moves a row height to the nearest position of the asset grid's
+// slider, the same way the web does (clampRowHeight in web/src/lib/assetView.ts),
+// so the API reports the height the grid renders.
+func snapRowHeight(px int) int {
+	if px <= 0 {
+		return 180
+	}
+	px = min(max(px, 100), 400)
+	return (px + 10) / 20 * 20
 }
 
 // ValidateTimezoneName reports why name is not usable as a capture time

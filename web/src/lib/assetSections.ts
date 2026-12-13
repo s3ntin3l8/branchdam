@@ -13,8 +13,8 @@ export const SECTION_OPTIONS: { value: SectionsChoice; label: string }[] = [
   { value: "none", label: "None" },
 ];
 
-export const sectionsFrom = (value: string | null): SectionsChoice =>
-  SECTION_OPTIONS.find((o) => o.value === value)?.value ?? "day";
+export const sectionsFrom = (value: string | null | undefined): SectionsChoice | undefined =>
+  SECTION_OPTIONS.find((o) => o.value === value)?.value;
 
 export const isDateGroup = (groupBy: AssetGroupBy) => groupBy === "day" || groupBy === "month" || groupBy === "year";
 

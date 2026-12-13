@@ -378,6 +378,13 @@ type MapConfigDTO struct {
 	Attribution string `json:"attribution"`
 }
 
+// AssetListConfigDTO is the asset list's server defaults.
+type AssetListConfigDTO struct {
+	DefaultView        string `json:"defaultView"`
+	DefaultSections    string `json:"defaultSections"`
+	DefaultRowHeightPx int    `json:"defaultRowHeightPx"`
+}
+
 type ConfigOutput struct {
 	Body struct {
 		Version string `json:"version"`
@@ -387,9 +394,10 @@ type ConfigOutput struct {
 		// BUILD_ID file). The Settings page compares this against the
 		// SPA's own inlined __BRANCHDAM_BUILD__ to flag a stale local
 		// embed (binary rebuilt, old web/dist re-embedded).
-		SPABuildID   string           `json:"spaBuildId"`
-		PathRewrites []PathRewriteDTO `json:"pathRewrites"`
-		Map          MapConfigDTO     `json:"map"`
+		SPABuildID   string             `json:"spaBuildId"`
+		PathRewrites []PathRewriteDTO   `json:"pathRewrites"`
+		Map          MapConfigDTO       `json:"map"`
+		AssetList    AssetListConfigDTO `json:"assetList"`
 	}
 }
 
@@ -409,6 +417,11 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 			Enabled:     cfg.Map.Enabled,
 			TileURL:     cfg.Map.TileURL,
 			Attribution: cfg.Map.Attribution,
+		}
+		out.Body.AssetList = AssetListConfigDTO{
+			DefaultView:        cfg.AssetList.DefaultView,
+			DefaultSections:    cfg.AssetList.DefaultSections,
+			DefaultRowHeightPx: cfg.AssetList.DefaultRowHeightPx,
 		}
 	}
 	return out, nil

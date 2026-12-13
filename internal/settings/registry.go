@@ -1442,9 +1442,51 @@ func validateMapTileURL(v any) error {
 	return nil
 }
 
+// assetListBrowserNote follows the doc of the defaults a browser can override.
+const assetListBrowserNote = " Each browser remembers its last choice; this is the default for browsers that haven't chosen."
+
+var assetListFields = []Field{
+	{
+		Key:      "assetList.defaultView",
+		Type:     KindString,
+		Label:    "Default View",
+		Group:    "Asset list",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.AssetList.DefaultView },
+		Set:      func(cfg *config.Config, v any) error { cfg.AssetList.DefaultView = v.(string); return nil },
+		Validate: oneOf("table", "grid"),
+		Editable: true,
+		Doc:      "The asset list's view when the link names none." + assetListBrowserNote,
+	},
+	{
+		Key:      "assetList.defaultSections",
+		Type:     KindString,
+		Label:    "Default Sections",
+		Group:    "Asset list",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.AssetList.DefaultSections },
+		Set:      func(cfg *config.Config, v any) error { cfg.AssetList.DefaultSections = v.(string); return nil },
+		Validate: oneOf("day", "month", "year", "place", "camera", "none"),
+		Editable: true,
+		Doc:      "How the grid view is split into sections when the link names none.",
+	},
+	{
+		Key:      "assetList.defaultRowHeightPx",
+		Type:     KindInt,
+		Label:    "Default Row Height (px)",
+		Group:    "Asset list",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.AssetList.DefaultRowHeightPx },
+		Set:      func(cfg *config.Config, v any) error { cfg.AssetList.DefaultRowHeightPx = v.(int); return nil },
+		Validate: validateRowHeight,
+		Editable: true,
+		Doc:      "The grid view's row height, 100-400 in steps of 20." + assetListBrowserNote,
+	},
+}
+
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, ocrFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, assetListFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, ocrFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)
