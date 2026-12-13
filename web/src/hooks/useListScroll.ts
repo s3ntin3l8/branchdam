@@ -8,6 +8,21 @@ const STORAGE_PREFIX = "assetListScroll:";
 // it keeps its place.
 export const KEEP_SCROLL = { keepScroll: true };
 
+// A tab's first history entry always has the key "default", so after a new page
+// load (not a reload or Back) what is stored for it belongs to another visit.
+export function forgetPreviousVisit(loadType: string | undefined) {
+  if (loadType !== "navigate") return;
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(`${STORAGE_PREFIX}default`)) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Nothing was stored then.
+  }
+}
+// Once per page load, before the first restore.
+forgetPreviousVisit((performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type);
+
 interface ListScrollOptions {
   // The grid restores its own position; this only starts it at the top.
   grid: boolean;
@@ -47,9 +62,9 @@ export function useListScroll(ref: RefObject<Element | null>, { grid, ready }: L
   useLayoutEffect(() => {
     if (shownKey.current === storageKey) return;
     shownKey.current = storageKey;
-    // For Back and Forward: an entry that was never scrolled has nothing
-    // stored, as it was at the top.
-    const toTop = navigationType === "POP" ? stored(storageKey) === null : !keepScroll;
+    // Back and Forward to an entry left at the top: the grid keeps no
+    // position for one that was never scrolled.
+    const toTop = navigationType === "POP" ? !Number(stored(storageKey)) : !keepScroll;
     if (toTop && ref.current) scrollParentOf(ref.current).scrollTop = 0;
   }, [ref, storageKey, navigationType, keepScroll]);
 
@@ -66,6 +81,8 @@ export function useListScroll(ref: RefObject<Element | null>, { grid, ready }: L
       if (!grid && navigationType === "POP" && saved !== null) scroller.scrollTop = Number(saved);
     }
     const save = () => store(storageKey, String(scroller.scrollTop));
+    // An entry can be left without ever scrolling, after a view switch.
+    save();
     // Capture: the scrolling element is <main>, and scroll doesn't bubble.
     window.addEventListener("scroll", save, true);
     return () => window.removeEventListener("scroll", save, true);

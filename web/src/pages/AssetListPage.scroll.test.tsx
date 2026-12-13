@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
+import { forgetPreviousVisit } from "../hooks/useListScroll";
 import { api } from "../api/client";
 import type { Asset, AssetQueryParams } from "../api/types";
 
@@ -91,8 +92,8 @@ beforeEach(() => {
   vi.mocked(api.listAssets).mockReset().mockImplementation(page);
 });
 
-describe("AssetListPage table scroll position", () => {
-  it("is restored on Back from an asset, and Forward keeps the asset at its own place", async () => {
+describe("AssetListPage scroll position", () => {
+  it("is restored on Back from an asset", async () => {
     const { router } = renderApp("/assets?page=2");
     await row(51);
     scrollTo(640);
@@ -167,6 +168,7 @@ describe("AssetListPage table scroll position", () => {
     const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       return { top: this === scroller ? 0 : -scroller.scrollTop } as DOMRect;
     });
+    onTestFinished(() => rect.mockRestore());
     scrollTo(640);
 
     await go(router, "/assets?view=grid&sections=none&label=Red");
@@ -176,7 +178,6 @@ describe("AssetListPage table scroll position", () => {
     await go(router, -1);
     await tile();
     expect(main().scrollTop).toBe(640);
-    rect.mockRestore();
   });
 
   it("keeps its place when only the view changes", async () => {
@@ -187,6 +188,36 @@ describe("AssetListPage table scroll position", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Grid" }));
     await screen.findByRole("link", { name: "clip1.mp4" });
     expect(main().scrollTop).toBe(120);
+  });
+
+  it("is restored for an entry that was switched to and never scrolled", async () => {
+    const { router } = renderApp("/assets?view=grid&sections=none");
+    await screen.findByRole("link", { name: "clip1.mp4" });
+    await userEvent.click(screen.getByRole("radio", { name: "Table" }));
+    await row(1);
+    scrollTo(120);
+    await userEvent.click(screen.getByRole("radio", { name: "Grid" }));
+    await screen.findByRole("link", { name: "clip1.mp4" });
+    await userEvent.click(screen.getByRole("radio", { name: "Table" }));
+    await row(1);
+
+    await go(router, "/assets/1");
+    main().scrollTop = 0;
+    await go(router, -1);
+    await row(1);
+    expect(main().scrollTop).toBe(120);
+  });
+
+  it("forgets the first entry's position on a new page load, not on a reload", () => {
+    window.sessionStorage.setItem("assetListScroll:default?page=2", "300");
+    window.sessionStorage.setItem("assetListScroll:abc123", "200");
+
+    forgetPreviousVisit("reload");
+    expect(window.sessionStorage.getItem("assetListScroll:default?page=2")).toBe("300");
+
+    forgetPreviousVisit("navigate");
+    expect(window.sessionStorage.getItem("assetListScroll:default?page=2")).toBeNull();
+    expect(window.sessionStorage.getItem("assetListScroll:abc123")).toBe("200");
   });
 
   it("starts at the top on a link to the list it already shows", async () => {
