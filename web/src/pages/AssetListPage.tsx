@@ -54,8 +54,8 @@ const SEARCH_DEBOUNCE_MS = 300;
 const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "newest", label: "Newest first" },
   { value: "relevance", label: "Relevance" },
-  { value: "name_asc", label: "Name (A-Z)" },
-  { value: "name_desc", label: "Name (Z-A)" },
+  { value: "name_asc", label: "File name (A-Z)" },
+  { value: "name_desc", label: "File name (Z-A)" },
   { value: "created_desc", label: "Indexed (newest)" },
   { value: "created_asc", label: "Indexed (oldest)" },
   { value: "captured_desc", label: "Captured (newest)" },
@@ -81,7 +81,9 @@ function AssetColumnHeader({ label, order, sort, onSort }: {
       {order ? (
         <button
           type="button"
-          className={`relative cursor-pointer rounded-sm bg-neutral-800 text-neutral-300 ring-4 ring-neutral-800 hover:bg-neutral-700 hover:text-neutral-100 hover:ring-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400${active ? " -mr-3 pr-3" : ""}`}
+          aria-disabled={!next || undefined}
+          title={!next ? "Quality is always ordered best first" : undefined}
+          className={`relative rounded-sm bg-neutral-800 text-neutral-300 ring-4 ring-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400${next ? " cursor-pointer hover:bg-neutral-700 hover:text-neutral-100 hover:ring-neutral-700" : ""}${active ? " -mr-3 pr-3" : ""}`}
           onClick={(event) => { if (next) onSort(next, event.currentTarget); }}
         >
           {label}
@@ -1824,7 +1826,7 @@ function AssetList() {
                   />
                 </th>
                 <th className="py-2 pr-4"></th>
-                <AssetColumnHeader label="Path" order={["name_asc", "name_desc"]} sort={sort} onSort={sortFromHeader} />
+                <AssetColumnHeader label="File name" order={["name_asc", "name_desc"]} sort={sort} onSort={sortFromHeader} />
                 {shownColumns.map((c) => (
                   <AssetColumnHeader key={c.id} label={c.label} order={c.sort} sort={sort} onSort={sortFromHeader} />
                 ))}

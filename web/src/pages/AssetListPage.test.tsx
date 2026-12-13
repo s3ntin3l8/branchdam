@@ -533,7 +533,7 @@ describe("AssetListPage metadata export menu", () => {
 });
 
 describe("AssetListPage cameraMake filter and column", () => {
-  it("filters by cameraMake and shows make with model in the camera column", async () => {
+  it("filters by cameraMake and displays the sortable camera model", async () => {
     vi.mocked(api.getAssetFacets).mockResolvedValue({
       cameraMakes: ["DJI", "Sony", "Canon"],
       cameraModels: ["NEO2", "Sony A7IV", "Canon EOS 600D"],
@@ -543,15 +543,17 @@ describe("AssetListPage cameraMake filter and column", () => {
       assets: [
         baseAsset({ id: 1, cameraMake: "DJI", cameraModel: "NEO2" }),
         baseAsset({ id: 2, fileName: "canon.cr2", filePath: "/canon.cr2", cameraMake: "Canon", cameraModel: "Canon EOS 600D" }),
+        baseAsset({ id: 3, fileName: "canon-unknown.cr2", filePath: "/canon-unknown.cr2", cameraMake: "Canon", cameraModel: undefined }),
       ],
-      total: 2,
+      total: 3,
     });
 
     renderWithClient(<AssetListPage />);
-    await waitFor(() => expect(screen.getByText("DJI NEO2")).toBeInTheDocument());
+    expect(await screen.findByRole("cell", { name: "NEO2" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Camera" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "Canon EOS 600D" })).toBeInTheDocument();
-    expect(screen.queryByText("Canon Canon EOS 600D")).not.toBeInTheDocument();
+    const makeOnlyRow = screen.getByRole("link", { name: "/canon-unknown.cr2" }).closest("tr")!;
+    expect(within(makeOnlyRow).queryByRole("cell", { name: "Canon" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     await userEvent.selectOptions(screen.getByLabelText("Camera Make"), "DJI");
@@ -591,7 +593,7 @@ function makeStorageEvent(key: string): StorageEvent {
 }
 
 describe("AssetListPage columns", () => {
-  const defaults = ["Path", "Lifecycle", "Camera", "Captured", "Duration", "Rating", "Size", "Graph status", "Uploaded by", "Actions"];
+  const defaults = ["File name", "Lifecycle", "Camera", "Captured", "Duration", "Rating", "Size", "Graph status", "Uploaded by", "Actions"];
 
   afterEach(() => localStorage.clear());
 
@@ -662,6 +664,11 @@ describe("AssetListPage columns", () => {
     await user.selectOptions(select, "camera_desc");
     expect(await screen.findByRole("columnheader", { name: "Camera" })).toHaveAttribute("aria-sort", "descending");
     expect(header("Size")).not.toHaveAttribute("aria-sort");
+
+    await user.click(within(header("File name")).getByRole("button"));
+    expect(query().get("sort")).toBe("name_asc");
+    expect(select).toHaveValue("name_asc");
+    expect(await screen.findByRole("columnheader", { name: "File name" })).toHaveAttribute("aria-sort", "ascending");
   });
 
   it("hides a column and remembers it across a remount", async () => {
@@ -736,7 +743,11 @@ describe("AssetListPage columns", () => {
     expect(screen.getByRole("cell", { name: "87.5" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Quality" }));
     expect(await screen.findByRole("columnheader", { name: "Quality" })).toHaveAttribute("aria-sort", "descending");
-    await userEvent.click(screen.getByRole("button", { name: "Quality" }));
+    const activeQuality = screen.getByRole("button", { name: "Quality" });
+    expect(activeQuality).toHaveAttribute("aria-disabled", "true");
+    expect(activeQuality).toHaveAttribute("title", "Quality is always ordered best first");
+    expect(activeQuality).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
     expect(screen.getByLabelText("Sort")).toHaveValue("quality");
   });
 });

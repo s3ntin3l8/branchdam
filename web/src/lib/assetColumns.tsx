@@ -1,5 +1,5 @@
 // The asset list's optional columns. The selection checkbox, thumbnail and
-// Path columns are always shown and live in AssetListPage; everything else is
+// File name columns are always shown and live in AssetListPage; everything else is
 // one entry here, in table order.
 import type { ReactNode } from "react";
 import type { Asset, AssetSort } from "../api/types";
@@ -35,7 +35,7 @@ export interface AssetColumn {
 
 export type AssetColumnSort = readonly [first: AssetSort, reverse?: AssetSort];
 
-// The always-shown columns: checkbox, thumbnail and Path.
+// The always-shown columns: checkbox, thumbnail and File name.
 export const FIXED_COLUMNS_MIN_WIDTH = 320;
 
 const statusColor: Record<string, string> = {
@@ -103,7 +103,7 @@ export const ASSET_COLUMNS: AssetColumn[] = [
     defaultVisible: true,
     minWidth: 100,
     cellClassName: "text-neutral-400",
-    cell: (a) => formatCamera(a.cameraMake, a.cameraModel),
+    cell: (a) => a.cameraModel || "—",
   },
   {
     id: "captured",

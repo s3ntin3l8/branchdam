@@ -42,10 +42,12 @@ for any other asset.
 ## Sorting
 
 The Sort menu and the table headers share the current order in the URL. Click
-Path or Camera to sort A–Z, Captured or Indexed to show the newest first, or
-Size to show the largest first. Click again to reverse the order. The optional
-Quality column sorts best first. Indexed shows `indexedAtUnix`, the time the
-asset record was created.
+File name or Camera to sort A–Z, Captured or Indexed to show the newest first, or
+Size to show the largest first. Click again to reverse the order. The File name
+column displays the full path and sorts by its file name. The Camera column
+displays and sorts by camera model, leaving assets with no model at the end.
+The optional Quality column sorts best first in one direction. Indexed shows
+`indexedAtUnix`, the time the asset record was created.
 
 `GET /api/v1/assets` and `GET /api/v1/collections/{id}/assets` accept these
 `sort` values:
