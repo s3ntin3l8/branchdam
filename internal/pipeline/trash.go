@@ -50,6 +50,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -79,9 +80,10 @@ var (
 // TrashAsset moves the master file to <root>/.trash/<rel_path>, marks the node
 // TRASHED, and (when keepExports is false) moves the files of linked Tier-2
 // exports -- reviewed (AUTO_ACCEPTED or CONFIRMED) FINAL_EXPORT or
-// immich_export edges only -- into .trash/ and marks their nodes TRASHED too. When keepExports is true, only the
-// master moves -- Tier-2 exports stay ACTIVE on disk so the cloud gallery is
-// not disturbed.
+// immich_export edges only, never a frame_set_result edge -- into .trash/ and
+// marks their nodes TRASHED too. When keepExports is true, only the master
+// moves -- Tier-2 exports stay ACTIVE on disk so the cloud gallery is not
+// disturbed.
 //
 // Returns the post-trash MediaNode (with lifecycle_state = 'TRASHED'). Idempotent
 // for already-TRASHED nodes (returns the existing row without touching disk).
@@ -653,11 +655,16 @@ func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog
 
 // isCascadeExportEdge reports whether a master's trash may cascade over edge:
 // a FINAL_EXPORT or immich_export edge that is AUTO_ACCEPTED or CONFIRMED.
-// NEEDS_REVIEW is an unreviewed guess and REJECTED is a human saying "not
-// linked"; trashing a file the user never agreed belongs to the master is
-// data loss, so both are skipped. ListEdgesBySource already drops inactive
-// edges.
+// A frame_set_result edge never cascades, even once confirmed: it points at a
+// timelapse or panorama the camera rendered itself, an original that cannot be
+// exported again. NEEDS_REVIEW is an unreviewed guess and REJECTED is a human
+// saying "not linked"; trashing a file the user never agreed belongs to the
+// master is data loss, so both are skipped. ListEdgesBySource already drops
+// inactive edges.
 func isCascadeExportEdge(edge sqlcgen.MediaEdge) bool {
+	if edge.Resolver == (graph.FrameSetResultResolver{}).Name() {
+		return false
+	}
 	if edge.RelationshipType != "FINAL_EXPORT" && edge.Resolver != "immich_export" {
 		return false
 	}

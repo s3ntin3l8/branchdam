@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -341,5 +342,69 @@ func TestFrameSetResultPanoramaStill(t *testing.T) {
 	for _, e := range frameEdges {
 		assert.NotEqual(t, f.node(stitched).ID, e.SourceNodeID)
 		assert.NotEqual(t, f.node(stitched).ID, e.TargetNodeID)
+	}
+}
+
+// The result is an original the camera made: trashing the set's first frame
+// with keepExports=false leaves it alone, while another reviewed FINAL_EXPORT
+// of that frame still goes with it.
+func TestTrashAssetKeepsFrameSetResult(t *testing.T) {
+	human := sql.NullString{String: "human", Valid: true}
+	for name, tc := range map[string]struct {
+		video   string
+		confirm bool
+		want    string
+	}{
+		"auto accepted": {video: resultVideo, want: "AUTO_ACCEPTED 0.95"},
+		"confirmed":     {video: otherVideo, confirm: true, want: "CONFIRMED 0.75"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newResultFixture(t)
+			f.frames("001_0189", "TIMELAPSE")
+			f.shot(tc.video, "OSMO-1", 70)
+			// Another camera's still, so no resolver links it on its own.
+			f.shot("edits/grade.JPG", "OTHER", 3000)
+			f.scan()
+
+			first, result, export := f.node(resultFirstFrame), f.node(tc.video), f.node("edits/grade.JPG")
+			require.NoError(t, f.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				if tc.confirm {
+					edges, err := q.ListEdgesByTarget(ctx, result.ID)
+					if err != nil {
+						return err
+					}
+					require.Len(t, edges, 1)
+					if _, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human}); err != nil {
+						return err
+					}
+				}
+				_, err := q.CreateManualMediaEdge(ctx, sqlcgen.CreateManualMediaEdgeParams{
+					SourceNodeID: first.ID, TargetNodeID: export.ID, RelationshipType: "FINAL_EXPORT",
+					ReviewedBy: human, ReviewSource: human,
+				})
+				return err
+			}))
+			require.Contains(t, f.results(), edgeTo(tc.video, tc.want)[0])
+
+			_, err := TrashAsset(ctx, f.database, f.deps.Guard, slog.Default(), first.ID, false)
+			require.NoError(t, err)
+
+			state := func(id int64) string {
+				n, err := f.database.Reader.GetMediaNodeByID(ctx, id)
+				require.NoError(t, err)
+				return n.LifecycleState
+			}
+			assert.Equal(t, "TRASHED", state(first.ID))
+			assert.Equal(t, "ACTIVE", state(result.ID))
+			assert.FileExists(t, result.FilePath)
+			assert.Equal(t, "TRASHED", state(export.ID))
+			assert.NoFileExists(t, export.FilePath)
+
+			cascaded, err := f.database.Reader.ListOpenTrashCascadeExports(ctx, first.ID)
+			require.NoError(t, err)
+			assert.Contains(t, cascaded, export.ID)
+			assert.NotContains(t, cascaded, result.ID)
+		})
 	}
 }

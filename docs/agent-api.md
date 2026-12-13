@@ -482,7 +482,8 @@ With the setting on, processing the event applies the existing soft delete:
 - Purges linked Tier 2 Immich exports immediately (moving export files into `.trash/` and deleting
   sync state) and triggers an Immich library rescan so the asset disappears from galleries right away.
   Only exports linked by an `AUTO_ACCEPTED` or `CONFIRMED` `FINAL_EXPORT` / `immich_export` edge are
-  purged; a `NEEDS_REVIEW` or `REJECTED` link is never followed.
+  purged; a `NEEDS_REVIEW` or `REJECTED` link is never followed, and neither is a `frame_set_result` link
+  to a timelapse or panorama the camera rendered.
 
 ```json
 {
