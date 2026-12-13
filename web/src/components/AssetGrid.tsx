@@ -38,6 +38,9 @@ interface AssetGridProps {
   busy: boolean;
   loadFailed: boolean;
   onLoadMore: () => void;
+  // The assets of the mounted rows.
+  onVisibleChange: (ids: number[]) => void;
+  onScroll: () => void;
 }
 
 // scrolledPast is how many pixels of the grid are above its scroller's top.
@@ -62,6 +65,8 @@ export default function AssetGrid({
   busy,
   loadFailed,
   onLoadMore,
+  onVisibleChange,
+  onScroll: onScrolled,
 }: AssetGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -134,9 +139,11 @@ export default function AssetGrid({
   }, [restoreKey]);
 
   useLayoutEffect(() => {
-    const onScroll = () => {
+    const onScroll = (e: Event) => {
       savePosition();
       updateRange();
+      // Only a scroll that can move the grid, not one in a dialog or a panel.
+      if (e.target instanceof Node && gridRef.current && e.target.contains(gridRef.current)) onScrolled();
     };
     // Capture: the scrolling element is <main>, and scroll doesn't bubble.
     window.addEventListener("scroll", onScroll, true);
@@ -145,7 +152,7 @@ export default function AssetGrid({
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", updateRange);
     };
-  }, [savePosition, updateRange]);
+  }, [savePosition, updateRange, onScrolled]);
 
   // A new observer reports at once, so a page that didn't push the end out
   // of view is followed by the next one.
@@ -164,12 +171,17 @@ export default function AssetGrid({
   }, [assets.length, hasMore, busy, loadFailed, onLoadMore]);
 
   const someSelected = selectAllMatching || selectedIds.size > 0;
+  const mounted = layout.rows.filter((row) => row.top + row.tiles[0].height >= range.top && row.top <= range.bottom);
+
+  const mountedIds = mounted.flatMap((row) => row.tiles.map((tile) => assets[tile.index].id)).join();
+  useEffect(() => {
+    onVisibleChange(mountedIds ? mountedIds.split(",").map(Number) : []);
+  }, [mountedIds, onVisibleChange]);
 
   return (
     <div>
       <div ref={gridRef} className="relative w-full" style={{ height: layout.height }}>
-        {layout.rows
-          .filter((row) => row.top + row.tiles[0].height >= range.top && row.top <= range.bottom)
+        {mounted
           // One flat list, so a tile keeps its DOM node (and focus) while rows
           // above it leave the window.
           .flatMap((row) => {

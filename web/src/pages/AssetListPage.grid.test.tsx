@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { createAssetListRefresh } from "../hooks/queries";
 import type { Asset, AssetQueryParams } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -77,16 +78,27 @@ function listing(assets: Asset[], total = assets.length) {
 function CurrentSearch() {
   return <output aria-label="Current URL query">{useLocation().search}</output>;
 }
+function DetailStub() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <p>detail page</p>
+      <button type="button" onClick={() => void navigate(-1)}>Back</button>
+    </>
+  );
+}
 const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
 
-function renderPage(url = "/assets?view=grid") {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(
+  url = "/assets?view=grid",
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/assets" element={<><AssetListPage /><CurrentSearch /></>} />
-          <Route path="/assets/:id" element={<p>detail page</p>} />
+          <Route path="/assets/:id" element={<DetailStub />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -182,7 +194,7 @@ describe("AssetListPage grid view", () => {
     before.focus();
     const grid = tiles()[0].parentElement as HTMLElement;
     vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({ top: -800 } as DOMRect);
-    fireEvent.scroll(window);
+    fireEvent.scroll(document);
     await waitFor(() => expect(screen.queryByRole("link", { name: "photo1.jpg" })).not.toBeInTheDocument());
     expect(screen.getByRole("link", { name: "photo13.jpg" })).toBe(before);
     expect(before).toHaveFocus();
@@ -270,5 +282,236 @@ describe("AssetListPage grid view", () => {
     expect(screen.getByRole("button", { name: "Larger rows" })).toBeDisabled();
     fireEvent.change(screen.getByRole("slider", { name: "Row height" }), { target: { value: "100" } });
     expect(screen.getByRole("button", { name: "Smaller rows" })).toBeDisabled();
+  });
+});
+
+describe("AssetListPage grid live updates", () => {
+  const library = (count: number) => Array.from({ length: count }, (_, i) => asset(i + 1));
+  const offsets = () => vi.mocked(api.listAssets).mock.calls.map(([params]) => params?.offset);
+  const grid = () => tiles()[0].parentElement as HTMLElement;
+
+  async function loadPages(pages: number) {
+    for (let loaded = 100; loaded < pages * 100; loaded += 100) {
+      scrollToEnd();
+      await waitFor(() => expect(offsets()).toContain(loaded));
+      await waitFor(() => expect(screen.queryByText("Loading more…")).not.toBeInTheDocument());
+    }
+  }
+
+  // Moves the grid so that `past` pixels of it are above the viewport.
+  function scrollGrid(past: number) {
+    vi.spyOn(grid(), "getBoundingClientRect").mockReturnValue({ top: -past } as DOMRect);
+    fireEvent.scroll(document);
+  }
+
+  async function liveUpdate(queryClient: QueryClient) {
+    vi.mocked(api.listAssets).mockClear();
+    act(() => createAssetListRefresh(queryClient)());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  }
+
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  it("requests only the first and the visible pages, however many are loaded", async () => {
+    const assets = library(2000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(20);
+
+    await liveUpdate(queryClient);
+    expect(offsets()).toEqual([0]);
+
+    // Deep in the list: the first page, and the page under the viewport.
+    scrollGrid(60_000);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "photo1.jpg" })).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const shown = screen.getAllByRole("link", { name: /^photo\d+\.jpg$/ })[0].getAttribute("aria-label")!;
+    const id = Number(/\d+/.exec(shown)![0]);
+    assets[id - 1] = asset(id, { fileName: "renamed.jpg" });
+    await liveUpdate(queryClient);
+    expect(await tileLink("renamed.jpg")).toBeInTheDocument();
+    expect(offsets().length).toBeLessThanOrEqual(3);
+    expect(offsets()[0]).toBe(0);
+  }, 30_000);
+
+  it("requests a page a refresh skipped once its rows are mounted", async () => {
+    const assets = library(1000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(10);
+    assets[499] = asset(500, { fileName: "renamed.jpg" });
+    await liveUpdate(queryClient);
+    expect(offsets()).toEqual([0]);
+
+    vi.mocked(api.listAssets).mockClear();
+    // 3 tiles of 270 px to a row in jsdom's width; find the row of asset 500.
+    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    scrollGrid(Math.floor(499 / perRow) * 184);
+    expect(await tileLink("renamed.jpg")).toBeInTheDocument();
+    expect(offsets()).toContain(400);
+    expect(offsets().length).toBeLessThanOrEqual(2);
+  }, 30_000);
+
+  it("drops the pages past a shrunken list without requesting each", async () => {
+    const assets = library(2000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(20);
+    scrollGrid(88_000);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "photo1.jpg" })).not.toBeInTheDocument());
+    await tileLink("photo1490.jpg");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const element = grid();
+    assets.splice(500);
+    listing(assets);
+    await liveUpdate(queryClient);
+    // A browser clamps the scroll position to the now shorter grid.
+    vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ top: 500 - parseInt(element.style.height) } as DOMRect);
+    fireEvent.scroll(document);
+    const data = () => queryClient.getQueryCache().findAll({ queryKey: ["assets", "infinite"] })[0].state.data;
+    await waitFor(() => expect((data() as { pages: unknown[] }).pages).toHaveLength(5));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(offsets().length).toBeLessThanOrEqual(5);
+  }, 30_000);
+
+  it("keeps one refresh bounded when many assets were added", async () => {
+    const assets = library(3000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(30);
+    scrollGrid(88_000);
+    await tileLink("photo1490.jpg");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    assets.unshift(...Array.from({ length: 1300 }, (_, i) => asset(10_000 + i)));
+    await liveUpdate(queryClient);
+    // Stale pages are requested one after another; give them time to show.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(offsets().length).toBeLessThanOrEqual(7);
+
+    // The allowance is used up: only a scroll that can move the grid renews it.
+    const spent = offsets().length;
+    const panel = document.body.appendChild(document.createElement("div"));
+    fireEvent.scroll(panel);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    panel.remove();
+    expect(offsets()).toHaveLength(spent);
+    fireEvent.scroll(document);
+    await waitFor(() => expect(offsets().length).toBeGreaterThan(spent));
+  }, 30_000);
+
+  it("ignores a page answer from before a refresh that changed nothing on screen", async () => {
+    const assets = library(1000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(10);
+    await liveUpdate(queryClient);
+
+    // The request for asset 500's page answers late, with what it read.
+    const answer = vi.mocked(api.listAssets).getMockImplementation()!;
+    let release = () => {};
+    vi.mocked(api.listAssets).mockImplementationOnce(async (params) => {
+      const page = await answer(params);
+      await new Promise<void>((resolve) => (release = resolve));
+      return page;
+    });
+    const element = grid();
+    const top = vi.spyOn(element, "getBoundingClientRect");
+    const scroll = (past: number) => {
+      top.mockReturnValue({ top: -past } as DOMRect);
+      fireEvent.scroll(document);
+    };
+    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    const asset500 = Math.floor(499 / perRow) * 184;
+    scroll(asset500);
+    await waitFor(() => expect(offsets()).toContain(400));
+    scroll(0);
+    await tileLink("photo1.jpg");
+
+    assets[499] = asset(500, { fileName: "renamed.jpg" });
+    await liveUpdate(queryClient);
+    await act(async () => release());
+    scroll(asset500);
+    expect(await tileLink("renamed.jpg")).toBeInTheDocument();
+  }, 30_000);
+
+  it("requests a stale page again after its request failed", async () => {
+    const assets = library(1000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(10);
+    assets[499] = asset(500, { fileName: "renamed.jpg" });
+    await liveUpdate(queryClient);
+
+    vi.mocked(api.listAssets).mockClear();
+    vi.mocked(api.listAssets).mockRejectedValueOnce(new Error("unavailable"));
+    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    const asset500 = Math.floor(499 / perRow) * 184;
+    scrollGrid(asset500);
+    await waitFor(() => expect(offsets()).toContain(400));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(offsets().filter((o) => o === 400)).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "renamed.jpg" })).not.toBeInTheDocument();
+
+    scrollGrid(0);
+    await tileLink("photo1.jpg");
+    scrollGrid(asset500);
+    expect(await tileLink("renamed.jpg")).toBeInTheDocument();
+  }, 30_000);
+
+  it("shows no asset twice after a refresh shifts the offsets", async () => {
+    const assets = library(300);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(3);
+    assets.unshift(asset(1000));
+    await liveUpdate(queryClient);
+    await tileLink("photo1000.jpg");
+    scrollGrid(5_000);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "photo1000.jpg" })).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const names = screen.getAllByRole("link", { name: /^photo\d+\.jpg$/ }).map((l) => l.getAttribute("aria-label"));
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("keeps the loaded pages over browser back without requesting them all again", async () => {
+    listing(library(500));
+    const queryClient = client();
+    const user = userEvent.setup();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(5);
+    // jsdom has no layout: place the grid by its scroller's scroll position.
+    const scroller = document.documentElement;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return { top: this === scroller ? 0 : -scroller.scrollTop } as DOMRect;
+    });
+    scroller.scrollTop = 600;
+    fireEvent.scroll(document);
+    await user.click(await tileLink("photo2.jpg"));
+    vi.mocked(api.listAssets).mockClear();
+    scroller.scrollTop = 0;
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await tileLink("photo1.jpg");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scroller.scrollTop).toBe(600);
+    expect(offsets()).toEqual([0]);
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["assets", "infinite"] })[0].state.data).toMatchObject({
+      pageParams: [0, 100, 200, 300, 400],
+    });
+    rect.mockRestore();
   });
 });

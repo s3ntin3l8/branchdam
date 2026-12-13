@@ -304,7 +304,7 @@ export default function AssetListPage() {
     offset,
     ...filterQuery,
   }, { enabled: !invalidDuration && !grid });
-  const infinite = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && grid });
+  const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && grid });
   const { isLoading, error } = grid ? infinite : paged;
   // A failed next page keeps the loaded ones on screen.
   const isError = grid ? infinite.isError && !infinite.data : paged.isError;
@@ -319,15 +319,11 @@ export default function AssetListPage() {
   const locations = locsData?.locations ?? [];
   const listedAssets = useMemo(() => {
     if (!grid) return paged.data?.assets ?? [];
-    // Assets added or removed between two page requests shift the offsets,
-    // so a row can arrive twice.
-    const seen = new Set<number>();
-    return (infinite.data?.pages ?? [])
-      .flatMap((p) => p.assets)
-      .filter((a) => !seen.has(a.id) && seen.add(a.id));
-  }, [grid, paged.data?.assets, infinite.data?.pages]);
+    return gridAssets;
+  }, [grid, paged.data?.assets, gridAssets]);
   const assets = invalidDuration ? [] : listedAssets;
-  const listTotal = grid ? infinite.data?.pages.at(-1)?.total : paged.data?.total;
+  // A page a refresh left stale still has the total from before it.
+  const listTotal = grid ? infinite.data?.pages.filter((p) => !p.stale).at(-1)?.total : paged.data?.total;
   const total = invalidDuration ? 0 : listTotal ?? 0;
   const { fetchNextPage } = infinite;
   // Cancels a background refresh of the loaded pages, which would otherwise
@@ -1567,6 +1563,8 @@ export default function AssetListPage() {
           busy={infinite.isFetchingNextPage}
           loadFailed={infinite.isFetchNextPageError}
           onLoadMore={loadMore}
+          onVisibleChange={setVisibleAssets}
+          onScroll={onScroll}
         />
       ) : (
         <>

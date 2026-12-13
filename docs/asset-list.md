@@ -144,12 +144,20 @@ thumbnails are regenerated in the background, at roughly 3-4x the disk space of 
 - The grid scrolls endlessly, loading 100 assets at a time. The table keeps
   its pages.
 - Only the rows near the viewport are mounted.
-- A live update refetches every loaded grid page, one request at a time, and
-  once more if a fetch was already running. The cost grows with how far the
-  grid has been scrolled (2,000 loaded assets are 20 requests per refresh),
-  unlike the table's single page.
+- A live update (or any other refresh of the list) requests only the first
+  page and the pages holding mounted rows, so its cost doesn't grow with how
+  far the grid has been scrolled. The other loaded pages are marked stale and
+  requested when their rows are mounted, at most five until the next refresh
+  or scroll: after many assets were added, each request can bring the next
+  stale page into view. A change event doesn't cancel a
+  refresh already running; one more follows it.
+- Until its stale pages are requested again, the grid can lag behind after
+  assets were added or removed: the loaded total and the positions of
+  off-screen rows catch up as they are scrolled to. An asset on two pages is
+  shown once.
 - A filter or sort change starts at the top. Browser back from an asset
-  restores the scroll position and the loaded pages.
+  restores the scroll position and the loaded pages, and refreshes them the
+  same way.
 
 ### Selection
 
