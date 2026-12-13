@@ -6,6 +6,30 @@ import (
 	"testing"
 )
 
+func TestClassify(t *testing.T) {
+	for _, tc := range []struct {
+		folder, name, want string
+	}{
+		{"DJI_001", "DJI_0001.JPG", "photo"},
+		{"DJI_001", "DJI_0001.DNG", "photo"},
+		{"DJI_001", "DJI_0001.MP4", "video"},
+		{"DJI_001", "DJI_0001.AAC", "audio"},
+		{"DJI_001", "DJI_0001.SRT", "other"},
+		{"001_0189", "TIMELAPSE_0001.JPG", "timelapse"},
+		{"timelapse_DJI-Pocket-3_001_0189", "TIMELAPSE_0001.JPG", "timelapse"},
+		{"timelapse_DJI-Pocket-3_001_0189", "timelapse_0001_1.JPG", "timelapse"},
+		{"001_0023", "PANO_0003.DNG", "panorama"},
+		{"panorama_DJI_001_0023", "PANO_0003.DNG", "panorama"},
+		{"DJI_001", "TIMELAPSE_0001.JPG", "photo"},
+		{"001_0189", "TIMELAPSE_0001.MP4", "video"},
+		{"panorama_DJI_001_0189", "TIMELAPSE_0001.JPG", "photo"},
+	} {
+		if got := Classify(tc.folder, tc.name); got != tc.want {
+			t.Errorf("Classify(%q, %q) = %q, want %q", tc.folder, tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestTranscribableExtensions pins the set the transcription candidate query
 // receives: every video extension (camera-original included) plus standalone
 // audio, sorted and without duplicates.

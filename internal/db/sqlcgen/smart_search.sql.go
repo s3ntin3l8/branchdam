@@ -399,9 +399,10 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?18 AS INTEGER) AS collection_id,
                    CAST(?19 AS BOOLEAN) AS hand_picked_only,
                    CAST(?20 AS TEXT) AS media_extensions,
-                   CAST(?21 AS INTEGER) AS min_duration,
-                   CAST(?22 AS INTEGER) AS max_duration,
-                   CAST(?23 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?21 AS TEXT) AS frame_kind,
+                   CAST(?22 AS INTEGER) AS min_duration,
+                   CAST(?23 AS INTEGER) AS max_duration,
+                   CAST(?24 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
@@ -414,21 +415,34 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?24
+        AND (media_nodes.lifecycle_state = ?25
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?24
-       OR (?24 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?25 OR ?25 IS NULL)
-  AND (media_nodes.camera_model = ?26 OR ?26 IS NULL)
-  AND (media_nodes.graph_status = ?27 OR ?27 IS NULL)
-  AND (media_nodes.storage_location_id = ?28 OR ?28 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?29 OR ?29 IS NULL)
+  AND (media_nodes.lifecycle_state = ?25
+       OR (?25 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?26 OR ?26 IS NULL)
+  AND (media_nodes.camera_model = ?27 OR ?27 IS NULL)
+  AND (media_nodes.graph_status = ?28 OR ?28 IS NULL)
+  AND (media_nodes.storage_location_id = ?29 OR ?29 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?30 OR ?30 IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
+  -- matches the set representative, plus its frames when requested.
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
   AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
        OR EXISTS (
            SELECT 1 FROM node_metadata d
@@ -536,6 +550,7 @@ type ListMediaNodeIDsFilteredParams struct {
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
 	MediaExtensions      sql.NullString
+	FrameKind            sql.NullString
 	MinDuration          sql.NullInt64
 	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
@@ -581,6 +596,7 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
 		arg.IncludeCompanions,
@@ -648,9 +664,10 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?18 AS INTEGER) AS collection_id,
                    CAST(?19 AS BOOLEAN) AS hand_picked_only,
                    CAST(?20 AS TEXT) AS media_extensions,
-                   CAST(?21 AS INTEGER) AS min_duration,
-                   CAST(?22 AS INTEGER) AS max_duration,
-                   CAST(?23 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?21 AS TEXT) AS frame_kind,
+                   CAST(?22 AS INTEGER) AS min_duration,
+                   CAST(?23 AS INTEGER) AS max_duration,
+                   CAST(?24 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
@@ -667,6 +684,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
+  -- matches the set representative, plus its frames when requested.
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
   AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
        OR EXISTS (
            SELECT 1 FROM node_metadata d
@@ -774,6 +804,7 @@ type ListMediaNodeIDsSearchParams struct {
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
 	MediaExtensions      sql.NullString
+	FrameKind            sql.NullString
 	MinDuration          sql.NullInt64
 	MaxDuration          sql.NullInt64
 	IncludeCompanions    bool
@@ -811,6 +842,7 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
 		arg.IncludeCompanions,

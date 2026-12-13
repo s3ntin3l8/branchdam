@@ -176,6 +176,8 @@ const MEDIA_TYPE_OPTIONS = [
   { value: "photo", label: "Photos" },
   { value: "video", label: "Videos" },
   { value: "audio", label: "Audio" },
+  { value: "timelapse", label: "Timelapses" },
+  { value: "panorama", label: "Panoramas" },
 ] as const;
 
 const DURATION_FIELDS = [
@@ -1195,9 +1197,9 @@ function AssetList() {
               />
             </div>
           </form>
-          <div>
+          <div className="min-w-0">
             <div id="media-type-label" className="mb-1 text-neutral-400">Type</div>
-            <div role="group" aria-labelledby="media-type-label" className="inline-flex max-w-full rounded border border-neutral-700 bg-neutral-800 p-0.5">
+            <div role="group" aria-labelledby="media-type-label" className="inline-flex max-w-full flex-wrap rounded border border-neutral-700 bg-neutral-800 p-0.5">
               {MEDIA_TYPE_OPTIONS.map(({ value, label }) => {
                 const active = (mediaType ?? "") === value;
                 return (

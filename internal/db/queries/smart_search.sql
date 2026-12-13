@@ -44,6 +44,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
                    CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
                    CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('frame_kind') AS TEXT) AS frame_kind,
                    CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
                    CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
@@ -63,6 +64,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
+  -- matches the set representative, plus its frames when requested.
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
   AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
        OR EXISTS (
            SELECT 1 FROM node_metadata d
@@ -188,6 +202,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
                    CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
                    CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('frame_kind') AS TEXT) AS frame_kind,
                    CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
                    CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
@@ -225,6 +240,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
+  -- matches the set representative, plus its frames when requested.
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
   AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
        OR EXISTS (
            SELECT 1 FROM node_metadata d

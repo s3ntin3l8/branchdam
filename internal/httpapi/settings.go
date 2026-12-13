@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -219,6 +220,7 @@ func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemp
 		out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.TemplateVars{
 			CapturedAt: capturedAt, CameraMake: asset.CameraMake.String, CameraModel: cameraModel,
 			LensModel: asset.LensModel.String, OriginalName: asset.FileName,
+			SourceFolder: filepath.Base(filepath.Dir(asset.FilePath)),
 		}))
 	}
 	// Always last: how a timelapse frame is filed, which recent assets

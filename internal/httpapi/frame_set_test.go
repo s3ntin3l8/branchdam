@@ -10,8 +10,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +24,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -654,5 +659,139 @@ func TestFrameSetCountMatchesWhatTheTrashMoves(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(audit[0].DetailsJson), &details))
 			assert.ElementsMatch(t, moved[1:], details.FrameAssetIDs)
 		})
+	}
+}
+
+func TestFrameSetMediaTypeFilter(t *testing.T) {
+	f := newFrameSetFixture(t)
+	const (
+		first      = "001_0189/TIMELAPSE_0001.JPG"
+		next       = "001_0189/TIMELAPSE_0002.JPG"
+		secondSet  = "001_0190/TIMELAPSE_0001.JPG"
+		secondNext = "001_0190/TIMELAPSE_0002.DNG"
+		pano       = "panorama_DJI_001_0023/PANO_0001.DNG"
+		panoNext   = "panorama_DJI_001_0023/PANO_0002.DNG"
+		photo      = "DJI_001/TIMELAPSE_0001.JPG"
+		proposed   = "DJI_001/DJI_0001.JPG"
+		standalone = "001_0191/TIMELAPSE_0001.JPG"
+		unlinked   = "001_0192/TIMELAPSE_0001.JPG"
+		rejected   = "001_0193/TIMELAPSE_0001.JPG"
+		video      = "DJI_001/TIMELAPSE_0001.MP4"
+	)
+	f.write(first, next, secondSet, secondNext, pano, panoNext, photo, proposed, standalone, unlinked, rejected, video)
+	f.scan()
+
+	// This set has only one edge, so its representative and target rely on CONFIRMED.
+	f.review(first, next, true)
+	require.Equal(t, "CONFIRMED", f.edge(first, next).ReviewState)
+
+	// Pending, rejected and inactive edges leave standalone stills in Photos.
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: f.node(photo).ID, TargetNodeID: f.node(proposed).ID, RelationshipType: "FRAME_OF",
+			Confidence: 0.6, Tier: 2, Resolver: "agent", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: f.node(rejected).ID, TargetNodeID: f.node(standalone).ID, RelationshipType: "FRAME_OF",
+			Confidence: 0.6, Tier: 2, Resolver: "agent", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		edge, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: f.node(unlinked).ID, TargetNodeID: f.node(standalone).ID, RelationshipType: "FRAME_OF",
+			Confidence: 0.6, Tier: 2, Resolver: "agent", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		if err != nil {
+			return err
+		}
+		return q.DeactivateFrameEdge(t.Context(), edge.ID)
+	}))
+	f.review(rejected, standalone, false)
+
+	assertList := func(url string, want ...string) {
+		t.Helper()
+		var out collectionAssetsOut
+		f.get(url, &out)
+		got := make([]string, 0, len(out.Assets))
+		for _, asset := range out.Assets {
+			got = append(got, f.rel(asset.ID))
+		}
+		assert.ElementsMatch(t, want, got, url)
+		assert.EqualValues(t, len(want), out.Total, url)
+	}
+	for _, filter := range []string{"", "&lifecycleState=ACTIVE"} {
+		url := "/api/v1/assets?mediaType="
+		assertList(url+"timelapse"+filter, first, secondSet)
+		assertList(url+"timelapse&includeCompanions=true"+filter, first, next, secondSet, secondNext)
+		assertList(url+"panorama"+filter, pano)
+		assertList(url+"panorama&includeCompanions=true"+filter, pano, panoNext)
+		assertList(url+"photo"+filter, photo, proposed, standalone, rejected, unlinked)
+		assertList(url+"photo&includeCompanions=true"+filter, photo, proposed, standalone, rejected, unlinked)
+		assertList(url+"video"+filter, video)
+
+		var page collectionAssetsOut
+		f.get(url+"timelapse&limit=1"+filter, &page)
+		assert.Len(t, page.Assets, 1)
+		assert.EqualValues(t, 2, page.Total)
+	}
+
+	saved := getJSON[collectionDTO](t, f.handler, withSessionCookie(http.MethodPost, "/api/v1/collections", f.cookie,
+		[]byte(`{"name":"Timelapses","query":{"mediaType":"timelapse"}}`)))
+	collectionURL := fmt.Sprintf("/api/v1/collections/%d", saved.ID)
+	assertList(collectionURL+"/assets", first, secondSet)
+	count := getJSON[collectionCountOut](t, f.handler, withSessionCookie(http.MethodGet, collectionURL+"/count", f.cookie, nil))
+	assert.EqualValues(t, 2, count.Total)
+
+	for _, tc := range []struct {
+		filter, tag string
+		want        []string
+	}{
+		{`{"mediaType":"timelapse"}`, "set-first", []string{first, secondSet}},
+		{`{"mediaType":"timelapse","includeCompanions":true,"lifecycleState":"ACTIVE"}`, "set-all", []string{first, next, secondSet, secondNext}},
+	} {
+		body := fmt.Appendf(nil, `{"filter":%s,"operations":{"addTags":[%q]}}`, tc.filter, tc.tag)
+		rr := doCollection(t, f.handler, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", f.cookie, body))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertList("/api/v1/assets?includeCompanions=true&tag="+tc.tag, tc.want...)
+	}
+}
+
+func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
+	kinds := mediatype.Kinds()
+	var accepted []string
+	for _, kind := range kinds {
+		_, err := buildAssetFilters(&ListAssetsInput{MediaType: kind})
+		if kind == "other" {
+			require.Error(t, err)
+			continue
+		}
+		require.NoError(t, err)
+		accepted = append(accepted, kind)
+	}
+	for _, input := range []reflect.Type{reflect.TypeFor[ListAssetsInput](), reflect.TypeFor[BulkAssetFilter]()} {
+		field, ok := input.FieldByName("MediaType")
+		require.True(t, ok)
+		assert.ElementsMatch(t, accepted, strings.Split(field.Tag.Get("enum"), ","))
+	}
+
+	for _, tc := range []struct{ folder, name, kind string }{
+		{"DJI_001", "DJI_0001.JPG", "photo"},
+		{"DJI_001", "DJI_0001.MP4", "video"},
+		{"DJI_001", "DJI_0001.AAC", "audio"},
+		{"DJI_001", "DJI_0001.SRT", "other"},
+		{"001_0189", "TIMELAPSE_0001.JPG", "timelapse"},
+		{"panorama_DJI_001_0023", "PANO_0001.DNG", "panorama"},
+	} {
+		rendered := naming.RenderPath("{media_type}/{original_name}", naming.TemplateVars{
+			SourceFolder: tc.folder, OriginalName: tc.name,
+		})
+		got, _, _ := strings.Cut(rendered, "/")
+		assert.Contains(t, kinds, got)
+		assert.Equal(t, tc.kind, got)
+		assert.Equal(t, tc.name, path.Base(rendered))
 	}
 }

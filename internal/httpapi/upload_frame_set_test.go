@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 )
@@ -107,6 +108,22 @@ func TestUploadFrameSetFolders(t *testing.T) {
 				got := upload(t, srv, frameUpload{"TIMELAPSE_0009.JPG", bad, "bad" + strconv.Itoa(i), september})
 				assert.Equal(t, "2026/2026-09-01_DJI-Pocket-3", path.Dir(got), bad)
 			}
+		})
+	}
+}
+
+func TestUploadFrameSetMediaTypeToken(t *testing.T) {
+	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
+	for route, upload := range frameUploaders {
+		t.Run(route, func(t *testing.T) {
+			srv, _, _ := setupTUSUploadServer(t)
+			srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+				Ingest: config.Ingest{NamingTemplate: "{media_type}/{yyyy}/{mm}/{original_name}"},
+			}}
+			assert.Equal(t, "timelapse/2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "frame", august}))
+			assert.Equal(t, "photo/2026/08/DJI_0001.JPG",
+				upload(t, srv, frameUpload{"DJI_0001.JPG", "DJI_001", "photo", august}))
 		})
 	}
 }

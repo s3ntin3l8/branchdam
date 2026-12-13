@@ -847,15 +847,15 @@ func TestPlan_FrameSetFolderMovesAsAWhole(t *testing.T) {
 	}
 
 	plan, err := Plan(t.Context(), database.Reader, PlanParams{
-		Location: loc, NamingTemplate: "{yyyy}/{mm}/{dd}/{original_name}",
+		Location: loc, NamingTemplate: "{media_type}/{yyyy}/{mm}/{dd}/{original_name}",
 	})
 	require.NoError(t, err)
 	got := map[string]string{}
 	for _, item := range plan.Items {
 		got[item.From] = item.To
 	}
-	const moved = "2026/08/31/timelapse_DJI-Pocket-3_001_0189/"
-	const card = "2026/08/31/panorama_Other_001_0023/"
+	const moved = "timelapse/2026/08/31/timelapse_DJI-Pocket-3_001_0189/"
+	const card = "panorama/2026/08/31/panorama_Other_001_0023/"
 	assert.Equal(t, map[string]string{
 		rendered + "TIMELAPSE_0001.JPG": moved + "TIMELAPSE_0001.JPG",
 		rendered + "TIMELAPSE_0002.JPG": moved + "TIMELAPSE_0002.JPG",
