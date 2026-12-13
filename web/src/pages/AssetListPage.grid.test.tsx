@@ -241,6 +241,14 @@ describe("AssetListPage grid view", () => {
     expect(screen.getByRole("checkbox", { name: "Select photo2.jpg" })).toBeDisabled();
   });
 
+  it("leaves every folded frame out of a frame set's companion count", async () => {
+    // Three frames folded, one of them held by another parent, plus a sidecar.
+    listing([asset(1, { companionCount: 4, frameSet: { kind: "timelapse", frameCount: 3, foldedCount: 3 } })]);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(within(tiles()[0]).getByText("⧉ 1")).toBeInTheDocument();
+  });
+
   it("puts the markers below the checkbox on a tile too narrow for both", async () => {
     listing([
       asset(1, { graphStatus: "NEEDS_REVIEW", displayWidth: 2000, displayHeight: 3000 }),

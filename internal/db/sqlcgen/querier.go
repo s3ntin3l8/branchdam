@@ -1089,6 +1089,7 @@ type Querier interface {
 	// other video parent (.lrf) has been trashed in the same cascade.
 	// For the same reason a companion with companions of its own goes first: a
 	// frame a person confirmed under an earlier first frame has both as parents.
+	// Keep the ORDER BY in sync with ListFrameSetMembers, which replays this walk.
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
@@ -1240,6 +1241,7 @@ type Querier interface {
 	// trash walk, which needs companions that are not frames too. holders is a
 	// JSON array of the companion's other live parents. A node that is itself
 	// folded under a live first frame heads no set of its own.
+	// Keep the ORDER BY after parent_id in sync with ListCompanionsOfNode.
 	ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error)
 	// The sources of the frame sets with a frame captured between from_unix and
 	// to_unix. Each argument appears once: repeated across a UNION, sqlc binds it

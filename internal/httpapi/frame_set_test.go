@@ -460,14 +460,14 @@ func TestFrameSetAssetDTOAndFramesEndpoint(t *testing.T) {
 		sets[a.FileName] = a.FrameSet
 	}
 	assert.Equal(t, map[string]*frameSetDTO{
-		"TIMELAPSE_0001.DNG": {Kind: "timelapse", FrameCount: 5},
-		"PANO_0001.JPG":      {Kind: "panorama", FrameCount: 2},
+		"TIMELAPSE_0001.DNG": {Kind: "timelapse", FrameCount: 5, FoldedCount: 4},
+		"PANO_0001.JPG":      {Kind: "panorama", FrameCount: 2, FoldedCount: 1},
 		"plain.jpg":          nil,
 	}, sets)
 
 	var one assetDTO
 	f.get(fmt.Sprintf("/api/v1/assets/%d", first.ID), &one)
-	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 5}, one.FrameSet)
+	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 5, FoldedCount: 4}, one.FrameSet)
 	one = assetDTO{}
 	f.get(fmt.Sprintf("/api/v1/assets/%d", f.node("001_0189/TIMELAPSE_0002.JPG").ID), &one)
 	assert.Nil(t, one.FrameSet)
@@ -521,6 +521,7 @@ func TestFrameSetTrashAndRestoreThroughRoutes(t *testing.T) {
 	assert.Len(t, times, 1, "every frame is trashed at the same recorded time")
 
 	// The trashed set still reads as one, so the restore can name its size.
+	// Trashed frames are in no companionCount, so none are folded.
 	var one assetDTO
 	f.get(first, &one)
 	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 3}, one.FrameSet)
@@ -566,7 +567,16 @@ func TestFrameSetCountLeavesOutAFrameAnotherParentHolds(t *testing.T) {
 	first := fmt.Sprintf("/api/v1/assets/%d", f.node("TIMELAPSE_0001.JPG").ID)
 	var one assetDTO
 	f.get(first, &one)
-	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 2}, one.FrameSet)
+	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 2, FoldedCount: 2}, one.FrameSet)
+	var list struct {
+		Assets []assetDTO `json:"assets"`
+	}
+	f.get("/api/v1/assets", &list)
+	i := slices.IndexFunc(list.Assets, func(a assetDTO) bool { return a.ID == one.ID })
+	require.GreaterOrEqual(t, i, 0)
+	require.NotNil(t, list.Assets[i].FrameSet)
+	assert.EqualValues(t, list.Assets[i].FrameSet.FoldedCount, list.Assets[i].CompanionCount,
+		"the held frame is a companion too, so the tile shows no companion badge")
 
 	require.Equal(t, http.StatusOK, f.send(http.MethodPost, first+"/trash", `{"keepExports":false}`))
 	assert.Equal(t, "ACTIVE", f.node("TIMELAPSE_0003.JPG").LifecycleState, "the other parent keeps it")

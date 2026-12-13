@@ -1746,6 +1746,7 @@ WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
 -- other video parent (.lrf) has been trashed in the same cascade.
 -- For the same reason a companion with companions of its own goes first: a
 -- frame a person confirmed under an earlier first frame has both as parents.
+-- Keep the ORDER BY in sync with ListFrameSetMembers, which replays this walk.
 SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_name, n.file_ext,
        n.size_bytes, n.mtime_unix, n.fast_hash, n.full_hash, n.phash,
        n.indexing_status, n.graph_status, n.lifecycle_state, n.superseded_by,
@@ -1816,6 +1817,7 @@ GROUP BY comp.parent_id;
 -- trash walk, which needs companions that are not frames too. holders is a
 -- JSON array of the companion's other live parents. A node that is itself
 -- folded under a live first frame heads no set of its own.
+-- Keep the ORDER BY after parent_id in sync with ListCompanionsOfNode.
 SELECT comp.parent_id AS first_id,
        sqlc.embed(t),
        CAST(f.lifecycle_state = 'TRASHED' AS INTEGER) AS first_trashed,

@@ -819,8 +819,8 @@ describe("AssetListPage frame sets", () => {
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
-        baseAsset({ id: 1, frameSet: { kind: "timelapse", frameCount: 240 } }),
-        baseAsset({ id: 2, filePath: "/scratch/pano.jpg", frameSet: { kind: "panorama", frameCount: 12 } }),
+        baseAsset({ id: 1, frameSet: { kind: "timelapse", frameCount: 240, foldedCount: 239 } }),
+        baseAsset({ id: 2, filePath: "/scratch/pano.jpg", frameSet: { kind: "panorama", frameCount: 12, foldedCount: 11 } }),
         baseAsset({ id: 3, filePath: "/scratch/plain.jpg" }),
       ],
       total: 3,

@@ -231,6 +231,8 @@ export interface FrameSet {
   kind: "timelapse" | "panorama";
   // The first frame and the frames under it.
   frameCount: number;
+  // The frames among companionCount, including ones the trash leaves behind.
+  foldedCount: number;
 }
 
 // AssetFrame is one entry of GET /api/v1/assets/{id}/frames.

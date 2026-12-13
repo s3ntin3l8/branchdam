@@ -22,17 +22,31 @@ type frameSetDTO struct {
 	Kind string `json:"kind" enum:"timelapse,panorama"`
 	// FrameCount counts the first frame and the frames under it.
 	FrameCount int `json:"frameCount"`
+	// FoldedCount is the frames among the first frame's companionCount, which
+	// includes the ones the trash leaves behind (missing, or held by another
+	// parent), so FrameCount cannot stand in for it.
+	FoldedCount int `json:"foldedCount"`
+}
+
+// frameSet is what loadFrameSets finds under one first frame.
+type frameSet struct {
+	// frames are the ones that trashing or restoring the first frame moves.
+	frames []sqlcgen.MediaNode
+	// folded counts the frames ListCompanionCounts counts.
+	folded int
 }
 
 // loadFrameSets reads, in one query, the frames of every set whose first frame
 // is one of ids: the ones that trashing it, or restoring it once trashed,
-// moves. The map is keyed by first frame and omits the other ids.
+// moves, and how many are folded under it. The map is keyed by first frame and
+// omits the other ids.
 //
 // For a live first frame this replays pipeline's trashLinkedCompanions over the
 // rows, which come in the same order. A companion that another live parent
 // holds is left behind, and that parent may itself have been trashed earlier in
-// the walk, so the order decides the set.
-func loadFrameSets(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64][]sqlcgen.MediaNode, error) {
+// the walk, so the order decides the set. Keep the skip rules in sync with
+// trashLinkedCompanions, and the order in sync with ListCompanionsOfNode.
+func loadFrameSets(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]frameSet, error) {
 	raw, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
@@ -43,12 +57,18 @@ func loadFrameSets(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[in
 	}
 	type companion struct{ first, id int64 }
 	trashed := map[companion]bool{}
-	out := map[int64][]sqlcgen.MediaNode{}
+	out := map[int64]frameSet{}
 	for _, r := range rows {
 		state := r.MediaNode.LifecycleState
+		set := out[r.FirstID]
+		if r.IsFrame != 0 && state != "ARCHIVED" && state != "TRASHED" {
+			set.folded++
+			out[r.FirstID] = set
+		}
 		if r.FirstTrashed != 0 {
 			if r.IsFrame != 0 && r.Cascaded != 0 && state == "TRASHED" {
-				out[r.FirstID] = append(out[r.FirstID], r.MediaNode)
+				set.frames = append(set.frames, r.MediaNode)
+				out[r.FirstID] = set
 			}
 			continue
 		}
@@ -64,7 +84,8 @@ func loadFrameSets(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[in
 		}
 		trashed[companion{r.FirstID, r.MediaNode.ID}] = true
 		if r.IsFrame != 0 {
-			out[r.FirstID] = append(out[r.FirstID], r.MediaNode)
+			set.frames = append(set.frames, r.MediaNode)
+			out[r.FirstID] = set
 		}
 	}
 	return out, nil
@@ -77,8 +98,8 @@ func (s *Server) frameSetIDs(ctx context.Context, id int64) ([]int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]int64, len(sets[id]))
-	for i, n := range sets[id] {
+	ids := make([]int64, len(sets[id].frames))
+	for i, n := range sets[id].frames {
 		ids[i] = n.ID
 	}
 	return ids, nil
@@ -95,9 +116,9 @@ func fillFrameSets(ctx context.Context, q *sqlcgen.Queries, dtos ...*assetDTO) e
 		return err
 	}
 	for _, dto := range dtos {
-		frames := sets[dto.ID]
-		if kind, _, ok := naming.FrameFile(dto.FileName); ok && len(frames) > 0 {
-			dto.FrameSet = &frameSetDTO{Kind: kind, FrameCount: 1 + len(frames)}
+		set := sets[dto.ID]
+		if kind, _, ok := naming.FrameFile(dto.FileName); ok && len(set.frames) > 0 {
+			dto.FrameSet = &frameSetDTO{Kind: kind, FrameCount: 1 + len(set.frames), FoldedCount: set.folded}
 		}
 	}
 	return nil
@@ -142,7 +163,7 @@ func (s *Server) handleListAssetFrames(ctx context.Context, in *ListAssetFramesI
 		if err != nil {
 			return huma.Error500InternalServerError("list frames", err)
 		}
-		first, frames = node, sets[node.ID]
+		first, frames = node, sets[node.ID].frames
 		return nil
 	})
 	if err != nil {

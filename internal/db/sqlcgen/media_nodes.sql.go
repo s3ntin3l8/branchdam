@@ -1560,6 +1560,7 @@ ORDER BY lower(ltrim(n.file_ext, '.')) = 'aac',
 // other video parent (.lrf) has been trashed in the same cascade.
 // For the same reason a companion with companions of its own goes first: a
 // frame a person confirmed under an earlier first frame has both as parents.
+// Keep the ORDER BY in sync with ListFrameSetMembers, which replays this walk.
 func (q *Queries) ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error) {
 	rows, err := q.db.QueryContext(ctx, listCompanionsOfNode, parentID)
 	if err != nil {
@@ -1723,6 +1724,7 @@ type ListFrameSetMembersRow struct {
 // trash walk, which needs companions that are not frames too. holders is a
 // JSON array of the companion's other live parents. A node that is itself
 // folded under a live first frame heads no set of its own.
+// Keep the ORDER BY after parent_id in sync with ListCompanionsOfNode.
 func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFrameSetMembers, nodeIds)
 	if err != nil {

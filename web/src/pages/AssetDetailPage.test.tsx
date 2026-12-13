@@ -393,7 +393,7 @@ describe("AssetDetailPage trash control", () => {
 });
 
 describe("AssetDetailPage frame set", () => {
-  const first: AssetDetail = { ...asset, frameSet: { kind: "timelapse", frameCount: 240 } };
+  const first: AssetDetail = { ...asset, frameSet: { kind: "timelapse", frameCount: 240, foldedCount: 239 } };
 
   it("names the frame count before trashing the whole set", async () => {
     vi.mocked(api.getAsset).mockResolvedValue(first);

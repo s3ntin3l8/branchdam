@@ -740,7 +740,8 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 // cascade regardless of keepExports and use the same Guard rules as the parent
 // (virtual/read-only/Tier-3 are marked TRASHED logically without touching disk
 // bytes). Already-TRASHED, ARCHIVED, and MISSING companions are skipped and get
-// no cascade row.
+// no cascade row. httpapi loadFrameSets replays these skip rules to count a
+// frame set; change them there too.
 func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, ml *moveLog) error {
 	companions, err := q.ListCompanionsOfNode(ctx, parentID)
 	if err != nil {

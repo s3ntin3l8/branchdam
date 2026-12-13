@@ -33,7 +33,7 @@ const asset: Asset = {
   storageLocationId: 1,
   thumbState: "READY",
   orphanedCompanion: false,
-  frameSet: { kind: "timelapse", frameCount: TOTAL },
+  frameSet: { kind: "timelapse", frameCount: TOTAL, foldedCount: TOTAL - 1 },
 };
 
 function stubReducedMotion(reduce: boolean) {

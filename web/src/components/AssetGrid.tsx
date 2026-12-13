@@ -209,7 +209,7 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         ? `At ${formatMediaTime(a.transcriptMatch.startMs)} · “${a.transcriptMatch.text}”`
         : undefined;
   // A set's frames are companions too; the frame set badge counts those.
-  const companions = (a.companionCount ?? 0) - (a.frameSet ? a.frameSet.frameCount - 1 : 0);
+  const companions = (a.companionCount ?? 0) - (a.frameSet?.foldedCount ?? 0);
 
   // Once something is selected, a plain click toggles the tile. Modified
   // clicks still open the asset in a new tab or window.
