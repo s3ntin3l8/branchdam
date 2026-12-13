@@ -1,0 +1,378 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AssetListPage from "./AssetListPage";
+import { api } from "../api/client";
+import { createAssetListRefresh } from "../hooks/queries";
+import type { Asset, AssetGroup, AssetListParams } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    listAssets: vi.fn(),
+    listAssetGroups: vi.fn(),
+    bulkAssets: vi.fn(),
+    purgeTrash: vi.fn(),
+    listPeople: vi.fn().mockResolvedValue({ people: [] }),
+    getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true }),
+    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
+    listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
+    listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
+    listTags: vi.fn().mockResolvedValue({ tags: [] }),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
+    listCollections: vi.fn().mockResolvedValue({ collections: [] }),
+    me: vi.fn().mockResolvedValue({ attributionUserId: 0, isAdmin: false }),
+  },
+}));
+
+function asset(id: number): Asset {
+  return {
+    id,
+    nodeUuid: `uuid-${id}`,
+    filePath: `/scratch/photo${id}.jpg`,
+    fileName: `photo${id}.jpg`,
+    fileExt: ".jpg",
+    sizeBytes: 2048,
+    indexingStatus: "INDEXED_FULL",
+    graphStatus: "UNLINKED",
+    lifecycleState: "ACTIVE",
+    storageLocationId: 1,
+    thumbState: "READY",
+    orphanedCompanion: false,
+    displayWidth: 3000,
+    displayHeight: 2000,
+  };
+}
+
+// library serves groups of the given sizes over photo1, photo2, …
+function library(groups: (Partial<AssetGroup> & { key: string; count: number })[], truncated = false) {
+  let offset = 0;
+  const full: AssetGroup[] = groups.map((g) => {
+    const group = { label: g.key, offset, ...g };
+    offset += g.count;
+    return group;
+  });
+  const assets = Array.from({ length: offset }, (_, i) => asset(i + 1));
+  vi.mocked(api.listAssetGroups).mockResolvedValue({ groups: full, truncated });
+  vi.mocked(api.listAssets).mockImplementation(async (params: AssetListParams = {}) => ({
+    assets: assets.slice(params.offset ?? 0, (params.offset ?? 0) + (params.limit ?? 50)),
+    total: assets.length,
+  }));
+  return full;
+}
+
+const CurrentSearch = () => <output aria-label="Current URL query">{useLocation().search}</output>;
+const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+
+// Each render is its own history entry, as the grid remembers its position by
+// entry.
+let entries = 0;
+
+function renderPage(
+  url = "/assets?view=grid",
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[{ pathname: "/assets", search: url.slice("/assets".length), key: `entry-${++entries}` }]}>
+        <Routes>
+          <Route path="/assets" element={<><AssetListPage /><CurrentSearch /></>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+// jsdom has no layout: the grid sits at the top of the document and moves
+// with its scroll position.
+const scroller = () => document.documentElement;
+function layOut() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return { top: this === scroller() ? 0 : -scroller().scrollTop, height: 0 } as DOMRect;
+  });
+}
+
+function scrollTo(top: number) {
+  scroller().scrollTop = top;
+  fireEvent.scroll(document);
+}
+
+const offsets = () => vi.mocked(api.listAssets).mock.calls.map(([params]) => params?.offset);
+const tileLink = (name: string) => screen.findByRole("link", { name });
+const section = (name: string) => screen.getByRole("region", { name });
+const tz = -new Date().getTimezoneOffset();
+const day = (key: string) =>
+  new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${key}T00:00:00Z`),
+  );
+const month = (key: string) =>
+  new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`));
+
+beforeEach(() => {
+  window.localStorage.clear();
+  scroller().scrollTop = 0;
+  vi.mocked(api.listAssets).mockReset();
+  vi.mocked(api.listAssetGroups).mockReset();
+  vi.mocked(api.bulkAssets).mockReset();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+const months = () =>
+  library([
+    { key: "2026-08", count: 150 },
+    { key: "2026-07", count: 150 },
+    { key: "2025-03", count: 150 },
+    { key: "none", count: 2 },
+  ]);
+
+describe("AssetListPage grid sections", () => {
+  it("splits the grid into days by default, with label, place and count", async () => {
+    library([
+      { key: "2026-08-16", count: 2, place: "Lisbon, Portugal" },
+      { key: "2026-08-15", count: 1 },
+    ]);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(api.listAssetGroups).toHaveBeenCalledWith(expect.objectContaining({ groupBy: "day", tzOffsetMin: tz }));
+    expect(api.listAssets).toHaveBeenCalledWith(
+      expect.objectContaining({ groupBy: "day", tzOffsetMin: tz, sort: "captured_desc", limit: 100, offset: 0 }),
+    );
+    // One request fills both days.
+    expect(api.listAssets).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      `${day("2026-08-16")} · Lisbon, Portugal · 2`,
+      `${day("2026-08-15")} · 1`,
+    ]);
+    expect(within(section(day("2026-08-15"))).getByRole("link", { name: "photo3.jpg" })).toBeInTheDocument();
+    expect(screen.getByText("3 total assets indexed")).toBeInTheDocument();
+    const sort = screen.getByRole("combobox", { name: "Sort" });
+    expect(within(sort).getAllByRole("option").map((o) => o.textContent)).toEqual(["Captured (newest)", "Captured (oldest)"]);
+  });
+
+  it("names the groups without a value", async () => {
+    library([{ key: "none", count: 1 }]);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("No date · 1");
+  });
+
+  it("switches to place sections and disables the sort", async () => {
+    library([{ key: "2026-08-16", count: 2 }]);
+    const user = userEvent.setup();
+    renderPage();
+    await tileLink("photo1.jpg");
+    library([
+      { key: "PT/Lisbon", label: "Lisbon, Portugal", count: 1 },
+      { key: "none", count: 1 },
+    ]);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Sections" }), "place");
+    expect(query().get("sections")).toBe("place");
+    await waitFor(() => expect(api.listAssetGroups).toHaveBeenCalledWith(expect.objectContaining({ groupBy: "place" })));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Lisbon, Portugal · 1" })).toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "No location · 1" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Sort" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveAccessibleDescription("Each section is ordered newest capture first");
+    expect(screen.queryByRole("slider", { name: "Timeline" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a smart search", "/assets?view=grid&smart=boat"],
+    ["a search ordered by relevance", "/assets?view=grid&q=boat"],
+    ["the relevance sort", "/assets?view=grid&smart=boat&sort=relevance&sections=month"],
+  ])("is flat during %s", async (_, url) => {
+    library([{ key: "2026-08-16", count: 1 }]);
+    renderPage(url);
+    await tileLink("photo1.jpg");
+    const control = screen.getByRole("combobox", { name: "Sections" });
+    expect(control).toBeDisabled();
+    expect(control).toHaveAccessibleDescription("Sections are off while results are ordered by relevance");
+    expect(api.listAssetGroups).not.toHaveBeenCalled();
+    for (const [params] of vi.mocked(api.listAssets).mock.calls) expect(params).not.toHaveProperty("groupBy");
+  });
+
+  it("sections a search once a capture order is picked", async () => {
+    library([{ key: "2026-08-16", count: 1 }]);
+    renderPage("/assets?view=grid&q=boat&sort=captured_asc");
+    await tileLink("photo1.jpg");
+    expect(api.listAssetGroups).toHaveBeenCalledWith(expect.objectContaining({ q: "boat", sort: "captured_asc" }));
+  });
+
+  it("selects and deselects a whole section, loaded or not", async () => {
+    library([
+      { key: "2026-08", count: 650 },
+      { key: "2026-07", count: 2 },
+    ]);
+    vi.mocked(api.bulkAssets).mockResolvedValue({ total: 650, succeeded: 650, failed: 0, errors: [], hasMore: false });
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=month");
+    await tileLink("photo1.jpg");
+    await user.click(screen.getByRole("button", { name: `Select ${month("2026-08")}` }));
+    const bar = await screen.findByLabelText("Bulk selection actions");
+    expect(within(bar).getByText(/650 selected/i)).toBeInTheDocument();
+    expect(offsets()).toContain(500);
+    await user.click(screen.getByRole("button", { name: `Deselect ${month("2026-08")}` }));
+    await waitFor(() => expect(screen.queryByLabelText("Bulk selection actions")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: `Select ${month("2026-08")}` })).toBeInTheDocument();
+  });
+
+  it("reads a section again when it moves while being read", async () => {
+    const groups = library([{ key: "2026-08-16", count: 2 }]);
+    const user = userEvent.setup();
+    renderPage();
+    await tileLink("photo1.jpg");
+    const moved = [{ ...groups[0], offset: 1, count: 1 }];
+    vi.mocked(api.listAssetGroups).mockResolvedValueOnce({ groups }).mockResolvedValue({ groups: moved });
+    vi.mocked(api.listAssets).mockClear();
+    await user.click(screen.getByRole("button", { name: `Select ${day("2026-08-16")}` }));
+    expect(within(await screen.findByLabelText("Bulk selection actions")).getByText(/1 selected/i)).toBeInTheDocument();
+    expect(offsets()).toEqual([0, 1]);
+  });
+
+  it("jumps to a section from the timeline, requesting its offset", async () => {
+    months();
+    layOut();
+    renderPage("/assets?view=grid&sections=month");
+    await tileLink("photo1.jpg");
+    expect(offsets()).toEqual([0]);
+    const slider = screen.getByRole("slider", { name: "Timeline" });
+    expect(slider).toHaveAttribute("aria-valuetext", month("2026-08"));
+    slider.focus();
+    fireEvent.keyDown(slider, { key: "ArrowDown" });
+    expect(slider).toHaveAttribute("aria-valuetext", month("2026-07"));
+    await waitFor(() => expect(offsets()).toContain(150));
+    fireEvent.keyDown(slider, { key: "ArrowDown" });
+    expect(slider).toHaveAttribute("aria-valuetext", month("2025-03"));
+    await waitFor(() => expect(offsets()).toContain(300));
+    await tileLink("photo301.jpg");
+    // Its header is at the top of the view.
+    expect(scroller().scrollTop).toBe(parseFloat(section(month("2025-03")).style.top));
+    fireEvent.keyDown(slider, { key: "ArrowUp" });
+    expect(slider).toHaveAttribute("aria-valuetext", month("2026-07"));
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(slider).toHaveAttribute("aria-valuetext", "No date");
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(slider).toHaveAttribute("aria-valuetext", month("2026-08"));
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  it("keeps the view in place when a section above it loads", async () => {
+    library([
+      { key: "2026-08", count: 150 },
+      { key: "2026-07", count: 150 },
+      { key: "2026-06", count: 150 },
+    ]);
+    // Portrait assets make loaded sections another height than estimated.
+    // July's tail answers late, after the jump to June has settled.
+    const serve = vi.mocked(api.listAssets).getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(api.listAssets).mockImplementation(async (params = {}) => {
+      const page = await serve(params);
+      if (params.offset !== 250) return page;
+      await held;
+      return { ...page, assets: page.assets.map((a) => ({ ...a, displayWidth: 1000, displayHeight: 3000 })) };
+    });
+    layOut();
+    renderPage("/assets?view=grid&sections=month");
+    await tileLink("photo1.jpg");
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Timeline" }), { key: "End" });
+    await tileLink("photo301.jpg");
+    const top = () => parseFloat(section(month("2026-06")).style.top);
+    const before = top();
+    expect(scroller().scrollTop).toBe(before);
+    await act(async () => release());
+    await waitFor(() => expect(top()).not.toBeCloseTo(before, 0));
+    expect(scroller().scrollTop).toBeCloseTo(top(), 0);
+  });
+
+  it("mounts only the sections near the viewport and requests no others", async () => {
+    months();
+    layOut();
+    renderPage("/assets?view=grid&sections=month");
+    await tileLink("photo1.jpg");
+    expect(screen.getAllByTestId("asset-tile").length).toBeLessThan(100);
+    expect(screen.queryByRole("region", { name: month("2025-03") })).not.toBeInTheDocument();
+    expect(offsets()).toEqual([0]);
+  });
+
+  it("refetches only the chunks on screen after a live update", async () => {
+    months();
+    layOut();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderPage("/assets?view=grid&sections=month", queryClient);
+    await tileLink("photo1.jpg");
+    const slider = screen.getByRole("slider", { name: "Timeline" });
+    fireEvent.keyDown(slider, { key: "ArrowDown" });
+    fireEvent.keyDown(slider, { key: "ArrowDown" });
+    await tileLink("photo301.jpg");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    vi.mocked(api.listAssets).mockClear();
+    vi.mocked(api.listAssetGroups).mockClear();
+    act(() => createAssetListRefresh(queryClient)());
+    await waitFor(() => expect(api.listAssetGroups).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(offsets()).not.toContain(0);
+    // Back at the top, the stale chunk is requested again.
+    scrollTo(0);
+    await waitFor(() => expect(offsets()).toContain(0));
+  });
+
+  it("says when there are more sections than it shows", async () => {
+    library([{ key: "2026-08-16", count: 1 }], true);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(screen.getByText(/Showing the first 1 sections\. Narrow the filters/)).toBeInTheDocument();
+  });
+
+  it("keeps the sections choice through Clear Filters and leaves the table alone", async () => {
+    library([{ key: "PT/Lisbon", label: "Lisbon, Portugal", count: 1 }]);
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=camera&tag=x");
+    await tileLink("photo1.jpg");
+    await user.click(screen.getByRole("button", { name: "Clear Filters" }));
+    expect(query().get("sections")).toBe("camera");
+    vi.mocked(api.listAssetGroups).mockClear();
+    await user.click(screen.getByRole("radio", { name: "Table" }));
+    expect(screen.queryByRole("combobox", { name: "Sections" })).not.toBeInTheDocument();
+    expect(api.listAssetGroups).not.toHaveBeenCalled();
+  });
+});
+
+describe("AssetListPage section selection past the request limits", () => {
+  it("sends a bulk edit in requests of at most 5000 ids", async () => {
+    library([{ key: "2026", count: 5200 }]);
+    vi.mocked(api.bulkAssets).mockResolvedValue({ total: 0, succeeded: 0, failed: 0, errors: [], hasMore: false });
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=year");
+    await tileLink("photo1.jpg");
+    await user.click(screen.getByRole("button", { name: "Select 2026" }));
+    const bar = await screen.findByLabelText("Bulk selection actions");
+    await user.click(within(bar).getByRole("button", { name: /rating/i }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /apply|confirm|set/i }));
+    await waitFor(() => expect(api.bulkAssets).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.bulkAssets).mock.calls.map(([body]) => body.nodeIds?.length)).toEqual([5000, 200]);
+  }, 30_000);
+
+  it("purges a trashed section in requests of at most 1000 ids", async () => {
+    library([{ key: "2026", count: 1200 }]);
+    const serve = vi.mocked(api.listAssets).getMockImplementation()!;
+    vi.mocked(api.listAssets).mockImplementation(async (params) => {
+      const page = await serve(params);
+      return { ...page, assets: page.assets.map((a) => ({ ...a, lifecycleState: "TRASHED" as const })) };
+    });
+    vi.mocked(api.me).mockResolvedValue({ attributionUserId: 0, isAdmin: true } as Awaited<ReturnType<typeof api.me>>);
+    vi.mocked(api.purgeTrash).mockResolvedValue({ purged: [], skipped: [], hasMore: false, nextAfterId: 0 });
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=year&lifecycleState=TRASHED");
+    await tileLink("photo1.jpg");
+    await user.click(screen.getByRole("button", { name: "Select 2026" }));
+    await user.click(await screen.findByRole("button", { name: "Delete permanently" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /delete/i }));
+    await waitFor(() => expect(api.purgeTrash).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.purgeTrash).mock.calls.map(([body]) => body.assetIds?.length)).toEqual([1000, 200]);
+  }, 30_000);
+});

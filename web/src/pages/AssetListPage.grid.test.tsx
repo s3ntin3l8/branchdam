@@ -90,7 +90,7 @@ function DetailStub() {
 const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
 
 function renderPage(
-  url = "/assets?view=grid",
+  url = "/assets?view=grid&sections=none",
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
   return render(
@@ -154,10 +154,10 @@ describe("AssetListPage grid view", () => {
   it("uses the browser's last choice without ?view=", async () => {
     listing([asset(1)]);
     const user = userEvent.setup();
-    const first = renderPage("/assets");
+    const first = renderPage("/assets?sections=none");
     await user.click(screen.getByRole("radio", { name: "Grid" }));
     first.unmount();
-    renderPage("/assets");
+    renderPage("/assets?sections=none");
     await tileLink("photo1.jpg");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });

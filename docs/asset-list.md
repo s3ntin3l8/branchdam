@@ -155,9 +155,44 @@ thumbnails are regenerated in the background, at roughly 3-4x the disk space of 
   assets were added or removed: the loaded total and the positions of
   off-screen rows catch up as they are scrolled to. An asset on two pages is
   shown once.
-- A filter or sort change starts at the top. Browser back from an asset
+- A filter, sort or sections change starts at the top. Browser back from an asset
   restores the scroll position and the loaded pages, and refreshes them the
   same way.
+
+### Sections
+
+A "Sections" control in the grid offers Day (the default), Month, Year, Place,
+Camera and None, kept in the URL as `?sections=`. The table has no sections.
+
+- **Relevance order** has no sections: during a "Describe it" search, with the
+  relevance sort, and during a `q=` search until a capture order is picked in
+  the Sort select (relevance is that search's default order). The control is
+  then disabled.
+- **Sort:** with date sections it offers only "Captured (newest)" and
+  "Captured (oldest)"; with Place or Camera it is disabled. The `?sort=` of the
+  table is not rewritten by sectioning the grid.
+- **Headers** stick below the bulk bar while their section scrolls. A day shows
+  its date, top place and count, formatted in the browser's locale; the group
+  without a value is "No date", "No location" or "Unknown camera".
+- **Select / Deselect** on a header reads the section's assets from the grouped
+  list (500 per request), loaded or not, and adds or removes the ids of those
+  that can be selected. The groups are read before and after, so a section that
+  moved meanwhile is read again. It is disabled while "select all matching" is
+  on. A selection above the bulk edit or purge request limit is sent in several
+  requests.
+- **Loading:** `/assets/groups` comes first and every section is placed at
+  once; an asset not loaded yet takes the average shape of the first ones
+  loaded. Assets are requested 100 at a time for the rows near the viewport,
+  starting at a section's offset; one request also fills the small sections it
+  covers. The scroll position is corrected when heights above it change.
+- **Live updates** refetch the groups and only the requests holding mounted
+  rows; the others are refetched when their rows are mounted again.
+- **Timeline scrubber:** date sections have a rail on the right at widths of
+  1024 px and up. Years, and the largest months where there is room, are placed
+  by the count of assets before them. Click or drag to jump; it is a slider,
+  with Up/Left and Down/Right stepping one section and Home/End jumping to the
+  ends.
+- Past 5000 sections the grid shows the first 5000 and says so.
 
 ### Selection
 
@@ -168,8 +203,6 @@ opening it.
 
 ### Planned
 
-- Sections by day, month, year, place or camera, with a timeline scrubber for
-  date sections. Sections follow the sort (see "Grouping" above).
 - Keyboard navigation and shift-click ranges.
 - A server-wide default view, sections and row height.
 - Grouping by person, later. No grouping by collection: a collection is a

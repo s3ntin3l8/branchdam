@@ -34,6 +34,20 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-grid-days",
+      "path": "/assets?view=grid&sections=day",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "[aria-label=\"Timeline\"] >> visible=true"
+    },
+    {
+      "name": "assets-grid-place",
+      "path": "/assets?view=grid&sections=place",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]"
+    },
+    {
       "name": "assets-grid-selected",
       "path": "/assets?view=grid",
       "viewports": ["desktop"],

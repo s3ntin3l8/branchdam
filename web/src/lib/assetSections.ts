@@ -1,0 +1,211 @@
+// The asset grid's sections (docs/asset-list.md, "Sections").
+import type { AssetGroup, AssetGroupBy } from "../api/types";
+import { clampAspect, DEFAULT_ASPECT, justifiedLayout, squareLayout, type LayoutTile } from "./justifiedLayout";
+
+export type SectionsChoice = AssetGroupBy | "none";
+
+export const SECTION_OPTIONS: { value: SectionsChoice; label: string }[] = [
+  { value: "day", label: "Day" },
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
+  { value: "place", label: "Place" },
+  { value: "camera", label: "Camera" },
+  { value: "none", label: "None" },
+];
+
+export const sectionsFrom = (value: string | null): SectionsChoice =>
+  SECTION_OPTIONS.find((o) => o.value === value)?.value ?? "day";
+
+export const isDateGroup = (groupBy: AssetGroupBy) => groupBy === "day" || groupBy === "month" || groupBy === "year";
+
+export const SECTION_HEADER_HEIGHT = 36;
+export const SECTION_SPACING = 12;
+
+const NO_VALUE: Record<AssetGroupBy, string> = {
+  day: "No date",
+  month: "No date",
+  year: "No date",
+  place: "No location",
+  camera: "Unknown camera",
+};
+
+// keyDate reads "2026-08-16" or "2026-08" as UTC midnight, to be formatted in
+// UTC: the key already is the day in the browser's zone.
+function keyDate(key: string): Date {
+  const [year, month = 1, day = 1] = key.split("-").map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date;
+}
+
+const formatKey = (key: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(keyDate(key));
+
+export function sectionName(groupBy: AssetGroupBy, group: AssetGroup): string {
+  if (group.key === "none") return NO_VALUE[groupBy];
+  if (groupBy === "day") return formatKey(group.key, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  if (groupBy === "month") return formatKey(group.key, { month: "long", year: "numeric" });
+  return group.label;
+}
+
+export const sectionTitle = (groupBy: AssetGroupBy, group: AssetGroup) =>
+  [sectionName(groupBy, group), group.place, group.count.toLocaleString()].filter(Boolean).join(" · ");
+
+// What a section's ids read for selection are kept under. A section that has
+// since grown or shrunk is not the one that was read.
+export const sectionIdsKey = (group: AssetGroup) => `${group.key}:${group.count}`;
+
+export interface SectionRow {
+  // Relative to the section's first row.
+  top: number;
+  tiles: LayoutTile[];
+}
+
+export interface SectionBox {
+  group: AssetGroup;
+  top: number;
+  // Header and rows.
+  height: number;
+  rows: SectionRow[];
+}
+
+export interface SectionShape {
+  width: number;
+  small: boolean;
+  rowHeight: number;
+  // The shape assumed for an asset that isn't loaded.
+  aspect: number;
+  gap: number;
+  smallColumns: number;
+}
+
+export function averageAspect(items: Iterable<{ displayWidth?: number; displayHeight?: number }>): number {
+  let sum = 0;
+  let count = 0;
+  for (const a of items) {
+    sum += clampAspect(a.displayWidth && a.displayHeight ? a.displayWidth / a.displayHeight : undefined);
+    count++;
+  }
+  return count ? sum / count : DEFAULT_ASPECT;
+}
+
+export type SectionCache = Map<string, { signature: string; rows: SectionRow[] }>;
+
+// layoutSections places every section, justifying each on its own. An asset
+// that isn't loaded takes the assumed shape, so an unloaded section's height
+// is an estimate from its count. A section is laid out again only when its
+// own input changes.
+export function layoutSections(
+  groups: AssetGroup[],
+  assets: ReadonlyMap<number, { displayWidth?: number; displayHeight?: number }>,
+  shape: SectionShape,
+  cache: SectionCache,
+): { boxes: SectionBox[]; height: number } {
+  const boxes: SectionBox[] = [];
+  let top = 0;
+  if (shape.width <= 0) return { boxes, height: 0 };
+  const { width, small, rowHeight, aspect, gap, smallColumns } = shape;
+  for (const group of groups) {
+    const aspects: (number | undefined)[] = new Array(group.count);
+    let loaded = "";
+    if (!small) {
+      for (let i = 0; i < group.count; i++) {
+        const a = assets.get(group.offset + i);
+        if (!a) continue;
+        aspects[i] = a.displayWidth && a.displayHeight ? a.displayWidth / a.displayHeight : DEFAULT_ASPECT;
+        loaded += `${i}:${aspects[i]},`;
+      }
+    }
+    const signature = `${group.count}|${width}|${small}|${rowHeight}|${aspect}|${loaded}`;
+    let entry = cache.get(group.key);
+    if (entry?.signature !== signature) {
+      const placed = small
+        ? squareLayout(group.count, width, smallColumns, gap)
+        : justifiedLayout(Array.from(aspects, (a) => ({ aspect: a ?? aspect })), width, rowHeight, gap);
+      let y = 0;
+      const rows = placed.map((tiles) => {
+        const row = { top: y, tiles };
+        y += tiles[0].height + gap;
+        return row;
+      });
+      entry = { signature, rows };
+      cache.set(group.key, entry);
+    }
+    const last = entry.rows.at(-1);
+    const height = SECTION_HEADER_HEIGHT + (last ? last.top + last.tiles[0].height : 0);
+    boxes.push({ group, top, height, rows: entry.rows });
+    top += height + SECTION_SPACING;
+  }
+  return { boxes, height: Math.max(0, top - SECTION_SPACING) };
+}
+
+// lastAtOrBefore is the index of the last entry starting at or before y, in
+// entries sorted by start; 0 when y is before all of them.
+export function lastAtOrBefore<T>(entries: T[], y: number, start: (entry: T) => number): number {
+  let low = 0;
+  let high = entries.length - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (start(entries[mid]) <= y) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+// A place in the sectioned grid that survives a relayout: a section, the
+// first asset of a row in it (-1 for the header), and the pixels past that.
+export interface GridAnchor {
+  key: string;
+  index: number;
+  delta: number;
+}
+
+export function anchorAt(boxes: SectionBox[], y: number): GridAnchor | undefined {
+  if (y < 0 || boxes.length === 0) return undefined;
+  const box = boxes[lastAtOrBefore(boxes, y, (b) => b.top)];
+  const inRows = y - box.top - SECTION_HEADER_HEIGHT;
+  if (inRows < 0 || box.rows.length === 0) return { key: box.group.key, index: -1, delta: y - box.top };
+  const row = box.rows[lastAtOrBefore(box.rows, inRows, (r) => r.top)];
+  return { key: box.group.key, index: row.tiles[0].index, delta: inRows - row.top };
+}
+
+export function anchorPosition(boxes: SectionBox[], anchor: GridAnchor): number | undefined {
+  const box = boxes.find((b) => b.group.key === anchor.key);
+  if (!box) return undefined;
+  if (anchor.index < 0 || box.rows.length === 0) return box.top + anchor.delta;
+  const row = box.rows[lastAtOrBefore(box.rows, anchor.index, (r) => r.tiles[0].index)];
+  return box.top + SECTION_HEADER_HEIGHT + row.top + anchor.delta;
+}
+
+export interface ScrubberMark {
+  label: string;
+  // The section the mark stands for.
+  index: number;
+  // 0 to 1, by the count of assets before the section.
+  position: number;
+  year: boolean;
+}
+
+// scrubberMarks lists the years of the date sections, and the months with the
+// most assets where the rail has room, none closer than minGap (a share of
+// the rail).
+export function scrubberMarks(groups: AssetGroup[], total: number, minGap: number): ScrubberMark[] {
+  const years: ScrubberMark[] = [];
+  const months: (ScrubberMark & { count: number })[] = [];
+  for (const [index, g] of groups.entries()) {
+    if (g.key === "none" || total <= 0) continue;
+    const year = g.key.slice(0, 4);
+    const position = g.offset / total;
+    if (years.at(-1)?.label !== year) years.push({ label: year, index, position, year: true });
+    if (g.key.length < 7) continue;
+    const key = g.key.slice(0, 7);
+    const last = months.at(-1);
+    if (last && groups[last.index].key.startsWith(key)) last.count += g.count;
+    else months.push({ label: formatKey(key, { month: "short" }), index, position, year: false, count: g.count });
+  }
+  const marks: ScrubberMark[] = [];
+  for (const mark of [...years, ...months.sort((a, b) => b.count - a.count)]) {
+    if (marks.every((m) => Math.abs(m.position - mark.position) >= minGap)) marks.push(mark);
+  }
+  return marks.sort((a, b) => a.position - b.position);
+}

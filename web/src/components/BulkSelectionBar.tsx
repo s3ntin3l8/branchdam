@@ -7,6 +7,9 @@ import Dialog from "./Dialog";
 
 export type BulkActionKind = "tag" | "rating" | "label" | "location" | "inherit";
 
+// The most nodeIds one bulk request takes (internal/httpapi maxBulkNodeIDs).
+const MAX_BULK_IDS = 5000;
+
 const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
 
 export interface BulkSelectionBarProps {
@@ -166,28 +169,36 @@ export default function BulkSelectionBar({
     let accSucceeded = 0;
     let accFailed = 0;
     const accErrors: BulkAssetError[] = [];
-    let afterId: number | undefined;
+    // Selecting whole sections can pass the request limit.
+    const batches: number[][] = [];
+    for (let i = 0; !selectAllMatching && i < selectedIds.length; i += MAX_BULK_IDS) {
+      batches.push(selectedIds.slice(i, i + MAX_BULK_IDS));
+    }
+    if (selectAllMatching) batches.push([]);
 
     try {
-      while (true) {
-        const payload: BulkAssetsRequest = selectAllMatching
-          ? { filter: currentFilter, ...(afterId !== undefined ? { afterId } : {}), operations }
-          : { nodeIds: selectedIds, ...(afterId !== undefined ? { afterId } : {}), operations };
+      for (const nodeIds of batches) {
+        let afterId: number | undefined;
+        while (true) {
+          const payload: BulkAssetsRequest = selectAllMatching
+            ? { filter: currentFilter, ...(afterId !== undefined ? { afterId } : {}), operations }
+            : { nodeIds, ...(afterId !== undefined ? { afterId } : {}), operations };
 
-        const res = await api.bulkAssets(payload, controller.signal);
-        accTotal += res.total;
-        accSucceeded += res.succeeded;
-        accFailed += res.failed;
-        accErrors.push(...res.errors);
-        setProgressDone(accTotal);
+          const res = await api.bulkAssets(payload, controller.signal);
+          accTotal += res.total;
+          accSucceeded += res.succeeded;
+          accFailed += res.failed;
+          accErrors.push(...res.errors);
+          setProgressDone(accTotal);
 
-        if (!res.hasMore) {
-          break;
+          if (!res.hasMore) {
+            break;
+          }
+          if (!res.nextAfterId || (afterId !== undefined && res.nextAfterId <= afterId)) {
+            throw new Error("Bulk edit pagination made no progress.");
+          }
+          afterId = res.nextAfterId;
         }
-        if (!res.nextAfterId || (afterId !== undefined && res.nextAfterId <= afterId)) {
-          throw new Error("Bulk edit pagination made no progress.");
-        }
-        afterId = res.nextAfterId;
       }
 
       setResult({
@@ -239,6 +250,7 @@ export default function BulkSelectionBar({
       <div
         role="region"
         aria-label="Bulk selection actions"
+        data-sticky-top
         className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs"
       >
         <div className="flex flex-wrap items-center gap-3">
