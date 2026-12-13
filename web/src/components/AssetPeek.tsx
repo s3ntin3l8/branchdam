@@ -148,7 +148,9 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
   const [videoFailed, setVideoFailed] = useState(false);
   // Fixed at open, so a refreshed row doesn't restart the download.
   const [source] = useState(() => previewSource(asset));
-  const [startMs] = useState(() => matchStartMs(asset));
+  // A preview clip is played from its start: match times and the 10 % seek
+  // are on the original's timeline.
+  const [startMs] = useState(() => (source.kind === "video" && source.clip ? 0 : matchStartMs(asset)));
   const flip = useFrameFlip(asset);
   const poster = asset.thumbState === "READY" ? api.thumbnailUrl(asset.id, thumbnailVersion(asset)) : undefined;
 

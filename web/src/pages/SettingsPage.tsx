@@ -23,6 +23,7 @@ import SmartSearchStatusCard from "../components/settings/SmartSearchStatusCard"
 import TranscribeStatusCard from "../components/settings/TranscribeStatusCard";
 import LLMStatusCard from "../components/settings/LLMStatusCard";
 import OcrStatusCard from "../components/settings/OcrStatusCard";
+import ThumbnailStatusCard from "../components/settings/ThumbnailStatusCard";
 import RepathCard from "../components/settings/RepathCard";
 import { NamingTemplateBuilder } from "../components/settings/NamingTemplateBuilder";
 import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
@@ -1237,6 +1238,7 @@ export default function SettingsPage() {
                   />
                 ))}
               </div>
+              {group === "Thumbnails" && <ThumbnailStatusCard />}
             </div>
           ))}
           <CameraClockOffsetsEditor

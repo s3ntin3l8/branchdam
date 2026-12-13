@@ -369,6 +369,31 @@ var thumbnailsFields = []Field{
 		Validate: nonNegativeInt,
 		Editable: true,
 	},
+	{
+		Key:      "thumbnails.previewClips",
+		Type:     KindBool,
+		Label:    "Preview Clips",
+		Group:    "Thumbnails",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.Thumbnails.PreviewClips },
+		Set:      func(cfg *config.Config, v any) error { cfg.Thumbnails.PreviewClips = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Generates a 6-second low-resolution clip for each video without a proxy, about 0.5 MB each. Needs thumbnails enabled.",
+	},
+	{
+		Key:      "thumbnails.previewClipWorkers",
+		Type:     KindInt,
+		Label:    "Preview Clip Workers",
+		Group:    "Thumbnails",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.Thumbnails.PreviewClipWorkers },
+		Set:      func(cfg *config.Config, v any) error { cfg.Thumbnails.PreviewClipWorkers = v.(int); return nil },
+		Validate: previewClipWorkers,
+		// 0 in config.yaml means 1.
+		ValidateOnWriteOnly: true,
+		Editable:            true,
+		Doc:                 "Videos transcoded at once, 1-4.",
+	},
 }
 
 var pruningFields = []Field{

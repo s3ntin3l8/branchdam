@@ -27,6 +27,7 @@ import type {
   LLMStatus,
   LLMTestResult,
   OcrStatus,
+  ThumbnailStatus,
   PersonCount,
   AssetSyncStatus,
   AssetTag,
@@ -402,6 +403,7 @@ export const api = {
   getAssetOcr: (id: number) => request<AssetOcr>(`/api/v1/assets/${id}/ocr`),
   getAssetEnrichment: (id: number) => request<AssetEnrichment>(`/api/v1/assets/${id}/enrichment`),
   getOcrStatus: () => request<OcrStatus>("/api/v1/ocr/status"),
+  getThumbnailStatus: () => request<ThumbnailStatus>("/api/v1/thumbnails/status"),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);
@@ -507,6 +509,8 @@ export const api = {
   // Thumbnails are revalidated by ETag on each fetch.
   thumbnailUrl: (id: number, version?: string) =>
     `/api/v1/assets/${id}/thumbnail${version ? `?v=${encodeURIComponent(version)}` : ""}`,
+  // A plain URL for a <video src>; revalidated by ETag like thumbnails.
+  previewClipUrl: (id: number) => `/api/v1/assets/${id}/preview-clip`,
   streamUrl: (id: number, version?: string) =>
     `/api/v1/assets/${id}/stream${version ? `?v=${encodeURIComponent(version)}` : ""}`,
 

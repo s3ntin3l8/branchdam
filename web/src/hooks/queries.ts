@@ -1690,6 +1690,14 @@ export function useOcrStatus(options: { enabled?: boolean; refetchInterval?: num
   });
 }
 
+export function useThumbnailStatus(options: { refetchInterval?: number } = {}) {
+  return useQuery({
+    queryKey: ["thumbnail-status"],
+    queryFn: () => api.getThumbnailStatus(),
+    refetchInterval: options.refetchInterval,
+  });
+}
+
 export function useAssetOcr(id: number, enabled: boolean) {
   return useQuery({
     queryKey: ["asset-ocr", id],

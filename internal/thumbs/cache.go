@@ -325,12 +325,15 @@ func (c *Cache) Write(nodeUUID string, data []byte) error {
 	return nil
 }
 
-// Delete removes nodeUUID's cached thumbnail, if any. A missing file is
-// not an error: Delete's contract is "the thumbnail is gone after this
-// call," which already holds if it never existed.
+// Delete removes nodeUUID's cached thumbnail and preview clip, if any. A
+// missing file is not an error: Delete's contract is "both are gone after
+// this call," which already holds if they never existed.
 func (c *Cache) Delete(nodeUUID string) error {
-	if err := os.Remove(c.Path(nodeUUID)); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("thumbs: delete: %w", err)
+	var errs []error
+	for _, p := range []string{c.Path(nodeUUID), c.ClipPath(nodeUUID)} {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, fmt.Errorf("thumbs: delete: %w", err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }

@@ -20,6 +20,10 @@ vi.mock("../api/client", async (importOriginal) => {
       putSettings: vi.fn(),
       postRestart: vi.fn(),
       retryFailedThumbnails: vi.fn(),
+      getThumbnailStatus: vi.fn().mockResolvedValue({
+        thumbnails: { pending: 0, ready: 3, unsupported: 0, failed: 0 },
+        previewClips: { pending: 0, ready: 2, unsupported: 0, failed: 0 },
+      }),
       runCaptureTimezoneBackfill: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
       revertAssistantTags: vi.fn(),
@@ -598,6 +602,19 @@ describe("SettingsPage", () => {
     renderWithClient(<SettingsPage />);
 
     expect(await screen.findByText("Admin access is required to view settings.")).toBeInTheDocument();
+  });
+
+  it("shows the thumbnail status card under the Thumbnails settings group", async () => {
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    vi.mocked(api.getSettings).mockResolvedValue({
+      ...settingsResponse(),
+      fields: [field({ key: "thumbnails.enabled", group: "Thumbnails", label: "Thumbnails Enabled", type: "bool", value: true })],
+    });
+
+    renderWithClient(<SettingsPage />);
+
+    expect(await screen.findByText("0 pending · 2 ready · 0 unsupported · 0 failed")).toBeInTheDocument();
   });
 
   it("queues failed thumbnails from Maintenance and reports the count", async () => {
