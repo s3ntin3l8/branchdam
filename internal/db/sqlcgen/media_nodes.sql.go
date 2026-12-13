@@ -602,7 +602,9 @@ type DelayReadyThumbRegenerationParams struct {
 
 // Record a failed regeneration that will be retried. The row stays READY with
 // its old thumb_version and JPEG; thumb_capability holds the version the
-// attempts were made for. updated_at is untouched because nothing visible
+// attempts were made for. Do not clear it while the retry is outstanding: the
+// claim treats a different value as not delayed, which re-arms every retry.
+// updated_at is untouched because nothing visible
 // changed. Guarded like StampReadyThumbVersion.
 func (q *Queries) DelayReadyThumbRegeneration(ctx context.Context, arg DelayReadyThumbRegenerationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, delayReadyThumbRegeneration,
@@ -3916,6 +3918,8 @@ type SetThumbStateParams struct {
 // The caller passes the retry deadline for PENDING attempts, or the
 // capability fingerprint for terminal failures. Both are cleared on READY,
 // and thumb_version is stamped with the generation version that produced it.
+// A READY row backing off from a failed regeneration reuses thumb_capability
+// for the target generation version; see DelayReadyThumbRegeneration.
 func (q *Queries) SetThumbState(ctx context.Context, arg SetThumbStateParams) error {
 	_, err := q.db.ExecContext(ctx, setThumbState,
 		arg.ID,

@@ -538,6 +538,8 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 		return "RETRY"
 	}
 	if genErr != nil {
+		w.log.Warn("thumbs: giving up on stale regeneration, keeping the old thumbnail", "nodeID", node.ID,
+			"filePath", node.FilePath, "attempts", attempts, "err", genErr)
 		return "FAILED"
 	}
 	return "READY"

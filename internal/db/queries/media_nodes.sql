@@ -1456,6 +1456,8 @@ LIMIT sqlc.arg(batch_size);
 -- The caller passes the retry deadline for PENDING attempts, or the
 -- capability fingerprint for terminal failures. Both are cleared on READY,
 -- and thumb_version is stamped with the generation version that produced it.
+-- A READY row backing off from a failed regeneration reuses thumb_capability
+-- for the target generation version; see DelayReadyThumbRegeneration.
 UPDATE media_nodes
 SET thumb_state = ?2, thumb_attempts = ?3, thumb_next_attempt_unix = ?4,
     thumb_capability = ?5, thumb_version = ?6, updated_at = unixepoch()
@@ -1478,7 +1480,9 @@ WHERE id = ?1
 -- name: DelayReadyThumbRegeneration :execrows
 -- Record a failed regeneration that will be retried. The row stays READY with
 -- its old thumb_version and JPEG; thumb_capability holds the version the
--- attempts were made for. updated_at is untouched because nothing visible
+-- attempts were made for. Do not clear it while the retry is outstanding: the
+-- claim treats a different value as not delayed, which re-arms every retry.
+-- updated_at is untouched because nothing visible
 -- changed. Guarded like StampReadyThumbVersion.
 UPDATE media_nodes
 SET thumb_attempts = sqlc.arg(thumb_attempts),

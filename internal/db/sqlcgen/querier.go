@@ -393,7 +393,9 @@ type Querier interface {
 	DeactivateStorageLocationsNotIn(ctx context.Context, currentRootPaths string) (int64, error)
 	// Record a failed regeneration that will be retried. The row stays READY with
 	// its old thumb_version and JPEG; thumb_capability holds the version the
-	// attempts were made for. updated_at is untouched because nothing visible
+	// attempts were made for. Do not clear it while the retry is outstanding: the
+	// claim treats a different value as not delayed, which re-arms every retry.
+	// updated_at is untouched because nothing visible
 	// changed. Guarded like StampReadyThumbVersion.
 	DelayReadyThumbRegeneration(ctx context.Context, arg DelayReadyThumbRegenerationParams) (int64, error)
 	DeleteAgentScratchTelemetry(ctx context.Context, agentID string) error
@@ -2248,6 +2250,8 @@ type Querier interface {
 	// The caller passes the retry deadline for PENDING attempts, or the
 	// capability fingerprint for terminal failures. Both are cleared on READY,
 	// and thumb_version is stamped with the generation version that produced it.
+	// A READY row backing off from a failed regeneration reuses thumb_capability
+	// for the target generation version; see DelayReadyThumbRegeneration.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
 	// Stamp thumb_version on a READY node after background regeneration
