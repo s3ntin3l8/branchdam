@@ -1284,7 +1284,7 @@ WHERE id = ?1 AND lifecycle_state IN ('ACTIVE', 'HIDDEN');
 -- name: MarkNodeTrashed :exec
 -- pipeline.TrashAsset calls this on the master node and on every linked
 -- FINAL_EXPORT/immich_export edge target whose edge is AUTO_ACCEPTED or
--- CONFIRMED (when keepExports=false). The
+-- CONFIRMED (when keepExports=false), never a frame_set_result edge. The
 -- pipeline function has already moved the bytes to <root>/.trash/<rel>
 -- before this UPDATE; the lifecycle_state change is the durable record
 -- that the file is no longer at its original path.
