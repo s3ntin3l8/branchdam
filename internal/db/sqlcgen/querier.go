@@ -1336,6 +1336,12 @@ type Querier interface {
 	// can still produce a large same-stem batch. FilenameStemResolver logs
 	// when this cap is actually hit.
 	ListLiveNodesByFilenameStem(ctx context.Context, arg ListLiveNodesByFilenameStemParams) ([]MediaNode, error)
+	// Look up live media nodes that previously lived at file_path, for
+	// project-file and render-manifest reference matching after a move or repath.
+	// Capped at ?2 rows: the caller only accepts a match when there is exactly
+	// one candidate (other than childID), so truncating a larger group still
+	// leaves "more than one" and is treated as ambiguous.
+	ListLiveNodesByPreviousPath(ctx context.Context, arg ListLiveNodesByPreviousPathParams) ([]MediaNode, error)
 	// #55: the sync worker's enqueue source -- live nodes under a path prefix
 	// (the Immich export mount) that have NO remote_sync_state row for the given
 	// remote yet. Once pushed, a row exists and the node drops out of this set.
@@ -2046,6 +2052,7 @@ type Querier interface {
 	// (the worker's CHANGED/DUPLICATE backoff reads it) and starts over at 1
 	// when any of them differs.
 	RecordHashBackfillAttempt(ctx context.Context, arg RecordHashBackfillAttemptParams) error
+	RecordNodePathHistory(ctx context.Context, arg RecordNodePathHistoryParams) error
 	// node_purges: trashed nodes whose bytes are gone for good (migration
 	// 00068). Purged nodes stay TRASHED, drop out of every asset list and
 	// cannot be restored.

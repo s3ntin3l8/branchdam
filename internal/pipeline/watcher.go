@@ -902,6 +902,11 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 			}); err != nil {
 				return err
 			}
+			if current.LifecycleState != "ARCHIVED" && current.LifecycleState != "TRASHED" {
+				if err := db.RecordNodePathHistory(ctx, q, n.ID, current.FilePath, result.Path); err != nil {
+					return fmt.Errorf("record node path history: %w", err)
+				}
+			}
 			if result.FullHash != "" {
 				if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
 					ID:       n.ID,

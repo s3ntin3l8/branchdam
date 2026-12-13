@@ -63,6 +63,8 @@ type Lookup interface {
 	BySpatialTemporal(ctx context.Context, cameraSerial, cameraModel string, capturedAt time.Time, window time.Duration, excludeID int64) ([]Node, error)
 	// ByPath returns the live node at exact file_path, or nil if not found.
 	ByPath(ctx context.Context, filePath string) (*Node, error)
+	// ByPreviousPath returns live nodes whose recorded path history contains file_path.
+	ByPreviousPath(ctx context.Context, filePath string) ([]Node, error)
 	// ByFileName returns live nodes sharing exact file_name.
 	ByFileName(ctx context.Context, fileName string) ([]Node, error)
 }

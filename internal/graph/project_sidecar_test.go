@@ -14,6 +14,7 @@ import (
 
 type mockLookup struct {
 	nodesByPath         map[string]graph.Node
+	nodesByPreviousPath map[string][]graph.Node
 	nodesByFileName     map[string][]graph.Node
 	nodesByFilenameStem map[string][]graph.Node
 }
@@ -38,6 +39,13 @@ func (m *mockLookup) BySpatialTemporal(_ context.Context, _, _ string, _ time.Ti
 func (m *mockLookup) ByPath(_ context.Context, filePath string) (*graph.Node, error) {
 	if n, ok := m.nodesByPath[filePath]; ok {
 		return &n, nil
+	}
+	return nil, nil
+}
+
+func (m *mockLookup) ByPreviousPath(_ context.Context, filePath string) ([]graph.Node, error) {
+	if nodes, ok := m.nodesByPreviousPath[filePath]; ok {
+		return nodes, nil
 	}
 	return nil, nil
 }

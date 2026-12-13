@@ -57,11 +57,12 @@ Three things follow from that:
 
 ## 3. The folder-mirror requirement
 
-`ProjectSidecarResolver` resolves a project-file reference in three steps: exact container-path
-match, an operator-declared prefix rewrite (`pathRewrites`), then a basename fallback (see
+`ProjectSidecarResolver` resolves a project-file reference in four steps: exact container-path
+match, an operator-declared prefix rewrite (`pathRewrites`), previous-path history
+(`node_path_history`, rewritten path then raw path), then a basename fallback (see
 [`integrations.md` §2](integrations.md#2-nle-timelines--path-rewrites)). There is no relative-path resolution against the
 manifest or project file's own location, and there is no automatic path discovery beyond those
-three steps.
+four steps.
 
 If local scratch instead **mirrors** the archive's relative subtree, one `pathRewrites` rule per
 workstation resolves every reference exactly:

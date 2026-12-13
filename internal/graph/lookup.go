@@ -52,6 +52,7 @@ type querier interface {
 	ListLiveNodesByFilenameStem(ctx context.Context, arg sqlcgen.ListLiveNodesByFilenameStemParams) ([]sqlcgen.MediaNode, error)
 	ListTier3Candidates(ctx context.Context, arg sqlcgen.ListTier3CandidatesParams) ([]sqlcgen.MediaNode, error)
 	GetLiveNodeByPath(ctx context.Context, filePath string) (sqlcgen.MediaNode, error)
+	ListLiveNodesByPreviousPath(ctx context.Context, arg sqlcgen.ListLiveNodesByPreviousPathParams) ([]sqlcgen.MediaNode, error)
 	ListLiveNodesByFileName(ctx context.Context, arg sqlcgen.ListLiveNodesByFileNameParams) ([]sqlcgen.MediaNode, error)
 	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
 }
@@ -145,6 +146,30 @@ func (l *dbLookup) ByPath(ctx context.Context, filePath string) (*Node, error) {
 	n := ToNode(row)
 	l.populatePHashSource(ctx, &n)
 	return &n, nil
+}
+
+// previousPathCandidateCap bounds ListLiveNodesByPreviousPath's result set.
+const previousPathCandidateCap = 500
+
+func (l *dbLookup) ByPreviousPath(ctx context.Context, filePath string) ([]Node, error) {
+	if filePath == "" {
+		return nil, nil
+	}
+	rows, err := l.q.ListLiveNodesByPreviousPath(ctx, sqlcgen.ListLiveNodesByPreviousPathParams{
+		FilePath: filePath,
+		Limit:    previousPathCandidateCap,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == previousPathCandidateCap {
+		slog.Warn("graph live-node lookup hit the candidate cap",
+			"lookup", "previous_path",
+			"file_path", filePath,
+			"cap", previousPathCandidateCap,
+		)
+	}
+	return toNodes(rows), nil
 }
 
 func (l *dbLookup) ByFileName(ctx context.Context, fileName string) ([]Node, error) {

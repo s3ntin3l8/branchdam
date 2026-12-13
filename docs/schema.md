@@ -256,6 +256,7 @@ Every migration after `00001_init.sql`, in order:
 | `00087_asset_group_views.sql` | Views `v_node_date_groups`, `v_node_place_groups` and `v_node_camera_groups` | The group keys of the asset list, see [asset-list.md](asset-list.md). A migration that rebuilds `media_nodes` or `node_locations` must drop the views that read it and recreate them. Down drops all three |
 | `00088_frame_of_edge.sql` | Rebuilds `media_edges` to add `FRAME_OF` to the `relationship_type` CHECK | Recreates its indexes, `v_media_edges_resolved` and the companion views unchanged. Down refuses while any `FRAME_OF` row exists, because lineage rows are never deleted |
 | `00089_companion_frames.sql` | Replaces `companion_edges` (and `companion_nodes` on top of it) | Adds the targets of accepted or human-decided `FRAME_OF` edges, see "Companion files". Down restores the 00086 rule |
+| `00091_node_path_history.sql` | `node_path_history` (`id`, `node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `file_path`, `replaced_at`, `UNIQUE(file_path, node_id)`), plus `idx_node_path_history_file_path (file_path)` | Records a node's previous `file_path` whenever its path changes (repath, move detection, agent node-moved/rebase) so project-file and render-manifest references to the old path can still resolve to the moved node. Down drops the index then the table |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -1265,6 +1266,10 @@ accepted ones only. Add a new kind of companion to `companion_edges` only.
 
 A row in either table for a location stops any scan job from being created for it
 (`docs/operations.md` "Applying an archive re-path").
+
+### Node path history (migration 00091)
+
+`node_path_history` (`id INTEGER PRIMARY KEY`, `node_id INTEGER NOT NULL REFERENCES media_nodes(id) ON DELETE RESTRICT`, `file_path TEXT NOT NULL`, `replaced_at INTEGER NOT NULL`, `UNIQUE(file_path, node_id)`) records a node's previous `file_path` in the same writer transaction whenever its path changes to a different value (`UpdateNodePathForRepath`, `RebaseMissingNodePath`, and `RebaseNodePathByUUID`). `db.RecordNodePathHistory` skips empty or unchanged paths and inserts with `ON CONFLICT(file_path, node_id) DO NOTHING`, keeping the first timestamp. Indexed on `file_path` (`idx_node_path_history_file_path`). `ListLiveNodesByPreviousPath` lets `resolveReferenceTarget` match project-file and render-manifest references against a moved node's previous paths (rewritten path first, then raw path) after exact and `pathRewrites` lookups miss and before the basename fallback.
 
 ### Worker fingerprints (migration 00076)
 
