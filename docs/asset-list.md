@@ -20,6 +20,19 @@ Besides the asset's own record, each entry of `GET /api/v1/assets` (and of
 Single-asset and graph responses do not carry the fields in the table. Each is
 read with one query per page, so the cost does not grow with the page size.
 
+## Frame sets
+
+A timelapse or panorama set's first frame also carries
+`frameSet: {kind, frameCount}`, here and on `GET /api/v1/assets/{id}`.
+`frameCount` is the first frame plus the frames that trashing it (or, once
+trashed, restoring it) moves with it, so frames under an unreviewed `FRAME_OF`
+edge, missing frames and frames trashed on their own are not counted.
+
+`GET /api/v1/assets/{id}/frames?limit&offset` lists those frames, the first
+frame included, in frame-number order with RAW before its JPG: `id`,
+`fileName`, `thumbnailUrl`, `capturedAtUnix` and the `total`. It answers 404
+for any other asset.
+
 ## Grouping
 
 `GET /api/v1/assets` accepts `groupBy` = `day`, `month`, `year`, `place` or

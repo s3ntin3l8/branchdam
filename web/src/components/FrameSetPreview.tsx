@@ -90,7 +90,7 @@ export default function FrameSetPreview({ asset, lineage, startMs }: Props) {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-testid="frame-set-preview">
       <AssetMediaPreview
         asset={asset}
         lineage={lineage}
