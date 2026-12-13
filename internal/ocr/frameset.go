@@ -18,15 +18,25 @@ func (w *Worker) removeFrameSetText(ctx context.Context) error {
 			w.notify()
 		}
 	}()
-	for {
-		ids, err := w.db.Reader.ListOcrFrameSetLeftovers(ctx, sqlcgen.ListOcrFrameSetLeftoversParams{
+	list := func(q *sqlcgen.Queries) ([]int64, error) {
+		return q.ListOcrFrameSetLeftovers(ctx, sqlcgen.ListOcrFrameSetLeftoversParams{
 			AfterID: after, Lim: int64(w.batchSize),
 		})
-		if err != nil {
+	}
+	for {
+		// A look on the reader first: a settled library takes no writer.
+		peek, err := list(w.db.Reader)
+		if err != nil || len(peek) == 0 {
 			return err
 		}
-		for _, id := range ids {
-			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var ids []int64
+		// Listed again on the writer, so a node that left its set meanwhile
+		// is not touched.
+		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+			if ids, err = list(q); err != nil {
+				return err
+			}
+			for _, id := range ids {
 				if err := q.DeleteOcrLines(ctx, id); err != nil {
 					return err
 				}
@@ -34,12 +44,15 @@ func (w *Worker) removeFrameSetText(ctx context.Context) error {
 					return err
 				}
 				// No lines: removes the Scene/Take proposal.
-				return w.proposeSlate(ctx, q, id, nil)
-			}); err != nil {
-				return err
+				if err := w.proposeSlate(ctx, q, id, nil); err != nil {
+					return err
+				}
 			}
-			changed = true
+			return nil
+		}); err != nil {
+			return err
 		}
+		changed = changed || len(ids) > 0
 		if len(ids) < w.batchSize {
 			return nil
 		}

@@ -104,7 +104,33 @@ func TestWorkerRemovesFacesOfLateFrameSet(t *testing.T) {
 		t.Fatalf("stats after reject = %+v", stats)
 	}
 	// The first frame is still in the set through the other frame.
-	if len(e.faces(first)) != 0 || len(e.faces(named)) == 0 {
-		t.Error("rejected frame not rescanned, or first frame scanned")
+	if len(e.faces(first)) != 0 {
+		t.Error("first frame scanned")
+	}
+	// The named face survives the rescan, and its twin is not added again.
+	after := e.faces(named)
+	if len(after) != 2 || after[0].ID != keep.ID {
+		t.Fatalf("faces after the rescan = %+v, want the named one and the other person", after)
+	}
+}
+
+func TestWorkerKeepsRejectedFaceOnLateFrameSet(t *testing.T) {
+	e := newEnv(t)
+	first, _ := e.node(".jpg", e.locID, []int{1})
+	frame, _ := e.node(".jpg", e.locID, []int{1})
+	w := e.worker()
+	e.pass(w)
+	face := e.faces(frame)[0]
+	e.tx(func(q *sqlcgen.Queries) error {
+		if _, err := NameClusterTx(context.Background(), q, face.ClusterID.Int64, "Alex"); err != nil {
+			return err
+		}
+		_, err := RejectTx(context.Background(), q, face.ID)
+		return err
+	})
+	e.frameEdge(first, frame)
+	e.pass(w)
+	if got := e.faces(frame); len(got) != 1 || got[0].ID != face.ID {
+		t.Fatalf("faces = %+v, want the face a person said is not them", got)
 	}
 }

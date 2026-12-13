@@ -424,7 +424,7 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 			w.log.Warn("faces: delete crops", "err", err)
 		}
 		for i, id := range newIDs {
-			if crops[i] != nil {
+			if id != 0 && crops[i] != nil {
 				if err := w.crops.Write(id, crops[i]); err != nil {
 					w.log.Warn("faces: write crop", "appearance", id, "err", err)
 				}

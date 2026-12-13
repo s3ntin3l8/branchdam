@@ -481,7 +481,7 @@ SELECT id FROM face_appearances WHERE node_id = ?1 ORDER BY first_ms, id;
 -- name: ListFaceFrameSetLeftovers :many
 -- Set members (same test as ListFaceScanCandidates leaves out) that still
 -- have something an earlier scan made: its scan state, or a face no person
--- assigned. A node left with only user-assigned faces is not listed again.
+-- decided on. A node left with only kept faces is not listed again.
 SELECT n.id FROM media_nodes n
 WHERE n.id > sqlc.arg('after_id')
   AND (EXISTS (
@@ -496,10 +496,21 @@ WHERE n.id > sqlc.arg('after_id')
         AND f.relationship_type = 'FRAME_OF'))
   AND (EXISTS (SELECT 1 FROM face_scan_state s WHERE s.node_id = n.id)
        OR EXISTS (SELECT 1 FROM face_appearances a
-                  WHERE a.node_id = n.id AND a.assigned_by IS NOT 'user'))
+                  WHERE a.node_id = n.id AND a.assigned_by IS NOT 'user'
+                    AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.appearance_id = a.id)))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
 -- name: ListFaceAppearanceOwnershipForNode :many
 SELECT id, cluster_id, embedding, state, assigned_by FROM face_appearances
 WHERE node_id = ?1 ORDER BY id;
+
+-- name: HasFrameSetHistory :one
+-- Whether the node was ever in a frame set: any FRAME_OF edge in any state,
+-- retired and rejected ones included (edges are never deleted). A rescan of
+-- such a node keeps the faces a person decided on.
+SELECT CAST(EXISTS (
+    SELECT 1 FROM media_edges f
+    WHERE f.relationship_type = 'FRAME_OF'
+      AND (f.source_node_id = sqlc.arg('node_id') OR f.target_node_id = sqlc.arg('node_id'))
+) AS INTEGER) AS has_history;

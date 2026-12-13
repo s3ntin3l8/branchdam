@@ -448,6 +448,14 @@ func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Tr
 }
 
 func (w *Worker) rescanWithSnapshotTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
+	history, err := q.HasFrameSetHistory(ctx, nodeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if history == 1 {
+		// Bumps clusterGen, so the snapshot is reloaded next time.
+		return rescanKeepingDecidedTx(ctx, q, nodeID, tracks, model, autoAssign)
+	}
 	gen := clusterGen.Load()
 	if w.snap == nil || w.snap.gen != gen {
 		snap, err := loadClusterSnapshot(ctx, q, gen)

@@ -7,12 +7,32 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
-// assignedByUser marks a face a person named, confirmed or moved.
-const assignedByUser = "user"
+// humanDecided returns the ids of a node's faces a person decided on: named,
+// confirmed or moved to a person, or said to be "not" someone.
+func humanDecided(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (map[int64]bool, []sqlcgen.ListFaceAppearanceOwnershipForNodeRow, error) {
+	rows, err := q.ListFaceAppearanceOwnershipForNode(ctx, nodeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	rejections, err := q.ListFaceRejectionsForNode(ctx, nodeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	decided := map[int64]bool{}
+	for _, r := range rejections {
+		decided[r.AppearanceID] = true
+	}
+	for _, r := range rows {
+		if r.AssignedBy == (sql.NullString{String: "user", Valid: true}) {
+			decided[r.ID] = true
+		}
+	}
+	return decided, rows, nil
+}
 
 // removeFrameSetFaces drops what earlier scans stored for members of a
 // timelapse or panorama set: a frame can be scanned before its set exists.
-// Faces a person named or confirmed are kept.
+// Faces a person decided on are kept.
 func (w *Worker) removeFrameSetFaces(ctx context.Context) error {
 	var after int64
 	var changed bool
@@ -21,30 +41,48 @@ func (w *Worker) removeFrameSetFaces(ctx context.Context) error {
 			w.notify()
 		}
 	}()
-	for {
-		ids, err := w.db.Reader.ListFaceFrameSetLeftovers(ctx, sqlcgen.ListFaceFrameSetLeftoversParams{
+	list := func(q *sqlcgen.Queries) ([]int64, error) {
+		return q.ListFaceFrameSetLeftovers(ctx, sqlcgen.ListFaceFrameSetLeftoversParams{
 			AfterID: after, Lim: int64(w.batchSize),
 		})
-		if err != nil {
+	}
+	for {
+		// A look on the reader first: a settled library takes no writer.
+		peek, err := list(w.db.Reader)
+		if err != nil || len(peek) == 0 {
 			return err
 		}
-		for _, id := range ids {
-			var removed []int64
-			var kept int
-			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
-				removed, kept, err = removeAutoAppearancesTx(ctx, q, id)
-				return err
-			}); err != nil {
+		var ids, removed []int64
+		kept := map[int64]int{}
+		// Listed again on the writer, so a node that left its set meanwhile
+		// is not touched.
+		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+			if ids, err = list(q); err != nil {
 				return err
 			}
-			changed = true
-			if w.crops != nil {
-				if err := w.crops.Delete(removed...); err != nil {
-					w.log.Warn("faces: delete crops", "err", err)
+			for _, id := range ids {
+				gone, n, err := removeAutoAppearancesTx(ctx, q, id)
+				if err != nil {
+					return err
+				}
+				removed = append(removed, gone...)
+				if n > 0 {
+					kept[id] = n
 				}
 			}
-			if kept > 0 {
-				w.log.Info("faces: kept named or confirmed faces on a frame set member", "node", id, "kept", kept)
+			return nil
+		}); err != nil {
+			return err
+		}
+		changed = changed || len(ids) > 0
+		if w.crops != nil {
+			if err := w.crops.Delete(removed...); err != nil {
+				w.log.Warn("faces: delete crops", "err", err)
+			}
+		}
+		for _, id := range ids {
+			if kept[id] > 0 {
+				w.log.Info("faces: kept faces a person decided on, on a frame set member", "node", id, "kept", kept[id])
 			}
 		}
 		if len(ids) < w.batchSize {
@@ -55,17 +93,17 @@ func (w *Worker) removeFrameSetFaces(ctx context.Context) error {
 }
 
 // removeAutoAppearancesTx removes a node's scan state and every face no
-// person assigned, and returns the removed ids and how many faces stay.
+// person decided on, and returns the removed ids and how many faces stay.
 // Removing the scan state makes the node a candidate again if it leaves
 // its set.
 func removeAutoAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (removed []int64, kept int, err error) {
 	bumpClusterGen()
-	rows, err := q.ListFaceAppearanceOwnershipForNode(ctx, nodeID)
+	decided, rows, err := humanDecided(ctx, q, nodeID)
 	if err != nil {
 		return nil, 0, err
 	}
 	for _, r := range rows {
-		if r.AssignedBy == (sql.NullString{String: assignedByUser, Valid: true}) {
+		if decided[r.ID] {
 			kept++
 			continue
 		}
@@ -78,4 +116,68 @@ func removeAutoAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 		return nil, 0, err
 	}
 	return removed, kept, RefreshNodePeopleTx(ctx, q, nodeID)
+}
+
+// rescanKeepingDecidedTx is RescanTx for a node that has been in a frame
+// set: leaving the set rescans it, which must not replace the faces that
+// were kept while it was in. Each kept face absorbs its best matching track.
+// added stays index-aligned with tracks, 0 for an absorbed one.
+func rescanKeepingDecidedTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
+	bumpClusterGen()
+	decided, rows, err := humanDecided(ctx, q, nodeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	absorbed := map[int]bool{}
+	for _, r := range rows {
+		if !decided[r.ID] {
+			continue
+		}
+		emb, err := Decode(r.Embedding)
+		if err != nil {
+			return nil, nil, err
+		}
+		best, bestSim := -1, TrackSimilarity
+		for i := range tracks {
+			if sim := emb.Dot(tracks[i].Embedding()); !absorbed[i] && sim >= bestSim {
+				best, bestSim = i, sim
+			}
+		}
+		if best >= 0 {
+			absorbed[best] = true
+		}
+	}
+	var fresh []Track
+	var at []int
+	for i := range tracks {
+		if !absorbed[i] {
+			fresh, at = append(fresh, tracks[i]), append(at, i)
+		}
+	}
+	clusters, err := loadClustersForRescan(ctx, q, nodeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	rejected, err := carriedRejections(ctx, q, nodeID, fresh)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range rows {
+		if decided[r.ID] {
+			continue
+		}
+		if err := removeAppearanceTx(ctx, q, r.ID, r.ClusterID, r.Embedding, r.State); err != nil {
+			return nil, nil, err
+		}
+		removed = append(removed, r.ID)
+	}
+	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, fresh, model, autoAssign, clusters, rejected)
+	if err != nil {
+		return nil, nil, err
+	}
+	added = make([]int64, len(tracks))
+	for k, id := range ids {
+		added[at[k]] = id
+	}
+	return removed, added, nil
 }

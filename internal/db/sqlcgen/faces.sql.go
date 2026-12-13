@@ -602,6 +602,24 @@ func (q *Queries) GetPendingFaceNameSuggestion(ctx context.Context, id int64) (F
 	return i, err
 }
 
+const hasFrameSetHistory = `-- name: HasFrameSetHistory :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM media_edges f
+    WHERE f.relationship_type = 'FRAME_OF'
+      AND (f.source_node_id = ?1 OR f.target_node_id = ?1)
+) AS INTEGER) AS has_history
+`
+
+// Whether the node was ever in a frame set: any FRAME_OF edge in any state,
+// retired and rejected ones included (edges are never deleted). A rescan of
+// such a node keeps the faces a person decided on.
+func (q *Queries) HasFrameSetHistory(ctx context.Context, nodeID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasFrameSetHistory, nodeID)
+	var has_history int64
+	err := row.Scan(&has_history)
+	return has_history, err
+}
+
 const insertFaceAppearance = `-- name: InsertFaceAppearance :one
 INSERT INTO face_appearances (node_id, cluster_id, embedding, best_score, best_frame_ms,
                               x1, y1, x2, y2, first_ms, last_ms, frames,
@@ -1212,7 +1230,8 @@ WHERE n.id > ?1
         AND f.relationship_type = 'FRAME_OF'))
   AND (EXISTS (SELECT 1 FROM face_scan_state s WHERE s.node_id = n.id)
        OR EXISTS (SELECT 1 FROM face_appearances a
-                  WHERE a.node_id = n.id AND a.assigned_by IS NOT 'user'))
+                  WHERE a.node_id = n.id AND a.assigned_by IS NOT 'user'
+                    AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.appearance_id = a.id)))
 ORDER BY n.id
 LIMIT ?2
 `
@@ -1224,7 +1243,7 @@ type ListFaceFrameSetLeftoversParams struct {
 
 // Set members (same test as ListFaceScanCandidates leaves out) that still
 // have something an earlier scan made: its scan state, or a face no person
-// assigned. A node left with only user-assigned faces is not listed again.
+// decided on. A node left with only kept faces is not listed again.
 func (q *Queries) ListFaceFrameSetLeftovers(ctx context.Context, arg ListFaceFrameSetLeftoversParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listFaceFrameSetLeftovers, arg.AfterID, arg.Lim)
 	if err != nil {

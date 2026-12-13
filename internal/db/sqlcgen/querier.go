@@ -772,6 +772,10 @@ type Querier interface {
 	// One collection by id if the caller (?2) owns it or it is shared.
 	GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSavedSearchParams) (GetVisibleSavedSearchRow, error)
 	GetWorkerFingerprint(ctx context.Context, worker string) (string, error)
+	// Whether the node was ever in a frame set: any FRAME_OF edge in any state,
+	// retired and rejected ones included (edges are never deleted). A rescan of
+	// such a node keeps the faces a person decided on.
+	HasFrameSetHistory(ctx context.Context, nodeID int64) (int64, error)
 	// Backs the fast-only pre-screen of GET /api/v1/agent/check-content:
 	// does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash (or
 	// ingest_fast_hash from before an in-place rewrite), served by the partial
@@ -1163,7 +1167,7 @@ type Querier interface {
 	ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, error)
 	// Set members (same test as ListFaceScanCandidates leaves out) that still
 	// have something an earlier scan made: its scan state, or a face no person
-	// assigned. A node left with only user-assigned faces is not listed again.
+	// decided on. A node left with only kept faces is not listed again.
 	ListFaceFrameSetLeftovers(ctx context.Context, arg ListFaceFrameSetLeftoversParams) ([]int64, error)
 	ListFaceProposalsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	ListFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) ([]int64, error)

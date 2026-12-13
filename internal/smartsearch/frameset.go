@@ -21,26 +21,44 @@ func (w *Worker) removeFrameSetVectors(ctx context.Context, model string) error 
 			w.notify()
 		}
 	}()
-	for {
-		ids, err := w.db.Reader.ListClipFrameSetLeftovers(ctx, sqlcgen.ListClipFrameSetLeftoversParams{
+	list := func(q *sqlcgen.Queries) ([]int64, error) {
+		return q.ListClipFrameSetLeftovers(ctx, sqlcgen.ListClipFrameSetLeftoversParams{
 			AfterID: after, Lim: int64(w.batchSize),
 		})
+	}
+	for {
+		// A look on the reader first: a settled library takes no writer.
+		peek, err := list(w.db.Reader)
 		if err != nil {
 			return fmt.Errorf("list frame set leftovers: %w", err)
 		}
-		for _, id := range ids {
-			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-				return removeNodeScanTx(ctx, q, id)
-			}); err != nil {
-				return fmt.Errorf("node %d: remove frame set vectors: %w", id, err)
+		if len(peek) == 0 {
+			return nil
+		}
+		var ids []int64
+		// Listed again on the writer, so a node that left its set meanwhile
+		// is not touched.
+		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+			if ids, err = list(q); err != nil {
+				return err
 			}
+			for _, id := range ids {
+				if err := removeNodeScanTx(ctx, q, id); err != nil {
+					return fmt.Errorf("node %d: %w", id, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("remove frame set vectors: %w", err)
+		}
+		for _, id := range ids {
 			if w.idx != nil {
 				if err := w.idx.Set(model, id, nil); err != nil {
 					return fmt.Errorf("node %d: drop from index: %w", id, err)
 				}
 			}
-			changed = true
 		}
+		changed = changed || len(ids) > 0
 		if len(ids) < w.batchSize {
 			return nil
 		}
