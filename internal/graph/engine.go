@@ -89,8 +89,8 @@ func (e *Engine) pathRewrites() []config.PathRewrite {
 }
 
 // ResolveAndCommit resolves child's lineage edges, then its frame set when a
-// FrameSetResolver is registered, then CLIP proposals for what is still
-// unlinked. Returns the edges committed and how many of those are new.
+// FrameSetResolver is registered, then that set's rendered result when a
+// FrameSetResultResolver is, then CLIP proposals for what is still unlinked. Returns the edges committed and how many of those are new.
 func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.MediaEdge, int, error) {
 	committed, created, err := e.resolveCandidates(ctx, child)
 	if err != nil {
@@ -102,6 +102,14 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 			return nil, 0, fmt.Errorf("resolver %s: %w", frameSetResolver, err)
 		}
 		committed = append(committed, frames...)
+		created += n
+	}
+	if slices.ContainsFunc(e.resolvers, func(r Resolver) bool { return r.Name() == frameSetResultResolver }) {
+		results, n, err := e.reconcileFrameSetResults(ctx, child.ID, committed)
+		if err != nil {
+			return nil, 0, fmt.Errorf("resolver %s: %w", frameSetResultResolver, err)
+		}
+		committed = append(committed, results...)
 		created += n
 	}
 	return e.withClipProposals(ctx, child, committed, created)

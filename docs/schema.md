@@ -309,6 +309,24 @@ transcription because it can hold the clip's only sound.
   that file, stays out of the set. A confirmed frame is never elected first; if a new first
   frame takes over the set, the person's edge stays and the frame also joins the new one.
 
+`internal/graph.FrameSetResultResolver` (Tier 3, `frame_set_result`) links a set to what the
+camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source) to the result
+(target). `FINAL_EXPORT` never authorizes pruning: the result is a camera original.
+
+- A candidate is a video for a timelapse, or a still for a panorama, that is not itself a frame
+  or a proxy. It has the set's camera serial (the model when either side has no serial), and its
+  corrected capture time lies between the first frame's and 10 minutes after the last frame's.
+- Confidence starts at `0.70`. `+0.20` when the counter of a DJI name
+  (`DJI_<yyyymmddhhmmss>_<NNNN>_D.<ext>`) equals the second number of the set folder
+  (`001_0189` gives `0189`; an unverified guess about DJI's numbering), and `+0.05` when it was
+  captured within 60 seconds after the last frame. So only a counter match is `AUTO_ACCEPTED`.
+- A set gets one edge: highest confidence, then smallest time gap to the last frame, then lowest
+  node id. A better candidate, or a new first frame, deactivates the resolver's earlier edge.
+- It runs when a video or a non-frame still is ingested or rebased, and when a set is formed or
+  grows, so the files may arrive in any order.
+- A `CONFIRMED` `FINAL_EXPORT` from the set to a file of the result's kind settles the set. A
+  `REJECTED` pair is not proposed again.
+
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.
 - Plus the `ListLiveNodesForSync` enqueue source (#55) and the `ListRemoteSyncStateByNode` sync-status read (#156).

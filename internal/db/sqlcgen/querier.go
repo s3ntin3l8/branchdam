@@ -369,6 +369,9 @@ type Querier interface {
 	// Retires a resolver-written frame edge when its set moves to a new first
 	// frame or the frame leaves the set. A human decision is never touched.
 	DeactivateFrameEdge(ctx context.Context, id int64) error
+	// Retires a resolver-written frame-set result edge when the set has a better
+	// result or a new first frame. A human decision is never touched.
+	DeactivateFrameSetResultEdge(ctx context.Context, id int64) error
 	// Backs M6: after seeding every location config.yaml currently lists,
 	// deactivate any PREVIOUSLY active location whose root_path is no longer
 	// among them -- an operator removing a location from config, rather than
@@ -883,6 +886,9 @@ type Querier interface {
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
+	// The latest corrected capture time among node_ids (a JSON array), 0 if none
+	// has one.
+	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)
@@ -1098,6 +1104,8 @@ type Querier interface {
 	ListEdgesBySource(ctx context.Context, sourceNodeID int64) ([]MediaEdge, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]MediaEdge, error)
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
+	// Every edge, in any state, from or to one of node_ids (a JSON array).
+	ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]MediaEdge, error)
 	ListEmbeddedAssetFields(ctx context.Context, nodeIds string) ([]ListEmbeddedAssetFieldsRow, error)
 	// Every node the embedded projection could touch: it carries keyword
 	// metadata or an embedded row. Used by the one-time global backfill
@@ -1189,6 +1197,9 @@ type Querier interface {
 	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error)
 	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
+	// The sources of the frame sets with a frame captured between from_unix and
+	// to_unix.
+	ListFrameSetSourcesInWindow(ctx context.Context, arg ListFrameSetSourcesInWindowParams) ([]int64, error)
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)

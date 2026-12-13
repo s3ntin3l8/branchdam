@@ -196,6 +196,18 @@ func FrameSet(sourceFolder, fileName string) (kind string, ok bool) {
 	return "", false
 }
 
+// IsFrameName reports whether fileName is named like a frame of a set,
+// wherever it lies.
+func IsFrameName(fileName string) bool {
+	original := collisionSuffixRe.ReplaceAllString(fileName, "$1")
+	for _, l := range frameSetLayouts {
+		if l.file.MatchString(fileName) || l.file.MatchString(original) {
+			return true
+		}
+	}
+	return false
+}
+
 // collisionSuffixRe matches the "_N" an upload or scan appends to a clashing
 // name.
 var collisionSuffixRe = regexp.MustCompile(`_[0-9]+(\.[A-Za-z0-9]+)$`)

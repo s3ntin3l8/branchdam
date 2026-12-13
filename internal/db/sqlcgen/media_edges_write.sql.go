@@ -199,6 +199,21 @@ func (q *Queries) DeactivateFrameEdge(ctx context.Context, id int64) error {
 	return err
 }
 
+const deactivateFrameSetResultEdge = `-- name: DeactivateFrameSetResultEdge :exec
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id = ?1
+  AND resolver = 'frame_set_result'
+  AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW')
+`
+
+// Retires a resolver-written frame-set result edge when the set has a better
+// result or a new first frame. A human decision is never touched.
+func (q *Queries) DeactivateFrameSetResultEdge(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deactivateFrameSetResultEdge, id)
+	return err
+}
+
 const getMediaEdge = `-- name: GetMediaEdge :one
 SELECT id, source_node_id, target_node_id, relationship_type, confidence,
        tier, resolver, evidence_json, review_state, reviewed_at, reviewed_by,
@@ -228,6 +243,21 @@ func (q *Queries) GetMediaEdge(ctx context.Context, id int64) (MediaEdge, error)
 		&i.ReviewSource,
 	)
 	return i, err
+}
+
+const lastCaptureUnix = `-- name: LastCaptureUnix :one
+SELECT CAST(COALESCE(MAX(captured_at_corrected_unix), 0) AS INTEGER) AS last_unix
+FROM media_nodes
+WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+// The latest corrected capture time among node_ids (a JSON array), 0 if none
+// has one.
+func (q *Queries) LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastCaptureUnix, nodeIds)
+	var last_unix int64
+	err := row.Scan(&last_unix)
+	return last_unix, err
 }
 
 const listCompanionEdgesToCopy = `-- name: ListCompanionEdgesToCopy :many
@@ -383,6 +413,54 @@ func (q *Queries) ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]
 	return items, nil
 }
 
+const listEdgesTouchingNodes = `-- name: ListEdgesTouchingNodes :many
+SELECT id, source_node_id, target_node_id, relationship_type, confidence, tier, resolver, evidence_json, review_state, reviewed_at, reviewed_by, created_at, updated_at, is_active, review_source
+FROM media_edges
+WHERE source_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+   OR target_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY id
+`
+
+// Every edge, in any state, from or to one of node_ids (a JSON array).
+func (q *Queries) ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]MediaEdge, error) {
+	rows, err := q.db.QueryContext(ctx, listEdgesTouchingNodes, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaEdge{}
+	for rows.Next() {
+		var i MediaEdge
+		if err := rows.Scan(
+			&i.ID,
+			&i.SourceNodeID,
+			&i.TargetNodeID,
+			&i.RelationshipType,
+			&i.Confidence,
+			&i.Tier,
+			&i.Resolver,
+			&i.EvidenceJson,
+			&i.ReviewState,
+			&i.ReviewedAt,
+			&i.ReviewedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IsActive,
+			&i.ReviewSource,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFrameDirNodes = `-- name: ListFrameDirNodes :many
 SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by
 FROM media_nodes
@@ -482,6 +560,56 @@ func (q *Queries) ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEd
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFrameSetSourcesInWindow = `-- name: ListFrameSetSourcesInWindow :many
+SELECT e.source_node_id
+FROM media_nodes n
+JOIN media_edges e ON e.target_node_id = n.id
+WHERE n.captured_at_corrected_unix BETWEEN ?1 AND ?2
+  AND e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+UNION
+SELECT e.source_node_id
+FROM media_nodes n
+JOIN media_edges e ON e.source_node_id = n.id
+WHERE n.captured_at_corrected_unix BETWEEN ?1 AND ?2
+  AND e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+ORDER BY 1
+`
+
+type ListFrameSetSourcesInWindowParams struct {
+	FromUnix sql.NullInt64
+	ToUnix   sql.NullInt64
+}
+
+// The sources of the frame sets with a frame captured between from_unix and
+// to_unix.
+func (q *Queries) ListFrameSetSourcesInWindow(ctx context.Context, arg ListFrameSetSourcesInWindowParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameSetSourcesInWindow,
+		arg.FromUnix,
+		arg.FromUnix,
+		arg.ToUnix,
+		arg.ToUnix,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var source_node_id int64
+		if err := rows.Scan(&source_node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_node_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
