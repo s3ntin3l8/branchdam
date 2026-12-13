@@ -1591,11 +1591,6 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 		return nil, huma.Error500InternalServerError("get asset", err)
 	}
 
-	frameIDs, err := s.frameSetIDs(ctx, assetID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list frames", err)
-	}
-
 	trashed, trashErr := pipeline.TrashAsset(ctx, s.db, s.guard, s.log, assetID, keepExports)
 	if trashErr != nil {
 		if errors.Is(trashErr, pipeline.ErrAssetNotTrashed) {
@@ -1613,7 +1608,10 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 			"fileName":    prior.FileName,
 			"keepExports": keepExports,
 		}
-		if len(frameIDs) > 0 {
+		// Read after the trash, so the list is what its cascade recorded.
+		if frameIDs, err := s.frameSetIDs(ctx, assetID); err != nil {
+			s.log.Warn("failed to list trashed frames for audit", "assetID", assetID, "error", err)
+		} else if len(frameIDs) > 0 {
 			details["frameAssetIds"] = frameIDs
 		}
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), auditPkg.EventAssetTrashed, "asset", strconv.FormatInt(assetID, 10), details); err != nil {

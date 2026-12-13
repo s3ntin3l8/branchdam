@@ -1669,28 +1669,31 @@ func (q *Queries) ListFilenameStemsForBackfill(ctx context.Context, arg ListFile
 }
 
 const listFrameSetMembers = `-- name: ListFrameSetMembers :many
-SELECT e.source_node_id AS first_id, t.id, t.node_uuid, t.storage_location_id, t.file_path, t.file_name, t.file_ext, t.size_bytes, t.mtime_unix, t.fast_hash, t.full_hash, t.phash, t.indexing_status, t.graph_status, t.lifecycle_state, t.superseded_by, t.original_document_id, t.document_id, t.derived_from_id, t.captured_at_unix, t.camera_model, t.filename_stem, t.first_seen_at, t.last_seen_at, t.created_at, t.updated_at, t.camera_serial, t.lens_model, t.thumb_state, t.thumb_attempts, t.source_path_hash, t.uploaded_by_user_id, t.thumb_next_attempt_unix, t.thumb_capability, t.capture_clock_offset_seconds, t.captured_at_corrected_unix, t.camera_make, t.upload_camera_model, t.upload_captured_at_unix, t.probe_fingerprint, t.thumb_version, t.ingest_full_hash, t.ingest_fast_hash, t.ingest_size_bytes
-FROM media_edges e
-JOIN media_nodes f ON f.id = e.source_node_id
-JOIN media_nodes t ON t.id = e.target_node_id
-WHERE e.source_node_id IN (SELECT value FROM json_each(?1))
-  AND e.relationship_type = 'FRAME_OF'
-  AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND ((f.lifecycle_state = 'TRASHED' AND t.lifecycle_state = 'TRASHED'
-        AND EXISTS (SELECT 1 FROM trash_cascades c
-                    WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
-                      AND c.restored_at IS NULL))
-    -- Trash leaves a frame that another live parent holds, unless that parent
-    -- is itself under this first frame and so is trashed with the set.
-    OR (f.lifecycle_state <> 'TRASHED' AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-        AND NOT EXISTS (SELECT 1 FROM companion_nodes AS other
-                        JOIN media_nodes op ON op.id = other.parent_id
-                        WHERE other.node_id = t.id
-                          AND other.parent_id <> f.id
-                          AND op.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-                          AND NOT EXISTS (SELECT 1 FROM companion_nodes AS own
-                                          WHERE own.node_id = op.id AND own.parent_id = f.id))))
+SELECT comp.parent_id AS first_id,
+       t.id, t.node_uuid, t.storage_location_id, t.file_path, t.file_name, t.file_ext, t.size_bytes, t.mtime_unix, t.fast_hash, t.full_hash, t.phash, t.indexing_status, t.graph_status, t.lifecycle_state, t.superseded_by, t.original_document_id, t.document_id, t.derived_from_id, t.captured_at_unix, t.camera_model, t.filename_stem, t.first_seen_at, t.last_seen_at, t.created_at, t.updated_at, t.camera_serial, t.lens_model, t.thumb_state, t.thumb_attempts, t.source_path_hash, t.uploaded_by_user_id, t.thumb_next_attempt_unix, t.thumb_capability, t.capture_clock_offset_seconds, t.captured_at_corrected_unix, t.camera_make, t.upload_camera_model, t.upload_captured_at_unix, t.probe_fingerprint, t.thumb_version, t.ingest_full_hash, t.ingest_fast_hash, t.ingest_size_bytes,
+       CAST(f.lifecycle_state = 'TRASHED' AS INTEGER) AS first_trashed,
+       CAST(EXISTS (SELECT 1 FROM media_edges e
+               WHERE e.source_node_id = f.id AND e.target_node_id = t.id
+                 AND e.relationship_type = 'FRAME_OF'
+                 AND e.is_active = 1
+                 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(EXISTS (SELECT 1 FROM trash_cascades c
+               WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
+                 AND c.restored_at IS NULL) AS INTEGER) AS cascaded,
+       CAST((SELECT json_group_array(op.id) FROM companion_nodes AS other
+             JOIN media_nodes op ON op.id = other.parent_id
+             WHERE other.node_id = t.id
+               AND other.parent_id <> f.id
+               AND op.lifecycle_state IN ('ACTIVE', 'HIDDEN')) AS TEXT) AS holders
+FROM (SELECT DISTINCT node_id, parent_id FROM companion_nodes
+      WHERE parent_id IN (SELECT value FROM json_each(?1))) AS comp
+JOIN media_nodes f ON f.id = comp.parent_id
+JOIN media_nodes t ON t.id = comp.node_id
+WHERE EXISTS (SELECT 1 FROM media_edges fe
+              WHERE fe.source_node_id = f.id
+                AND fe.relationship_type = 'FRAME_OF'
+                AND fe.is_active = 1
+                AND fe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
   AND NOT EXISTS (SELECT 1 FROM media_edges pe
                   JOIN media_nodes p ON p.id = pe.source_node_id
                   WHERE pe.target_node_id = f.id
@@ -1698,17 +1701,27 @@ WHERE e.source_node_id IN (SELECT value FROM json_each(?1))
                     AND pe.is_active = 1
                     AND pe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
                     AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+ORDER BY comp.parent_id,
+         lower(ltrim(t.file_ext, '.')) = 'aac',
+         EXISTS (SELECT 1 FROM companion_nodes AS own WHERE own.parent_id = t.id) DESC,
+         t.id
 `
 
 type ListFrameSetMembersRow struct {
-	FirstID   int64
-	MediaNode MediaNode
+	FirstID      int64
+	MediaNode    MediaNode
+	FirstTrashed int64
+	IsFrame      int64
+	Cascaded     int64
+	Holders      string
 }
 
-// The frames of each set whose first frame is in node_ids (JSON array): the
-// targets of its accepted FRAME_OF edges that a whole-set trash or restore
-// moves. Under a trashed first frame those are the frames its trash took along
-// (open trash_cascades rows), otherwise the live ones. A node that is itself
+// Every companion of each node in node_ids (JSON array) that heads a frame
+// set, in the order ListCompanionsOfNode lists them. The caller picks the
+// frames a whole-set trash or restore moves (httpapi loadFrameSets): under a
+// trashed first frame those are the cascaded frames, otherwise it replays the
+// trash walk, which needs companions that are not frames too. holders is a
+// JSON array of the companion's other live parents. A node that is itself
 // folded under a live first frame heads no set of its own.
 func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFrameSetMembers, nodeIds)
@@ -1764,6 +1777,10 @@ func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) 
 			&i.MediaNode.IngestFullHash,
 			&i.MediaNode.IngestFastHash,
 			&i.MediaNode.IngestSizeBytes,
+			&i.FirstTrashed,
+			&i.IsFrame,
+			&i.Cascaded,
+			&i.Holders,
 		); err != nil {
 			return nil, err
 		}

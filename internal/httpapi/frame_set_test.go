@@ -571,3 +571,74 @@ func TestFrameSetCountLeavesOutAFrameAnotherParentHolds(t *testing.T) {
 	require.Equal(t, http.StatusOK, f.send(http.MethodPost, first+"/trash", `{"keepExports":false}`))
 	assert.Equal(t, "ACTIVE", f.node("TIMELAPSE_0003.JPG").LifecycleState, "the other parent keeps it")
 }
+
+// The count, the strip and the audit must name exactly what the trash moves,
+// which depends on the order it walks frames that other frames also hold.
+func TestFrameSetCountMatchesWhatTheTrashMoves(t *testing.T) {
+	for name, edges := range map[string][][2]int{
+		"plain":                  {{1, 2}, {1, 3}, {1, 4}},
+		"held by another parent": {{1, 2}, {1, 3}, {4, 3}},
+		"held within the set":    {{1, 2}, {1, 3}, {1, 4}, {2, 3}, {4, 2}},
+		"chain":                  {{1, 2}, {1, 3}, {1, 4}, {2, 3}, {3, 4}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFrameSetFixture(t)
+			// No set folder, so the scan adds no edges of its own.
+			files := []string{"a.jpg", "b.jpg", "c.jpg", "d.jpg"}
+			for i := range files {
+				files[i] = fmt.Sprintf("TIMELAPSE_000%d.JPG", i+1)
+			}
+			f.write(files...)
+			f.scan()
+			nodes := make([]sqlcgen.MediaNode, len(files))
+			for i, p := range files {
+				nodes[i] = f.node(p)
+			}
+			require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+				for _, e := range edges {
+					if _, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+						SourceNodeID: nodes[e[0]-1].ID, TargetNodeID: nodes[e[1]-1].ID,
+						RelationshipType: "FRAME_OF", Confidence: 1, Tier: 1, Resolver: "manual",
+						EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			}))
+
+			first := fmt.Sprintf("/api/v1/assets/%d", nodes[0].ID)
+			var one assetDTO
+			f.get(first, &one)
+			var page framesBody
+			f.get(first+"/frames", &page)
+			listed := []int64{}
+			for _, fr := range page.Frames {
+				listed = append(listed, fr.ID)
+			}
+
+			require.Equal(t, http.StatusOK, f.send(http.MethodPost, first+"/trash", `{"keepExports":false}`))
+			moved := []int64{}
+			for _, n := range nodes {
+				got, err := f.database.Reader.GetMediaNodeByID(t.Context(), n.ID)
+				require.NoError(t, err)
+				if got.LifecycleState == "TRASHED" {
+					moved = append(moved, n.ID)
+				}
+			}
+			require.NotNil(t, one.FrameSet)
+			assert.Equal(t, len(moved), one.FrameSet.FrameCount)
+			assert.Equal(t, len(moved), page.Total)
+			assert.ElementsMatch(t, moved, listed)
+
+			audit, err := f.database.Reader.ListActorAudit(t.Context(), sqlcgen.ListActorAuditParams{Limit: 10})
+			require.NoError(t, err)
+			require.Len(t, audit, 1)
+			var details struct {
+				FrameAssetIDs []int64 `json:"frameAssetIds"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(audit[0].DetailsJson), &details))
+			assert.ElementsMatch(t, moved[1:], details.FrameAssetIDs)
+		})
+	}
+}

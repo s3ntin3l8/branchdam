@@ -1809,37 +1809,46 @@ WHERE comp.parent_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS 
 GROUP BY comp.parent_id;
 
 -- name: ListFrameSetMembers :many
--- The frames of each set whose first frame is in node_ids (JSON array): the
--- targets of its accepted FRAME_OF edges that a whole-set trash or restore
--- moves. Under a trashed first frame those are the frames its trash took along
--- (open trash_cascades rows), otherwise the live ones. A node that is itself
+-- Every companion of each node in node_ids (JSON array) that heads a frame
+-- set, in the order ListCompanionsOfNode lists them. The caller picks the
+-- frames a whole-set trash or restore moves (httpapi loadFrameSets): under a
+-- trashed first frame those are the cascaded frames, otherwise it replays the
+-- trash walk, which needs companions that are not frames too. holders is a
+-- JSON array of the companion's other live parents. A node that is itself
 -- folded under a live first frame heads no set of its own.
-SELECT e.source_node_id AS first_id, sqlc.embed(t)
-FROM media_edges e
-JOIN media_nodes f ON f.id = e.source_node_id
-JOIN media_nodes t ON t.id = e.target_node_id
-WHERE e.source_node_id IN (SELECT value FROM json_each(sqlc.arg(node_ids)))
-  AND e.relationship_type = 'FRAME_OF'
-  AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND ((f.lifecycle_state = 'TRASHED' AND t.lifecycle_state = 'TRASHED'
-        AND EXISTS (SELECT 1 FROM trash_cascades c
-                    WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
-                      AND c.restored_at IS NULL))
-    -- Trash leaves a frame that another live parent holds, unless that parent
-    -- is itself under this first frame and so is trashed with the set.
-    OR (f.lifecycle_state <> 'TRASHED' AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-        AND NOT EXISTS (SELECT 1 FROM companion_nodes AS other
-                        JOIN media_nodes op ON op.id = other.parent_id
-                        WHERE other.node_id = t.id
-                          AND other.parent_id <> f.id
-                          AND op.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-                          AND NOT EXISTS (SELECT 1 FROM companion_nodes AS own
-                                          WHERE own.node_id = op.id AND own.parent_id = f.id))))
+SELECT comp.parent_id AS first_id,
+       sqlc.embed(t),
+       CAST(f.lifecycle_state = 'TRASHED' AS INTEGER) AS first_trashed,
+       CAST(EXISTS (SELECT 1 FROM media_edges e
+               WHERE e.source_node_id = f.id AND e.target_node_id = t.id
+                 AND e.relationship_type = 'FRAME_OF'
+                 AND e.is_active = 1
+                 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(EXISTS (SELECT 1 FROM trash_cascades c
+               WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
+                 AND c.restored_at IS NULL) AS INTEGER) AS cascaded,
+       CAST((SELECT json_group_array(op.id) FROM companion_nodes AS other
+             JOIN media_nodes op ON op.id = other.parent_id
+             WHERE other.node_id = t.id
+               AND other.parent_id <> f.id
+               AND op.lifecycle_state IN ('ACTIVE', 'HIDDEN')) AS TEXT) AS holders
+FROM (SELECT DISTINCT node_id, parent_id FROM companion_nodes
+      WHERE parent_id IN (SELECT value FROM json_each(sqlc.arg(node_ids)))) AS comp
+JOIN media_nodes f ON f.id = comp.parent_id
+JOIN media_nodes t ON t.id = comp.node_id
+WHERE EXISTS (SELECT 1 FROM media_edges fe
+              WHERE fe.source_node_id = f.id
+                AND fe.relationship_type = 'FRAME_OF'
+                AND fe.is_active = 1
+                AND fe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
   AND NOT EXISTS (SELECT 1 FROM media_edges pe
                   JOIN media_nodes p ON p.id = pe.source_node_id
                   WHERE pe.target_node_id = f.id
                     AND pe.relationship_type = 'FRAME_OF'
                     AND pe.is_active = 1
                     AND pe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-                    AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN'));
+                    AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+ORDER BY comp.parent_id,
+         lower(ltrim(t.file_ext, '.')) = 'aac',
+         EXISTS (SELECT 1 FROM companion_nodes AS own WHERE own.parent_id = t.id) DESC,
+         t.id;

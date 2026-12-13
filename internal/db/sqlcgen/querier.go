@@ -1233,10 +1233,12 @@ type Querier interface {
 	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error)
 	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
-	// The frames of each set whose first frame is in node_ids (JSON array): the
-	// targets of its accepted FRAME_OF edges that a whole-set trash or restore
-	// moves. Under a trashed first frame those are the frames its trash took along
-	// (open trash_cascades rows), otherwise the live ones. A node that is itself
+	// Every companion of each node in node_ids (JSON array) that heads a frame
+	// set, in the order ListCompanionsOfNode lists them. The caller picks the
+	// frames a whole-set trash or restore moves (httpapi loadFrameSets): under a
+	// trashed first frame those are the cascaded frames, otherwise it replays the
+	// trash walk, which needs companions that are not frames too. holders is a
+	// JSON array of the companion's other live parents. A node that is itself
 	// folded under a live first frame heads no set of its own.
 	ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error)
 	// The sources of the frame sets with a frame captured between from_unix and

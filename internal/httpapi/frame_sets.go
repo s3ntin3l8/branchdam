@@ -25,7 +25,13 @@ type frameSetDTO struct {
 }
 
 // loadFrameSets reads, in one query, the frames of every set whose first frame
-// is one of ids. The map is keyed by first frame and omits the other ids.
+// is one of ids: the ones that trashing it, or restoring it once trashed,
+// moves. The map is keyed by first frame and omits the other ids.
+//
+// For a live first frame this replays pipeline's trashLinkedCompanions over the
+// rows, which come in the same order. A companion that another live parent
+// holds is left behind, and that parent may itself have been trashed earlier in
+// the walk, so the order decides the set.
 func loadFrameSets(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64][]sqlcgen.MediaNode, error) {
 	raw, err := json.Marshal(ids)
 	if err != nil {
@@ -35,9 +41,31 @@ func loadFrameSets(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[in
 	if err != nil {
 		return nil, err
 	}
+	type companion struct{ first, id int64 }
+	trashed := map[companion]bool{}
 	out := map[int64][]sqlcgen.MediaNode{}
 	for _, r := range rows {
-		out[r.FirstID] = append(out[r.FirstID], r.MediaNode)
+		state := r.MediaNode.LifecycleState
+		if r.FirstTrashed != 0 {
+			if r.IsFrame != 0 && r.Cascaded != 0 && state == "TRASHED" {
+				out[r.FirstID] = append(out[r.FirstID], r.MediaNode)
+			}
+			continue
+		}
+		if state != "ACTIVE" && state != "HIDDEN" {
+			continue
+		}
+		var holders []int64
+		if err := json.Unmarshal([]byte(r.Holders), &holders); err != nil {
+			return nil, fmt.Errorf("parents of node %d: %w", r.MediaNode.ID, err)
+		}
+		if slices.ContainsFunc(holders, func(id int64) bool { return !trashed[companion{r.FirstID, id}] }) {
+			continue
+		}
+		trashed[companion{r.FirstID, r.MediaNode.ID}] = true
+		if r.IsFrame != 0 {
+			out[r.FirstID] = append(out[r.FirstID], r.MediaNode)
+		}
 	}
 	return out, nil
 }

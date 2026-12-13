@@ -26,7 +26,9 @@ A timelapse or panorama set's first frame also carries
 `frameSet: {kind, frameCount}`, here and on `GET /api/v1/assets/{id}`.
 `frameCount` is the first frame plus the frames that trashing it (or, once
 trashed, restoring it) moves with it, so frames under an unreviewed `FRAME_OF`
-edge, missing frames and frames trashed on their own are not counted.
+edge, missing frames and frames trashed on their own are not counted. Nor is a
+frame that another live parent still holds: the set is decided in the order the
+trash walks it, so a parent trashed earlier in that walk no longer holds one.
 
 `GET /api/v1/assets/{id}/frames?limit&offset` lists those frames, the first
 frame included, in frame-number order with RAW before its JPG: `id`,
