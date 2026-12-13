@@ -30,12 +30,14 @@ describe("layoutSections", () => {
   });
 
   it("estimates an unloaded section at the height its rows come to", () => {
+    // In one call, as the sections share what was laid out for the estimates.
+    const counts = [1, 2, 5, 6, 7, 24, 25, 7, 100, 1001, 100, 1002];
+    const groups = counts.map((count, i) => group(`g${i}`, i * 2000, count));
     for (const small of [false, true]) {
       for (const aspect of [1 / 3, 1, 1.5, 3]) {
-        for (const count of [1, 2, 5, 6, 7, 24, 25, 100, 1001]) {
-          const { boxes } = layoutSections([group("a", 0, count)], new Map(), { ...shape, small, aspect }, new Map());
-          const last = boxes[0].rows.at(-1)!;
-          expect(boxes[0].height).toBeCloseTo(36 + last.top + last.tiles[0].height, 6);
+        for (const box of layoutSections(groups, new Map(), { ...shape, small, aspect }, new Map()).boxes) {
+          const last = box.rows.at(-1)!;
+          expect(box.height).toBeCloseTo(36 + last.top + last.tiles[0].height, 6);
         }
       }
     }

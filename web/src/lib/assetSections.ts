@@ -112,17 +112,26 @@ const rowsHeight = (rows: SectionRow[]) => {
   return last ? last.top + last.tiles[0].height : 0;
 };
 
-// uniformHeight is the height justifiedLayout gives count tiles of one shape,
-// without placing them all: its rows then repeat, so only one of them and the
-// end of the section are laid out.
-function uniformHeight(count: number, aspect: number, width: number, rowHeight: number, gap: number): number {
+// uniformHeights gives the height justifiedLayout would give count tiles of one
+// shape, without placing them all: its rows then repeat, so only one of them
+// and the end of a section are laid out, once for all sections.
+function uniformHeights(aspect: number, width: number, rowHeight: number, gap: number): (count: number) => number {
   const layout = (n: number) => justifiedLayout(Array.from({ length: n }, () => ({ aspect })), width, rowHeight, gap);
+  const heights = new Map<number, number>();
+  const heightOf = (n: number) => {
+    let height = heights.get(n);
+    if (height === undefined) heights.set(n, (height = rowsHeight(stackRows(layout(n), gap))));
+    return height;
+  };
   // More tiles than one row takes.
   const sample = Math.ceil(width / (rowHeight * clampAspect(aspect))) + 2;
-  if (count <= 2 * sample) return rowsHeight(stackRows(layout(count), gap));
-  const [row] = layout(sample);
-  const repeats = Math.floor((count - sample) / row.length);
-  return repeats * (row[0].height + gap) + rowsHeight(stackRows(layout(count - repeats * row.length), gap));
+  let row: LayoutTile[] | undefined;
+  return (count) => {
+    if (count <= 2 * sample) return heightOf(count);
+    row ??= layout(sample)[0];
+    const repeats = Math.floor((count - sample) / row.length);
+    return repeats * (row[0].height + gap) + heightOf(count - repeats * row.length);
+  };
 }
 
 // layoutSections places every section, justifying each on its own. An asset
@@ -140,6 +149,7 @@ export function layoutSections(
   let top = 0;
   if (shape.width <= 0) return { boxes, height: 0 };
   const { width, small, rowHeight, aspect, gap, smallColumns } = shape;
+  const estimate = uniformHeights(aspect, width, rowHeight, gap);
   for (const group of groups) {
     const aspects: number[] = [];
     let loaded = "";
@@ -171,8 +181,8 @@ export function layoutSections(
       if (loaded) height = rowsHeight(place());
       else if (small) {
         const size = (width - gap * (smallColumns - 1)) / smallColumns;
-        height = size > 0 ? Math.ceil(group.count / smallColumns) * (size + gap) - gap : 0;
-      } else height = uniformHeight(group.count, aspect, width, rowHeight, gap);
+        height = size > 0 ? Math.max(0, Math.ceil(group.count / smallColumns) * (size + gap) - gap) : 0;
+      } else height = estimate(group.count);
       entry = {
         signature,
         height,
