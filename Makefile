@@ -89,7 +89,7 @@ visual/.kit/run.sh: visual/Dockerfile
 	docker build -q -t $(VISUAL_IMAGE) - < visual/Dockerfile
 	mkdir -p visual/.kit && docker run --rm $(VISUAL_IMAGE) host-files | tar -x -C visual/.kit
 
-screenshots: visual/.kit/run.sh ## README screenshots into docs/screenshots (committed). FORCE=1 replaces a folder visual-kit did not write
+screenshots: visual/.kit/run.sh ## README screenshots into docs/screenshots (committed by the weekly refresh; commit a new image only). FORCE=1 replaces a folder visual-kit did not write
 	$(VISUAL_RUN) readme $(if $(FORCE),--force)
 	@# The README shows stills only; the loop is for the landing page (screenshots-landing). Loops re-encode
 	@# differently on every run, so keeping them here would make the weekly refresh PR itself noise.
