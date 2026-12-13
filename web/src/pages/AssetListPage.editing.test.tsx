@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -130,6 +130,21 @@ describe("AssetListPage columns with inline editing", () => {
     await userEvent.selectOptions(menu, "Blue");
     expect(api.putAssetField).toHaveBeenCalledWith(7, "label", "Blue");
     await waitFor(() => expect(menu).toHaveValue("Blue"));
+  });
+
+  it("writes a label stepped to from the keyboard once, on leaving the menu", async () => {
+    vi.mocked(api.putAssetField).mockReturnValue(new Promise(() => {}));
+    show(["label"]);
+    const menu = await screen.findByRole("combobox", { name: "Label for DJI_0042.MP4" });
+    for (const value of ["Yellow", "Green"]) {
+      fireEvent.keyDown(menu, { key: "ArrowDown" });
+      fireEvent.change(menu, { target: { value } });
+    }
+    expect(menu).toHaveValue("Green");
+    expect(api.putAssetField).not.toHaveBeenCalled();
+    fireEvent.blur(menu);
+    await waitFor(() => expect(api.putAssetField).toHaveBeenCalledWith(7, "label", "Green"));
+    expect(api.putAssetField).toHaveBeenCalledTimes(1);
   });
 
   it("removes a tag chip", async () => {

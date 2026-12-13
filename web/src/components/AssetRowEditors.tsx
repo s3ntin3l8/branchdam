@@ -75,6 +75,16 @@ export function LabelCell({ asset, canEdit, onError }: EditorProps) {
   const label = asset.label ?? "";
   // A file can carry a label outside the fixed set; keep it selectable.
   const known = ASSET_FIELD_LABELS.find((l) => l.toLowerCase() === label.toLowerCase());
+  const current = known ?? label;
+  // A closed select fires change on every arrow key, so a keyboard choice
+  // waits for Enter or blur; a pointer choice is written at once.
+  const [draft, setDraft] = useState<string | null>(null);
+  const byKeyboard = useRef(false);
+  const write = (value: string) => setField.mutate({ field: "label", value });
+  const commit = () => {
+    if (draft !== null && draft !== current) write(draft);
+    setDraft(null);
+  };
 
   if (!canEdit) {
     if (!label) return "—";
@@ -87,11 +97,21 @@ export function LabelCell({ asset, canEdit, onError }: EditorProps) {
   }
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Swatch label={label} />
+      <Swatch label={draft ?? label} />
       <select
         aria-label={`Label for ${asset.fileName}`}
-        value={known ?? label}
-        onChange={(e) => setField.mutate({ field: "label", value: e.target.value })}
+        value={draft ?? current}
+        onChange={(e) => (byKeyboard.current ? setDraft(e.target.value) : write(e.target.value))}
+        onKeyDown={(e) => {
+          byKeyboard.current = true;
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") setDraft(null);
+        }}
+        onPointerDown={() => (byKeyboard.current = false)}
+        onBlur={() => {
+          byKeyboard.current = false;
+          commit();
+        }}
         className="rounded border border-neutral-700 bg-neutral-800 px-1 py-0.5 text-xs text-neutral-200"
       >
         {/* Clearing drops the person's value only; the file's own label, if
