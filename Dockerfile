@@ -69,7 +69,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libimage-exiftool-perl ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd -r -u 65532 -m -d /nonexistent -s /usr/sbin/nologin nonroot
-COPY --from=build /out/branchdam /usr/local/bin/branchdam
 COPY --from=ffprobe /ffprobe /usr/local/bin/ffprobe
 COPY --from=ffprobe /ffmpeg /usr/local/bin/ffmpeg
 # /data must exist and be owned by nonroot BEFORE the volume mount happens:
@@ -81,6 +80,10 @@ COPY --from=ffprobe /ffmpeg /usr/local/bin/ffmpeg
 # actually running the built image against a fresh volume before writing
 # this comment.
 RUN mkdir -p /data && chown nonroot:nonroot /data
+# The binary is the only layer that changes with every commit, so it goes last:
+# a layer below it gets a new digest each time the binary does, which re-uploads
+# the ~115 MB of ffmpeg/ffprobe to the registry, every puller and the Actions cache.
+COPY --from=build /out/branchdam /usr/local/bin/branchdam
 EXPOSE 8080
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \

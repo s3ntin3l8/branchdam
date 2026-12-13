@@ -1,0 +1,38 @@
+name: Actions cache prune
+
+# Keeps the repository under GitHub's 10 GB Actions-cache limit, past which GitHub evicts least recently used
+# entries, the visual check's base renders included (#1086). The rules live in s3ntin3l8/.github
+# (actions-cache-prune.yml): closed pull requests' caches, entries unused for `max-age-days`, and all but the
+# newest `keep` per prefix and ref. A manual dispatch is a dry run unless `dry-run` is unticked; the weekly and
+# pull-request-closed runs delete.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Only log what would be deleted"
+        type: boolean
+        default: true
+
+jobs:
+  prune:
+    # A fork's or Dependabot's closed-PR run may get a read-only token; the weekly run covers it.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: s3ntin3l8/.github/.github/workflows/actions-cache-prune.yml@main
+    with:
+      # Every push to main leaves a new Docker binary layer and a new base render. A layer the build still uses is
+      # read by every build, so only superseded ones age out; at the default 7 days they pile up into gigabytes.
+      # A quiet stretch longer than this costs one cold build.
+      max-age-days: 3
+      # Not `buildkit-blob`: those are the layers of the Docker build cache. Open pull requests look for their
+      # merge base's render, so keep more than the few commits they are usually behind main.
+      prune-prefixes: |
+        visual-kit-base-
+      keep: 8
+      dry-run: ${{ inputs.dry-run || false }}
