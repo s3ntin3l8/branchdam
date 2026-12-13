@@ -12,7 +12,7 @@ export function ToggleField({ checked, onChange, disabled }: ToggleFieldProps) {
     <button
       id={ids?.controlId}
       aria-labelledby={ids?.labelId}
-      aria-describedby={ids?.docId}
+      aria-describedby={ids?.describedBy}
       type="button"
       role="switch"
       aria-checked={checked}

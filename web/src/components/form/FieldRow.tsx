@@ -53,6 +53,9 @@ export function FieldRow({
   const controlId = `${baseId}-control`;
   const labelId = `${baseId}-label`;
   const docId = doc ? `${baseId}-doc` : undefined;
+  const reasonId = readOnlyReason ? `${baseId}-reason` : undefined;
+  // The control is described by both, so a disabled control also says why.
+  const describedBy = [docId, reasonId].filter(Boolean).join(" ") || undefined;
   const labelClass = "text-sm font-medium text-neutral-200";
   return (
     <div
@@ -79,8 +82,12 @@ export function FieldRow({
           {doc}
         </p>
       )}
-      <FieldIdsContext.Provider value={hasControl ? { controlId, docId, labelId } : null}>{children}</FieldIdsContext.Provider>
-      {readOnlyReason && <p className="mt-1 text-xs text-neutral-400">{readOnlyReason}</p>}
+      <FieldIdsContext.Provider value={hasControl ? { controlId, describedBy, labelId } : null}>{children}</FieldIdsContext.Provider>
+      {readOnlyReason && (
+        <p id={reasonId} className="mt-1 text-xs text-neutral-400">
+          {readOnlyReason}
+        </p>
+      )}
     </div>
   );
 }

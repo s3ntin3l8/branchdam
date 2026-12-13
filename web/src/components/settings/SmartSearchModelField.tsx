@@ -78,7 +78,7 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
   const detail = custom
     ? "Any CLIP model name the ML service knows. Check the model card for its languages and RAM."
     : selected?.detail;
-  const describedBy = [ids?.docId, detailId].filter(Boolean).join(" ");
+  const describedBy = [ids?.describedBy, detailId].filter(Boolean).join(" ");
   const error = custom ? smartSearchModelError(value) : null;
 
   return (

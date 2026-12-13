@@ -495,6 +495,93 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("Virtual locations never write sidecars.")).toBeInTheDocument();
   });
 
+  it("describes the watch, sweep and interval controls", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ tier: "TIER2_EXPORTS", prunable: false })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    expect(screen.getByRole("switch", { name: "Watch for changes" })).toHaveAccessibleDescription(
+      "Picks up new and changed files within seconds, as they happen. Use it for local disks; it misses changes on network shares (SMB/NFS).",
+    );
+    expect(screen.getByRole("switch", { name: "Periodic sweep" })).toHaveAccessibleDescription(
+      "Checks the whole location for changes every sweep interval. Use it for network shares, where watching doesn't work. Turn on one of the two, not both.",
+    );
+    expect(screen.getByLabelText("Sweep interval (seconds)")).toHaveAccessibleDescription(
+      "How often a periodic sweep runs. 0 uses the default of 600 (10 minutes).",
+    );
+  });
+
+  it.each([
+    ["Tier 3", { tier: "TIER3_MASTER_ARCHIVE" as const }],
+    ["virtual", { tier: "TIER0_LOCAL_STAGING" as const, isVirtual: true }],
+  ])("disables watch and sweep on a %s location and says why", async (_, overrides) => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ ...overrides, prunable: false, sweep: true, overriddenFields: ["sweep"] })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const reason = "Not used on the archive: it is never watched or swept. Run a scan to pick up changes.";
+    for (const name of ["Watch for changes", "Periodic sweep"]) {
+      const toggle = screen.getByRole("switch", { name });
+      expect(toggle).toBeDisabled();
+      expect(toggle).toHaveAccessibleDescription(reason);
+    }
+    const interval = screen.getByLabelText("Sweep interval (seconds)");
+    expect(interval).toBeDisabled();
+    expect(interval).toHaveAccessibleDescription(reason);
+    // The override stays visible and clearable; no work is done twice here.
+    expect(screen.getByRole("switch", { name: "Periodic sweep" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Reset to config" })).toBeEnabled();
+    expect(screen.queryByText("Watching and sweeping the same location does the work twice.")).not.toBeInTheDocument();
+  });
+
+  it("still saves an archive location whose configured sweep interval is negative", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.putStorageLocation).mockClear();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ tier: "TIER3_MASTER_ARCHIVE", prunable: false, sweepIntervalSecs: -1 })],
+      queues: emptyQueues(),
+    });
+    vi.mocked(api.putStorageLocation).mockResolvedValueOnce({ ok: true });
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Name"), " 2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(api.putStorageLocation).toHaveBeenCalledWith(1, { set: { name: "Scratch Mount 2" } }),
+    );
+  });
+
+  it("notes that watching and sweeping together does the work twice", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ watch: true, sweep: false })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const note = "Watching and sweeping the same location does the work twice.";
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("switch", { name: "Periodic sweep" }));
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("switch", { name: "Watch for changes" }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it("only offers Reset to config when the location has a live override", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation({ overriddenFields: ["sweep"] })],
