@@ -651,7 +651,11 @@ are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
 without the row (a still, or a clip not yet fully scanned) never matches. The
 asset detail page's frame rate and dynamic range rows link to the filtered list.
 
-The same list accepts `mediaType=photo|video|audio` using the media extension registry.
+The same list accepts `mediaType=photo|video|audio|timelapse|panorama`. The photo,
+video and audio filters use the media extension registry. Timelapses and panoramas
+match the named first frames with an active, non-rejected `FRAME_OF` edge. With
+`includeCompanions=true`, they also match the other frames on those edges.
+The photo filter excludes both ends of those edges.
 `minDuration` and `maxDuration` are inclusive bounds in whole seconds read against the
 `ffprobe` `duration_seconds` row for video and audio. Files without the row are excluded
 when either bound is present. Both bounds are at least zero, and the maximum must exceed

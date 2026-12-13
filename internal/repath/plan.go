@@ -568,17 +568,17 @@ type frameSetKey struct {
 }
 
 // memberFrameSet reports whether the file at from is a frame in a set folder:
-// a card folder (sourceFolder is its name) or one an upload already rendered.
-func memberFrameSet(from string) (key frameSetKey, sourceFolder string, ok bool) {
+// a card folder or one an upload already rendered.
+func memberFrameSet(from string) (key frameSetKey, ok bool) {
 	dir, name := dirOf(from), path.Base(from)
 	parent := path.Base(dir)
 	if kind, raw := naming.FrameSet(parent, name); raw {
-		return frameSetKey{cardDir: dir, kind: kind}, parent, true
+		return frameSetKey{cardDir: dir, kind: kind}, true
 	}
 	if naming.IsRenderedFrameSetFolder(parent, name) {
-		return frameSetKey{rendered: parent}, "", true
+		return frameSetKey{rendered: parent}, true
 	}
-	return frameSetKey{}, "", false
+	return frameSetKey{}, false
 }
 
 // frameSetAnchors picks, per set, the lowest-named live frame with a capture
@@ -588,7 +588,7 @@ func memberFrameSet(from string) (key frameSetKey, sourceFolder string, ok bool)
 func frameSetAnchors(rows map[string]sqlcgen.ListMediaNodesForRepathRow) map[frameSetKey]*member {
 	anchors := make(map[frameSetKey]*member)
 	for from, row := range rows {
-		key, _, ok := memberFrameSet(from)
+		key, ok := memberFrameSet(from)
 		if !ok || captureUnix(&row) == 0 ||
 			(row.LifecycleState != "ACTIVE" && row.LifecycleState != "HIDDEN") {
 			continue
@@ -619,7 +619,7 @@ func captureUnix(node *sqlcgen.ListMediaNodesForRepathRow) int64 {
 
 func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (dir, reason string) {
 	node := m.node
-	key, sourceFolder, isFrame := memberFrameSet(m.from)
+	key, isFrame := memberFrameSet(m.from)
 	if anchor := anchors[key]; isFrame && anchor != nil {
 		node = anchor.node
 	}
@@ -637,7 +637,7 @@ func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (di
 		CameraModel:  cameraModel,
 		LensModel:    node.LensModel.String,
 		OriginalName: m.fileName,
-		SourceFolder: sourceFolder,
+		SourceFolder: path.Base(path.Dir(m.from)),
 	})
 	if key.rendered != "" {
 		// An already-rendered set folder keeps its name as it is.

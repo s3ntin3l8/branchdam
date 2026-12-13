@@ -126,6 +126,16 @@ describe("AssetListPage media filters", () => {
     await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(
       expect.objectContaining({ mediaType: "audio", minDuration: undefined, maxDuration: 120 }),
     ));
+
+    for (const [label, value] of [["Timelapses", "timelapse"], ["Panoramas", "panorama"]]) {
+      await user.click(screen.getByRole("button", { name: label }));
+      expect(query().get("mediaType")).toBe(value);
+      expect(query().has("maxDuration")).toBe(false);
+      expect(screen.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ mediaType: value }),
+      ));
+    }
   });
 });
 

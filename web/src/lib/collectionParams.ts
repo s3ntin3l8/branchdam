@@ -27,7 +27,7 @@ export function altitudeFromParams(params: URLSearchParams, key: "minAltitude" |
 
 export function mediaTypeFromParams(params: URLSearchParams): AssetMediaType | undefined {
   const value = params.get("mediaType");
-  if (value === "photo" || value === "video" || value === "audio") return value;
+  if (value === "photo" || value === "video" || value === "audio" || value === "timelapse" || value === "panorama") return value;
 }
 
 function parseDuration(raw: string): number | undefined {

@@ -479,15 +479,20 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 					capturedAt = time.Unix(clock.Now().Unix(), 0).UTC()
 				}
 			}
+			var sourceFolder string
+			_, isFrame := naming.FrameSet(params.SourceFolder, cleanFilename)
+			if isFrame {
+				sourceFolder = params.SourceFolder
+			}
 			relPath = naming.RenderPath(namingTpl, naming.TemplateVars{
 				CapturedAt:   capturedAt,
 				CameraMake:   cameraMake,
 				CameraModel:  cameraModel,
 				LensModel:    lensModel,
 				OriginalName: cleanFilename,
-				SourceFolder: params.SourceFolder,
+				SourceFolder: sourceFolder,
 			})
-			if _, ok := naming.FrameSet(params.SourceFolder, cleanFilename); ok {
+			if isFrame {
 				// A frame-named sidecar with no master already holds the
 				// read lock; joinFrameSet takes it again, in its own order.
 				releaseRewrite()

@@ -164,7 +164,9 @@ func TestListAssetsColumnFields(t *testing.T) {
 		}
 		return nil
 	}))
-	raw, err := sql.Open("sqlite3", path)
+	// Use the reader driver registered by db.Open so the instrumented
+	// connection has the same SQLite functions as the real reader pool.
+	raw, err := sql.Open("sqlite3_branchdam_ro", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
 	n := 0

@@ -1,7 +1,8 @@
-// Package mediatype classifies filename extensions without inspecting file contents.
+// Package mediatype classifies media by filename and parent folder.
 package mediatype
 
 import (
+	"path"
 	"sort"
 	"strings"
 )
@@ -61,6 +62,38 @@ func IsImage(ext string) bool {
 // IsAudio reports whether ext is a recognized standalone audio extension.
 func IsAudio(ext string) bool {
 	return audioExts[normalize(ext)]
+}
+
+// Kinds returns the possible results of Classify.
+func Kinds() []string {
+	return []string{"photo", "video", "audio", "timelapse", "panorama", "other"}
+}
+
+// Classify returns the media kind using a parent folder name and filename.
+func Classify(parentFolder, fileName string) string {
+	if isFrameStill(fileName) {
+		if kind, ok := FrameSet(parentFolder, fileName); ok {
+			return kind
+		}
+		if IsRenderedFrameSetFolder(parentFolder, fileName) {
+			kind, _, _ := strings.Cut(parentFolder, "_")
+			return kind
+		}
+	}
+	ext := path.Ext(fileName)
+	if len(ext) == len(fileName) {
+		return "other"
+	}
+	switch {
+	case IsVideo(ext):
+		return "video"
+	case IsImage(ext):
+		return "photo"
+	case IsAudio(ext):
+		return "audio"
+	default:
+		return "other"
+	}
 }
 
 // PhotoExtensions returns the extensions recognized by IsImage.

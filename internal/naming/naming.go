@@ -171,64 +171,22 @@ func HasSpaceIndex(fileName string) bool {
 	return spaceIndex
 }
 
-// frameSetLayouts is the one table of camera frame-set layouts: a folder of
-// numbered stills that together form one timelapse or panorama. A new
-// camera's layout is one line here.
-var frameSetLayouts = []struct {
-	kind         string
-	file, folder *regexp.Regexp
-}{
-	{"timelapse", regexp.MustCompile(`(?i)^TIMELAPSE_[0-9]{4}\.[A-Za-z0-9]+$`), djiSetFolderRe},
-	{"panorama", regexp.MustCompile(`(?i)^PANO_[0-9]{4}\.[A-Za-z0-9]+$`), djiSetFolderRe},
-}
-
-var djiSetFolderRe = regexp.MustCompile(`^[0-9]{3}_[0-9]{4}$`)
-
-// FrameSet reports whether fileName, found directly in the card folder
-// sourceFolder, is a frame of a timelapse or panorama set. sourceFolder is a
-// folder name, never a path; anything else does not match.
+// FrameSet reports whether fileName matches a frame in a raw card folder.
 func FrameSet(sourceFolder, fileName string) (kind string, ok bool) {
-	for _, l := range frameSetLayouts {
-		if l.folder.MatchString(sourceFolder) && l.file.MatchString(fileName) {
-			return l.kind, true
-		}
-	}
-	return "", false
+	return mediatype.FrameSet(sourceFolder, fileName)
 }
 
 // IsFrameName reports whether fileName is named like a frame of a set,
 // wherever it lies.
 func IsFrameName(fileName string) bool {
-	original := collisionSuffixRe.ReplaceAllString(fileName, "$1")
-	for _, l := range frameSetLayouts {
-		if l.file.MatchString(fileName) || l.file.MatchString(original) {
-			return true
-		}
-	}
-	return false
+	_, _, ok := FrameFile(fileName)
+	return ok
 }
 
-// collisionSuffixRe matches the "_N" an upload or scan appends to a clashing
-// name.
-var collisionSuffixRe = regexp.MustCompile(`_[0-9]+(\.[A-Za-z0-9]+)$`)
-
 // IsRenderedFrameSetFolder reports whether folder is a set folder RenderPath
-// produced ("<kind>_<model>_<source folder>") for the kind of frame fileName is.
-// A frame renamed on a clash ("TIMELAPSE_0001_1.JPG") still belongs to it.
+// produced for the kind of frame fileName is.
 func IsRenderedFrameSetFolder(folder, fileName string) bool {
-	original := collisionSuffixRe.ReplaceAllString(fileName, "$1")
-	for _, l := range frameSetLayouts {
-		rest, found := strings.CutPrefix(folder, l.kind+"_")
-		// The model may itself contain "_", so split off the source folder
-		// from the end.
-		for i := len(rest) - 1; found && i > 0; i-- {
-			if rest[i-1] == '_' && l.folder.MatchString(rest[i:]) &&
-				(l.file.MatchString(fileName) || l.file.MatchString(original)) {
-				return true
-			}
-		}
-	}
-	return false
+	return mediatype.IsRenderedFrameSetFolder(folder, fileName)
 }
 
 // flatFrameRe matches a DJI frame still wherever it sits, including the "_N"
@@ -257,19 +215,7 @@ func FlatFrame(fileName string) (kind string, number int, ok bool) {
 // camera's card folder, or the "<kind>_<model>_<card folder>" folder an upload
 // renders.
 func IsFrameSetFolder(folder string) bool {
-	for _, l := range frameSetLayouts {
-		if l.folder.MatchString(folder) {
-			return true
-		}
-		if rest, found := strings.CutPrefix(folder, l.kind+"_"); found {
-			for i := len(rest) - 1; i > 0; i-- {
-				if rest[i-1] == '_' && l.folder.MatchString(rest[i:]) {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return mediatype.IsFrameSetFolder(folder)
 }
 
 // FrameInfo identifies one frame of a timelapse or panorama set.
@@ -312,18 +258,7 @@ func FrameSetMember(folder, fileName string) (FrameInfo, bool) {
 // sets whose files do not sit in a card folder. A name renamed on a clash
 // ("PANO_0001_1.JPG") still matches.
 func FrameFile(fileName string) (kind string, number int, ok bool) {
-	// A frame's own "_0001" looks like a clash suffix, so strip one only from
-	// a name that does not match as it stands.
-	for _, name := range []string{fileName, collisionSuffixRe.ReplaceAllString(fileName, "$1")} {
-		for _, l := range frameSetLayouts {
-			if l.file.MatchString(name) {
-				_, digits, _ := strings.Cut(name, "_")
-				n, err := strconv.Atoi(digits[:4])
-				return l.kind, n, err == nil
-			}
-		}
-	}
-	return "", 0, false
+	return mediatype.FrameFile(fileName)
 }
 
 // DefaultPathTemplate is the canonical folder and file naming template.
@@ -336,8 +271,8 @@ type TemplateVars struct {
 	CameraModel  string
 	LensModel    string
 	OriginalName string
-	// SourceFolder is the name of the card folder the file came from. It only
-	// affects frame-set files (see FrameSet).
+	// SourceFolder is the name of the file's parent folder. It only affects
+	// frame-set files.
 	SourceFolder string
 }
 
@@ -406,18 +341,8 @@ var pathTokens = []struct {
 	{"ss", "Second", func(v TemplateVars) string { return v.CapturedAt.Format("05") }},
 	{"camera_make", "Camera make", func(v TemplateVars) string { return v.CameraMake }},
 	{"camera_model", "Camera model", func(v TemplateVars) string { return v.CameraModel }},
-	{"media_type", "Media type", func(v TemplateVars) string {
-		_, ext := splitBase(v.OriginalName)
-		switch {
-		case mediatype.IsVideo(ext):
-			return "video"
-		case mediatype.IsImage(ext):
-			return "photo"
-		case mediatype.IsAudio(ext):
-			return "audio"
-		default:
-			return "other"
-		}
+	{"media_type", "Media type (" + strings.Join(mediatype.Kinds(), ", ") + ")", func(v TemplateVars) string {
+		return mediatype.Classify(v.SourceFolder, v.OriginalName)
 	}},
 	{"lens_model", "Lens model", func(v TemplateVars) string { return v.LensModel }},
 	{"original_name", "Original filename", func(v TemplateVars) string { return v.OriginalName }},

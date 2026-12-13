@@ -1110,7 +1110,7 @@ export interface PairingAuditResponse {
   total: number;
 }
 
-export type AssetMediaType = "photo" | "video" | "audio";
+export type AssetMediaType = "photo" | "video" | "audio" | "timelapse" | "panorama";
 
 export interface AssetQueryParams {
   // The open smart collection: applies its hand-picked includes and

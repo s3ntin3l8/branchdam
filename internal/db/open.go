@@ -18,6 +18,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 const (
@@ -81,6 +82,9 @@ func registerClock(conn *sqlite3.SQLiteConn) error {
 func applyCommonPragmas(conn *sqlite3.SQLiteConn) error {
 	if err := registerClock(conn); err != nil {
 		return err
+	}
+	if err := conn.RegisterFunc("frame_file_kind", mediatype.FrameFileKind, true); err != nil {
+		return fmt.Errorf("register frame_file_kind: %w", err)
 	}
 	for _, p := range commonPragmas {
 		if _, err := conn.Exec(p, nil); err != nil {

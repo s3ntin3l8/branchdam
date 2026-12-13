@@ -49,7 +49,7 @@ const (
 // mean the HTTP defaults (50 and 0). Zero UploadedByUserID and
 // StorageLocationID mean "no filter".
 type SearchAssetsInput struct {
-	MediaType            string   `json:"mediaType,omitempty" jsonschema:"media type: photo, video or audio"`
+	MediaType            string   `json:"mediaType,omitempty" jsonschema:"media type: photo, video, audio, timelapse or panorama"`
 	MinDuration          *int64   `json:"minDuration,omitempty" jsonschema:"inclusive minimum duration in whole seconds (0 or greater)"`
 	MaxDuration          *int64   `json:"maxDuration,omitempty" jsonschema:"inclusive maximum duration in whole seconds (0 or greater); must exceed minDuration when both are supplied"`
 	Q                    string   `json:"q,omitempty" jsonschema:"filename and metadata search; blank lists recent assets"`
