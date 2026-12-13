@@ -282,34 +282,50 @@ export function createAssetListRefresh(queryClient: QueryClient) {
   };
 }
 
+// Anything that writes the grid's cached pages must keep the stale flags: a page
+// that loses its flag is never requested again, and shownAssets prefers its data.
 type GridPage = Awaited<ReturnType<typeof api.listAssets>> & {
   // A refetch reused this page instead of requesting it again.
   stale?: boolean;
 };
 type GridData = InfiniteData<GridPage>;
 
-// shownAssets is the grid's list: every loaded asset once, with the index of
-// the page holding its place. Assets added or removed between two requests
-// shift the offsets, so one can be on two pages. It keeps its first place, so
-// rows above don't move, with the data of a copy that isn't stale.
+const shownCache = new WeakMap<GridPage[], ReturnType<typeof listShown>>();
+
+// shownAssets is the grid's list: every loaded asset once, and for each the
+// index of the page holding its place. Assets added or removed between two
+// requests shift the offsets, so one can be on two pages. It keeps its first
+// place, so rows above don't move, with the data of a copy that isn't stale.
+// It is built once per cached pages array: a refetch asks for it per page.
 function shownAssets(pages: GridPage[]) {
+  let shown = shownCache.get(pages);
+  if (!shown) shownCache.set(pages, (shown = listShown(pages)));
+  return shown;
+}
+
+function listShown(pages: GridPage[]) {
   const fresh = new Map(pages.flatMap((page) => (page.stale ? [] : page.assets.map((a) => [a.id, a] as const))));
-  const seen = new Set<number>();
-  return pages.flatMap((page, index) =>
-    page.assets
-      .filter((a) => !seen.has(a.id) && seen.add(a.id))
-      .map((a) => ({ asset: fresh.get(a.id) ?? a, index })),
+  const pageOf = new Map<number, number>();
+  const assets = pages.flatMap((page, index) =>
+    page.assets.filter((a) => !pageOf.has(a.id) && pageOf.set(a.id, index)).map((a) => fresh.get(a.id) ?? a),
   );
+  return { assets, pageOf };
 }
 
 // visiblePages returns the indexes of the pages from the first to the last one
 // showing any of the given assets. A page between them can show nothing while
 // all its assets are on a newer page, and still needs requesting.
 function visiblePages(data: GridData, ids: ReadonlySet<number>): number[] {
-  const shown = shownAssets(data.pages).filter(({ asset }) => ids.has(asset.id));
-  if (shown.length === 0) return [];
-  const first = shown[0].index;
-  return Array.from({ length: shown[shown.length - 1].index - first + 1 }, (_, i) => first + i);
+  const { pageOf } = shownAssets(data.pages);
+  let first = Infinity;
+  let last = -1;
+  for (const id of ids) {
+    const index = pageOf.get(id);
+    if (index === undefined) continue;
+    first = Math.min(first, index);
+    last = Math.max(last, index);
+  }
+  return last < 0 ? [] : Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
 
 // useInfiniteAssets backs the asset grid's infinite scroll. Its key sits
@@ -411,7 +427,7 @@ export function useInfiniteAssets(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, isFetching, round]);
 
-  const assets = useMemo(() => shownAssets(data?.pages ?? []).map(({ asset }) => asset), [data?.pages]);
+  const assets = useMemo(() => (data ? shownAssets(data.pages).assets : []), [data]);
 
   // The query stays its own object, so only the fields a caller reads re-render it.
   return { query, assets, setVisibleAssets, onScroll };

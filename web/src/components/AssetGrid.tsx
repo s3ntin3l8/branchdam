@@ -139,10 +139,11 @@ export default function AssetGrid({
   }, [restoreKey]);
 
   useLayoutEffect(() => {
-    const onScroll = () => {
+    const onScroll = (e: Event) => {
       savePosition();
       updateRange();
-      onScrolled();
+      // Only a scroll that can move the grid, not one in a dialog or a panel.
+      if (e.target instanceof Node && gridRef.current && e.target.contains(gridRef.current)) onScrolled();
     };
     // Capture: the scrolling element is <main>, and scroll doesn't bubble.
     window.addEventListener("scroll", onScroll, true);

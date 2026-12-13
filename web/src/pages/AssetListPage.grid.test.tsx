@@ -194,7 +194,7 @@ describe("AssetListPage grid view", () => {
     before.focus();
     const grid = tiles()[0].parentElement as HTMLElement;
     vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({ top: -800 } as DOMRect);
-    fireEvent.scroll(window);
+    fireEvent.scroll(document);
     await waitFor(() => expect(screen.queryByRole("link", { name: "photo1.jpg" })).not.toBeInTheDocument());
     expect(screen.getByRole("link", { name: "photo13.jpg" })).toBe(before);
     expect(before).toHaveFocus();
@@ -301,7 +301,7 @@ describe("AssetListPage grid live updates", () => {
   // Moves the grid so that `past` pixels of it are above the viewport.
   function scrollGrid(past: number) {
     vi.spyOn(grid(), "getBoundingClientRect").mockReturnValue({ top: -past } as DOMRect);
-    fireEvent.scroll(window);
+    fireEvent.scroll(document);
   }
 
   async function liveUpdate(queryClient: QueryClient) {
@@ -373,7 +373,7 @@ describe("AssetListPage grid live updates", () => {
     await liveUpdate(queryClient);
     // A browser clamps the scroll position to the now shorter grid.
     vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ top: 500 - parseInt(element.style.height) } as DOMRect);
-    fireEvent.scroll(window);
+    fireEvent.scroll(document);
     const data = () => queryClient.getQueryCache().findAll({ queryKey: ["assets", "infinite"] })[0].state.data;
     await waitFor(() => expect((data() as { pages: unknown[] }).pages).toHaveLength(5));
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -418,7 +418,7 @@ describe("AssetListPage grid live updates", () => {
     const top = vi.spyOn(element, "getBoundingClientRect");
     const scroll = (past: number) => {
       top.mockReturnValue({ top: -past } as DOMRect);
-      fireEvent.scroll(window);
+      fireEvent.scroll(document);
     };
     const perRow = tiles().filter((t) => t.style.top === "0px").length;
     const asset500 = Math.floor(499 / perRow) * 184;
@@ -431,6 +431,32 @@ describe("AssetListPage grid live updates", () => {
     await liveUpdate(queryClient);
     await act(async () => release());
     scroll(asset500);
+    expect(await tileLink("renamed.jpg")).toBeInTheDocument();
+  }, 30_000);
+
+  it("requests a stale page again after its request failed", async () => {
+    const assets = library(1000);
+    listing(assets);
+    const queryClient = client();
+    renderPage(undefined, queryClient);
+    await tileLink("photo1.jpg");
+    await loadPages(10);
+    assets[499] = asset(500, { fileName: "renamed.jpg" });
+    await liveUpdate(queryClient);
+
+    vi.mocked(api.listAssets).mockClear();
+    vi.mocked(api.listAssets).mockRejectedValueOnce(new Error("unavailable"));
+    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    const asset500 = Math.floor(499 / perRow) * 184;
+    scrollGrid(asset500);
+    await waitFor(() => expect(offsets()).toContain(400));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(offsets().filter((o) => o === 400)).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "renamed.jpg" })).not.toBeInTheDocument();
+
+    scrollGrid(0);
+    await tileLink("photo1.jpg");
+    scrollGrid(asset500);
     expect(await tileLink("renamed.jpg")).toBeInTheDocument();
   }, 30_000);
 
@@ -458,14 +484,24 @@ describe("AssetListPage grid live updates", () => {
     renderPage(undefined, queryClient);
     await tileLink("photo1.jpg");
     await loadPages(5);
+    // jsdom has no layout: place the grid by its scroller's scroll position.
+    const scroller = document.documentElement;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return { top: this === scroller ? 0 : -scroller.scrollTop } as DOMRect;
+    });
+    scroller.scrollTop = 600;
+    fireEvent.scroll(document);
     await user.click(await tileLink("photo2.jpg"));
     vi.mocked(api.listAssets).mockClear();
+    scroller.scrollTop = 0;
     await user.click(screen.getByRole("button", { name: "Back" }));
     await tileLink("photo1.jpg");
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scroller.scrollTop).toBe(600);
     expect(offsets()).toEqual([0]);
     expect(queryClient.getQueryCache().findAll({ queryKey: ["assets", "infinite"] })[0].state.data).toMatchObject({
       pageParams: [0, 100, 200, 300, 400],
     });
+    rect.mockRestore();
   });
 });
