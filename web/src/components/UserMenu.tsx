@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import type { Me } from "../api/types";
 import { api } from "../api/client";
+import { clearAssetListQuery } from "../lib/assetView";
 
 // Monogram background colors are sampled deterministically from the user's
 // name so the same person always sees the same color across reloads and
@@ -52,6 +53,7 @@ export function UserMenu({ me }: UserMenuProps) {
   const logoutMutation = useMutation({
     mutationFn: api.logout,
     onSettled: () => {
+      clearAssetListQuery();
       void queryClient.invalidateQueries({ queryKey: ["me"] });
       window.location.reload();
     },
@@ -169,6 +171,7 @@ export function UserMenu({ me }: UserMenuProps) {
           ) : (
             <a
               href="/outpost.goauthentik.io/sign_out"
+              onClick={clearAssetListQuery}
               className="block px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800 focus:bg-neutral-800 focus:outline-none"
             >
               Sign out

@@ -9,6 +9,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UserMenu } from "./components/UserMenu";
 import BrandMark from "./components/BrandMark";
 import MfaChallengeForm from "./components/MfaChallengeForm";
+import { clearAssetListQuery, storedAssetsPath } from "./lib/assetView";
 
 // isAuthFailure reports whether a /api/v1/me error means "no signed-in
 // session": the server answers an anonymous request in local or both mode
@@ -130,6 +131,7 @@ export function Layout() {
   const logoutMutation = useMutation({
     mutationFn: api.logout,
     onSuccess: () => {
+      clearAssetListQuery();
       void queryClient.invalidateQueries({ queryKey: ["me"] });
     },
   });
@@ -218,7 +220,7 @@ export function Layout() {
           </span>
         </div>
         <div className="space-y-1">
-          <NavItem to="/assets">
+          <NavItem to={location.pathname === "/assets" ? `/assets${location.search}` : storedAssetsPath()}>
             <span>Assets</span>
             {unlinkedCount && unlinkedCount > 0 ? (
               <span className="rounded bg-amber-900 px-1.5 py-0.5 text-xs text-amber-200" title={`${unlinkedCount} unlinked nodes`}>

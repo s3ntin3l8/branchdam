@@ -44,7 +44,7 @@ import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
 import AssetSectionGrid from "../components/AssetSectionGrid";
 import { isDateGroup, SECTION_OPTIONS, sectionIdsKey, sectionsFrom } from "../lib/assetSections";
-import { assetViewFrom, clampRowHeight, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
+import { assetViewFrom, clampRowHeight, isVideo, storeAssetListQuery, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
 import { LIST_PAGE_SIZE } from "../lib/listContext";
 import { ListedAssetsContext, useAssetLink, type ListedAssets } from "../hooks/useAssetLink";
 
@@ -200,6 +200,13 @@ export default function AssetListPage() {
 
 function AssetList() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchString = searchParams.toString();
+  const hasEditParam = searchParams.has("edit");
+  useEffect(() => {
+    if (!hasEditParam) {
+      storeAssetListQuery(searchString);
+    }
+  }, [searchString, hasEditParam]);
 
   const cameraMake = searchParams.get("cameraMake") || "";
   const cameraModel = searchParams.get("cameraModel") || "";

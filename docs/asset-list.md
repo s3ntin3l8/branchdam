@@ -138,6 +138,19 @@ Takes the list's filter parameters (including `collection`), a required
 The asset list has two views of the same list, a table and a grid. Filters,
 sort and selection are shared, and switching views keeps them.
 
+### Remembered filters
+
+- The list remembers its current query string (filters, `page`, `sort`,
+  `view`, `sections`, `collection`) per tab in `sessionStorage`, except while
+  editing a collection (`?edit=1`).
+- The sidebar **Assets** link and the detail page's **Back to assets** link
+  return to that remembered query; clicking **Assets** while already on the
+  list keeps the current filters.
+- An explicit link with its own query (such as `/assets?person=…` or a
+  collection) opens as linked without merging, and becomes the remembered
+  query.
+- **Clear filters** and signing out clear the remembered query.
+
 ### Which view
 
 - `?view=grid` or `?view=table` names the view, so a shared link or a
