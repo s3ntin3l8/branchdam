@@ -338,7 +338,8 @@ camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source
   `<kind>_<model>_<NNN_NNNN>`). It needs a capture time and a camera serial or model.
 - Candidates of one kind in one directory, from one camera (serial, or model when there is no
   serial), form a chain ordered by capture time (clock corrections applied).
-- A new set starts where the frame number drops back to 0001, or the gap to the previous frame is
+- A new set starts where the frame number drops back to 0001 (including a second, later 0001 of the
+  same file type, as after an aborted start), or the gap to the previous frame is
   more than 10 minutes or more than 5 times the chain's median gap. Gaps of zero (a DNG and its JPG,
   two shots in one second) do not count towards the median.
 - A set needs at least 3 frame numbers. Its first frame is the earliest live one.

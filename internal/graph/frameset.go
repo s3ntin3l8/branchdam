@@ -326,7 +326,13 @@ func splitFlatChain(chain []flatFrame) [][]flatFrame {
 	for i := 1; i < len(chain); i++ {
 		prev, next := chain[i-1], chain[i]
 		gap := next.captured - prev.captured
-		if (next.info.Number == 1 && prev.info.Number != 1) || gap > flatFrameMaxGap ||
+		// A later 0001 of a type the set already holds is another start, not
+		// the RAW or JPG twin of its first shot.
+		restarted := next.info.Number == 1 && (prev.info.Number != 1 || gap > 0 &&
+			slices.ContainsFunc(chain[start:i], func(f flatFrame) bool {
+				return strings.EqualFold(f.node.FileExt, next.node.FileExt)
+			}))
+		if restarted || gap > flatFrameMaxGap ||
 			(median > 0 && float64(gap) > flatFrameGapFactor*median) {
 			sets = append(sets, chain[start:i])
 			start = i

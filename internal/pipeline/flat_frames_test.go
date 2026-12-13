@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,13 +47,18 @@ func newFlatFrameRig(t *testing.T) *flatFrameRig {
 }
 
 // shot writes a still the exiftool double reports as taken by the camera with
-// this serial, seconds after noon.
+// this serial, seconds after noon. A serial of "model:X" stands for a camera
+// of model X that records no serial.
 func (r *flatFrameRig) shot(name, serial string, seconds int) {
 	r.t.Helper()
 	at := time.Date(2026, time.August, 10, 12, 0, 0, 0, time.UTC).Add(time.Duration(seconds) * time.Second)
 	path := filepath.Join(r.root, "2026", "08", name)
-	writeFile(r.t, path, fmt.Sprintf("EXIF:Model=FC3582\nEXIF:SerialNumber=%s\nEXIF:DateTimeOriginal=%s\nframe %s\n",
-		serial, at.Format("2006:01:02 15:04:05"), name))
+	camera := "EXIF:Model=FC3582\nEXIF:SerialNumber=" + serial
+	if model, ok := strings.CutPrefix(serial, "model:"); ok {
+		camera = "EXIF:Model=" + model
+	}
+	writeFile(r.t, path, fmt.Sprintf("%s\nEXIF:DateTimeOriginal=%s\nframe %s\n",
+		camera, at.Format("2006:01:02 15:04:05"), name))
 	r.paths = append(r.paths, path)
 }
 
@@ -150,6 +156,18 @@ func TestScanSeparatesFlatFramesByCamera(t *testing.T) {
 	r := newFlatFrameRig(t)
 	r.timelapse("SN1", "", 3, 0)
 	r.timelapse("SN2", "_1", 3, 1)
+	r.scan()
+
+	assertSets(t, r.sets(), map[string][]string{
+		"TIMELAPSE_0001.JPG":   {"TIMELAPSE_0002.JPG", "TIMELAPSE_0003.JPG"},
+		"TIMELAPSE_0001_1.JPG": {"TIMELAPSE_0002_1.JPG", "TIMELAPSE_0003_1.JPG"},
+	})
+}
+
+func TestScanSeparatesFlatFramesByModelWithoutSerial(t *testing.T) {
+	r := newFlatFrameRig(t)
+	r.timelapse("model:FC3582", "", 3, 0)
+	r.timelapse("model:FC8482", "_1", 3, 1)
 	r.scan()
 
 	assertSets(t, r.sets(), map[string][]string{

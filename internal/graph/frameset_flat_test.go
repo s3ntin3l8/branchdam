@@ -21,6 +21,7 @@ func TestSplitFlatChain(t *testing.T) {
 		{"pause of five medians", [][2]int{{1, 0}, {2, 2}, {3, 4}, {4, 14}}, []int{4}},
 		{"ten minute limit", [][2]int{{1, 0}, {2, 700}, {3, 1400}}, []int{1, 1, 1}},
 		{"DNG and JPG pairs", [][2]int{{1, 0}, {1, 0}, {2, 2}, {2, 2}, {3, 4}, {3, 4}}, []int{6}},
+		{"aborted start", [][2]int{{1, 0}, {1, 9}, {2, 11}, {3, 13}}, []int{1, 3}},
 		{"all within one second", [][2]int{{1, 0}, {2, 0}, {3, 0}}, []int{3}},
 	}
 	for _, tc := range cases {
