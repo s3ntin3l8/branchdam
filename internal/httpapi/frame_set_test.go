@@ -681,6 +681,10 @@ func TestFrameSetMediaTypeFilter(t *testing.T) {
 	f.write(first, next, secondSet, secondNext, pano, panoNext, photo, proposed, standalone, unlinked, rejected, video)
 	f.scan()
 
+	// This set has only one edge, so its representative and target rely on CONFIRMED.
+	f.review(first, next, true)
+	require.Equal(t, "CONFIRMED", f.edge(first, next).ReviewState)
+
 	// Pending, rejected and inactive edges leave standalone stills in Photos.
 	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
 		_, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
