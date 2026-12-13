@@ -190,6 +190,22 @@ func TestFrameSetResultVideoBeforeFrames(t *testing.T) {
 	assert.Equal(t, edgeTo(resultVideo, "AUTO_ACCEPTED 0.95"), f.results())
 }
 
+// Resolving the video alone has to find the set: in a scan, a later frame
+// rescan would hide a video path that finds nothing.
+func TestFrameSetResultFromTheResultAlone(t *testing.T) {
+	f := newResultFixture(t)
+	withResult := f.deps.Engine
+	f.deps.Engine = graph.NewEngine(f.database, nil, graph.FrameSetResolver{})
+	f.frames("001_0189", "TIMELAPSE")
+	f.shot(resultVideo, "OSMO-1", 70)
+	f.scan()
+	require.Empty(t, f.results())
+
+	_, _, err := withResult.ResolveAndCommit(context.Background(), toGraphNode(f.node(resultVideo)))
+	require.NoError(t, err)
+	assert.Equal(t, edgeTo(resultVideo, "AUTO_ACCEPTED 0.95"), f.results())
+}
+
 func TestFrameSetResultHumanDecisionsWin(t *testing.T) {
 	human := sql.NullString{String: "human", Valid: true}
 	decide := func(t *testing.T, f *resultFixture, confirm bool) {

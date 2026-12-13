@@ -138,18 +138,22 @@ ORDER BY id;
 
 -- name: ListFrameSetSourcesInWindow :many
 -- The sources of the frame sets with a frame captured between from_unix and
--- to_unix.
+-- to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
+-- again and shifts the ones after it.
+WITH shot AS (
+  SELECT id
+  FROM media_nodes
+  WHERE captured_at_corrected_unix BETWEEN sqlc.arg(from_unix) AND sqlc.arg(to_unix)
+)
 SELECT e.source_node_id
-FROM media_nodes n
-JOIN media_edges e ON e.target_node_id = n.id
-WHERE n.captured_at_corrected_unix BETWEEN sqlc.arg(from_unix) AND sqlc.arg(to_unix)
-  AND e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+FROM shot
+JOIN media_edges e ON e.target_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
 UNION
 SELECT e.source_node_id
-FROM media_nodes n
-JOIN media_edges e ON e.source_node_id = n.id
-WHERE n.captured_at_corrected_unix BETWEEN sqlc.arg(from_unix) AND sqlc.arg(to_unix)
-  AND e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+FROM shot
+JOIN media_edges e ON e.source_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
 ORDER BY 1;
 
 -- name: LastCaptureUnix :one

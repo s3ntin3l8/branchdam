@@ -1198,7 +1198,8 @@ type Querier interface {
 	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
 	// The sources of the frame sets with a frame captured between from_unix and
-	// to_unix.
+	// to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
+	// again and shifts the ones after it.
 	ListFrameSetSourcesInWindow(ctx context.Context, arg ListFrameSetSourcesInWindowParams) ([]int64, error)
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
