@@ -318,3 +318,19 @@ WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   )
 ORDER BY l.node_id
 LIMIT sqlc.arg('lim');
+
+-- name: ListFilteredLocationsInBBox :many
+-- Same bbox and ordering as ListLocationsInBBox, restricted to the asset
+-- list's filtered node ids (JSON array).
+SELECT l.node_id, l.lat, l.lon,
+       EXISTS (SELECT 1 FROM node_tracks t WHERE t.node_id = l.node_id) AS has_track
+FROM json_each(sqlc.arg('ids')) AS j
+JOIN node_locations l ON l.node_id = j.value
+WHERE l.lat >= sqlc.arg('min_lat') AND l.lat <= sqlc.arg('max_lat')
+  AND (
+    (sqlc.arg('min_lon') <= sqlc.arg('max_lon') AND l.lon >= sqlc.arg('min_lon') AND l.lon <= sqlc.arg('max_lon'))
+    OR
+    (sqlc.arg('min_lon') > sqlc.arg('max_lon') AND (l.lon >= sqlc.arg('min_lon') OR l.lon <= sqlc.arg('max_lon')))
+  )
+ORDER BY l.node_id
+LIMIT sqlc.arg('lim');

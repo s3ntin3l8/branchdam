@@ -75,17 +75,18 @@ vi.mock("../api/client", () => ({
     config: vi.fn(),
     getLocationPoints: vi.fn(),
     getAssetTrack: vi.fn(),
+    listCollections: vi.fn(),
   },
 }));
 
 import L from "leaflet";
 import { api } from "../api/client";
 
-function renderMapPage() {
+function renderMapPage(initialEntry = "/map") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/map"]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/map" element={<MapPage />} />
           <Route path="/assets/:id" element={<div>Asset Detail Page</div>} />
@@ -280,5 +281,86 @@ describe("MapPage", () => {
     expect(initialContainer.isConnected).toBe(true);
     expect(screen.getByRole("region", { name: "Asset locations map" })).toBe(initialContainer);
     expect(mockMapInstance.invalidateSize).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends URL filters with getLocationPoints and clears them via the chip", async () => {
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution: "© OpenStreetMap contributors",
+      },
+    });
+    vi.mocked(api.getLocationPoints).mockResolvedValue([
+      { lat: 46.54, lon: 12.13, count: 1, assetId: 10, hasTrack: false },
+    ]);
+
+    renderMapPage("/map?capturedFrom=2026-09-01T00:00:00Z&capturedTo=2026-10-01T00:00:00Z&person=Anna");
+
+    await waitFor(() => {
+      expect(api.getLocationPoints).toHaveBeenCalledWith(
+        "-20.00000,-10.00000,20.00000,50.00000",
+        4,
+        {
+          capturedFrom: "2026-09-01T00:00:00Z",
+          capturedTo: "2026-10-01T00:00:00Z",
+          person: "Anna",
+        },
+      );
+    });
+    expect(screen.getByText("Filtered: 2 filters")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear map filters" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Filtered:/)).not.toBeInTheDocument();
+      expect(api.getLocationPoints).toHaveBeenLastCalledWith(
+        "-20.00000,-10.00000,20.00000,50.00000",
+        4,
+        undefined,
+      );
+    });
+  });
+
+  it("shows collection name in the filter chip and preserves filters when selecting an asset", async () => {
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution: "© OpenStreetMap contributors",
+      },
+    });
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [
+        { id: 7, name: "Dolomites trip", query: {}, queryValid: true, shared: false, ownerUserId: 1, ownerName: "admin", includedCount: 3, excludedCount: 0, createdAt: 0, updatedAt: 0 },
+      ],
+    });
+    vi.mocked(api.getLocationPoints).mockResolvedValue([
+      { lat: 46.54, lon: 12.13, count: 1, assetId: 42, hasTrack: false },
+    ]);
+    vi.mocked(api.getAssetTrack).mockResolvedValue({ type: "FeatureCollection", features: [] });
+
+    renderMapPage("/map?collection=7");
+
+    await waitFor(() => {
+      expect(api.getLocationPoints).toHaveBeenCalledWith(
+        "-20.00000,-10.00000,20.00000,50.00000",
+        4,
+        { collection: 7 },
+      );
+    });
+    expect(await screen.findByText("Filtered: Dolomites trip")).toBeInTheDocument();
+
+    await waitFor(() => expect(mockCircleMarkers).toHaveLength(1));
+    mockCircleMarkers[0].handlers.click();
+
+    expect(await screen.findByText("Asset #42")).toBeInTheDocument();
+    expect(screen.getByText("Filtered: Dolomites trip")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(screen.queryByText("Asset #42")).not.toBeInTheDocument());
+    expect(screen.getByText("Filtered: Dolomites trip")).toBeInTheDocument();
   });
 });

@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -752,6 +754,139 @@ func TestListAssetsAltitudeFilters(t *testing.T) {
 	for _, bad := range []string{"minAltitude=abc", "maxAltitude=NaN", "minAltitude=100&maxAltitude=50"} {
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?"+bad, cookie, nil))
+		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
+	}
+}
+
+func TestLocationPointsInputMatchesListAssetsInput(t *testing.T) {
+	excluded := map[string]bool{
+		"limit": true, "offset": true, "sort": true, "groupBy": true, "tzOffsetMin": true,
+	}
+	listType := reflect.TypeFor[ListAssetsInput]()
+	ptsType := reflect.TypeFor[ListLocationPointsInput]()
+	ptsByQuery := map[string]reflect.StructField{}
+	for i := range ptsType.NumField() {
+		f := ptsType.Field(i)
+		if q := f.Tag.Get("query"); q != "" {
+			ptsByQuery[q] = f
+		}
+	}
+	for i := range listType.NumField() {
+		lf := listType.Field(i)
+		q := lf.Tag.Get("query")
+		if q == "" || excluded[q] {
+			continue
+		}
+		pf, ok := ptsByQuery[q]
+		require.True(t, ok, "ListLocationPointsInput missing query param %q", q)
+		assert.Equal(t, lf.Type, pf.Type, "type mismatch for %q", q)
+		assert.Equal(t, lf.Tag.Get("enum"), pf.Tag.Get("enum"), "enum mismatch for %q", q)
+	}
+}
+
+func TestLocationPointsFilters(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "mapuser", true, "local")
+
+	var juneID, augID, sepID, collID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "map-filter", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		mk := func(uuid, name string, capTime time.Time, lat, lon float64) (int64, error) {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: uuid, StorageLocationID: loc.ID, FilePath: "/exports/" + name,
+				FileName: name, FileExt: "jpg", IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				CapturedAtUnix: sql.NullInt64{Int64: capTime.Unix(), Valid: true},
+			})
+			if err != nil {
+				return 0, err
+			}
+			if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+				NodeID: n.ID, Lat: lat, Lon: lon, Source: "exif",
+				CountryCode: "IT", Country: "Italy", City: "Cortina",
+			}); err != nil {
+				return 0, err
+			}
+			return n.ID, nil
+		}
+		if juneID, err = mk("0198ffff-1000-7000-8000-000000000001", "june.jpg", time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC), 46.50, 12.10); err != nil {
+			return err
+		}
+		if augID, err = mk("0198ffff-1000-7000-8000-000000000002", "aug.jpg", time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC), 46.60, 12.20); err != nil {
+			return err
+		}
+		if sepID, err = mk("0198ffff-1000-7000-8000-000000000003", "sep.jpg", time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC), 46.70, 12.30); err != nil {
+			return err
+		}
+		if err := q.InsertNodePerson(ctx, sqlcgen.InsertNodePersonParams{
+			NodeID: augID, PersonName: "Anna", Source: "immich",
+			ImmichPersonID: sql.NullString{String: "anna", Valid: true},
+		}); err != nil {
+			return err
+		}
+		ss, err := q.CreateSavedSearch(ctx, sqlcgen.CreateSavedSearchParams{
+			UserID: userID, Name: "June trip", QueryJson: "{}",
+		})
+		if err != nil {
+			return err
+		}
+		collID = ss.ID
+		_, err = q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
+			SavedSearchID: collID, NodeID: juneID, Mode: "INCLUDE", AddedByUserID: userID,
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	getIDs := func(qs string) []int64 {
+		rr := httptest.NewRecorder()
+		url := "/api/v1/locations/points?bbox=11,45,13,48&zoom=14"
+		if qs != "" {
+			url += "&" + qs
+		}
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, url, cookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, "qs=%s body=%s", qs, rr.Body.String())
+		var pts []locationPointDTO
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &pts))
+		ids := make([]int64, 0, len(pts))
+		for _, p := range pts {
+			if p.AssetID != nil {
+				ids = append(ids, *p.AssetID)
+			}
+		}
+		return ids
+	}
+
+	// Without filters, all three points are returned.
+	assert.ElementsMatch(t, []int64{juneID, augID, sepID}, getIDs(""))
+
+	// capturedFrom/capturedTo returns only points inside the range.
+	assert.ElementsMatch(t, []int64{augID}, getIDs("capturedFrom=2026-08-01T00:00:00Z&capturedTo=2026-09-01T00:00:00Z"))
+	assert.ElementsMatch(t, []int64{augID, sepID}, getIDs("capturedFrom=2026-08-01T00:00:00Z"))
+
+	// person= returns only that person's assets' points.
+	assert.ElementsMatch(t, []int64{augID}, getIDs("person=Anna"))
+
+	// collection= returns only the collection's points.
+	assert.ElementsMatch(t, []int64{juneID}, getIDs(fmt.Sprintf("collection=%d", collID)))
+
+	// Invalid filters return 422 like on the list.
+	for _, bad := range []string{
+		"capturedFrom=2026-08-01",
+		"capturedFrom=2026-09-01T00:00:00Z&capturedTo=2026-08-01T00:00:00Z",
+		"minRating=9",
+		"minAltitude=abc",
+		"mediaType=bogus",
+	} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/locations/points?bbox=11,45,13,48&zoom=14&"+bad, cookie, nil))
 		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
 	}
 }

@@ -4,7 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import L from "leaflet";
 import { api } from "../api/client";
 import TrackMap from "../components/TrackMap";
-import { useAssetTrack, useConfig } from "../hooks/queries";
+import { useAssetTrack, useCollections, useConfig } from "../hooks/queries";
+import {
+  assetFilterQuery,
+  clearAssetFilterParams,
+  countAssetFilters,
+  parseAssetFilterParams,
+} from "../lib/assetQuery";
 
 interface Viewport {
   bbox: string;
@@ -32,6 +38,17 @@ export default function MapPage() {
   const parsedAssetId = rawAssetId ? Number(rawAssetId) : NaN;
   const selectedAssetId = Number.isInteger(parsedAssetId) && parsedAssetId > 0 ? parsedAssetId : null;
 
+  const filters = parseAssetFilterParams(searchParams);
+  const filterSearchKey = assetFilterQuery(filters).toString();
+  const filterCount = countAssetFilters(filters);
+  const collectionId = filters.collection;
+  const hasFilters = collectionId !== undefined || filterCount > 0;
+  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
+  const collectionName =
+    collectionId !== undefined
+      ? (collectionsData?.collections.find((c) => c.id === collectionId)?.name ?? `Collection #${collectionId}`)
+      : undefined;
+
   const {
     data: config,
     isLoading: configLoading,
@@ -52,8 +69,8 @@ export default function MapPage() {
     isError,
     error,
   } = useQuery({
-    queryKey: ["location-points", viewport?.bbox, viewport?.zoom],
-    queryFn: () => api.getLocationPoints(viewport!.bbox, viewport!.zoom),
+    queryKey: ["location-points", viewport?.bbox, viewport?.zoom, filterSearchKey],
+    queryFn: () => api.getLocationPoints(viewport!.bbox, viewport!.zoom, hasFilters ? filters : undefined),
     enabled: mapEnabled && viewport !== null,
   });
 
@@ -94,7 +111,7 @@ export default function MapPage() {
 
   useEffect(() => {
     mapLayersRef.current?.map.invalidateSize();
-  }, [configIsError, isError, trackIsError, selectedAssetId]);
+  }, [configIsError, isError, trackIsError, selectedAssetId, hasFilters]);
 
   useEffect(() => {
     if (!mapLayersRef.current || !points) return;
@@ -117,7 +134,11 @@ export default function MapPage() {
         const tooltip = isSelected ? `Asset #${assetId}` : "Select asset";
         marker.bindTooltip(pt.hasTrack ? `${tooltip} · Flight path` : tooltip, { direction: "top" });
         marker.on("click", () => {
-          setSearchParams({ assetId: String(assetId) });
+          setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("assetId", String(assetId));
+            return next;
+          });
         });
         marker.addTo(pointsLayer);
       } else {
@@ -166,11 +187,32 @@ export default function MapPage() {
 
   const totalAssets = points?.reduce((sum, p) => sum + p.count, 0) ?? 0;
   const trackFeature = trackData?.features?.[0];
+  const filterChipLabel =
+    collectionName !== undefined
+      ? filterCount > 0
+        ? `Filtered: ${collectionName} + ${filterCount} ${filterCount === 1 ? "filter" : "filters"}`
+        : `Filtered: ${collectionName}`
+      : `Filtered: ${filterCount} ${filterCount === 1 ? "filter" : "filters"}`;
 
   return (
     <div className="flex h-full flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold text-neutral-100">Map</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold text-neutral-100">Map</h1>
+          {hasFilters && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-800/60 bg-sky-950/40 px-2.5 py-0.5 text-xs text-sky-300">
+              <span>{filterChipLabel}</span>
+              <button
+                type="button"
+                onClick={() => setSearchParams((prev) => clearAssetFilterParams(prev))}
+                aria-label="Clear map filters"
+                className="text-sky-300 hover:text-sky-400"
+              >
+                ✕
+              </button>
+            </span>
+          )}
+        </div>
         <span className="text-xs text-neutral-400">
           {points
             ? `${totalAssets} located asset${totalAssets === 1 ? "" : "s"} in view`
@@ -203,7 +245,13 @@ export default function MapPage() {
             </Link>
             <button
               type="button"
-              onClick={() => setSearchParams({})}
+              onClick={() =>
+                setSearchParams((prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.delete("assetId");
+                  return next;
+                })
+              }
               className="text-neutral-400 hover:text-neutral-200"
             >
               Clear
