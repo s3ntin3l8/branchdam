@@ -722,7 +722,9 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <AddToCollectionButton resolveIds={async () => [asset.id]} />
+          {(asset.lifecycleState === "ACTIVE" || asset.lifecycleState === "HIDDEN") && (
+            <AddToCollectionButton resolveIds={async () => [asset.id]} />
+          )}
           <AssetPruneControl asset={asset} />
           <AssetDeleteControl asset={asset} />
         </div>

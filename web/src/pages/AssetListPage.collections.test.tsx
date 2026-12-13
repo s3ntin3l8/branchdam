@@ -136,7 +136,7 @@ describe("AssetListPage smart collections", () => {
 
   it("resolves all matching IDs from the collection and adds 750 in batches of 500 and 250", async () => {
     const assets = Array.from({ length: 750 }, (_, i) => listedAsset(i + 1));
-    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, LISBON] });
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, { ...LISBON, includedCount: 1 }] });
     vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
       assets: assets.slice(offset, offset + limit),
       total: assets.length,
@@ -204,8 +204,9 @@ describe("AssetListPage smart collections", () => {
     await screen.findByText("Collection: Trams");
     await selectPage();
     await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
-    act(() => {
-      queryClient.setQueryData(["collections"], { collections: [{ ...MINE, includedCount: 1 }] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["assets"] });
     });
     const add = screen.getByRole("button", { name: "Add to collection…" });
     await waitFor(() => expect(add).toBeDisabled());
@@ -215,8 +216,8 @@ describe("AssetListPage smart collections", () => {
 
   it("retries a partial matching removal with the original IDs after the collection changes", async () => {
     const assets = Array.from({ length: 501 }, (_, i) => listedAsset(i + 1));
-    const adjusted = { ...MINE, excludedCount: 500 };
-    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    const adjusted = { ...MINE, includedCount: 1, excludedCount: 500 };
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, includedCount: 1 }] });
     vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
       assets: assets.slice(offset, offset + limit),
       total: assets.length,
@@ -232,7 +233,7 @@ describe("AssetListPage smart collections", () => {
     await userEvent.click(screen.getByRole("button", { name: "Select all 501 matching" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove from Trams" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("500 of 501 assets updated");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add to collection…" })).toBeDisabled());
+    await screen.findByText("All 1 matching selected");
     await userEvent.click(screen.getByRole("button", { name: "Remove from Trams" }));
     await waitFor(() => expect(api.updateCollectionItems).toHaveBeenCalledTimes(4));
     expect(api.updateCollectionItems).toHaveBeenNthCalledWith(3, 5, { remove: assets.slice(0, 500).map(({ id }) => id) });
@@ -251,24 +252,47 @@ describe("AssetListPage smart collections", () => {
     expect(screen.getByText("Collection: #4")).toBeInTheDocument();
   });
 
+  it("clears the matching selection and closes the picker if the open collection disappears", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, LISBON] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 60 });
+    const { queryClient } = renderAt(collectionHref(LISBON.id, LISBON.query));
+    await screen.findByText("Collection: Lisbon");
+    await selectPage();
+    await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
+    await openCollectionPicker();
+    act(() => {
+      queryClient.setQueryData(["collections"], { collections: [MINE] });
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("region", { name: "Bulk selection actions" })).not.toBeInTheDocument();
+    expect(api.updateCollectionItems).not.toHaveBeenCalled();
+  });
+
   it.each([
-    { includedCount: 0, excludedCount: 0, offered: true },
-    { includedCount: 1, excludedCount: 0, offered: false },
-    { includedCount: 0, excludedCount: 1, offered: false },
+    { query: MINE.query, includedCount: 0, excludedCount: 0, editable: true },
+    { query: MINE.query, includedCount: 1, excludedCount: 0, editable: false },
+    { query: MINE.query, includedCount: 0, excludedCount: 1, editable: false },
+    { query: {}, includedCount: 0, excludedCount: 0, editable: false },
   ])(
-    "offers select-all-matching only in a collection without hand-picked assets (+$includedCount -$excludedCount)",
-    async ({ includedCount, excludedCount, offered }) => {
-      vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...LISBON, includedCount, excludedCount }] });
-      vi.mocked(api.listAssets).mockResolvedValue({
-        assets: [{ id: 1, fileName: "tram.jpg", fileExt: "jpg", lifecycleState: "ACTIVE" }],
-        total: 120,
-      } as never);
-      renderAt("/assets?location=Lisbon&collection=4");
-      await screen.findByText(/Collection: Lisbon/);
-      await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
-      expect(screen.getByText("1 selected")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Select all 120 matching" }) !== null).toBe(offered);
-      vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 } as never);
+    "offers matching collection actions and gates filter-based edits ($query, +$includedCount -$excludedCount)",
+    async ({ query, includedCount, excludedCount, editable }) => {
+      vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query, includedCount, excludedCount }] });
+      vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(1)], total: 120 });
+      renderAt(collectionHref(MINE.id, query));
+      await screen.findByText("Collection: Trams");
+      await selectPage();
+      await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+      expect(screen.getByRole("button", { name: "Add to collection…" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Remove from Trams" })).toBeEnabled();
+      for (const name of ["Tag", "Rating", "Label", "Location", "Inherit metadata"]) {
+        const action = screen.getByRole("button", { name });
+        if (editable) {
+          expect(action).toBeEnabled();
+        } else {
+          expect(action).toBeDisabled();
+          expect(action.parentElement).toHaveAttribute("title", "Select individual assets to edit metadata in this collection.");
+        }
+      }
     },
   );
 

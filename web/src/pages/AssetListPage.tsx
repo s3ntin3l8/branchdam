@@ -619,7 +619,9 @@ function AssetList() {
   selectionFilterParams.delete("sort");
   selectionFilterParams.delete("view");
   selectionFilterParams.delete("sections");
-  const filterKey = selectionFilterParams.toString();
+  // The list can fall back to the URL filters when the collection is deleted
+  // or unshared. Clear any selection made against its former membership.
+  const filterKey = JSON.stringify([selectionFilterParams.toString(), filterQuery.collection]);
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
     setPrevFilterKey(filterKey);
@@ -668,7 +670,7 @@ function AssetList() {
     { ...filterQuery, stack: false, limit: 1 },
     { enabled: stacked && someSelected && !invalidDuration },
   );
-  const matchingCount = (stacked ? unstackedCount.data?.total : undefined) ?? total;
+  const matchingCount = stacked ? (unstackedCount.data?.total ?? 0) : total;
 
   // The rows whose versions are shown.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -723,7 +725,7 @@ function AssetList() {
 
   // Metadata bulk edits cannot express a collection's hand-picked membership
   // (#1004), including an empty filter. Wait until the collection has loaded.
-  const allowSelectAllMatching =
+  const allowMatchingMetadataEdits =
     !collectionId ||
     (openCollection?.includedCount === 0 && openCollection.excludedCount === 0 && Object.keys(openCollection.query).length > 0);
 
@@ -1909,8 +1911,7 @@ function AssetList() {
             selectAllMatching={selectAllMatching}
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
-            // Offered once the count it names is known.
-            allowSelectAllMatching={allowSelectAllMatching && (!stacked || unstackedCount.data !== undefined)}
+            allowMatchingMetadataEdits={allowMatchingMetadataEdits}
             resolveMatchingIds={resolveMatchingIds}
             ownedCollection={ownedCollection}
             onRemoveFromCollection={() => {
@@ -2002,7 +2003,7 @@ function AssetList() {
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
           // The trash view's permanent delete works on picked ids only.
-          onSelectAllMatching={!trashView && allowSelectAllMatching ? selectAllMatchingAssets : undefined}
+          onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           hasMore={infinite.hasNextPage}
           busy={infinite.isFetchingNextPage}
           loadFailed={infinite.isFetchNextPageError}

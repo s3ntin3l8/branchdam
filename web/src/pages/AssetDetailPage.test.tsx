@@ -120,6 +120,17 @@ it("adds the displayed asset to a collection", async () => {
   expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(9, { add: [42] });
 });
 
+it.each(["ARCHIVED", "MISSING", "TRASHED"] as const)("hides Add to collection for a %s asset", async (lifecycleState) => {
+  const unavailableAsset = { ...asset, lifecycleState };
+  vi.mocked(api.getAsset).mockResolvedValueOnce(unavailableAsset);
+  vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [unavailableAsset], edges: [] });
+  vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [] });
+  renderWithClient();
+
+  await screen.findByRole("heading", { name: asset.fileName });
+  expect(screen.queryByRole("button", { name: "Add to collection…" })).not.toBeInTheDocument();
+});
+
 describe("AssetDetailPage metadata conflicts", () => {
   it("shows a warning with both source values for each conflict", async () => {
     vi.mocked(api.getAsset).mockResolvedValueOnce({

@@ -155,6 +155,18 @@
       "padding": 16
     },
     {
+      "name": "collections-matching-selection",
+      "path": "/assets?minQuality=80&collection=3",
+      "tags": ["check"],
+      "steps": [
+        { "click": "tbody input[type=checkbox]:enabled >> nth=0" },
+        { "click": "[aria-label=\"Bulk selection actions\"] button:has-text(\"matching\")" }
+      ],
+      "settle": "[title=\"Select individual assets to edit metadata in this collection.\"]",
+      "target": "[aria-label=\"Bulk selection actions\"]",
+      "padding": 24
+    },
+    {
       "name": "assets-trash",
       "path": "/assets?lifecycleState=TRASHED",
       "tags": ["check", "audit"],

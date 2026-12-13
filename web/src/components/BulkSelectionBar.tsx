@@ -12,6 +12,13 @@ export type BulkActionKind = "tag" | "rating" | "label" | "location" | "inherit"
 const MAX_BULK_IDS = 5000;
 
 const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
+const METADATA_ACTIONS = {
+  tag: "Tag",
+  rating: "Rating",
+  label: "Label",
+  location: "Location",
+  inherit: "Inherit metadata",
+};
 
 export interface BulkSelectionBarProps {
   selectedCount: number;
@@ -19,8 +26,8 @@ export interface BulkSelectionBarProps {
   selectAllMatching: boolean;
   selectedIds: number[];
   currentFilter: BulkAssetFilter;
-  // False when currentFilter cannot describe the listed set.
-  allowSelectAllMatching?: boolean;
+  // False when the metadata API's filter cannot describe the listed set.
+  allowMatchingMetadataEdits: boolean;
   resolveMatchingIds: () => Promise<number[]>;
   ownedCollection?: { id: number; name: string };
   onRemoveFromCollection: () => void;
@@ -45,7 +52,7 @@ export default function BulkSelectionBar({
   selectAllMatching,
   selectedIds,
   currentFilter,
-  allowSelectAllMatching = true,
+  allowMatchingMetadataEdits,
   resolveMatchingIds,
   ownedCollection,
   onRemoveFromCollection,
@@ -74,9 +81,13 @@ export default function BulkSelectionBar({
   const [removeError, setRemoveError] = useState("");
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
-  const canSelectAllMatching = allowSelectAllMatching && !selectAllMatching && totalMatching > selectedCount;
-  const matchingUnavailable = selectAllMatching && (!allowSelectAllMatching || totalMatching === 0);
+  const canSelectAllMatching = !selectAllMatching && totalMatching > selectedCount;
+  const matchingUnavailable = selectAllMatching && totalMatching === 0;
   const matchingUnavailableReason = matchingUnavailable ? "The matching selection cannot be resolved to asset IDs." : undefined;
+  const metadataDisabledReason = matchingUnavailableReason ??
+    (selectAllMatching && !allowMatchingMetadataEdits
+      ? "Select individual assets to edit metadata in this collection."
+      : undefined);
   const removing = resolvingRemoval || removeItems.isPending;
   // A partial removal changes the very list a matching selection came from.
   // Retry with the original ids so the remaining batches still get applied.
@@ -201,7 +212,7 @@ export default function BulkSelectionBar({
     e.preventDefault();
     setValidationError(null);
     const operations = buildOperations();
-    if (!operations || matchingUnavailable) return;
+    if (!operations || metadataDisabledReason) return;
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -331,46 +342,18 @@ export default function BulkSelectionBar({
               Could not remove assets: {removeError || removeItems.error?.message}
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => openAction("tag")}
-            disabled={matchingUnavailable}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
-          >
-            Tag
-          </button>
-          <button
-            type="button"
-            onClick={() => openAction("rating")}
-            disabled={matchingUnavailable}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
-          >
-            Rating
-          </button>
-          <button
-            type="button"
-            onClick={() => openAction("label")}
-            disabled={matchingUnavailable}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
-          >
-            Label
-          </button>
-          <button
-            type="button"
-            onClick={() => openAction("location")}
-            disabled={matchingUnavailable}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
-          >
-            Location
-          </button>
-          <button
-            type="button"
-            onClick={() => openAction("inherit")}
-            disabled={matchingUnavailable}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
-          >
-            Inherit metadata
-          </button>
+          {(Object.keys(METADATA_ACTIONS) as BulkActionKind[]).map((kind) => (
+            <span key={kind} title={metadataDisabledReason}>
+              <button
+                type="button"
+                onClick={() => openAction(kind)}
+                disabled={Boolean(metadataDisabledReason)}
+                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-40"
+              >
+                {METADATA_ACTIONS[kind]}
+              </button>
+            </span>
+          ))}
           <AddToCollectionButton
             resolveIds={resolveIds}
             disabledReason={removing ? "A collection removal is in progress." : matchingUnavailableReason}

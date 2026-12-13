@@ -1,0 +1,121 @@
+cd web && npm run lint
+cd web && npm run typecheck
+cd web && npm run test
+cd web && npm run build
+
+> branchdam-web@0.1.0 build
+> tsc -b && vite build
+
+
+> branchdam-web@0.1.0 test
+> vitest run
+
+
+> branchdam-web@0.1.0 typecheck
+> tsc -b --noEmit
+
+
+> branchdam-web@0.1.0 lint
+> eslint . && node --check public/theme-init.js
+
+
+ RUN  v5.1.2 /home/bjoern/projects/branchDAM/.mullion-worktrees/mullion-task-2425713-feat-web-add-assets-to-a-collection-and-remove-them-from-it/web
+
+
+ Test Files  103 passed (103)
+      Tests  1309 passed (1309)
+   Start at  23:04:50
+   Duration  16.46s (tests 55%, environment 32%, import 6%, setup 5%, transform 2%)
+
+Environment  jsdom was created 103 times · 67.92s total, 32% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 292 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                  2.14 kB │ gzip:   0.87 kB
+dist/assets/TrackMap-vh-t_kPv.css               15.09 kB │ gzip:   6.36 kB
+dist/assets/AssetDetailPage-bSyOAvy0.css        15.99 kB │ gzip:   2.70 kB
+dist/assets/index-CnOSjNfq.css                  79.00 kB │ gzip:  13.68 kB
+dist/assets/thumbnailVersion-C0XF8H3D.js         0.10 kB │ gzip:   0.12 kB
+dist/assets/faceFormat-B_STMgkl.js               0.21 kB │ gzip:   0.18 kB
+dist/assets/useDebouncedValue-Cz2oCa-v.js        0.21 kB │ gzip:   0.18 kB
+dist/assets/formatBytes-BNOFPc3q.js              0.22 kB │ gzip:   0.19 kB
+dist/assets/processing-sswPQf7R.js               0.37 kB │ gzip:   0.23 kB
+dist/assets/assetView-Dt7EM1Wo.js                0.80 kB │ gzip:   0.46 kB
+dist/assets/fileMetadata-Ccd59Toe.js             0.94 kB │ gzip:   0.53 kB
+dist/assets/ConfirmDialog-Y8V6WQl1.js            0.98 kB │ gzip:   0.49 kB
+dist/assets/Thumbnail-DNJStqoU.js                0.99 kB │ gzip:   0.60 kB
+dist/assets/Dialog-CL0apyXG.js                   2.17 kB │ gzip:   1.09 kB
+dist/assets/faces-Cxn2qkKo.js                    2.93 kB │ gzip:   1.29 kB
+dist/assets/PasswordResetPage-BN6VlBWt.js        4.00 kB │ gzip:   1.26 kB
+dist/assets/MfaSetupPage-DXvjAwLB.js             4.78 kB │ gzip:   1.66 kB
+dist/assets/MapPage-DKYod5lM.js                  5.11 kB │ gzip:   2.00 kB
+dist/assets/collectionParams-Dkc9fMds.js         5.36 kB │ gzip:   2.04 kB
+dist/assets/NodePickerModal-akIYsnTN.js          5.59 kB │ gzip:   1.94 kB
+dist/assets/PeoplePage-CumkhFYq.js               5.81 kB │ gzip:   2.13 kB
+dist/assets/RestartServerButton-Clm_E9UL.js      6.67 kB │ gzip:   2.21 kB
+dist/assets/PersonPage-DCxQLUO2.js               6.69 kB │ gzip:   2.37 kB
+dist/assets/AssetQuality-B9jLED-B.js             8.08 kB │ gzip:   3.29 kB
+dist/assets/ProcessingPage-CDASlukp.js           8.62 kB │ gzip:   2.48 kB
+dist/assets/LoginPage-B2MVNcUp.js                9.38 kB │ gzip:   2.26 kB
+dist/assets/AuditLogPage-DlJVbnxk.js             9.48 kB │ gzip:   2.80 kB
+dist/assets/CollectionsPage-DNigJMo8.js          9.73 kB │ gzip:   3.23 kB
+dist/assets/AccountPage-BseNkRS7.js             13.10 kB │ gzip:   4.00 kB
+dist/assets/UsersPage-L4u1pFQ6.js               17.02 kB │ gzip:   4.53 kB
+dist/assets/IngestJobsPage-fDt0Thgt.js          18.13 kB │ gzip:   4.43 kB
+dist/assets/IngestPage-H7l_tVQ9.js              19.38 kB │ gzip:   5.76 kB
+dist/assets/CompanionPairingsPage-WXGKrbAt.js   21.64 kB │ gzip:   5.23 kB
+dist/assets/StorageHealthPage-VJ3Mhhf7.js       28.58 kB │ gzip:   6.69 kB
+dist/assets/AuditQueuePage-CIEoCBdw.js          49.74 kB │ gzip:  11.61 kB
+dist/assets/SettingsPage-DRJXRnLU.js            96.33 kB │ gzip:  21.10 kB
+dist/assets/AssetListPage-BJZV3FwY.js          109.73 kB │ gzip:  32.03 kB
+dist/assets/TrackMap-Bx04cRCz.js               149.88 kB │ gzip:  43.86 kB
+dist/assets/AssetDetailPage-CkHL2qMH.js        327.06 kB │ gzip: 104.82 kB
+dist/assets/index-Bwm9OzX5.js                  428.12 kB │ gzip: 128.73 kB
+
+[MODULE_LEVEL_DIRECTIVE] The semantics of the module level directive "use no memo" in "node_modules/react-compiler-runtime/dist/index.js" may not be preserved when bundling.
+    ╭─[ node_modules/react-compiler-runtime/dist/index.js:14:1 ]
+    │
+ 14 │ "use no memo";
+    │ ───────┬──────  
+    │        ╰──────── module level directive may not be preserved
+    │ 
+    │ Help: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+────╯
+
+✓ built in 226ms
+
+/home/bjoern/projects/branchDAM/.mullion-worktrees/mullion-task-2425713-feat-web-add-assets-to-a-collection-and-remove-them-from-it/web/src/components/AssetGraphCanvas.tsx
+  118:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+  202:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/home/bjoern/projects/branchDAM/.mullion-worktrees/mullion-task-2425713-feat-web-add-assets-to-a-collection-and-remove-them-from-it/web/src/pages/AssetListPage.tsx
+  412:9  warning  The 'assets' conditional could make the dependencies of useMemo Hook (at line 448) change on every render. To fix this, wrap the initialization of 'assets' in its own useMemo() Hook  react-hooks/exhaustive-deps
+
+/home/bjoern/projects/branchDAM/.mullion-worktrees/mullion-task-2425713-feat-web-add-assets-to-a-collection-and-remove-them-from-it/web/src/router.tsx
+   6:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+   7:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+   8:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+   9:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  10:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  11:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  12:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  13:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  14:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  15:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  16:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  17:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  18:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  19:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  20:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  21:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  22:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  23:7   warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+  29:10  warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file. If all exports are HOCs, add them to the `extraHOCs` option  react-refresh/only-export-components
+
+✖ 22 problems (0 errors, 22 warnings)
+
