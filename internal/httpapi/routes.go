@@ -540,6 +540,12 @@ type assetDTO struct {
 	// under the asset. Filled by the asset list only; omitted when false/zero.
 	HasMetadataConflicts bool  `json:"hasMetadataConflicts,omitempty"`
 	CompanionCount       int64 `json:"companionCount,omitempty"`
+	// PreviewNodeID is the live (ACTIVE/HIDDEN) video child over a CONFIRMED
+	// or AUTO_ACCEPTED PROXY_OF edge, which a preview plays instead of the
+	// original, and LensModel the lens's name. Filled by the asset list only;
+	// omitted when none.
+	PreviewNodeID int64  `json:"previewNodeId,omitempty"`
+	LensModel     string `json:"lensModel,omitempty"`
 	// Set by the asset list only (fillAssetListFields).
 	*AssetListFields
 }
@@ -943,7 +949,7 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		return nil, err
 	}
 
-	rows, display, err := s.listAssetPage(ctx, f, in.Limit, in.Offset)
+	rows, columns, err := s.listAssetPage(ctx, f, in.Limit, in.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -982,7 +988,9 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	out.Body.Assets = make([]assetDTO, len(rows))
 	for i, r := range rows {
 		out.Body.Assets[i] = toAssetDTO(r)
-		setDisplayMetadata(&out.Body.Assets[i], display[r.ID])
+		setDisplayMetadata(&out.Body.Assets[i], columns[r.ID].display)
+		out.Body.Assets[i].PreviewNodeID = columns[r.ID].previewNodeID
+		out.Body.Assets[i].LensModel = r.LensModel.String
 		out.Body.Assets[i].OrphanedCompanion = orphans[r.ID]
 		out.Body.Assets[i].HasMetadataConflicts = conflicts[r.ID]
 		out.Body.Assets[i].CompanionCount = companions[r.ID]
@@ -1154,11 +1162,17 @@ func splitIDs(ids, picked []int64) (rest, in []int64) {
 // listAssetPage runs one page of the asset list query for f, in the list's
 // order. It is the list handler's only definition of "the filtered assets",
 // shared with the metadata export's paging loop. The map holds each node's
-// display_metadata column by id (see setDisplayMetadata).
-func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, map[int64]string, error) {
+// per-row columns by id (see pageColumns).
+func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, map[int64]pageColumns, error) {
+	encoded, err := json.Marshal(mediatype.VideoExtensions())
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("encode preview extensions", err)
+	}
+	previewExtensions := sql.NullString{String: string(encoded), Valid: true}
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
+			PreviewExtensions: previewExtensions,
+			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
 			MediaExtensions: f.mediaExtensions, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
@@ -1167,14 +1181,15 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			return nil, nil, huma.Error500InternalServerError("list assets", err)
 		}
 		nodes := make([]sqlcgen.MediaNode, len(rows))
-		display := make(map[int64]string, len(rows))
+		columns := make(map[int64]pageColumns, len(rows))
 		for i, r := range rows {
 			nodes[i] = r.MediaNode
-			display[r.MediaNode.ID] = r.DisplayMetadata
+			columns[r.MediaNode.ID] = pageColumns{display: r.DisplayMetadata, previewNodeID: r.PreviewNodeID}
 		}
-		return nodes, display, nil
+		return nodes, columns, nil
 	}
 	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
+		PreviewExtensions:    previewExtensions,
 		Limit:                limit,
 		Offset:               offset,
 		NameQuery:            f.nameQuery,
@@ -1214,12 +1229,20 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		return nil, nil, huma.Error500InternalServerError("list filtered assets", err)
 	}
 	nodes := make([]sqlcgen.MediaNode, len(rows))
-	display := make(map[int64]string, len(rows))
+	columns := make(map[int64]pageColumns, len(rows))
 	for i, r := range rows {
 		nodes[i] = r.MediaNode
-		display[r.MediaNode.ID] = r.DisplayMetadata
+		columns[r.MediaNode.ID] = pageColumns{display: r.DisplayMetadata, previewNodeID: r.PreviewNodeID}
 	}
-	return nodes, display, nil
+	return nodes, columns, nil
+}
+
+// pageColumns are the per-row columns the list queries read beside the node:
+// display_metadata (setDisplayMetadata) and the live video proxy's id, 0
+// for none.
+type pageColumns struct {
+	display       string
+	previewNodeID int64
 }
 
 // assetFilters is ListAssetsInput's filter params in the nullable shape

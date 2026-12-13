@@ -36,7 +36,20 @@ SELECT sqlc.embed(media_nodes),
              WHERE dm.node_id = media_nodes.id
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
-            AS TEXT) AS display_metadata
+            AS TEXT) AS display_metadata,
+       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
+       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
+       -- child's extension must be a video one.
+       CAST(coalesce((SELECT pc.id
+             FROM media_edges AS pe
+             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
+             WHERE pe.source_node_id = media_nodes.id
+               AND pe.relationship_type = 'PROXY_OF'
+               AND pe.is_active = 1
+               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
+               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(sqlc.narg('preview_extensions'), '[]')))
+             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
 -- The inner query picks and orders the page, so the metadata subquery
 -- runs only for returned rows, not for every row the sort sees. CROSS
 -- JOIN keeps page as the outer loop, which keeps its order.
@@ -424,7 +437,20 @@ SELECT sqlc.embed(media_nodes),
              WHERE dm.node_id = media_nodes.id
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
-            AS TEXT) AS display_metadata
+            AS TEXT) AS display_metadata,
+       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
+       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
+       -- child's extension must be a video one.
+       CAST(coalesce((SELECT pc.id
+             FROM media_edges AS pe
+             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
+             WHERE pe.source_node_id = media_nodes.id
+               AND pe.relationship_type = 'PROXY_OF'
+               AND pe.is_active = 1
+               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
+               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(sqlc.narg('preview_extensions'), '[]')))
+             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
 -- The inner query picks and orders the page, so the metadata subquery
 -- runs only for returned rows, not for every row the sort sees. CROSS
 -- JOIN keeps page as the outer loop, which keeps its order.
