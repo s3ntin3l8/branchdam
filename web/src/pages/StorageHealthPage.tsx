@@ -679,33 +679,29 @@ function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
           )}
         </div>
         <div className="flex flex-wrap gap-1.5 justify-end items-center">
-          {confirmDelete ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleteAgent.isPending}
-                className="rounded bg-red-900 px-2 py-0.5 text-xs text-red-200 hover:bg-red-800 disabled:opacity-50"
-              >
-                {deleteAgent.isPending ? "Removing…" : "Confirm"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-700"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400 border border-neutral-700 hover:text-neutral-200 hover:bg-neutral-700"
-              title="Remove agent from dashboard"
-            >
-              Dismiss
-            </button>
+          <button
+            type="button"
+            onClick={() => {
+              deleteAgent.reset();
+              setConfirmDelete(true);
+            }}
+            className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400 border border-neutral-700 hover:text-neutral-200 hover:bg-neutral-700"
+            title="Remove agent from dashboard"
+          >
+            Dismiss
+          </button>
+          {confirmDelete && (
+            <ConfirmDialog
+              title={`Dismiss ${agent.agentId}?`}
+              body="Removes this workstation's scratch storage report from this page. Nothing on the workstation is deleted, and it isn't unpaired. If it's still running, it reappears the next time it reports."
+              confirmLabel="Dismiss"
+              pendingLabel="Dismissing…"
+              isPending={deleteAgent.isPending}
+              error={deleteAgent.error?.message}
+              errorLabel="Failed to dismiss"
+              onConfirm={handleDelete}
+              onCancel={() => setConfirmDelete(false)}
+            />
           )}
           {agent.isStale && (
             <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs font-medium text-neutral-400 border border-neutral-700">

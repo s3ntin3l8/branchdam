@@ -707,10 +707,12 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("STALE")).toBeInTheDocument();
   });
 
-  it("allows dismissing a workstation agent from the dashboard", async () => {
+  async function openDismissDialog() {
     const user = userEvent.setup();
-    vi.mocked(api.deleteAgentTelemetry).mockClear();
+    vi.mocked(api.deleteAgentTelemetry).mockReset();
     vi.mocked(api.deleteAgentTelemetry).mockResolvedValue({ ok: true });
+    // The agent stays in the response after the DELETE, so a closed dialog
+    // is the component's doing and not the card unmounting.
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
       queues: emptyQueues(),
@@ -722,13 +724,70 @@ describe("StorageHealthPage", () => {
 
     const dismissBtn = screen.getByRole("button", { name: "Dismiss" });
     await user.click(dismissBtn);
+    const dialog = screen.getByRole("dialog", { name: "Dismiss agent-to-dismiss?" });
+    return { user, dismissBtn, dialog };
+  }
 
-    const confirmBtn = await screen.findByRole("button", { name: "Confirm" });
-    await user.click(confirmBtn);
+  it("asks in a dialog before dismissing a workstation", async () => {
+    const { dialog } = await openDismissDialog();
 
-    await waitFor(() => {
-      expect(api.deleteAgentTelemetry).toHaveBeenCalledWith("agent-to-dismiss");
-    });
+    expect(
+      within(dialog).getByText(
+        "Removes this workstation's scratch storage report from this page. Nothing on the workstation is deleted, and it isn't unpaired. If it's still running, it reappears the next time it reports.",
+      ),
+    ).toBeInTheDocument();
+    expect(api.deleteAgentTelemetry).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the workstation on confirm and closes the dialog", async () => {
+    const { user, dialog } = await openDismissDialog();
+
+    await user.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.deleteAgentTelemetry).toHaveBeenCalledTimes(1);
+    expect(api.deleteAgentTelemetry).toHaveBeenCalledWith("agent-to-dismiss");
+  });
+
+  it("shows the pending label while the dismiss request runs", async () => {
+    const { user, dialog } = await openDismissDialog();
+    vi.mocked(api.deleteAgentTelemetry).mockReturnValue(new Promise(() => {}));
+
+    await user.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+
+    expect(await within(dialog).findByRole("button", { name: "Dismissing…" })).toBeDisabled();
+  });
+
+  it.each([
+    ["Cancel", (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Cancel" }))],
+    ["Escape", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+    [
+      "a click outside",
+      (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("dialog").parentElement!),
+    ],
+  ])("closes the dismiss dialog on %s without a request", async (_name, close) => {
+    const { user, dismissBtn } = await openDismissDialog();
+
+    await close(user);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(dismissBtn).toHaveFocus();
+    expect(api.deleteAgentTelemetry).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dismiss dialog open with the error when the request fails", async () => {
+    const { user, dismissBtn, dialog } = await openDismissDialog();
+    vi.mocked(api.deleteAgentTelemetry).mockRejectedValue(new Error("database is locked"));
+
+    await user.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+
+    expect(await within(dialog).findByText("Failed to dismiss: database is locked")).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+
+    // Reopening starts clean.
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(dismissBtn);
+    expect(screen.queryByText(/Failed to dismiss/)).not.toBeInTheDocument();
   });
 
   it("renders mobile companion device with MOBILE_COMPANION badge", async () => {
