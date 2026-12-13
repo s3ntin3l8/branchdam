@@ -812,3 +812,24 @@ describe("AssetListPage compact filter bar", () => {
     expect(screen.getByLabelText("Search")).toHaveValue("");
   });
 });
+
+describe("AssetListPage frame sets", () => {
+  it("badges a set's first frame with its kind and frame count", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({
+      assets: [
+        baseAsset({ id: 1, frameSet: { kind: "timelapse", frameCount: 240 } }),
+        baseAsset({ id: 2, filePath: "/scratch/pano.jpg", frameSet: { kind: "panorama", frameCount: 12 } }),
+        baseAsset({ id: 3, filePath: "/scratch/plain.jpg" }),
+      ],
+      total: 3,
+    });
+
+    renderWithClient(<AssetListPage />);
+
+    expect(await screen.findByText("Timelapse · 240")).toBeInTheDocument();
+    expect(screen.getByText("Panorama · 12")).toBeInTheDocument();
+    expect(screen.getAllByText(/^(Timelapse|Panorama) · /)).toHaveLength(2);
+  });
+});

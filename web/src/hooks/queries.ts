@@ -18,7 +18,7 @@ import type { Asset, AssetGroupsParams } from "../api/types";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people", "asset-processing-failures", "asset-enrichment"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people", "asset-processing-failures", "asset-enrichment", "asset-frames"] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -593,6 +593,21 @@ export function useAsset(id: number | undefined) {
   });
 }
 
+export const FRAME_PAGE_SIZE = 60;
+
+// useAssetFrames pages through a timelapse or panorama set's frames.
+export function useAssetFrames(id: number) {
+  return useInfiniteQuery({
+    queryKey: ["asset-frames", id],
+    queryFn: ({ pageParam }) => api.listAssetFrames(id, { limit: FRAME_PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.frames.length, 0);
+      return last.frames.length > 0 && loaded < last.total ? loaded : undefined;
+    },
+  });
+}
+
 export function useSimilarAssets(id: number | undefined) {
   return useQuery({
     queryKey: ["asset-similar", id],
@@ -829,6 +844,7 @@ function invalidateAssetLifecycleQueries(queryClient: QueryClient, id: number) {
   void queryClient.invalidateQueries({ queryKey: ["asset-metadata", id] });
   void queryClient.invalidateQueries({ queryKey: ["asset-lineage"] });
   void queryClient.invalidateQueries({ queryKey: ["asset-graph"] });
+  void queryClient.invalidateQueries({ queryKey: ["asset-frames"] });
   void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
   void queryClient.invalidateQueries({ queryKey: ["asset-facets"] });
   void queryClient.invalidateQueries({ queryKey: ["storage-health"] });

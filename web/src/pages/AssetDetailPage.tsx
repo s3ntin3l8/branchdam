@@ -18,6 +18,7 @@ import {
 import AssetGraphCanvas from "../components/AssetGraphCanvas";
 import AssetCaptureTime from "../components/AssetCaptureTime";
 import AssetMediaPreview from "../components/AssetMediaPreview";
+import FrameSetPreview from "../components/FrameSetPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Thumbnail from "../components/Thumbnail";
 import AssetEnrichmentStatus from "../components/AssetEnrichmentStatus";
@@ -274,6 +275,8 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
   const [freeUpOpen, setFreeUpOpen] = useState(false);
   const trashAsset = useTrashAsset();
   const restoreAsset = useRestoreAsset();
+  // Trash and restore take a set's frames along with its first frame.
+  const frameSet = asset.frameSet;
 
   if (asset.lifecycleState === "ARCHIVED" || asset.lifecycleState === "TRASHED") {
     if (asset.supersededBy) {
@@ -312,7 +315,11 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
           disabled={restoreAsset.isPending}
           className="rounded border border-emerald-800/80 bg-emerald-950/60 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-900/60 disabled:opacity-50"
         >
-          {restoreAsset.isPending ? "Restoring…" : "Restore Asset"}
+          {restoreAsset.isPending
+            ? "Restoring…"
+            : frameSet && asset.lifecycleState === "TRASHED"
+              ? `Restore all ${frameSet.frameCount} frames`
+              : "Restore Asset"}
         </button>
         {restoreAsset.isError && (
           <span className="text-xs text-red-400">
@@ -362,9 +369,10 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
       {trashOpen && (
         <ConfirmDialog
           titleId="trash-asset-title"
-          title="Trash Asset"
+          title={frameSet ? `Trash all ${frameSet.frameCount} frames?` : "Trash Asset"}
           body={
             <>
+              {frameSet && `This is the first frame of a ${frameSet.kind}: the whole set is trashed together. `}
               Move <strong className="text-amber-300">{asset.fileName}</strong> to <code className="text-amber-300">.trash/</code>?
               The master file and any linked Tier-2 export copies will be removed from their original locations.
               The media node is marked <code className="text-amber-300">TRASHED</code> and the bytes are auto-purged after 30 days unless restored.
@@ -391,6 +399,7 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
           title="Free Up Space"
           body={
             <>
+              {frameSet && `This moves all ${frameSet.frameCount} frames of the ${frameSet.kind}. `}
               Move <strong className="text-amber-300">{asset.fileName}</strong> to <code className="text-amber-300">.trash/</code> but keep any Tier-2 export copies on disk?
               The master file is removed from the archive; cloud galleries are left untouched. Auto-purged after 30 days unless restored.
             </>
@@ -734,11 +743,19 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
 
       <section>
         <h2 className="mb-2 text-sm font-medium text-neutral-400">Media Preview</h2>
-        <AssetMediaPreview
-          asset={asset}
-          lineage={lineage}
-          startMs={Number.isSafeInteger(startMs) ? startMs : undefined}
-        />
+        {asset.frameSet ? (
+          <FrameSetPreview
+            asset={asset}
+            lineage={lineage}
+            startMs={Number.isSafeInteger(startMs) ? startMs : undefined}
+          />
+        ) : (
+          <AssetMediaPreview
+            asset={asset}
+            lineage={lineage}
+            startMs={Number.isSafeInteger(startMs) ? startMs : undefined}
+          />
+        )}
         <AssetCaptureTime asset={asset} />
       </section>
 

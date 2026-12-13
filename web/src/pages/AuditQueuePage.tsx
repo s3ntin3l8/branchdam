@@ -43,6 +43,7 @@ const RELATIONSHIP_TYPES: { value: EdgeAuditEntry["relationshipType"]; label: st
   { value: "PROXY_OF", label: "Proxy Of" },
   { value: "PROJECT_SIDECAR", label: "Project Sidecar" },
   { value: "DUPLICATE_OF", label: "Duplicate Of" },
+  { value: "FRAME_OF", label: "Frame Of" },
 ];
 
 const MIN_CONFIDENCE_OPTIONS = ["0.5", "0.6", "0.7", "0.8", "0.9"];

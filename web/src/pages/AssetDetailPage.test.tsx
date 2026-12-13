@@ -43,6 +43,7 @@ vi.mock("../api/client", () => ({
     inheritMetadata: vi.fn(),
     deleteAsset: vi.fn(),
     trashAsset: vi.fn(),
+    listAssetFrames: vi.fn().mockResolvedValue({ frames: [], total: 0 }),
     restoreAsset: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     streamUrl: vi.fn((id: number) => `/api/v1/assets/${id}/stream`),
@@ -388,6 +389,33 @@ describe("AssetDetailPage trash control", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.trashAsset).not.toHaveBeenCalled();
+  });
+});
+
+describe("AssetDetailPage frame set", () => {
+  const first: AssetDetail = { ...asset, frameSet: { kind: "timelapse", frameCount: 240 } };
+
+  it("names the frame count before trashing the whole set", async () => {
+    vi.mocked(api.getAsset).mockResolvedValue(first);
+    vi.mocked(api.getAssetLineage).mockResolvedValue({ rootId: 42, nodes: [asset], edges: [] });
+    vi.mocked(api.trashAsset).mockReset();
+    vi.mocked(api.trashAsset).mockResolvedValueOnce({ ok: true });
+
+    renderWithClient();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    expect(await screen.findByRole("dialog", { name: "Trash all 240 frames?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /confirm trash/i }));
+    await waitFor(() => expect(api.trashAsset).toHaveBeenCalledWith(42, { keepExports: false }));
+  });
+
+  it("restores the whole set of a trashed first frame", async () => {
+    vi.mocked(api.getAsset).mockResolvedValue({ ...first, lifecycleState: "TRASHED" });
+    vi.mocked(api.getAssetLineage).mockResolvedValue({ rootId: 42, nodes: [asset], edges: [] });
+    vi.mocked(api.restoreAsset).mockResolvedValueOnce({ ok: true });
+
+    renderWithClient();
+    await userEvent.click(await screen.findByRole("button", { name: "Restore all 240 frames" }));
+    await waitFor(() => expect(api.restoreAsset).toHaveBeenCalledWith(42));
   });
 });
 

@@ -222,6 +222,28 @@ export interface Asset {
   // parent. Companion edges are active and non-rejected: PROXY_OF for
   // .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
   orphanedCompanion: boolean;
+  // frameSet: set on a timelapse or panorama set's first frame, by the asset
+  // list and the single asset read.
+  frameSet?: FrameSet;
+}
+
+export interface FrameSet {
+  kind: "timelapse" | "panorama";
+  // The first frame and the frames under it.
+  frameCount: number;
+}
+
+// AssetFrame is one entry of GET /api/v1/assets/{id}/frames.
+export interface AssetFrame {
+  id: number;
+  fileName: string;
+  thumbnailUrl: string;
+  capturedAtUnix?: number;
+}
+
+export interface AssetFramesResponse {
+  frames: AssetFrame[];
+  total: number;
 }
 
 export interface MetadataConflict {
@@ -442,7 +464,7 @@ export interface Edge {
   id: number;
   sourceNodeId: number;
   targetNodeId: number;
-  relationshipType: "DERIVED_FROM" | "FINAL_EXPORT" | "PROXY_OF" | "PROJECT_SIDECAR" | "DUPLICATE_OF";
+  relationshipType: "DERIVED_FROM" | "FINAL_EXPORT" | "PROXY_OF" | "PROJECT_SIDECAR" | "DUPLICATE_OF" | "FRAME_OF";
   confidence: number;
   reviewState: "AUTO_ACCEPTED" | "NEEDS_REVIEW" | "CONFIRMED" | "REJECTED";
   resolver: string;
