@@ -181,7 +181,7 @@ configuration has arrived.
 
 ### Tile size
 
-A row-height slider with minus and plus buttons: 100 to 400 px in steps of
+A row-height slider with minus and plus buttons, shown in the grid view only: 100 to 400 px in steps of
 20. It is stored per browser, not in the URL; until a browser stores one, the
 server setting `assetList.defaultRowHeightPx` applies (default 180). Large rows can look soft, see
 "Thumbnail size".

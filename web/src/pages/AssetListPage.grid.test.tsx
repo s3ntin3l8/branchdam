@@ -292,6 +292,35 @@ describe("AssetListPage grid view", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Row height" }), { target: { value: "100" } });
     expect(screen.getByRole("button", { name: "Smaller rows" })).toBeDisabled();
   });
+
+  it("hides the row height control in the table view and restores its value on switching back to grid", async () => {
+    listing([asset(1)]);
+    const user = userEvent.setup();
+    renderPage("/assets?view=table&sections=none");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: "Row height" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Smaller rows" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Larger rows" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Grid" }));
+    await tileLink("photo1.jpg");
+    expect(screen.getByRole("slider", { name: "Row height" })).toHaveValue("180");
+    await user.click(screen.getByRole("button", { name: "Larger rows" }));
+    expect(screen.getByRole("slider", { name: "Row height" })).toHaveValue("200");
+
+    await user.click(screen.getByRole("radio", { name: "Table" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: "Row height" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Smaller rows" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Larger rows" })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("branchdam.assetList.rowHeight")).toBe("200");
+
+    await user.click(screen.getByRole("radio", { name: "Grid" }));
+    await tileLink("photo1.jpg");
+    expect(screen.getByRole("slider", { name: "Row height" })).toHaveValue("200");
+    expect(screen.getByRole("button", { name: "Smaller rows" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Larger rows" })).toBeInTheDocument();
+  });
 });
 
 describe("AssetListPage grid live updates", () => {
