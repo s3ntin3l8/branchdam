@@ -3,7 +3,9 @@
 // one entry here, in table order.
 import type { ReactNode } from "react";
 import type { Asset } from "../api/types";
+import { LabelCell, RatingCell, TagsCell } from "../components/AssetRowEditors";
 import { formatBytes } from "./formatBytes";
+import { formatMediaTime } from "./videoMetadata";
 
 // What a cell needs from the page beyond its own row.
 export interface AssetCellContext {
@@ -13,6 +15,9 @@ export interface AssetCellContext {
   restorePending: boolean;
   restoreTargetId: number | null;
   restoreError: unknown; // null unless the last restore failed
+  // Whether the caller may write ratings, labels and tags.
+  canEdit: boolean;
+  onEditError: (message: string) => void;
 }
 
 export interface AssetColumn {
@@ -42,6 +47,11 @@ function formatCamera(make?: string | null, model?: string | null): string {
     return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
   }
   return make || model || "—";
+}
+
+// The server refuses enrichment writes on an ARCHIVED asset.
+function editorProps(a: Asset, ctx: AssetCellContext) {
+  return { asset: a, canEdit: ctx.canEdit && a.lifecycleState !== "ARCHIVED", onError: ctx.onEditError };
 }
 
 function capturedCell(epoch: number | undefined): ReactNode {
@@ -98,6 +108,61 @@ export const ASSET_COLUMNS: AssetColumn[] = [
     minWidth: 110,
     cellClassName: "text-neutral-400",
     cell: (a) => capturedCell(a.capturedAtUnix),
+  },
+  {
+    id: "duration",
+    label: "Duration",
+    defaultVisible: true,
+    minWidth: 70,
+    cellClassName: "text-neutral-400 whitespace-nowrap tabular-nums",
+    cell: (a) => (a.durationSeconds == null ? "—" : formatMediaTime(a.durationSeconds * 1000)),
+  },
+  {
+    id: "rating",
+    label: "Rating",
+    defaultVisible: true,
+    minWidth: 110,
+    cell: (a, ctx) => <RatingCell {...editorProps(a, ctx)} />,
+  },
+  {
+    id: "label",
+    label: "Label",
+    defaultVisible: false,
+    minWidth: 110,
+    cellClassName: "text-neutral-400",
+    cell: (a, ctx) => <LabelCell {...editorProps(a, ctx)} />,
+  },
+  {
+    id: "tags",
+    label: "Tags",
+    defaultVisible: false,
+    minWidth: 180,
+    cellClassName: "text-neutral-400",
+    cell: (a, ctx) => <TagsCell {...editorProps(a, ctx)} />,
+  },
+  {
+    id: "place",
+    label: "Place",
+    defaultVisible: false,
+    minWidth: 120,
+    cellClassName: "text-neutral-400",
+    cell: (a) => a.place || "—",
+  },
+  {
+    id: "resolution",
+    label: "Resolution",
+    defaultVisible: false,
+    minWidth: 100,
+    cellClassName: "text-neutral-400 whitespace-nowrap tabular-nums",
+    cell: (a) => (a.width && a.height ? `${a.width}×${a.height}` : "—"),
+  },
+  {
+    id: "frameRate",
+    label: "Frame rate",
+    defaultVisible: false,
+    minWidth: 80,
+    cellClassName: "text-neutral-400 whitespace-nowrap tabular-nums",
+    cell: (a) => (a.fps ? `${Number(a.fps.toFixed(3))} fps` : "—"),
   },
   {
     id: "size",

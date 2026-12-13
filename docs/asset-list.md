@@ -2,6 +2,24 @@
 
 The list has a table and a grid view, see "Asset list views" below.
 
+## Fields per asset
+
+Besides the asset's own record, each entry of `GET /api/v1/assets` (and of
+`GET /api/v1/collections/{id}/assets`, which shares the response) carries:
+
+| Field | Value |
+|---|---|
+| `durationSeconds` | ffprobe's duration of a video or audio file; `null` for a still or when unknown |
+| `rating`, `label` | the effective values (a person's, else an assistant's, else the file's own), as strings, as `GET /api/v1/assets/{id}/fields` returns them; omitted when no source has one |
+| `tags` | the asset's tag names, sorted |
+| `place` | `city, country` of the asset's location; empty when it has none |
+| `width`, `height` | the size as shown (orientation and rotation applied), same as `displayWidth` and `displayHeight`; omitted when unknown |
+| `fps` | a video's frame rate; omitted when unknown |
+
+`durationSec`, `displayWidth` and `displayHeight` are also present where known.
+Single-asset and graph responses do not carry the fields in the table. Each is
+read with one query per page, so the cost does not grow with the page size.
+
 ## Grouping
 
 `GET /api/v1/assets` accepts `groupBy` = `day`, `month`, `year`, `place` or
