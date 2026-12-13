@@ -55,11 +55,12 @@ type RepathPlanInput struct {
 }
 
 type RepathPlanItemDTO struct {
-	NodeID int64  `json:"nodeId,omitempty"`
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
+	NodeID            int64  `json:"nodeId,omitempty"`
+	From              string `json:"from"`
+	To                string `json:"to"`
+	Status            string `json:"status"`
+	Reason            string `json:"reason,omitempty"`
+	SourceFingerprint string `json:"sourceFingerprint,omitempty"`
 }
 
 type RepathPlanCountsDTO struct {
@@ -71,8 +72,9 @@ type RepathPlanCountsDTO struct {
 
 type RepathPlanOutput struct {
 	Body struct {
-		Items  []RepathPlanItemDTO `json:"items"`
-		Counts RepathPlanCountsDTO `json:"counts"`
+		Items       []RepathPlanItemDTO `json:"items"`
+		Counts      RepathPlanCountsDTO `json:"counts"`
+		Fingerprint string              `json:"fingerprint"`
 	}
 }
 
@@ -127,6 +129,7 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 	}
 
 	out := &RepathPlanOutput{}
+	out.Body.Fingerprint = plan.Fingerprint()
 	out.Body.Counts = RepathPlanCountsDTO{
 		Move:      plan.Counts.Move,
 		Collision: plan.Counts.Collision,
@@ -145,6 +148,9 @@ func (s *Server) handleRepathPlan(ctx context.Context, in *RepathPlanInput) (*Re
 			To:     item.To,
 			Status: string(item.Status),
 			Reason: item.Reason,
+		}
+		if item.Status == repath.StatusMove {
+			out.Body.Items[i].SourceFingerprint = plan.SourceFingerprint(item.From)
 		}
 	}
 	return out, nil
@@ -168,11 +174,12 @@ func (s *Server) WaitRepath() { s.repath.Wait() }
 // RepathApplyItemDTO is one previewed move. Status and Reason are accepted so
 // plan items can be posted back unchanged; they are ignored.
 type RepathApplyItemDTO struct {
-	NodeID int64  `json:"nodeId,omitempty"`
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Status string `json:"status,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	NodeID            int64  `json:"nodeId,omitempty"`
+	From              string `json:"from"`
+	To                string `json:"to"`
+	Status            string `json:"status,omitempty"`
+	Reason            string `json:"reason,omitempty"`
+	SourceFingerprint string `json:"sourceFingerprint,omitempty"`
 }
 
 type RepathApplyInput struct {
@@ -253,7 +260,7 @@ func (s *Server) handleRepathApply(ctx context.Context, in *RepathApplyInput) (*
 
 	items := make([]repath.ApplyItem, len(in.Body.Items))
 	for i, it := range in.Body.Items {
-		items[i] = repath.ApplyItem{NodeID: it.NodeID, From: it.From, To: it.To}
+		items[i] = repath.ApplyItem{NodeID: it.NodeID, From: it.From, To: it.To, SourceFingerprint: it.SourceFingerprint}
 	}
 	principal := principalFromCtx(ctx)
 	err = s.repath.Start(ctx, repath.ApplyParams{

@@ -238,11 +238,14 @@ so companions (such as DJI `.srt` flight logs and `.xmp` sidecars) stay with the
   from `move`.
 - **In-place groups:** a group already in its target directory is omitted.
 
-**Response.** Returns `{items, counts}` where `items` is a paginated slice
-`{nodeId?, from, to, status, reason}` (paths relative to the location root; `nodeId` omitted for
-unindexed companions on disk) in a stable order, and `counts` reports totals over the whole plan
-for `move`, `collision`, `read_only`, and `skipped`. A `readOnly` archive still computes targets
-and marks movable groups `read_only`.
+**Response.** Returns `{items, counts, fingerprint}` where `items` is a paginated slice of
+`{nodeId?, from, to, status, reason?, sourceFingerprint?}` in a stable order. Paths are relative to
+the location root, and `nodeId` is omitted for unindexed companions on disk. Move items include a
+`sourceFingerprint` that identifies the files in the original stem group, including those
+assigned to another target or already in place. `counts` reports totals over the whole plan for
+`move`, `collision`, `read_only`, and `skipped`. The top-level `fingerprint` covers the whole plan
+and lets clients check that all pages came from the same plan. A `readOnly` archive still computes
+targets and marks movable groups `read_only`.
 
 ## Applying an archive re-path
 
@@ -252,18 +255,22 @@ and marks movable groups `read_only`.
 > **no undo**. branchDAM's own lineage survives, because node ids do not change.
 
 `POST /api/v1/repath/apply` takes `{storageLocationId, pathPrefix?, items}`, where `items` are the
-`move` entries of a preview (`{nodeId?, from, to}`; page through the whole plan first, with the same
-`pathPrefix`). It answers `202` and runs in the background, one run at a time.
+`move` entries of a preview (`{nodeId?, from, to, sourceFingerprint?}`). Page through the whole
+plan with the same `pathPrefix`, preview again if the top-level `fingerprint` changes across pages,
+and copy each move item's `sourceFingerprint` into the apply request. It answers `202` and runs in
+the background, one run at a time.
 `GET /api/v1/repath/status` reports `running`, `total`, `moved`, `skipped` (counted in files),
 `skippedItems` with reasons (first 1000) and a run-level `error`. The status is held in memory, so a
 restart clears it. Both routes are admin only. Each finished run writes one `repath.applied` audit
 event.
 
 **What is moved.** The server recomputes the plan when the run starts. A group moves only if it is
-still `move` and every one of its files was sent with the same `nodeId`, `from` and `to`; otherwise
-the whole group is skipped. No existing file is overwritten. Node ids, uuids, hashes, edges and the
-`HIDDEN` state stay as they are. Emptied directories are left behind, and local copies on agents or
-phones are not moved.
+still `move`, every file was sent with the same `nodeId`, `from` and `to`, and every supplied
+`sourceFingerprint` matches the recomputed preview. A mismatch skips the whole group. If clients
+omit `sourceFingerprint` for every item in a target group, same-stem siblings assigned to another
+target group or already in place block the move. No existing file is overwritten. Node ids, uuids,
+hashes, edges and the `HIDDEN` state stay as they are. Emptied directories are left behind, and
+local copies on agents or phones are not moved.
 
 **Refusals.** A read-only, virtual or non-Tier-3 location is refused with `422`. A scan job running
 for the location, a watcher on it, or another run answers `409`. While a run is active, no scan of

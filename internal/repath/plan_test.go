@@ -13,6 +13,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 func openTestDB(t *testing.T) *db.DB {
@@ -118,6 +119,162 @@ func seedNode(t *testing.T, database *db.DB, loc sqlcgen.StorageLocation, s node
 }
 
 func int64Ptr(v int64) *int64 { return &v }
+
+func TestRunner_SplitStemGroup(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		source     string
+		newSidecar bool
+		newPhoto   bool
+	}{
+		{name: "both target groups move", source: "unsorted"},
+		{name: "photo and its companion are already in place", source: "photo"},
+		{name: "new same-stem companion blocks the move", source: "unsorted", newSidecar: true},
+		{name: "new same-stem photo in its target directory blocks the move", source: "photo", newPhoto: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := openTestDB(t)
+			root := t.TempDir()
+			loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+			guard := storage.NewGuard([]storage.Location{{ID: loc.ID, RootPath: root, Tier: loc.Tier}})
+
+			photoSeed := nodeSeed{
+				relPath: tc.source + "/X.JPG", capturedAt: int64Ptr(1700000000), createOnDisk: true,
+			}
+			video := seedNode(t, database, loc, nodeSeed{
+				relPath: tc.source + "/X.MP4", capturedAt: int64Ptr(1700000000), createOnDisk: true,
+			})
+			type testFile struct {
+				name, target string
+				nodeID       int64
+			}
+			files := []testFile{
+				{"X.MP4", "video", video.ID},
+				{"X.MP4.xmp", "video", 0},
+			}
+			if !tc.newPhoto {
+				photo := seedNode(t, database, loc, photoSeed)
+				files = append(files, testFile{"X.JPG", "photo", photo.ID}, testFile{"X.JPG.xmp", "photo", 0})
+			}
+			for _, file := range files {
+				if file.nodeID == 0 {
+					require.NoError(t, guard.WriteFile(filepath.Join(root, tc.source, file.name), []byte("data"), 0o644))
+				}
+			}
+			params := PlanParams{Location: loc, NamingTemplate: "{media_type}/{original_name}"}
+			plan, err := Plan(t.Context(), database.Reader, params)
+			require.NoError(t, err)
+			wantMoves := 4
+			if tc.source == "photo" {
+				wantMoves = 2
+			}
+			require.Equal(t, Counts{Move: wantMoves}, plan.Counts)
+			items := make([]ApplyItem, 0, wantMoves)
+			for _, item := range plan.Items {
+				items = append(items, ApplyItem{
+					NodeID: item.NodeID, From: item.From, To: item.To,
+					SourceFingerprint: plan.SourceFingerprint(item.From),
+				})
+			}
+
+			if tc.newSidecar {
+				require.NoError(t, guard.WriteFile(filepath.Join(root, tc.source, "x.SRT"), []byte("new"), 0o644))
+			}
+			if tc.newPhoto {
+				seedNode(t, database, loc, photoSeed)
+				updated, err := Plan(t.Context(), database.Reader, params)
+				require.NoError(t, err)
+				assert.Equal(t, plan.Items, updated.Items)
+				assert.NotEqual(t, plan.Fingerprint(), updated.Fingerprint())
+			}
+			runner := NewRunner(database, guard, nil, nil, nil)
+			require.NoError(t, runner.Start(t.Context(), ApplyParams{Plan: params, Items: items}))
+			runner.Wait()
+
+			status := runner.Status()
+			require.Empty(t, status.Error)
+			wantSkipped := 0
+			changed := tc.newSidecar || tc.newPhoto
+			if changed {
+				wantSkipped, wantMoves = wantMoves, 0
+				for _, item := range status.SkippedItems {
+					assert.Equal(t, reasonMismatch, item.Reason)
+				}
+			}
+			if tc.newSidecar {
+				assert.FileExists(t, filepath.Join(root, tc.source, "x.SRT"))
+			}
+			if tc.newPhoto {
+				assert.FileExists(t, filepath.Join(root, tc.source, "X.JPG"))
+			}
+			assert.Equal(t, wantMoves, status.Moved)
+			assert.Equal(t, wantSkipped, status.Skipped)
+			for _, file := range files {
+				wantDir := file.target
+				if changed {
+					wantDir = tc.source
+					assert.NoFileExists(t, filepath.Join(root, file.target, file.name))
+				}
+				wantPath := filepath.Join(root, wantDir, file.name)
+				assert.FileExists(t, wantPath)
+				if wantDir != tc.source {
+					assert.NoFileExists(t, filepath.Join(root, tc.source, file.name))
+				}
+				if file.nodeID != 0 {
+					node, err := database.Reader.GetMediaNodeByID(t.Context(), file.nodeID)
+					require.NoError(t, err)
+					assert.Equal(t, wantPath, node.FilePath)
+				}
+			}
+		})
+	}
+}
+
+func TestRunner_SplitStemGroupRejectsArrivalDuringApply(t *testing.T) {
+	database := openTestDB(t)
+	root := t.TempDir()
+	loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+	guard := storage.NewGuard([]storage.Location{{ID: loc.ID, RootPath: root, Tier: loc.Tier}})
+	for _, file := range []string{"X.JPG", "X.MP4"} {
+		seedNode(t, database, loc, nodeSeed{
+			relPath: file, capturedAt: int64Ptr(1700000000), createOnDisk: true,
+		})
+	}
+	params := PlanParams{Location: loc, NamingTemplate: "{media_type}/{original_name}"}
+	plan, err := Plan(t.Context(), database.Reader, params)
+	require.NoError(t, err)
+	require.Equal(t, Counts{Move: 2}, plan.Counts)
+	var items []ApplyItem
+	for _, item := range plan.Items {
+		items = append(items, ApplyItem{
+			NodeID: item.NodeID, From: item.From, To: item.To,
+			SourceFingerprint: plan.SourceFingerprint(item.From),
+		})
+	}
+
+	var nudges int
+	var arrivalErr error
+	runner := NewRunner(database, guard, nil, func() {
+		nudges++
+		// After the photo moved, a different file arrives at its old path.
+		if nudges == 2 {
+			arrivalErr = guard.WriteFile(filepath.Join(root, "X.JPG"), []byte("new"), 0o644)
+		}
+	}, nil)
+	require.NoError(t, runner.Start(t.Context(), ApplyParams{Plan: params, Items: items}))
+	runner.Wait()
+
+	require.NoError(t, arrivalErr)
+	status := runner.Status()
+	require.Empty(t, status.Error)
+	assert.Equal(t, 1, status.Moved)
+	require.Equal(t, 1, status.Skipped)
+	require.Len(t, status.SkippedItems, 1)
+	assert.Equal(t, "X.JPG appeared next to the group; preview again", status.SkippedItems[0].Reason)
+	assert.FileExists(t, filepath.Join(root, "photo", "X.JPG"))
+	assert.FileExists(t, filepath.Join(root, "X.MP4"))
+	assert.NoFileExists(t, filepath.Join(root, "video", "X.MP4"))
+}
 
 func TestPlan_IndexedAACUsesOwnTemplate(t *testing.T) {
 	database := openTestDB(t)

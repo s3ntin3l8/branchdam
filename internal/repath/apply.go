@@ -38,11 +38,14 @@ const (
 )
 
 // ApplyItem is one previewed move. Its strings are only compared with the
-// recomputed plan, never used as filesystem paths.
+// recomputed plan, never used as filesystem paths. Older clients may omit
+// SourceFingerprint, in which case preflight accepts only the target group's
+// own files.
 type ApplyItem struct {
-	NodeID int64
-	From   string
-	To     string
+	NodeID            int64
+	From              string
+	To                string
+	SourceFingerprint string
 }
 
 // ApplyParams configures one run. OnDone, if set, is called once with the
@@ -234,7 +237,10 @@ func (r *Runner) run(ctx context.Context, params ApplyParams) {
 	r.skip(invalid, "listed more than once")
 
 	for _, g := range plan.groups {
+		key := sourceGroupKey(g[0].From)
+		source := plan.sources[key]
 		var asked []ApplyItem
+		var sourceNames map[string]bool
 		matches := true
 		for _, m := range g {
 			it, ok := requested[m.From]
@@ -244,8 +250,12 @@ func (r *Runner) run(ctx context.Context, params ApplyParams) {
 			}
 			delete(requested, m.From)
 			asked = append(asked, it)
-			if it.To != m.To || it.NodeID != m.NodeID {
+			if it.To != m.To || it.NodeID != m.NodeID ||
+				(it.SourceFingerprint != "" && it.SourceFingerprint != source.fingerprint) {
 				matches = false
+			}
+			if it.SourceFingerprint != "" {
+				sourceNames = source.names
 			}
 		}
 		switch {
@@ -258,21 +268,24 @@ func (r *Runner) run(ctx context.Context, params ApplyParams) {
 		case r.stopping():
 			r.skip(asked, reasonShutdown)
 		default:
-			err := r.moveGroup(ctx, params.Plan.Location, g, plan.stored)
+			err := r.moveGroup(ctx, params.Plan.Location, g, plan.stored, sourceNames)
 			var fault *faultError
 			var leftover *leftoverError
 			switch {
 			case errors.As(err, &fault):
 				r.fail(err.Error())
 				return
-			case errors.As(err, &leftover):
+			case err == nil || errors.As(err, &leftover):
+				for _, item := range g {
+					delete(source.names, path.Base(item.From))
+				}
 				r.moved(len(g))
-				r.fail(err.Error())
-			case err != nil:
+				if leftover != nil {
+					r.fail(leftover.Error())
+				}
+			default:
 				r.log.Warn("repath: group not moved", "nodeID", g[0].NodeID, "err", err)
 				r.skip(asked, err.Error())
-			default:
-				r.moved(len(g))
 			}
 		}
 		r.broadcast()
@@ -319,12 +332,12 @@ type fileMove struct {
 // name, update every row in one transaction, then drop the old names. Until
 // that transaction commits, every file keeps a name that its row points at or
 // can be rolled back to, so a failure moves nothing.
-func (r *Runner) moveGroup(ctx context.Context, loc sqlcgen.StorageLocation, g []Item, stored map[string]string) error {
+func (r *Runner) moveGroup(ctx context.Context, loc sqlcgen.StorageLocation, g []Item, stored map[string]string, sourceNames map[string]bool) error {
 	// No metadata or sidecar write may land on a file while it has two names.
 	pipeline.FileRewriteLock.Lock()
 	defer pipeline.FileRewriteLock.Unlock()
 
-	moves, err := r.preflight(loc, g)
+	moves, err := r.preflight(loc, g, sourceNames)
 	if err != nil {
 		return err
 	}
@@ -430,10 +443,16 @@ func commitMove(ctx context.Context, q *sqlcgen.Queries, locID int64, m *fileMov
 
 // preflight checks a group against the disk as it is now and resolves its
 // absolute paths.
-func (r *Runner) preflight(loc sqlcgen.StorageLocation, g []Item) ([]*fileMove, error) {
+func (r *Runner) preflight(loc sqlcgen.StorageLocation, g []Item, sourceNames map[string]bool) ([]*fileMove, error) {
 	root := filepath.Clean(loc.RootPath)
 	moves := make([]*fileMove, 0, len(g))
-	planned := make(map[string]bool, len(g))
+	if sourceNames == nil {
+		// Older clients only previewed the items in this target group.
+		sourceNames = make(map[string]bool, len(g))
+		for _, it := range g {
+			sourceNames[path.Base(it.From)] = true
+		}
+	}
 	for _, it := range g {
 		m := &fileMove{
 			item: it,
@@ -464,11 +483,11 @@ func (r *Runner) preflight(loc sqlcgen.StorageLocation, g []Item) ([]*fileMove, 
 			return nil, fmt.Errorf("target %s: %w", it.To, err)
 		}
 		m.info = info
-		planned[path.Base(it.From)] = true
 		moves = append(moves, m)
 	}
 
-	// A companion that appeared since the plan would be left behind.
+	// Other target groups and in-place files share this source stem.
+	// A new companion outside that snapshot would be left behind.
 	entries, err := os.ReadDir(filepath.Dir(moves[0].from))
 	if err != nil {
 		return nil, fmt.Errorf("read source directory: %w", err)
@@ -476,7 +495,7 @@ func (r *Runner) preflight(loc sqlcgen.StorageLocation, g []Item) ([]*fileMove, 
 	stem := groupStem(path.Base(g[0].From))
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || planned[name] || strings.HasPrefix(name, ".") || strings.HasSuffix(strings.ToLower(name), ".part") {
+		if e.IsDir() || sourceNames[name] || ignoreDiskFile(name) {
 			continue
 		}
 		if groupStem(name) == stem {
