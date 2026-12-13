@@ -53,7 +53,7 @@ The screenshots and the per-change visual check run in a pinned
 
 | Command | What it does |
 | --- | --- |
-| `make screenshots` | the README images into `docs/screenshots/` (dark and light, desktop and mobile; commit them) |
+| `make screenshots` | the README images into `docs/screenshots/` (dark and light, desktop and mobile). Leave changes to existing files to the weekly refresh; commit only a new image the README references |
 | `make screenshots-landing OUT=<dir>` | the landing-page stills and the asset-graph loop for personal-landing's `npm run assets:sync branchdam` |
 | `make screenshots-audit AUDIT=YYYY-MM-<scope>-<topic>` | desktop, tablet and phone stills of every page into `docs/audit/assets/` (local only) |
 | `make visual-check [ROUTES=a,b] [BASE=ref]` | renders the merge base and your working tree and reports what changed (`visual/.out/check/report/`); `REPEAT=2` also proves the capture repeats |
