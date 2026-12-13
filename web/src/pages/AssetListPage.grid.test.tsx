@@ -192,7 +192,7 @@ describe("AssetListPage grid view", () => {
     renderPage();
     const before = await tileLink("photo13.jpg");
     before.focus();
-    const grid = tiles()[0].parentElement as HTMLElement;
+    const grid = screen.getByRole("grid");
     vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({ top: -800 } as DOMRect);
     fireEvent.scroll(document);
     await waitFor(() => expect(screen.queryByRole("link", { name: "photo1.jpg" })).not.toBeInTheDocument());
@@ -296,7 +296,7 @@ describe("AssetListPage grid view", () => {
 describe("AssetListPage grid live updates", () => {
   const library = (count: number) => Array.from({ length: count }, (_, i) => asset(i + 1));
   const offsets = () => vi.mocked(api.listAssets).mock.calls.map(([params]) => params?.offset);
-  const grid = () => tiles()[0].parentElement as HTMLElement;
+  const grid = () => screen.getByRole("grid");
 
   async function loadPages(pages: number) {
     for (let loaded = 100; loaded < pages * 100; loaded += 100) {
@@ -357,7 +357,7 @@ describe("AssetListPage grid live updates", () => {
 
     vi.mocked(api.listAssets).mockClear();
     // 3 tiles of 270 px to a row in jsdom's width; find the row of asset 500.
-    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    const perRow = within(screen.getAllByRole("row")[0]).getAllByRole("gridcell").length;
     scrollGrid(Math.floor(499 / perRow) * 184);
     expect(await tileLink("renamed.jpg")).toBeInTheDocument();
     expect(offsets()).toContain(400);
@@ -438,7 +438,7 @@ describe("AssetListPage grid live updates", () => {
       top.mockReturnValue({ top: -past } as DOMRect);
       fireEvent.scroll(document);
     };
-    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    const perRow = within(screen.getAllByRole("row")[0]).getAllByRole("gridcell").length;
     const asset500 = Math.floor(499 / perRow) * 184;
     scroll(asset500);
     await waitFor(() => expect(offsets()).toContain(400));
@@ -464,7 +464,7 @@ describe("AssetListPage grid live updates", () => {
 
     vi.mocked(api.listAssets).mockClear();
     vi.mocked(api.listAssets).mockRejectedValueOnce(new Error("unavailable"));
-    const perRow = tiles().filter((t) => t.style.top === "0px").length;
+    const perRow = within(screen.getAllByRole("row")[0]).getAllByRole("gridcell").length;
     const asset500 = Math.floor(499 / perRow) * 184;
     scrollGrid(asset500);
     await waitFor(() => expect(offsets()).toContain(400));

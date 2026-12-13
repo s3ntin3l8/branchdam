@@ -218,9 +218,51 @@ means everything that matches, not only the loaded tiles. A checkbox toggles a
 tile; once something is selected, a click on a tile toggles it instead of
 opening it.
 
+With Sections set to None (or in relevance order, which has no sections), a
+shift-click on a tile or its checkbox selects the range from the anchor to
+it, in list order. The anchor is the last tile that was clicked or toggled; a
+range from the same anchor replaces the one before it and leaves the rest of
+the selection alone. Assets that can't be selected are skipped, and nothing
+changes while "select all matching" is on.
+
+### Keyboard
+
+What follows, and the screen reader roles below, apply to the grid without
+sections; the sectioned grid doesn't have them yet (#1081).
+
+The grid is one tab stop: Tab enters the last focused tile, or the first. The
+focused tile has a focus ring and shows what it shows on hover.
+
+| Key | Action |
+|---|---|
+| Left, Right | Previous or next tile in list order, across rows |
+| Up, Down | The tile in the row above or below whose horizontal centre is nearest |
+| Home, End | First or last loaded tile |
+| PageUp, PageDown | One screen up or down |
+| Space | Select or deselect the focused tile |
+| Enter | Open the asset; toggle it when something is already selected |
+| Shift + a key that moves | Extend the selection from the anchor |
+| Ctrl+A, Cmd+A | Select all matching |
+| Escape | Clear the selection |
+
+Moving the focus scrolls the tile into view and loads more at the end. A range
+that reaches past the last loaded tile selects only loaded assets, and the
+bulk bar says so. Where "select all matching" isn't offered (the trash, a
+collection with hand-picked assets), Ctrl/Cmd+A selects the loaded assets,
+with the same note while there are more.
+
+### Screen readers
+
+The grid has `role="grid"` with one `row` per justified row, not a `listbox`:
+a tile holds a link and a checkbox, which an `option` may not contain. The
+roving `tabindex` is on the cell; the link and checkbox are out of the tab
+order. A cell's accessible name is the file name, capture time and selection
+state, and its description is what the tile shows. The focused tile's row
+stays mounted however far the grid is scrolled, so the focus survives.
+
 ### Planned
 
-- Keyboard navigation and shift-click ranges.
+- Keyboard navigation and shift-click ranges in the sectioned grid (#1081).
 - A server-wide default view, sections and row height.
 - Grouping by person, later. No grouping by collection: a collection is a
   saved filter, so grouping by it would run every filter per asset and repeat

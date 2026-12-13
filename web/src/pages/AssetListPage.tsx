@@ -501,6 +501,8 @@ export default function AssetListPage() {
   // reset when any filter changes, while paging/sorting preserves them.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [selectAllMatching, setSelectAllMatching] = useState(false);
+  // The last keyboard or shift-click range stopped at the loaded assets.
+  const [rangeTruncated, setRangeTruncated] = useState(false);
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [batchPending, setBatchPending] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
@@ -555,6 +557,10 @@ export default function AssetListPage() {
     selectAllMatching || (selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id)));
   const someSelected = selectAllMatching || selectedIds.size > 0;
 
+  // Every way of emptying the selection drops the note with it.
+  if (rangeTruncated && (selectAllMatching || selectedIds.size === 0)) setRangeTruncated(false);
+  const rangeNote = rangeTruncated ? "Only loaded assets are selected." : undefined;
+
   const selectAllRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (selectAllRef.current) {
@@ -572,6 +578,29 @@ export default function AssetListPage() {
       else next.add(id);
       return next;
     });
+  };
+
+  const selectRange = (add: number[], remove: number[], truncated?: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of remove) next.delete(id);
+      for (const id of add) next.add(id);
+      return next;
+    });
+    // A range short of the end that takes nothing back leaves an earlier
+    // cut-off standing.
+    setRangeTruncated((prev) => truncated ?? (prev && remove.length === 0));
+  };
+
+  // A bulk filter cannot express a collection's hand-picked lists (#1004),
+  // so it would act on a different set. Unknown until the collection has
+  // loaded.
+  const allowSelectAllMatching =
+    !collectionId || (openCollection?.includedCount === 0 && openCollection.excludedCount === 0);
+  const selectAllMatchingAssets = () => {
+    selectionEpoch.current++;
+    setSelectAllMatching(true);
+    setSelectedIds(new Set());
   };
 
   const toggleSelectAll = () => {
@@ -1593,6 +1622,11 @@ export default function AssetListPage() {
         (trashView ? (
           <div data-sticky-top className="sticky top-0 z-10 flex items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
             <span className="text-indigo-200">{selectedIds.size} selected</span>
+            {rangeNote && (
+              <span role="status" className="text-neutral-300">
+                {rangeNote}
+              </span>
+            )}
             <div className="flex items-center gap-3">
               {batchError && (
                 <span className="text-red-400">
@@ -1625,18 +1659,10 @@ export default function AssetListPage() {
             selectAllMatching={selectAllMatching}
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
-            // A bulk filter cannot express a collection's hand-picked
-            // lists (#1004), so it would act on a different set. Unknown
-            // until the collection has loaded.
-            allowSelectAllMatching={
-              !collectionId || (openCollection?.includedCount === 0 && openCollection.excludedCount === 0)
-            }
+            allowSelectAllMatching={allowSelectAllMatching}
+            note={rangeNote}
             batchError={batchError}
-            onSelectAllMatching={() => {
-              selectionEpoch.current++;
-              setSelectAllMatching(true);
-              setSelectedIds(new Set());
-            }}
+            onSelectAllMatching={selectAllMatchingAssets}
             onClearSelection={clearSelection}
             onTrashSelected={() => setBatchDialogOpen(true)}
           />
@@ -1714,6 +1740,10 @@ export default function AssetListPage() {
           selectAllMatching={selectAllMatching}
           canSelect={canSelect}
           onToggle={toggleRow}
+          onSelectRange={selectRange}
+          onClearSelection={clearSelection}
+          // The trash view's permanent delete works on picked ids only.
+          onSelectAllMatching={!trashView && allowSelectAllMatching ? selectAllMatchingAssets : undefined}
           hasMore={infinite.hasNextPage}
           busy={infinite.isFetchingNextPage}
           loadFailed={infinite.isFetchNextPageError}

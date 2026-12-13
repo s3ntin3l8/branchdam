@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { Asset } from "../api/types";
+import { useGridKeyboard } from "../hooks/useGridKeyboard";
 import { isVideo } from "../lib/assetView";
 import { justifiedLayout, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
 import { scrollParentOf } from "../lib/scrollParent";
@@ -27,6 +28,10 @@ interface AssetGridProps {
   selectAllMatching: boolean;
   canSelect: (a: Asset) => boolean;
   onToggle: (id: number) => void;
+  onSelectRange: (add: number[], remove: number[], truncated?: boolean) => void;
+  onClearSelection: () => void;
+  // Absent where "select all matching" isn't offered.
+  onSelectAllMatching?: () => void;
   hasMore: boolean;
   // The next page is being fetched.
   busy: boolean;
@@ -48,6 +53,9 @@ export default function AssetGrid({
   selectAllMatching,
   canSelect,
   onToggle,
+  onSelectRange,
+  onClearSelection,
+  onSelectAllMatching,
   hasMore,
   busy,
   loadFailed,
@@ -129,44 +137,105 @@ export default function AssetGrid({
     return () => observer.disconnect();
   }, [assets.length, hasMore, busy, loadFailed, onLoadMore]);
 
-  const someSelected = selectAllMatching || selectedIds.size > 0;
-  const mounted = layout.rows.filter((row) => row.top + row.tiles[0].height >= range.top && row.top <= range.bottom);
+  const navigate = useNavigate();
+  const onOpen = useCallback(
+    (id: number) => {
+      savePosition();
+      void navigate(`/assets/${id}`);
+    },
+    [navigate, savePosition],
+  );
+  const { tabStopId, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
+    gridRef,
+    assets,
+    rows: layout.rows,
+    gap: GAP,
+    selectedIds,
+    selectAllMatching,
+    canSelect,
+    onToggle,
+    onSelectRange,
+    onClearSelection,
+    onSelectAllMatching,
+    onOpen,
+    hasMore,
+    busy,
+    loadFailed,
+    onLoadMore,
+  });
 
-  const mountedIds = mounted.flatMap((row) => row.tiles.map((tile) => assets[tile.index].id)).join();
+  const someSelected = selectAllMatching || selectedIds.size > 0;
+  const inWindow = (row: (typeof layout.rows)[number]) =>
+    row.top + row.tiles[0].height >= range.top && row.top <= range.bottom;
+  const holds = (row: (typeof layout.rows)[number], id: number | undefined) =>
+    row.tiles.some((tile) => assets[tile.index].id === id);
+  // The focused tile's row stays mounted wherever the window is.
+  const mounted = layout.rows
+    .map((row, rowIndex) => ({ ...row, rowIndex }))
+    .filter((row) => inWindow(row) || holds(row, focusedId));
+  // With the tab stop's tile not mounted, the grid takes Tab itself.
+  const tabStopMounted = mounted.some((row) => holds(row, tabStopId));
+
+  const mountedIds = mounted
+    .filter(inWindow)
+    .flatMap((row) => row.tiles.map((tile) => assets[tile.index].id))
+    .join();
   useEffect(() => {
     onVisibleChange(mountedIds ? mountedIds.split(",").map(Number) : []);
   }, [mountedIds, onVisibleChange]);
 
   return (
     <div>
-      <div ref={gridRef} className="relative w-full" style={{ height: layout.height }}>
-        {mounted
-          // One flat list, so a tile keeps its DOM node (and focus) while rows
-          // above it leave the window.
-          .flatMap((row) => {
-            let left = 0;
-            return row.tiles.map((tile) => {
-              const asset = assets[tile.index];
-              const x = left;
-              left += tile.width + GAP;
-              const selectable = canSelect(asset);
-              return (
-                <Tile
-                  key={asset.id}
-                  asset={asset}
-                  tile={tile}
-                  left={x}
-                  top={row.top}
-                  selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
-                  selectable={selectable}
-                  locked={selectAllMatching}
-                  selecting={someSelected}
-                  onToggle={onToggle}
-                  onOpen={savePosition}
-                />
-              );
-            });
-          })}
+      <div
+        ref={gridRef}
+        role="grid"
+        aria-label="Assets"
+        aria-multiselectable="true"
+        // Unknown while there is more to load.
+        aria-rowcount={hasMore ? -1 : layout.rows.length}
+        className="relative w-full select-none"
+        style={{ height: layout.height }}
+        tabIndex={tabStopMounted ? undefined : 0}
+        {...gridProps}
+      >
+        {mounted.map((row) => {
+          let left = 0;
+          return (
+            // Keyed by row number, so a tile keeps its DOM node (and focus)
+            // while rows above it leave the window.
+            <div
+              key={row.rowIndex}
+              role="row"
+              aria-rowindex={row.rowIndex + 1}
+              className="absolute inset-x-0"
+              style={{ top: row.top, height: row.tiles[0].height }}
+            >
+              {row.tiles.map((tile, column) => {
+                const asset = assets[tile.index];
+                const x = left;
+                left += tile.width + GAP;
+                const selectable = canSelect(asset);
+                return (
+                  <Tile
+                    key={asset.id}
+                    asset={asset}
+                    tile={tile}
+                    left={x}
+                    top={0}
+                    cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
+                    selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
+                    selectable={selectable}
+                    locked={selectAllMatching}
+                    selecting={someSelected}
+                    onToggle={toggle}
+                    onShiftClick={shiftClick}
+                    onOpen={savePosition}
+                  />
+                );
+              })}
+            </div>
+          );
+        })}
       </div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       {loadFailed ? (
@@ -198,9 +267,13 @@ interface TileProps {
   selecting: boolean;
   onToggle: (id: number) => void;
   onOpen: () => void;
+  onShiftClick?: (id: number) => void;
+  // Set where the tile is a grid cell with a roving tab stop; its link and
+  // checkbox then leave the tab order.
+  cell?: { column: number; tabStop: boolean };
 }
 
-export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen }: TileProps) {
+export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen, onShiftClick, cell }: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
   const match =
     a.smartMatch && isVideo(a)
@@ -210,11 +283,19 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         : undefined;
   // A set's frames are companions too; the frame set badge counts those.
   const companions = (a.companionCount ?? 0) - (a.frameSet?.foldedCount ?? 0);
+  const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
 
-  // Once something is selected, a plain click toggles the tile. Modified
-  // clicks still open the asset in a new tab or window.
+  // Once something is selected, a plain click toggles the tile, and a
+  // shift-click selects a range. Other modified clicks still open the asset
+  // in a new tab or window.
   const onClick = (e: MouseEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.shiftKey) {
+      if (!onShiftClick) return;
+      e.preventDefault();
+      onShiftClick(a.id);
+      return;
+    }
     if (!selecting) {
       onOpen();
       return;
@@ -223,14 +304,8 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
     if (selectable) onToggle(a.id);
   };
 
-  return (
-    <div
-      data-testid="asset-tile"
-      className={`group absolute overflow-hidden rounded bg-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-400 ${
-        selected ? "outline-2 outline-indigo-500" : ""
-      }`}
-      style={{ left, top, width: tile.width, height: tile.height }}
-    >
+  const content = (
+    <>
       <Thumbnail
         assetId={a.id}
         thumbState={a.thumbState}
@@ -238,18 +313,52 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         version={thumbnailVersion(a)}
         className="h-full w-full object-cover"
       />
-      <Link to={`/assets/${a.id}`} aria-label={a.fileName} aria-describedby={infoId} onClick={onClick} className="absolute inset-0 focus:outline-none" />
+      <Link to={`/assets/${a.id}`} tabIndex={cell && -1} aria-label={a.fileName} aria-describedby={infoId} onClick={onClick} className="absolute inset-0 focus:outline-none" />
       <input
         type="checkbox"
+        tabIndex={cell && -1}
         aria-label={`Select ${a.fileName}`}
         checked={selected}
         disabled={!selectable || locked}
         title={locked ? "Clear 'select all matching' to deselect individual assets" : undefined}
-        onChange={() => onToggle(a.id)}
+        onChange={(e) => {
+          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey) onShiftClick(a.id);
+          else onToggle(a.id);
+        }}
         className={`absolute left-1.5 top-1.5 h-4 w-4 rounded border-neutral-700 bg-neutral-800 accent-indigo-500 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 ${
           selecting ? "opacity-100" : "opacity-0"
         }`}
       />
+    </>
+  );
+
+  return (
+    <div
+      data-testid="asset-tile"
+      className={`group absolute overflow-hidden rounded bg-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-400 ${
+        selected ? "outline-2 outline-indigo-500" : ""
+      }`}
+      style={{ left, top, width: tile.width, height: tile.height }}
+    >
+      {cell ? (
+        // The cell holds no text of its own, so its short name doesn't
+        // contradict what the tile shows; it does hold the thumbnail, whose
+        // placeholder has a role a row may not own.
+        <div
+          role="gridcell"
+          data-asset-id={a.id}
+          tabIndex={cell.tabStop ? 0 : -1}
+          aria-colindex={cell.column}
+          aria-selected={selected}
+          aria-label={[a.fileName, capturedAt, selected ? "selected" : "not selected"].filter(Boolean).join(", ")}
+          aria-describedby={infoId}
+          className="absolute inset-0 scroll-mb-2 scroll-mt-14 focus:outline-none"
+        >
+          {content}
+        </div>
+      ) : (
+        content
+      )}
       <div id={infoId} className="pointer-events-none contents">
         <div
           className={`pointer-events-none absolute right-1 flex flex-col items-end gap-1 ${
@@ -269,9 +378,7 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col">
           <div className="flex flex-col items-start gap-0.5 bg-neutral-900/90 px-1.5 py-1 text-[11px] text-neutral-100 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
             <span className="w-full truncate font-medium">{a.fileName}</span>
-            {a.capturedAtUnix !== undefined && (
-              <span className="w-full truncate">{new Date(a.capturedAtUnix * 1000).toLocaleString()}</span>
-            )}
+            {capturedAt !== undefined && <span className="w-full truncate">{capturedAt}</span>}
             {a.qualityScore !== undefined && <span>Quality {Math.round(a.qualityScore)}/100</span>}
           </div>
           <div className="flex justify-end gap-1 p-1 empty:hidden">
