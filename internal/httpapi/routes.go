@@ -1586,10 +1586,11 @@ type DeleteAssetOutput struct {
 
 // handleDeleteAsset trashes the asset's master file and its linked Tier-2
 // exports (keepExports=false; reviewed FINAL_EXPORT/immich_export edges
-// only, see pipeline.TrashAsset): the bytes are moved to <root>/.trash/<rel>
-// and the row's lifecycle_state becomes TRASHED. Media node rows are never
-// removed from SQLite (Invariant 1: No CASCADE, rows are never deleted) --
-// the row remains, restorable via POST /api/v1/assets/{id}/restore for 30 days.
+// only, never a frame_set_result edge, see pipeline.TrashAsset): the bytes
+// are moved to <root>/.trash/<rel> and the row's lifecycle_state becomes
+// TRASHED. Media node rows are never removed from SQLite (Invariant 1: No
+// CASCADE, rows are never deleted) -- the row remains, restorable via
+// POST /api/v1/assets/{id}/restore for 30 days.
 func (s *Server) handleDeleteAsset(ctx context.Context, in *AssetPathInput) (*DeleteAssetOutput, error) {
 	return s.doTrashAsset(ctx, in.ID, false)
 }
