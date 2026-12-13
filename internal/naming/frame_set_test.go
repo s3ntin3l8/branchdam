@@ -33,6 +33,22 @@ func TestFrameSet(t *testing.T) {
 	}
 }
 
+func TestIsFrameName(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		want bool
+	}{
+		{"TIMELAPSE_0001.JPG", true},
+		{"TIMELAPSE_0001_1.JPG", true},
+		{"PANO_0007.JPG", true},
+		{"DJI_20260816125900_0189_D.JPG", false},
+	} {
+		if got := IsFrameName(tc.file); got != tc.want {
+			t.Errorf("IsFrameName(%q) = %v", tc.file, got)
+		}
+	}
+}
+
 func TestIsRenderedFrameSetFolder(t *testing.T) {
 	for _, tc := range []struct {
 		folder, file string
