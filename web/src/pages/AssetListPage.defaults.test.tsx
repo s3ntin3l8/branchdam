@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
-import type { AssetListConfig, Config } from "../api/types";
+import type { Asset, AssetListConfig, Config } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -18,10 +18,25 @@ vi.mock("../api/client", () => ({
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
     listCollections: vi.fn().mockResolvedValue({ collections: [] }),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     me: vi.fn().mockResolvedValue({ attributionUserId: 0, isAdmin: false }),
   },
 }));
 
+const ASSET: Asset = {
+  id: 1,
+  nodeUuid: "uuid-1",
+  filePath: "/scratch/photo1.jpg",
+  fileName: "photo1.jpg",
+  fileExt: ".jpg",
+  sizeBytes: 2048,
+  indexingStatus: "INDEXED_FULL",
+  graphStatus: "UNLINKED",
+  lifecycleState: "ACTIVE",
+  storageLocationId: 1,
+  thumbState: "READY",
+  orphanedCompanion: false,
+};
 const VIEW_KEY = "branchdam.assetList.view";
 const HEIGHT_KEY = "branchdam.assetList.rowHeight";
 
@@ -57,19 +72,21 @@ beforeEach(() => {
 
 describe("AssetListPage server defaults", () => {
   it("renders the grid for defaultView grid with nothing stored, without loading the table first", async () => {
-    vi.mocked(api.config).mockResolvedValue(serverDefaults({ defaultView: "grid" }));
+    vi.mocked(api.config).mockResolvedValue(serverDefaults({ defaultView: "grid", defaultSections: "none" }));
+    vi.mocked(api.listAssets).mockResolvedValueOnce({ assets: [ASSET], total: 1 });
     renderPage();
-    await settled();
+    expect(await screen.findByTestId("asset-tile")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(radio("Grid")).toBeChecked();
-    expect(api.listAssetGroups).toHaveBeenCalledWith(expect.objectContaining({ groupBy: "day" }));
     expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }));
   });
 
   it("keeps the browser's stored table over defaultView grid", async () => {
     window.localStorage.setItem(VIEW_KEY, "table");
     vi.mocked(api.config).mockResolvedValue(serverDefaults({ defaultView: "grid" }));
+    vi.mocked(api.listAssets).mockResolvedValueOnce({ assets: [ASSET], total: 1 });
     renderPage();
-    await settled();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
     await waitFor(() => expect(api.config).toHaveBeenCalled());
     expect(radio("Table")).toBeChecked();
     expect(api.listAssetGroups).not.toHaveBeenCalled();
