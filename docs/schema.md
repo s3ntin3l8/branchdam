@@ -1206,8 +1206,8 @@ edges.
   after the start when both are supplied. The asset list shows the bounds as local calendar
   days with an inclusive end. `minRating` is an integer from 1 to 5 (0 clears the filter), and
   `label` is a string. An unknown key or a bad value is a 422.
-  `limit`, `offset`, `sort` and `collection` belong to the request that
-  opens a collection and are stripped. Zero values (no filter) are dropped, so the stored object is
+  `limit`, `offset`, `sort`, `collection`, `groupBy`, `tzOffsetMin` and `stack` belong
+  to the request that opens a collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
   every reader.
 - **Lifecycle:** like the asset list, a collection without `lifecycleState` lists every state
@@ -1281,7 +1281,7 @@ above).
   nodes in the set only. A node with two parents is counted under each.
 - **`GET /api/v1/assets/{id}/stack`** takes the list's filters and returns the descendants
   of `{id}` in the set, in capture order (unknown capture time last).
-- **`stack=false`** lists every node, with `stackCount` 0. Stacking is on by default for
+- **`stack=false`** lists every node, with no `stackCount`. Stacking is on by default for
   `GET /api/v1/assets` and `/assets/groups`. It is a view setting, so a collection never
   stores it. MCP `search_assets`, the collection count and assets routes and the metadata
   export do not stack.

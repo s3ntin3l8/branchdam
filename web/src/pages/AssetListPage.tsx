@@ -618,6 +618,8 @@ function AssetList() {
     setRestoreTargetId(null);
     setPurgeNotice(null);
     setSectionError("");
+    // Expanded rows report their uploaders again.
+    setVersionUploaderIds([]);
   }
 
   // A selected row that became untrashable (a refetch shows it TRASHED or

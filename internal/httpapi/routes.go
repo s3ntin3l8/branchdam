@@ -564,9 +564,9 @@ type assetDTO struct {
 	HasMetadataConflicts bool  `json:"hasMetadataConflicts,omitempty"`
 	CompanionCount       int64 `json:"companionCount,omitempty"`
 	// StackCount is the number of versions folded under this row: descendants
-	// in the list's result set (docs/schema.md "Version stacks"). 0 when none
-	// or when the list is not stacked.
-	StackCount int64 `json:"stackCount"`
+	// in the list's result set (docs/schema.md "Version stacks"). Filled by the
+	// asset list only; omitted when zero or when the list is not stacked.
+	StackCount int64 `json:"stackCount,omitempty"`
 	// PreviewNodeID is the live (ACTIVE/HIDDEN) video child over a CONFIRMED
 	// or AUTO_ACCEPTED PROXY_OF edge, which a preview plays instead of the
 	// original, and LensModel the lens's name. Filled by the asset list only;

@@ -203,8 +203,8 @@ export interface Asset {
   // list only; absent when false or zero.
   hasMetadataConflicts?: boolean;
   companionCount?: number;
-  // stackCount: versions folded under the row (0 when none or when the list
-  // is not stacked). Set by the asset list only.
+  // stackCount: versions folded under the row. Set by the asset list only;
+  // absent when zero or when the list is not stacked.
   stackCount?: number;
   // previewNodeId: the asset's live video proxy, which a preview plays;
   // lensModel: the lens's name. Set by the asset list only; absent when none.
