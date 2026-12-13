@@ -371,6 +371,37 @@ func TestProxiesInheritAndExportsAreSkipped(t *testing.T) {
 	}
 }
 
+// A frame set's rendered result hangs off the set by FINAL_EXPORT but is a
+// camera original, not an export.
+func TestFrameSetResultIsScanned(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	first, _ := e.node(".jpg", e.locID, []int{1})
+	result, _ := e.node(".mp4", e.locID, []int{2})
+	export, _ := e.node(".mp4", e.locID, []int{3})
+	e.tx(func(q *sqlcgen.Queries) error {
+		for _, ed := range []struct {
+			child    int64
+			resolver string
+		}{{result, "frame_set_result"}, {export, "filename_stem"}} {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: first, TargetNodeID: ed.child, RelationshipType: "FINAL_EXPORT",
+				Confidence: 0.95, Tier: 3, Resolver: ed.resolver, EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	e.run()
+	if len(e.appearances(result)) == 0 {
+		t.Fatal("rendered result not scanned")
+	}
+	if len(e.appearances(export)) != 0 {
+		t.Fatal("export scanned")
+	}
+}
+
 func TestRemovedTagStaysRemovedAndRejectionsStick(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

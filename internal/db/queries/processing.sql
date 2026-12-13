@@ -274,7 +274,8 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT')
+        AND e.resolver <> 'frame_set_result')
   AND NOT EXISTS (
       SELECT 1 FROM media_edges f
       WHERE f.target_node_id = n.id AND f.is_active = 1
@@ -310,7 +311,8 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT')
+        AND e.resolver <> 'frame_set_result')
   AND NOT EXISTS (
       SELECT 1 FROM media_edges f
       WHERE f.target_node_id = n.id AND f.is_active = 1
@@ -347,7 +349,8 @@ WHERE state = 'FAILED' AND node_id IN (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-            AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+            AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT')
+            AND e.resolver <> 'frame_set_result')
       AND NOT EXISTS (
           SELECT 1 FROM media_edges f
           WHERE f.target_node_id = n.id AND f.is_active = 1
@@ -612,7 +615,8 @@ FROM (
             SELECT 1 FROM media_edges e
             WHERE e.target_node_id = n.id AND e.is_active = 1
               AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-              AND e.relationship_type = 'FINAL_EXPORT') AS INTEGER) AS is_final_export,
+              AND e.relationship_type = 'FINAL_EXPORT'
+              AND e.resolver <> 'frame_set_result') AS INTEGER) AS is_final_export,
         CAST(EXISTS (
             SELECT 1 FROM media_edges f
             WHERE f.source_node_id = n.id AND f.is_active = 1
