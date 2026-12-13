@@ -82,8 +82,10 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
   diffs in the PR.
 - **README/landing screenshots:** a feature PR does not commit changes to existing files in `docs/screenshots/`, even
   when a screen they show changes; the visual refresh PR (`bot/refresh-visuals`) does. The exception: a PR that adds a
-  new image the README references may commit that new file (`TMPDIR=/tmp make screenshots`, then commit only the new
-  one). CONTRIBUTING.md covers the weekly refresh, `baseHarness` and the `storage-health` exclusion.
+  new image the README references may commit that new file, if `make screenshots` renders it for a `presentation`-tagged
+  scene in `visual/scenes.json` (`TMPDIR=/tmp make screenshots`, then commit only the new one); the refresh replaces
+  the folder wholesale, so any other file is deleted. CONTRIBUTING.md covers the weekly refresh, `baseHarness` and the
+  `storage-health` exclusion.
 
 ## Architecture & Package Responsibilities
 
