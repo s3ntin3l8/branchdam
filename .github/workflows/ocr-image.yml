@@ -192,6 +192,9 @@ jobs:
       push-edge: ${{ needs.plan.outputs.publish == 'true' }}
       # Both architectures on pull requests too: arm64 is part of the contract.
       platforms: linux/amd64,linux/arm64
+      # No layer cache: the engine rebuilds weeks apart, so an entry would expire unused, and its Paddle layers
+      # would push everything else out of the repository's 10 GB meanwhile (#1086).
+      cache-mode: 'off'
     secrets:
       REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
       REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
