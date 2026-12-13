@@ -96,7 +96,7 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 	if err != nil {
 		return nil, 0, err
 	}
-	if slices.ContainsFunc(e.resolvers, func(r Resolver) bool { _, ok := r.(FrameSetResolver); return ok }) {
+	if slices.ContainsFunc(e.resolvers, func(r Resolver) bool { return r.Name() == frameSetResolver }) {
 		frames, n, err := e.reconcileFrameSets(ctx, child.ID)
 		if err != nil {
 			return nil, 0, fmt.Errorf("resolver %s: %w", frameSetResolver, err)

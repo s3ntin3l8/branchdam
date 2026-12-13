@@ -93,6 +93,7 @@ WHERE is_active = 1 AND review_state <> 'REJECTED';
 
 -- A violation becomes a CHECK failure; goose discards the rows of a bare
 -- PRAGMA in NO TRANSACTION mode.
+DROP TABLE IF EXISTS migration_00088_fk_guard;
 CREATE TEMP TABLE migration_00088_fk_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );
@@ -106,6 +107,7 @@ PRAGMA foreign_keys = ON;
 -- +goose Down
 -- Lineage rows are never deleted, so a downgrade with FRAME_OF edges is
 -- refused. Restore a pre-migration backup to roll back after frame sets exist.
+DROP TABLE IF EXISTS migration_00088_down_guard;
 CREATE TEMP TABLE migration_00088_down_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );
@@ -201,6 +203,7 @@ WHERE is_active = 1 AND review_state <> 'REJECTED';
 
 -- A violation becomes a CHECK failure; goose discards the rows of a bare
 -- PRAGMA in NO TRANSACTION mode.
+DROP TABLE IF EXISTS migration_00088_fk_guard;
 CREATE TEMP TABLE migration_00088_fk_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );

@@ -167,7 +167,11 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 	// stays grouped until a live frame shows up.
 	elected := map[string]bool{}
 
-	for _, kind := range []string{"panorama", "timelapse"} {
+	kinds := map[string]bool{}
+	for _, f := range frames {
+		kinds[f.info.Kind] = true
+	}
+	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
 		var eligible []frame
 		for _, f := range frames {
 			if f.info.Kind == kind && f.live() && !rejected[f.node.ID] && confirmedUnder[f.node.ID] == nil {
