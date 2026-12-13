@@ -46,6 +46,7 @@ func allWorkersOn() *config.Config {
 
 type enrichSeed struct {
 	done, failed, skipped, bare, still, master, proxy, archived, trashed sqlcgen.MediaNode
+	setResult, export                                                    sqlcgen.MediaNode
 }
 
 func seedEnrichment(t *testing.T, database *db.DB) enrichSeed {
@@ -76,6 +77,7 @@ func seedEnrichment(t *testing.T, database *db.DB) enrichSeed {
 			{&seed.still, "still", ".jpg", "ACTIVE"}, {&seed.master, "master", ".mp4", "ACTIVE"},
 			{&seed.proxy, "proxy", ".mp4", "ACTIVE"}, {&seed.archived, "archived", ".mp4", "ARCHIVED"},
 			{&seed.trashed, "trashed", ".mp4", "TRASHED"},
+			{&seed.setResult, "set-result", ".mp4", "ACTIVE"}, {&seed.export, "export", ".mp4", "ACTIVE"},
 		} {
 			if *n.dst, err = insert(n.name, n.ext, n.state); err != nil {
 				return err
@@ -86,6 +88,18 @@ func seedEnrichment(t *testing.T, database *db.DB) enrichSeed {
 			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
 		}); err != nil {
 			return err
+		}
+
+		for _, e := range []struct {
+			target   sqlcgen.MediaNode
+			resolver string
+		}{{seed.setResult, "frame_set_result"}, {seed.export, "filename_stem"}} {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: seed.master.ID, TargetNodeID: e.target.ID, RelationshipType: "FINAL_EXPORT",
+				Confidence: 0.95, Tier: 2, Resolver: e.resolver, EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
 		}
 
 		face := func(n sqlcgen.MediaNode, state, reason string) error {
@@ -359,7 +373,7 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 	}
 	// Only nodes without stored rows are comparable: the candidate queries
 	// also list rows that went stale.
-	for _, n := range []sqlcgen.MediaNode{seed.bare, seed.still, seed.proxy, seed.archived} {
+	for _, n := range []sqlcgen.MediaNode{seed.bare, seed.still, seed.proxy, seed.archived, seed.setResult, seed.export} {
 		a, err := srv.applicability(ctx, n.ID)
 		require.NoError(t, err)
 		got := map[string]bool{"transcribe": a.Transcribe == 1, "ocr": a.Ocr == 1, "faces": a.Faces == 1, "clip": a.Clip == 1}
@@ -367,4 +381,8 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 			assert.Equal(t, want[name][n.ID], applicable, "%s of %s", name, n.FileName)
 		}
 	}
+	// Agreement alone would pass if both sides skipped the set's rendered
+	// result, so pin which FINAL_EXPORT target faces apply to.
+	assert.True(t, want["faces"][seed.setResult.ID], "a frame set's rendered result is scanned")
+	assert.False(t, want["faces"][seed.export.ID], "other exports are skipped")
 }

@@ -25,6 +25,8 @@ builds, and can be the one an existing Immich already runs.
 
 - **Scope:** originals only, meaning live images and videos that are not on a `TIER2_EXPORTS`
   location and are not the target of an accepted `PROXY_OF` or `FINAL_EXPORT` edge.
+  - A `FINAL_EXPORT` edge from the `frame_set_result` resolver does not count: a timelapse or
+    panorama's rendered result is a camera original, so it is scanned.
   - Proxies get their master's people (`faces_proxy`).
   - Exports keep the Immich import.
 - **Assignment:** a face is tagged automatically when it is very similar to a named person.

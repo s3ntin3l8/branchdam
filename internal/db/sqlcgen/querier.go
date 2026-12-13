@@ -1205,9 +1205,11 @@ type Querier interface {
 	// after_id (keyset). An original is a live image or video that is not on an
 	// exports tier and is not the target of an active, accepted PROXY_OF or
 	// FINAL_EXPORT edge (proxies inherit their master's people; exports keep the
-	// Immich import). Rescanned when the file changed (stamp is
-	// mtime_unix:size_bytes) or the model changed; a FAILED scan is retried
-	// until it has failed 3 times for the same stamp and model. .lrf is a DJI
+	// Immich import). A frame set's rendered result (a frame_set_result edge) is
+	// a camera original, not an export, so that edge does not count. Rescanned
+	// when the file changed (stamp is mtime_unix:size_bytes) or the model
+	// changed; a FAILED scan is retried until it has failed 3 times for the same
+	// stamp and model. .lrf is a DJI
 	// low-res proxy and is left out.
 	// Timelapse and panorama sets are left out whole (first frame and frames,
 	// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
