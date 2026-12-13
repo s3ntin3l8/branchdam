@@ -119,15 +119,12 @@ func (f *frameSetFixture) frameEdges(active bool) []string {
 	return out
 }
 
+// allIDs names every node a fixture can hold, in any directory.
 func (f *frameSetFixture) allIDs() string {
 	f.t.Helper()
-	rows, err := f.database.Reader.ListFrameDirNodes(f.t.Context(), sqlcgen.ListFrameDirNodesParams{
-		StorageLocationID: f.loc.ID, PathFrom: f.root + "/", PathTo: f.root + "0",
-	})
-	require.NoError(f.t, err)
-	ids := make([]int64, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.ID)
+	ids := make([]int64, 1000)
+	for i := range ids {
+		ids[i] = int64(i + 1)
 	}
 	b, err := json.Marshal(ids)
 	require.NoError(f.t, err)

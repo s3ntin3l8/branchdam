@@ -462,11 +462,13 @@ func (q *Queries) ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([
 }
 
 const listFrameDirNodes = `-- name: ListFrameDirNodes :many
-SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by
+SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by,
+       camera_serial, camera_model, captured_at_corrected_unix
 FROM media_nodes
 WHERE +storage_location_id = ?1
   AND file_path >= ?2
   AND file_path < ?3
+  AND instr(substr(file_path, length(?2) + 1), '/') = 0
 ORDER BY id
 `
 
@@ -477,18 +479,21 @@ type ListFrameDirNodesParams struct {
 }
 
 type ListFrameDirNodesRow struct {
-	ID             int64
-	FilePath       string
-	FileName       string
-	FileExt        string
-	LifecycleState string
-	SupersededBy   sql.NullInt64
+	ID                      int64
+	FilePath                string
+	FileName                string
+	FileExt                 string
+	LifecycleState          string
+	SupersededBy            sql.NullInt64
+	CameraSerial            sql.NullString
+	CameraModel             sql.NullString
+	CapturedAtCorrectedUnix sql.NullInt64
 }
 
 // The nodes whose file_path starts with a directory prefix: path_from is
 // "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 // LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
-// subdirectories are included; the caller compares the parent directory.
+// subdirectories are not returned.
 // The unary "+" keeps the planner on the file_path index: the location index
 // would walk the whole location.
 func (q *Queries) ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error) {
@@ -507,6 +512,9 @@ func (q *Queries) ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesPa
 			&i.FileExt,
 			&i.LifecycleState,
 			&i.SupersededBy,
+			&i.CameraSerial,
+			&i.CameraModel,
+			&i.CapturedAtCorrectedUnix,
 		); err != nil {
 			return nil, err
 		}

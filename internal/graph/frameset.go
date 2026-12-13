@@ -18,6 +18,19 @@ import (
 const (
 	frameOfRel       = "FRAME_OF"
 	frameSetResolver = "frame_set"
+	// flatFrameResolver names the fallback for frames outside a set folder.
+	// Its own name keeps the folder rule and the fallback from retiring each
+	// other's edges.
+	flatFrameResolver = "frame_set_flat"
+
+	// A fallback set goes to the review queue.
+	flatFrameConfidence = 0.85
+	flatFrameTier       = 2
+	flatFrameMinShots   = 3
+	// A new set starts after a pause longer than flatFrameMaxGap seconds, or
+	// flatFrameGapFactor times the chain's median gap.
+	flatFrameMaxGap    = 10 * 60
+	flatFrameGapFactor = 5
 )
 
 // FrameSetResolver groups the frames of a timelapse or panorama under the
@@ -26,6 +39,9 @@ const (
 // It proposes no candidates: electing a first frame and retiring the edges of
 // a previous one has to read and write in one writer transaction, so Engine
 // runs reconcileFrameSets for it instead.
+//
+// Frames that were ingested without their set folder are grouped by name,
+// camera and capture time (planFlatFrames), as suggestions for review.
 type FrameSetResolver struct{}
 
 func (FrameSetResolver) Name() string { return frameSetResolver }
@@ -94,6 +110,8 @@ type frameWrite struct {
 	source, target int64
 	evidence       string
 	isNew          bool
+	// flat marks a fallback edge, which is proposed rather than accepted.
+	flat bool
 }
 
 type framePlan struct {
@@ -113,6 +131,16 @@ func frameInfoOf(filePath, fileName string) (naming.FrameInfo, bool) {
 func idList(ids []int64) (string, error) {
 	b, err := json.Marshal(ids)
 	return string(b), err
+}
+
+// isFrameCandidate reports whether the node can belong to a set, by the folder
+// rule or by the fallback.
+func isFrameCandidate(filePath, fileName string) bool {
+	if _, ok := frameInfoOf(filePath, fileName); ok {
+		return true
+	}
+	_, _, ok := naming.FlatFrame(fileName)
+	return ok && !naming.IsFrameSetFolder(filepath.Base(filepath.Dir(filePath)))
 }
 
 // planFrameSets compares the FRAME_OF edges around one directory with the
@@ -262,7 +290,199 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 			}
 		}
 	}
+	planFlatFrames(&plan, at, nodes, edges, rejected, inDir)
 	return plan, nil
+}
+
+type flatFrame struct {
+	frame
+	captured int64
+}
+
+func compareFlatFrames(a, b flatFrame) int {
+	return cmp.Or(cmp.Compare(a.captured, b.captured), compareFrames(a.frame, b.frame))
+}
+
+// splitFlatChain cuts one camera's frames of one kind into sets. A set ends
+// where the numbering drops back to 1 or the camera paused.
+func splitFlatChain(chain []flatFrame) [][]flatFrame {
+	slices.SortFunc(chain, compareFlatFrames)
+	// Gaps of zero are left out of the median: a DNG and its JPG, or shots
+	// within one second, would otherwise drag it to nothing.
+	var gaps []int64
+	for i := 1; i < len(chain); i++ {
+		if gap := chain[i].captured - chain[i-1].captured; gap > 0 {
+			gaps = append(gaps, gap)
+		}
+	}
+	slices.Sort(gaps)
+	var median float64
+	if n := len(gaps); n > 0 {
+		median = float64(gaps[(n-1)/2]+gaps[n/2]) / 2
+	}
+
+	var sets [][]flatFrame
+	start := 0
+	for i := 1; i < len(chain); i++ {
+		prev, next := chain[i-1], chain[i]
+		gap := next.captured - prev.captured
+		if (next.info.Number == 1 && prev.info.Number != 1) || gap > flatFrameMaxGap ||
+			(median > 0 && float64(gap) > flatFrameGapFactor*median) {
+			sets = append(sets, chain[start:i])
+			start = i
+		}
+	}
+	if len(chain) > 0 {
+		sets = append(sets, chain[start:])
+	}
+	return sets
+}
+
+// flatFrameSets returns the sets the directory's loose frames form. A set
+// folder has none: the folder rule owns it.
+func flatFrameSets(at frameDir, nodes []sqlcgen.ListFrameDirNodesRow) [][]flatFrame {
+	if naming.IsFrameSetFolder(filepath.Base(at.dir)) {
+		return nil
+	}
+	type chainKey struct{ kind, serial, model string }
+	chains := map[chainKey][]flatFrame{}
+	for _, n := range nodes {
+		if filepath.Dir(n.FilePath) != at.dir || n.SupersededBy.Valid || n.LifecycleState == "ARCHIVED" {
+			continue
+		}
+		kind, number, ok := naming.FlatFrame(n.FileName)
+		if !ok || !n.CapturedAtCorrectedUnix.Valid {
+			continue
+		}
+		key := chainKey{kind: kind, serial: n.CameraSerial.String}
+		if key.serial == "" {
+			key.model = n.CameraModel.String
+		}
+		if key.serial == "" && key.model == "" {
+			continue
+		}
+		chains[key] = append(chains[key], flatFrame{
+			frame:    frame{node: n, info: naming.FrameInfo{Kind: kind, Number: number}},
+			captured: n.CapturedAtCorrectedUnix.Int64,
+		})
+	}
+
+	keys := slices.SortedFunc(maps.Keys(chains), func(a, b chainKey) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.serial, b.serial), cmp.Compare(a.model, b.model))
+	})
+	var sets [][]flatFrame
+	for _, key := range keys {
+		for _, set := range splitFlatChain(chains[key]) {
+			// A DNG and its JPG are one shot.
+			shots := map[int]bool{}
+			for _, f := range set {
+				shots[f.info.Number] = true
+			}
+			if len(shots) >= flatFrameMinShots {
+				sets = append(sets, set)
+			}
+		}
+	}
+	return sets
+}
+
+// planFlatFrames adds the fallback's changes to plan. It only ever writes or
+// retires its own unreviewed edges.
+func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNodesRow,
+	edges []sqlcgen.MediaEdge, rejected, inDir map[int64]bool,
+) {
+	auto := func(e sqlcgen.MediaEdge) bool {
+		return e.IsActive == 1 && e.Resolver == flatFrameResolver &&
+			(e.ReviewState == "AUTO_ACCEPTED" || e.ReviewState == "NEEDS_REVIEW")
+	}
+	type key struct{ source, target int64 }
+	existing := map[key]sqlcgen.MediaEdge{}
+	confirmedUnder := map[int64][]int64{}
+	for _, e := range edges {
+		existing[key{e.SourceNodeID, e.TargetNodeID}] = e
+		if e.ReviewState == "CONFIRMED" && e.IsActive == 1 {
+			confirmedUnder[e.TargetNodeID] = append(confirmedUnder[e.TargetNodeID], e.SourceNodeID)
+		}
+	}
+
+	wanted := map[key]bool{}
+	setOf := map[int64]int{} // 0 means "in no set"
+	// Sets with no frame to elect keep their edges, as in the folder rule.
+	unelected := map[int]bool{}
+	for i, set := range flatFrameSets(at, nodes) {
+		id := i + 1
+		var eligible []flatFrame
+		live := map[int64]bool{}
+		for _, f := range set {
+			setOf[f.node.ID] = id
+			live[f.node.ID] = f.live()
+			// A frame a person placed is never elected first.
+			if f.live() && !rejected[f.node.ID] && confirmedUnder[f.node.ID] == nil {
+				eligible = append(eligible, f)
+			}
+		}
+		if len(eligible) == 0 {
+			unelected[id] = true
+			continue
+		}
+		first := slices.MinFunc(eligible, compareFlatFrames)
+
+		targets := map[int64]bool{}
+		for _, f := range eligible {
+			targets[f.node.ID] = true
+		}
+		for _, f := range set {
+			// Confirmed under a former first frame: join the new one too.
+			inSet := func(source int64) bool { return setOf[source] == id }
+			if !rejected[f.node.ID] && slices.ContainsFunc(confirmedUnder[f.node.ID], inSet) {
+				targets[f.node.ID] = true
+			}
+		}
+		// A MISSING or TRASHED frame that is grouped moves with the set.
+		for _, e := range edges {
+			if auto(e) && setOf[e.SourceNodeID] == id && setOf[e.TargetNodeID] == id &&
+				!live[e.TargetNodeID] && !rejected[e.TargetNodeID] {
+				targets[e.TargetNodeID] = true
+			}
+		}
+		delete(targets, first.node.ID)
+
+		for _, target := range slices.Sorted(maps.Keys(targets)) {
+			k := key{first.node.ID, target}
+			wanted[k] = true
+			// A string and an int always marshal.
+			evidence, _ := json.Marshal(map[string]any{flatFrameResolver: map[string]any{
+				"kind": first.info.Kind, "frames": 1 + len(targets),
+			}})
+			old, ok := existing[k]
+			// Only the fallback's own unreviewed rows are rewritten.
+			if ok && (old.Resolver != flatFrameResolver || old.ReviewState == "CONFIRMED" || old.ReviewState == "REJECTED") {
+				continue
+			}
+			if ok && auto(old) && old.EvidenceJson == string(evidence) {
+				continue
+			}
+			plan.write = append(plan.write, frameWrite{
+				source: k.source, target: k.target, evidence: string(evidence),
+				isNew: !ok || old.IsActive == 0, flat: true,
+			})
+		}
+	}
+
+	for _, e := range edges {
+		if !auto(e) || wanted[key{e.SourceNodeID, e.TargetNodeID}] {
+			continue
+		}
+		if set := setOf[e.SourceNodeID]; unelected[set] && setOf[e.TargetNodeID] == set {
+			continue
+		}
+		plan.retire = append(plan.retire, e)
+		for _, id := range []int64{e.SourceNodeID, e.TargetNodeID} {
+			if !inDir[id] {
+				plan.elsewhere = append(plan.elsewhere, id)
+			}
+		}
+	}
 }
 
 // rejectedFrames returns the nodes a person has rejected from a set: the
@@ -315,11 +535,16 @@ func (e *Engine) applyFrameSetsTx(ctx context.Context, q *sqlcgen.Queries, at fr
 		// Unlike other resolver edges this one is not held back by an existing
 		// FINAL_EXPORT on the pair: the first frame's DNG and JPG share a stem,
 		// and the JPG still has to fold under the set.
-		edge, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
+		params := sqlcgen.UpsertMediaEdgeParams{
 			SourceNodeID: w.source, TargetNodeID: w.target, RelationshipType: frameOfRel,
 			Confidence: 1.0, Tier: 1, Resolver: frameSetResolver,
 			EvidenceJson: w.evidence, ReviewState: "AUTO_ACCEPTED",
-		})
+		}
+		if w.flat {
+			params.Confidence, params.Tier = flatFrameConfidence, flatFrameTier
+			params.Resolver, params.ReviewState = flatFrameResolver, "NEEDS_REVIEW"
+		}
+		edge, err := q.UpsertMediaEdge(ctx, params)
 		if err != nil {
 			return nil, 0, nil, fmt.Errorf("upsert frame edge %d->%d: %w", w.source, w.target, err)
 		}
@@ -353,7 +578,7 @@ func (e *Engine) reconcileFrameSets(ctx context.Context, childID int64) ([]sqlcg
 			continue
 		}
 		// Most nodes are not frames and never were: don't list their directory.
-		if _, ok := frameInfoOf(node.FilePath, node.FileName); !ok {
+		if !isFrameCandidate(node.FilePath, node.FileName) {
 			ids, err := idList([]int64{node.ID})
 			if err != nil {
 				return nil, 0, err

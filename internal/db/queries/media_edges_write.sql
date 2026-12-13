@@ -100,14 +100,16 @@ ON CONFLICT (source_node_id, target_node_id, relationship_type) DO NOTHING;
 -- The nodes whose file_path starts with a directory prefix: path_from is
 -- "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 -- LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
--- subdirectories are included; the caller compares the parent directory.
-SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by
+-- subdirectories are not returned.
+SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by,
+       camera_serial, camera_model, captured_at_corrected_unix
 FROM media_nodes
 -- The unary "+" keeps the planner on the file_path index: the location index
 -- would walk the whole location.
 WHERE +storage_location_id = sqlc.arg(storage_location_id)
   AND file_path >= sqlc.arg(path_from)
   AND file_path < sqlc.arg(path_to)
+  AND instr(substr(file_path, length(sqlc.arg(path_from)) + 1), '/') = 0
 ORDER BY id;
 
 -- name: ListFrameEdges :many
