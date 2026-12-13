@@ -20,6 +20,19 @@
       "tags": ["presentation", "check", "audit"]
     },
     {
+      "name": "assets-frame-set",
+      "path": "/assets?q=framesets",
+      "tags": ["check", "audit"],
+      "settle": "tr:has-text(\"Timelapse · 12\")"
+    },
+    {
+      "name": "asset-frame-set",
+      "path": "/assets?q=framesets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "text=TIMELAPSE_0001.JPG" }],
+      "settle": "[aria-label=\"Frame strip\"] button:nth-child(12) img"
+    },
+    {
       "name": "assets-columns",
       "path": "/assets",
       "tags": ["check", "audit"],

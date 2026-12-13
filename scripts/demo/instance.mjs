@@ -387,7 +387,9 @@ export async function startDemo({ keep = false } = {}) {
     // Let the thumbnail worker catch up before anyone looks.
     const thumbnailsDone = () =>
       waitFor(
-        async () => assetsOf(await api("/api/v1/assets?limit=500")).every((a) => a.thumbState !== "PENDING"),
+        // With companions, so a frame set's folded frames have their thumbnails too.
+        async () =>
+          assetsOf(await api("/api/v1/assets?limit=500&includeCompanions=true")).every((a) => a.thumbState !== "PENDING"),
         "thumbnails",
         undefined,
         serverAlive,
