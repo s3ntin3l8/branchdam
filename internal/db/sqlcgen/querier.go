@@ -1047,6 +1047,8 @@ type Querier interface {
 	// lifecycle state.
 	// Process .aac last so trash checks a shared audio companion after its
 	// other video parent (.lrf) has been trashed in the same cascade.
+	// For the same reason a companion with companions of its own goes first: a
+	// frame a person confirmed under an earlier first frame has both as parents.
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
@@ -1178,7 +1180,7 @@ type Querier interface {
 	// subdirectories are included; the caller compares the parent directory.
 	// The unary "+" keeps the planner on the file_path index: the location index
 	// would walk the whole location.
-	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]MediaNode, error)
+	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error)
 	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
 	// Live nodes whose stored location differs from the one their evidence

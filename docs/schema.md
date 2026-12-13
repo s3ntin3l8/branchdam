@@ -305,8 +305,9 @@ transcription because it can hold the clip's only sound.
 - It runs when a node is ingested or rebased. A lower-numbered frame arriving later moves the
   set: the old edges are deactivated (`is_active = 0`) and new ones written in one writer
   transaction.
-- A `CONFIRMED` or `REJECTED` edge is never changed. A rejected frame stays out of the set, and
-  a confirmed one stays where the person put it.
+- A `CONFIRMED` or `REJECTED` edge is never changed. A rejected frame, and any later version of
+  that file, stays out of the set. A confirmed frame is never elected first; if a new first
+  frame takes over the set, the person's edge stays and the frame also joins the new one.
 
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.

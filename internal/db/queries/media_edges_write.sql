@@ -101,7 +101,7 @@ ON CONFLICT (source_node_id, target_node_id, relationship_type) DO NOTHING;
 -- "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 -- LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
 -- subdirectories are included; the caller compares the parent directory.
-SELECT *
+SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by
 FROM media_nodes
 -- The unary "+" keeps the planner on the file_path index: the location index
 -- would walk the whole location.

@@ -384,7 +384,7 @@ func (q *Queries) ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]
 }
 
 const listFrameDirNodes = `-- name: ListFrameDirNodes :many
-SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext, size_bytes, mtime_unix, fast_hash, full_hash, phash, indexing_status, graph_status, lifecycle_state, superseded_by, original_document_id, document_id, derived_from_id, captured_at_unix, camera_model, filename_stem, first_seen_at, last_seen_at, created_at, updated_at, camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash, uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes
+SELECT id, file_path, file_name, file_ext, lifecycle_state, superseded_by
 FROM media_nodes
 WHERE +storage_location_id = ?1
   AND file_path >= ?2
@@ -398,65 +398,37 @@ type ListFrameDirNodesParams struct {
 	PathTo            string
 }
 
+type ListFrameDirNodesRow struct {
+	ID             int64
+	FilePath       string
+	FileName       string
+	FileExt        string
+	LifecycleState string
+	SupersededBy   sql.NullInt64
+}
+
 // The nodes whose file_path starts with a directory prefix: path_from is
 // "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 // LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
 // subdirectories are included; the caller compares the parent directory.
 // The unary "+" keeps the planner on the file_path index: the location index
 // would walk the whole location.
-func (q *Queries) ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]MediaNode, error) {
+func (q *Queries) ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFrameDirNodes, arg.StorageLocationID, arg.PathFrom, arg.PathTo)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MediaNode{}
+	items := []ListFrameDirNodesRow{}
 	for rows.Next() {
-		var i MediaNode
+		var i ListFrameDirNodesRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.NodeUuid,
-			&i.StorageLocationID,
 			&i.FilePath,
 			&i.FileName,
 			&i.FileExt,
-			&i.SizeBytes,
-			&i.MtimeUnix,
-			&i.FastHash,
-			&i.FullHash,
-			&i.Phash,
-			&i.IndexingStatus,
-			&i.GraphStatus,
 			&i.LifecycleState,
 			&i.SupersededBy,
-			&i.OriginalDocumentID,
-			&i.DocumentID,
-			&i.DerivedFromID,
-			&i.CapturedAtUnix,
-			&i.CameraModel,
-			&i.FilenameStem,
-			&i.FirstSeenAt,
-			&i.LastSeenAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.CameraSerial,
-			&i.LensModel,
-			&i.ThumbState,
-			&i.ThumbAttempts,
-			&i.SourcePathHash,
-			&i.UploadedByUserID,
-			&i.ThumbNextAttemptUnix,
-			&i.ThumbCapability,
-			&i.CaptureClockOffsetSeconds,
-			&i.CapturedAtCorrectedUnix,
-			&i.CameraMake,
-			&i.UploadCameraModel,
-			&i.UploadCapturedAtUnix,
-			&i.ProbeFingerprint,
-			&i.ThumbVersion,
-			&i.IngestFullHash,
-			&i.IngestFastHash,
-			&i.IngestSizeBytes,
 		); err != nil {
 			return nil, err
 		}

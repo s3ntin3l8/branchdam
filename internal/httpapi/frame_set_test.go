@@ -348,3 +348,67 @@ func TestFrameSetFollowsFirstFrameThroughTrashAndRestore(t *testing.T) {
 	assert.Equal(t, 1, f.listed(""))
 	assert.Equal(t, 3, f.listed("&includeCompanions=true"))
 }
+
+func (f *frameSetFixture) review(source, target string, confirm bool) {
+	f.t.Helper()
+	id := f.edge(source, target).ID
+	by := sql.NullString{String: "admin", Valid: true}
+	human := sql.NullString{String: "human", Valid: true}
+	require.NoError(f.t, f.database.InTx(f.t.Context(), func(q *sqlcgen.Queries) error {
+		if confirm {
+			_, err := q.ConfirmMediaEdge(f.t.Context(), sqlcgen.ConfirmMediaEdgeParams{ID: id, ReviewedBy: by, ReviewSource: human})
+			return err
+		}
+		_, err := q.RejectMediaEdge(f.t.Context(), sqlcgen.RejectMediaEdgeParams{ID: id, ReviewedBy: by, ReviewSource: human})
+		return err
+	}))
+}
+
+func TestFrameSetRejectionOutlivesItsFirstFrameAndVersion(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0005.JPG")
+	f.scan()
+	f.review("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0005.JPG", false)
+	// New content at the rejected path, and the frame it was rejected under goes.
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "001_0189/TIMELAPSE_0005.JPG"), []byte("re-exported"), 0o600))
+	require.NoError(t, os.Remove(filepath.Join(f.root, "001_0189/TIMELAPSE_0001.JPG")))
+	f.write("001_0189/TIMELAPSE_0003.JPG")
+	// The sweep marks the first frame MISSING a second after it was last seen;
+	// the scan after that one elects a new first frame.
+	time.Sleep(1100 * time.Millisecond)
+	f.scan()
+	f.scan()
+	// Still a set of 2 and 3 only, plus the rejected frame's new version loose.
+	edges := f.frameEdges(true)
+	assert.Contains(t, edges, "001_0189/TIMELAPSE_0002.JPG>001_0189/TIMELAPSE_0003.JPG")
+	five := f.node("001_0189/TIMELAPSE_0005.JPG")
+	incoming, err := f.database.Reader.ListEdgesByTarget(t.Context(), five.ID)
+	require.NoError(t, err)
+	for _, e := range incoming {
+		assert.NotEqual(t, "FRAME_OF", e.RelationshipType)
+	}
+}
+
+func TestFrameSetConfirmedFrameFollowsNewFirstFrame(t *testing.T) {
+	f := newFrameSetFixture(t)
+	// 0005 is indexed before 0002, so it has the lower node id.
+	f.write("001_0189/TIMELAPSE_0005.JPG")
+	f.scan()
+	f.write("001_0189/TIMELAPSE_0002.JPG")
+	f.scan()
+	f.review("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0005.JPG", true)
+	f.write("001_0189/TIMELAPSE_0001.JPG")
+	f.scan()
+	assert.Equal(t, "CONFIRMED", f.edge("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0005.JPG").ReviewState)
+	assert.Equal(t, 1, f.listed(""))
+
+	first := f.node("001_0189/TIMELAPSE_0001.JPG")
+	log := slog.New(slog.DiscardHandler)
+	_, err := pipeline.TrashAsset(t.Context(), f.database, f.deps.Guard, log, first.ID, false)
+	require.NoError(t, err)
+	assert.Equal(t, 0, f.listed("&includeCompanions=true"))
+	_, err = pipeline.RestoreTrashedAsset(t.Context(), f.database, f.deps.Guard, log, first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.listed(""))
+	assert.Equal(t, 3, f.listed("&includeCompanions=true"))
+}

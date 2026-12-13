@@ -39,7 +39,7 @@ func (FrameSetResolver) Resolve(context.Context, Node, Lookup) ([]Candidate, err
 // writer transaction's queries for the plan that is applied.
 type frameReader interface {
 	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
-	ListFrameDirNodes(ctx context.Context, arg sqlcgen.ListFrameDirNodesParams) ([]sqlcgen.MediaNode, error)
+	ListFrameDirNodes(ctx context.Context, arg sqlcgen.ListFrameDirNodesParams) ([]sqlcgen.ListFrameDirNodesRow, error)
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
 }
 
@@ -49,7 +49,7 @@ type frameDir struct {
 }
 
 type frame struct {
-	node sqlcgen.MediaNode
+	node sqlcgen.ListFrameDirNodesRow
 	info naming.FrameInfo
 }
 
@@ -92,12 +92,8 @@ type framePlan struct {
 
 func (p framePlan) empty() bool { return len(p.retire) == 0 && len(p.write) == 0 }
 
-func frameDirOf(n sqlcgen.MediaNode) frameDir {
-	return frameDir{location: n.StorageLocationID, dir: filepath.Dir(n.FilePath)}
-}
-
-func frameInfoOf(n sqlcgen.MediaNode) (naming.FrameInfo, bool) {
-	return naming.FrameSetMember(filepath.Base(filepath.Dir(n.FilePath)), n.FileName)
+func frameInfoOf(filePath, fileName string) (naming.FrameInfo, bool) {
+	return naming.FrameSetMember(filepath.Base(filepath.Dir(filePath)), fileName)
 }
 
 func idList(ids []int64) (string, error) {
@@ -126,7 +122,7 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 		if n.SupersededBy.Valid || n.LifecycleState == "ARCHIVED" {
 			continue
 		}
-		if info, ok := frameInfoOf(n); ok {
+		if info, ok := frameInfoOf(n.FilePath, n.FileName); ok {
 			frames[n.ID] = frame{node: n, info: info}
 		}
 	}
@@ -145,18 +141,14 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 		t, tok := frames[e.TargetNodeID]
 		return t.info.Kind, sok && tok && s.info.Kind == t.info.Kind
 	}
-	// Human decisions: a rejected frame stays out of its set, a confirmed one
-	// is already placed.
-	rejected, confirmed := map[int64]bool{}, map[int64]bool{}
+	// Human decisions. A rejected frame stays out of its set whatever became
+	// of the frame it was rejected under. A confirmed one is already placed, so
+	// it is not elected first; confirmedUnder holds its sources in this set.
+	rejected := rejectedFrames(nodes, edges)
+	confirmedUnder := map[int64][]int64{}
 	for _, e := range edges {
-		if _, ok := sameSet(e); !ok {
-			continue
-		}
-		switch {
-		case e.ReviewState == "REJECTED":
-			rejected[e.TargetNodeID] = true
-		case e.ReviewState == "CONFIRMED" && e.IsActive == 1:
-			confirmed[e.TargetNodeID] = true
+		if _, ok := sameSet(e); ok && e.ReviewState == "CONFIRMED" && e.IsActive == 1 {
+			confirmedUnder[e.TargetNodeID] = append(confirmedUnder[e.TargetNodeID], e.SourceNodeID)
 		}
 	}
 
@@ -178,7 +170,7 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 	for _, kind := range []string{"panorama", "timelapse"} {
 		var eligible []frame
 		for _, f := range frames {
-			if f.info.Kind == kind && f.live() && !rejected[f.node.ID] && !confirmed[f.node.ID] {
+			if f.info.Kind == kind && f.live() && !rejected[f.node.ID] && confirmedUnder[f.node.ID] == nil {
 				eligible = append(eligible, f)
 			}
 		}
@@ -192,12 +184,19 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 		for _, f := range eligible {
 			targets[f.node.ID] = true
 		}
+		// A frame confirmed under a former first frame also joins the new one,
+		// so that it follows the set through trash and restore.
+		for id := range confirmedUnder {
+			if frames[id].info.Kind == kind && !rejected[id] {
+				targets[id] = true
+			}
+		}
 		// A MISSING or TRASHED frame that is grouped moves with the set.
 		for _, e := range edges {
 			if k, ok := sameSet(e); !ok || k != kind || !auto(e) {
 				continue
 			}
-			if t := frames[e.TargetNodeID]; !t.live() && !rejected[t.node.ID] && !confirmed[t.node.ID] {
+			if t := frames[e.TargetNodeID]; !t.live() && !rejected[t.node.ID] {
 				targets[t.node.ID] = true
 			}
 		}
@@ -207,11 +206,6 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 		}
 
 		members := 1 + len(targets)
-		for id := range confirmed {
-			if frames[id].info.Kind == kind && id != first.node.ID && !targets[id] {
-				members++
-			}
-		}
 		for _, target := range slices.Sorted(maps.Keys(targets)) {
 			k := key{first.node.ID, target}
 			wanted[k] = true
@@ -251,6 +245,29 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 		}
 	}
 	return plan, nil
+}
+
+// rejectedFrames returns the nodes a person has rejected from a set: the
+// targets of REJECTED edges and every later version of those files.
+func rejectedFrames(nodes []sqlcgen.ListFrameDirNodesRow, edges []sqlcgen.MediaEdge) map[int64]bool {
+	rejected := map[int64]bool{}
+	for _, e := range edges {
+		if e.ReviewState == "REJECTED" {
+			rejected[e.TargetNodeID] = true
+		}
+	}
+	successor := map[int64]int64{}
+	for _, n := range nodes {
+		if n.SupersededBy.Valid {
+			successor[n.ID] = n.SupersededBy.Int64
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(rejected)) {
+		for next, ok := successor[id]; ok && !rejected[next]; next, ok = successor[next] {
+			rejected[next] = true
+		}
+	}
+	return rejected
 }
 
 // applyFrameSetsTx plans and writes one directory's frame edges inside the
@@ -313,12 +330,12 @@ func (e *Engine) reconcileFrameSets(ctx context.Context, childID int64) ([]sqlcg
 		if err != nil {
 			return nil, 0, fmt.Errorf("get frame node: %w", err)
 		}
-		at := frameDirOf(node)
+		at := frameDir{location: node.StorageLocationID, dir: filepath.Dir(node.FilePath)}
 		if seen[at] {
 			continue
 		}
 		// Most nodes are not frames and never were: don't list their directory.
-		if _, ok := frameInfoOf(node); !ok {
+		if _, ok := frameInfoOf(node.FilePath, node.FileName); !ok {
 			ids, err := idList([]int64{node.ID})
 			if err != nil {
 				return nil, 0, err
