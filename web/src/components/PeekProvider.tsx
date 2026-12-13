@@ -32,7 +32,11 @@ export default function PeekProvider({ children }: { children: ReactNode }) {
     // Only where the focus would be lost: not from what was clicked instead.
     const focused = document.activeElement;
     if (peek.pinned && (focused === document.body || dialogRef.current?.contains(focused))) {
-      if (peek.returnTo?.isConnected) peek.returnTo.focus({ preventScroll: true });
+      // A refresh can move a tile to another row, which renders it anew.
+      const target = peek.returnTo?.isConnected
+        ? peek.returnTo
+        : document.querySelector<HTMLElement>(`[data-asset-id="${peek.asset.id}"]`);
+      target?.focus({ preventScroll: true });
     }
   }, [show]);
 
@@ -48,6 +52,12 @@ export default function PeekProvider({ children }: { children: ReactNode }) {
         if (peek?.asset.id !== request.asset.id) show({ ...request, pinned: true });
         else if (peek.pinned) close();
         else show({ ...peek, returnTo: request.returnTo, pinned: true });
+      },
+      refresh: (asset) => {
+        const peek = current.current;
+        if (peek?.asset.id !== asset.id || peek.asset === asset) return;
+        current.current = { ...peek, asset };
+        setOpen(current.current);
       },
       enter: (anchor) => {
         if (current.current?.anchor === anchor) clearTimeout(closing.current);

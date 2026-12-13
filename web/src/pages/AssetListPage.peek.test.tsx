@@ -68,10 +68,14 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "connection");
 });
 
-async function renderPage(assets: Asset[], view: "grid" | "table" = "grid") {
+async function renderPage(
+  assets: Asset[],
+  view: "grid" | "table" = "grid",
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   vi.mocked(api.listAssets).mockResolvedValue({ assets, total: assets.length });
   const utils = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/assets?view=${view}&sections=none`]}>
         <AssetListPage />
       </MemoryRouter>
@@ -236,6 +240,26 @@ describe("asset peek", () => {
     fireEvent.click(button("clip1.mp4"));
     fireEvent.error(document.querySelector("video")!);
     expect(screen.getByRole("img", { name: "clip1.mp4" })).toHaveAttribute("src", "/api/v1/assets/1/thumbnail");
+  });
+
+  it("follows a refreshed row and finds the focus a re-rowed tile had", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await renderPage([video(1)], "grid", client);
+    act(() => cell("clip1.mp4").focus());
+    pressP();
+    const player = document.querySelector("video")!;
+    const old = cell("clip1.mp4");
+
+    const wide = [2, 3, 4, 5, 6, 7].map((id) => asset(id, { displayWidth: 9000 }));
+    const rows = [...wide, video(1, { rating: "3", fullHash: "new" })];
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: rows, total: rows.length });
+    await act(() => client.invalidateQueries({ queryKey: ["assets"] }));
+    await waitFor(() => expect(peek()).toHaveTextContent("★ 3"));
+    expect(document.querySelector("video")).toBe(player);
+    expect(old.isConnected).toBe(false);
+
+    escape();
+    expect(cell("clip1.mp4")).toHaveFocus();
   });
 
   it("shows the fields the asset has and fetches it once", async () => {

@@ -21,6 +21,8 @@ export interface PeekController {
   // The pointer entered or left the anchor.
   enter: (anchor: HTMLElement) => void;
   leave: (anchor: HTMLElement) => void;
+  // The list's row for an asset changed.
+  refresh: (asset: Asset) => void;
 }
 
 export const PeekContext = createContext<PeekController | null>(null);
@@ -51,6 +53,8 @@ export function usePeekTrigger(asset: Asset) {
     },
     [peek],
   );
+
+  useEffect(() => peek?.refresh(asset), [peek, asset]);
 
   if (!peek) return null;
   return {

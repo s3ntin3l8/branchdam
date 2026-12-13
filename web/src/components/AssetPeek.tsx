@@ -129,7 +129,9 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
     return { size, place: placePeek(rect, size, { width: window.innerWidth, height: window.innerHeight }, list) };
   });
   const [videoFailed, setVideoFailed] = useState(false);
-  const source = previewSource(asset);
+  // Fixed at open, so a refreshed row doesn't restart the download.
+  const [source] = useState(() => previewSource(asset));
+  const [startMs] = useState(() => matchStartMs(asset));
   const poster = asset.thumbState === "READY" ? api.thumbnailUrl(asset.id, thumbnailVersion(asset)) : undefined;
 
   useEffect(() => {
@@ -156,7 +158,7 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
       <div className="flex justify-center bg-neutral-950">
         <div data-testid="asset-peek-media" style={{ width: size.mediaWidth, height: size.mediaHeight }}>
           {source.kind === "video" && !videoFailed ? (
-            <PeekVideo src={source.url} poster={poster} startMs={matchStartMs(asset)} onError={() => setVideoFailed(true)} />
+            <PeekVideo src={source.url} poster={poster} startMs={startMs} onError={() => setVideoFailed(true)} />
           ) : (
             <Thumbnail
               assetId={asset.id}
