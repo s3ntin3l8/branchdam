@@ -1,0 +1,339 @@
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/s3ntin3l8/branchdam/internal/db"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
+)
+
+const (
+	resultFirstFrame = "001_0189/TIMELAPSE_0001.JPG"
+	resultVideo      = "DJI_001/DJI_20260816125900_0189_D.MP4"
+	// A counter that is not the set folder's.
+	otherVideo = "DJI_001/DJI_20260816125900_0042_D.MP4"
+)
+
+type resultFixture struct {
+	t        *testing.T
+	database *db.DB
+	deps     ScanDeps
+	loc      storage.Location
+	root     string
+}
+
+func newResultFixture(t *testing.T) *resultFixture {
+	t.Helper()
+	exiftoolDouble(t) // before scanTestDeps' probe.New() resolves exiftool
+	database := openTestDB(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	locationID := seedPipelineLocation(t, database, root)
+	deps := scanTestDeps(t, database, root, locationID)
+	require.True(t, deps.Prober.HasExiftool())
+	deps.Engine = graph.NewEngine(database, nil,
+		graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{},
+		graph.HeuristicSpatialTemporalResolver{}, graph.FrameSetResolver{}, graph.FrameSetResultResolver{})
+	return &resultFixture{
+		t: t, database: database, deps: deps, root: root,
+		loc: storage.Location{ID: locationID, Name: "test-export", RootPath: root, Tier: "TIER2_EXPORTS"},
+	}
+}
+
+// shot writes a file that serial captured at second past 12:00:00.
+func (f *resultFixture) shot(rel, serial string, second int) {
+	f.t.Helper()
+	full := filepath.Join(f.root, rel)
+	require.NoError(f.t, os.MkdirAll(filepath.Dir(full), 0o755))
+	writeFile(f.t, full, fmt.Sprintf(
+		"EXIF:SerialNumber=%s\nEXIF:Model=DJI Pocket 3\nEXIF:DateTimeOriginal=2026:08:16 12:%02d:%02d\nFile:Comment=%s\n",
+		serial, second/60, second%60, rel))
+}
+
+// frames writes a five-frame set whose last frame is taken at second 40.
+func (f *resultFixture) frames(folder, prefix string) {
+	f.t.Helper()
+	for i := 1; i <= 5; i++ {
+		f.shot(fmt.Sprintf("%s/%s_%04d.JPG", folder, prefix, i), "OSMO-1", i*10-10)
+	}
+}
+
+func (f *resultFixture) scan() {
+	f.t.Helper()
+	id, err := RunScan(context.Background(), f.deps, f.loc)
+	require.NoError(f.t, err)
+	require.Equal(f.t, "COMPLETED", waitJobDone(f.t, f.database, id).State)
+}
+
+func (f *resultFixture) node(rel string) sqlcgen.MediaNode {
+	f.t.Helper()
+	return mustGetLiveNode(f.t, f.database, filepath.Join(f.root, rel))
+}
+
+// results returns the active FINAL_EXPORT edges as
+// "source>target STATE confidence".
+func (f *resultFixture) results() []string {
+	f.t.Helper()
+	out := []string{}
+	rows, err := f.database.Reader.ListEdgesTouchingNodes(context.Background(), f.allIDs())
+	require.NoError(f.t, err)
+	for _, e := range rows {
+		if e.RelationshipType != "FINAL_EXPORT" || e.IsActive != 1 {
+			continue
+		}
+		rel := func(id int64) string {
+			n, err := f.database.Reader.GetMediaNodeByID(context.Background(), id)
+			require.NoError(f.t, err)
+			r, err := filepath.Rel(f.root, n.FilePath)
+			require.NoError(f.t, err)
+			return r
+		}
+		out = append(out, fmt.Sprintf("%s>%s %s %.2f", rel(e.SourceNodeID), rel(e.TargetNodeID), e.ReviewState, e.Confidence))
+	}
+	return out
+}
+
+func (f *resultFixture) allIDs() string {
+	f.t.Helper()
+	rows, err := f.database.Reader.ListFrameDirNodes(context.Background(), sqlcgen.ListFrameDirNodesParams{
+		StorageLocationID: f.loc.ID, PathFrom: f.root + "/", PathTo: f.root + "0",
+	})
+	require.NoError(f.t, err)
+	ids := "["
+	for i, r := range rows {
+		if i > 0 {
+			ids += ","
+		}
+		ids += fmt.Sprint(r.ID)
+	}
+	return ids + "]"
+}
+
+func edgeTo(video, rest string) []string {
+	return []string{resultFirstFrame + ">" + video + " " + rest}
+}
+
+func TestFrameSetResultMatchingCounterIsAccepted(t *testing.T) {
+	f := newResultFixture(t)
+	f.frames("001_0189", "TIMELAPSE")
+	f.shot(resultVideo, "OSMO-1", 70)
+	f.scan()
+
+	assert.Equal(t, edgeTo(resultVideo, "AUTO_ACCEPTED 0.95"), f.results())
+	assert.Equal(t, "LINKED", f.node(resultVideo).GraphStatus)
+
+	// A settled result is not rewritten by a rescan.
+	before, err := f.database.Reader.ListEdgesByTarget(context.Background(), f.node(resultVideo).ID)
+	require.NoError(t, err)
+	f.scan()
+	after, err := f.database.Reader.ListEdgesByTarget(context.Background(), f.node(resultVideo).ID)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestFrameSetResultWithoutCounterGoesToReview(t *testing.T) {
+	f := newResultFixture(t)
+	f.frames("001_0189", "TIMELAPSE")
+	f.shot(otherVideo, "OSMO-1", 70)
+	f.scan()
+	assert.Equal(t, edgeTo(otherVideo, "NEEDS_REVIEW 0.75"), f.results())
+	assert.Equal(t, "NEEDS_REVIEW", f.node(otherVideo).GraphStatus)
+}
+
+func TestFrameSetResultNeedsSameCameraAndWindow(t *testing.T) {
+	f := newResultFixture(t)
+	f.frames("001_0189", "TIMELAPSE")
+	f.shot(resultVideo, "OSMO-2", 70)
+	f.shot("DJI_001/late.MP4", "OSMO-1", 40+601)
+	// A still is no timelapse result.
+	f.shot("DJI_001/photo.JPG", "OSMO-1", 70)
+	f.scan()
+	assert.Empty(t, f.results())
+}
+
+func TestFrameSetResultKeepsOnlyTheBest(t *testing.T) {
+	for name, order := range map[string][]string{
+		"better first": {resultVideo, otherVideo},
+		"worse first":  {otherVideo, resultVideo},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newResultFixture(t)
+			f.frames("001_0189", "TIMELAPSE")
+			for _, v := range order {
+				f.shot(v, "OSMO-1", 70)
+				f.scan()
+			}
+			assert.Equal(t, edgeTo(resultVideo, "AUTO_ACCEPTED 0.95"), f.results())
+			loser := f.node(otherVideo)
+			assert.Equal(t, "UNLINKED", loser.GraphStatus)
+		})
+	}
+}
+
+func TestFrameSetResultVideoBeforeFrames(t *testing.T) {
+	f := newResultFixture(t)
+	f.shot(resultVideo, "OSMO-1", 70)
+	f.scan()
+	assert.Empty(t, f.results())
+	f.frames("001_0189", "TIMELAPSE")
+	f.scan()
+	assert.Equal(t, edgeTo(resultVideo, "AUTO_ACCEPTED 0.95"), f.results())
+}
+
+// Resolving the video alone has to find the set: in a scan, a later frame
+// rescan would hide a video path that finds nothing.
+func TestFrameSetResultFromTheResultAlone(t *testing.T) {
+	f := newResultFixture(t)
+	withResult := f.deps.Engine
+	f.deps.Engine = graph.NewEngine(f.database, nil, graph.FrameSetResolver{})
+	f.frames("001_0189", "TIMELAPSE")
+	f.shot(resultVideo, "OSMO-1", 70)
+	f.scan()
+	require.Empty(t, f.results())
+
+	_, _, err := withResult.ResolveAndCommit(context.Background(), toGraphNode(f.node(resultVideo)))
+	require.NoError(t, err)
+	assert.Equal(t, edgeTo(resultVideo, "AUTO_ACCEPTED 0.95"), f.results())
+}
+
+func TestFrameSetResultHumanDecisionsWin(t *testing.T) {
+	human := sql.NullString{String: "human", Valid: true}
+	decide := func(t *testing.T, f *resultFixture, confirm bool) {
+		t.Helper()
+		edges, err := f.database.Reader.ListEdgesByTarget(context.Background(), f.node(otherVideo).ID)
+		require.NoError(t, err)
+		require.Len(t, edges, 1)
+		require.NoError(t, f.database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			if confirm {
+				_, err := q.ConfirmMediaEdge(context.Background(), sqlcgen.ConfirmMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human})
+				return err
+			}
+			_, err := q.RejectMediaEdge(context.Background(), sqlcgen.RejectMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human})
+			return err
+		}))
+	}
+	setup := func(t *testing.T) *resultFixture {
+		t.Helper()
+		f := newResultFixture(t)
+		f.frames("001_0189", "TIMELAPSE")
+		f.shot(otherVideo, "OSMO-1", 70)
+		f.scan()
+		return f
+	}
+
+	t.Run("confirmed result is not displaced", func(t *testing.T) {
+		f := setup(t)
+		decide(t, f, true)
+		f.shot(resultVideo, "OSMO-1", 70)
+		f.scan()
+		assert.Equal(t, edgeTo(otherVideo, "CONFIRMED 0.75"), f.results())
+	})
+
+	t.Run("rejected result is not proposed again", func(t *testing.T) {
+		f := setup(t)
+		decide(t, f, false)
+		f.scan()
+		assert.Equal(t, edgeTo(otherVideo, "REJECTED 0.75"), f.results())
+		f.shot(resultVideo, "OSMO-1", 90)
+		f.scan()
+		assert.ElementsMatch(t, append(edgeTo(otherVideo, "REJECTED 0.75"), edgeTo(resultVideo, "AUTO_ACCEPTED 0.95")...), f.results())
+	})
+}
+
+func TestFrameSetResultFollowsANewFirstFrame(t *testing.T) {
+	f := newResultFixture(t)
+	f.shot("001_0189/TIMELAPSE_0002.JPG", "OSMO-1", 10)
+	f.shot("001_0189/TIMELAPSE_0003.JPG", "OSMO-1", 20)
+	f.shot(resultVideo, "OSMO-1", 70)
+	f.scan()
+	require.Len(t, f.results(), 1)
+	f.shot(resultFirstFrame, "OSMO-1", 0)
+	f.scan()
+	got := f.results()
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], resultFirstFrame+">"+resultVideo)
+}
+
+// A first frame that goes missing, or is replaced by a new version, keeps its
+// say: its rejection and confirmation hold for the set, and its own link is
+// retired.
+func TestFrameSetResultSurvivesALostFirstFrame(t *testing.T) {
+	human := sql.NullString{String: "human", Valid: true}
+	for name, lose := range map[string]func(f *resultFixture){
+		"missing": func(f *resultFixture) {
+			require.NoError(f.t, os.Remove(filepath.Join(f.root, resultFirstFrame)))
+		},
+		"new version": func(f *resultFixture) {
+			f.shot(resultFirstFrame, "OSMO-1", 1)
+		},
+	} {
+		for _, decision := range []string{"none", "confirm", "reject"} {
+			t.Run(name+" "+decision, func(t *testing.T) {
+				f := newResultFixture(t)
+				f.frames("001_0189", "TIMELAPSE")
+				f.shot(otherVideo, "OSMO-1", 70)
+				f.scan()
+				video := f.node(otherVideo)
+				edges, err := f.database.Reader.ListEdgesByTarget(context.Background(), video.ID)
+				require.NoError(t, err)
+				require.Len(t, edges, 1)
+				require.NoError(t, f.database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+					var err error
+					switch decision {
+					case "confirm":
+						_, err = q.ConfirmMediaEdge(context.Background(), sqlcgen.ConfirmMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human})
+					case "reject":
+						_, err = q.RejectMediaEdge(context.Background(), sqlcgen.RejectMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human})
+					}
+					return err
+				}))
+
+				lose(f)
+				f.scan()
+				f.scan()
+
+				edges, err = f.database.Reader.ListEdgesByTarget(context.Background(), video.ID)
+				require.NoError(t, err)
+				active := 0
+				for _, e := range edges {
+					if e.IsActive == 1 {
+						active++
+					}
+				}
+				assert.Equal(t, 1, active, "one link to the video: %v", f.results())
+				if decision != "none" {
+					assert.Len(t, f.results(), 1, "the decision holds: %v", f.results())
+				}
+			})
+		}
+	}
+}
+
+func TestFrameSetResultPanoramaStill(t *testing.T) {
+	f := newResultFixture(t)
+	f.frames("001_0023", "PANO")
+	stitched := "DJI_001/DJI_20260816125900_0023_D.JPG"
+	f.shot(stitched, "OSMO-1", 70)
+	// A panorama does not render to a video.
+	f.shot(resultVideo, "OSMO-1", 70)
+	f.scan()
+	assert.Equal(t, []string{"001_0023/PANO_0001.JPG>" + stitched + " AUTO_ACCEPTED 0.95"}, f.results())
+
+	frameEdges, err := f.database.Reader.ListFrameEdges(context.Background(), f.allIDs())
+	require.NoError(t, err)
+	require.Len(t, frameEdges, 4)
+	for _, e := range frameEdges {
+		assert.NotEqual(t, f.node(stitched).ID, e.SourceNodeID)
+		assert.NotEqual(t, f.node(stitched).ID, e.TargetNodeID)
+	}
+}

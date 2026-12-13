@@ -1342,3 +1342,37 @@ func TestExecuteRejectsOnDiskFailuresWithoutWriterLock(t *testing.T) {
 		t.Fatalf("results = %+v, want ErrAncestorUnreachable without touching the writer", results)
 	}
 }
+
+// The camera's rendered timelapse video is an original: its link to the set's
+// verified first frame never authorizes deleting it.
+func TestPlanNeverPrunesAFrameSetResult(t *testing.T) {
+	database := openTestDB(t)
+	tier1ID := seedLocation(t, database, "t1", t.TempDir(), "TIER1_LOCAL_SCRATCH", false, true)
+	tier3ID := seedLocation(t, database, "t3", t.TempDir(), "TIER3_MASTER_ARCHIVE", true, false)
+	frame := seedNode(t, database, nodeSpec{locationID: tier3ID, path: "/archive/001_0189/TIMELAPSE_0001.JPG", mtimeUnix: oldMtime, fullHash: hash64("frame")})
+	video := seedNode(t, database, nodeSpec{locationID: tier1ID, path: "/scratch/DJI_20260816125900_0189_D.MP4", mtimeUnix: oldMtime})
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		_, err := q.UpsertMediaEdge(context.Background(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: frame.ID, TargetNodeID: video.ID, RelationshipType: "FINAL_EXPORT",
+			Confidence: 0.95, Tier: 3, Resolver: "frame_set_result", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("seed edge: %v", err)
+	}
+
+	got, err := Plan(context.Background(), database.Reader, tier1ID, cutoffUnix)
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("Plan = %+v, want nothing", got)
+	}
+	ancestors, err := database.Reader.ListVerifiedTier3Ancestors(context.Background(), video.ID)
+	if err != nil {
+		t.Fatalf("ListVerifiedTier3Ancestors: %v", err)
+	}
+	if len(ancestors) != 0 {
+		t.Fatalf("ancestors = %+v, want none", ancestors)
+	}
+}

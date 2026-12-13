@@ -324,7 +324,7 @@ func main() {
 	settingsStore.Subscribe(func(newCfg *config.Config) {
 		sidecarResolver.SetRewrites(newCfg.PathRewrites)
 	})
-	engine := graph.NewEngine(database, log, sidecarResolver, graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{}, graph.HeuristicSpatialTemporalResolver{}, graph.FrameSetResolver{})
+	engine := graph.NewEngine(database, log, sidecarResolver, graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{}, graph.HeuristicSpatialTemporalResolver{}, graph.FrameSetResolver{}, graph.FrameSetResultResolver{})
 	// CLIP-assisted lineage proposals (graph.clipLineage, off by default)
 	// score against smart search's in-memory index, so it exists from here.
 	smartIndex := smartsearch.NewIndex()

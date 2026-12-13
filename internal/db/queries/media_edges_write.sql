@@ -127,3 +127,47 @@ SET is_active = 0, updated_at = unixepoch()
 WHERE id = ?1
   AND relationship_type = 'FRAME_OF'
   AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW');
+
+-- name: ListEdgesTouchingNodes :many
+-- Every edge, in any state, from or to one of node_ids (a JSON array).
+SELECT *
+FROM media_edges
+WHERE source_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+   OR target_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+ORDER BY id;
+
+-- name: ListFrameSetSourcesInWindow :many
+-- The sources of the frame sets with a frame captured between from_unix and
+-- to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
+-- again and shifts the ones after it.
+WITH shot AS (
+  SELECT id
+  FROM media_nodes
+  WHERE captured_at_corrected_unix BETWEEN sqlc.arg(from_unix) AND sqlc.arg(to_unix)
+)
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.target_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+UNION
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.source_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+ORDER BY 1;
+
+-- name: LastCaptureUnix :one
+-- The latest corrected capture time among node_ids (a JSON array), 0 if none
+-- has one.
+SELECT CAST(COALESCE(MAX(captured_at_corrected_unix), 0) AS INTEGER) AS last_unix
+FROM media_nodes
+WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
+
+-- name: DeactivateFrameSetResultEdge :exec
+-- Retires a resolver-written frame-set result edge when the set has a better
+-- result or a new first frame. A human decision is never touched.
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id = ?1
+  AND resolver = 'frame_set_result'
+  AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW');
