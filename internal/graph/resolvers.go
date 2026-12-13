@@ -809,6 +809,7 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 		historyPaths = append(historyPaths, rewritten)
 	}
 	historyPaths = append(historyPaths, rawPath)
+	sawAmbiguous := false
 	for _, p := range historyPaths {
 		nodes, err := lookup.ByPreviousPath(ctx, p)
 		if err != nil {
@@ -830,8 +831,12 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 				"previous_path", p,
 				"candidate_count", len(matches),
 			)
-			return nil
+			sawAmbiguous = true
+			continue
 		}
+	}
+	if sawAmbiguous {
+		return nil
 	}
 
 	// 4. Fallback matching by filename (basename)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
@@ -165,5 +166,84 @@ func TestProjectSidecarResolver_AmbiguousPreviousPathSkipsWithWarning(t *testing
 	}
 	if !strings.Contains(logBuf.String(), "ambiguous previous-path reference match skipped") {
 		t.Errorf("expected ambiguous previous-path warning log, got: %s", logBuf.String())
+	}
+}
+
+func TestProjectSidecarResolver_AmbiguousRewrittenHistoryFallsBackToRawHistory(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	locID := seedPathHistoryLocation(t, database, root)
+
+	scratchPath := filepath.Join(root, "scratch", "inbox", "A.mp4")
+	archivePath := filepath.Join(root, "archive", "inbox", "A.mp4")
+	pathX := filepath.Join(root, "final", "X.mp4")
+	pathY := filepath.Join(root, "final", "Y.mp4")
+
+	var nodeXID int64
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		nodeX, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          uuid.NewString(),
+			StorageLocationID: locID,
+			FilePath:          pathX,
+			FileName:          "X.mp4",
+			FileExt:           "mp4",
+			LifecycleState:    "ACTIVE",
+			GraphStatus:       "UNLINKED",
+			IndexingStatus:    "INDEXED_SHALLOW",
+		})
+		if err != nil {
+			return err
+		}
+		nodeXID = nodeX.ID
+		if err := db.RecordNodePathHistory(ctx, q, nodeX.ID, scratchPath, archivePath); err != nil {
+			return err
+		}
+		if err := db.RecordNodePathHistory(ctx, q, nodeX.ID, archivePath, pathX); err != nil {
+			return err
+		}
+
+		nodeY, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          uuid.NewString(),
+			StorageLocationID: locID,
+			FilePath:          pathY,
+			FileName:          "Y.mp4",
+			FileExt:           "mp4",
+			LifecycleState:    "ACTIVE",
+			GraphStatus:       "UNLINKED",
+			IndexingStatus:    "INDEXED_SHALLOW",
+		})
+		if err != nil {
+			return err
+		}
+		return db.RecordNodePathHistory(ctx, q, nodeY.ID, archivePath, pathY)
+	}); err != nil {
+		t.Fatalf("seed nodes: %v", err)
+	}
+
+	damPath := filepath.Join(root, "edit.dam.json")
+	content := fmt.Sprintf(`{"version":"1.0","project_name":"Test","media_references":[{"raw_path":%q,"role":"media"}]}`, scratchPath)
+	if err := os.WriteFile(damPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write dam.json: %v", err)
+	}
+
+	var logBuf bytes.Buffer
+	oldLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	defer slog.SetDefault(oldLogger)
+
+	rewrites := []config.PathRewrite{
+		{From: filepath.Join(root, "scratch"), To: filepath.Join(root, "archive")},
+	}
+	resolver := NewProjectSidecarResolver(rewrites)
+	candidates, err := resolver.Resolve(ctx, Node{ID: 9999, FilePath: damPath, FileName: "edit.dam.json", FileExt: "dam.json"}, NewLookup(database.Reader))
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(candidates) != 1 || candidates[0].ParentID != nodeXID {
+		t.Fatalf("got candidates %+v, want 1 candidate with ParentID=%d", candidates, nodeXID)
+	}
+	if !strings.Contains(logBuf.String(), "ambiguous previous-path reference match skipped") {
+		t.Errorf("expected ambiguous previous-path warning for rewritten path, got: %s", logBuf.String())
 	}
 }

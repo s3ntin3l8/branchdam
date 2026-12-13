@@ -148,9 +148,8 @@ func (l *dbLookup) ByPath(ctx context.Context, filePath string) (*Node, error) {
 	return &n, nil
 }
 
-// PreviousPathCandidateCap bounds ListLiveNodesByPreviousPath's result set.
-const PreviousPathCandidateCap = 500
-const previousPathCandidateCap = PreviousPathCandidateCap
+// previousPathCandidateCap bounds ListLiveNodesByPreviousPath's result set.
+const previousPathCandidateCap = 500
 
 func (l *dbLookup) ByPreviousPath(ctx context.Context, filePath string) ([]Node, error) {
 	if filePath == "" {
