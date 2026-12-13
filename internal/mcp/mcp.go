@@ -62,7 +62,7 @@ type SearchAssetsInput struct {
 	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
 	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) folded under a live parent"`
 	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
-	Sort                 string   `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality (best quality score first, for culling; unscored assets last)"`
+	Sort                 string   `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc, size_asc, size_desc, camera_asc, camera_desc or quality (best quality score first, for culling; unscored assets last)"`
 	Tag                  string   `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
 	Person               string   `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
 	Location             string   `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
@@ -125,7 +125,7 @@ type SuggestFaceNameInput struct {
 // prompt, full-text ranking when available for a saved q, or newest.
 type CollectionAssetsInput struct {
 	ID     int64  `json:"id" jsonschema:"collection id; see list_collections"`
-	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance, name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc or quality. Omit or leave blank for semantic relevance with a saved smart prompt, full-text ranking when available for a saved q, or newest otherwise."`
+	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance, name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc, size_asc, size_desc, camera_asc, camera_desc or quality. Omit or leave blank for semantic relevance with a saved smart prompt, full-text ranking when available for a saved q, or newest otherwise."`
 	Limit  int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }

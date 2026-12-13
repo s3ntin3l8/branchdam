@@ -1,8 +1,8 @@
 // The asset list's optional columns. The selection checkbox, thumbnail and
-// Path columns are always shown and live in AssetListPage; everything else is
+// File name columns are always shown and live in AssetListPage; everything else is
 // one entry here, in table order.
 import type { ReactNode } from "react";
-import type { Asset } from "../api/types";
+import type { Asset, AssetSort } from "../api/types";
 import { LabelCell, RatingCell, TagsCell } from "../components/AssetRowEditors";
 import { formatBytes } from "./formatBytes";
 import { formatMediaTime } from "./videoMetadata";
@@ -28,11 +28,14 @@ export interface AssetColumn {
   minWidth: number;
   // Offered and shown only while smart search is enabled.
   needsSmartSearch?: boolean;
+  sort?: AssetColumnSort;
   cellClassName?: string;
   cell: (a: Asset, ctx: AssetCellContext) => ReactNode;
 }
 
-// The always-shown columns: checkbox, thumbnail and Path.
+export type AssetColumnSort = readonly [first: AssetSort, reverse?: AssetSort];
+
+// The always-shown columns: checkbox, thumbnail and File name.
 export const FIXED_COLUMNS_MIN_WIDTH = 320;
 
 const statusColor: Record<string, string> = {
@@ -54,7 +57,7 @@ function editorProps(a: Asset, ctx: AssetCellContext) {
   return { asset: a, canEdit: ctx.canEdit && a.lifecycleState !== "ARCHIVED", onError: ctx.onEditError };
 }
 
-function capturedCell(epoch: number | undefined): ReactNode {
+function timestampCell(epoch: number | undefined): ReactNode {
   if (epoch === undefined) return "—";
   const date = new Date(epoch * 1000);
   if (!Number.isFinite(date.getTime())) return "—";
@@ -96,18 +99,29 @@ export const ASSET_COLUMNS: AssetColumn[] = [
   {
     id: "camera",
     label: "Camera",
+    sort: ["camera_asc", "camera_desc"],
     defaultVisible: true,
     minWidth: 100,
     cellClassName: "text-neutral-400",
-    cell: (a) => formatCamera(a.cameraMake, a.cameraModel),
+    cell: (a) => a.cameraModel || "—",
   },
   {
     id: "captured",
     label: "Captured",
+    sort: ["captured_desc", "captured_asc"],
     defaultVisible: true,
     minWidth: 110,
     cellClassName: "text-neutral-400",
-    cell: (a) => capturedCell(a.capturedAtUnix),
+    cell: (a) => timestampCell(a.capturedAtUnix),
+  },
+  {
+    id: "indexed",
+    label: "Indexed",
+    sort: ["created_desc", "created_asc"],
+    defaultVisible: false,
+    minWidth: 110,
+    cellClassName: "text-neutral-400",
+    cell: (a) => timestampCell(a.indexedAtUnix),
   },
   {
     id: "duration",
@@ -167,6 +181,7 @@ export const ASSET_COLUMNS: AssetColumn[] = [
   {
     id: "size",
     label: "Size",
+    sort: ["size_desc", "size_asc"],
     defaultVisible: true,
     minWidth: 70,
     cellClassName: "text-neutral-400 whitespace-nowrap tabular-nums",
@@ -206,6 +221,7 @@ export const ASSET_COLUMNS: AssetColumn[] = [
   {
     id: "quality",
     label: "Quality",
+    sort: ["quality"],
     defaultVisible: false,
     minWidth: 70,
     needsSmartSearch: true,

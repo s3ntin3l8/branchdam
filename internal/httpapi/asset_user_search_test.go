@@ -56,6 +56,7 @@ type searchNode struct {
 	lifecycle string
 	captured  sql.NullInt64
 	createdAt int64
+	size      int64
 }
 
 func seedSearchNodes(t *testing.T, srv *Server, nodes []searchNode) {
@@ -83,12 +84,16 @@ func seedSearchNodes(t *testing.T, srv *Server, nodes []searchNode) {
 		if createdAt == 0 {
 			createdAt = 1_700_000_000 + int64(i)
 		}
+		size := n.size
+		if size == 0 {
+			size = 1024
+		}
 		path := "/tmp/search-loc/" + n.name
 		if _, err := srv.db.ExecInTx(context.Background(),
 			`INSERT INTO media_nodes (node_uuid, storage_location_id, file_path, file_name, file_ext, size_bytes, mtime_unix,
 			   indexing_status, graph_status, lifecycle_state, camera_model, captured_at_unix, created_at)
-			 VALUES (?, ?, ?, ?, ?, 1024, unixepoch(), 'INDEXED_FULL', 'UNLINKED', ?, ?, ?, ?)`,
-			fmt.Sprintf("uuid-search-%d", i), locID, path, n.name, filepath.Ext(n.name), lifecycle, camera, n.captured, createdAt); err != nil {
+			 VALUES (?, ?, ?, ?, ?, ?, unixepoch(), 'INDEXED_FULL', 'UNLINKED', ?, ?, ?, ?)`,
+			fmt.Sprintf("uuid-search-%d", i), locID, path, n.name, filepath.Ext(n.name), size, lifecycle, camera, n.captured, createdAt); err != nil {
 			t.Fatalf("seed media node %s: %v", n.name, err)
 		}
 	}
@@ -215,7 +220,7 @@ func TestHandleListAssets_SortWhitelist(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.sort, func(t *testing.T) {
-			// limit=2 + offset=1 proves the ORDER BY runs before paging.
+			// limit=1 + offset=1 proves the ORDER BY runs before paging.
 			_, full := getAssets(t, srv, url.Values{"sort": {tc.sort}})
 			if got := assetNames(full); strings.Join(got, ",") != strings.Join(tc.want, ",") {
 				t.Fatalf("sort=%s: got %v, want %v", tc.sort, got, tc.want)
@@ -232,8 +237,45 @@ func TestHandleListAssets_SortWhitelist(t *testing.T) {
 		})
 	}
 
-	if code, _ := getAssets(t, srv, url.Values{"sort": {"file_path; DROP TABLE media_nodes"}}); code != http.StatusUnprocessableEntity {
+	if code, _ := getAssets(t, srv, url.Values{"sort": {"unknown"}}); code != http.StatusUnprocessableEntity {
 		t.Fatalf("unknown sort: status = %d, want 422", code)
+	}
+}
+
+func TestHandleListAssets_SizeAndCameraSorts(t *testing.T) {
+	srv, _ := newSearchTestServer(t)
+	seedSearchNodes(t, srv, []searchNode{
+		{name: "clip-sony.jpg", camera: "Sony", size: 400},
+		{name: "clip-canon.jpg", camera: "canon", size: 200},
+		{name: "clip-canon-upper.jpg", camera: "Canon", size: 400},
+		{name: "clip-no-camera.jpg", size: 100},
+		{name: "clip-empty-camera.jpg", size: 300},
+	})
+	if _, err := srv.db.ExecInTx(context.Background(), `UPDATE media_nodes SET camera_model = '' WHERE file_name = 'clip-empty-camera.jpg'`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		sort string
+		want string
+	}{
+		{"size_asc", "clip-no-camera.jpg,clip-canon.jpg,clip-empty-camera.jpg,clip-canon-upper.jpg,clip-sony.jpg"},
+		{"size_desc", "clip-canon-upper.jpg,clip-sony.jpg,clip-empty-camera.jpg,clip-canon.jpg,clip-no-camera.jpg"},
+		{"camera_asc", "clip-canon-upper.jpg,clip-canon.jpg,clip-sony.jpg,clip-empty-camera.jpg,clip-no-camera.jpg"},
+		{"camera_desc", "clip-sony.jpg,clip-canon-upper.jpg,clip-canon.jpg,clip-empty-camera.jpg,clip-no-camera.jpg"},
+	} {
+		t.Run(tc.sort, func(t *testing.T) {
+			for _, lifecycle := range []string{"", "ACTIVE"} {
+				query := url.Values{"sort": {tc.sort}, "q": {"clip"}}
+				if lifecycle != "" {
+					query.Set("lifecycleState", lifecycle)
+				}
+				code, body := getAssets(t, srv, query)
+				if got := strings.Join(assetNames(body), ","); code != http.StatusOK || got != tc.want {
+					t.Fatalf("%s: status=%d, assets=%s, want status=200 and %s", query.Encode(), code, got, tc.want)
+				}
+			}
+		})
 	}
 }
 
