@@ -86,6 +86,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/assets/facets", s.handleListAssetFacets)
 	huma.Get(api, "/api/v1/assets/groups", s.handleListAssetGroups)
 	huma.Get(api, "/api/v1/assets/{id}", s.handleGetAsset)
+	huma.Get(api, "/api/v1/assets/{id}/frames", s.handleListAssetFrames)
 	huma.Get(api, "/api/v1/assets/{id}/similar", s.handleListSimilar)
 	huma.Delete(api, "/api/v1/assets/{id}", s.handleDeleteAsset)
 	huma.Post(api, "/api/v1/assets/{id}/trash", s.handleTrashAsset)
@@ -525,6 +526,9 @@ type assetDTO struct {
 	// parent. Companion edges are active and non-rejected: PROXY_OF for
 	// .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
 	OrphanedCompanion bool `json:"orphanedCompanion"`
+	// FrameSet is set on a timelapse or panorama set's first frame, by the
+	// asset list and the single asset read.
+	FrameSet *frameSetDTO `json:"frameSet,omitempty"`
 	// DisplayWidth and DisplayHeight are the size as shown (orientation and
 	// rotation applied), and DurationSec a video's or audio file's length.
 	// Filled by the asset list only; omitted when unknown.
@@ -997,6 +1001,13 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	}
 	if err := fillAssetListFields(ctx, s.db.Reader, out.Body.Assets); err != nil {
 		return nil, huma.Error500InternalServerError("list asset fields", err)
+	}
+	listed := make([]*assetDTO, len(out.Body.Assets))
+	for i := range out.Body.Assets {
+		listed[i] = &out.Body.Assets[i]
+	}
+	if err := fillFrameSets(ctx, s.db.Reader, listed...); err != nil {
+		return nil, huma.Error500InternalServerError("list frame sets", err)
 	}
 	out.Body.Total = total
 	return out, nil
@@ -1499,6 +1510,9 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			return huma.Error500InternalServerError("check orphaned companion", err)
 		}
 		out.Body.OrphanedCompanion = orphans[node.ID]
+		if err := fillFrameSets(ctx, q, &out.Body.AssetDTO); err != nil {
+			return huma.Error500InternalServerError("get frame set", err)
+		}
 		if node.LifecycleState == "TRASHED" {
 			purged, err := q.IsNodePurged(ctx, node.ID)
 			if err != nil {
@@ -1577,6 +1591,11 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 		return nil, huma.Error500InternalServerError("get asset", err)
 	}
 
+	frameIDs, err := s.frameSetIDs(ctx, assetID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list frames", err)
+	}
+
 	trashed, trashErr := pipeline.TrashAsset(ctx, s.db, s.guard, s.log, assetID, keepExports)
 	if trashErr != nil {
 		if errors.Is(trashErr, pipeline.ErrAssetNotTrashed) {
@@ -1593,6 +1612,9 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 			"filePath":    prior.FilePath,
 			"fileName":    prior.FileName,
 			"keepExports": keepExports,
+		}
+		if len(frameIDs) > 0 {
+			details["frameAssetIds"] = frameIDs
 		}
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), auditPkg.EventAssetTrashed, "asset", strconv.FormatInt(assetID, 10), details); err != nil {
 			s.log.Warn("failed to write actor audit for asset trash", "error", err)
@@ -1630,6 +1652,10 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 
 	switch node.LifecycleState {
 	case "TRASHED":
+		frameIDs, err := s.frameSetIDs(ctx, node.ID)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list frames", err)
+		}
 		if _, restoreErr := pipeline.RestoreTrashedAsset(ctx, s.db, s.guard, s.log, in.ID); restoreErr != nil {
 			switch {
 			case errors.Is(restoreErr, pipeline.ErrAssetNotTrashed):
@@ -1648,7 +1674,7 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 				return nil, huma.Error500InternalServerError("restore trashed asset", restoreErr)
 			}
 		}
-		writeAssetRestoredAudit(s, ctx, node)
+		writeAssetRestoredAudit(s, ctx, node, frameIDs)
 
 	case "ARCHIVED":
 		if node.SupersededBy.Valid && node.SupersededBy.Int64 != 0 {
@@ -1684,7 +1710,7 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 			return nil, huma.Error500InternalServerError("restore asset", err)
 		}
 
-		writeAssetRestoredAudit(s, ctx, node)
+		writeAssetRestoredAudit(s, ctx, node, nil)
 	}
 
 	out := &RestoreAssetOutput{}
@@ -1692,7 +1718,7 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 	return out, nil
 }
 
-func writeAssetRestoredAudit(s *Server, ctx context.Context, node sqlcgen.MediaNode) {
+func writeAssetRestoredAudit(s *Server, ctx context.Context, node sqlcgen.MediaNode, frameIDs []int64) {
 	if s.audit == nil {
 		return
 	}
@@ -1700,6 +1726,9 @@ func writeAssetRestoredAudit(s *Server, ctx context.Context, node sqlcgen.MediaN
 		"assetId":  node.ID,
 		"filePath": node.FilePath,
 		"fileName": node.FileName,
+	}
+	if len(frameIDs) > 0 {
+		details["frameAssetIds"] = frameIDs
 	}
 	if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), auditPkg.EventAssetRestored, "asset", strconv.FormatInt(node.ID, 10), details); err != nil {
 		s.log.Warn("failed to write actor audit for asset restore", "error", err)

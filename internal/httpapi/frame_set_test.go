@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -411,4 +412,135 @@ func TestFrameSetConfirmedFrameFollowsNewFirstFrame(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, f.listed(""))
 	assert.Equal(t, 3, f.listed("&includeCompanions=true"))
+}
+
+func (f *frameSetFixture) send(method, path, body string) int {
+	f.t.Helper()
+	rr := httptest.NewRecorder()
+	var raw []byte
+	if body != "" {
+		raw = []byte(body)
+	}
+	f.handler.ServeHTTP(rr, withSessionCookie(method, path, f.cookie, raw))
+	return rr.Code
+}
+
+type framesBody struct {
+	Frames []assetFrameDTO `json:"frames"`
+	Total  int             `json:"total"`
+}
+
+func (b framesBody) names() []string {
+	out := []string{}
+	for _, fr := range b.Frames {
+		out = append(out, fr.FileName)
+	}
+	return out
+}
+
+func TestFrameSetAssetDTOAndFramesEndpoint(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write(
+		"001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0001.DNG",
+		"001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0002.DNG",
+		"001_0189/TIMELAPSE_0010.JPG",
+		"001_0023/PANO_0001.JPG", "001_0023/PANO_0002.JPG",
+		"plain.jpg",
+	)
+	f.scan()
+	first := f.node("001_0189/TIMELAPSE_0001.DNG")
+	pano := f.node("001_0023/PANO_0001.JPG")
+
+	var list struct {
+		Assets []assetDTO `json:"assets"`
+	}
+	f.get("/api/v1/assets?limit=100", &list)
+	sets := map[string]*frameSetDTO{}
+	for _, a := range list.Assets {
+		sets[a.FileName] = a.FrameSet
+	}
+	assert.Equal(t, map[string]*frameSetDTO{
+		"TIMELAPSE_0001.DNG": {Kind: "timelapse", FrameCount: 5},
+		"PANO_0001.JPG":      {Kind: "panorama", FrameCount: 2},
+		"plain.jpg":          nil,
+	}, sets)
+
+	var one assetDTO
+	f.get(fmt.Sprintf("/api/v1/assets/%d", first.ID), &one)
+	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 5}, one.FrameSet)
+	one = assetDTO{}
+	f.get(fmt.Sprintf("/api/v1/assets/%d", f.node("001_0189/TIMELAPSE_0002.JPG").ID), &one)
+	assert.Nil(t, one.FrameSet)
+
+	want := []string{
+		"TIMELAPSE_0001.DNG", "TIMELAPSE_0001.JPG",
+		"TIMELAPSE_0002.DNG", "TIMELAPSE_0002.JPG", "TIMELAPSE_0010.JPG",
+	}
+	var page framesBody
+	f.get(fmt.Sprintf("/api/v1/assets/%d/frames", first.ID), &page)
+	assert.Equal(t, 5, page.Total)
+	assert.Equal(t, want, page.names())
+	assert.Equal(t, first.ID, page.Frames[0].ID)
+	assert.Regexp(t, fmt.Sprintf(`^/api/v1/assets/%d/thumbnail\?v=`, first.ID), page.Frames[0].ThumbnailURL)
+	for offset, names := range map[int][]string{0: want[0:2], 2: want[2:4], 4: want[4:], 9: {}} {
+		page = framesBody{}
+		f.get(fmt.Sprintf("/api/v1/assets/%d/frames?limit=2&offset=%d", first.ID, offset), &page)
+		assert.Equal(t, names, page.names(), "offset %d", offset)
+		assert.Equal(t, 5, page.Total)
+	}
+
+	for _, id := range []int64{
+		f.node("001_0189/TIMELAPSE_0002.JPG").ID, f.node("plain.jpg").ID, 999999,
+	} {
+		assert.Equal(t, http.StatusNotFound, f.send(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/frames", id), ""), "id %d", id)
+	}
+	assert.Equal(t, http.StatusOK, f.send(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/frames", pano.ID), ""))
+}
+
+func TestFrameSetTrashAndRestoreThroughRoutes(t *testing.T) {
+	f := newFrameSetFixture(t)
+	paths := []string{"001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG"}
+	f.write(paths...)
+	f.scan()
+	nodes := []sqlcgen.MediaNode{}
+	for _, p := range paths {
+		nodes = append(nodes, f.node(p))
+	}
+	first := fmt.Sprintf("/api/v1/assets/%d", nodes[0].ID)
+
+	require.Equal(t, http.StatusOK, f.send(http.MethodPost, first+"/trash", `{"keepExports":false}`))
+	times := map[int64]bool{}
+	for _, n := range nodes {
+		got, err := f.database.Reader.GetMediaNodeByID(t.Context(), n.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "TRASHED", got.LifecycleState, n.FileName)
+		row, err := f.database.Reader.GetTrashedNodeTrashTime(t.Context(), n.NodeUuid)
+		require.NoError(t, err, n.FileName)
+		times[row.TrashedAt.Int64] = true
+	}
+	assert.Len(t, times, 1, "every frame is trashed at the same recorded time")
+
+	// The trashed set still reads as one, so the restore can name its size.
+	var one assetDTO
+	f.get(first, &one)
+	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 3}, one.FrameSet)
+
+	require.Equal(t, http.StatusOK, f.send(http.MethodPost, first+"/restore", ""))
+	for _, n := range nodes {
+		got, err := f.database.Reader.GetMediaNodeByID(t.Context(), n.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "ACTIVE", got.LifecycleState, n.FileName)
+		assert.FileExists(t, n.FilePath)
+	}
+
+	audit, err := f.database.Reader.ListActorAudit(t.Context(), sqlcgen.ListActorAuditParams{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, audit, 2)
+	for _, row := range audit {
+		var details struct {
+			FrameAssetIDs []int64 `json:"frameAssetIds"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(row.DetailsJson), &details))
+		assert.ElementsMatch(t, []int64{nodes[1].ID, nodes[2].ID}, details.FrameAssetIDs, row.Event)
+	}
 }

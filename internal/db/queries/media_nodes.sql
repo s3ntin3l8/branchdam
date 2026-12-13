@@ -1807,3 +1807,30 @@ JOIN media_nodes n ON n.id = comp.node_id
 WHERE comp.parent_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
 GROUP BY comp.parent_id;
+
+-- name: ListFrameSetMembers :many
+-- The frames of each set whose first frame is in node_ids (JSON array): the
+-- targets of its accepted FRAME_OF edges that a whole-set trash or restore
+-- moves. Under a trashed first frame those are the frames its trash took along
+-- (open trash_cascades rows), otherwise the live ones. A node that is itself
+-- folded under a live first frame heads no set of its own.
+SELECT e.source_node_id AS first_id, sqlc.embed(t)
+FROM media_edges e
+JOIN media_nodes f ON f.id = e.source_node_id
+JOIN media_nodes t ON t.id = e.target_node_id
+WHERE e.source_node_id IN (SELECT value FROM json_each(sqlc.arg(node_ids)))
+  AND e.relationship_type = 'FRAME_OF'
+  AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND ((f.lifecycle_state = 'TRASHED' AND t.lifecycle_state = 'TRASHED'
+        AND EXISTS (SELECT 1 FROM trash_cascades c
+                    WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
+                      AND c.restored_at IS NULL))
+    OR (f.lifecycle_state <> 'TRASHED' AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+  AND NOT EXISTS (SELECT 1 FROM media_edges pe
+                  JOIN media_nodes p ON p.id = pe.source_node_id
+                  WHERE pe.target_node_id = f.id
+                    AND pe.relationship_type = 'FRAME_OF'
+                    AND pe.is_active = 1
+                    AND pe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+                    AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN'));

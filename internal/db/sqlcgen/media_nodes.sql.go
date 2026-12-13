@@ -1668,6 +1668,107 @@ func (q *Queries) ListFilenameStemsForBackfill(ctx context.Context, arg ListFile
 	return items, nil
 }
 
+const listFrameSetMembers = `-- name: ListFrameSetMembers :many
+SELECT e.source_node_id AS first_id, t.id, t.node_uuid, t.storage_location_id, t.file_path, t.file_name, t.file_ext, t.size_bytes, t.mtime_unix, t.fast_hash, t.full_hash, t.phash, t.indexing_status, t.graph_status, t.lifecycle_state, t.superseded_by, t.original_document_id, t.document_id, t.derived_from_id, t.captured_at_unix, t.camera_model, t.filename_stem, t.first_seen_at, t.last_seen_at, t.created_at, t.updated_at, t.camera_serial, t.lens_model, t.thumb_state, t.thumb_attempts, t.source_path_hash, t.uploaded_by_user_id, t.thumb_next_attempt_unix, t.thumb_capability, t.capture_clock_offset_seconds, t.captured_at_corrected_unix, t.camera_make, t.upload_camera_model, t.upload_captured_at_unix, t.probe_fingerprint, t.thumb_version, t.ingest_full_hash, t.ingest_fast_hash, t.ingest_size_bytes
+FROM media_edges e
+JOIN media_nodes f ON f.id = e.source_node_id
+JOIN media_nodes t ON t.id = e.target_node_id
+WHERE e.source_node_id IN (SELECT value FROM json_each(?1))
+  AND e.relationship_type = 'FRAME_OF'
+  AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND ((f.lifecycle_state = 'TRASHED' AND t.lifecycle_state = 'TRASHED'
+        AND EXISTS (SELECT 1 FROM trash_cascades c
+                    WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
+                      AND c.restored_at IS NULL))
+    OR (f.lifecycle_state <> 'TRASHED' AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+  AND NOT EXISTS (SELECT 1 FROM media_edges pe
+                  JOIN media_nodes p ON p.id = pe.source_node_id
+                  WHERE pe.target_node_id = f.id
+                    AND pe.relationship_type = 'FRAME_OF'
+                    AND pe.is_active = 1
+                    AND pe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+                    AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+`
+
+type ListFrameSetMembersRow struct {
+	FirstID   int64
+	MediaNode MediaNode
+}
+
+// The frames of each set whose first frame is in node_ids (JSON array): the
+// targets of its accepted FRAME_OF edges that a whole-set trash or restore
+// moves. Under a trashed first frame those are the frames its trash took along
+// (open trash_cascades rows), otherwise the live ones. A node that is itself
+// folded under a live first frame heads no set of its own.
+func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameSetMembers, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFrameSetMembersRow{}
+	for rows.Next() {
+		var i ListFrameSetMembersRow
+		if err := rows.Scan(
+			&i.FirstID,
+			&i.MediaNode.ID,
+			&i.MediaNode.NodeUuid,
+			&i.MediaNode.StorageLocationID,
+			&i.MediaNode.FilePath,
+			&i.MediaNode.FileName,
+			&i.MediaNode.FileExt,
+			&i.MediaNode.SizeBytes,
+			&i.MediaNode.MtimeUnix,
+			&i.MediaNode.FastHash,
+			&i.MediaNode.FullHash,
+			&i.MediaNode.Phash,
+			&i.MediaNode.IndexingStatus,
+			&i.MediaNode.GraphStatus,
+			&i.MediaNode.LifecycleState,
+			&i.MediaNode.SupersededBy,
+			&i.MediaNode.OriginalDocumentID,
+			&i.MediaNode.DocumentID,
+			&i.MediaNode.DerivedFromID,
+			&i.MediaNode.CapturedAtUnix,
+			&i.MediaNode.CameraModel,
+			&i.MediaNode.FilenameStem,
+			&i.MediaNode.FirstSeenAt,
+			&i.MediaNode.LastSeenAt,
+			&i.MediaNode.CreatedAt,
+			&i.MediaNode.UpdatedAt,
+			&i.MediaNode.CameraSerial,
+			&i.MediaNode.LensModel,
+			&i.MediaNode.ThumbState,
+			&i.MediaNode.ThumbAttempts,
+			&i.MediaNode.SourcePathHash,
+			&i.MediaNode.UploadedByUserID,
+			&i.MediaNode.ThumbNextAttemptUnix,
+			&i.MediaNode.ThumbCapability,
+			&i.MediaNode.CaptureClockOffsetSeconds,
+			&i.MediaNode.CapturedAtCorrectedUnix,
+			&i.MediaNode.CameraMake,
+			&i.MediaNode.UploadCameraModel,
+			&i.MediaNode.UploadCapturedAtUnix,
+			&i.MediaNode.ProbeFingerprint,
+			&i.MediaNode.ThumbVersion,
+			&i.MediaNode.IngestFullHash,
+			&i.MediaNode.IngestFastHash,
+			&i.MediaNode.IngestSizeBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveNodeIDsUnderPrefix = `-- name: ListLiveNodeIDsUnderPrefix :many
 SELECT id FROM media_nodes
 WHERE file_path >= ?1 AND file_path < ?2
