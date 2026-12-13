@@ -21,6 +21,8 @@ export interface BulkSelectionBarProps {
   // False when currentFilter cannot describe the listed set.
   allowSelectAllMatching?: boolean;
   batchError: { count: number; message: string } | null;
+  // A short remark about the selection.
+  note?: string;
   onSelectAllMatching: () => void;
   onClearSelection: () => void;
   onTrashSelected: () => void;
@@ -41,6 +43,7 @@ export default function BulkSelectionBar({
   currentFilter,
   allowSelectAllMatching = true,
   batchError,
+  note,
   onSelectAllMatching,
   onClearSelection,
   onTrashSelected,
@@ -257,6 +260,11 @@ export default function BulkSelectionBar({
           <span className="font-medium text-neutral-200">
             {selectAllMatching ? `All ${totalMatching} matching selected` : `${selectedCount} selected`}
           </span>
+          {note && (
+            <span role="status" className="text-neutral-300">
+              {note}
+            </span>
+          )}
           {selectAllMatching && (
             <span className="text-neutral-400">(use Clear to change selection)</span>
           )}
