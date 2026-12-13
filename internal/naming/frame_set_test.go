@@ -136,3 +136,35 @@ func TestFrameFile(t *testing.T) {
 		}
 	}
 }
+
+func TestFlatFrame(t *testing.T) {
+	for name, want := range map[string]string{
+		"TIMELAPSE_0001.JPG":   "timelapse",
+		"timelapse_0002_1.jpg": "timelapse",
+		"PANO_0003.DNG":        "panorama",
+		"TIMELAPSE_0001.MP4":   "",
+		"TIMELAPSE_0001.xmp":   "",
+		"TIMELAPSE_001.JPG":    "",
+		"IMG_0001.JPG":         "",
+	} {
+		kind, _, ok := FlatFrame(name)
+		if kind != want || ok != (want != "") {
+			t.Errorf("FlatFrame(%q) = %q, %v, want %q", name, kind, ok, want)
+		}
+	}
+}
+
+func TestIsFrameSetFolder(t *testing.T) {
+	for folder, want := range map[string]bool{
+		"001_0189":                        true,
+		"timelapse_DJI-Pocket-3_001_0189": true,
+		"panorama_FC_3582_001_0023":       true,
+		"08":                              false,
+		"timelapse_favourites":            false,
+		"2026-08-10_DJI":                  false,
+	} {
+		if got := IsFrameSetFolder(folder); got != want {
+			t.Errorf("IsFrameSetFolder(%q) = %v, want %v", folder, got, want)
+		}
+	}
+}

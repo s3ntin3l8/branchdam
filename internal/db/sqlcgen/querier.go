@@ -1228,7 +1228,7 @@ type Querier interface {
 	// The nodes whose file_path starts with a directory prefix: path_from is
 	// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 	// LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
-	// subdirectories are included; the caller compares the parent directory.
+	// subdirectories are not returned.
 	// The unary "+" keeps the planner on the file_path index: the location index
 	// would walk the whole location.
 	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error)

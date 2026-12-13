@@ -328,6 +328,30 @@ camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source
   `REJECTED` pair is not proposed again. Both are read from every frame of the set's directory,
   so they hold when the first frame changes, goes missing or is replaced.
 
+#### Frames ingested without their set folder
+
+`FrameSetResolver` also has a fallback for loose frames, such as `2026/08/TIMELAPSE_0001.JPG` and
+`TIMELAPSE_0001_1.JPG` (a clash rename). It guesses, so its sets go to the review queue.
+
+- A candidate is a `.jpg`, `.jpeg` or `.dng` named `TIMELAPSE_NNNN` or `PANO_NNNN`, with or without
+  the `_N` clash suffix, whose parent folder is not a set folder (`NNN_NNNN` or
+  `<kind>_<model>_<NNN_NNNN>`). It needs a capture time and a camera serial or model.
+- Candidates of one kind in one directory, from one camera (serial, or model when there is no
+  serial), form a chain ordered by capture time (clock corrections applied).
+- A new set starts where the frame number drops back to 0001 (including a second, later 0001 of the
+  same file type, as after an aborted start), or the gap to the previous frame is
+  more than 10 minutes or more than 5 times the chain's median gap. Gaps of zero (a DNG and its JPG,
+  two shots in one second) do not count towards the median.
+- A set needs at least 3 frame numbers. Its first frame is the earliest live one.
+- Edges are `NEEDS_REVIEW` at confidence 0.85, resolver `frame_set_flat`, so the frames fold under
+  the first one only once confirmed. The folder rule's human review rules apply.
+- It runs on ingest, and a full rescan groups frames that are already indexed. A differential sweep
+  skips unchanged files, so it does not.
+- The fallback only rewrites or retires its own unreviewed edges; it never changes the folder
+  rule's.
+- A loose set gets no rendered-result link: `frame_set_result` needs a set folder. The face,
+  text and smart-search workers already skip its frames while the edges wait for review.
+
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.
 - Plus the `ListLiveNodesForSync` enqueue source (#55) and the `ListRemoteSyncStateByNode` sync-status read (#156).

@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -103,20 +105,24 @@ func (f *resultFixture) results() []string {
 	return out
 }
 
+// allIDs lists every node under the root, one directory at a time:
+// ListFrameDirNodes does not descend.
 func (f *resultFixture) allIDs() string {
 	f.t.Helper()
-	rows, err := f.database.Reader.ListFrameDirNodes(context.Background(), sqlcgen.ListFrameDirNodesParams{
-		StorageLocationID: f.loc.ID, PathFrom: f.root + "/", PathTo: f.root + "0",
-	})
-	require.NoError(f.t, err)
-	ids := "["
-	for i, r := range rows {
-		if i > 0 {
-			ids += ","
+	ids := []string{}
+	require.NoError(f.t, filepath.WalkDir(f.root, func(dir string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
 		}
-		ids += fmt.Sprint(r.ID)
-	}
-	return ids + "]"
+		rows, err := f.database.Reader.ListFrameDirNodes(context.Background(), sqlcgen.ListFrameDirNodesParams{
+			StorageLocationID: f.loc.ID, PathFrom: dir + "/", PathTo: dir + "0",
+		})
+		for _, r := range rows {
+			ids = append(ids, fmt.Sprint(r.ID))
+		}
+		return err
+	}))
+	return "[" + strings.Join(ids, ",") + "]"
 }
 
 func edgeTo(video, rest string) []string {

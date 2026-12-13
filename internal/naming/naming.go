@@ -231,6 +231,47 @@ func IsRenderedFrameSetFolder(folder, fileName string) bool {
 	return false
 }
 
+// flatFrameRe matches a DJI frame still wherever it sits, including the "_N"
+// an ingest appends to a clashing name.
+var flatFrameRe = regexp.MustCompile(`(?i)^(TIMELAPSE|PANO)_([0-9]{4})(_[0-9]+)?\.(jpg|jpeg|dng)$`)
+
+// FlatFrame reports whether fileName looks like a timelapse or panorama frame
+// still by its name alone, for frames ingested without their set folder.
+func FlatFrame(fileName string) (kind string, number int, ok bool) {
+	m := flatFrameRe.FindStringSubmatch(fileName)
+	if m == nil {
+		return "", 0, false
+	}
+	number, err := strconv.Atoi(m[2])
+	if err != nil {
+		return "", 0, false
+	}
+	kind = "timelapse"
+	if strings.EqualFold(m[1], "PANO") {
+		kind = "panorama"
+	}
+	return kind, number, true
+}
+
+// IsFrameSetFolder reports whether folder is a set folder by its name: a
+// camera's card folder, or the "<kind>_<model>_<card folder>" folder an upload
+// renders.
+func IsFrameSetFolder(folder string) bool {
+	for _, l := range frameSetLayouts {
+		if l.folder.MatchString(folder) {
+			return true
+		}
+		if rest, found := strings.CutPrefix(folder, l.kind+"_"); found {
+			for i := len(rest) - 1; i > 0; i-- {
+				if rest[i-1] == '_' && l.folder.MatchString(rest[i:]) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // FrameInfo identifies one frame of a timelapse or panorama set.
 type FrameInfo struct {
 	Kind string
