@@ -14,12 +14,15 @@ const BLANK_TILE_PNG = Buffer.from(
 
 export async function beforeScene({ context, scene }) {
   if (scene.name === "assets-grid-selected") {
-    // Problem markers on the narrow portrait tiles, next to their selection checkboxes.
+    // Problem markers on narrow tiles, next to their selection checkboxes. The demo's one portrait photo sorts below
+    // the rows the grid mounts for the shot, so give the first two tiles (the ones the scene selects) its shape.
     await context.route(/\/api\/v1\/assets\?/, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      const assets = body.assets.map((a) =>
-        a.displayHeight > a.displayWidth ? { ...a, graphStatus: "NEEDS_REVIEW", hasMetadataConflicts: true } : a,
+      const assets = body.assets.map((a, i) =>
+        i < 2
+          ? { ...a, displayWidth: 800, displayHeight: 1200, graphStatus: "NEEDS_REVIEW", hasMetadataConflicts: true }
+          : a,
       );
       await route.fulfill({ response, json: { ...body, assets } });
     });
