@@ -1560,6 +1560,7 @@ ORDER BY lower(ltrim(n.file_ext, '.')) = 'aac',
 // other video parent (.lrf) has been trashed in the same cascade.
 // For the same reason a companion with companions of its own goes first: a
 // frame a person confirmed under an earlier first frame has both as parents.
+// Keep the ORDER BY in sync with ListFrameSetMembers, which replays this walk.
 func (q *Queries) ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error) {
 	rows, err := q.db.QueryContext(ctx, listCompanionsOfNode, parentID)
 	if err != nil {
@@ -1655,6 +1656,134 @@ func (q *Queries) ListFilenameStemsForBackfill(ctx context.Context, arg ListFile
 	for rows.Next() {
 		var i ListFilenameStemsForBackfillRow
 		if err := rows.Scan(&i.ID, &i.FileName, &i.FilenameStem); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFrameSetMembers = `-- name: ListFrameSetMembers :many
+SELECT comp.parent_id AS first_id,
+       t.id, t.node_uuid, t.storage_location_id, t.file_path, t.file_name, t.file_ext, t.size_bytes, t.mtime_unix, t.fast_hash, t.full_hash, t.phash, t.indexing_status, t.graph_status, t.lifecycle_state, t.superseded_by, t.original_document_id, t.document_id, t.derived_from_id, t.captured_at_unix, t.camera_model, t.filename_stem, t.first_seen_at, t.last_seen_at, t.created_at, t.updated_at, t.camera_serial, t.lens_model, t.thumb_state, t.thumb_attempts, t.source_path_hash, t.uploaded_by_user_id, t.thumb_next_attempt_unix, t.thumb_capability, t.capture_clock_offset_seconds, t.captured_at_corrected_unix, t.camera_make, t.upload_camera_model, t.upload_captured_at_unix, t.probe_fingerprint, t.thumb_version, t.ingest_full_hash, t.ingest_fast_hash, t.ingest_size_bytes,
+       CAST(f.lifecycle_state = 'TRASHED' AS INTEGER) AS first_trashed,
+       CAST(EXISTS (SELECT 1 FROM media_edges e
+               WHERE e.source_node_id = f.id AND e.target_node_id = t.id
+                 AND e.relationship_type = 'FRAME_OF'
+                 AND e.is_active = 1
+                 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(EXISTS (SELECT 1 FROM trash_cascades c
+               WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
+                 AND c.restored_at IS NULL) AS INTEGER) AS cascaded,
+       CAST((SELECT json_group_array(op.id) FROM companion_nodes AS other
+             JOIN media_nodes op ON op.id = other.parent_id
+             WHERE other.node_id = t.id
+               AND other.parent_id <> f.id
+               AND op.lifecycle_state IN ('ACTIVE', 'HIDDEN')) AS TEXT) AS holders
+FROM (SELECT DISTINCT node_id, parent_id FROM companion_nodes
+      WHERE parent_id IN (SELECT value FROM json_each(?1))) AS comp
+JOIN media_nodes f ON f.id = comp.parent_id
+JOIN media_nodes t ON t.id = comp.node_id
+WHERE EXISTS (SELECT 1 FROM media_edges fe
+              WHERE fe.source_node_id = f.id
+                AND fe.relationship_type = 'FRAME_OF'
+                AND fe.is_active = 1
+                AND fe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+  AND NOT EXISTS (SELECT 1 FROM media_edges pe
+                  JOIN media_nodes p ON p.id = pe.source_node_id
+                  WHERE pe.target_node_id = f.id
+                    AND pe.relationship_type = 'FRAME_OF'
+                    AND pe.is_active = 1
+                    AND pe.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+                    AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+ORDER BY comp.parent_id,
+         lower(ltrim(t.file_ext, '.')) = 'aac',
+         EXISTS (SELECT 1 FROM companion_nodes AS own WHERE own.parent_id = t.id) DESC,
+         t.id
+`
+
+type ListFrameSetMembersRow struct {
+	FirstID      int64
+	MediaNode    MediaNode
+	FirstTrashed int64
+	IsFrame      int64
+	Cascaded     int64
+	Holders      string
+}
+
+// Every companion of each node in node_ids (JSON array) that heads a frame
+// set, in the order ListCompanionsOfNode lists them. The caller picks the
+// frames a whole-set trash or restore moves (httpapi loadFrameSets): under a
+// trashed first frame those are the cascaded frames, otherwise it replays the
+// trash walk, which needs companions that are not frames too. holders is a
+// JSON array of the companion's other live parents. A node that is itself
+// folded under a live first frame heads no set of its own.
+// Keep the ORDER BY after parent_id in sync with ListCompanionsOfNode.
+func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameSetMembers, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFrameSetMembersRow{}
+	for rows.Next() {
+		var i ListFrameSetMembersRow
+		if err := rows.Scan(
+			&i.FirstID,
+			&i.MediaNode.ID,
+			&i.MediaNode.NodeUuid,
+			&i.MediaNode.StorageLocationID,
+			&i.MediaNode.FilePath,
+			&i.MediaNode.FileName,
+			&i.MediaNode.FileExt,
+			&i.MediaNode.SizeBytes,
+			&i.MediaNode.MtimeUnix,
+			&i.MediaNode.FastHash,
+			&i.MediaNode.FullHash,
+			&i.MediaNode.Phash,
+			&i.MediaNode.IndexingStatus,
+			&i.MediaNode.GraphStatus,
+			&i.MediaNode.LifecycleState,
+			&i.MediaNode.SupersededBy,
+			&i.MediaNode.OriginalDocumentID,
+			&i.MediaNode.DocumentID,
+			&i.MediaNode.DerivedFromID,
+			&i.MediaNode.CapturedAtUnix,
+			&i.MediaNode.CameraModel,
+			&i.MediaNode.FilenameStem,
+			&i.MediaNode.FirstSeenAt,
+			&i.MediaNode.LastSeenAt,
+			&i.MediaNode.CreatedAt,
+			&i.MediaNode.UpdatedAt,
+			&i.MediaNode.CameraSerial,
+			&i.MediaNode.LensModel,
+			&i.MediaNode.ThumbState,
+			&i.MediaNode.ThumbAttempts,
+			&i.MediaNode.SourcePathHash,
+			&i.MediaNode.UploadedByUserID,
+			&i.MediaNode.ThumbNextAttemptUnix,
+			&i.MediaNode.ThumbCapability,
+			&i.MediaNode.CaptureClockOffsetSeconds,
+			&i.MediaNode.CapturedAtCorrectedUnix,
+			&i.MediaNode.CameraMake,
+			&i.MediaNode.UploadCameraModel,
+			&i.MediaNode.UploadCapturedAtUnix,
+			&i.MediaNode.ProbeFingerprint,
+			&i.MediaNode.ThumbVersion,
+			&i.MediaNode.IngestFullHash,
+			&i.MediaNode.IngestFastHash,
+			&i.MediaNode.IngestSizeBytes,
+			&i.FirstTrashed,
+			&i.IsFrame,
+			&i.Cascaded,
+			&i.Holders,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

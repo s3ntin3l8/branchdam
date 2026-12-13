@@ -26,6 +26,7 @@ import { TAG_SUGGESTIONS_ID } from "../components/AssetRowEditors";
 import { Toast } from "../components/faces";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "../components/Thumbnail";
+import FrameSetBadge from "../components/FrameSetBadge";
 import type {
   Asset,
   AssetGroup,
@@ -1767,6 +1768,7 @@ export default function AssetListPage() {
                       {a.filePath}
                     </Link>
                     {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
+                    {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
                     {a.smartMatch && isVideo(a) && (
                       <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
                         match at {formatMediaTime(a.smartMatch.frameMs)}

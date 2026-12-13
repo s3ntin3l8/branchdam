@@ -7,6 +7,7 @@ import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
+import FrameSetBadge from "./FrameSetBadge";
 import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, useGridSize, useViewRange } from "../hooks/useGridWindow";
 
 // On a narrower tile the widest problem marker would reach the checkbox, so
@@ -207,7 +208,8 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
       : a.transcriptMatch
         ? `At ${formatMediaTime(a.transcriptMatch.startMs)} · “${a.transcriptMatch.text}”`
         : undefined;
-  const companions = a.companionCount ?? 0;
+  // A set's frames are companions too; the frame set badge counts those.
+  const companions = (a.companionCount ?? 0) - (a.frameSet?.foldedCount ?? 0);
 
   // Once something is selected, a plain click toggles the tile. Modified
   // clicks still open the asset in a new tab or window.
@@ -273,6 +275,7 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
             {a.qualityScore !== undefined && <span>Quality {Math.round(a.qualityScore)}/100</span>}
           </div>
           <div className="flex justify-end gap-1 p-1 empty:hidden">
+            {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="mr-auto" />}
             {companions > 0 && (
               <span className={badge}>
                 <span aria-hidden="true">⧉ {companions}</span>

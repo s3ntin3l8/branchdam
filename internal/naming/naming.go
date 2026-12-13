@@ -267,6 +267,24 @@ func FrameSetMember(folder, fileName string) (FrameInfo, bool) {
 	return FrameInfo{Kind: kind, Folder: cardFolder, Number: number}, true
 }
 
+// FrameFile reads a set frame's kind and number from its file name alone, for
+// sets whose files do not sit in a card folder. A name renamed on a clash
+// ("PANO_0001_1.JPG") still matches.
+func FrameFile(fileName string) (kind string, number int, ok bool) {
+	// A frame's own "_0001" looks like a clash suffix, so strip one only from
+	// a name that does not match as it stands.
+	for _, name := range []string{fileName, collisionSuffixRe.ReplaceAllString(fileName, "$1")} {
+		for _, l := range frameSetLayouts {
+			if l.file.MatchString(name) {
+				_, digits, _ := strings.Cut(name, "_")
+				n, err := strconv.Atoi(digits[:4])
+				return l.kind, n, err == nil
+			}
+		}
+	}
+	return "", 0, false
+}
+
 // DefaultPathTemplate is the canonical folder and file naming template.
 const DefaultPathTemplate = "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}"
 

@@ -20,6 +20,24 @@
       "tags": ["presentation", "check", "audit"]
     },
     {
+      "name": "assets-frame-set",
+      "path": "/assets?q=framesets",
+      "tags": ["check", "audit"],
+      "settle": "tr:has-text(\"Timelapse · 12\")"
+    },
+    {
+      "name": "asset-frame-set",
+      "path": "/assets?q=framesets",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "text=TIMELAPSE_0001.JPG" },
+        { "click": "[aria-label=\"Frame 6: TIMELAPSE_0006.JPG\"]" }
+      ],
+      "settle": "[data-testid=\"asset-frame-preview\"] img",
+      "target": "[data-testid=\"frame-set-preview\"]",
+      "padding": 16
+    },
+    {
       "name": "assets-columns",
       "path": "/assets",
       "tags": ["check", "audit"],

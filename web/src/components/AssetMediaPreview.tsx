@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router";
 import { api } from "../api/client";
 import Dialog from "./Dialog";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "./Thumbnail";
 import { formatMediaTime, isPreviewableVideo } from "../lib/videoMetadata";
-import type { Asset, LineageResponse } from "../api/types";
+import type { Asset, AssetFrame, LineageResponse } from "../api/types";
 import AssetTranscriptPanel from "./AssetTranscriptPanel";
 import AssetOcrPanel from "./AssetOcrPanel";
 
@@ -12,6 +13,24 @@ interface AssetMediaPreviewProps {
   asset: Asset;
   lineage?: LineageResponse;
   startMs?: number;
+  // A frame picked from the asset's frame strip, shown in place of the asset.
+  frame?: AssetFrame;
+}
+
+// FrameImage is keyed by its URL, so a failed thumbnail doesn't stick to the
+// next frame. The box has a fixed height to keep playback from moving the page.
+function FrameImage({ frame }: { frame: AssetFrame }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    <p className="text-sm text-neutral-400">No thumbnail for {frame.fileName} yet.</p>
+  ) : (
+    <img
+      src={frame.thumbnailUrl}
+      alt={frame.fileName}
+      onError={() => setFailed(true)}
+      className="h-full w-full object-contain"
+    />
+  );
 }
 
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "svg", "avif"]);
@@ -44,7 +63,7 @@ function isFlightLog(ext: string): boolean {
   return ext.toLowerCase().replace(/^\./, "") === "srt";
 }
 
-export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMediaPreviewProps) {
+export default function AssetMediaPreview({ asset, lineage, startMs, frame }: AssetMediaPreviewProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string>();
@@ -146,7 +165,18 @@ export default function AssetMediaPreview({ asset, lineage, startMs }: AssetMedi
       )}
 
       {/* Main Media Preview Area */}
-      {isVideo ? (
+      {frame ? (
+        <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-2" data-testid="asset-frame-preview">
+          <div className="flex h-[440px] items-center justify-center">
+            <FrameImage key={frame.thumbnailUrl} frame={frame} />
+          </div>
+          <p className="mt-2 text-center text-xs text-neutral-400">
+            <Link to={`/assets/${frame.id}`} className="font-mono text-sky-400 hover:underline">
+              {frame.fileName}
+            </Link>
+          </p>
+        </div>
+      ) : isVideo ? (
         <div className="relative flex items-center justify-center overflow-hidden rounded-lg border border-neutral-800 bg-black">
           <video
             key={mediaKey}

@@ -71,6 +71,30 @@ function exif(file, tags) {
 
 const pad = (n) => String(n).padStart(2, "0");
 
+// A timelapse and a panorama in DJI card folders, which branchDAM groups into one card each. They sit in
+// the last location the demo scans, in a folder that sorts after the shoots, so they are the newest assets
+// and no other node's insert order changes. No camera, GPS or shared stem, like the grid shapes above.
+export const FRAME_SETS_DIR = "zz-framesets";
+export const FRAME_SETS = [
+  { folder: "001_0023", prefix: "PANO", frames: 5, palette: "ocean" },
+  { folder: "001_0189", prefix: "TIMELAPSE", frames: 12, palette: "dusk" },
+];
+
+function generateFrameSets(root) {
+  for (const set of FRAME_SETS) {
+    const dir = path.join(root, set.folder);
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < set.frames; i++) {
+      const file = path.join(dir, `${set.prefix}_${String(i + 1).padStart(4, "0")}.JPG`);
+      // A panorama turns, so each frame is another view; a timelapse holds one view while the light changes.
+      const pano = set.prefix === "PANO";
+      const grade = pano ? "" : `eq=brightness=${((i - set.frames / 2) * 0.025).toFixed(3)}`;
+      landscape(file, set.palette, pano ? 1600 + i : 1700, grade, "480x320");
+      exif(file, { "EXIF:DateTimeOriginal": `2026:09:20 18:${pad(i)}:00` });
+    }
+  }
+}
+
 /** Writes the whole dataset under the given storage roots; returns a summary. */
 export function generateMedia(roots) {
   const counts = { raw: 0, cameraJpeg: 0, export: 0, review: 0, project: 0, proxy: 0 };
@@ -204,6 +228,8 @@ export function generateMedia(roots) {
     path.join(socialDir, "trailhead-walkthrough.mp4"),
   ]);
   rmSync(trailStill, { force: true });
+
+  generateFrameSets(path.join(roots.projects, FRAME_SETS_DIR));
 
   // A DJI drone clip + .srt flight telemetry sidecar at an isolated coordinate
   // so it renders as a single-asset marker on /map and carries a full flight track.

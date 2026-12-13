@@ -58,22 +58,36 @@ func (f frame) live() bool {
 	return f.node.LifecycleState == "ACTIVE" || f.node.LifecycleState == "HIDDEN"
 }
 
-// compareFrames orders a set: frame number, then RAW before its JPG, then the
-// name without a clash suffix.
-func compareFrames(a, b frame) int {
-	rank := func(f frame) int {
-		if mediatype.IsRaw(f.node.FileExt) {
+// FrameOrder is what places a frame within its set.
+type FrameOrder struct {
+	Number    int
+	Ext, Name string
+	ID        int64
+}
+
+// CompareFrameOrder orders a set: frame number, then RAW before its JPG, then
+// the name without a clash suffix.
+func CompareFrameOrder(a, b FrameOrder) int {
+	rank := func(f FrameOrder) int {
+		if mediatype.IsRaw(f.Ext) {
 			return 0
 		}
 		return 1
 	}
 	return cmp.Or(
-		cmp.Compare(a.info.Number, b.info.Number),
+		cmp.Compare(a.Number, b.Number),
 		cmp.Compare(rank(a), rank(b)),
-		cmp.Compare(len(a.node.FileName), len(b.node.FileName)),
-		cmp.Compare(a.node.FileName, b.node.FileName),
-		cmp.Compare(a.node.ID, b.node.ID),
+		cmp.Compare(len(a.Name), len(b.Name)),
+		cmp.Compare(a.Name, b.Name),
+		cmp.Compare(a.ID, b.ID),
 	)
+}
+
+func compareFrames(a, b frame) int {
+	order := func(f frame) FrameOrder {
+		return FrameOrder{Number: f.info.Number, Ext: f.node.FileExt, Name: f.node.FileName, ID: f.node.ID}
+	}
+	return CompareFrameOrder(order(a), order(b))
 }
 
 type frameWrite struct {

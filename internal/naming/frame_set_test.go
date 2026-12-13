@@ -117,3 +117,22 @@ func TestFrameSetMember(t *testing.T) {
 		}
 	}
 }
+
+func TestFrameFile(t *testing.T) {
+	for name, want := range map[string]struct {
+		kind   string
+		number int
+		ok     bool
+	}{
+		"TIMELAPSE_0001.JPG": {"timelapse", 1, true},
+		"PANO_0012_1.dng":    {"panorama", 12, true},
+		"TIMELAPSE_0001.a.b": {},
+		"DSC01101.ARW":       {},
+		"PANO_0001_edit.jpg": {},
+	} {
+		kind, number, ok := FrameFile(name)
+		if kind != want.kind || number != want.number || ok != want.ok {
+			t.Errorf("FrameFile(%q) = %q, %d, %v", name, kind, number, ok)
+		}
+	}
+}
