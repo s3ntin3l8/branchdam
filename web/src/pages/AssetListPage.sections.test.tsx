@@ -10,6 +10,7 @@ import type { Asset, AssetGroup, AssetListParams } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
+    config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn(),
     listAssetGroups: vi.fn(),
     bulkAssets: vi.fn(),

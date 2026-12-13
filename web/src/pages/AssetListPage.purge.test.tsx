@@ -10,6 +10,7 @@ import type { Asset, Me } from "../api/types";
 vi.mock("../api/client", () => ({
   api: {
     me: vi.fn(),
+    config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn(),
     listUsers: vi.fn().mockResolvedValue({ users: [] }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),

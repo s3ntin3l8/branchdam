@@ -111,8 +111,25 @@ sort and selection are shared, and switching views keeps them.
 
 - `?view=grid` or `?view=table` names the view, so a shared link or a
   collection opens in the same view.
-- Without it, the browser's last choice applies (`localStorage`), then a
-  server setting (`assetList.defaultView`, a follow-up), then the table.
+- Without it, the browser's last choice applies (`localStorage`), then the
+  server setting `assetList.defaultView` (default: the table).
+
+### Server defaults
+
+Settings -> Appearance -> Asset list, or `config.yaml`'s
+[`assetList`](configuration.md#assetlist). Each value is used only where
+nothing more specific is set:
+
+| What | Order of precedence |
+|---|---|
+| View | `?view=`, the browser's last choice, `assetList.defaultView` |
+| Sections | `?sections=`, `assetList.defaultSections` |
+| Row height | the browser's stored value, `assetList.defaultRowHeightPx` |
+
+Changing a setting doesn't override a browser's stored choice. Sections are
+not stored per browser, so a new default applies to every link without
+`?sections=`. A page that needs a default loads its list once the server's
+configuration has arrived.
 
 ### Grid layout
 
@@ -134,8 +151,8 @@ sort and selection are shared, and switching views keeps them.
 ### Tile size
 
 A row-height slider with minus and plus buttons: 100 to 400 px in steps of
-20, default 180. It is stored per browser, not in the URL; a server default
-(`assetList.defaultRowHeightPx`) is a follow-up. Large rows can look soft, see
+20. It is stored per browser, not in the URL; until a browser stores one, the
+server setting `assetList.defaultRowHeightPx` applies (default 180). Large rows can look soft, see
 "Thumbnail size".
 
 ### Thumbnail size
@@ -178,8 +195,9 @@ thumbnails are regenerated in the background, at roughly 3-4x the disk space of 
 
 ### Sections
 
-A "Sections" control in the grid offers Day (the default), Month, Year, Place,
-Camera and None, kept in the URL as `?sections=`. The table has no sections.
+A "Sections" control in the grid offers Day, Month, Year, Place, Camera and
+None, kept in the URL as `?sections=`. Without it, the server setting
+`assetList.defaultSections` applies (default Day). The table has no sections.
 
 - **Relevance order** has no sections: during a "Describe it" search, with the
   relevance sort, and during a `q=` search until a capture order is picked in
@@ -265,7 +283,6 @@ focus survives.
 ### Planned
 
 - Keyboard navigation and shift-click ranges in the sectioned grid (#1081).
-- A server-wide default view, sections and row height.
 - Grouping by person, later. No grouping by collection: a collection is a
   saved filter, so grouping by it would run every filter per asset and repeat
   assets across sections.

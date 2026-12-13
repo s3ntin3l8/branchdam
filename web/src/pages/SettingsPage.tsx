@@ -39,6 +39,8 @@ import AssistantTagRevert from "../components/AssistantTagRevert";
 const SELECT_OPTIONS: Record<string, string[]> = {
   logLevel: ["debug", "info", "warn", "error"],
   "workers.fullHashPolicy": ["always", "tier3_and_collision", "never"],
+  "assetList.defaultView": ["table", "grid"],
+  "assetList.defaultSections": ["day", "month", "year", "place", "camera", "none"],
 };
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -69,6 +71,7 @@ export const GROUP_TO_CATEGORY: Record<string, string> = {
   "Trash & Retention": "maintenance",
   "Ingest & Archive": "maintenance",
   Map: "appearance",
+  "Asset list": "appearance",
   Faces: "integrations",
   "Smart search": "integrations",
   Transcription: "integrations",

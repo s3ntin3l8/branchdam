@@ -70,3 +70,12 @@ func thumbnailMaxEdge(v any) error {
 	}
 	return nil
 }
+
+// validateRowHeight accepts the asset grid's slider positions (web/src/lib/assetView.ts).
+func validateRowHeight(v any) error {
+	n, ok := v.(int)
+	if !ok || n < 100 || n > 400 || n%20 != 0 {
+		return fmt.Errorf("must be between 100 and 400 in steps of 20")
+	}
+	return nil
+}

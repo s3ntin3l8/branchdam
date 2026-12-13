@@ -10,6 +10,7 @@ import type { Asset, AssetQueryParams } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
+    config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
