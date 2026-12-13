@@ -395,6 +395,16 @@ describe("AssetListPage grid live updates", () => {
     // Stale pages are requested one after another; give them time to show.
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(offsets().length).toBeLessThanOrEqual(7);
+
+    // The allowance is used up: only a scroll that can move the grid renews it.
+    const spent = offsets().length;
+    const panel = document.body.appendChild(document.createElement("div"));
+    fireEvent.scroll(panel);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    panel.remove();
+    expect(offsets()).toHaveLength(spent);
+    fireEvent.scroll(document);
+    await waitFor(() => expect(offsets().length).toBeGreaterThan(spent));
   }, 30_000);
 
   it("ignores a page answer from before a refresh that changed nothing on screen", async () => {
