@@ -846,14 +846,14 @@ func TestWorkerPrioritizesPendingOverStaleReady(t *testing.T) {
 	}
 }
 
-func TestWorkerStaleReadyFailureKeepsOldJpegAndStampsVersion(t *testing.T) {
+// seedStaleReady seeds a READY node with an outdated thumb_version and a cached
+// JPEG, over a source path that does not exist yet.
+func seedStaleReady(t *testing.T) (*db.DB, *Cache, sqlcgen.MediaNode, []byte) {
+	t.Helper()
 	database := openWorkerTestDB(t)
 	locDir := t.TempDir()
 	locationID := seedTestLocation(t, database, locDir)
-
-	// Missing source file triggers a generation failure.
-	missingPath := filepath.Join(locDir, "gone.png")
-	node := seedTestNode(t, database, locationID, "c1", missingPath)
+	node := seedTestNode(t, database, locationID, "c1", filepath.Join(locDir, "gone.png"))
 
 	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 0)
 	oldJPEG := []byte{0xFF, 0xD8, 0xFF, 0xD9, 0x07}
@@ -867,49 +867,156 @@ func TestWorkerStaleReadyFailureKeepsOldJpegAndStampsVersion(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SetThumbState: %v", err)
 	}
+	return database, cache, node, oldJPEG
+}
+
+func TestWorkerStaleReadyRetriesAfterTransientFailure(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(now)
+	t.Cleanup(clock.Unfreeze)
+	database, cache, node, oldJPEG := seedStaleReady(t)
+	ctx := context.Background()
 
 	w := NewWorker(database, cache, nil)
-	stats1, err := w.ProcessPending(context.Background())
-	if err != nil {
-		t.Fatalf("pass 1: %v", err)
-	}
-	if stats1.Claimed != 1 || stats1.Failed != 1 || stats1.Generated != 0 {
-		t.Fatalf("pass 1 stats = %+v, want Claimed=1 Failed=1 Generated=0", stats1)
+	stats, err := w.ProcessPending(ctx)
+	if err != nil || stats.Failed != 1 || stats.Retrying != 1 {
+		t.Fatalf("failing pass = %+v, %v; want one retryable failure", stats, err)
 	}
 
-	got, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
+	// Neither the next sweep nor a restarted worker may claim the delayed row
+	// or call the pass finished.
+	restarted := NewWorker(database, cache, nil)
+	for name, worker := range map[string]*Worker{"same": w, "restarted": restarted} {
+		stats, err := worker.ProcessPending(ctx)
+		if err != nil || stats.Claimed != 0 {
+			t.Fatalf("%s worker before the deadline = %+v, %v; want nothing claimed", name, stats, err)
+		}
+		if worker.staleReconciled {
+			t.Fatalf("%s worker: staleReconciled with a delayed retry outstanding", name)
+		}
+	}
+
+	writeWorkerTestPNG(t, node.FilePath)
+	clock.Freeze(now.Add(30 * time.Second))
+	stats, err = w.ProcessPending(ctx)
+	if err != nil || stats.Generated != 1 {
+		t.Fatalf("retry pass = %+v, %v; want one regenerated", stats, err)
+	}
+	got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
 	if err != nil {
 		t.Fatalf("GetMediaNodeByID: %v", err)
 	}
-	if got.ThumbState != "READY" {
-		t.Errorf("thumb_state = %q, want READY", got.ThumbState)
-	}
-	if got.ThumbVersion != GenerationVersion {
-		t.Errorf("thumb_version = %q, want %q", got.ThumbVersion, GenerationVersion)
+	if got.ThumbState != "READY" || got.ThumbVersion != GenerationVersion || got.ThumbAttempts != 0 ||
+		got.ThumbNextAttemptUnix != 0 || got.ThumbCapability != "" {
+		t.Fatalf("node after retry = %+v; want READY, current version, no retry state", got)
 	}
 	raw, err := os.ReadFile(cache.Path(node.NodeUuid))
-	if err != nil || !bytes.Equal(raw, oldJPEG) {
-		t.Fatalf("old jpeg was not preserved on failure: err=%v", err)
+	if err != nil || bytes.Equal(raw, oldJPEG) {
+		t.Fatalf("old jpeg was not replaced: err=%v", err)
+	}
+	if !w.staleReconciled {
+		t.Error("staleReconciled = false after the last stale row was regenerated")
+	}
+}
+
+func TestWorkerStaleReadyPermanentFailureStopsAtBound(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(now)
+	t.Cleanup(clock.Unfreeze)
+	database, cache, node, oldJPEG := seedStaleReady(t)
+	ctx := context.Background()
+
+	get := func() sqlcgen.MediaNode {
+		t.Helper()
+		got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		raw, err := os.ReadFile(cache.Path(node.NodeUuid))
+		if err != nil || !bytes.Equal(raw, oldJPEG) {
+			t.Fatalf("old jpeg was not preserved: err=%v", err)
+		}
+		if got.ThumbState != "READY" {
+			t.Fatalf("thumb_state = %q, want READY", got.ThumbState)
+		}
+		return got
 	}
 
-	// Second pass must not retry the node in a loop.
-	stats2, err := w.ProcessPending(context.Background())
-	if err != nil {
-		t.Fatalf("pass 2: %v", err)
-	}
-	if stats2.Claimed != 0 || stats2.Failed != 0 || stats2.Generated != 0 {
-		t.Errorf("pass 2 stats = %+v, want all zero", stats2)
+	w := NewWorker(database, cache, nil)
+	for attempt := 1; attempt < DefaultMaxAttempts; attempt++ {
+		stats, err := w.ProcessPending(ctx)
+		if err != nil || stats.Failed != 1 || stats.Retrying != 1 {
+			t.Fatalf("attempt %d = %+v, %v; want one retryable failure", attempt, stats, err)
+		}
+		delay := 30 * time.Second << (attempt - 1)
+		got := get()
+		if got.ThumbVersion != "0" || got.ThumbAttempts != int64(attempt) || got.ThumbNextAttemptUnix != now.Add(delay).Unix() {
+			t.Fatalf("after attempt %d: version=%q attempts=%d next=%d", attempt, got.ThumbVersion, got.ThumbAttempts, got.ThumbNextAttemptUnix)
+		}
+		now = now.Add(delay)
+		clock.Freeze(now)
 	}
 
-	// A fresh worker without the staleReconciled latch must also see nothing
-	// claimable because the version was stamped on the row.
-	fresh := NewWorker(database, cache, nil)
-	stats3, err := fresh.ProcessPending(context.Background())
-	if err != nil {
-		t.Fatalf("fresh worker pass: %v", err)
+	stats, err := w.ProcessPending(ctx)
+	if err != nil || stats.Failed != 1 || stats.Retrying != 0 {
+		t.Fatalf("final attempt = %+v, %v; want one terminal failure", stats, err)
 	}
-	if stats3.Claimed != 0 || stats3.Failed != 0 || stats3.Generated != 0 {
-		t.Errorf("fresh worker stats = %+v, want all zero", stats3)
+	got := get()
+	if got.ThumbVersion != GenerationVersion || got.ThumbAttempts != 0 || got.ThumbNextAttemptUnix != 0 || got.ThumbCapability != "" {
+		t.Fatalf("node after the bound = %+v; want stamped with no retry state", got)
+	}
+
+	clock.Freeze(now.Add(24 * time.Hour))
+	for name, worker := range map[string]*Worker{"same": w, "fresh": NewWorker(database, cache, nil)} {
+		stats, err := worker.ProcessPending(ctx)
+		if err != nil || stats.Claimed != 0 {
+			t.Fatalf("%s worker after the bound = %+v, %v; want nothing claimed", name, stats, err)
+		}
+		if !worker.staleReconciled {
+			t.Errorf("%s worker: staleReconciled = false with nothing left", name)
+		}
+	}
+}
+
+func TestWorkerStaleReadyVersionChangeStartsFreshCount(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	clock.Freeze(now)
+	t.Cleanup(clock.Unfreeze)
+	database, cache, node, _ := seedStaleReady(t)
+	ctx := context.Background()
+
+	fail := func(c *Cache) sqlcgen.MediaNode {
+		t.Helper()
+		stats, err := NewWorker(database, c, nil).ProcessPending(ctx)
+		if err != nil || stats.Retrying != 1 {
+			t.Fatalf("ProcessPending = %+v, %v; want one retryable failure", stats, err)
+		}
+		got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+		if err != nil {
+			t.Fatalf("GetMediaNodeByID: %v", err)
+		}
+		return got
+	}
+
+	fail(cache)
+	clock.Freeze(now.Add(30 * time.Second))
+	if got := fail(cache); got.ThumbAttempts != 2 {
+		t.Fatalf("attempts = %d, want 2", got.ThumbAttempts)
+	}
+	// The new version is claimed at once, ignoring the old version's deadline.
+	bigger := New(t.TempDir(), tempDirGuard(t), probe.New(), 1024)
+	if got := fail(bigger); got.ThumbAttempts != 1 || got.ThumbCapability != bigger.generationVersion() {
+		t.Fatalf("after version change: attempts=%d target=%q, want a fresh count", got.ThumbAttempts, got.ThumbCapability)
+	}
+
+	// Going back before anything runs under the bigger version again must not
+	// resume its count: startup drops retry state for other versions.
+	if err := NewWorker(database, cache, nil).resetOutdatedRetries(ctx); err != nil {
+		t.Fatalf("resetOutdatedRetries: %v", err)
+	}
+	got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+	if err != nil || got.ThumbAttempts != 0 || got.ThumbNextAttemptUnix != 0 || got.ThumbCapability != "" {
+		t.Fatalf("node after reset = %+v, %v; want no retry state", got, err)
 	}
 }
 
@@ -1294,5 +1401,22 @@ func TestWorkerKeepsPlainVersionAtDefaultEdge(t *testing.T) {
 		if err != nil || stats.Claimed != 0 {
 			t.Fatalf("maxEdgePx %d: ProcessPending = %+v, %v; want nothing claimed", edge, stats, err)
 		}
+	}
+}
+
+func TestWorkerStaleReadyUnsupportedIsNotRetried(t *testing.T) {
+	database, cache, node, _ := seedStaleReady(t)
+	ctx := context.Background()
+	if err := os.WriteFile(node.FilePath, []byte("not an image"), 0o600); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+
+	stats, err := NewWorker(database, cache, nil).ProcessPending(ctx)
+	if err != nil || stats.Failed != 1 || stats.Retrying != 0 {
+		t.Fatalf("ProcessPending = %+v, %v; want one terminal failure", stats, err)
+	}
+	got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+	if err != nil || got.ThumbState != "READY" || got.ThumbVersion != GenerationVersion {
+		t.Fatalf("node = %+v, %v; want READY stamped with the current version", got, err)
 	}
 }

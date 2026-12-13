@@ -1436,12 +1436,17 @@ LIMIT sqlc.arg(batch_size);
 -- thumbs.GenerationVersion, in keyset id order. Uses the same lifecycle and
 -- storage tier filters as ListPendingThumbnails, and is drained only when
 -- ListPendingThumbnails returns nothing claimable so new files come first.
-SELECT n.id, n.node_uuid, n.file_path
+-- A failed regeneration leaves the row READY with a retry deadline and the
+-- target version in thumb_capability; it is skipped until the deadline,
+-- unless the target version has changed since.
+SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'READY'
   AND n.id > sqlc.arg(after_id)
   AND n.thumb_version <> sqlc.arg(version)
+  AND (n.thumb_capability <> sqlc.arg(version)
+       OR n.thumb_next_attempt_unix <= sqlc.arg(now_unix))
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND s.tier <> 'TIER0_LOCAL_STAGING'
 ORDER BY n.id
@@ -1457,15 +1462,39 @@ SET thumb_state = ?2, thumb_attempts = ?3, thumb_next_attempt_unix = ?4,
 WHERE id = ?1;
 
 -- name: StampReadyThumbVersion :execrows
--- Stamp thumb_version on a READY node after background regeneration,
--- bumping updated_at so handleThumbnail's ETag advances. Guarded on
+-- Stamp thumb_version on a READY node after background regeneration
+-- succeeded or used up its attempts, clearing the retry state so a later
+-- version starts fresh, and bumping updated_at so handleThumbnail's ETag
+-- advances. Guarded on
 -- thumb_state = 'READY' so a concurrent InvalidateThumbnail (moving the
 -- node back to PENDING for a real file change) wins and is not
 -- overwritten by an in-flight stale-READY regeneration.
 UPDATE media_nodes
-SET thumb_version = ?2, updated_at = unixepoch()
+SET thumb_version = ?2, thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
 WHERE id = ?1
   AND thumb_state = 'READY';
+
+-- name: DelayReadyThumbRegeneration :execrows
+-- Record a failed regeneration that will be retried. The row stays READY with
+-- its old thumb_version and JPEG; thumb_capability holds the version the
+-- attempts were made for. updated_at is untouched because nothing visible
+-- changed. Guarded like StampReadyThumbVersion.
+UPDATE media_nodes
+SET thumb_attempts = sqlc.arg(thumb_attempts),
+    thumb_next_attempt_unix = sqlc.arg(next_attempt_unix),
+    thumb_capability = sqlc.arg(version)
+WHERE id = sqlc.arg(id)
+  AND thumb_state = 'READY';
+
+-- name: ResetOutdatedThumbRegenerationRetries :exec
+-- At startup, drop retry state recorded for a different target version, so a
+-- version that comes back later does not resume an old attempt count.
+UPDATE media_nodes
+SET thumb_attempts = 0, thumb_next_attempt_unix = 0, thumb_capability = ''
+WHERE thumb_state = 'READY'
+  AND thumb_capability <> ''
+  AND thumb_capability <> sqlc.arg(version);
 
 -- name: RequeueStaleTerminalThumbnails :many
 -- Bound each startup writer transaction and resume after the last id
