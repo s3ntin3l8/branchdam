@@ -157,4 +157,12 @@ describe("AssetListPage server defaults", () => {
     expect(screen.queryByRole("slider", { name: "Row height" })).not.toBeInTheDocument();
     expect(api.listAssets).toHaveBeenCalled();
   });
+
+  it("falls back to the built-in row-height default in the grid when the configuration can't be read", async () => {
+    vi.mocked(api.config).mockRejectedValue(new Error("offline"));
+    renderPage("/assets?view=grid&sections=none");
+    await settled();
+    expect(radio("Grid")).toBeChecked();
+    expect(slider()).toHaveValue("180");
+  });
 });
