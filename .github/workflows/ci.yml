@@ -135,7 +135,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: s3ntin3l8/.github/.github/workflows/docker-publish.yml@main
+    uses: s3ntin3l8/.github/.github/workflows/docker-publish.yml@feat/actions-cache-prune
     with:
       image-name: ${{ github.repository }}
       # Build-only on PRs; build + push :edge (cosign-signed) on push to main.

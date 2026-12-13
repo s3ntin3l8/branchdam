@@ -1,0 +1,18 @@
+name: Actions cache prune (canary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  prune:
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: s3ntin3l8/.github/.github/workflows/actions-cache-prune.yml@feat/actions-cache-prune
+    with:
+      prune-prefixes: |
+        visual-kit-base-
+      dry-run: true

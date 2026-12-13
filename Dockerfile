@@ -87,3 +87,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["/usr/local/bin/branchdam", "-healthcheck", "-config", "/config/config.yaml"]
 ENTRYPOINT ["/usr/local/bin/branchdam"]
 CMD ["-config", "/config/config.yaml"]
+
+# canary for s3ntin3l8/.github#221; not to be merged
