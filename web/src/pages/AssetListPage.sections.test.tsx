@@ -101,7 +101,14 @@ function scrollTo(top: number) {
 
 const offsets = () => vi.mocked(api.listAssets).mock.calls.map(([params]) => params?.offset);
 const tileLink = (name: string) => screen.findByRole("link", { name });
-const section = (name: string) => screen.getByRole("region", { name });
+const section = (name: string) => screen.getByRole("rowgroup", { name });
+const cellName = (id: number) => new RegExp(`^photo${id}\\.jpg,`);
+const cell = (id: number) => screen.getByRole("gridcell", { name: cellName(id) });
+async function focusCell(id: number) {
+  const tile = await screen.findByRole("gridcell", { name: cellName(id) });
+  act(() => tile.focus());
+  return tile;
+}
 const tz = -new Date().getTimezoneOffset();
 const day = (key: string) =>
   new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
@@ -152,6 +159,159 @@ describe("AssetListPage grid sections", () => {
     expect(screen.getByText("3 total assets indexed")).toBeInTheDocument();
     const sort = screen.getByRole("combobox", { name: "Sort" });
     expect(within(sort).getAllByRole("option").map((o) => o.textContent)).toEqual(["Captured (newest)", "Captured (oldest)"]);
+  });
+
+  it("moves and extends ranges across section boundaries in either direction", async () => {
+    library([{ key: "2026-08-16", count: 3 }, { key: "2026-08-15", count: 3 }]);
+    const user = userEvent.setup();
+    renderPage();
+    await focusCell(3);
+    await user.keyboard("{ArrowRight}");
+    expect(cell(4)).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(cell(3)).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(cell(6)).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(cell(3)).toHaveFocus();
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expect(cell(4)).toHaveFocus();
+    expect(screen.getAllByRole("gridcell", { selected: true })).toEqual([cell(3), cell(4)]);
+    await user.keyboard("{Escape}{Home}{PageDown}");
+    expect(cell(4)).toHaveFocus();
+    expect(screen.queryByLabelText("Bulk selection actions")).not.toBeInTheDocument();
+    await user.keyboard("{PageUp}{Control>}a{/Control}");
+    expect(cell(1)).toHaveFocus();
+    expect(screen.getByText("All 6 matching selected")).toBeInTheDocument();
+  });
+
+  it("shift-clicks a range across day sections and shrinks it from the same anchor", async () => {
+    library([{ key: "2026-08-16", count: 3 }, { key: "2026-08-15", count: 3 }]);
+    const user = userEvent.setup();
+    renderPage();
+    await focusCell(2);
+    await user.keyboard(" ");
+    fireEvent.click(await tileLink("photo5.jpg"), { shiftKey: true });
+    expect(screen.getAllByRole("gridcell", { selected: true })).toEqual([cell(2), cell(3), cell(4), cell(5)]);
+    fireEvent.click(await tileLink("photo3.jpg"), { shiftKey: true });
+    expect(screen.getAllByRole("gridcell", { selected: true })).toEqual([cell(2), cell(3)]);
+  });
+
+  it("selects only loaded tiles in a range spanning an unloaded section", async () => {
+    library([{ key: "2026-08", count: 150 }, { key: "2026-07", count: 200 }, { key: "2026-06", count: 1 }]);
+    const serve = vi.mocked(api.listAssets).getMockImplementation()!;
+    vi.mocked(api.listAssets).mockImplementation((params = {}) =>
+      params.offset === 0 || params.offset === 350 ? serve(params) : new Promise(() => {}),
+    );
+    layOut();
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=month");
+    await focusCell(1);
+    await user.keyboard(" ");
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Timeline" }), { key: "End" });
+    fireEvent.click(await tileLink("photo351.jpg"), { shiftKey: true });
+    const bar = screen.getByLabelText("Bulk selection actions");
+    // All of the first loaded chunk counts, including rows outside the viewport.
+    expect(within(bar).getByText("101 selected")).toBeInTheDocument();
+    expect(within(bar).getByText("Only loaded assets are selected.")).toBeInTheDocument();
+  });
+
+  it("keeps focus until an unloaded section arrives and moves to its actual first row", async () => {
+    library([{ key: "2026-08", count: 100 }, { key: "2026-07", count: 4 }]);
+    const serve = vi.mocked(api.listAssets).getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(api.listAssets).mockImplementation(async (params = {}) => {
+      const page = await serve(params);
+      if (params.offset === 100) await held;
+      return {
+        ...page,
+        // Estimates fit four tiles per row. The second section actually fits two.
+        assets: page.assets.map((asset) => ({
+          ...asset,
+          displayWidth: asset.id <= 100 ? 1100 : 3000,
+          displayHeight: 1000,
+        })),
+      };
+    });
+    layOut();
+    renderPage("/assets?view=grid&sections=month");
+    await focusCell(4);
+    for (let row = 1; row < 25; row++) {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect(document.activeElement).toHaveAttribute("data-asset-id", String((row + 1) * 4));
+    }
+    expect(cell(100)).toHaveFocus();
+    expect(offsets()).toEqual([0]);
+    fireEvent.keyDown(cell(100), { key: "ArrowDown", shiftKey: true });
+    await waitFor(() => expect(offsets()).toContain(100));
+    expect(cell(100)).toHaveFocus();
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(screen.getByText("Only loaded assets are selected.")).toBeInTheDocument();
+    await act(async () => release());
+    await waitFor(() => expect(cell(102)).toHaveFocus());
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+  });
+
+  it("can retry a keyboard fetch that failed offscreen without taking focus back", async () => {
+    library([{ key: "2026-08", count: 100 }, { key: "2026-07", count: 1 }]);
+    const serve = vi.mocked(api.listAssets).getMockImplementation()!;
+    let attempts = 0;
+    vi.mocked(api.listAssets).mockImplementation(async (params = {}) => {
+      if (params.offset === 100 && attempts++ === 0) throw new Error("Page failed");
+      return serve(params);
+    });
+    layOut();
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=month");
+    await focusCell(1);
+    await user.keyboard("{End}{ArrowRight}");
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(cell(100)).toHaveFocus();
+    await user.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(attempts).toBe(2);
+    expect(cell(100)).not.toHaveFocus();
+    // The successful retry put the tile in the cache. Use it on the next move.
+    await focusCell(100);
+    await user.keyboard("{ArrowRight}");
+    expect(cell(101)).toHaveFocus();
+  });
+
+  it("tabs through the section controls and enters and leaves the tile grid once", async () => {
+    library([{ key: "2026-08-16", count: 3 }, { key: "2026-08-15", count: 3 }]);
+    const user = userEvent.setup();
+    renderPage();
+    await tileLink("photo1.jpg");
+    const first = screen.getByRole("button", { name: `Select ${day("2026-08-16")}` });
+    const second = screen.getByRole("button", { name: `Select ${day("2026-08-15")}` });
+    act(() => first.focus());
+    await user.tab();
+    expect(second).toHaveFocus();
+    await user.keyboard(" ");
+    expect(await screen.findByRole("button", { name: `Deselect ${day("2026-08-15")}` })).toBe(second);
+    // The section button can briefly be disabled while loading its selection.
+    act(() => second.focus());
+    await user.tab();
+    expect(cell(1)).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    await user.tab();
+    expect(screen.getByRole("slider", { name: "Timeline" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(cell(2)).toHaveFocus();
+  });
+
+  it("keeps a focused tile through windowing and restores focus when its row changes", async () => {
+    months();
+    layOut();
+    renderPage("/assets?view=grid&sections=month");
+    const tile = await focusCell(3);
+    scrollTo(3000);
+    expect(screen.queryByRole("gridcell", { name: cellName(5) })).not.toBeInTheDocument();
+    expect(tile).toHaveFocus();
+    fireEvent.change(screen.getByRole("slider", { name: /row height/i }), { target: { value: "400" } });
+    expect(tile).not.toBeInTheDocument();
+    expect(cell(3)).toHaveFocus();
   });
 
   it("names the groups without a value", async () => {
@@ -296,7 +456,7 @@ describe("AssetListPage grid sections", () => {
     renderPage("/assets?view=grid&sections=month");
     await tileLink("photo1.jpg");
     expect(screen.getAllByTestId("asset-tile").length).toBeLessThan(100);
-    expect(screen.queryByRole("region", { name: month("2025-03") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("rowgroup", { name: month("2025-03") })).not.toBeInTheDocument();
     expect(offsets()).toEqual([0]);
   });
 

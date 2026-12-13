@@ -1,5 +1,6 @@
 // The asset grid's sections (docs/asset-list.md, "Sections").
 import type { AssetGroup, AssetGroupBy } from "../api/types";
+import { navigateGrid, type NavKey, type NavTarget } from "./gridNavigation";
 import { clampAspect, DEFAULT_ASPECT, justifiedLayout, squareLayout, type LayoutTile } from "./justifiedLayout";
 
 export type SectionsChoice = AssetGroupBy | "none";
@@ -218,6 +219,41 @@ export function lastAtOrBefore<T>(entries: T[], y: number, start: (entry: T) => 
     else high = mid - 1;
   }
   return low;
+}
+
+// Navigation only needs rows around the current tile. Reading every box's
+// rows would materialize the estimated layouts of all unloaded sections.
+export function navigateSectionRows(
+  boxes: SectionBox[],
+  gap: number,
+  index: number,
+  key: Extract<NavKey, "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown">,
+  pageHeight: number,
+): NavTarget {
+  const section = lastAtOrBefore(boxes, index, (box) => box.group.offset);
+  const box = boxes[section];
+  if (!box?.rows.length) return { index, pastEnd: false };
+
+  const up = key === "ArrowUp" || key === "PageUp";
+  const page = key === "PageUp" || key === "PageDown";
+  const row = box.rows[lastAtOrBefore(box.rows, index - box.group.offset, (row) => row.tiles[0].index)];
+  const top = box.top + SECTION_HEADER_HEIGHT + row.top;
+  const from = top - (up && page ? pageHeight : 0);
+  const to = top + (!up && page ? pageHeight : 0);
+  // One neighboring section and row on either side allow a move of at
+  // least one row, even across a header or when a row is taller than a page.
+  const first = Math.max(0, lastAtOrBefore(boxes, from, (box) => box.top) - 1);
+  const last = Math.min(boxes.length - 1, lastAtOrBefore(boxes, to, (box) => box.top) + 1);
+  const rows = boxes.slice(first, last + 1).flatMap((box) => {
+    const rowStart = box.top + SECTION_HEADER_HEIGHT;
+    const start = Math.max(0, lastAtOrBefore(box.rows, from, (row) => rowStart + row.top) - 1);
+    const end = lastAtOrBefore(box.rows, to, (row) => rowStart + row.top) + 1;
+    return box.rows.slice(start, end + 1).map((row) => ({
+      top: rowStart + row.top,
+      tiles: row.tiles.map((tile) => ({ ...tile, index: box.group.offset + tile.index })),
+    }));
+  });
+  return { index: navigateGrid(rows, gap, index, key, pageHeight).index, pastEnd: false };
 }
 
 // A place in the sectioned grid that survives a relayout: a section, the

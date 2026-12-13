@@ -1,5 +1,6 @@
 import {
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FocusEvent,
@@ -8,30 +9,29 @@ import {
   type RefObject,
 } from "react";
 import type { Asset } from "../api/types";
-import { isNavKey, navigateGrid, type NavKey, type NavRow } from "../lib/gridNavigation";
+import { isNavKey, type NavKey, type NavTarget } from "../lib/gridNavigation";
 import { scrollParentOf } from "../lib/scrollParent";
 
 interface GridKeyboardOptions {
   gridRef: RefObject<HTMLDivElement | null>;
-  assets: Asset[];
-  rows: NavRow[];
-  gap: number;
+  assets: ReadonlyMap<number, Asset>;
+  // End may focus the last loaded tile and also request the next one.
+  getTarget: (index: number, key: NavKey, pageHeight: number) => NavTarget & { loadIndex?: number };
+  // The number of positions in a sectioned list, including unloaded ones.
+  assetCount?: number;
   selectedIds: Set<number>;
   selectAllMatching: boolean;
   canSelect: (a: Asset) => boolean;
   onToggle: (id: number) => void;
-  // Adds and removes ids at once. `truncated` is true where the range was cut
-  // off at the last loaded asset, false where it reaches the end of the list,
-  // and undefined where it stays short of both.
+  // Adds and removes ids at once. `truncated` updates the loaded-only note;
+  // undefined keeps it unless the range shrank.
   onSelectRange: (add: number[], remove: number[], truncated?: boolean) => void;
   onClearSelection: () => void;
   // Absent where "select all matching" isn't offered.
   onSelectAllMatching?: () => void;
   onOpen: (id: number) => void;
   hasMore: boolean;
-  busy: boolean;
-  loadFailed: boolean;
-  onLoadMore: () => void;
+  onLoadMore?: () => void;
 }
 
 // useGridKeyboard gives the grid one roving tab stop, its keys and range
@@ -40,8 +40,8 @@ interface GridKeyboardOptions {
 export function useGridKeyboard({
   gridRef,
   assets,
-  rows,
-  gap,
+  getTarget,
+  assetCount,
   selectedIds,
   selectAllMatching,
   canSelect,
@@ -51,40 +51,74 @@ export function useGridKeyboard({
   onSelectAllMatching,
   onOpen,
   hasMore,
-  busy,
-  loadFailed,
   onLoadMore,
 }: GridKeyboardOptions) {
   // The last focused tile, and where it was in case it leaves the list.
-  const [focused, setFocused] = useState<{ id: number; index: number } | null>(null);
+  const [focused, setFocused] = useState<{ id: number; index: number; scroll?: boolean } | null>(null);
+  const [enteredGrid, setEnteredGrid] = useState(false);
   // Where ranges start, and the ids the current range added: a shorter range
   // from the same anchor takes those back.
   const anchor = useRef<number | null>(null);
   const rangeAdded = useRef<number[]>([]);
+  const rangeWasIncomplete = useRef(false);
   // A tile toggled off stays the anchor, even as the last selected one.
   const toggled = useRef(false);
-  // The tile a key moved to, focused once it is rendered.
-  const pending = useRef<number | null>(null);
+  const lastScrolled = useRef<typeof focused>(null);
   const hasFocus = useRef(false);
 
-  let tabStop = focused ? assets.findIndex((a) => a.id === focused.id) : 0;
-  if (tabStop < 0) tabStop = Math.min(focused?.index ?? 0, assets.length - 1);
-  const tabStopId: number | undefined = assets[tabStop]?.id;
+  // A move into an unloaded chunk keeps its source focused until the target
+  // is mounted. End can also request the next chunk without moving there.
+  const [request, setRequest] = useState<{
+    index: number;
+    move?: { sourceId: number; key: NavKey; pageHeight: number };
+  } | null>(null);
+  const positions = useMemo(() => {
+    const ordered = [...assets.keys()].sort((a, b) => a - b);
+    return { ordered, byId: new Map(ordered.map((index) => [assets.get(index)!.id, index])) };
+  }, [assets]);
+  const tabStop =
+    (focused && positions.byId.get(focused.id)) ??
+    positions.ordered.find((index) => index >= (focused?.index ?? 0)) ??
+    positions.ordered.at(-1);
+  const tabStopId = tabStop === undefined ? undefined : assets.get(tabStop)?.id;
 
   const cellOf = (id: number) => gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
 
+  if (request && assetCount !== undefined && request.index >= assetCount) {
+    setRequest(null);
+  } else if (request && assets.has(request.index)) {
+    const source = request.move && positions.byId.get(request.move.sourceId);
+    if (request.move && source !== undefined) {
+      // The requested assets may reflow their rows as their dimensions
+      // replace the estimates. Use the actual layout for the move.
+      const { index } = getTarget(source, request.move.key, request.move.pageHeight);
+      const destination = assets.get(index);
+      if (destination) {
+        setFocused({ id: destination.id, index, scroll: true });
+        setRequest(null);
+      } else {
+        setRequest({ ...request, index });
+      }
+    } else {
+      setRequest(null);
+    }
+  }
+
   useLayoutEffect(() => {
-    if (pending.current !== null) {
-      const cell = cellOf(pending.current);
+    if (focused?.scroll && focused !== lastScrolled.current && tabStopId !== undefined) {
+      const cell = cellOf(tabStopId);
       if (!cell) return;
-      pending.current = null;
+      lastScrolled.current = focused;
       cell.focus({ preventScroll: true });
       cell.scrollIntoView?.({ block: "nearest" });
       return;
     }
-    // The focused tile was rendered anew (the layout moved it to another
-    // row) or left the list, and took the focus with it.
-    if (hasFocus.current && tabStopId !== undefined && document.activeElement === document.body) {
+    // A relayout can replace the focused cell even when its row is pinned.
+    // The grid itself can also receive Tab while the first chunk is loading.
+    if (
+      tabStopId !== undefined &&
+      (document.activeElement === gridRef.current || (hasFocus.current && document.activeElement === document.body))
+    ) {
       cellOf(tabStopId)?.focus({ preventScroll: true });
     }
   });
@@ -92,6 +126,7 @@ export function useGridKeyboard({
   const setAnchor = (id: number | null) => {
     anchor.current = id;
     rangeAdded.current = [];
+    rangeWasIncomplete.current = false;
   };
 
   // Emptied from outside (the bulk bar, a filter change, a finished batch):
@@ -112,59 +147,61 @@ export function useGridKeyboard({
   // the anchor to use where there is none yet.
   const rangeTo = (to: number, from: number, truncated: boolean) => {
     if (selectAllMatching) return;
-    let start = assets.findIndex((a) => a.id === anchor.current);
-    if (start < 0) {
-      setAnchor(assets[from].id);
+    let start = anchor.current === null ? undefined : positions.byId.get(anchor.current);
+    if (start === undefined) {
+      setAnchor(assets.get(from)!.id);
       start = from;
     }
-    const ids = assets
-      .slice(Math.min(start, to), Math.max(start, to) + 1)
-      .filter(canSelect)
-      .map((a) => a.id);
+    const first = Math.min(start, to);
+    const last = Math.max(start, to);
+    const loaded = positions.ordered.filter((index) => index >= first && index <= last);
+    const ids = loaded.map((index) => assets.get(index)!).filter(canSelect).map((a) => a.id);
+    const incomplete = truncated || loaded.length < last - first + 1;
     const inRange = new Set(ids);
     const previous = new Set(rangeAdded.current);
     const added = ids.filter((id) => previous.has(id) || !selectedIds.has(id));
-    const reachesEnd = !hasMore && Math.max(start, to) === assets.length - 1;
+    const reachesEnd = !hasMore && last === (assetCount ?? assets.size) - 1;
     onSelectRange(
       ids,
       rangeAdded.current.filter((id) => !inRange.has(id)),
-      truncated || (reachesEnd ? false : undefined),
+      incomplete || (reachesEnd || (assetCount !== undefined && rangeWasIncomplete.current) ? false : undefined),
     );
     rangeAdded.current = added;
+    rangeWasIncomplete.current = incomplete;
   };
 
   const shiftClick = (id: number) => {
-    const to = assets.findIndex((a) => a.id === id);
-    if (to >= 0) rangeTo(to, to, false);
+    const to = positions.byId.get(id);
+    if (to !== undefined) rangeTo(to, to, false);
   };
 
   const move = (key: NavKey, index: number, extend: boolean) => {
     const grid = gridRef.current;
     if (!grid) return;
     const pageHeight = scrollParentOf(grid).clientHeight || window.innerHeight;
-    const target = navigateGrid(rows, gap, index, key, pageHeight);
-    const next = assets[target.index];
-    if (!next) return;
-    if (extend) rangeTo(target.index, index, target.pastEnd && hasMore);
-    pending.current = next.id;
-    setFocused({ id: next.id, index: target.index });
-    if (target.pastEnd && hasMore && !busy && !loadFailed) onLoadMore();
+    const target = getTarget(index, key, pageHeight);
+    const next = assets.get(target.index);
+    if (extend) rangeTo(target.index, index, (target.pastEnd && hasMore) || target.loadIndex !== undefined);
+    const loadIndex = next ? target.loadIndex : target.index;
+    setRequest(loadIndex === undefined ? null : {
+      index: loadIndex,
+      move: next ? undefined : { sourceId: assets.get(index)!.id, key, pageHeight },
+    });
+    if (next) setFocused({ id: next.id, index: target.index, scroll: true });
+    if (target.pastEnd && hasMore) onLoadMore?.();
   };
 
   const selectAll = () => {
     // As with the mouse, not from a list with nothing to pick.
-    if (!assets.some(canSelect)) return;
+    const ids = Array.from(assets.values()).filter(canSelect).map((a) => a.id);
+    if (ids.length === 0) return;
     if (onSelectAllMatching) {
       setAnchor(null);
       onSelectAllMatching();
       return;
     }
     setAnchor(null);
-    onSelectRange(
-      assets.filter(canSelect).map((a) => a.id),
-      [],
-      hasMore,
-    );
+    onSelectRange(ids, [], hasMore || (assetCount !== undefined && assets.size < assetCount));
   };
 
   const assetIdAt = (target: EventTarget) => {
@@ -174,8 +211,9 @@ export function useGridKeyboard({
 
   const onKeyDown = (e: KeyboardEvent) => {
     const id = assetIdAt(e.target);
-    const index = assets.findIndex((a) => a.id === id);
-    if (index < 0 || e.altKey) return;
+    const index = id === undefined ? undefined : positions.byId.get(id);
+    const asset = index === undefined ? undefined : assets.get(index);
+    if (index === undefined || !asset || e.altKey) return;
     if (e.ctrlKey || e.metaKey) {
       if (!e.shiftKey && e.key.toLowerCase() === "a") {
         e.preventDefault();
@@ -188,16 +226,17 @@ export function useGridKeyboard({
       move(e.key, index, e.shiftKey);
     } else if (e.key === " ") {
       e.preventDefault();
-      if (canSelect(assets[index])) toggle(assets[index].id);
+      if (canSelect(asset)) toggle(asset.id);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (selectAllMatching || selectedIds.size > 0) {
-        if (canSelect(assets[index])) toggle(assets[index].id);
+        if (canSelect(asset)) toggle(asset.id);
       } else {
-        onOpen(assets[index].id);
+        onOpen(asset.id);
       }
     } else if (e.key === "Escape" && (selectAllMatching || selectedIds.size > 0)) {
       e.preventDefault();
+      cancelFocusRequest();
       onClearSelection();
     }
   };
@@ -207,22 +246,36 @@ export function useGridKeyboard({
     if (e.key === " ") e.preventDefault();
   };
 
+  // Keep the chunk wanted for Retry even when focus moves to another control.
+  const cancelFocusRequest = () => {
+    if (request?.move) setRequest({ index: request.index });
+  };
+
   const onFocus = (e: FocusEvent) => {
-    // The grid itself took the focus: Tab, with the first tile's row not
-    // mounted. Pass it on.
-    if (e.target === e.currentTarget && tabStopId !== undefined) {
-      pending.current = tabStopId;
-      setFocused({ id: tabStopId, index: tabStop });
+    if (e.target === e.currentTarget) {
+      if (tabStopId !== undefined && tabStop !== undefined) {
+        setFocused({ id: tabStopId, index: tabStop, scroll: true });
+      } else {
+        setEnteredGrid(true);
+      }
       return;
     }
     const id = assetIdAt(e.target);
     if (id === undefined) return;
     hasFocus.current = true;
-    if (id !== focused?.id) setFocused({ id, index: assets.findIndex((a) => a.id === id) });
+    const index = positions.byId.get(id);
+    if (index !== undefined && id !== focused?.id) {
+      cancelFocusRequest();
+      setFocused({ id, index });
+    }
   };
 
   const onBlur = (e: FocusEvent) => {
-    if (e.target.isConnected && !e.currentTarget.contains(e.relatedTarget)) hasFocus.current = false;
+    if (e.target.isConnected && !e.currentTarget.contains(e.relatedTarget)) {
+      hasFocus.current = false;
+      setEnteredGrid(false);
+      cancelFocusRequest();
+    }
   };
 
   // A press between the tiles must not focus the grid and jump to a tile.
@@ -233,7 +286,9 @@ export function useGridKeyboard({
   return {
     tabStopId,
     // The focused tile stays mounted wherever the grid is scrolled to.
-    focusedId: focused ? tabStopId : undefined,
+    focusedId: focused || enteredGrid ? tabStopId : undefined,
+    focusedIndex: focused || enteredGrid ? tabStop : undefined,
+    requestedIndex: request?.index,
     toggle,
     shiftClick,
     gridProps: { onKeyDown, onKeyUp, onFocus, onBlur, onMouseDown },
