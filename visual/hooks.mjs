@@ -13,6 +13,17 @@ const BLANK_TILE_PNG = Buffer.from(
 );
 
 export async function beforeScene({ context, scene }) {
+  if (scene.name === "assets-grid-selected") {
+    // Problem markers on the narrow portrait tiles, next to their selection checkboxes.
+    await context.route(/\/api\/v1\/assets\?/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const assets = body.assets.map((a) =>
+        a.displayHeight > a.displayWidth ? { ...a, graphStatus: "NEEDS_REVIEW", hasMetadataConflicts: true } : a,
+      );
+      await route.fulfill({ response, json: { ...body, assets } });
+    });
+  }
   if (scene.name === "storage-health") {
     // Exercise the watcher warnings without making the demo's filesystem watcher fail.
     await context.route("**/api/v1/storage-health", async (route) => {

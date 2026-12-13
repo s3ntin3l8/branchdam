@@ -229,6 +229,18 @@ describe("AssetListPage grid view", () => {
     expect(screen.getByRole("checkbox", { name: "Select photo2.jpg" })).toBeDisabled();
   });
 
+  it("puts the markers below the checkbox on a tile too narrow for both", async () => {
+    listing([
+      asset(1, { graphStatus: "NEEDS_REVIEW", displayWidth: 2000, displayHeight: 3000 }),
+      asset(2, { graphStatus: "NEEDS_REVIEW" }),
+    ]);
+    renderPage();
+    await tileLink("photo1.jpg");
+    const [portrait, landscape] = tiles();
+    expect(within(portrait).getByText("NEEDS_REVIEW").parentElement).toHaveClass("top-7");
+    expect(within(landscape).getByText("NEEDS_REVIEW").parentElement).toHaveClass("top-1");
+  });
+
   it("shows the match strip for a search", async () => {
     listing([asset(1, { transcriptMatch: { startMs: 1800, text: "the gondola" } })]);
     renderPage("/assets?view=grid&q=gondola");

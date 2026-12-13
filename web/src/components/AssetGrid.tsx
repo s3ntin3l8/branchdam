@@ -12,6 +12,9 @@ const GAP = 4;
 // Below this viewport width the grid is three columns of squares.
 const SMALL_SCREEN_PX = 640;
 const SMALL_SCREEN_COLUMNS = 3;
+// On a narrower tile the widest problem marker would reach the checkbox, so
+// the markers go below it.
+const MARKERS_BESIDE_CHECKBOX_PX = 132;
 // How far outside the viewport rows stay mounted, and the step the mounted
 // window moves in.
 const OVERSCAN_PX = 600;
@@ -276,7 +279,11 @@ function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecti
         }`}
       />
       <div id={infoId} className="pointer-events-none contents">
-        <div className="pointer-events-none absolute right-1 top-1 flex flex-col items-end gap-1 max-sm:top-7">
+        <div
+          className={`pointer-events-none absolute right-1 flex flex-col items-end gap-1 ${
+            tile.width < MARKERS_BESIDE_CHECKBOX_PX ? "top-7" : "top-1"
+          }`}
+        >
           {a.lifecycleState === "MISSING" && (
             <span className={`${marker} border-red-800/60 bg-red-950 text-red-300`}>MISSING</span>
           )}
