@@ -93,7 +93,7 @@ export default function AssetSectionGrid({
   const [aspect, setAspect] = useState<number>();
   if (aspect === undefined && assets.size > 0) setAspect(averageAspect(assets.values()));
 
-  const { boxes, height } = useMemo(
+  const { boxes, height, rowCount } = useMemo(
     () =>
       layoutSections(
         groups,
@@ -269,6 +269,8 @@ export default function AssetSectionGrid({
       savePosition();
       void navigate(`/assets/${id}`);
     },
+    // hasMore describes the server's section limit for selection notes.
+    // Keyboard paging within the listed sections uses requestedIndex.
     hasMore: truncated,
   });
 
@@ -327,6 +329,7 @@ export default function AssetSectionGrid({
       box,
       rows: [...rows].sort((a, b) => a.top - b.top).map((row) => ({
         row,
+        rowIndex: box.rowOffset + lastAtOrBefore(box.rows, row.top, (r) => r.top) + 1,
         loaded: row.tiles.some((tile) => assets.has(box.group.offset + tile.index)),
       })),
     }));
@@ -396,6 +399,7 @@ export default function AssetSectionGrid({
             role={hasRows ? "grid" : "group"}
             aria-label="Assets"
             aria-multiselectable={hasRows ? true : undefined}
+            aria-rowcount={hasRows ? (truncated || listedAssets.size < assetCount ? -1 : rowCount) : undefined}
             tabIndex={tabStopMounted ? undefined : 0}
             className="relative"
             style={{ height, "--tile-scroll-top": `${stickyTop + SECTION_HEADER_HEIGHT + 8}px` } as CSSProperties}
@@ -413,12 +417,13 @@ export default function AssetSectionGrid({
                   className="absolute inset-x-0"
                   style={{ top: box.top, height: box.height }}
                 >
-                  {rows.map(({ row, loaded }) => {
+                  {rows.map(({ row, rowIndex, loaded }) => {
                     let left = 0;
                     return (
                       <div
                         key={row.tiles[0].index}
                         role={loaded ? "row" : undefined}
+                        aria-rowindex={loaded ? rowIndex : undefined}
                         aria-hidden={loaded ? undefined : true}
                         className="absolute inset-x-0"
                         style={{

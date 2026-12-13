@@ -324,12 +324,12 @@ means everything that matches, not only the loaded tiles. A checkbox toggles a
 tile; once something is selected, a click on a tile toggles it instead of
 opening it.
 
-With Sections set to None (or in relevance order, which has no sections), a
-shift-click on a tile or its checkbox selects the range from the anchor to
-it, in list order. The anchor is the last tile that was clicked or toggled; a
-range from the same anchor replaces the one before it and leaves the rest of
-the selection alone. Assets that can't be selected are skipped, and nothing
-changes while "select all matching" is on.
+A shift-click on a tile or its checkbox selects the range from the anchor to
+that tile in list order in both the flat and sectioned grids, crossing
+section boundaries. The anchor is the last tile that was clicked or toggled.
+A range from the same anchor replaces the previous range and leaves the rest
+of the selection alone. Assets that can't be selected are skipped, and
+nothing changes while "select all matching" is on.
 
 ### Keyboard
 
@@ -354,8 +354,8 @@ Moving the focus scrolls the tile into view. If the destination is unloaded
 in the sectioned grid, the current tile keeps focus until the destination
 loads. End focuses the last loaded tile and requests more at the end.
 
-Shift-click and Shift with a navigation key select in list order across
-section boundaries. A range that includes unloaded tiles selects only loaded
+Shift with a navigation key also selects across section boundaries in list
+order. A range that includes unloaded tiles selects only loaded
 assets and shows the note “Only loaded assets are selected.” in the bulk bar.
 Where "select all matching" isn't offered (the trash, a collection with
 hand-picked assets), Ctrl/Cmd+A selects the loaded assets, with the same note

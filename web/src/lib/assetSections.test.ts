@@ -29,16 +29,21 @@ describe("layoutSections", () => {
     expect(after.boxes[1].rows).not.toBe(before.boxes[1].rows);
   });
 
-  it("estimates an unloaded section at the height its rows come to", () => {
+  it("estimates unloaded row counts and heights without laying out every tile", () => {
     // In one call, as the sections share what was laid out for the estimates.
     const counts = [1, 2, 5, 6, 7, 24, 25, 7, 100, 1001, 100, 1002];
     const groups = counts.map((count, i) => group(`g${i}`, i * 2000, count));
     for (const small of [false, true]) {
       for (const aspect of [1 / 3, 1, 1.5, 3]) {
-        for (const box of layoutSections(groups, new Map(), { ...shape, small, aspect }, new Map()).boxes) {
+        const layout = layoutSections(groups, new Map(), { ...shape, small, aspect }, new Map());
+        let rowCount = 0;
+        for (const box of layout.boxes) {
           const last = box.rows.at(-1)!;
           expect(box.height).toBeCloseTo(36 + last.top + last.tiles[0].height, 6);
+          expect(box.rowOffset).toBe(rowCount);
+          rowCount += box.rows.length;
         }
+        expect(layout.rowCount).toBe(rowCount);
       }
     }
   });

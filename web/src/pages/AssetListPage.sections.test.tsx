@@ -155,7 +155,10 @@ describe("AssetListPage grid sections", () => {
       `${day("2026-08-16")} · Lisbon, Portugal · 2`,
       `${day("2026-08-15")} · 1`,
     ]);
-    expect(within(section(day("2026-08-15"))).getByRole("link", { name: "photo3.jpg" })).toBeInTheDocument();
+    const secondDay = section(day("2026-08-15"));
+    expect(within(secondDay).getByRole("link", { name: "photo3.jpg" })).toBeInTheDocument();
+    expect(screen.getByRole("grid", { name: "Assets" })).toHaveAttribute("aria-rowcount", "2");
+    expect(within(secondDay).getByRole("row")).toHaveAttribute("aria-rowindex", "2");
     expect(screen.getByText("3 total assets indexed")).toBeInTheDocument();
     const sort = screen.getByRole("combobox", { name: "Sort" });
     expect(within(sort).getAllByRole("option").map((o) => o.textContent)).toEqual(["Captured (newest)", "Captured (oldest)"]);
@@ -237,6 +240,7 @@ describe("AssetListPage grid sections", () => {
     layOut();
     renderPage("/assets?view=grid&sections=month");
     await focusCell(4);
+    expect(screen.getByRole("grid", { name: "Assets" })).toHaveAttribute("aria-rowcount", "-1");
     for (let row = 1; row < 25; row++) {
       fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
       expect(document.activeElement).toHaveAttribute("data-asset-id", String((row + 1) * 4));
@@ -250,6 +254,8 @@ describe("AssetListPage grid sections", () => {
     expect(screen.getByText("Only loaded assets are selected.")).toBeInTheDocument();
     await act(async () => release());
     await waitFor(() => expect(cell(102)).toHaveFocus());
+    expect(cell(102).closest("[role=row]")).toHaveAttribute("aria-rowindex", "26");
+    expect(screen.getByRole("grid", { name: "Assets" })).toHaveAttribute("aria-rowcount", "27");
     expect(screen.getByText("1 selected")).toBeInTheDocument();
   });
 
