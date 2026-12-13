@@ -179,6 +179,17 @@ describe("AuditQueuePage server-side filters and paging", () => {
     );
   });
 
+  it("filters the queue to Frame of", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAuditQueue).mockResolvedValue({ entries: [entry(1)], total: 1, resolvers: [] });
+    renderPage();
+    await screen.findByText("src-1.arw");
+
+    await user.selectOptions(screen.getByLabelText("Relationship"), "Frame Of");
+    await waitFor(() => expect(lastQueueParams()).toMatchObject({ relationshipType: "FRAME_OF" }));
+    expect(screen.getByLabelText("Relationship")).toHaveValue("FRAME_OF");
+  });
+
   it("keeps the filter panel when the filtered result is empty", async () => {
     vi.mocked(api.listAuditQueue).mockResolvedValue({ entries: [], total: 0, resolvers: ["x"] });
     renderPage("/audit?tier=3");

@@ -827,6 +827,7 @@ function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                 <option value="PROXY_OF">PROXY_OF</option>
                 <option value="PROJECT_SIDECAR">PROJECT_SIDECAR</option>
                 <option value="DUPLICATE_OF">DUPLICATE_OF</option>
+                <option value="FRAME_OF">FRAME_OF</option>
               </select>
             </div>
 

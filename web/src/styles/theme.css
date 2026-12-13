@@ -166,6 +166,7 @@
   --graph-edge-proxy: var(--color-violet-400);
   --graph-edge-sidecar: var(--color-orange-400);
   --graph-edge-duplicate: var(--color-red-400);
+  --graph-edge-frame: var(--color-pink-400);
   --graph-edge-default: var(--color-neutral-500);
 
   /* Graph text/labels */
@@ -307,6 +308,7 @@
   --graph-edge-proxy: var(--color-violet-400);
   --graph-edge-sidecar: var(--color-orange-400);
   --graph-edge-duplicate: var(--color-red-400);
+  --graph-edge-frame: var(--color-pink-400);
   --graph-edge-default: var(--color-neutral-500);
 
   /* Graph text: dark slate for readable labels on pastel fills */

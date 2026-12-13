@@ -167,6 +167,7 @@ describe("theme.css dual-theme contract", () => {
     "--graph-edge-proxy",
     "--graph-edge-sidecar",
     "--graph-edge-duplicate",
+    "--graph-edge-frame",
     "--graph-edge-default",
     "--graph-text",
   ];
@@ -235,6 +236,7 @@ describe("theme.css dual-theme contract", () => {
     "--graph-edge-proxy",
     "--graph-edge-sidecar",
     "--graph-edge-duplicate",
+    "--graph-edge-frame",
   ];
 
   for (const token of themeInvariantTokens) {
