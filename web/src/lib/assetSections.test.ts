@@ -29,6 +29,18 @@ describe("layoutSections", () => {
     expect(after.boxes[1].rows).not.toBe(before.boxes[1].rows);
   });
 
+  it("estimates an unloaded section at the height its rows come to", () => {
+    for (const small of [false, true]) {
+      for (const aspect of [1 / 3, 1, 1.5, 3]) {
+        for (const count of [1, 2, 5, 6, 7, 24, 25, 100, 1001]) {
+          const { boxes } = layoutSections([group("a", 0, count)], new Map(), { ...shape, small, aspect }, new Map());
+          const last = boxes[0].rows.at(-1)!;
+          expect(boxes[0].height).toBeCloseTo(36 + last.top + last.tiles[0].height, 6);
+        }
+      }
+    }
+  });
+
   it("keeps an anchor on its row across a relayout", () => {
     const groups = [group("a", 0, 30), group("b", 30, 30)];
     const before = layoutSections(groups, new Map(), shape, new Map()).boxes;

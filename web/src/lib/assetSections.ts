@@ -89,12 +89,47 @@ export function averageAspect(items: Iterable<{ displayWidth?: number; displayHe
   return count ? sum / count : DEFAULT_ASPECT;
 }
 
-export type SectionCache = Map<string, { signature: string; rows: SectionRow[] }>;
+// The placed rows of one section; height is theirs, without the header.
+interface SectionLayout {
+  signature: string;
+  height: number;
+  readonly rows: SectionRow[];
+}
+
+export type SectionCache = Map<string, SectionLayout>;
+
+function stackRows(placed: LayoutTile[][], gap: number): SectionRow[] {
+  let y = 0;
+  return placed.map((tiles) => {
+    const row = { top: y, tiles };
+    y += tiles[0].height + gap;
+    return row;
+  });
+}
+
+const rowsHeight = (rows: SectionRow[]) => {
+  const last = rows.at(-1);
+  return last ? last.top + last.tiles[0].height : 0;
+};
+
+// uniformHeight is the height justifiedLayout gives count tiles of one shape,
+// without placing them all: its rows then repeat, so only one of them and the
+// end of the section are laid out.
+function uniformHeight(count: number, aspect: number, width: number, rowHeight: number, gap: number): number {
+  const layout = (n: number) => justifiedLayout(Array.from({ length: n }, () => ({ aspect })), width, rowHeight, gap);
+  // More tiles than one row takes.
+  const sample = Math.ceil(width / (rowHeight * clampAspect(aspect))) + 2;
+  if (count <= 2 * sample) return rowsHeight(stackRows(layout(count), gap));
+  const [row] = layout(sample);
+  const repeats = Math.floor((count - sample) / row.length);
+  return repeats * (row[0].height + gap) + rowsHeight(stackRows(layout(count - repeats * row.length), gap));
+}
 
 // layoutSections places every section, justifying each on its own. An asset
 // that isn't loaded takes the assumed shape, so an unloaded section's height
 // is an estimate from its count. A section is laid out again only when its
-// own input changes.
+// own input changes, and one with nothing loaded places its tiles only when
+// its rows are read, so a resize doesn't cost the whole library.
 export function layoutSections(
   groups: AssetGroup[],
   assets: ReadonlyMap<number, { displayWidth?: number; displayHeight?: number }>,
@@ -106,7 +141,7 @@ export function layoutSections(
   if (shape.width <= 0) return { boxes, height: 0 };
   const { width, small, rowHeight, aspect, gap, smallColumns } = shape;
   for (const group of groups) {
-    const aspects: (number | undefined)[] = new Array(group.count);
+    const aspects: number[] = [];
     let loaded = "";
     if (!small) {
       for (let i = 0; i < group.count; i++) {
@@ -119,21 +154,44 @@ export function layoutSections(
     const signature = `${group.count}|${width}|${small}|${rowHeight}|${aspect}|${loaded}`;
     let entry = cache.get(group.key);
     if (entry?.signature !== signature) {
-      const placed = small
-        ? squareLayout(group.count, width, smallColumns, gap)
-        : justifiedLayout(Array.from(aspects, (a) => ({ aspect: a ?? aspect })), width, rowHeight, gap);
-      let y = 0;
-      const rows = placed.map((tiles) => {
-        const row = { top: y, tiles };
-        y += tiles[0].height + gap;
-        return row;
-      });
-      entry = { signature, rows };
+      let rows: SectionRow[] | undefined;
+      const place = () =>
+        (rows ??= stackRows(
+          small
+            ? squareLayout(group.count, width, smallColumns, gap)
+            : justifiedLayout(
+                Array.from({ length: group.count }, (_, i) => ({ aspect: aspects[i] ?? aspect })),
+                width,
+                rowHeight,
+                gap,
+              ),
+          gap,
+        ));
+      let height: number;
+      if (loaded) height = rowsHeight(place());
+      else if (small) {
+        const size = (width - gap * (smallColumns - 1)) / smallColumns;
+        height = size > 0 ? Math.ceil(group.count / smallColumns) * (size + gap) - gap : 0;
+      } else height = uniformHeight(group.count, aspect, width, rowHeight, gap);
+      entry = {
+        signature,
+        height,
+        get rows() {
+          return place();
+        },
+      };
       cache.set(group.key, entry);
     }
-    const last = entry.rows.at(-1);
-    const height = SECTION_HEADER_HEIGHT + (last ? last.top + last.tiles[0].height : 0);
-    boxes.push({ group, top, height, rows: entry.rows });
+    const laid = entry;
+    const height = SECTION_HEADER_HEIGHT + laid.height;
+    boxes.push({
+      group,
+      top,
+      height,
+      get rows() {
+        return laid.rows;
+      },
+    });
     top += height + SECTION_SPACING;
   }
   return { boxes, height: Math.max(0, top - SECTION_SPACING) };
