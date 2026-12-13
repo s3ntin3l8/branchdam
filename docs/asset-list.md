@@ -210,8 +210,8 @@ preview and shows its key details. Nothing plays inside a tile or a cell.
 - The pointer rests 400 ms on a grid tile or a table thumbnail. This does
   nothing on touch devices, with the browser's data saver on, or when "Preview
   on hover" is off (Settings -> Appearance, stored per browser).
-- The button on the tile or thumbnail: ▶ on videos, ⓘ on everything else. It
-  opens at once, and on touch it is the only way.
+- The button on the tile or thumbnail: ▶ on videos and frame sets, ⓘ on
+  everything else. It opens at once, and on touch it is the only way.
 - `P` on a focused grid tile (with or without sections) or with the focus in a
   table row, outside its text fields. Focus alone never opens it.
 
@@ -236,10 +236,22 @@ cancels the download. Images and other types show the thumbnail: with the
 default 512 px thumbnails photos are slightly soft in the peek (more so on 2x
 screens); `thumbnails.maxEdgePx: 1024` keeps them sharp.
 
+**Frame sets.** A timelapse or panorama set's first frame flips through the
+set's thumbnails, looping: a timelapse at 10 frames per second, a panorama,
+whose frames are overlapping views, at 4. Of more than 60 frames it uses 60
+evenly spaced ones, with the first and the last. The first frame shows with a
+progress ring until all of them have loaded, then flipping starts; a thumbnail
+that fails to load is left out. Closing the peek stops it and releases the
+images. With reduced motion nothing flips by itself: previous and next buttons,
+and ← / → while the peek has the focus, step through the same frames.
+
 **Details.** Up to three lines: file name, capture time and place; camera and
 lens, size, duration, frame rate and file size; rating, label, quality,
 people, tags (five, then "+N"), lineage state (linked, needs review, missing),
-companion count and an "Open" link. Missing fields are left out.
+companion count and an "Open" link. Missing fields are left out. A frame set's
+second line starts with "Timelapse · 240 frames" or "Panorama · 12 frames" and
+the time from the first to the last frame's capture ("spanning 20:00"), and its
+companion count leaves the frames out.
 
 ### Paging and scrolling
 
