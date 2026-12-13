@@ -3947,6 +3947,9 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 			}); err != nil {
 				return err
 			}
+			if err := db.RecordNodePathHistory(ctx, q, existing.ID, existing.FilePath, in.Body.TargetPath); err != nil {
+				return err
+			}
 			if setHash {
 				if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
 					ID:       existing.ID,

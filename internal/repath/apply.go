@@ -437,6 +437,9 @@ func commitMove(ctx context.Context, q *sqlcgen.Queries, locID int64, m *fileMov
 		if n != 1 {
 			return fmt.Errorf("%s changed meanwhile", m.item.From)
 		}
+		if err := db.RecordNodePathHistory(ctx, q, m.item.NodeID, m.stored, m.to); err != nil {
+			return err
+		}
 	}
 	return q.CommitRepathMove(ctx, m.journalID)
 }

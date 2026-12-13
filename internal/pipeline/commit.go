@@ -500,6 +500,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			}); err != nil {
 				return err
 			}
+			if err := db.RecordNodePathHistory(ctx, q, missing.ID, missing.FilePath, r.Path); err != nil {
+				return fmt.Errorf("record node path history: %w", err)
+			}
 			if r.FullHash != "" {
 				if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
 					ID:       missing.ID,

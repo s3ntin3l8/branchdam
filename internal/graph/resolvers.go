@@ -803,7 +803,38 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 		}
 	}
 
-	// 3. Fallback matching by filename (basename)
+	// 3. Try previous paths recorded in node_path_history (rewritten first, then raw)
+	var historyPaths []string
+	if rewritten != rawPath {
+		historyPaths = append(historyPaths, rewritten)
+	}
+	historyPaths = append(historyPaths, rawPath)
+	for _, p := range historyPaths {
+		nodes, err := lookup.ByPreviousPath(ctx, p)
+		if err != nil {
+			continue
+		}
+		var matches []Node
+		for _, n := range nodes {
+			if n.ID != childID {
+				matches = append(matches, n)
+			}
+		}
+		if len(matches) == 1 {
+			return &matches[0]
+		}
+		if len(matches) > 1 {
+			slog.Warn(logName+" ambiguous previous-path reference match skipped",
+				"project_file", childPath,
+				"raw_reference", rawPath,
+				"previous_path", p,
+				"candidate_count", len(matches),
+			)
+			return nil
+		}
+	}
+
+	// 4. Fallback matching by filename (basename)
 	base := filepath.Base(strings.ReplaceAll(rawPath, "\\", "/"))
 	if base != "" && base != "." && base != "/" {
 		nodes, err := lookup.ByFileName(ctx, base)

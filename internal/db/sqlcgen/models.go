@@ -417,6 +417,13 @@ type NodeMetadatum struct {
 	Value  string
 }
 
+type NodePathHistory struct {
+	ID         int64
+	NodeID     int64
+	FilePath   string
+	ReplacedAt int64
+}
+
 type NodePeopleHidden struct {
 	NodeID     int64
 	PersonName string
