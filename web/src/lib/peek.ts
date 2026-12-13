@@ -6,12 +6,14 @@ import { isVideo, storedPreviewOnHover } from "./assetView";
 import { thumbnailVersion } from "./thumbnailVersion";
 import { isPreviewableVideo } from "./videoMetadata";
 
-export type PreviewSource = { kind: "video"; url: string } | { kind: "thumbnail" };
+// clip marks the server's preview clip, which has its own timeline.
+export type PreviewSource = { kind: "video"; url: string; clip?: boolean } | { kind: "thumbnail" };
 
-// previewSource is what the peek shows: the video proxy, else an original the
-// browser can play, else the thumbnail.
+// previewSource is what the peek shows: the video proxy, else the server's
+// preview clip, else an original the browser can play, else the thumbnail.
 export function previewSource(a: Asset): PreviewSource {
   if (a.previewNodeId) return { kind: "video", url: api.streamUrl(a.previewNodeId) };
+  if (a.previewClip) return { kind: "video", url: api.previewClipUrl(a.id), clip: true };
   // /stream refuses these two.
   const served = a.lifecycleState !== "MISSING" && a.lifecycleState !== "ARCHIVED";
   if (served && isPreviewableVideo(a.fileExt.replace(/^\./, ""))) {

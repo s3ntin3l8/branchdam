@@ -619,6 +619,7 @@ func (s *Server) Handler() http.Handler {
 	// reason -- Huma's response model expects a JSON body, not a raw
 	// image/jpeg byte stream.
 	mux.HandleFunc("GET /api/v1/assets/{id}/thumbnail", s.handleThumbnail)
+	mux.HandleFunc("GET /api/v1/assets/{id}/preview-clip", s.handlePreviewClip)
 	// Face crops, raw image/jpeg for the same reason.
 	mux.HandleFunc("GET /api/v1/faces/appearances/{id}/crop", s.handleFaceCrop)
 	// Asset media streaming with HTTP byte-range support for video and full-res preview

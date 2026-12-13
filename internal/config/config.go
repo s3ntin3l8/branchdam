@@ -485,6 +485,12 @@ type Thumbnails struct {
 	// pending-thumbnail queue is empty. 0 uses the worker's built-in
 	// default, mirroring StorageLocation.SweepIntervalSecs.
 	IntervalSecs int `yaml:"intervalSecs"`
+	// PreviewClips turns preview clip generation for videos without a proxy
+	// on or off (default true). It also needs Enabled.
+	PreviewClips bool `yaml:"previewClips"`
+	// PreviewClipWorkers is how many clips are generated at once, 1-4
+	// (default 1; 0 also means 1).
+	PreviewClipWorkers int `yaml:"previewClipWorkers"`
 }
 
 // PathRewrite maps host path prefixes to container path prefixes.
@@ -841,6 +847,9 @@ func defaultConfig() Config {
 			MaxEdgePx:    0,
 			Workers:      0,
 			IntervalSecs: 0,
+
+			PreviewClips:       true,
+			PreviewClipWorkers: 1,
 		},
 		Pruning: Pruning{
 			Enabled: true,

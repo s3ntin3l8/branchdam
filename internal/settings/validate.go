@@ -34,6 +34,17 @@ func nonNegativeInt(v any) error {
 	return nil
 }
 
+func previewClipWorkers(v any) error {
+	i, ok := v.(int)
+	if !ok {
+		return fmt.Errorf("must be an integer")
+	}
+	if i < 1 || i > 4 {
+		return fmt.Errorf("must be between 1 and 4")
+	}
+	return nil
+}
+
 func positiveInt(v any) error {
 	i, ok := v.(int)
 	if !ok {

@@ -219,6 +219,7 @@ type Querier interface {
 	CountOtherActiveLocalAdmins(ctx context.Context, id int64) (int64, error)
 	CountPairingAudit(ctx context.Context, pairingID int64) (int64, error)
 	CountPendingAgentEvents(ctx context.Context) (int64, error)
+	CountPreviewClipStates(ctx context.Context) ([]CountPreviewClipStatesRow, error)
 	// Used by tests to assert mfa_recovery_codes rows are gone after
 	// password reset (Issue 10). Returns 0 when the user has no rows.
 	CountRecoveryCodesForUser(ctx context.Context, userID int64) (int64, error)
@@ -256,12 +257,14 @@ type Querier interface {
 	// How many nodes ListSummaryCandidates would still return (status).
 	CountSummaryBacklog(ctx context.Context, arg CountSummaryBacklogParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
+	CountThumbStates(ctx context.Context) ([]CountThumbStatesRow, error)
 	// How many nodes ListTranscribeScanCandidates would still return (status).
 	CountTranscribeScanBacklog(ctx context.Context, arg CountTranscribeScanBacklogParams) (int64, error)
 	// Unnamed clusters ListFaceClusterSummaries leaves out for having fewer
 	// than min_count live members (but at least one), so the people page can
 	// say how many people it is not showing. Counted like that page's count.
 	CountUnnamedFaceClustersBelowMin(ctx context.Context, arg CountUnnamedFaceClustersBelowMinParams) (int64, error)
+	CountUnqualifiedPendingPreviewClips(ctx context.Context) (int64, error)
 	CountUserPATs(ctx context.Context, userID int64) (int64, error)
 	// Local auth queries. The handlers in internal/httpapi/local_auth.go
 	// and the middleware in internal/auth/session.go both go through these --
@@ -808,6 +811,11 @@ type Querier interface {
 	// Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent
 	// other than exclude_parent_id (view companion_nodes).
 	HasOtherLiveCompanionParent(ctx context.Context, arg HasOtherLiveCompanionParentParams) (bool, error)
+	// Preview clips (internal/thumbs.ClipWorker, migration 00090). None of these
+	// touch updated_at: nothing about the asset itself changes, and updated_at
+	// is the thumbnail's cache key.
+	// Read-side check so an idle pass never takes the writer connection.
+	HasUnqueuedPreviewClips(ctx context.Context) (int64, error)
 	// A person removed the tag: no projection adds it back (asset_tags_hidden).
 	HideAssetTag(ctx context.Context, arg HideAssetTagParams) error
 	HideNodePerson(ctx context.Context, arg HideNodePersonParams) error
@@ -892,6 +900,8 @@ type Querier interface {
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
 	InsertTranscriptSegment(ctx context.Context, arg InsertTranscriptSegmentParams) error
 	InvalidateChangedDuplicateCopy(ctx context.Context, arg InvalidateChangedDuplicateCopyParams) error
+	// A READY row whose file is gone from the cache is generated again.
+	InvalidatePreviewClip(ctx context.Context, id int64) error
 	// Resets a node's thumbnail generation state to PENDING with attempts
 	// zeroed, so internal/thumbs.Worker regenerates it on its next pass. The
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
@@ -1563,6 +1573,7 @@ type Querier interface {
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
 	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
 	ListPendingFaceNameSuggestions(ctx context.Context, arg ListPendingFaceNameSuggestionsParams) ([]ListPendingFaceNameSuggestionsRow, error)
+	ListPendingPreviewClips(ctx context.Context, arg ListPendingPreviewClipsParams) ([]ListPendingPreviewClipsRow, error)
 	// Claim eligible PENDING thumbnails oldest-first by id, using 00007's
 	// partial pending index. Skip rows in backoff, rows at the retry limit,
 	// and lifecycle states without live media to read.
@@ -1695,6 +1706,9 @@ type Querier interface {
 	// lineage and auto tags are derived from files and edges and stay out of the
 	// sidecar. node_ids is a JSON array.
 	ListSidecarOwnedTags(ctx context.Context, nodeIds string) ([]ListSidecarOwnedTagsRow, error)
+	// READY clips made by another thumbs.PreviewClipVersion. The old clip is
+	// served until its replacement is written.
+	ListStalePreviewClips(ctx context.Context, arg ListStalePreviewClipsParams) ([]ListStalePreviewClipsRow, error)
 	// Claim eligible READY thumbnails whose thumb_version predates the current
 	// thumbs.GenerationVersion, in keyset id order. Uses the same lifecycle and
 	// storage tier filters as ListPendingThumbnails, and is drained only when
@@ -1974,6 +1988,7 @@ type Querier interface {
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
 	QueueCameraClockOffset(ctx context.Context, camera string) error
 	QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error
+	QueuePreviewClips(ctx context.Context, batchSize int64) (int64, error)
 	// Pillar 5 move detection, applied: the id and node_uuid never change, so
 	// every edge referencing this node (as parent or child) survives the move
 	// untouched -- no CASCADE, no rewrite needed.
@@ -2147,10 +2162,14 @@ type Querier interface {
 	// AUTO_ACCEPTED state and make it active again. A human decision, an active row
 	// and another resolver's row are never touched.
 	ReproposeRetiredFrameEdge(ctx context.Context, arg ReproposeRetiredFrameEdgeParams) (MediaEdge, error)
+	// Retry earlier terminal results once the tools or the clip version differ.
+	RequeueStaleTerminalPreviewClips(ctx context.Context, capability string) (int64, error)
 	// Bound each startup writer transaction and resume after the last id
 	// updated. The empty fingerprint on pre-migration rows is also stale.
 	// Reset dormant nodes too so the retry is ready when they become claimable.
 	RequeueStaleTerminalThumbnails(ctx context.Context, arg RequeueStaleTerminalThumbnailsParams) ([]int64, error)
+	// The admin's "retry failed thumbnails" action covers clips too.
+	RequeueTerminalPreviewClips(ctx context.Context) error
 	// Reset terminal rows with any fingerprint, including dormant nodes.
 	RequeueTerminalThumbnails(ctx context.Context) error
 	// Backs POST /api/v1/edges/{id}/reset-review: hands a human decision
@@ -2269,6 +2288,8 @@ type Querier interface {
 	// Records the paired device that created a node through the agent API.
 	// First writer wins: a node's creator never changes.
 	SetNodeCreator(ctx context.Context, arg SetNodeCreatorParams) error
+	// from_state guards against a concurrent reset of the row.
+	SetPreviewClipState(ctx context.Context, arg SetPreviewClipStateParams) (int64, error)
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error
 	// Backs M6: storage.LoadGuard calls this to deactivate a location whose
 	// root_path can't be resolved at startup (mount vanished) rather than
@@ -2332,6 +2353,8 @@ type Querier interface {
 	// Restores an archived media node back to ACTIVE state.
 	UnarchiveMediaNode(ctx context.Context, id int64) error
 	UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) (int64, error)
+	// A PENDING node that gained a proxy, was trashed or went missing.
+	UnqueuePreviewClips(ctx context.Context) (int64, error)
 	// pipeline.RestoreTrashedAsset calls this on the master node and on each
 	// export that master's own trash cascaded (trash_cascades), in the same
 	// transaction. The pipeline function

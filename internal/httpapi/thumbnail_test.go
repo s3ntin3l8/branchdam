@@ -333,6 +333,11 @@ func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
 				return err
 			}
 		}
+		if _, err := q.SetPreviewClipState(ctx, sqlcgen.SetPreviewClipStateParams{
+			ID: ids[0], FromState: "NONE", State: "FAILED", Version: "current", Attempts: 5,
+		}); err != nil {
+			return err
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -365,6 +370,10 @@ func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
 		t.Fatalf("retry response = %s, want 2 requeued, err=%v", rr.Body, err)
 	}
 
+	if got, err := srv.db.Reader.GetMediaNodeByID(ctx, ids[0]); err != nil ||
+		got.PreviewClipState != "PENDING" || got.PreviewClipAttempts != 0 {
+		t.Fatalf("failed clip after retry = %+v (%v), want PENDING with no attempts", got, err)
+	}
 	want := []sqlcgen.SetThumbStateParams{
 		{ThumbState: "PENDING"},
 		{ThumbState: "PENDING"},

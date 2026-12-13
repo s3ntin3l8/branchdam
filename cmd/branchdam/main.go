@@ -449,6 +449,14 @@ func main() {
 
 	thumbWorker, thumbCache := startThumbWorker(ctx, &cfg, database, guard, prober, log, hub)
 
+	// Short preview clips for videos without a proxy, in the thumbnail
+	// cache; paused while a scan runs.
+	var clipWorker *thumbs.ClipWorker
+	if thumbCache != nil && cfg.Thumbnails.Enabled && cfg.Thumbnails.PreviewClips {
+		clipWorker = thumbs.NewClipWorker(database, thumbCache, min(cfg.Thumbnails.PreviewClipWorkers, 4), log, hub.Broadcast)
+		clipWorker.Start(ctx)
+	}
+
 	// The reconcile pass marks expired trash whose bytes are gone as purged:
 	// audit each (as the system, like the manual purge's asset.purged),
 	// drop their thumbnails and tell open trash views to re-fetch.
@@ -834,7 +842,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -880,7 +888,7 @@ func main() {
 // though it never successfully started serving (#123).
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
-	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, rehashWorker *rehash.Worker,
+	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, clipWorker *thumbs.ClipWorker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
 	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
@@ -979,6 +987,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// holds the writer DB connection (each node's SetThumbState is its
 		// own transaction) and must finish before db.Close.
 		if !waitBounded(joinCtx, log, "thumbWorker.Wait()", thumbWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if clipWorker != nil {
+		// An in-flight ffmpeg is killed on ctx.Done without recording
+		// anything; Wait joins the loop and drains the pool before db.Close.
+		if !waitBounded(joinCtx, log, "clipWorker.Wait()", clipWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

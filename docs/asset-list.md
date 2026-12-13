@@ -17,6 +17,7 @@ Besides the asset's own record, each entry of `GET /api/v1/assets` (and of
 | `fps` | a video's frame rate; omitted when unknown |
 | `lensModel` | the lens's name; omitted when unknown |
 | `previewNodeId` | the live (`ACTIVE`/`HIDDEN`) video child over a `CONFIRMED` or `AUTO_ACCEPTED` `PROXY_OF` edge, such as a DJI `.LRF`; the lowest id of several. A preview plays it instead of the original. Omitted when there is none |
+| `previewClip` | `true` when the server has a preview clip for the video ([configuration](configuration.md#preview-clips)). Omitted otherwise |
 
 `durationSec`, `displayWidth` and `displayHeight` are also present where known.
 Single-asset and graph responses do not carry the fields in the table. Each is
@@ -229,8 +230,11 @@ or above its trigger, whichever holds it, else over the middle of the list, and
 doesn't move while open.
 
 **Media.** A video plays muted and looping from the proxy (`previewNodeId`),
-else the original if the browser can play its format, else the thumbnail is
-shown. It starts at the smart-search or transcript match, else 10 % in.
+else the server's preview clip (`previewClip`, see
+[configuration](configuration.md#preview-clips)), else the original if the
+browser can play its format, else the thumbnail is shown. A proxy or original
+starts at the smart-search or transcript match, else 10 % in; a preview clip
+plays from its start.
 Nothing is requested from `/stream` before the peek opens, and closing it
 cancels the download. Images and other types show the thumbnail: with the
 default 512 px thumbnails photos are slightly soft in the peek (more so on 2x

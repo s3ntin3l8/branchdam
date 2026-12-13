@@ -12,6 +12,12 @@ describe("previewSource", () => {
     expect(previewSource(asset({ previewNodeId: 7 }))).toEqual({ kind: "video", url: "/api/v1/assets/7/stream" });
     expect(previewSource(asset({ fileExt: "braw", previewNodeId: 7 })).kind).toBe("video");
   });
+  it("plays the preview clip before the original", () => {
+    const clip = { kind: "video", url: "/api/v1/assets/1/preview-clip", clip: true };
+    expect(previewSource(asset({ previewClip: true }))).toEqual(clip);
+    expect(previewSource(asset({ fileExt: "mts", previewClip: true }))).toEqual(clip);
+    expect(previewSource(asset({ previewClip: true, previewNodeId: 7 }))).toEqual({ kind: "video", url: "/api/v1/assets/7/stream" });
+  });
   it("plays a previewable original without a proxy", () => {
     expect(previewSource(asset({ fileExt: ".MOV" }))).toEqual({ kind: "video", url: "/api/v1/assets/1/stream" });
   });

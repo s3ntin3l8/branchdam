@@ -46,6 +46,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	syncpkg "github.com/s3ntin3l8/branchdam/internal/sync"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
@@ -59,6 +60,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Put(api, "/api/v1/settings", s.handlePutSettings)
 	huma.Post(api, "/api/v1/settings/naming-template/preview", s.handleNamingTemplatePreview)
 	huma.Post(api, "/api/v1/settings/retry-failed-thumbnails", s.handleRetryFailedThumbnails)
+	huma.Get(api, "/api/v1/thumbnails/status", s.handleThumbnailStatus)
 	huma.Post(api, "/api/v1/restart", s.handlePostRestart)
 
 	huma.Get(api, "/api/v1/processing/failures", s.handleProcessingFailures)
@@ -507,6 +509,9 @@ type assetDTO struct {
 	// ThumbVersion is the generation version of the cached thumbnail, empty
 	// until there is one. It changes when the thumbnail is regenerated.
 	ThumbVersion string `json:"thumbVersion,omitempty"`
+	// PreviewClip is true when GET /api/v1/assets/{id}/preview-clip has a
+	// clip to serve.
+	PreviewClip bool `json:"previewClip,omitempty"`
 	// UploadedByUserID is the nullable attribution FK
 	// (media_nodes.uploaded_by_user_id, migration 00020). NULL = no
 	// resolved attribution (legacy rows, background scans, system
@@ -661,6 +666,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		IndexedAtUnix:     n.CreatedAt,
 		ThumbState:        n.ThumbState,
 		ThumbVersion:      n.ThumbVersion,
+		PreviewClip:       n.PreviewClipState == thumbs.ClipReady,
 	}
 	if n.SupersededBy.Valid {
 		v := n.SupersededBy.Int64

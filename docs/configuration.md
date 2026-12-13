@@ -537,6 +537,28 @@ through `storage.Guard` — see `internal/thumbs`' package doc.
 | `maxEdgePx` | int | `0` (auto: `thumbs.DefaultMaxEdgePx`, 512px) | Longest-edge target in pixels a thumbnail is scaled to; never upscaled. The settings UI accepts `0` or 256-2048. See "Thumbnail size" below. |
 | `workers` | int | `0` (auto: `min(4, NumCPU)`) | Goroutine count the worker fans a batch out across for `Generate`/encode, which is CPU/exiftool-subprocess-bound. Mirrors `workers.hashWorkers`' "0 = auto" convention. Each node's DB write still serializes through the single-connection writer pool regardless of this value. |
 | `intervalSecs` | int | `0` (auto: `thumbs.DefaultInterval`, 5s) | Polling interval between batches when the pending-thumbnail queue is empty, mirroring `storageLocations[].sweepIntervalSecs`. |
+| `previewClips` | bool | `true` | Generates preview clips for videos without a proxy (see "Preview clips"). Needs `enabled` too. Restart to apply. |
+| `previewClipWorkers` | int | `1` | Videos transcoded at once, 1-4. Restart to apply. |
+
+### Preview clips
+
+A video with no live, accepted proxy gets a preview clip: H.264 (yuv420p) without audio, at most
+640 px on the long edge after rotation, about 600 kbit/s, 6 seconds from 10 % into the video (the
+whole video when shorter). The asset list's peek plays it instead of the original. Companion files
+(`.lrf`), videos that are themselves proxies, trashed and missing videos, and videos on virtual or
+`TIER0_LOCAL_STAGING` locations get none. A video that later gains a proxy keeps its clip, unused.
+
+- **Disk:** about 0.5 MB per video, under `cacheDir/clips/`.
+- **CPU:** each clip is a software H.264 encode that also has to decode the source; 4K HEVC can
+  take tens of seconds of CPU. The first run after an upgrade processes the whole library. It
+  runs one video at a time by default, hands out no new video while a scan runs, and kills an
+  `ffmpeg` that runs longer than 5 minutes.
+
+`preview_clip_state` is `NONE`, `PENDING`, `READY`, `UNSUPPORTED` (no `ffmpeg`, no video stream,
+or camera raw video `ffmpeg` cannot decode) or `FAILED` (five attempts failed). `UNSUPPORTED` and
+`FAILED` are retried after a restart once the clip version or the availability of `ffmpeg` or
+`ffprobe` differs, or through **Settings → Maintenance → Retry failed thumbnails**. Settings shows the
+counts for thumbnails and clips.
 
 ### Thumbnail size
 
@@ -562,7 +584,8 @@ The default five attempts include the initial attempt and four retries, delayed 
 On startup the worker requeues `FAILED` and `UNSUPPORTED` thumbnails if their recorded
 decoder capability version or availability of `ffmpeg` or `exiftool` differs from the current
 installation. Admins can also reset both states through **Settings → Maintenance → Retry failed
-thumbnails**. The action reports thumbnails eligible for the worker. Other reset rows wait until
+thumbnails**, which queues failed and unsupported preview clips again as well. The action reports
+thumbnails eligible for the worker. Other reset rows wait until
 they become active or hidden in a server-readable storage tier.
 
 `GET /api/v1/assets/{id}/thumbnail` 404s unless `thumb_state = READY`.

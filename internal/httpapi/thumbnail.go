@@ -131,6 +131,10 @@ func (s *Server) handleRetryFailedThumbnails(ctx context.Context, _ *struct{}) (
 		if err := q.RequeueTerminalThumbnails(ctx); err != nil {
 			return err
 		}
+		// Failed preview clips are retried too; Requeued counts thumbnails.
+		if err := q.RequeueTerminalPreviewClips(ctx); err != nil {
+			return err
+		}
 		out.Body.Requeued = requeued
 		entry.DetailsJson = `{"requeued":` + strconv.FormatInt(requeued, 10) + `}`
 		return q.InsertActorAudit(ctx, entry)

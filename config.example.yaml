@@ -46,6 +46,8 @@ thumbnails:
   maxEdgePx: 512                  # longest edge in pixels; never upscaled
   workers: 0                      # 0 = auto, same meaning as workers.hashWorkers
   intervalSecs: 0                 # 0 = worker's built-in default poll interval
+  previewClips: true              # 6 s low-resolution clips for videos without a proxy, ~0.5 MB each
+  previewClipWorkers: 1           # videos transcoded at once, 1-4
 
 pruning:
   # Global kill-switch for server-side cache pruning operations (POST /api/v1/prune).

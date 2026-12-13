@@ -204,6 +204,9 @@ export interface Asset {
   // lensModel: the lens's name. Set by the asset list only; absent when none.
   previewNodeId?: number;
   lensModel?: string;
+  // previewClip: the server has a short low-resolution clip of the video
+  // (GET /assets/{id}/preview-clip); absent when not.
+  previewClip?: boolean;
   // The fields below are set by the asset list (and collection assets) only.
   // durationSeconds is null for a still.
   durationSeconds?: number | null;
@@ -398,6 +401,19 @@ export interface AssetEnrichment {
 }
 
 // GET /api/v1/ocr/status (docs/ocr.md).
+// PreviewStateCounts counts live assets by thumbnail or preview clip state.
+export interface PreviewStateCounts {
+  pending: number;
+  ready: number;
+  unsupported: number;
+  failed: number;
+}
+
+export interface ThumbnailStatus {
+  thumbnails: PreviewStateCounts;
+  previewClips: PreviewStateCounts;
+}
+
 export interface OcrStatus {
   enabled: boolean;
   // ocr.url is set.
