@@ -672,18 +672,25 @@ func TestFrameSetMediaTypeFilter(t *testing.T) {
 		pano       = "panorama_DJI_001_0023/PANO_0001.DNG"
 		panoNext   = "panorama_DJI_001_0023/PANO_0002.DNG"
 		photo      = "DJI_001/TIMELAPSE_0001.JPG"
+		proposed   = "DJI_001/DJI_0001.JPG"
 		standalone = "001_0191/TIMELAPSE_0001.JPG"
 		unlinked   = "001_0192/TIMELAPSE_0001.JPG"
 		rejected   = "001_0193/TIMELAPSE_0001.JPG"
 		video      = "DJI_001/TIMELAPSE_0001.MP4"
 	)
-	f.write(first, next, secondSet, secondNext, pano, panoNext, photo, standalone, unlinked, rejected, video)
+	f.write(first, next, secondSet, secondNext, pano, panoNext, photo, proposed, standalone, unlinked, rejected, video)
 	f.scan()
 
-	// Neither a rejected edge nor a deactivated edge makes a standalone
-	// still part of a set.
+	// Pending, rejected and inactive edges leave standalone stills in Photos.
 	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
 		_, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+			SourceNodeID: f.node(photo).ID, TargetNodeID: f.node(proposed).ID, RelationshipType: "FRAME_OF",
+			Confidence: 0.6, Tier: 2, Resolver: "agent", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
 			SourceNodeID: f.node(rejected).ID, TargetNodeID: f.node(standalone).ID, RelationshipType: "FRAME_OF",
 			Confidence: 0.6, Tier: 2, Resolver: "agent", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
 		})
@@ -718,8 +725,8 @@ func TestFrameSetMediaTypeFilter(t *testing.T) {
 		assertList(url+"timelapse&includeCompanions=true"+filter, first, next, secondSet, secondNext)
 		assertList(url+"panorama"+filter, pano)
 		assertList(url+"panorama&includeCompanions=true"+filter, pano, panoNext)
-		assertList(url+"photo"+filter, photo, standalone, rejected, unlinked)
-		assertList(url+"photo&includeCompanions=true"+filter, photo, standalone, rejected, unlinked)
+		assertList(url+"photo"+filter, photo, proposed, standalone, rejected, unlinked)
+		assertList(url+"photo&includeCompanions=true"+filter, photo, proposed, standalone, rejected, unlinked)
 		assertList(url+"video"+filter, video)
 
 		var page collectionAssetsOut

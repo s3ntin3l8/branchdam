@@ -71,7 +71,9 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.frame_kind IS NULL
        OR EXISTS (
            SELECT 1 FROM media_edges e
-           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
              AND (e.source_node_id = media_nodes.id
                   OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
        ) = (p.frame_kind <> 'photo'))
@@ -245,7 +247,9 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.frame_kind IS NULL
        OR EXISTS (
            SELECT 1 FROM media_edges e
-           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
              AND (e.source_node_id = media_nodes.id
                   OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
        ) = (p.frame_kind <> 'photo'))
