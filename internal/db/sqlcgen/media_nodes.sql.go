@@ -296,7 +296,7 @@ SELECT COUNT(*) FROM filtered AS f
 WHERE NOT CAST(?1 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 `
 
 type CountMediaNodesFilteredParams struct {
@@ -353,8 +353,8 @@ type CountMediaNodesFilteredParams struct {
 // Purged trash (migration 00068) is gone for good and never listed.
 // Version stacks (docs/schema.md): with stack on, only the roots of the
 // filtered set are rows. A node with a version parent in that set is folded.
-// The unary + keeps SQLite on the child-side index: probing by parent_id
-// once per id of the set is quadratic.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaNodesFiltered,
 		arg.Stack,
@@ -566,7 +566,7 @@ SELECT COUNT(*) FROM filtered AS f
 WHERE NOT CAST(?1 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 `
 
 type CountMediaNodesSearchParams struct {
@@ -614,8 +614,8 @@ type CountMediaNodesSearchParams struct {
 // CTE reads. LIMIT -1 keeps it from being flattened.
 // Version stacks (docs/schema.md): with stack on, only the roots of the
 // filtered set are rows. A node with a version parent in that set is folded.
-// The unary + keeps SQLite on the child-side index: probing by parent_id
-// once per id of the set is quadratic.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaNodesSearch,
 		arg.Stack,
@@ -2571,7 +2571,7 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
 WHERE NOT CAST(?7 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
@@ -2682,8 +2682,8 @@ type ListMediaNodesRow struct {
 // JOIN keeps page as the outer loop, which keeps its order.
 // Version stacks (docs/schema.md): with stack on, only the roots of the
 // filtered set are rows. A node with a version parent in that set is folded.
-// The unary + keeps SQLite on the child-side index: probing by parent_id
-// once per id of the set is quadratic.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]ListMediaNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodes,
 		arg.Limit,
@@ -3001,7 +3001,7 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
 WHERE NOT CAST(?7 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
@@ -3122,8 +3122,8 @@ type ListMediaNodesFilteredRow struct {
 // JOIN keeps page as the outer loop, which keeps its order.
 // Version stacks (docs/schema.md): with stack on, only the roots of the
 // filtered set are rows. A node with a version parent in that set is folded.
-// The unary + keeps SQLite on the child-side index: probing by parent_id
-// once per id of the set is quadratic.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
 		arg.Limit,
@@ -4011,7 +4011,7 @@ walk(root_id, node_id) AS (
     SELECT w.root_id, ve.node_id
     FROM walk AS w
     CROSS JOIN version_edges AS ve ON ve.parent_id = w.node_id
-    WHERE +ve.node_id IN (SELECT fid FROM filtered)
+    WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
 )
 SELECT walk.root_id, walk.node_id
 FROM walk
@@ -4309,7 +4309,7 @@ walk(root_id, node_id) AS (
     SELECT w.root_id, ve.node_id
     FROM walk AS w
     CROSS JOIN version_edges AS ve ON ve.parent_id = w.node_id
-    WHERE +ve.node_id IN (SELECT fid FROM filtered)
+    WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
 )
 SELECT walk.root_id, walk.node_id
 FROM walk

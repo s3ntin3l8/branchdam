@@ -443,6 +443,9 @@ function AssetList() {
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  // Uploaders of expanded version rows, which the page's assets don't hold.
+  const [versionUploaderIds, setVersionUploaderIds] = useState<number[]>([]);
+
   // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
   // uploader ids on THIS page via ?ids=, so names resolve on every page --
   // not only for users that happen to fall in the first page of /users.
@@ -451,9 +454,11 @@ function AssetList() {
   const uploaderIds = useMemo(
     () =>
       Array.from(
-        new Set([...assets.map((a) => a.uploadedByUserId), urlUploadedBy].filter((id): id is number => !!id))
+        new Set(
+          [...assets.map((a) => a.uploadedByUserId), ...versionUploaderIds, urlUploadedBy].filter((id): id is number => !!id),
+        )
       ).sort((a, b) => a - b),
-    [assets, urlUploadedBy]
+    [assets, versionUploaderIds, urlUploadedBy]
   );
   const { data: usersData } = useUsers(
     { ids: uploaderIds, limit: Math.min(200, Math.max(1, uploaderIds.length)) },
@@ -661,6 +666,23 @@ function AssetList() {
       else next.add(id);
       return next;
     });
+
+  // What the page does for its own rows, for the version rows below them: drop
+  // a selected one that can't be selected any more, and resolve its uploader.
+  const onVersionRows = (rows: Asset[]) => {
+    const stale = rows.filter((a) => !canSelect(a) && selectedIds.has(a.id));
+    if (stale.length > 0) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const a of stale) next.delete(a.id);
+        return next;
+      });
+    }
+    const unknown = rows
+      .map((a) => a.uploadedByUserId)
+      .filter((id): id is number => !!id && !versionUploaderIds.includes(id));
+    if (unknown.length > 0) setVersionUploaderIds((prev) => Array.from(new Set([...prev, ...unknown])));
+  };
 
   const toggleRow = (id: number) => {
     if (selectAllMatching) {
@@ -1044,7 +1066,7 @@ function AssetList() {
     setSearchInput(query.smart || query.q || "");
     const href = collectionHref(id, query);
     const nextParams = new URLSearchParams(href.slice(href.indexOf("?")));
-    for (const key of ["sort", "view", "sections"]) {
+    for (const key of ["sort", "view", "sections", "stack"]) {
       const kept = latestParams.current.get(key);
       if (kept) nextParams.set(key, kept);
     }
@@ -1166,8 +1188,8 @@ function AssetList() {
         <div>
           <h1 className="text-xl font-semibold text-neutral-100">Assets</h1>
           <p className="text-xs text-neutral-400 mt-0.5">
-            {assets.some((a) => (a.stackCount ?? 0) > 0)
-              ? `${total} rows, versions stacked`
+            {stacked
+              ? `${total} row${total === 1 ? "" : "s"}, versions stacked`
               : `${total} total asset${total === 1 ? "" : "s"} indexed`}
           </p>
         </div>
@@ -1856,7 +1878,8 @@ function AssetList() {
             selectAllMatching={selectAllMatching}
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
-            allowSelectAllMatching={allowSelectAllMatching}
+            // Offered once the count it names is known.
+            allowSelectAllMatching={allowSelectAllMatching && (!stacked || unstackedCount.data !== undefined)}
             note={rangeNote}
             batchError={batchError}
             onSelectAllMatching={selectAllMatchingAssets}
@@ -1984,6 +2007,7 @@ function AssetList() {
                       assetId={a.id}
                       params={filterQuery}
                       columnCount={shownColumns.length + 3}
+                      onRows={onVersionRows}
                       renderRow={(v) => <Fragment key={v.id}>{renderRow(v, true)}</Fragment>}
                     />
                   )}

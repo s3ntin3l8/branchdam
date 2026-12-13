@@ -141,7 +141,7 @@ sort and selection are shared, and switching views keeps them.
 ### Remembered filters
 
 - The list remembers its current query string (filters, `page`, `sort`,
-  `view`, `sections`, `collection`) per tab in `sessionStorage`, except while
+  `view`, `sections`, `stack`, `collection`) per tab in `sessionStorage`, except while
   editing a collection (`?edit=1`).
 - The sidebar **Assets** link and the detail page's **Back to assets** link
   return to that remembered query; clicking **Assets** while already on the
@@ -149,8 +149,17 @@ sort and selection are shared, and switching views keeps them.
 - An explicit link with its own query (such as `/assets?person=…` or a
   collection) opens as linked without merging, and becomes the remembered
   query.
-- **Clear filters** clears the remembered filters (`sort`, `view` and
-  `sections` stay), and signing out clears the remembered query entirely.
+- **Clear filters** clears the remembered filters (`sort`, `view`,
+  `sections` and `stack` stay), and signing out clears the remembered query entirely.
+
+### Version stacks
+
+The table shows one row per original: its versions are folded into it
+([schema.md](schema.md) "Version stacks"). A "+N versions" badge expands them as
+indented rows below. The "Stack versions" checkbox turns this off and writes
+`stack=false` to the URL. The grid and the trash view always list every asset.
+"Select all on this page" covers the rows, not the versions under them, while
+"Select all N matching" covers every matching asset, folded or not.
 
 ### Which view
 

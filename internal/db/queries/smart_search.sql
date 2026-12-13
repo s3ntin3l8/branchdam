@@ -169,12 +169,12 @@ LIMIT -1
 SELECT f.fid FROM filtered AS f
 -- Version stacks (docs/schema.md): with stack on, only the roots of the
 -- filtered set are rows. A node with a version parent in that set is folded.
--- The unary + keeps SQLite on the child-side index: probing by parent_id
--- once per id of the set is quadratic.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
 WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY f.fid;
 
 -- name: ListMediaNodeIDsFiltered :many
@@ -360,12 +360,12 @@ LIMIT -1
 SELECT f.fid FROM filtered AS f
 -- Version stacks (docs/schema.md): with stack on, only the roots of the
 -- filtered set are rows. A node with a version parent in that set is folded.
--- The unary + keeps SQLite on the child-side index: probing by parent_id
--- once per id of the set is quadratic.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
 WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY f.fid;
 
 -- name: ListClipScanCandidates :many

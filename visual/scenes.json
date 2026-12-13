@@ -52,6 +52,20 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-stack-expanded",
+      "path": "/assets",
+      "tags": [
+        "check",
+        "audit"
+      ],
+      "steps": [
+        {
+          "click": "tbody button[aria-expanded]:has-text(\"version\") >> nth=0"
+        }
+      ],
+      "settle": "tr[data-version] a"
+    },
+    {
       "name": "assets-peek",
       "path": "/assets",
       "viewports": ["desktop"],

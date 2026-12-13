@@ -533,7 +533,7 @@ SELECT f.fid FROM filtered AS f
 WHERE NOT CAST(?1 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY f.fid
 `
 
@@ -588,8 +588,8 @@ type ListMediaNodeIDsFilteredParams struct {
 // Purged trash (migration 00068) is gone for good and never listed.
 // Version stacks (docs/schema.md): with stack on, only the roots of the
 // filtered set are rows. A node with a version parent in that set is folded.
-// The unary + keeps SQLite on the child-side index: probing by parent_id
-// once per id of the set is quadratic.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeIDsFiltered,
 		arg.Stack,
@@ -804,7 +804,7 @@ SELECT f.fid FROM filtered AS f
 WHERE NOT CAST(?1 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY f.fid
 `
 
@@ -851,8 +851,8 @@ type ListMediaNodeIDsSearchParams struct {
 // CTE reads. LIMIT -1 keeps it from being flattened.
 // Version stacks (docs/schema.md): with stack on, only the roots of the
 // filtered set are rows. A node with a version parent in that set is folded.
-// The unary + keeps SQLite on the child-side index: probing by parent_id
-// once per id of the set is quadratic.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeIDsSearch,
 		arg.Stack,

@@ -220,12 +220,12 @@ CROSS JOIN (SELECT CAST(sqlc.arg('sort') AS TEXT) AS sort_key,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query) AS p
 -- Version stacks (docs/schema.md): with stack on, only the roots of the
 -- filtered set are rows. A node with a version parent in that set is folded.
--- The unary + keeps SQLite on the child-side index: probing by parent_id
--- once per id of the set is quadratic.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
 WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
@@ -463,12 +463,12 @@ LIMIT -1
 SELECT COUNT(*) FROM filtered AS f
 -- Version stacks (docs/schema.md): with stack on, only the roots of the
 -- filtered set are rows. A node with a version parent in that set is folded.
--- The unary + keeps SQLite on the child-side index: probing by parent_id
--- once per id of the set is quadratic.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
 WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered));
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id));
 
 -- name: ListMediaNodesFiltered :many
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -707,12 +707,12 @@ CROSS JOIN (SELECT CAST(sqlc.arg('sort') AS TEXT) AS sort_key,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query) AS p
 -- Version stacks (docs/schema.md): with stack on, only the roots of the
 -- filtered set are rows. A node with a version parent in that set is folded.
--- The unary + keeps SQLite on the child-side index: probing by parent_id
--- once per id of the set is quadratic.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
 WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered))
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
@@ -956,12 +956,12 @@ LIMIT -1
 SELECT COUNT(*) FROM filtered AS f
 -- Version stacks (docs/schema.md): with stack on, only the roots of the
 -- filtered set are rows. A node with a version parent in that set is folded.
--- The unary + keeps SQLite on the child-side index: probing by parent_id
--- once per id of the set is quadratic.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
 WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
-                    AND +ve.parent_id IN (SELECT fid FROM filtered));
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id));
 
 -- name: ListCameraModelFacets :many
 -- COALESCE is not a null-guard here -- the WHERE clause already excludes
@@ -2233,7 +2233,7 @@ walk(root_id, node_id) AS (
     SELECT w.root_id, ve.node_id
     FROM walk AS w
     CROSS JOIN version_edges AS ve ON ve.parent_id = w.node_id
-    WHERE +ve.node_id IN (SELECT fid FROM filtered)
+    WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
 )
 SELECT walk.root_id, walk.node_id
 FROM walk
@@ -2445,7 +2445,7 @@ walk(root_id, node_id) AS (
     SELECT w.root_id, ve.node_id
     FROM walk AS w
     CROSS JOIN version_edges AS ve ON ve.parent_id = w.node_id
-    WHERE +ve.node_id IN (SELECT fid FROM filtered)
+    WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
 )
 SELECT walk.root_id, walk.node_id
 FROM walk

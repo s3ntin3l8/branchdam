@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { Asset, AssetQueryParams } from "../api/types";
 import { useAssetStack } from "../hooks/queries";
 
@@ -9,13 +9,20 @@ export default function VersionRows({
   params,
   columnCount,
   renderRow,
+  onRows,
 }: {
   assetId: number;
   params: AssetQueryParams;
   columnCount: number;
   renderRow: (asset: Asset) => ReactNode;
+  // Told about the loaded rows after every render; it must be a no-op when
+  // nothing changed.
+  onRows: (assets: Asset[]) => void;
 }) {
   const { data, error } = useAssetStack(assetId, params);
+  useEffect(() => {
+    if (data) onRows(data.assets);
+  });
   if (data) return <>{data.assets.map(renderRow)}</>;
   return (
     <tr className="border-b border-neutral-900">

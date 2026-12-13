@@ -199,8 +199,8 @@ type Querier interface {
 	// Purged trash (migration 00068) is gone for good and never listed.
 	// Version stacks (docs/schema.md): with stack on, only the roots of the
 	// filtered set are rows. A node with a version parent in that set is folded.
-	// The unary + keeps SQLite on the child-side index: probing by parent_id
-	// once per id of the set is quadratic.
+	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+	// second time, while EXISTS indexes the one materialized copy.
 	CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error)
 	// Backs GET /api/v1/assets' search-aware total (q, no structural filter;
 	// the plain unfiltered count is CountMediaNodes). Matches ListMediaNodes
@@ -218,8 +218,8 @@ type Querier interface {
 	// CTE reads. LIMIT -1 keeps it from being flattened.
 	// Version stacks (docs/schema.md): with stack on, only the roots of the
 	// filtered set are rows. A node with a version parent in that set is folded.
-	// The unary + keeps SQLite on the child-side index: probing by parent_id
-	// once per id of the set is quadratic.
+	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+	// second time, while EXISTS indexes the one materialized copy.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
 	CountNodesAtPathForRepath(ctx context.Context, filePath string) (int64, error)
 	// How many nodes ListOcrScanCandidates would still return (status).
@@ -1440,8 +1440,8 @@ type Querier interface {
 	// Purged trash (migration 00068) is gone for good and never listed.
 	// Version stacks (docs/schema.md): with stack on, only the roots of the
 	// filtered set are rows. A node with a version parent in that set is folded.
-	// The unary + keeps SQLite on the child-side index: probing by parent_id
-	// once per id of the set is quadratic.
+	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error)
 	// Smart (CLIP) search: the id-only variants of the asset list filters
 	// (GET /api/v1/assets with smart= and another filter scores only these
@@ -1458,8 +1458,8 @@ type Querier interface {
 	// CTE reads. LIMIT -1 keeps it from being flattened.
 	// Version stacks (docs/schema.md): with stack on, only the roots of the
 	// filtered set are rows. A node with a version parent in that set is folded.
-	// The unary + keeps SQLite on the child-side index: probing by parent_id
-	// once per id of the set is quadratic.
+	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error)
 	// Backs POST /api/v1/agent/node-status: bulk status check for a batch of UUIDs.
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
@@ -1491,8 +1491,8 @@ type Querier interface {
 	// JOIN keeps page as the outer loop, which keeps its order.
 	// Version stacks (docs/schema.md): with stack on, only the roots of the
 	// filtered set are rows. A node with a version parent in that set is folded.
-	// The unary + keeps SQLite on the child-side index: probing by parent_id
-	// once per id of the set is quadratic.
+	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) ([]ListMediaNodesRow, error)
 	// Materialize once: flattening this join makes MATCH/rank quadratic.
 	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
@@ -1522,8 +1522,8 @@ type Querier interface {
 	// JOIN keeps page as the outer loop, which keeps its order.
 	// Version stacks (docs/schema.md): with stack on, only the roots of the
 	// filtered set are rows. A node with a version parent in that set is folded.
-	// The unary + keeps SQLite on the child-side index: probing by parent_id
-	// once per id of the set is quadratic.
+	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error)
 	// Lists all non-archived media nodes on a storage location for re-path planning.
 	// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
