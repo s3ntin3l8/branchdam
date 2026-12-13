@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { storedPreviewOnHover, storePreviewOnHover } from "../../lib/assetView";
 import { useThemeContext } from "../../hooks/themeContext";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 
@@ -16,6 +18,7 @@ import { ThemeSwitcher } from "./ThemeSwitcher";
  */
 export function AppearanceSettings() {
   const { mode, effective } = useThemeContext();
+  const [previewOnHover, setPreviewOnHover] = useState(storedPreviewOnHover);
 
   let currentHint: string;
   if (mode === "system") {
@@ -29,6 +32,7 @@ export function AppearanceSettings() {
   }
 
   return (
+    <>
     <div className="rounded-lg border border-neutral-800 bg-panel p-4 mb-4">
       <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">Theme</h3>
       <p className="mb-3 text-sm text-neutral-200">
@@ -39,5 +43,24 @@ export function AppearanceSettings() {
         {currentHint}
       </p>
     </div>
+    <div className="rounded-lg border border-neutral-800 bg-panel p-4 mb-4">
+      <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">Asset list</h3>
+      <label className="flex items-center gap-2 text-sm text-neutral-200">
+        <input
+          type="checkbox"
+          checked={previewOnHover}
+          onChange={(e) => {
+            setPreviewOnHover(e.target.checked);
+            storePreviewOnHover(e.target.checked);
+          }}
+          className="h-4 w-4 rounded border-neutral-700 bg-neutral-800 accent-indigo-500"
+        />
+        Preview on hover
+      </label>
+      <p className="mt-2 text-xs text-neutral-500">
+        Resting the pointer on an asset opens its preview. The preview button and the P key work either way.
+      </p>
+    </div>
+    </>
   );
 }

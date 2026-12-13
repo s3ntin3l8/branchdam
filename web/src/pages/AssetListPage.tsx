@@ -24,8 +24,6 @@ import { useAssetColumns } from "../hooks/useAssetColumns";
 import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext } from "../lib/assetColumns";
 import { TAG_SUGGESTIONS_ID } from "../components/AssetRowEditors";
 import { Toast } from "../components/faces";
-import { thumbnailVersion } from "../lib/thumbnailVersion";
-import Thumbnail from "../components/Thumbnail";
 import FrameSetBadge from "../components/FrameSetBadge";
 import type {
   Asset,
@@ -40,6 +38,8 @@ import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
 import { formatMediaTime } from "../lib/videoMetadata";
 import AssetGrid from "../components/AssetGrid";
+import PeekProvider from "../components/PeekProvider";
+import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
 import AssetSectionGrid from "../components/AssetSectionGrid";
 import { isDateGroup, SECTION_OPTIONS, sectionIdsKey, sectionsFrom } from "../lib/assetSections";
@@ -149,6 +149,14 @@ const DURATION_FIELDS = [
 ] as const;
 
 export default function AssetListPage() {
+  return (
+    <PeekProvider>
+      <AssetList />
+    </PeekProvider>
+  );
+}
+
+function AssetList() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const cameraMake = searchParams.get("cameraMake") || "";
@@ -1753,7 +1761,7 @@ export default function AssetListPage() {
         />
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" data-peek-list>
           <table className="w-full text-left text-sm" style={{ minWidth: tableMinWidth }}>
             <thead className="border-b border-neutral-800 text-neutral-400">
               <tr>
@@ -1778,7 +1786,7 @@ export default function AssetListPage() {
             </thead>
             <tbody>
               {assets.map((a) => (
-                <tr key={a.id} className="border-b border-neutral-900 hover:bg-neutral-900">
+                <PeekRow key={a.id} asset={a} className="border-b border-neutral-900 hover:bg-neutral-900">
                   <td className="py-2 pr-4">
                     <input
                       type="checkbox"
@@ -1791,7 +1799,7 @@ export default function AssetListPage() {
                     />
                   </td>
                   <td className="py-2 pr-4">
-                    <Thumbnail assetId={a.id} thumbState={a.thumbState} alt={a.fileName} version={thumbnailVersion(a)} />
+                    <PeekThumbnail asset={a} />
                   </td>
                   <td className="py-2 pr-4">
                     <Link to={`/assets/${a.id}`} className="text-sky-400 hover:underline font-mono text-xs">
@@ -1818,7 +1826,7 @@ export default function AssetListPage() {
                       {c.cell(a, cellContext)}
                     </td>
                   ))}
-                </tr>
+                </PeekRow>
               ))}
             </tbody>
           </table>

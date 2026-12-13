@@ -8,12 +8,14 @@ import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
+import PeekButton from "./PeekButton";
+import { usePeekTrigger } from "../hooks/usePeek";
 import FrameSetBadge from "./FrameSetBadge";
 import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, useGridSize, useViewRange } from "../hooks/useGridWindow";
 
-// On a narrower tile the widest problem marker would reach the checkbox, so
-// the markers go below it.
-const MARKERS_BESIDE_CHECKBOX_PX = 132;
+// On a narrower tile the widest problem marker would reach the checkbox and
+// the preview button, so the markers go below them.
+const MARKERS_BESIDE_CHECKBOX_PX = 156;
 
 // Where each history entry's grid was scrolled to, relative to the grid's
 // top, so browser back from an asset returns there.
@@ -185,7 +187,7 @@ export default function AssetGrid({
   }, [mountedIds, onVisibleChange]);
 
   return (
-    <div>
+    <div data-peek-list>
       <div
         ref={gridRef}
         role="grid"
@@ -275,6 +277,7 @@ interface TileProps {
 
 export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen, onShiftClick, cell }: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
+  const peek = usePeekTrigger(a);
   const match =
     a.smartMatch && isVideo(a)
       ? `match at ${formatMediaTime(a.smartMatch.frameMs)}`
@@ -329,6 +332,14 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
           selecting ? "opacity-100" : "opacity-0"
         }`}
       />
+      {peek && (
+        <PeekButton
+          asset={a}
+          tabIndex={cell && -1}
+          onClick={(e) => peek.onButtonClick(e, e.currentTarget.closest<HTMLElement>('[data-testid="asset-tile"]')!)}
+          className="left-7 top-1"
+        />
+      )}
     </>
   );
 
@@ -339,6 +350,8 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         selected ? "outline-2 outline-indigo-500" : ""
       }`}
       style={{ left, top, width: tile.width, height: tile.height }}
+      {...peek?.anchorProps}
+      onKeyDown={peek?.onKeyDown}
     >
       {cell ? (
         // The cell holds no text of its own, so its short name doesn't

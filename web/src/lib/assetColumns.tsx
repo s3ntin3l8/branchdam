@@ -42,7 +42,7 @@ const statusColor: Record<string, string> = {
   ROOT: "text-sky-400 font-medium",
 };
 
-function formatCamera(make?: string | null, model?: string | null): string {
+export function formatCamera(make?: string | null, model?: string | null): string {
   if (make && model) {
     return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
   }

@@ -6,6 +6,7 @@ export type AssetView = "table" | "grid";
 
 const VIEW_KEY = "branchdam.assetList.view";
 const ROW_HEIGHT_KEY = "branchdam.assetList.rowHeight";
+const PREVIEW_ON_HOVER_KEY = "branchdam.assetList.previewOnHover";
 
 export const MIN_ROW_HEIGHT = 100;
 export const MAX_ROW_HEIGHT = 400;
@@ -43,6 +44,10 @@ export function clampRowHeight(value: number): number {
 
 export const storedRowHeight = () => clampRowHeight(Number(read(ROW_HEIGHT_KEY)));
 export const storeRowHeight = (height: number) => write(ROW_HEIGHT_KEY, String(height));
+
+// "Preview on hover" (Settings -> Appearance) is on unless turned off.
+export const storedPreviewOnHover = () => read(PREVIEW_ON_HOVER_KEY) !== "false";
+export const storePreviewOnHover = (on: boolean) => write(PREVIEW_ON_HOVER_KEY, String(on));
 
 // The video extensions the smart search worker samples frames from
 // (internal/db/queries/smart_search.sql). A still matches as a whole, so
