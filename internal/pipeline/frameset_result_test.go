@@ -248,6 +248,61 @@ func TestFrameSetResultFollowsANewFirstFrame(t *testing.T) {
 	assert.Contains(t, got[0], resultFirstFrame+">"+resultVideo)
 }
 
+// A first frame that goes missing, or is replaced by a new version, keeps its
+// say: its rejection and confirmation hold for the set, and its own link is
+// retired.
+func TestFrameSetResultSurvivesALostFirstFrame(t *testing.T) {
+	human := sql.NullString{String: "human", Valid: true}
+	for name, lose := range map[string]func(f *resultFixture){
+		"missing": func(f *resultFixture) {
+			require.NoError(f.t, os.Remove(filepath.Join(f.root, resultFirstFrame)))
+		},
+		"new version": func(f *resultFixture) {
+			f.shot(resultFirstFrame, "OSMO-1", 1)
+		},
+	} {
+		for _, decision := range []string{"none", "confirm", "reject"} {
+			t.Run(name+" "+decision, func(t *testing.T) {
+				f := newResultFixture(t)
+				f.frames("001_0189", "TIMELAPSE")
+				f.shot(otherVideo, "OSMO-1", 70)
+				f.scan()
+				video := f.node(otherVideo)
+				edges, err := f.database.Reader.ListEdgesByTarget(context.Background(), video.ID)
+				require.NoError(t, err)
+				require.Len(t, edges, 1)
+				require.NoError(t, f.database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+					var err error
+					switch decision {
+					case "confirm":
+						_, err = q.ConfirmMediaEdge(context.Background(), sqlcgen.ConfirmMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human})
+					case "reject":
+						_, err = q.RejectMediaEdge(context.Background(), sqlcgen.RejectMediaEdgeParams{ID: edges[0].ID, ReviewedBy: human, ReviewSource: human})
+					}
+					return err
+				}))
+
+				lose(f)
+				f.scan()
+				f.scan()
+
+				edges, err = f.database.Reader.ListEdgesByTarget(context.Background(), video.ID)
+				require.NoError(t, err)
+				active := 0
+				for _, e := range edges {
+					if e.IsActive == 1 {
+						active++
+					}
+				}
+				assert.Equal(t, 1, active, "one link to the video: %v", f.results())
+				if decision != "none" {
+					assert.Len(t, f.results(), 1, "the decision holds: %v", f.results())
+				}
+			})
+		}
+	}
+}
+
 func TestFrameSetResultPanoramaStill(t *testing.T) {
 	f := newResultFixture(t)
 	f.frames("001_0023", "PANO")

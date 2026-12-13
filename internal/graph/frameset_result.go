@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -48,6 +49,7 @@ func (FrameSetResultResolver) Resolve(context.Context, Node, Lookup) ([]Candidat
 type resultReader interface {
 	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
+	ListFrameDirNodes(ctx context.Context, arg sqlcgen.ListFrameDirNodesParams) ([]sqlcgen.ListFrameDirNodesRow, error)
 	ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
 	ListTier3Candidates(ctx context.Context, arg sqlcgen.ListTier3CandidatesParams) ([]sqlcgen.MediaNode, error)
@@ -117,15 +119,24 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 	if len(members) == 1 {
 		return plan, nil
 	}
-	memberIDs := make([]int64, 0, len(members))
-	for id := range members {
-		memberIDs = append(memberIDs, id)
-	}
-	slices.Sort(memberIDs)
-	if ids, err = idList(memberIDs); err != nil {
+	if ids, err = idList(slices.Sorted(maps.Keys(members))); err != nil {
 		return plan, err
 	}
-	edges, err := r.ListEdgesTouchingNodes(ctx, ids)
+	// Decisions and earlier links are read from every frame file of the set's
+	// directory: a former first frame that has gone missing or been replaced
+	// by a new version is no longer a member, and its edges still count.
+	frames, err := setFrameIDs(ctx, r, first, info.Kind)
+	if err != nil {
+		return plan, err
+	}
+	for id := range members {
+		frames[id] = true
+	}
+	frameIDs, err := idList(slices.Sorted(maps.Keys(frames)))
+	if err != nil {
+		return plan, err
+	}
+	edges, err := r.ListEdgesTouchingNodes(ctx, frameIDs)
 	if err != nil {
 		return plan, fmt.Errorf("list set edges: %w", err)
 	}
@@ -137,10 +148,10 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 	var mine []sqlcgen.MediaEdge
 	for _, e := range edges {
 		other := e.TargetNodeID
-		if members[other] {
+		if frames[other] {
 			other = e.SourceNodeID
 		}
-		if members[other] {
+		if frames[other] {
 			continue
 		}
 		switch {
@@ -150,13 +161,13 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 				return plan, fmt.Errorf("get rejected node: %w", err)
 			}
 			rejectedPaths[n.FilePath] = true
-		case e.ReviewState == "CONFIRMED" && e.IsActive == 1 && e.RelationshipType == finalExportRel && members[e.SourceNodeID]:
+		case e.ReviewState == "CONFIRMED" && e.IsActive == 1 && e.RelationshipType == finalExportRel && frames[e.SourceNodeID]:
 			n, err := r.GetMediaNodeByID(ctx, other)
 			if err != nil {
 				return plan, fmt.Errorf("get confirmed result: %w", err)
 			}
 			settled = settled || resultOfKind(info.Kind, n.FileExt)
-		case e.Resolver == frameSetResultResolver && e.IsActive == 1 && e.ReviewState != "CONFIRMED" && members[e.SourceNodeID]:
+		case e.Resolver == frameSetResultResolver && e.IsActive == 1 && e.ReviewState != "CONFIRMED" && frames[e.SourceNodeID]:
 			mine = append(mine, e)
 		}
 	}
@@ -182,7 +193,7 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 
 	var found []scoredResult
 	for _, n := range nodes {
-		if members[n.ID] || n.SupersededBy.Valid || rejectedPaths[n.FilePath] ||
+		if n.SupersededBy.Valid || rejectedPaths[n.FilePath] ||
 			!resultOfKind(info.Kind, n.FileExt) || !resultCandidateFile(n.FileName, n.FileExt) ||
 			!sameSetCamera(first, n) {
 			continue
@@ -226,6 +237,27 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 		plan.write = []Candidate{c}
 	}
 	return plan, nil
+}
+
+// setFrameIDs returns every frame of kind in first's directory, whatever its
+// lifecycle state.
+func setFrameIDs(ctx context.Context, r resultReader, first sqlcgen.MediaNode, kind string) (map[int64]bool, error) {
+	dir := filepath.Dir(first.FilePath)
+	prefix := strings.TrimSuffix(dir, "/")
+	nodes, err := r.ListFrameDirNodes(ctx, sqlcgen.ListFrameDirNodesParams{
+		StorageLocationID: first.StorageLocationID, PathFrom: prefix + "/", PathTo: prefix + "0",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list frame directory: %w", err)
+	}
+	frames := map[int64]bool{}
+	for _, n := range nodes {
+		info, ok := frameInfoOf(n.FilePath, n.FileName)
+		if ok && info.Kind == kind && filepath.Dir(n.FilePath) == dir {
+			frames[n.ID] = true
+		}
+	}
+	return frames, nil
 }
 
 // resultOfKind reports whether ext is the medium a set of kind renders to.

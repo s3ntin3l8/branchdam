@@ -325,7 +325,8 @@ camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source
 - It runs when a video or a non-frame still is ingested or rebased, and when a set is formed or
   grows, so the files may arrive in any order.
 - A `CONFIRMED` `FINAL_EXPORT` from the set to a file of the result's kind settles the set. A
-  `REJECTED` pair is not proposed again.
+  `REJECTED` pair is not proposed again. Both are read from every frame of the set's directory,
+  so they hold when the first frame changes, goes missing or is replaced.
 
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.
