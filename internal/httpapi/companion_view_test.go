@@ -201,7 +201,7 @@ func TestCompanionRuleAcrossSurfaces(t *testing.T) {
 				out = append(out, names[*p.AssetID])
 			}
 			return out
-		}, pinned, all},
+		}, pinned, pinned},
 	}
 	for _, c := range cases {
 		t.Run(c.surface, func(t *testing.T) {

@@ -780,7 +780,9 @@ func TestLocationPointsInputMatchesListAssetsInput(t *testing.T) {
 		pf, ok := ptsByQuery[q]
 		require.True(t, ok, "ListLocationPointsInput missing query param %q", q)
 		assert.Equal(t, lf.Type, pf.Type, "type mismatch for %q", q)
-		assert.Equal(t, lf.Tag.Get("enum"), pf.Tag.Get("enum"), "enum mismatch for %q", q)
+		for _, tag := range []string{"enum", "maxLength", "minimum", "maximum", "default"} {
+			assert.Equal(t, lf.Tag.Get(tag), pf.Tag.Get(tag), "%s tag mismatch for %q", tag, q)
+		}
 	}
 }
 

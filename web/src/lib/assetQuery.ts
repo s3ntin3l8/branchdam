@@ -1,4 +1,14 @@
-import type { Asset, AssetMediaType, AssetQueryParams, LocationPointFilters, VideoHDR } from "../api/types";
+import type { Asset, AssetQueryParams, LocationPointFilters } from "../api/types";
+import {
+  altitudeFromParams,
+  durationFromParams,
+  fpsFromParams,
+  hdrFromParams,
+  mediaTypeFromParams,
+  minQualityFromParams,
+  positiveInt,
+} from "./collectionParams";
+import { localDayStart } from "./fileMetadata";
 
 // assetFilterQuery encodes the asset list's filters (the server's
 // ListAssetsInput) as query params. The asset list sends these plus paging;
@@ -76,47 +86,30 @@ const ASSET_FILTER_KEYS = [
   "smart",
 ] as const;
 
-function parsePositiveInt(raw: string | null): number | undefined {
-  if (!raw) return undefined;
-  const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : undefined;
-}
-
-function parseNonNegInt(raw: string | null): number | undefined {
-  if (!raw) return undefined;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 0 ? n : undefined;
-}
-
-function parseFiniteNum(raw: string | null): number | undefined {
-  if (!raw) return undefined;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : undefined;
-}
-
 export function parseAssetFilterParams(searchParams: URLSearchParams): LocationPointFilters {
   const filters: LocationPointFilters = {};
-  const collection = parsePositiveInt(searchParams.get("collection"));
+  const collection = positiveInt(searchParams.get("collection"));
   if (collection !== undefined) filters.collection = collection;
-  const cameraMake = searchParams.get("cameraMake");
+  const cameraMake = searchParams.get("cameraMake")?.trim();
   if (cameraMake) filters.cameraMake = cameraMake;
-  const cameraModel = searchParams.get("cameraModel");
+  const cameraModel = searchParams.get("cameraModel")?.trim();
   if (cameraModel) filters.cameraModel = cameraModel;
-  const mediaType = searchParams.get("mediaType");
-  if (mediaType) filters.mediaType = mediaType as AssetMediaType;
-  const minDuration = parseNonNegInt(searchParams.get("minDuration"));
-  if (minDuration !== undefined) filters.minDuration = minDuration;
-  const maxDuration = parseNonNegInt(searchParams.get("maxDuration"));
-  if (maxDuration !== undefined) filters.maxDuration = maxDuration;
-  const graphStatus = searchParams.get("graphStatus");
+  const mediaType = mediaTypeFromParams(searchParams);
+  if (mediaType) filters.mediaType = mediaType;
+  const { minDuration, maxDuration, invalidRange } = durationFromParams(searchParams);
+  if (!invalidRange) {
+    if (minDuration !== undefined) filters.minDuration = minDuration;
+    if (maxDuration !== undefined) filters.maxDuration = maxDuration;
+  }
+  const graphStatus = searchParams.get("graphStatus")?.trim();
   if (graphStatus) filters.graphStatus = graphStatus as Asset["graphStatus"];
-  const storageLocationId = parsePositiveInt(searchParams.get("storageLocationId"));
+  const storageLocationId = positiveInt(searchParams.get("storageLocationId"));
   if (storageLocationId !== undefined) filters.storageLocationId = storageLocationId;
-  const lifecycleState = searchParams.get("lifecycleState");
+  const lifecycleState = searchParams.get("lifecycleState")?.trim();
   if (lifecycleState) filters.lifecycleState = lifecycleState as Asset["lifecycleState"];
   if (searchParams.get("unlinkedOnly") === "true") filters.unlinkedOnly = true;
   if (searchParams.get("includeCompanions") === "true") filters.includeCompanions = true;
-  const uploadedByUserId = parsePositiveInt(searchParams.get("uploadedByUserId"));
+  const uploadedByUserId = positiveInt(searchParams.get("uploadedByUserId"));
   if (uploadedByUserId !== undefined) filters.uploadedByUserId = uploadedByUserId;
   const q = searchParams.get("q")?.trim();
   if (q) filters.q = q;
@@ -126,25 +119,25 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (person) filters.person = person;
   const location = searchParams.get("location")?.trim();
   if (location) filters.location = location;
-  const capturedFrom = searchParams.get("capturedFrom");
-  if (capturedFrom) filters.capturedFrom = capturedFrom;
-  const capturedTo = searchParams.get("capturedTo");
-  if (capturedTo) filters.capturedTo = capturedTo;
-  const minRating = parsePositiveInt(searchParams.get("minRating"));
-  if (minRating !== undefined) filters.minRating = minRating;
+  const rawCapturedFrom = searchParams.get("capturedFrom")?.trim();
+  if (rawCapturedFrom) filters.capturedFrom = localDayStart(rawCapturedFrom) ?? rawCapturedFrom;
+  const rawCapturedTo = searchParams.get("capturedTo")?.trim();
+  if (rawCapturedTo) filters.capturedTo = localDayStart(rawCapturedTo, 1) ?? rawCapturedTo;
+  const minRating = positiveInt(searchParams.get("minRating"));
+  if (minRating !== undefined && minRating <= 5) filters.minRating = minRating;
   const label = searchParams.get("label")?.trim();
   if (label) filters.label = label;
   if (searchParams.get("undescribed") === "true") filters.undescribed = true;
   if (searchParams.get("hasMetadataConflicts") === "true") filters.hasMetadataConflicts = true;
-  const minQuality = parsePositiveInt(searchParams.get("minQuality"));
+  const minQuality = minQualityFromParams(searchParams);
   if (minQuality !== undefined) filters.minQuality = minQuality;
-  const minAltitude = parseFiniteNum(searchParams.get("minAltitude"));
-  if (minAltitude !== undefined) filters.minAltitude = minAltitude;
-  const maxAltitude = parseFiniteNum(searchParams.get("maxAltitude"));
-  if (maxAltitude !== undefined) filters.maxAltitude = maxAltitude;
-  const hdr = searchParams.get("hdr");
-  if (hdr) filters.hdr = hdr as VideoHDR;
-  const fps = searchParams.get("fps")?.trim();
+  const minAltitude = altitudeFromParams(searchParams, "minAltitude");
+  if (minAltitude !== undefined) filters.minAltitude = Number(minAltitude);
+  const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
+  if (maxAltitude !== undefined) filters.maxAltitude = Number(maxAltitude);
+  const hdr = hdrFromParams(searchParams);
+  if (hdr) filters.hdr = hdr;
+  const fps = fpsFromParams(searchParams);
   if (fps) filters.fps = fps;
   const smart = searchParams.get("smart")?.trim();
   if (smart) filters.smart = smart;
