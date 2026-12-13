@@ -831,18 +831,16 @@ func purgeRemoteSyncStateForLinkedExports(ctx context.Context, q *sqlcgen.Querie
 		if !isCascadeExportEdge(edge) {
 			continue
 		}
-		if edge.RelationshipType == "FINAL_EXPORT" && edge.Resolver != "manual" && edge.Resolver != "immich_export" {
-			exp, err := q.GetMediaNodeByID(ctx, edge.TargetNodeID)
-			if err != nil {
-				return err
-			}
-			isSetResult, err := isFrameSetResultExport(ctx, q, parent, edge, exp)
-			if err != nil {
-				return err
-			}
-			if isSetResult {
-				continue
-			}
+		exp, err := q.GetMediaNodeByID(ctx, edge.TargetNodeID)
+		if err != nil {
+			return err
+		}
+		isSetResult, err := isFrameSetResultExport(ctx, q, parent, edge, exp)
+		if err != nil {
+			return err
+		}
+		if isSetResult {
+			continue
 		}
 		if err := q.DeleteRemoteSyncStateForNode(ctx, edge.TargetNodeID); err != nil {
 			return err

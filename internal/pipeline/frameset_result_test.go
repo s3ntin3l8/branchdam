@@ -536,4 +536,57 @@ func TestTrashAssetKeepsHeuristicFrameSetResult(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, cascaded, video.ID)
 	})
+
+	t.Run("former first frame after lower frame arrives", func(t *testing.T) {
+		ctx := context.Background()
+		f := newResultFixture(t)
+		shotWithLens := func(rel, serial string, second int) {
+			full := filepath.Join(f.root, rel)
+			require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+			writeFile(t, full, fmt.Sprintf(
+				"EXIF:SerialNumber=%s\nEXIF:Model=DJI Pocket 3\nEXIF:LensModel=DJI 20mm F2\nEXIF:DateTimeOriginal=2026:08:16 12:%02d:%02d\nFile:Comment=%s\n",
+				serial, second/60, second%60, rel))
+		}
+		// Start with 0002..0005 so 0002 heads the set when the video is linked.
+		for i := 2; i <= 5; i++ {
+			shotWithLens(fmt.Sprintf("001_0189/TIMELAPSE_%04d.DNG", i), "OSMO-1", i*10-10)
+		}
+		shotWithLens(otherVideo, "OSMO-1", 10)
+		f.scan()
+
+		const secondFrame = "001_0189/TIMELAPSE_0002.DNG"
+		oldHead, result := f.node(secondFrame), f.node(otherVideo)
+		edges, err := f.database.Reader.ListEdgesBySource(ctx, oldHead.ID)
+		require.NoError(t, err)
+		var heuristic sqlcgen.MediaEdge
+		for _, e := range edges {
+			if e.TargetNodeID == result.ID && e.RelationshipType == "FINAL_EXPORT" {
+				heuristic = e
+			}
+		}
+		require.NotZero(t, heuristic.ID, "expected heuristic FINAL_EXPORT from 0002 to video")
+		assert.Equal(t, "heuristic_spatial_temporal", heuristic.Resolver)
+		require.NoError(t, f.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			_, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
+				ID: heuristic.ID, ReviewedBy: human, ReviewSource: human,
+			})
+			return err
+		}))
+
+		// A lower-numbered frame arrives later and becomes the new head; the
+		// old head's heuristic FINAL_EXPORT stays active.
+		shotWithLens(dngFirstFrame, "OSMO-1", 0)
+		f.scan()
+
+		_, err = TrashAsset(ctx, f.database, f.deps.Guard, slog.Default(), oldHead.ID, false)
+		require.NoError(t, err)
+
+		assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, oldHead.ID))
+		assert.Equal(t, "ACTIVE", stateOf(t, ctx, f.database, result.ID))
+		assert.FileExists(t, result.FilePath)
+
+		cascaded, err := f.database.Reader.ListOpenTrashCascadeExports(ctx, oldHead.ID)
+		require.NoError(t, err)
+		assert.NotContains(t, cascaded, result.ID)
+	})
 }

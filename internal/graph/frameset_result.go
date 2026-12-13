@@ -97,29 +97,15 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 		return plan, nil
 	}
 
-	ids, err := idList([]int64{firstID})
+	members, headID, err := setMembers(ctx, r, firstID)
 	if err != nil {
 		return plan, err
 	}
-	frameEdges, err := r.ListFrameEdges(ctx, ids)
-	if err != nil {
-		return plan, fmt.Errorf("list frame edges: %w", err)
-	}
-	members := map[int64]bool{firstID: true}
-	for _, e := range frameEdges {
-		if e.IsActive != 1 || e.ReviewState == "REJECTED" {
-			continue
-		}
-		// A frame folded under another one heads no set of its own.
-		if e.TargetNodeID == firstID {
-			return plan, nil
-		}
-		members[e.TargetNodeID] = true
-	}
-	if len(members) == 1 {
+	if headID != firstID || len(members) == 1 {
 		return plan, nil
 	}
-	if ids, err = idList(slices.Sorted(maps.Keys(members))); err != nil {
+	ids, err := idList(slices.Sorted(maps.Keys(members)))
+	if err != nil {
 		return plan, err
 	}
 	// Decisions and earlier links are read from every frame file of the set's
@@ -260,46 +246,77 @@ func setFrameIDs(ctx context.Context, r resultReader, first sqlcgen.MediaNode, k
 	return frames, nil
 }
 
-// IsFrameSetResult reports whether target matches FrameSetResultResolver's
-// rules for a camera-rendered result of the frame set led by first: first is
-// a set folder's first frame with an active non-REJECTED outgoing FRAME_OF
-// edge, and target is a video (timelapse) or non-frame still (panorama) from
-// the same camera captured between first and 10 minutes after the set's last
-// frame.
-func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, first, target sqlcgen.MediaNode) (bool, error) {
-	info, ok := frameInfoOf(first.FilePath, first.FileName)
-	if !ok || !first.CapturedAtCorrectedUnix.Valid || !target.CapturedAtCorrectedUnix.Valid {
-		return false, nil
-	}
-	if !resultOfKind(info.Kind, target.FileExt) ||
-		!resultCandidateFile(target.FileName, target.FileExt) ||
-		!sameSetCamera(first, target) ||
-		target.CapturedAtCorrectedUnix.Int64 < first.CapturedAtCorrectedUnix.Int64 {
-		return false, nil
-	}
-	ids, err := idList([]int64{first.ID})
+// setMembers loads the active, non-REJECTED FRAME_OF edges touching nodeID.
+// If nodeID is a FRAME_OF target, headID is its source node and members is nil;
+// otherwise headID is nodeID and members contains nodeID and its outgoing targets.
+func setMembers(ctx context.Context, r resultReader, nodeID int64) (members map[int64]bool, headID int64, err error) {
+	ids, err := idList([]int64{nodeID})
 	if err != nil {
-		return false, err
+		return nil, 0, err
 	}
-	frameEdges, err := q.ListFrameEdges(ctx, ids)
+	frameEdges, err := r.ListFrameEdges(ctx, ids)
 	if err != nil {
-		return false, fmt.Errorf("list frame edges: %w", err)
+		return nil, 0, fmt.Errorf("list frame edges: %w", err)
 	}
-	members := map[int64]bool{first.ID: true}
+	members = map[int64]bool{nodeID: true}
 	for _, e := range frameEdges {
 		if e.IsActive != 1 || e.ReviewState == "REJECTED" {
 			continue
 		}
 		// A frame folded under another one heads no set of its own.
-		if e.TargetNodeID == first.ID {
-			return false, nil
+		if e.TargetNodeID == nodeID {
+			return nil, e.SourceNodeID, nil
 		}
 		members[e.TargetNodeID] = true
 	}
-	if len(members) == 1 {
+	return members, nodeID, nil
+}
+
+// IsFrameSetResult reports whether target matches FrameSetResultResolver's
+// rules for a camera-rendered result of the frame set containing frame: frame
+// belongs to a set led by an unsuperseded first frame (frame itself, or the
+// head reached by following an active non-REJECTED FRAME_OF edge when the
+// set's head moved after another resolver linked target), and target is an
+// unsuperseded video (timelapse) or non-frame still (panorama) from the same
+// camera captured between the head and 10 minutes after the set's last frame.
+func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sqlcgen.MediaNode) (bool, error) {
+	if _, ok := frameInfoOf(frame.FilePath, frame.FileName); !ok ||
+		target.SupersededBy.Valid || !target.CapturedAtCorrectedUnix.Valid {
 		return false, nil
 	}
-	ids, err = idList(slices.Sorted(maps.Keys(members)))
+	head := frame
+	seen := map[int64]bool{head.ID: true}
+	var members map[int64]bool
+	for {
+		var headID int64
+		var err error
+		members, headID, err = setMembers(ctx, q, head.ID)
+		if err != nil {
+			return false, err
+		}
+		if headID == head.ID {
+			break
+		}
+		if seen[headID] {
+			return false, nil
+		}
+		seen[headID] = true
+		head, err = q.GetMediaNodeByID(ctx, headID)
+		if err != nil {
+			return false, fmt.Errorf("get frame set head: %w", err)
+		}
+	}
+	info, ok := frameInfoOf(head.FilePath, head.FileName)
+	if !ok || head.SupersededBy.Valid || !head.CapturedAtCorrectedUnix.Valid || len(members) == 1 {
+		return false, nil
+	}
+	if !resultOfKind(info.Kind, target.FileExt) ||
+		!resultCandidateFile(target.FileName, target.FileExt) ||
+		!sameSetCamera(head, target) ||
+		target.CapturedAtCorrectedUnix.Int64 < head.CapturedAtCorrectedUnix.Int64 {
+		return false, nil
+	}
+	ids, err := idList(slices.Sorted(maps.Keys(members)))
 	if err != nil {
 		return false, err
 	}
