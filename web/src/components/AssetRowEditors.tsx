@@ -94,7 +94,9 @@ export function LabelCell({ asset, canEdit, onError }: EditorProps) {
         onChange={(e) => setField.mutate({ field: "label", value: e.target.value })}
         className="rounded border border-neutral-700 bg-neutral-800 px-1 py-0.5 text-xs text-neutral-200"
       >
-        <option value="">None</option>
+        {/* Clearing drops the person's value only; the file's own label, if
+            any, then applies again. */}
+        <option value="">{label ? "Clear" : "None"}</option>
         {label && !known && <option value={label}>{label}</option>}
         {ASSET_FIELD_LABELS.map((l) => (
           <option key={l} value={l}>
@@ -142,7 +144,11 @@ export function TagsCell({ asset, canEdit, onError }: EditorProps) {
             <button
               type="button"
               aria-label={`Remove tag ${tag} from ${asset.fileName}`}
-              onClick={() => remove.mutate(tag)}
+              onClick={() => {
+                remove.mutate(tag);
+                // The chip and its button go at once; keep the keyboard here.
+                addRef.current?.focus();
+              }}
               className="text-neutral-500 hover:text-neutral-200"
             >
               ✕

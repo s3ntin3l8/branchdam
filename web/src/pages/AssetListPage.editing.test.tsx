@@ -141,6 +141,7 @@ describe("AssetListPage columns with inline editing", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Remove tag drone from DJI_0042.MP4" }));
     expect(api.deleteAssetTag).toHaveBeenCalledWith(7, "drone");
     await waitFor(() => expect(screen.queryByText("drone")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Add tag to DJI_0042.MP4" })).toHaveFocus();
   });
 
   it("adds a tag with suggestions, from the keyboard", async () => {

@@ -135,23 +135,47 @@ func TestListAssetsColumnFields(t *testing.T) {
 	require.NotContains(t, one, "tags")
 	require.NotContains(t, one, "durationSeconds")
 
-	// The extra fields cost the same number of queries for one row or many.
+	// The extra fields cost the same number of queries for one row or many:
+	// count every statement the list handler sends to the reader.
 	path := filepath.Join(t.TempDir(), "count.db")
-	empty, err := db.Open(ctx, path)
+	counted, err := db.Open(ctx, path)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = empty.Close() })
+	t.Cleanup(func() { _ = counted.Close() })
+	require.NoError(t, counted.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "count", RootPath: "/count", Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		for i := range 5 {
+			file := fmt.Sprintf("clip%d.mp4", i)
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: file, StorageLocationID: loc.ID, FilePath: "/count/" + file, FileName: file,
+				FileExt: ".mp4", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: n.ID, Source: "ffprobe", Key: "ffprobe:fps", Value: "25"}); err != nil {
+				return err
+			}
+			if err := q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n.ID, Field: "rating", Value: "3"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
 	raw, err := sql.Open("sqlite3", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
-	count := func(rows int) int {
-		n := 0
-		dtos := make([]assetDTO, rows)
-		for i := range dtos {
-			dtos[i].ID = int64(i + 1)
-		}
-		require.NoError(t, fillAssetListFields(ctx, sqlcgen.New(countingDB{DBTX: raw, n: &n}), dtos))
+	n := 0
+	counted.Reader = sqlcgen.New(countingDB{DBTX: raw, n: &n})
+	count := func(limit int64) int {
+		n = 0
+		out, err := (&Server{db: counted}).handleListAssets(ctx, &ListAssetsInput{Limit: limit})
+		require.NoError(t, err)
+		require.Len(t, out.Body.Assets, int(limit))
+		require.Equal(t, "3", out.Body.Assets[0].Rating)
 		return n
 	}
-	require.Equal(t, 4, count(1))
-	require.Equal(t, 4, count(500))
+	require.Equal(t, count(1), count(5))
 }
