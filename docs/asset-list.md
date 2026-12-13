@@ -257,7 +257,8 @@ The grid has `role="grid"` with one `row` per justified row, not a `listbox`:
 a tile holds a link and a checkbox, which an `option` may not contain. The
 roving `tabindex` is on the cell; the link and checkbox are out of the tab
 order. A cell's accessible name is the file name, capture time and selection
-state, and its description is what the tile shows. The focused tile's row
+state; its description adds what the name leaves out (quality score, problem
+markers, companion count, duration and match text). The focused tile's row
 stays mounted however far the grid is scrolled, so the focus survives.
 
 ### Planned
