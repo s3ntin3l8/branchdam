@@ -534,14 +534,17 @@ After a restart with a different `maxEdgePx`, the worker regenerates the existin
 thumbnails in the background, after any `PENDING` ones. Each old JPEG is served until its
 replacement is written. Thumbnail URLs include the generation version and browsers revalidate
 thumbnails on each use, so they pick up the new one. A thumbnail whose regeneration fails (for example, its source is unreachable) keeps the old
-JPEG and is not retried until the size or the generation rules change again.
+JPEG and is retried after 30 seconds, 1, 2 and 4 minutes. After the fifth failure it is left as
+it is until the size or the generation rules change again. A file with nothing decodable in it is
+not retried.
 
 1024 keeps large tiles sharp on high-density screens, at roughly 3-4x the disk space of the
 default 512 under `cacheDir`. Going back to a smaller size regenerates again. See
 [Asset list views](asset-list.md#thumbnail-size) for the row height the default 512 stays sharp at.
 
 `thumb_state` is `PENDING` while a thumbnail is queued or waiting for its retry deadline,
-`READY` when the cached JPEG exists, `UNSUPPORTED` when generation finds no usable decoder,
+`READY` when the cached JPEG exists (a regeneration retry keeps the row `READY` while
+`thumb_next_attempt_unix` holds its deadline), `UNSUPPORTED` when generation finds no usable decoder,
 embedded preview or video poster, and `FAILED` when generation uses up its attempt budget.
 The default five attempts include the initial attempt and four retries, delayed by
 30 seconds, 1 minute, 2 minutes and 4 minutes.

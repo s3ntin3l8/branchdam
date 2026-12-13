@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"runtime"
 	"sync"
 	"time"
@@ -22,7 +23,9 @@ const DefaultInterval = 5 * time.Second
 
 // DefaultMaxAttempts includes the initial generation attempt. The four
 // scheduled retries wait 30 seconds, 1 minute, 2 minutes and 4 minutes.
-// A fifth failure marks the thumbnail FAILED until it is requeued.
+// A fifth failure marks a PENDING thumbnail FAILED until it is requeued. A
+// stale READY one keeps its old JPEG and is left until the generation version
+// changes.
 const DefaultMaxAttempts = 5
 
 // CapabilityVersion must change whenever thumbnail decoders or generation
@@ -185,10 +188,10 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 	reconciled := false
 	for ctx.Err() == nil {
 		if !reconciled {
-			err := w.requeueStaleTerminal(ctx)
+			err := errors.Join(w.requeueStaleTerminal(ctx), w.resetOutdatedRetries(ctx))
 			reconciled = err == nil
 			if err != nil && ctx.Err() == nil {
-				w.log.Warn("thumbs: requeue stale terminal thumbnails", "err", err)
+				w.log.Warn("thumbs: reconcile thumbnail state at startup", "err", err)
 			}
 		}
 
@@ -200,6 +203,14 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 		case <-tick:
 		}
 	}
+}
+
+// resetOutdatedRetries drops regeneration retry state left over from another
+// generation version.
+func (w *Worker) resetOutdatedRetries(ctx context.Context) error {
+	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.ResetOutdatedThumbRegenerationRetries(ctx, w.generationVersion)
+	})
 }
 
 // requeueStaleTerminal releases the writer between batches. The partial
@@ -260,7 +271,7 @@ type Stats struct {
 	Generated   int
 	Unsupported int
 	// Failed counts every failed attempt; Retrying is the subset that
-	// stayed below the retry bound and went back to PENDING.
+	// stayed below the retry bound and will be tried again.
 	Failed   int
 	Retrying int
 }
@@ -269,7 +280,8 @@ type Stats struct {
 // oldest-first and generates a thumbnail for each. When no PENDING nodes are
 // claimable, it claims up to batch size stale READY nodes (thumb_version <>
 // the cache's generation version) in keyset id order and regenerates them in place without
-// leaving READY.
+// leaving READY. A failed regeneration is retried after a delay, up to the
+// retry bound.
 func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	var stats Stats
 
@@ -304,6 +316,7 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 		stale, err = q.ListStaleReadyThumbnails(ctx, sqlcgen.ListStaleReadyThumbnailsParams{
 			AfterID:   w.staleAfterID,
 			Version:   w.generationVersion,
+			NowUnix:   clock.Unix(),
 			BatchSize: int64(w.batchSize),
 		})
 		return err
@@ -315,7 +328,7 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	if len(stale) == 0 {
 		w.staleAfterID = 0
 		if w.staleUnaccounted == 0 {
-			w.staleReconciled = true
+			return stats, w.reconcileStale(ctx)
 		}
 		return stats, nil
 	}
@@ -330,9 +343,30 @@ func (w *Worker) ProcessPending(ctx context.Context) (Stats, error) {
 	}
 	w.staleUnaccounted += len(stale) - (stats.Generated + stats.Failed)
 	if len(stale) < w.batchSize && w.staleUnaccounted == 0 {
-		w.staleReconciled = true
+		return stats, w.reconcileStale(ctx)
 	}
 	return stats, nil
+}
+
+// reconcileStale marks the stale pass finished unless a stale READY row is
+// still left, including one waiting for a delayed retry. It asks the database
+// because such rows may come from before a restart.
+func (w *Worker) reconcileStale(ctx context.Context) error {
+	var left []sqlcgen.ListStaleReadyThumbnailsRow
+	err := w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		left, err = q.ListStaleReadyThumbnails(ctx, sqlcgen.ListStaleReadyThumbnailsParams{
+			Version:   w.generationVersion,
+			NowUnix:   math.MaxInt64, // ignore retry deadlines
+			BatchSize: 1,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("check for remaining stale thumbnails: %w", err)
+	}
+	w.staleReconciled = len(left) == 0
+	return nil
 }
 
 func (w *Worker) runPendingBatch(ctx context.Context, stats Stats, nodes []sqlcgen.ListPendingThumbnailsRow) (Stats, error) {
@@ -431,6 +465,9 @@ func (w *Worker) runStaleReadyBatch(ctx context.Context, stats Stats, nodes []sq
 				changed++
 			case "FAILED":
 				stats.Failed++
+			case "RETRY":
+				stats.Failed++
+				stats.Retrying++
 			}
 		}(node)
 	}
@@ -455,8 +492,17 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 			genErr = fmt.Errorf("write cached thumbnail: %w", writeErr)
 		}
 	}
+	// Attempts made for another version don't count against this one.
+	var attempts int64
+	if node.ThumbCapability == w.generationVersion {
+		attempts = node.ThumbAttempts
+	}
+	retry := false
 	if genErr != nil {
-		w.log.Warn("thumbs: regenerate stale thumbnail failed", "nodeID", node.ID, "filePath", node.FilePath, "err", genErr)
+		attempts++
+		retry = !errors.Is(genErr, ErrUnsupported) && attempts < int64(w.maxAttempts)
+		w.log.Warn("thumbs: regenerate stale thumbnail failed", "nodeID", node.ID, "filePath", node.FilePath,
+			"attempts", attempts, "maxAttempts", w.maxAttempts, "err", genErr)
 	}
 
 	if w.beforeStampReady != nil {
@@ -466,6 +512,15 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 	var affected int64
 	err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
+		if retry {
+			affected, err = q.DelayReadyThumbRegeneration(ctx, sqlcgen.DelayReadyThumbRegenerationParams{
+				ID:              node.ID,
+				ThumbAttempts:   attempts,
+				NextAttemptUnix: clock.Now().Add(retryDelay(attempts)).Unix(),
+				Version:         w.generationVersion,
+			})
+			return err
+		}
 		affected, err = q.StampReadyThumbVersion(ctx, sqlcgen.StampReadyThumbVersionParams{
 			ID:           node.ID,
 			ThumbVersion: w.generationVersion,
@@ -473,13 +528,18 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 		return err
 	})
 	if err != nil {
-		w.log.Error("thumbs: stamp thumb_version in db", "nodeID", node.ID, "err", err)
+		w.log.Error("thumbs: record thumbnail regeneration in db", "nodeID", node.ID, "err", err)
 		return ""
 	}
 	if affected == 0 {
 		return ""
 	}
+	if retry {
+		return "RETRY"
+	}
 	if genErr != nil {
+		w.log.Warn("thumbs: giving up on stale regeneration, keeping the old thumbnail", "nodeID", node.ID,
+			"filePath", node.FilePath, "attempts", attempts, "err", genErr)
 		return "FAILED"
 	}
 	return "READY"

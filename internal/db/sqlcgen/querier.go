@@ -394,6 +394,13 @@ type Querier interface {
 	// matches nothing; this one would silently deactivate every location in
 	// the database on a misconfigured or empty config.yaml).
 	DeactivateStorageLocationsNotIn(ctx context.Context, currentRootPaths string) (int64, error)
+	// Record a failed regeneration that will be retried. The row stays READY with
+	// its old thumb_version and JPEG; thumb_capability holds the version the
+	// attempts were made for. Do not clear it while the retry is outstanding: the
+	// claim treats a different value as not delayed, which re-arms every retry.
+	// updated_at is untouched because nothing visible
+	// changed. Guarded like StampReadyThumbVersion.
+	DelayReadyThumbRegeneration(ctx context.Context, arg DelayReadyThumbRegenerationParams) (int64, error)
 	DeleteAgentScratchTelemetry(ctx context.Context, agentID string) error
 	DeleteAllFaceAppearances(ctx context.Context) ([]int64, error)
 	DeleteAllFaceClusters(ctx context.Context) (int64, error)
@@ -1680,6 +1687,9 @@ type Querier interface {
 	// thumbs.GenerationVersion, in keyset id order. Uses the same lifecycle and
 	// storage tier filters as ListPendingThumbnails, and is drained only when
 	// ListPendingThumbnails returns nothing claimable so new files come first.
+	// A failed regeneration leaves the row READY with a retry deadline and the
+	// target version in thumb_capability; it is skipped until the deadline,
+	// unless the target version has changed since.
 	ListStaleReadyThumbnails(ctx context.Context, arg ListStaleReadyThumbnailsParams) ([]ListStaleReadyThumbnailsRow, error)
 	ListStorageLocations(ctx context.Context) ([]StorageLocation, error)
 	// Opt-in LLM summaries and chapters of transcripts (internal/summarize,
@@ -2134,6 +2144,9 @@ type Querier interface {
 	// review that no longer stands (the actor_audit row written by the
 	// handler keeps the history).
 	ResetMediaEdgeReview(ctx context.Context, id int64) (int64, error)
+	// At startup, drop retry state recorded for a different target version, so a
+	// version that comes back later does not resume an old attempt count.
+	ResetOutdatedThumbRegenerationRetries(ctx context.Context, version string) error
 	// #55/#182: worker-level retry. PUSH_FAILED rows whose last attempt is older
 	// than the retry window AND whose retry_count hasn't yet reached the bound
 	// are reset to PENDING_CLOUD_PUSH so the next worker pass re-attempts them --
@@ -2249,10 +2262,14 @@ type Querier interface {
 	// The caller passes the retry deadline for PENDING attempts, or the
 	// capability fingerprint for terminal failures. Both are cleared on READY,
 	// and thumb_version is stamped with the generation version that produced it.
+	// A READY row backing off from a failed regeneration reuses thumb_capability
+	// for the target generation version; see DelayReadyThumbRegeneration.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
-	// Stamp thumb_version on a READY node after background regeneration,
-	// bumping updated_at so handleThumbnail's ETag advances. Guarded on
+	// Stamp thumb_version on a READY node after background regeneration
+	// succeeded or used up its attempts, clearing the retry state so a later
+	// version starts fresh, and bumping updated_at so handleThumbnail's ETag
+	// advances. Guarded on
 	// thumb_state = 'READY' so a concurrent InvalidateThumbnail (moving the
 	// node back to PENDING for a real file change) wins and is not
 	// overwritten by an in-flight stale-READY regeneration.

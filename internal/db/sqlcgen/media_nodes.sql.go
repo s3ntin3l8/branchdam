@@ -584,6 +584,41 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 	return count, err
 }
 
+const delayReadyThumbRegeneration = `-- name: DelayReadyThumbRegeneration :execrows
+UPDATE media_nodes
+SET thumb_attempts = ?1,
+    thumb_next_attempt_unix = ?2,
+    thumb_capability = ?3
+WHERE id = ?4
+  AND thumb_state = 'READY'
+`
+
+type DelayReadyThumbRegenerationParams struct {
+	ThumbAttempts   int64
+	NextAttemptUnix int64
+	Version         string
+	ID              int64
+}
+
+// Record a failed regeneration that will be retried. The row stays READY with
+// its old thumb_version and JPEG; thumb_capability holds the version the
+// attempts were made for. Do not clear it while the retry is outstanding: the
+// claim treats a different value as not delayed, which re-arms every retry.
+// updated_at is untouched because nothing visible
+// changed. Guarded like StampReadyThumbVersion.
+func (q *Queries) DelayReadyThumbRegeneration(ctx context.Context, arg DelayReadyThumbRegenerationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, delayReadyThumbRegeneration,
+		arg.ThumbAttempts,
+		arg.NextAttemptUnix,
+		arg.Version,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getLatestNodeByPath = `-- name: GetLatestNodeByPath :one
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
@@ -3307,36 +3342,49 @@ func (q *Queries) ListPrunableNodes(ctx context.Context, arg ListPrunableNodesPa
 }
 
 const listStaleReadyThumbnails = `-- name: ListStaleReadyThumbnails :many
-SELECT n.id, n.node_uuid, n.file_path
+SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'READY'
   AND n.id > ?1
   AND n.thumb_version <> ?2
+  AND (n.thumb_capability <> ?2
+       OR n.thumb_next_attempt_unix <= ?3)
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND s.tier <> 'TIER0_LOCAL_STAGING'
 ORDER BY n.id
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListStaleReadyThumbnailsParams struct {
 	AfterID   int64
 	Version   string
+	NowUnix   int64
 	BatchSize int64
 }
 
 type ListStaleReadyThumbnailsRow struct {
-	ID       int64
-	NodeUuid string
-	FilePath string
+	ID              int64
+	NodeUuid        string
+	FilePath        string
+	ThumbAttempts   int64
+	ThumbCapability string
 }
 
 // Claim eligible READY thumbnails whose thumb_version predates the current
 // thumbs.GenerationVersion, in keyset id order. Uses the same lifecycle and
 // storage tier filters as ListPendingThumbnails, and is drained only when
 // ListPendingThumbnails returns nothing claimable so new files come first.
+// A failed regeneration leaves the row READY with a retry deadline and the
+// target version in thumb_capability; it is skipped until the deadline,
+// unless the target version has changed since.
 func (q *Queries) ListStaleReadyThumbnails(ctx context.Context, arg ListStaleReadyThumbnailsParams) ([]ListStaleReadyThumbnailsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStaleReadyThumbnails, arg.AfterID, arg.Version, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, listStaleReadyThumbnails,
+		arg.AfterID,
+		arg.Version,
+		arg.NowUnix,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3344,7 +3392,13 @@ func (q *Queries) ListStaleReadyThumbnails(ctx context.Context, arg ListStaleRea
 	items := []ListStaleReadyThumbnailsRow{}
 	for rows.Next() {
 		var i ListStaleReadyThumbnailsRow
-		if err := rows.Scan(&i.ID, &i.NodeUuid, &i.FilePath); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeUuid,
+			&i.FilePath,
+			&i.ThumbAttempts,
+			&i.ThumbCapability,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3814,6 +3868,21 @@ func (q *Queries) RequeueTerminalThumbnails(ctx context.Context) error {
 	return err
 }
 
+const resetOutdatedThumbRegenerationRetries = `-- name: ResetOutdatedThumbRegenerationRetries :exec
+UPDATE media_nodes
+SET thumb_attempts = 0, thumb_next_attempt_unix = 0, thumb_capability = ''
+WHERE thumb_state = 'READY'
+  AND thumb_capability <> ''
+  AND thumb_capability <> ?1
+`
+
+// At startup, drop retry state recorded for a different target version, so a
+// version that comes back later does not resume an old attempt count.
+func (q *Queries) ResetOutdatedThumbRegenerationRetries(ctx context.Context, version string) error {
+	_, err := q.db.ExecContext(ctx, resetOutdatedThumbRegenerationRetries, version)
+	return err
+}
+
 const setSupersededBy = `-- name: SetSupersededBy :exec
 UPDATE media_nodes SET superseded_by = ?2, updated_at = unixepoch() WHERE id = ?1
 `
@@ -3849,6 +3918,8 @@ type SetThumbStateParams struct {
 // The caller passes the retry deadline for PENDING attempts, or the
 // capability fingerprint for terminal failures. Both are cleared on READY,
 // and thumb_version is stamped with the generation version that produced it.
+// A READY row backing off from a failed regeneration reuses thumb_capability
+// for the target generation version; see DelayReadyThumbRegeneration.
 func (q *Queries) SetThumbState(ctx context.Context, arg SetThumbStateParams) error {
 	_, err := q.db.ExecContext(ctx, setThumbState,
 		arg.ID,
@@ -3863,7 +3934,8 @@ func (q *Queries) SetThumbState(ctx context.Context, arg SetThumbStateParams) er
 
 const stampReadyThumbVersion = `-- name: StampReadyThumbVersion :execrows
 UPDATE media_nodes
-SET thumb_version = ?2, updated_at = unixepoch()
+SET thumb_version = ?2, thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', updated_at = unixepoch()
 WHERE id = ?1
   AND thumb_state = 'READY'
 `
@@ -3873,8 +3945,10 @@ type StampReadyThumbVersionParams struct {
 	ThumbVersion string
 }
 
-// Stamp thumb_version on a READY node after background regeneration,
-// bumping updated_at so handleThumbnail's ETag advances. Guarded on
+// Stamp thumb_version on a READY node after background regeneration
+// succeeded or used up its attempts, clearing the retry state so a later
+// version starts fresh, and bumping updated_at so handleThumbnail's ETag
+// advances. Guarded on
 // thumb_state = 'READY' so a concurrent InvalidateThumbnail (moving the
 // node back to PENDING for a real file change) wins and is not
 // overwritten by an in-flight stale-READY regeneration.
