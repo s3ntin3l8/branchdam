@@ -161,7 +161,12 @@ function buildServer(binary) {
   const stale = webDistStaleReason(path.join(ROOT, "web"));
   if (stale) {
     console.log(`[demo] building the web app (${stale})...`);
-    execFileSync("npm", ["--prefix", path.join(ROOT, "web"), "run", "build"], { stdio: "inherit" });
+    // A fixed build id: the default is the checkout's short SHA, which Settings shows as "UI build", so every
+    // commit would render a different settings page and fail the visual check's drift verdict on main.
+    execFileSync("npm", ["--prefix", path.join(ROOT, "web"), "run", "build"], {
+      stdio: "inherit",
+      env: { ...process.env, BRANCHDAM_BUILD_ID: process.env.BRANCHDAM_BUILD_ID || "demo" },
+    });
     rmSync(path.join(ROOT, "web/dist/.branchdam-stale"), { force: true });
   }
   console.log("[demo] building the server...");
