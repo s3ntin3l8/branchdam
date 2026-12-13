@@ -408,3 +408,280 @@ func TestTrashAssetKeepsFrameSetResult(t *testing.T) {
 		})
 	}
 }
+
+// When DNG frames and a video with a non-matching folder counter share the
+// first frame's capture time, heuristic_spatial_temporal owns the FINAL_EXPORT
+// row instead of frame_set_result. Trashing the first frame still keeps the
+// camera-rendered video in place, while a manual FINAL_EXPORT from the same
+// frame and a confirmed heuristic FINAL_EXPORT on a non-frame-set DNG both
+// still cascade.
+func TestTrashAssetKeepsHeuristicFrameSetResult(t *testing.T) {
+	const dngFirstFrame = "001_0189/TIMELAPSE_0001.DNG"
+	human := sql.NullString{String: "human", Valid: true}
+
+	stateOf := func(t *testing.T, ctx context.Context, database *db.DB, id int64) string {
+		t.Helper()
+		n, err := database.Reader.GetMediaNodeByID(ctx, id)
+		require.NoError(t, err)
+		return n.LifecycleState
+	}
+
+	for name, tc := range map[string]struct {
+		autoAccept bool
+	}{
+		"confirmed":     {autoAccept: false},
+		"auto accepted": {autoAccept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newResultFixture(t)
+			shotWithLens := func(rel, serial string, second int) {
+				full := filepath.Join(f.root, rel)
+				require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+				writeFile(t, full, fmt.Sprintf(
+					"EXIF:SerialNumber=%s\nEXIF:Model=DJI Pocket 3\nEXIF:LensModel=DJI 20mm F2\nEXIF:DateTimeOriginal=2026:08:16 12:%02d:%02d\nFile:Comment=%s\n",
+					serial, second/60, second%60, rel))
+			}
+			for i := 1; i <= 5; i++ {
+				shotWithLens(fmt.Sprintf("001_0189/TIMELAPSE_%04d.DNG", i), "OSMO-1", i*10-10)
+			}
+			// Stamped at the first frame's capture time with a counter that
+			// does not match 0189, so heuristic_spatial_temporal (0.79 with
+			// matching lens, no pHash) beats frame_set_result (0.70).
+			shotWithLens(otherVideo, "OSMO-1", 0)
+			// Another camera's still, linked manually as a normal export.
+			f.shot("edits/grade.JPG", "OTHER", 3000)
+			f.scan()
+
+			first, result, export := f.node(dngFirstFrame), f.node(otherVideo), f.node("edits/grade.JPG")
+			edges, err := f.database.Reader.ListEdgesByTarget(ctx, result.ID)
+			require.NoError(t, err)
+			require.Len(t, edges, 1)
+			assert.Equal(t, "heuristic_spatial_temporal", edges[0].Resolver)
+			assert.Equal(t, "FINAL_EXPORT", edges[0].RelationshipType)
+			assert.Equal(t, "NEEDS_REVIEW", edges[0].ReviewState)
+			assert.InDelta(t, 0.79, edges[0].Confidence, 0.001)
+
+			require.NoError(t, f.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				if tc.autoAccept {
+					if _, err := q.UpsertMediaEdge(ctx, sqlcgen.UpsertMediaEdgeParams{
+						SourceNodeID:     first.ID,
+						TargetNodeID:     result.ID,
+						RelationshipType: "FINAL_EXPORT",
+						Confidence:       0.89,
+						Tier:             3,
+						Resolver:         "heuristic_spatial_temporal",
+						EvidenceJson:     edges[0].EvidenceJson,
+						ReviewState:      "AUTO_ACCEPTED",
+					}); err != nil {
+						return err
+					}
+				} else {
+					if _, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
+						ID: edges[0].ID, ReviewedBy: human, ReviewSource: human,
+					}); err != nil {
+						return err
+					}
+				}
+				_, err := q.CreateManualMediaEdge(ctx, sqlcgen.CreateManualMediaEdgeParams{
+					SourceNodeID: first.ID, TargetNodeID: export.ID, RelationshipType: "FINAL_EXPORT",
+					ReviewedBy: human, ReviewSource: human,
+				})
+				return err
+			}))
+
+			_, err = TrashAsset(ctx, f.database, f.deps.Guard, slog.Default(), first.ID, false)
+			require.NoError(t, err)
+
+			assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, first.ID))
+			assert.Equal(t, "ACTIVE", stateOf(t, ctx, f.database, result.ID))
+			assert.FileExists(t, result.FilePath)
+			assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, export.ID))
+			assert.NoFileExists(t, export.FilePath)
+
+			cascaded, err := f.database.Reader.ListOpenTrashCascadeExports(ctx, first.ID)
+			require.NoError(t, err)
+			assert.Contains(t, cascaded, export.ID)
+			assert.NotContains(t, cascaded, result.ID)
+		})
+	}
+
+	t.Run("non-frame-set heuristic export still cascades", func(t *testing.T) {
+		ctx := context.Background()
+		f := newResultFixture(t)
+		f.shot("DJI_001/IMG_0001.DNG", "OSMO-1", 0)
+		f.shot(otherVideo, "OSMO-1", 0)
+		f.scan()
+
+		parent, video := f.node("DJI_001/IMG_0001.DNG"), f.node(otherVideo)
+		edges, err := f.database.Reader.ListEdgesByTarget(ctx, video.ID)
+		require.NoError(t, err)
+		require.Len(t, edges, 1)
+		assert.Equal(t, "heuristic_spatial_temporal", edges[0].Resolver)
+		require.NoError(t, f.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			_, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
+				ID: edges[0].ID, ReviewedBy: human, ReviewSource: human,
+			})
+			return err
+		}))
+
+		_, err = TrashAsset(ctx, f.database, f.deps.Guard, slog.Default(), parent.ID, false)
+		require.NoError(t, err)
+
+		assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, parent.ID))
+		assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, video.ID))
+		assert.NoFileExists(t, video.FilePath)
+
+		cascaded, err := f.database.Reader.ListOpenTrashCascadeExports(ctx, parent.ID)
+		require.NoError(t, err)
+		assert.Contains(t, cascaded, video.ID)
+	})
+
+	t.Run("former first frame after lower frame arrives", func(t *testing.T) {
+		ctx := context.Background()
+		f := newResultFixture(t)
+		shotWithLens := func(rel, serial string, second int) {
+			full := filepath.Join(f.root, rel)
+			require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+			writeFile(t, full, fmt.Sprintf(
+				"EXIF:SerialNumber=%s\nEXIF:Model=DJI Pocket 3\nEXIF:LensModel=DJI 20mm F2\nEXIF:DateTimeOriginal=2026:08:16 12:%02d:%02d\nFile:Comment=%s\n",
+				serial, second/60, second%60, rel))
+		}
+		// Start with 0002..0005 so 0002 heads the set when the video is linked.
+		for i := 2; i <= 5; i++ {
+			shotWithLens(fmt.Sprintf("001_0189/TIMELAPSE_%04d.DNG", i), "OSMO-1", i*10-10)
+		}
+		shotWithLens(otherVideo, "OSMO-1", 10)
+		f.scan()
+
+		const secondFrame = "001_0189/TIMELAPSE_0002.DNG"
+		oldHead, result := f.node(secondFrame), f.node(otherVideo)
+		edges, err := f.database.Reader.ListEdgesBySource(ctx, oldHead.ID)
+		require.NoError(t, err)
+		var heuristic sqlcgen.MediaEdge
+		for _, e := range edges {
+			if e.TargetNodeID == result.ID && e.RelationshipType == "FINAL_EXPORT" {
+				heuristic = e
+			}
+		}
+		require.NotZero(t, heuristic.ID, "expected heuristic FINAL_EXPORT from 0002 to video")
+		assert.Equal(t, "heuristic_spatial_temporal", heuristic.Resolver)
+		require.NoError(t, f.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			_, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
+				ID: heuristic.ID, ReviewedBy: human, ReviewSource: human,
+			})
+			return err
+		}))
+
+		// A lower-numbered frame arrives later and becomes the new head; the
+		// old head's heuristic FINAL_EXPORT stays active.
+		shotWithLens(dngFirstFrame, "OSMO-1", 0)
+		f.scan()
+
+		newHead := f.node(dngFirstFrame)
+		newHeadEdges, err := f.database.Reader.ListEdgesBySource(ctx, newHead.ID)
+		require.NoError(t, err)
+		var frameOfOldHead sqlcgen.MediaEdge
+		for _, e := range newHeadEdges {
+			if e.TargetNodeID == oldHead.ID && e.RelationshipType == "FRAME_OF" {
+				frameOfOldHead = e
+			}
+		}
+		require.NotZero(t, frameOfOldHead.ID, "expected FRAME_OF edge from new head 0001 to old head 0002")
+		assert.Equal(t, int64(1), frameOfOldHead.IsActive)
+
+		oldHeadEdges, err := f.database.Reader.ListEdgesBySource(ctx, oldHead.ID)
+		require.NoError(t, err)
+		var refreshedHeuristic sqlcgen.MediaEdge
+		for _, e := range oldHeadEdges {
+			if e.ID == heuristic.ID {
+				refreshedHeuristic = e
+			}
+		}
+		require.NotZero(t, refreshedHeuristic.ID, "expected old head heuristic edge to still exist")
+		assert.Equal(t, int64(1), refreshedHeuristic.IsActive)
+		assert.Equal(t, "CONFIRMED", refreshedHeuristic.ReviewState)
+
+		_, err = TrashAsset(ctx, f.database, f.deps.Guard, slog.Default(), oldHead.ID, false)
+		require.NoError(t, err)
+
+		assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, oldHead.ID))
+		assert.Equal(t, "ACTIVE", stateOf(t, ctx, f.database, result.ID))
+		assert.FileExists(t, result.FilePath)
+
+		cascaded, err := f.database.Reader.ListOpenTrashCascadeExports(ctx, oldHead.ID)
+		require.NoError(t, err)
+		assert.NotContains(t, cascaded, result.ID)
+	})
+
+	t.Run("depth two frame_of chain includes all members in window", func(t *testing.T) {
+		ctx := context.Background()
+		f := newResultFixture(t)
+		shotWithLens := func(rel, serial string, second int) {
+			full := filepath.Join(f.root, rel)
+			require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+			writeFile(t, full, fmt.Sprintf(
+				"EXIF:SerialNumber=%s\nEXIF:Model=DJI Pocket 3\nEXIF:LensModel=DJI 20mm F2\nEXIF:DateTimeOriginal=2026:08:16 12:%02d:%02d\nFile:Comment=%s\n",
+				serial, second/60, second%60, rel))
+		}
+		shotWithLens(dngFirstFrame, "OSMO-1", 0)
+		shotWithLens("001_0189/TIMELAPSE_0002.DNG", "OSMO-1", 10)
+		shotWithLens("001_0189/TIMELAPSE_0003.DNG", "OSMO-1", 20*60)
+		shotWithLens(otherVideo, "OSMO-1", 20*60+1)
+		f.scan()
+
+		n1 := f.node(dngFirstFrame)
+		n2 := f.node("001_0189/TIMELAPSE_0002.DNG")
+		n3 := f.node("001_0189/TIMELAPSE_0003.DNG")
+		video := f.node(otherVideo)
+
+		// Re-parent 0003 under 0002 (0001 -> 0002 -> 0003) and confirm a
+		// heuristic FINAL_EXPORT from 0003 to the video.
+		require.NoError(t, f.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			edges, err := q.ListEdgesByTarget(ctx, n3.ID)
+			if err != nil {
+				return err
+			}
+			for _, e := range edges {
+				if e.RelationshipType == "FRAME_OF" && e.SourceNodeID == n1.ID {
+					if err := q.DeactivateFrameEdge(ctx, e.ID); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID:     n2.ID,
+				TargetNodeID:     n3.ID,
+				RelationshipType: "FRAME_OF",
+				Tier:             3,
+				Confidence:       0.95,
+				Resolver:         "manual",
+				ReviewState:      "AUTO_ACCEPTED",
+				EvidenceJson:     "{}",
+			}); err != nil {
+				return err
+			}
+			expEdges, err := q.ListEdgesBySource(ctx, n3.ID)
+			if err != nil {
+				return err
+			}
+			for _, e := range expEdges {
+				if e.TargetNodeID == video.ID && e.RelationshipType == "FINAL_EXPORT" {
+					if _, err := q.ConfirmMediaEdge(ctx, sqlcgen.ConfirmMediaEdgeParams{
+						ID: e.ID, ReviewedBy: human, ReviewSource: human,
+					}); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}))
+
+		_, err := TrashAsset(ctx, f.database, f.deps.Guard, slog.Default(), n3.ID, false)
+		require.NoError(t, err)
+
+		assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, n3.ID))
+		assert.Equal(t, "ACTIVE", stateOf(t, ctx, f.database, video.ID))
+		assert.FileExists(t, video.FilePath)
+	})
+}
