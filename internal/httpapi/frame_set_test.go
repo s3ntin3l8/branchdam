@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -119,12 +120,18 @@ func (f *frameSetFixture) frameEdges(active bool) []string {
 	return out
 }
 
-// allIDs names every node a fixture can hold, in any directory.
+// allIDs names every node in the database, in any directory and lifecycle
+// state. Node ids run from 1 without gaps, since rows are never deleted.
 func (f *frameSetFixture) allIDs() string {
 	f.t.Helper()
-	ids := make([]int64, 1000)
-	for i := range ids {
-		ids[i] = int64(i + 1)
+	ids := []int64{}
+	for id := int64(1); ; id++ {
+		_, err := f.database.Reader.GetMediaNodeByID(f.t.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		require.NoError(f.t, err)
+		ids = append(ids, id)
 	}
 	b, err := json.Marshal(ids)
 	require.NoError(f.t, err)
