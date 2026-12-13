@@ -99,11 +99,11 @@
     },
     {
       "name": "asset-detail",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["presentation", "check", "audit"],
       "steps": [
         {
-          "click": "text=DSC01101.ARW"
+          "click": "table >> text=DSC01101.ARW"
         }
       ],
       "settle": "text=Multi-hop Lineage Graph"
@@ -137,9 +137,9 @@
     },
     {
       "name": "asset-capture-provenance",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "[aria-labelledby=\"asset-capture-time-heading\"] time",
       "target": "section[aria-labelledby=\"asset-capture-time-heading\"]",
       "padding": 24
@@ -154,34 +154,34 @@
     },
     {
       "name": "asset-duplicate-copies",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "text=Multi-hop Lineage Graph"
     },
     {
       "name": "asset-people",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "#asset-people-heading",
       "target": "section[aria-labelledby=\"asset-people-heading\"]",
       "padding": 24
     },
     {
       "name": "asset-fields",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "#asset-fields-heading",
       "target": "section[aria-labelledby=\"asset-fields-heading\"]",
       "padding": 24
     },
     {
       "name": "asset-file-metadata",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "[aria-label=\"Embedded rating, label and keywords\"]",
       "target": "[aria-label=\"Embedded rating, label and keywords\"]",
       "padding": 24
@@ -197,9 +197,9 @@
     },
     {
       "name": "asset-metadata-conflicts",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "[aria-label=\"Filter tags\"]",
       "target": "section:has(input[aria-label=\"Filter tags\"])",
       "padding": 24
@@ -224,11 +224,11 @@
     },
     {
       "name": "asset-graph",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["presentation", "check", "audit"],
       "steps": [
         {
-          "click": "text=DSC01101.ARW"
+          "click": "table >> text=DSC01101.ARW"
         },
         {
           "wait": 1500
@@ -246,7 +246,7 @@
     },
     {
       "name": "asset-graph-loop",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["presentation"],
       "stills": false,
       "steps": [
@@ -254,7 +254,7 @@
           "wait": 1200
         },
         {
-          "click": "text=DSC01101.ARW"
+          "click": "table >> text=DSC01101.ARW"
         },
         {
           "wait": 1500
@@ -313,9 +313,9 @@
     },
     {
       "name": "asset-quality-detail",
-      "path": "/assets",
+      "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "text=DSC01101.ARW" }],
+      "steps": [{ "click": "table >> text=DSC01101.ARW" }],
       "settle": "#asset-quality-heading",
       "target": "section[aria-labelledby=\"asset-quality-heading\"]",
       "padding": 24
