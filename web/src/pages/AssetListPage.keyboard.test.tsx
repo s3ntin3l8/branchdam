@@ -119,6 +119,13 @@ describe("AssetGrid keyboard", () => {
     expect(el).toHaveAttribute("aria-selected", "true");
   });
 
+  it("describes a tile without repeating what its name says", async () => {
+    listing([asset(1, { capturedAtUnix: CAPTURED, qualityScore: 80, companionCount: 2 })]);
+    renderPage();
+    const el = await findCell(1);
+    expect(el).toHaveAccessibleDescription(/^Quality 80\/100\s*2 companions$/);
+  });
+
   it("enters the grid on one Tab and leaves it on the next, back to the last focused tile", async () => {
     listing(photos(9));
     const user = userEvent.setup();
@@ -209,6 +216,22 @@ describe("AssetGrid keyboard", () => {
     await press(user, "{Escape}");
     expect(selected()).toEqual([]);
     expect(screen.queryByLabelText("Bulk selection actions")).not.toBeInTheDocument();
+  });
+
+  it("extends a range with Shift and Home, PageUp and PageDown", async () => {
+    listing(photos(60));
+    const user = userEvent.setup();
+    renderPage();
+    await focusTile(14);
+    const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    await press(user, "{Shift>}{PageDown}{/Shift}");
+    expect(selected()).toEqual(ids(14, 26));
+    await press(user, "{Shift>}{PageUp}{/Shift}");
+    expect(selected()).toEqual([14]);
+    await press(user, "{Shift>}{PageUp}{/Shift}");
+    expect(selected()).toEqual(ids(2, 14));
+    await press(user, "{Shift>}{Home}{/Shift}");
+    expect(selected()).toEqual(ids(1, 14));
   });
 
   it("keeps what was selected before a range that passes over it", async () => {

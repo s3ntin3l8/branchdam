@@ -377,8 +377,15 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         </div>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col">
           <div className="flex flex-col items-start gap-0.5 bg-neutral-900/90 px-1.5 py-1 text-[11px] text-neutral-100 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-            <span className="w-full truncate font-medium">{a.fileName}</span>
-            {capturedAt !== undefined && <span className="w-full truncate">{capturedAt}</span>}
+            {/* A cell's name already says these two, so its description skips them. */}
+            <span aria-hidden={cell && true} className="w-full truncate font-medium">
+              {a.fileName}
+            </span>
+            {capturedAt !== undefined && (
+              <span aria-hidden={cell && true} className="w-full truncate">
+                {capturedAt}
+              </span>
+            )}
             {a.qualityScore !== undefined && <span>Quality {Math.round(a.qualityScore)}/100</span>}
           </div>
           <div className="flex justify-end gap-1 p-1 empty:hidden">
