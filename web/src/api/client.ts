@@ -11,6 +11,7 @@ import type {
   AssetGroupsParams,
   AssetGroupsResponse,
   AssetListParams,
+  AssetQueryParams,
   AssetLocation,
   AssetFace,
   AssetPerson,
@@ -338,6 +339,8 @@ export const api = {
     if (params.tzOffsetMin) qs.set("tzOffsetMin", String(params.tzOffsetMin));
     return request<{ assets: Asset[]; total: number }>(`/api/v1/assets?${qs.toString()}`);
   },
+  getAssetStack: (id: number, params: AssetQueryParams = {}) =>
+    request<{ assets: Asset[] }>(`/api/v1/assets/${id}/stack?${assetFilterQuery(params).toString()}`),
   listAssetGroups: (params: AssetGroupsParams) => {
     const qs = assetFilterQuery(params);
     qs.set("groupBy", params.groupBy);

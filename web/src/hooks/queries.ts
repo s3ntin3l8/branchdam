@@ -249,6 +249,14 @@ export function useAssets(
   });
 }
 
+// Keyed under "assets" so the list's SSE and mutation invalidations cover it.
+export function useAssetStack(id: number, params: import("../api/types").AssetQueryParams) {
+  return useQuery({
+    queryKey: ["assets", "stack", id, params],
+    queryFn: () => api.getAssetStack(id, params),
+  });
+}
+
 export const ASSET_GRID_PAGE_SIZE = 100;
 
 const GRID_QUERY_KEY = ["assets", "infinite"] as const;

@@ -396,7 +396,7 @@ export async function startDemo({ keep = false } = {}) {
       waitFor(
         // With companions, so a frame set's folded frames have their thumbnails too.
         async () =>
-          assetsOf(await api("/api/v1/assets?limit=500&includeCompanions=true")).every((a) => a.thumbState !== "PENDING"),
+          assetsOf(await api("/api/v1/assets?limit=500&includeCompanions=true&stack=false")).every((a) => a.thumbState !== "PENDING"),
         "thumbnails",
         undefined,
         serverAlive,
@@ -423,7 +423,7 @@ export async function startDemo({ keep = false } = {}) {
     // A person's edits on the first original: a rating over the file's own and
     // a caption, so the asset detail page shows an edited value beside a file one.
     try {
-      const [first] = assetsOf(await api("/api/v1/assets?q=DSC01101&limit=5")).filter((a) => a.fileName === "DSC01101.ARW");
+      const [first] = assetsOf(await api("/api/v1/assets?q=DSC01101&limit=5&stack=false")).filter((a) => a.fileName === "DSC01101.ARW");
       if (first) {
         for (const [field, value] of [
           ["rating", "5"],
@@ -448,7 +448,7 @@ export async function startDemo({ keep = false } = {}) {
     // (media.test.mjs pins that), so no other scene or screenshot depends on it. Trashed before the
     // faces and smart search seeding, so their worker counts settle without it. The lookup is not
     // optional: the assets-trash scenes need this row, so a miss fails the demo here.
-    const [trashed] = assetsOf(await api(`/api/v1/assets?q=${DEMO_TRASHED_FILE.replace(/\.\w+$/, "")}&limit=5`)).filter(
+    const [trashed] = assetsOf(await api(`/api/v1/assets?q=${DEMO_TRASHED_FILE.replace(/\.\w+$/, "")}&limit=5&stack=false`)).filter(
       (a) => a.fileName === DEMO_TRASHED_FILE,
     );
     if (!trashed) throw new Error(`the demo asset ${DEMO_TRASHED_FILE} to trash was not indexed`);
@@ -464,7 +464,7 @@ export async function startDemo({ keep = false } = {}) {
     // the orphaned companion the assets-orphaned-companion scene shows.
     const sidecarName = `${DEMO_TRASHED_FILE}.xmp`;
     const [sidecar] = assetsOf(
-      await api(`/api/v1/assets?lifecycleState=TRASHED&q=${encodeURIComponent(sidecarName)}&limit=5`),
+      await api(`/api/v1/assets?lifecycleState=TRASHED&q=${encodeURIComponent(sidecarName)}&limit=5&stack=false`),
     ).filter((a) => a.fileName === sidecarName);
     if (sidecar) await api(`/api/v1/assets/${sidecar.id}/restore`, { method: "POST" });
     else console.warn(`[demo] trash: ${sidecarName} is not in the trash; no orphaned companion to show`);

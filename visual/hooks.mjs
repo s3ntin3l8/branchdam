@@ -144,7 +144,7 @@ export async function beforeScene({ context, page, scene }) {
   await context.route(/\/api\/v1\/tag-rules\/(\d+\/)?preview$/, async (route) => {
     const request = route.request();
     const origin = new URL(request.url()).origin;
-    const res = await context.request.get(`${origin}/api/v1/assets?limit=500`, { headers: DEMO_HEADERS });
+    const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
     const body = await res.json();
     const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
     const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
