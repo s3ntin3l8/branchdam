@@ -347,8 +347,13 @@ camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source
   the first one only once confirmed. The folder rule's human review rules apply.
 - It runs on ingest, and a full rescan groups frames that are already indexed. A differential sweep
   skips unchanged files, so it does not.
-- The fallback only rewrites or retires its own unreviewed edges; it never changes the folder
-  rule's.
+- The fallback only retires its own unreviewed edges, and rewrites its own or a retired folder
+  rule edge (below). It never changes an active folder rule edge or a `CONFIRMED`/`REJECTED` one.
+- When frames leave their set folder but keep their node rows, the folder rule retires their
+  edges. The fallback then proposes a pair again if its row is an unreviewed `frame_set` row that
+  is inactive or retired in the same pass: `NEEDS_REVIEW`, 0.85, `frame_set_flat`. This lowers
+  the row's confidence from 1.0, the one deliberate exception to "confidence only ever goes up"
+  (`ReproposeRetiredFrameEdge`): the folder that justified 1.0 is gone.
 - A loose set gets no rendered-result link: `frame_set_result` needs a set folder. The face,
   text and smart-search workers already skip its frames while the edges wait for review.
 

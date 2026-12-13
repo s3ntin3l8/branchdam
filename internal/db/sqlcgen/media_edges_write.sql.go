@@ -626,3 +626,59 @@ func (q *Queries) ListFrameSetSourcesInWindow(ctx context.Context, arg ListFrame
 	}
 	return items, nil
 }
+
+const reproposeRetiredFrameEdge = `-- name: ReproposeRetiredFrameEdge :one
+UPDATE media_edges
+SET confidence = ?1, tier = ?2,
+    resolver = ?3, evidence_json = ?4,
+    review_state = 'NEEDS_REVIEW', is_active = 1, updated_at = unixepoch()
+WHERE id = ?5
+  AND relationship_type = 'FRAME_OF'
+  AND resolver = 'frame_set'
+  AND is_active = 0
+  AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW')
+RETURNING id, source_node_id, target_node_id, relationship_type, confidence, tier, resolver, evidence_json, review_state, reviewed_at, reviewed_by, created_at, updated_at, is_active, review_source
+`
+
+type ReproposeRetiredFrameEdgeParams struct {
+	Confidence   float64
+	Tier         int64
+	Resolver     string
+	EvidenceJson string
+	ID           int64
+}
+
+// Hands a retired folder-rule frame edge to the loose-frame fallback, when its
+// frames left their set folder. This LOWERS confidence, on purpose: the one
+// exception to "confidence only ever goes up" (docs/schema.md). UpsertMediaEdge
+// cannot do it: its MAX would keep the row's frame_set resolver and
+// AUTO_ACCEPTED state and make it active again. A human decision, an active row
+// and another resolver's row are never touched.
+func (q *Queries) ReproposeRetiredFrameEdge(ctx context.Context, arg ReproposeRetiredFrameEdgeParams) (MediaEdge, error) {
+	row := q.db.QueryRowContext(ctx, reproposeRetiredFrameEdge,
+		arg.Confidence,
+		arg.Tier,
+		arg.Resolver,
+		arg.EvidenceJson,
+		arg.ID,
+	)
+	var i MediaEdge
+	err := row.Scan(
+		&i.ID,
+		&i.SourceNodeID,
+		&i.TargetNodeID,
+		&i.RelationshipType,
+		&i.Confidence,
+		&i.Tier,
+		&i.Resolver,
+		&i.EvidenceJson,
+		&i.ReviewState,
+		&i.ReviewedAt,
+		&i.ReviewedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsActive,
+		&i.ReviewSource,
+	)
+	return i, err
+}

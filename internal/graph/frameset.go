@@ -112,6 +112,9 @@ type frameWrite struct {
 	isNew          bool
 	// flat marks a fallback edge, which is proposed rather than accepted.
 	flat bool
+	// repropose is the id of a retired folder-rule row the fallback takes
+	// over, or 0.
+	repropose int64
 }
 
 type framePlan struct {
@@ -392,8 +395,10 @@ func flatFrameSets(at frameDir, nodes []sqlcgen.ListFrameDirNodesRow) [][]flatFr
 	return sets
 }
 
-// planFlatFrames adds the fallback's changes to plan. It only ever writes or
-// retires its own unreviewed edges.
+// planFlatFrames adds the fallback's changes to plan, which already holds the
+// folder rule's. It only ever retires its own unreviewed edges, and writes its
+// own or takes over an unreviewed folder-rule edge that is retired: the frames
+// left their set folder, and would otherwise stay ungrouped.
 func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNodesRow,
 	edges []sqlcgen.MediaEdge, rejected, inDir map[int64]bool,
 ) {
@@ -409,6 +414,12 @@ func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNo
 		if e.ReviewState == "CONFIRMED" && e.IsActive == 1 {
 			confirmedUnder[e.TargetNodeID] = append(confirmedUnder[e.TargetNodeID], e.SourceNodeID)
 		}
+	}
+
+	// Folder-rule rows this same plan retires, before it writes.
+	retiring := map[int64]bool{}
+	for _, e := range plan.retire {
+		retiring[e.ID] = true
 	}
 
 	wanted := map[key]bool{}
@@ -461,8 +472,15 @@ func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNo
 				"kind": first.info.Kind, "frames": 1 + len(targets),
 			}})
 			old, ok := existing[k]
-			// Only the fallback's own unreviewed rows are rewritten.
-			if ok && (old.Resolver != flatFrameResolver || old.ReviewState == "CONFIRMED" || old.ReviewState == "REJECTED") {
+			// Only the fallback's own unreviewed rows and the folder rule's
+			// retired ones are rewritten.
+			if ok && (old.ReviewState == "CONFIRMED" || old.ReviewState == "REJECTED") {
+				continue
+			}
+			var repropose int64
+			if ok && old.Resolver == frameSetResolver && (old.IsActive == 0 || retiring[old.ID]) {
+				repropose = old.ID
+			} else if ok && old.Resolver != flatFrameResolver {
 				continue
 			}
 			if ok && auto(old) && old.EvidenceJson == string(evidence) {
@@ -470,7 +488,8 @@ func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNo
 			}
 			plan.write = append(plan.write, frameWrite{
 				source: k.source, target: k.target, evidence: string(evidence),
-				isNew: !ok || old.IsActive == 0, flat: true,
+				isNew: !ok || old.IsActive == 0 || repropose != 0, flat: true,
+				repropose: repropose,
 			})
 		}
 	}
@@ -550,7 +569,15 @@ func (e *Engine) applyFrameSetsTx(ctx context.Context, q *sqlcgen.Queries, at fr
 			params.Confidence, params.Tier = flatFrameConfidence, flatFrameTier
 			params.Resolver, params.ReviewState = flatFrameResolver, "NEEDS_REVIEW"
 		}
-		edge, err := q.UpsertMediaEdge(ctx, params)
+		var edge sqlcgen.MediaEdge
+		if w.repropose != 0 {
+			edge, err = q.ReproposeRetiredFrameEdge(ctx, sqlcgen.ReproposeRetiredFrameEdgeParams{
+				ID: w.repropose, Confidence: params.Confidence, Tier: params.Tier,
+				Resolver: params.Resolver, EvidenceJson: params.EvidenceJson,
+			})
+		} else {
+			edge, err = q.UpsertMediaEdge(ctx, params)
+		}
 		if err != nil {
 			return nil, 0, nil, fmt.Errorf("upsert frame edge %d->%d: %w", w.source, w.target, err)
 		}

@@ -2140,6 +2140,13 @@ type Querier interface {
 	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
+	// Hands a retired folder-rule frame edge to the loose-frame fallback, when its
+	// frames left their set folder. This LOWERS confidence, on purpose: the one
+	// exception to "confidence only ever goes up" (docs/schema.md). UpsertMediaEdge
+	// cannot do it: its MAX would keep the row's frame_set resolver and
+	// AUTO_ACCEPTED state and make it active again. A human decision, an active row
+	// and another resolver's row are never touched.
+	ReproposeRetiredFrameEdge(ctx context.Context, arg ReproposeRetiredFrameEdgeParams) (MediaEdge, error)
 	// Bound each startup writer transaction and resume after the last id
 	// updated. The empty fingerprint on pre-migration rows is also stale.
 	// Reset dormant nodes too so the retry is ready when they become claimable.
