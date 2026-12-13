@@ -97,6 +97,7 @@ import type {
   PlaceInput,
   Collection,
   CollectionInput,
+  CollectionItemsInput,
   PostRestartResponse,
   ProcessingFailuresParams,
   ProcessingFailuresResponse,
@@ -480,6 +481,8 @@ export const api = {
     request<Collection>("/api/v1/collections", { method: "POST", body: JSON.stringify(body) }),
   updateCollection: (id: number, body: CollectionInput) =>
     request<Collection>(`/api/v1/collections/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  updateCollectionItems: (id: number, body: CollectionItemsInput) =>
+    request<Collection>(`/api/v1/collections/${id}/items`, { method: "POST", body: JSON.stringify(body) }),
   deleteCollection: (id: number) => request<{ ok: boolean }>(`/api/v1/collections/${id}`, { method: "DELETE" }),
   getAssetFacets: () => request<{ cameraMakes: string[]; cameraModels: string[] }>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<AssetDetail>(`/api/v1/assets/${id}`),

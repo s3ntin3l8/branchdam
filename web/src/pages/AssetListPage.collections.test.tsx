@@ -1,17 +1,18 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
-import type { Collection } from "../api/types";
+import type { Asset, Collection } from "../api/types";
 import { collectionHref } from "../lib/collectionParams";
 
 vi.mock("../api/client", () => ({
   api: {
     config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
+    listAssetGroups: vi.fn().mockResolvedValue({ groups: [], truncated: false }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
@@ -22,6 +23,7 @@ vi.mock("../api/client", () => ({
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true, reachable: true }),
     createCollection: vi.fn(),
     updateCollection: vi.fn(),
+    updateCollectionItems: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     deleteAsset: vi.fn(),
     restoreAsset: vi.fn(),
@@ -51,19 +53,38 @@ const MINE: Collection = {
   ownerName: "me",
 };
 
+function listedAsset(id: number): Asset {
+  return { id, fileName: `tram-${id}.jpg`, fileExt: "jpg", lifecycleState: "ACTIVE" } as Asset;
+}
+
+async function selectPage() {
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
+}
+
+async function openCollectionPicker() {
+  await userEvent.click(screen.getByRole("button", { name: "Add to collection…" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await waitFor(() => expect(dialog.getByLabelText("Collection")).toBeEnabled());
+  return dialog;
+}
+
 function renderAt(url: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[url]}>
         <AssetListPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 describe("AssetListPage smart collections", () => {
   beforeEach(() => {
+    vi.mocked(api.listAssets).mockReset().mockResolvedValue({ assets: [], total: 0 });
+    vi.mocked(api.createCollection).mockClear();
+    vi.mocked(api.updateCollectionItems).mockReset().mockResolvedValue(MINE);
     vi.mocked(api.listCollections).mockClear();
     vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 7 } as never);
     vi.mocked(api.listCollections).mockResolvedValue({ collections: [LISBON] });
@@ -91,6 +112,131 @@ describe("AssetListPage smart collections", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove collection" }));
     await waitFor(() => expect(api.listAssets).toHaveBeenCalled());
     expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ collection: 4 }));
+  });
+
+  it("uses the collection for section counts", async () => {
+    renderAt("/assets?view=grid&sections=month&collection=4");
+    await waitFor(() =>
+      expect(api.listAssetGroups).toHaveBeenCalledWith(expect.objectContaining({ collection: 4, groupBy: "month" })),
+    );
+  });
+
+  it("shows only owned collections in the picker and adds the selected IDs", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, LISBON] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11), listedAsset(12)], total: 2 });
+    renderAt("/assets");
+    await selectPage();
+    const picker = await openCollectionPicker();
+    expect(picker.queryByRole("option", { name: "Lisbon" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(picker.getByLabelText("Collection"), "5");
+    await userEvent.click(picker.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Included 2 assets in Trams.")).toBeInTheDocument();
+    expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(5, { add: [11, 12] });
+  });
+
+  it("resolves all matching IDs from the collection and adds 750 in batches of 500 and 250", async () => {
+    const assets = Array.from({ length: 750 }, (_, i) => listedAsset(i + 1));
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, LISBON] });
+    vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
+      assets: assets.slice(offset, offset + limit),
+      total: assets.length,
+    }));
+    renderAt("/assets?location=Lisbon&collection=4");
+    await screen.findByText("Collection: Lisbon");
+    await selectPage();
+    await userEvent.click(screen.getByRole("button", { name: "Select all 750 matching" }));
+    const picker = await openCollectionPicker();
+    await userEvent.selectOptions(picker.getByLabelText("Collection"), "5");
+    await userEvent.click(picker.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Included 750 assets in Trams.")).toBeInTheDocument();
+    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ collection: 4, location: "Lisbon", limit: 500, offset: 500 }));
+    expect(vi.mocked(api.updateCollectionItems).mock.calls).toEqual([
+      [5, { add: assets.slice(0, 500).map(({ id }) => id) }],
+      [5, { add: assets.slice(500).map(({ id }) => id) }],
+    ]);
+  });
+
+  it("creates a hand-picked collection and reuses it if adding the selection fails", async () => {
+    const created = { ...MINE, id: 8, name: "Porto", query: {} };
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 1 });
+    vi.mocked(api.createCollection).mockResolvedValue(created);
+    vi.mocked(api.updateCollectionItems).mockRejectedValueOnce(new Error("Could not save assets")).mockResolvedValue(created);
+    renderAt("/assets");
+    await selectPage();
+    const picker = await openCollectionPicker();
+    await userEvent.selectOptions(picker.getByLabelText("Collection"), "new");
+    await userEvent.type(picker.getByLabelText("Name"), "Porto");
+    await userEvent.click(picker.getByRole("button", { name: "Add" }));
+    expect(await picker.findByRole("alert")).toHaveTextContent("Could not save assets");
+    expect(api.createCollection).toHaveBeenCalledExactlyOnceWith({ name: "Porto", query: {} });
+    expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(8, { add: [11] });
+    await userEvent.click(picker.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Included 1 asset in Porto.")).toBeInTheDocument();
+    expect(api.createCollection).toHaveBeenCalledTimes(1);
+    expect(api.updateCollectionItems).toHaveBeenLastCalledWith(8, { add: [11] });
+  });
+
+  it.each([MINE, LISBON])("only offers removal from an owned open collection ($name)", async (collection) => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, LISBON] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 1 });
+    vi.mocked(api.updateCollectionItems).mockImplementation(async () => {
+      vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });
+      return { ...MINE, excludedCount: 1 };
+    });
+    renderAt(collectionHref(collection.id, collection.query));
+    await screen.findByText(`Collection: ${collection.name}`);
+    await selectPage();
+    const removeName = `Remove from ${collection.name}`;
+    if (collection === LISBON) {
+      expect(screen.queryByRole("button", { name: removeName })).not.toBeInTheDocument();
+      expect(api.updateCollectionItems).not.toHaveBeenCalled();
+      return;
+    }
+    await userEvent.click(screen.getByRole("button", { name: removeName }));
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Select tram-11.jpg" })).not.toBeInTheDocument());
+    expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(5, { remove: [11] });
+  });
+
+  it("disables collection actions when an active matching selection can no longer be resolved", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 60 });
+    const { queryClient } = renderAt(collectionHref(MINE.id, MINE.query));
+    await screen.findByText("Collection: Trams");
+    await selectPage();
+    await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
+    act(() => {
+      queryClient.setQueryData(["collections"], { collections: [{ ...MINE, includedCount: 1 }] });
+    });
+    const add = screen.getByRole("button", { name: "Add to collection…" });
+    await waitFor(() => expect(add).toBeDisabled());
+    expect(add.parentElement).toHaveAttribute("title", "The matching selection cannot be resolved to asset IDs.");
+    expect(screen.getByRole("button", { name: "Remove from Trams" })).toBeDisabled();
+  });
+
+  it("retries a partial matching removal with the original IDs after the collection changes", async () => {
+    const assets = Array.from({ length: 501 }, (_, i) => listedAsset(i + 1));
+    const adjusted = { ...MINE, excludedCount: 500 };
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
+      assets: assets.slice(offset, offset + limit),
+      total: assets.length,
+    }));
+    vi.mocked(api.updateCollectionItems).mockImplementationOnce(async () => {
+      vi.mocked(api.listCollections).mockResolvedValue({ collections: [adjusted] });
+      vi.mocked(api.listAssets).mockResolvedValue({ assets: assets.slice(500), total: 1 });
+      return adjusted;
+    }).mockRejectedValueOnce(new Error("Request timed out"));
+    renderAt(collectionHref(MINE.id, MINE.query));
+    await screen.findByText("Collection: Trams");
+    await selectPage();
+    await userEvent.click(screen.getByRole("button", { name: "Select all 501 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove from Trams" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("500 of 501 assets updated");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add to collection…" })).toBeDisabled());
+    await userEvent.click(screen.getByRole("button", { name: "Remove from Trams" }));
+    await waitFor(() => expect(api.updateCollectionItems).toHaveBeenCalledTimes(4));
+    expect(api.updateCollectionItems).toHaveBeenNthCalledWith(3, 5, { remove: assets.slice(0, 500).map(({ id }) => id) });
+    expect(api.updateCollectionItems).toHaveBeenNthCalledWith(4, 5, { remove: [501] });
   });
 
   it("lists the URL's filters when the collection in it is no longer available", async () => {

@@ -75,6 +75,17 @@ describe("CollectionsPage", () => {
     } as never);
   });
 
+  it("describes empty filters as hand-picked and shows the adjustment counts", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [{ ...MINE, query: {}, includedCount: 3, excludedCount: 2 }, THEIRS],
+    });
+    renderPage();
+    const mine = within(await screen.findByTestId("collection-1"));
+    expect(mine.getByText("Hand-picked")).toBeInTheDocument();
+    expect(mine.getByText("+3 added, −2 removed")).toBeInTheDocument();
+    expect(within(screen.getByTestId("collection-2")).queryByText(/added,.*removed/)).not.toBeInTheDocument();
+  });
+
   it("creates a collection from the New collection dialog, with an exclusive end day", async () => {
     vi.mocked(api.createCollection).mockResolvedValue({ ...MINE, id: 9 });
     renderPage();

@@ -2,7 +2,8 @@ import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { BulkAssetError, BulkAssetFilter, BulkAssetsRequest, BulkAssetsResponse, BulkOperations } from "../api/types";
-import { ASSET_DETAIL_QUERY_KEYS } from "../hooks/queries";
+import { ASSET_DETAIL_QUERY_KEYS, useUpdateCollectionItems } from "../hooks/queries";
+import AddToCollectionButton from "./AddToCollectionButton";
 import Dialog from "./Dialog";
 
 export type BulkActionKind = "tag" | "rating" | "label" | "location" | "inherit";
@@ -20,6 +21,9 @@ export interface BulkSelectionBarProps {
   currentFilter: BulkAssetFilter;
   // False when currentFilter cannot describe the listed set.
   allowSelectAllMatching?: boolean;
+  resolveMatchingIds: () => Promise<number[]>;
+  ownedCollection?: { id: number; name: string };
+  onRemoveFromCollection: () => void;
   batchError: { count: number; message: string } | null;
   // A short remark about the selection.
   note?: string;
@@ -42,6 +46,9 @@ export default function BulkSelectionBar({
   selectedIds,
   currentFilter,
   allowSelectAllMatching = true,
+  resolveMatchingIds,
+  ownedCollection,
+  onRemoveFromCollection,
   batchError,
   note,
   onSelectAllMatching,
@@ -62,9 +69,43 @@ export default function BulkSelectionBar({
   const [requestError, setRequestError] = useState<string | null>(null);
   const [progressDone, setProgressDone] = useState(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const removeItems = useUpdateCollectionItems();
+  const [resolvingRemoval, setResolvingRemoval] = useState(false);
+  const [removeError, setRemoveError] = useState("");
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
   const canSelectAllMatching = allowSelectAllMatching && !selectAllMatching && totalMatching > selectedCount;
+  const matchingUnavailable = selectAllMatching && (!allowSelectAllMatching || totalMatching === 0);
+  const matchingUnavailableReason = matchingUnavailable ? "The matching selection cannot be resolved to asset IDs." : undefined;
+  const removing = resolvingRemoval || removeItems.isPending;
+  // A partial removal changes the very list a matching selection came from.
+  // Retry with the original ids so the remaining batches still get applied.
+  const retryRemovalIds = selectAllMatching && removeItems.isError ? removeItems.variables?.nodeIds : undefined;
+  const removeUnavailable = matchingUnavailable && !retryRemovalIds;
+
+  const resolveIds = async () => {
+    if (matchingUnavailable) throw new Error(matchingUnavailableReason);
+    return selectAllMatching ? resolveMatchingIds() : selectedIds;
+  };
+
+  const removeFromCollection = async () => {
+    if (!ownedCollection) return;
+    setRemoveError("");
+    removeItems.reset();
+    setResolvingRemoval(true);
+    try {
+      const nodeIds = retryRemovalIds ?? await resolveIds();
+      if (nodeIds.length === 0) throw new Error("No matching asset IDs were found.");
+      removeItems.mutate(
+        { id: ownedCollection.id, action: "remove", nodeIds },
+        { onSuccess: onRemoveFromCollection },
+      );
+    } catch (error) {
+      setRemoveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setResolvingRemoval(false);
+    }
+  };
 
   const openAction = (kind: BulkActionKind) => {
     setActiveAction(kind);
@@ -160,7 +201,7 @@ export default function BulkSelectionBar({
     e.preventDefault();
     setValidationError(null);
     const operations = buildOperations();
-    if (!operations) return;
+    if (!operations || matchingUnavailable) return;
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -285,9 +326,15 @@ export default function BulkSelectionBar({
               {batchError.count} failed to trash: {batchError.message}
             </span>
           )}
+          {(removeError || removeItems.isError) && (
+            <span role="alert" className="text-red-400">
+              Could not remove assets: {removeError || removeItems.error?.message}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => openAction("tag")}
+            disabled={matchingUnavailable}
             className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
           >
             Tag
@@ -295,6 +342,7 @@ export default function BulkSelectionBar({
           <button
             type="button"
             onClick={() => openAction("rating")}
+            disabled={matchingUnavailable}
             className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
           >
             Rating
@@ -302,6 +350,7 @@ export default function BulkSelectionBar({
           <button
             type="button"
             onClick={() => openAction("label")}
+            disabled={matchingUnavailable}
             className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
           >
             Label
@@ -309,6 +358,7 @@ export default function BulkSelectionBar({
           <button
             type="button"
             onClick={() => openAction("location")}
+            disabled={matchingUnavailable}
             className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
           >
             Location
@@ -316,13 +366,31 @@ export default function BulkSelectionBar({
           <button
             type="button"
             onClick={() => openAction("inherit")}
+            disabled={matchingUnavailable}
             className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
           >
             Inherit metadata
           </button>
+          <AddToCollectionButton
+            resolveIds={resolveIds}
+            disabledReason={removing ? "A collection removal is in progress." : matchingUnavailableReason}
+          />
+          {ownedCollection && (
+            <span title={removeUnavailable ? matchingUnavailableReason : undefined}>
+              <button
+                type="button"
+                onClick={() => void removeFromCollection()}
+                disabled={removeUnavailable || removing}
+                className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-40"
+              >
+                {removing ? "Removing…" : `Remove from ${ownedCollection.name}`}
+              </button>
+            </span>
+          )}
           <button
             type="button"
             onClick={onClearSelection}
+            disabled={removing}
             className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
           >
             Clear

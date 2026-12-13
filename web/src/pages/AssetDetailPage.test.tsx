@@ -6,17 +6,19 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationTyp
 import { describe, expect, it, vi } from "vitest";
 import AssetDetailPage from "./AssetDetailPage";
 import { api } from "../api/client";
-import type { AssetDetail, StorageLocation } from "../api/types";
+import type { AssetDetail, Collection, StorageLocation } from "../api/types";
 import { encodeListContext } from "../lib/listContext";
 
 vi.mock("../api/client", () => ({
   api: {
-    me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
+    me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false, attributionUserId: 7 }),
     listProcessingFailures: vi.fn(),
     listAssets: vi.fn(),
     putAssetField: vi.fn(),
     retryProcessing: vi.fn(),
     getAsset: vi.fn(),
+    listCollections: vi.fn(),
+    updateCollectionItems: vi.fn(),
     getSimilarAssets: vi.fn().mockResolvedValue({ assets: [] }),
     getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
     getSmartSearchStatus: vi.fn(),
@@ -96,6 +98,27 @@ function renderWithClient() {
 }
 
 const otherAsset: AssetDetail = { ...asset, id: 43, fileName: "a43.jpg", filePath: "/mnt/scratch/a43.jpg" };
+
+it("adds the displayed asset to a collection", async () => {
+  const collection: Collection = {
+    id: 9, name: "Porto", ownerUserId: 7, ownerName: "me", query: {}, queryValid: true, shared: false,
+    createdAt: 1, updatedAt: 1, includedCount: 0, excludedCount: 0,
+  };
+  vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
+  vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [asset], edges: [] });
+  vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [] });
+  vi.mocked(api.listCollections).mockResolvedValue({ collections: [collection] });
+  vi.mocked(api.updateCollectionItems).mockResolvedValue({ ...collection, includedCount: 1 });
+  renderWithClient();
+
+  await userEvent.click(await screen.findByRole("button", { name: "Add to collection…" }));
+  const picker = within(screen.getByRole("dialog"));
+  await picker.findByRole("option", { name: "Porto" });
+  await userEvent.selectOptions(picker.getByLabelText("Collection"), "9");
+  await userEvent.click(picker.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("Included 1 asset in Porto.")).toBeInTheDocument();
+  expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(9, { add: [42] });
+});
 
 describe("AssetDetailPage metadata conflicts", () => {
   it("shows a warning with both source values for each conflict", async () => {

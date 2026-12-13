@@ -143,6 +143,18 @@
       "padding": 24
     },
     {
+      "name": "collections-add-dialog",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[aria-label=\"Select all on this page\"]" },
+        { "click": "button:text-is(\"Add to collection…\")" }
+      ],
+      "settle": "[role=\"dialog\"] select:has(option:text-is(\"Dolomites trip\"))",
+      "target": "[role=\"dialog\"]",
+      "padding": 16
+    },
+    {
       "name": "assets-trash",
       "path": "/assets?lifecycleState=TRASHED",
       "tags": ["check", "audit"],
