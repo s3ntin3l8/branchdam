@@ -22,6 +22,8 @@ import { AssetQualityBadge } from "../components/AssetQuality";
 import ColumnPicker from "../components/ColumnPicker";
 import { useAssetColumns } from "../hooks/useAssetColumns";
 import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext } from "../lib/assetColumns";
+import { TAG_SUGGESTIONS_ID } from "../components/AssetRowEditors";
+import { Toast } from "../components/faces";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "../components/Thumbnail";
 import type {
@@ -637,6 +639,7 @@ export default function AssetListPage() {
     });
   };
 
+  const [editError, setEditError] = useState("");
   const cellContext: AssetCellContext = {
     formatUploadedBy,
     onRestore: handleRestore,
@@ -644,6 +647,9 @@ export default function AssetListPage() {
     restorePending: restoreAsset.isPending,
     restoreTargetId,
     restoreError: restoreAsset.isError ? restoreAsset.error : null,
+    // The server's rule for these writes: any signed-in person.
+    canEdit: meData?.kind === "user" && meData.authenticated,
+    onEditError: setEditError,
   };
 
   const updateFilters = (updates: Record<string, string | null>) => {
@@ -1517,6 +1523,17 @@ export default function AssetListPage() {
           {purgeNotice}
         </p>
       )}
+
+      {editError && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-md">
+          <Toast tone="error" message={editError} onDismiss={() => setEditError("")} />
+        </div>
+      )}
+      <datalist id={TAG_SUGGESTIONS_ID}>
+        {tagCounts.map((row) => (
+          <option key={row.tag} value={row.tag} />
+        ))}
+      </datalist>
 
       {invalidDuration ? null : isLoading ? (
         <div className="p-6 text-neutral-400">Loading assets…</div>

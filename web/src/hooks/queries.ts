@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
+import type { Asset } from "../api/types";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
 // useAssetGraph, useAssetLineage) -- "asset" (singular) is a DIFFERENT
@@ -355,6 +356,89 @@ export function useSetAssetField(id: number) {
       queryClient.invalidateQueries({ queryKey: ["assets"] });
     },
   });
+}
+
+// patchListedAsset rewrites one asset's row in every cached asset list page.
+function patchListedAsset(queryClient: QueryClient, id: number, patch: (a: Asset) => Partial<Asset>) {
+  queryClient.setQueriesData<{ assets?: Asset[] }>({ queryKey: ["assets"] }, (old) =>
+    old?.assets ? { ...old, assets: old.assets.map((a) => (a.id === id ? { ...a, ...patch(a) } : a)) } : old,
+  );
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// useSetListedAssetField is the asset list's in-row rating and label write:
+// the row changes at once and goes back if the server refuses.
+export function useSetListedAssetField(asset: Asset, onError: (message: string) => void) {
+  const queryClient = useQueryClient();
+  const { id, fileName } = asset;
+  return useMutation({
+    mutationFn: ({ field, value }: { field: "rating" | "label"; value: string }) => api.putAssetField(id, field, value),
+    onMutate: async ({ field, value }) => {
+      await queryClient.cancelQueries({ queryKey: ["assets"] });
+      const previous = asset[field];
+      patchListedAsset(queryClient, id, () => ({ [field]: value || undefined }));
+      return { previous };
+    },
+    // Clearing a value can bring a lower source's back; only the answer
+    // says which.
+    onSuccess: (result, { field }) => patchListedAsset(queryClient, id, () => ({ [field]: result.effective?.value })),
+    onError: (error, { field }, context) => {
+      if (context) patchListedAsset(queryClient, id, () => ({ [field]: context.previous }));
+      onError(`Could not set the ${field} of ${fileName}: ${errorText(error)}`);
+    },
+    onSettled: () => {
+      for (const queryKey of [["assets"], ["asset", id], ["asset-fields", id]]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+  });
+}
+
+// useListedAssetTags is the same for adding and removing a row's tags.
+export function useListedAssetTags(asset: Asset, onError: (message: string) => void) {
+  const queryClient = useQueryClient();
+  const { id, fileName } = asset;
+  const setTags = (change: (tags: string[]) => string[]) =>
+    patchListedAsset(queryClient, id, (a) => ({ tags: change(a.tags ?? []) }));
+  const without = (tag: string) => (tags: string[]) => tags.filter((t) => t !== tag);
+  const including = (tag: string) => (tags: string[]) => (tags.includes(tag) ? tags : [...tags, tag].sort());
+  const refresh = () => {
+    for (const queryKey of [["assets"], ["asset", id], ["asset-tags", id], ["tags"]]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  };
+  const add = useMutation({
+    mutationFn: (tag: string) => api.addAssetTag(id, tag),
+    onMutate: async (tag) => {
+      await queryClient.cancelQueries({ queryKey: ["assets"] });
+      const had = asset.tags?.includes(tag) ?? false;
+      setTags(including(tag));
+      return { had };
+    },
+    // The server normalises the name.
+    onSuccess: (saved, tag) => setTags((tags) => including(saved.tag)(without(tag)(tags))),
+    onError: (error, tag, context) => {
+      if (context && !context.had) setTags(without(tag));
+      onError(`Could not add the tag to ${fileName}: ${errorText(error)}`);
+    },
+    onSettled: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (tag: string) => api.deleteAssetTag(id, tag),
+    onMutate: async (tag) => {
+      await queryClient.cancelQueries({ queryKey: ["assets"] });
+      setTags(without(tag));
+    },
+    onError: (error, tag) => {
+      setTags(including(tag));
+      onError(`Could not remove the tag from ${fileName}: ${errorText(error)}`);
+    },
+    onSettled: refresh,
+  });
+  return { add, remove };
 }
 
 export function useSetAssetDescription(id: number) {

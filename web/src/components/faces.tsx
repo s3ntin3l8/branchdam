@@ -151,14 +151,17 @@ export function PersonPickerDialog({
 }
 
 /** A dismissable status line, e.g. "Merged into Anna". */
-export function Toast({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+export function Toast({ message, onDismiss, tone = "success" }: { message: string; onDismiss: () => void; tone?: "success" | "error" }) {
+  const error = tone === "error";
   return (
     <div
-      role="status"
-      className="flex items-center justify-between gap-3 rounded border border-emerald-800 bg-emerald-950 px-3 py-2 text-sm text-emerald-300"
+      role={error ? "alert" : "status"}
+      className={`flex items-center justify-between gap-3 rounded border px-3 py-2 text-sm ${
+        error ? "border-red-800 bg-red-950 text-red-300" : "border-emerald-800 bg-emerald-950 text-emerald-300"
+      }`}
     >
       <span>{message}</span>
-      <button type="button" onClick={onDismiss} className="text-xs text-emerald-400 hover:underline">
+      <button type="button" onClick={onDismiss} className={`text-xs hover:underline ${error ? "text-red-300" : "text-emerald-400"}`}>
         Dismiss
       </button>
     </div>

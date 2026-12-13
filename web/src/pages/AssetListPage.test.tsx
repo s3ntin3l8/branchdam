@@ -21,6 +21,10 @@ vi.mock("../api/client", () => ({
     getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
     deleteAsset: vi.fn(),
     restoreAsset: vi.fn(),
+    me: vi.fn().mockResolvedValue({ kind: "user", authenticated: false, isAdmin: false }),
+    putAssetField: vi.fn(),
+    addAssetTag: vi.fn(),
+    deleteAssetTag: vi.fn(),
   },
 }));
 
@@ -587,7 +591,7 @@ function makeStorageEvent(key: string): StorageEvent {
 }
 
 describe("AssetListPage columns", () => {
-  const defaults = ["Path", "Lifecycle", "Camera", "Captured", "Size", "Graph status", "Uploaded by", "Actions"];
+  const defaults = ["Path", "Lifecycle", "Camera", "Captured", "Duration", "Rating", "Size", "Graph status", "Uploaded by", "Actions"];
 
   afterEach(() => localStorage.clear());
 
@@ -632,10 +636,10 @@ describe("AssetListPage columns", () => {
 
   it("hides a column and remembers it across a remount", async () => {
     const view = await renderList();
-    expect(document.querySelector("table")).toHaveStyle({ minWidth: "960px" });
+    expect(document.querySelector("table")).toHaveStyle({ minWidth: "1140px" });
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Camera" }));
-    expect(document.querySelector("table")).toHaveStyle({ minWidth: "860px" });
+    expect(document.querySelector("table")).toHaveStyle({ minWidth: "1040px" });
     expect(headers()).not.toContain("Camera");
     expect(screen.queryByRole("cell", { name: "Sony A7IV" })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(ASSET_COLUMNS_STORAGE_KEY)!).hidden).toContain("camera");
