@@ -21,6 +21,7 @@ import {
 import { AssetQualityBadge } from "../components/AssetQuality";
 import ColumnPicker from "../components/ColumnPicker";
 import { useAssetColumns } from "../hooks/useAssetColumns";
+import { useListScroll } from "../hooks/useListScroll";
 import { ASSET_COLUMNS, FIXED_COLUMNS_MIN_WIDTH, type AssetCellContext, type AssetColumnSort } from "../lib/assetColumns";
 import { TAG_SUGGESTIONS_ID } from "../components/AssetRowEditors";
 import { Toast } from "../components/faces";
@@ -44,7 +45,6 @@ import AssetViewControls from "../components/AssetViewControls";
 import AssetSectionGrid from "../components/AssetSectionGrid";
 import { isDateGroup, SECTION_OPTIONS, sectionIdsKey, sectionsFrom } from "../lib/assetSections";
 import { assetViewFrom, clampRowHeight, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
-import { scrollParentOf } from "../lib/scrollParent";
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -862,8 +862,6 @@ function AssetList() {
     setRowHeight(next);
   };
 
-  // A different list starts at its top. Not on mount: coming back from an
-  // asset restores the grid's position.
   const pageRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (isLoading || pendingSortFocus.current === null) return;
@@ -873,12 +871,11 @@ function AssetList() {
     if (restoreFocus) pageRef.current?.querySelector<HTMLButtonElement>("thead th[aria-sort] > button")?.focus();
   }, [isLoading, sort]);
   const listKey = `${filterKey}|${sort}|${sections}`;
-  const shownListKey = useRef(listKey);
-  useLayoutEffect(() => {
-    if (shownListKey.current === listKey) return;
-    shownListKey.current = listKey;
-    if (grid && pageRef.current) scrollParentOf(pageRef.current).scrollTop = 0;
-  }, [listKey, grid]);
+  useListScroll(pageRef, {
+    listId: `${listKey}|${page}`,
+    grid,
+    ready: !awaitingDefaults && paged.data !== undefined,
+  });
 
   const handlePageChange = (newPage: number) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -1803,6 +1800,8 @@ function AssetList() {
         />
       ) : grid ? (
         <AssetGrid
+          // As below. It also restores this entry's position on mounting.
+          key={listKey}
           assets={assets}
           rowHeight={rowHeight}
           restoreKey={historyKey}
