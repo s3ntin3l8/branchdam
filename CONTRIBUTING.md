@@ -67,7 +67,8 @@ The screenshots and the per-change visual check run in a pinned
 - **`/refresh-visuals`** (or the older `/refresh-screenshots`): comment it on a pull request (write access) to run that
   same refresh on demand, so a stale refresh pull request can be regenerated without waiting for Monday. The refresh
   pull request carries this reminder in its description.
-- **Speed:** `"workers": 3` in `scenes.json` renders three shots at once against the one demo; a scene whose steps
+- **Speed:** `"workers": 6` in `scenes.json` renders six shots at once against the one demo (measured on a 4-vCPU
+  runner: ~13.5 min per side with 3 and 4, ~8.3 with 6, ~7.4 with 8, every shot identical); a scene whose steps
   change the demo's data needs `"serial": true` (it then renders alone, after the rest). Every push to `main` renders
   that commit once and caches it as the base, and a pull request whose merge base is cached renders only its own side. That run also checks the commit against its parent: a changed scene that the merged PR neither showed in its visual check nor declared in `visual-expect` is drift, flagged by a red `drift` check on the commit and a comment on the PR. Every report from a branch in this repository is published on its GitHub Pages site (`pr-<n>/`, `main/`), and the PR comment shows the changed shots with a link to it.
 - **Expected changes:** put `<!-- visual-expect: scene-a, scene-b -->` (scene names from `scenes.json`) in the pull
