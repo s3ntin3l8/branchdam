@@ -230,6 +230,10 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if !cfg.Enabled || strings.TrimSpace(cfg.MLURL) == "" || w.db == nil {
 		return stats, nil
 	}
+	// Database only, so neither the service nor a model mismatch delays it.
+	if err := w.removeFrameSetFaces(ctx); err != nil {
+		return stats, fmt.Errorf("remove frame set faces: %w", err)
+	}
 	if n, err := w.db.Reader.CountFaceAppearancesOtherModel(ctx, cfg.Model); err != nil {
 		return stats, err
 	} else if n > 0 {

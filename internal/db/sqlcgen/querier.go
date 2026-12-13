@@ -402,6 +402,7 @@ type Querier interface {
 	DeleteAutoTag(ctx context.Context, arg DeleteAutoTagParams) error
 	DeleteCameraClockOffset(ctx context.Context, camera string) error
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
+	DeleteClipScanState(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
 	DeleteEmbeddedAssetField(ctx context.Context, arg DeleteEmbeddedAssetFieldParams) error
@@ -446,6 +447,7 @@ type Querier interface {
 	DeleteNodeReferencesByNode(ctx context.Context, nodeID int64) error
 	DeleteNodeTrack(ctx context.Context, nodeID int64) (int64, error)
 	DeleteOcrLines(ctx context.Context, nodeID int64) error
+	DeleteOcrScan(ctx context.Context, nodeID int64) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
@@ -1003,6 +1005,9 @@ type Querier interface {
 	// one batch.
 	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
+	// Set frames (same test as ListClipScanCandidates leaves out) that still
+	// have vectors, a scan state or quality scores from before they joined.
+	ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFrameSetLeftoversParams) ([]int64, error)
 	// Every stored frame vector of one model, for loading the in-memory index.
 	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
 	// Live masters (a still or camera RAW, or anything on a Tier-3 master
@@ -1028,6 +1033,9 @@ type Querier interface {
 	// is not quality_version. clip_current says its CLIP scan is already
 	// settled for this stamp, model, and version, so the worker recomputes only
 	// the quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
+	// The frames of a timelapse or panorama set (targets of an active FRAME_OF
+	// edge that is not REJECTED) are left out: near-identical stills. The first
+	// frame stays, so a search still finds the set and it has one quality score.
 	ListClipScanCandidates(ctx context.Context, arg ListClipScanCandidatesParams) ([]ListClipScanCandidatesRow, error)
 	// Every scan state row (tests and diagnostics).
 	ListClipScanStatesForTest(ctx context.Context) ([]ClipScanState, error)
@@ -1136,6 +1144,7 @@ type Querier interface {
 	// asset detail page (asset_tags.tag ASC).
 	ListExportTags(ctx context.Context, nodeIds string) ([]ListExportTagsRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
+	ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
 	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
@@ -1152,6 +1161,10 @@ type Querier interface {
 	ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error)
 	// Every cluster, id order, for the matcher.
 	ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, error)
+	// Set members (same test as ListFaceScanCandidates leaves out) that still
+	// have something an earlier scan made: its scan state, or a face no person
+	// assigned. A node left with only user-assigned faces is not listed again.
+	ListFaceFrameSetLeftovers(ctx context.Context, arg ListFaceFrameSetLeftoversParams) ([]int64, error)
 	ListFaceProposalsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	ListFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) ([]int64, error)
 	// The "not this person" decisions on a node's current faces, carried over
@@ -1167,6 +1180,9 @@ type Querier interface {
 	// mtime_unix:size_bytes) or the model changed; a FAILED scan is retried
 	// until it has failed 3 times for the same stamp and model. .lrf is a DJI
 	// low-res proxy and is left out.
+	// Timelapse and panorama sets are left out whole (first frame and frames,
+	// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
+	// stills would fill People with duplicate faces.
 	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
 	ListFailedClip(ctx context.Context, arg ListFailedClipParams) ([]ListFailedClipRow, error)
 	ListFailedFace(ctx context.Context, arg ListFailedFaceParams) ([]ListFailedFaceRow, error)
@@ -1446,6 +1462,9 @@ type Querier interface {
 	// A proxy is not listed: the handler maps a hit to its proxies, like CLIP
 	// search and spoken-word search do.
 	ListOcrFTSHits(ctx context.Context, ftsQuery string) ([]ListOcrFTSHitsRow, error)
+	// Set members (same test as ListOcrScanCandidates leaves out) that still
+	// have a scan or lines from before they joined the set.
+	ListOcrFrameSetLeftovers(ctx context.Context, arg ListOcrFrameSetLeftoversParams) ([]int64, error)
 	ListOcrLines(ctx context.Context, nodeID int64) ([]ListOcrLinesRow, error)
 	// Lines of the given nodes, for annotating one asset-list page.
 	ListOcrLinesForNodes(ctx context.Context, nodeIds string) ([]ListOcrLinesForNodesRow, error)
@@ -1462,6 +1481,9 @@ type Querier interface {
 	// clip skipped by a cap became eligible after the live frame cap grew or
 	// the live confidence threshold dropped; a FAILED scan is retried until it
 	// has failed max_attempts times for the same stamp.
+	// Timelapse and panorama sets are left out whole (first frame and frames,
+	// any active FRAME_OF edge that is not REJECTED): reading hundreds of
+	// near-identical stills is hours of work for nothing.
 	ListOcrScanCandidates(ctx context.Context, arg ListOcrScanCandidatesParams) ([]ListOcrScanCandidatesRow, error)
 	// Every OCR scan row (tests and diagnostics).
 	ListOcrScansForTest(ctx context.Context) ([]OcrScan, error)

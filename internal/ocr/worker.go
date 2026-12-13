@@ -268,6 +268,10 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if !cfg.Usable() || w.db == nil || w.frames == nil {
 		return stats, nil
 	}
+	// Database only, so an engine outage does not delay it.
+	if err := w.removeFrameSetText(ctx); err != nil {
+		return stats, fmt.Errorf("remove frame set text: %w", err)
+	}
 	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerOCR, w.fingerprint(cfg), db.FailedScope{
 		OCRExts: CandidateExtensionsJSON(),
 	})

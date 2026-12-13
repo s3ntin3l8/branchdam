@@ -323,6 +323,9 @@ ORDER BY media_nodes.id;
 -- is not quality_version. clip_current says its CLIP scan is already
 -- settled for this stamp, model, and version, so the worker recomputes only
 -- the quality scores: 1 = DONE, 2 = SKIPPED or FAILED with no retries left.
+-- The frames of a timelapse or panorama set (targets of an active FRAME_OF
+-- edge that is not REJECTED) are left out: near-identical stills. The first
+-- frame stays, so a search still finds the set and it has one quality score.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
@@ -350,6 +353,11 @@ WHERE n.id > sqlc.arg('after_id')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
        OR s.version <> sqlc.arg('version')
@@ -379,6 +387,11 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
        OR s.version <> sqlc.arg('version')
@@ -457,3 +470,24 @@ LIMIT sqlc.arg('lim');
 -- frame) for its quality:face_score (internal/quality FaceScore).
 SELECT best_score, x1, y1, x2, y2 FROM face_appearances
 WHERE node_id = sqlc.arg('node_id') ORDER BY id;
+
+-- name: ListClipFrameSetLeftovers :many
+-- Set frames (same test as ListClipScanCandidates leaves out) that still
+-- have vectors, a scan state or quality scores from before they joined.
+SELECT n.id FROM media_nodes n
+WHERE n.id > sqlc.arg('after_id')
+  AND (EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF'))
+  AND (EXISTS (SELECT 1 FROM clip_scan_state s WHERE s.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM node_clip_frames c WHERE c.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM node_metadata qv
+                  WHERE qv.node_id = n.id AND qv.source = 'internal'
+                    AND qv.key = 'quality:version'))
+ORDER BY n.id
+LIMIT sqlc.arg('lim');
+
+-- name: DeleteClipScanState :exec
+DELETE FROM clip_scan_state WHERE node_id = ?1;

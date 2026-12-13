@@ -321,6 +321,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := w.LoadIndex(ctx, cfg.Model); err != nil {
 		return stats, err
 	}
+	if err := w.removeFrameSetVectors(ctx, cfg.Model); err != nil {
+		return stats, err
+	}
 	enc := w.encoder(cfg)
 	if err := enc.Ping(ctx); err != nil {
 		return stats, err

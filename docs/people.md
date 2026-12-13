@@ -42,6 +42,12 @@ builds, and can be the one an existing Immich already runs.
      file, missing ffmpeg, the engine refusing the frame) keeps what the last good scan found.
    - The worker re-reads `faces.enabled`, `mlUrl` and `model` before every asset, so turning
      faces off stops a running pass.
+   - **Timelapse and panorama sets are skipped whole**: the first frame and every frame joined
+     to it by an active `FRAME_OF` edge that is not `REJECTED`. A frame scanned before its set
+     formed loses its automatic faces (with fingerprints and crops) and scan state on the
+     worker's next pass. Faces a person named, confirmed or moved are kept and logged at
+     `INFO`; faces the matcher assigned on its own are removed, even to a named person. A
+     frame rejected from its set is scanned again.
 2. **Frames.** No transaction is open while this runs.
    - **Videos:** a frame every `faces.frameIntervalSec` seconds, at most
      `faces.maxFramesPerClip` spread evenly over the clip. Each frame is one ffmpeg seek.

@@ -7,6 +7,9 @@
 -- mtime_unix:size_bytes) or the model changed; a FAILED scan is retried
 -- until it has failed 3 times for the same stamp and model. .lrf is a DJI
 -- low-res proxy and is left out.
+-- Timelapse and panorama sets are left out whole (first frame and frames,
+-- any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
+-- stills would fill People with duplicate faces.
 SELECT n.id, n.node_uuid, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
@@ -29,6 +32,16 @@ WHERE n.id > sqlc.arg('after_id')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
@@ -464,3 +477,29 @@ DELETE FROM face_name_suggestions;
 -- name: ListNodeFaceAppearanceIDs :many
 -- Match ListNodeFaceAppearances order for the public zero-based index.
 SELECT id FROM face_appearances WHERE node_id = ?1 ORDER BY first_ms, id;
+
+-- name: ListFaceFrameSetLeftovers :many
+-- Set members (same test as ListFaceScanCandidates leaves out) that still
+-- have something an earlier scan made: its scan state, or a face no person
+-- assigned. A node left with only user-assigned faces is not listed again.
+SELECT n.id FROM media_nodes n
+WHERE n.id > sqlc.arg('after_id')
+  AND (EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+       OR EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF'))
+  AND (EXISTS (SELECT 1 FROM face_scan_state s WHERE s.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM face_appearances a
+                  WHERE a.node_id = n.id AND a.assigned_by IS NOT 'user'))
+ORDER BY n.id
+LIMIT sqlc.arg('lim');
+
+-- name: ListFaceAppearanceOwnershipForNode :many
+SELECT id, cluster_id, embedding, state, assigned_by FROM face_appearances
+WHERE node_id = ?1 ORDER BY id;

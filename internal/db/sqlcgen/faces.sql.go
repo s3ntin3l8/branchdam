@@ -837,6 +837,48 @@ func (q *Queries) ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID
 	return items, nil
 }
 
+const listFaceAppearanceOwnershipForNode = `-- name: ListFaceAppearanceOwnershipForNode :many
+SELECT id, cluster_id, embedding, state, assigned_by FROM face_appearances
+WHERE node_id = ?1 ORDER BY id
+`
+
+type ListFaceAppearanceOwnershipForNodeRow struct {
+	ID         int64
+	ClusterID  sql.NullInt64
+	Embedding  []byte
+	State      string
+	AssignedBy sql.NullString
+}
+
+func (q *Queries) ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceAppearanceOwnershipForNode, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceAppearanceOwnershipForNodeRow{}
+	for rows.Next() {
+		var i ListFaceAppearanceOwnershipForNodeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.Embedding,
+			&i.State,
+			&i.AssignedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceAppearancesForNode = `-- name: ListFaceAppearancesForNode :many
 SELECT id, node_id, cluster_id, embedding, state FROM face_appearances WHERE node_id = ?1 ORDER BY id
 `
@@ -1155,6 +1197,57 @@ func (q *Queries) ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, 
 	return items, nil
 }
 
+const listFaceFrameSetLeftovers = `-- name: ListFaceFrameSetLeftovers :many
+SELECT n.id FROM media_nodes n
+WHERE n.id > ?1
+  AND (EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+       OR EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF'))
+  AND (EXISTS (SELECT 1 FROM face_scan_state s WHERE s.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM face_appearances a
+                  WHERE a.node_id = n.id AND a.assigned_by IS NOT 'user'))
+ORDER BY n.id
+LIMIT ?2
+`
+
+type ListFaceFrameSetLeftoversParams struct {
+	AfterID int64
+	Lim     int64
+}
+
+// Set members (same test as ListFaceScanCandidates leaves out) that still
+// have something an earlier scan made: its scan state, or a face no person
+// assigned. A node left with only user-assigned faces is not listed again.
+func (q *Queries) ListFaceFrameSetLeftovers(ctx context.Context, arg ListFaceFrameSetLeftoversParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceFrameSetLeftovers, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceProposalsForCluster = `-- name: ListFaceProposalsForCluster :many
 SELECT id FROM face_appearances WHERE cluster_id = ?1 AND state = 'NEEDS_REVIEW' ORDER BY id
 `
@@ -1327,6 +1420,16 @@ WHERE n.id > ?2
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT'))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (s.node_id IS NULL
        OR s.model <> ?1
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
@@ -1358,6 +1461,9 @@ type ListFaceScanCandidatesRow struct {
 // mtime_unix:size_bytes) or the model changed; a FAILED scan is retried
 // until it has failed 3 times for the same stamp and model. .lrf is a DJI
 // low-res proxy and is left out.
+// Timelapse and panorama sets are left out whole (first frame and frames,
+// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
+// stills would fill People with duplicate faces.
 func (q *Queries) ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFaceScanCandidates, arg.Model, arg.AfterID, arg.Lim)
 	if err != nil {

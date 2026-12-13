@@ -22,6 +22,16 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (o.node_id IS NULL
        OR o.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (o.state = 'FAILED' AND o.attempts < ?2)
@@ -56,6 +66,15 @@ DELETE FROM ocr_lines WHERE node_id = ?1
 
 func (q *Queries) DeleteOcrLines(ctx context.Context, nodeID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteOcrLines, nodeID)
+	return err
+}
+
+const deleteOcrScan = `-- name: DeleteOcrScan :exec
+DELETE FROM ocr_scans WHERE node_id = ?1
+`
+
+func (q *Queries) DeleteOcrScan(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteOcrScan, nodeID)
 	return err
 }
 
@@ -133,6 +152,55 @@ func (q *Queries) ListOcrFTSHits(ctx context.Context, ftsQuery string) ([]ListOc
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOcrFrameSetLeftovers = `-- name: ListOcrFrameSetLeftovers :many
+SELECT n.id FROM media_nodes n
+WHERE n.id > ?1
+  AND (EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+       OR EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF'))
+  AND (EXISTS (SELECT 1 FROM ocr_scans o WHERE o.node_id = n.id)
+       OR EXISTS (SELECT 1 FROM ocr_lines ol WHERE ol.node_id = n.id))
+ORDER BY n.id
+LIMIT ?2
+`
+
+type ListOcrFrameSetLeftoversParams struct {
+	AfterID int64
+	Lim     int64
+}
+
+// Set members (same test as ListOcrScanCandidates leaves out) that still
+// have a scan or lines from before they joined the set.
+func (q *Queries) ListOcrFrameSetLeftovers(ctx context.Context, arg ListOcrFrameSetLeftoversParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listOcrFrameSetLeftovers, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -244,6 +312,16 @@ WHERE n.id > ?1
       WHERE e.target_node_id = n.id AND e.is_active = 1
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.relationship_type = 'PROXY_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
   AND (o.node_id IS NULL
        OR o.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (o.state = 'FAILED' AND o.attempts < ?3)
@@ -284,6 +362,9 @@ type ListOcrScanCandidatesRow struct {
 // clip skipped by a cap became eligible after the live frame cap grew or
 // the live confidence threshold dropped; a FAILED scan is retried until it
 // has failed max_attempts times for the same stamp.
+// Timelapse and panorama sets are left out whole (first frame and frames,
+// any active FRAME_OF edge that is not REJECTED): reading hundreds of
+// near-identical stills is hours of work for nothing.
 func (q *Queries) ListOcrScanCandidates(ctx context.Context, arg ListOcrScanCandidatesParams) ([]ListOcrScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOcrScanCandidates,
 		arg.AfterID,

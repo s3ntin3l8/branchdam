@@ -25,6 +25,11 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    items' `attempts` to `0` at the start of the next usable pass (via
    `worker_fingerprints`). A node is also
    listed while its `quality:version` is stale (see "Quality scores" below).
+   Of a timelapse or panorama set only the first frame is embedded, so a search still finds
+   the set and it has one quality score. The other frames (targets of an active `FRAME_OF`
+   edge that is not `REJECTED`) are skipped. A frame embedded before its set formed loses
+   its vectors, scan state, quality scores and `auto` tags on the worker's next pass; a
+   frame rejected from its set is embedded again.
 3. **Frames.** One frame every `frameIntervalSec` (10 s), at most `maxFramesPerClip` (8) per
    clip spread evenly over it, scaled to 448 px on the long edge. A still is one frame. ffmpeg
    and the thumbnail decoder read media through `storage.Guard`, as for faces.
