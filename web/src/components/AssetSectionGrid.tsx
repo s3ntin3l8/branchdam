@@ -258,7 +258,7 @@ export default function AssetSectionGrid({
   const scrubber = size.wide && isDateGroup(groupBy) && groups.length > 1;
 
   return (
-    <div>
+    <div data-peek-list>
       <div className="flex items-start gap-2">
         {/* The browser's own scroll anchoring would correct the same shift twice. */}
         <div ref={gridRef} className="relative min-w-0 flex-1 [overflow-anchor:none]" style={{ height }}>

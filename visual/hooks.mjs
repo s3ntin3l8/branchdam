@@ -248,6 +248,22 @@ export async function settle({ page, scene }) {
       throw new Error(`${scene.name}: ${err.message.split("\n")[0]}`);
     });
 
+  // The asset peek is opened here rather than by scene steps: the merge base has no preview buttons, and is shot
+  // without one. An image (the ⓘ button) keeps the render deterministic. Last, as a scroll closes the peek.
+  if (scene.name === "assets-peek" || scene.name === "assets-grid-peek") {
+    const info = 'button:has(span:text-is("ⓘ"))';
+    if (await page.locator(info).count()) {
+      if (scene.name === "assets-peek") await page.locator(`[data-peek-anchor]:has(${info})`).first().hover();
+      else await page.locator(info).first().click();
+      const peek = page.locator('[data-testid="asset-peek"]');
+      await peek.locator("img").waitFor();
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[data-testid="asset-peek"] img')].every((img) => img.complete),
+      );
+      await page.waitForLoadState("networkidle");
+    }
+  }
+
   if (scene.name === "settings-places") {
     // A viewport shot (it is also a README image, so the page around the section stays in frame). The `#places` hash
     // scrolls <main> on mount, while the settings above are still loading, so where it landed varied between captures.

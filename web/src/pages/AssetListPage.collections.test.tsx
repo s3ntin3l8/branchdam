@@ -113,7 +113,7 @@ describe("AssetListPage smart collections", () => {
     async ({ includedCount, excludedCount, offered }) => {
       vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...LISBON, includedCount, excludedCount }] });
       vi.mocked(api.listAssets).mockResolvedValue({
-        assets: [{ id: 1, fileName: "tram.jpg", lifecycleState: "ACTIVE" }],
+        assets: [{ id: 1, fileName: "tram.jpg", fileExt: "jpg", lifecycleState: "ACTIVE" }],
         total: 120,
       } as never);
       renderAt("/assets?location=Lisbon&collection=4");

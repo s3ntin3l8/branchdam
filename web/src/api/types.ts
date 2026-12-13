@@ -191,6 +191,10 @@ export interface Asset {
   // list only; absent when false or zero.
   hasMetadataConflicts?: boolean;
   companionCount?: number;
+  // previewNodeId: the asset's live video proxy, which a preview plays;
+  // lensModel: the lens's name. Set by the asset list only; absent when none.
+  previewNodeId?: number;
+  lensModel?: string;
   // The fields below are set by the asset list (and collection assets) only.
   // durationSeconds is null for a still.
   durationSeconds?: number | null;

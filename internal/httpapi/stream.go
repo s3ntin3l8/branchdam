@@ -16,6 +16,8 @@ import (
 var mediaMIMETypes = map[string]string{
 	"webm": "video/webm",
 	"mp4":  "video/mp4",
+	// DJI's low-resolution H.264 proxy is an MP4.
+	"lrf":  "video/mp4",
 	"m4v":  "video/x-m4v",
 	"mov":  "video/quicktime",
 	"mkv":  "video/x-matroska",

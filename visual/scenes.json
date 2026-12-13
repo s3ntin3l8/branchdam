@@ -52,6 +52,18 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-peek",
+      "path": "/assets",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"]
+    },
+    {
+      "name": "assets-grid-peek",
+      "path": "/assets?view=grid",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"]
+    },
+    {
       "name": "assets-grid-days",
       "path": "/assets?view=grid&sections=day",
       "viewports": ["desktop"],

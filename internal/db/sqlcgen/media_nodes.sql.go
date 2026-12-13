@@ -2260,19 +2260,19 @@ const listMediaNodes = `-- name: ListMediaNodes :many
 WITH hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?4, '""')
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?5, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
 ),
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?19, '[]')) AS j
+    FROM json_each(coalesce(?20, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?20, '[]')) AS j
+    FROM json_each(coalesce(?21, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes,
@@ -2284,36 +2284,49 @@ SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, m
              WHERE dm.node_id = media_nodes.id
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
-            AS TEXT) AS display_metadata
+            AS TEXT) AS display_metadata,
+       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
+       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
+       -- child's extension must be a video one.
+       CAST(coalesce((SELECT pc.id
+             FROM media_edges AS pe
+             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
+             WHERE pe.source_node_id = media_nodes.id
+               AND pe.relationship_type = 'PROXY_OF'
+               AND pe.is_active = 1
+               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
+               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(?3, '[]')))
+             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
 FROM (
 SELECT media_nodes.id AS page_id
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
-                   CAST(?4 AS TEXT) AS fts_query,
-                   CAST(?5 AS TEXT) AS tag_query,
-                   CAST(?6 AS TEXT) AS person_query,
-                   CAST(?7 AS TEXT) AS location_query,
-                   CAST(?8 AS INTEGER) AS captured_from,
-                   CAST(?9 AS INTEGER) AS captured_to,
-                   CAST(?10 AS INTEGER) AS min_rating,
-                   CAST(?11 AS REAL) AS min_quality,
-                   CAST(?12 AS REAL) AS min_altitude,
-                   CAST(?13 AS REAL) AS max_altitude,
-                   CAST(?14 AS TEXT) AS label_query,
-                   CAST(?15 AS TEXT) AS hdr_query,
-                   CAST(?16 AS REAL) AS fps_query,
-                   CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?18 AS INTEGER) AS undescribed,
-                   CAST(?19 AS TEXT) AS smart_query,
-                   CAST(?20 AS TEXT) AS transcript_matches,
-                   CAST(?21 AS INTEGER) AS collection_id,
-                   CAST(?22 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?23 AS TEXT) AS media_extensions,
-                   CAST(?24 AS INTEGER) AS min_duration,
-                   CAST(?25 AS INTEGER) AS max_duration,
-                   CAST(?26 AS BOOLEAN) AS include_companions,
-                   CAST(?27 AS TEXT) AS sort_key,
-                   CAST(?28 AS TEXT) AS group_by) AS p
+CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
+                   CAST(?5 AS TEXT) AS fts_query,
+                   CAST(?6 AS TEXT) AS tag_query,
+                   CAST(?7 AS TEXT) AS person_query,
+                   CAST(?8 AS TEXT) AS location_query,
+                   CAST(?9 AS INTEGER) AS captured_from,
+                   CAST(?10 AS INTEGER) AS captured_to,
+                   CAST(?11 AS INTEGER) AS min_rating,
+                   CAST(?12 AS REAL) AS min_quality,
+                   CAST(?13 AS REAL) AS min_altitude,
+                   CAST(?14 AS REAL) AS max_altitude,
+                   CAST(?15 AS TEXT) AS label_query,
+                   CAST(?16 AS TEXT) AS hdr_query,
+                   CAST(?17 AS REAL) AS fps_query,
+                   CAST(?18 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?19 AS INTEGER) AS undescribed,
+                   CAST(?20 AS TEXT) AS smart_query,
+                   CAST(?21 AS TEXT) AS transcript_matches,
+                   CAST(?22 AS INTEGER) AS collection_id,
+                   CAST(?23 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?24 AS TEXT) AS media_extensions,
+                   CAST(?25 AS INTEGER) AS min_duration,
+                   CAST(?26 AS INTEGER) AS max_duration,
+                   CAST(?27 AS BOOLEAN) AS include_companions,
+                   CAST(?28 AS TEXT) AS sort_key,
+                   CAST(?29 AS TEXT) AS group_by) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -2462,6 +2475,7 @@ CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 type ListMediaNodesParams struct {
 	Limit                int64
 	Offset               int64
+	PreviewExtensions    interface{}
 	NameQuery            sql.NullString
 	FtsQuery             sql.NullString
 	Tag                  sql.NullString
@@ -2493,6 +2507,7 @@ type ListMediaNodesParams struct {
 type ListMediaNodesRow struct {
 	MediaNode       MediaNode
 	DisplayMetadata string
+	PreviewNodeID   int64
 }
 
 // Backs GET /api/v1/assets. Excludes archived rows by default -- an
@@ -2518,6 +2533,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 	rows, err := q.db.QueryContext(ctx, listMediaNodes,
 		arg.Limit,
 		arg.Offset,
+		arg.PreviewExtensions,
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
@@ -2597,6 +2613,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 			&i.MediaNode.IngestFastHash,
 			&i.MediaNode.IngestSizeBytes,
 			&i.DisplayMetadata,
+			&i.PreviewNodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -2615,19 +2632,19 @@ const listMediaNodesFiltered = `-- name: ListMediaNodesFiltered :many
 WITH hits AS (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
            CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?4, '""')
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?5, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
 ),
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?19, '[]')) AS j
+    FROM json_each(coalesce(?20, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?20, '[]')) AS j
+    FROM json_each(coalesce(?21, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes,
@@ -2639,36 +2656,49 @@ SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, m
              WHERE dm.node_id = media_nodes.id
                AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
                  OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
-            AS TEXT) AS display_metadata
+            AS TEXT) AS display_metadata,
+       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
+       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
+       -- child's extension must be a video one.
+       CAST(coalesce((SELECT pc.id
+             FROM media_edges AS pe
+             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
+             WHERE pe.source_node_id = media_nodes.id
+               AND pe.relationship_type = 'PROXY_OF'
+               AND pe.is_active = 1
+               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
+               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(?3, '[]')))
+             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
 FROM (
 SELECT media_nodes.id AS page_id
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
-                   CAST(?4 AS TEXT) AS fts_query,
-                   CAST(?5 AS TEXT) AS tag_query,
-                   CAST(?6 AS TEXT) AS person_query,
-                   CAST(?7 AS TEXT) AS location_query,
-                   CAST(?8 AS INTEGER) AS captured_from,
-                   CAST(?9 AS INTEGER) AS captured_to,
-                   CAST(?10 AS INTEGER) AS min_rating,
-                   CAST(?11 AS REAL) AS min_quality,
-                   CAST(?12 AS REAL) AS min_altitude,
-                   CAST(?13 AS REAL) AS max_altitude,
-                   CAST(?14 AS TEXT) AS label_query,
-                   CAST(?15 AS TEXT) AS hdr_query,
-                   CAST(?16 AS REAL) AS fps_query,
-                   CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?18 AS INTEGER) AS undescribed,
-                   CAST(?19 AS TEXT) AS smart_query,
-                   CAST(?20 AS TEXT) AS transcript_matches,
-                   CAST(?21 AS INTEGER) AS collection_id,
-                   CAST(?22 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?23 AS TEXT) AS media_extensions,
-                   CAST(?24 AS INTEGER) AS min_duration,
-                   CAST(?25 AS INTEGER) AS max_duration,
-                   CAST(?26 AS BOOLEAN) AS include_companions,
-                   CAST(?27 AS TEXT) AS sort_key,
-                   CAST(?28 AS TEXT) AS group_by) AS p
+CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
+                   CAST(?5 AS TEXT) AS fts_query,
+                   CAST(?6 AS TEXT) AS tag_query,
+                   CAST(?7 AS TEXT) AS person_query,
+                   CAST(?8 AS TEXT) AS location_query,
+                   CAST(?9 AS INTEGER) AS captured_from,
+                   CAST(?10 AS INTEGER) AS captured_to,
+                   CAST(?11 AS INTEGER) AS min_rating,
+                   CAST(?12 AS REAL) AS min_quality,
+                   CAST(?13 AS REAL) AS min_altitude,
+                   CAST(?14 AS REAL) AS max_altitude,
+                   CAST(?15 AS TEXT) AS label_query,
+                   CAST(?16 AS TEXT) AS hdr_query,
+                   CAST(?17 AS REAL) AS fps_query,
+                   CAST(?18 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?19 AS INTEGER) AS undescribed,
+                   CAST(?20 AS TEXT) AS smart_query,
+                   CAST(?21 AS TEXT) AS transcript_matches,
+                   CAST(?22 AS INTEGER) AS collection_id,
+                   CAST(?23 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?24 AS TEXT) AS media_extensions,
+                   CAST(?25 AS INTEGER) AS min_duration,
+                   CAST(?26 AS INTEGER) AS max_duration,
+                   CAST(?27 AS BOOLEAN) AS include_companions,
+                   CAST(?28 AS TEXT) AS sort_key,
+                   CAST(?29 AS TEXT) AS group_by) AS p
 LEFT JOIN hits AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
@@ -2682,19 +2712,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?29
+        AND (media_nodes.lifecycle_state = ?30
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?29
-       OR (?29 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?30 OR ?30 IS NULL)
-  AND (media_nodes.camera_model = ?31 OR ?31 IS NULL)
-  AND (media_nodes.graph_status = ?32 OR ?32 IS NULL)
-  AND (media_nodes.storage_location_id = ?33 OR ?33 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?34 OR ?34 IS NULL)
+  AND (media_nodes.lifecycle_state = ?30
+       OR (?30 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?31 OR ?31 IS NULL)
+  AND (media_nodes.camera_model = ?32 OR ?32 IS NULL)
+  AND (media_nodes.graph_status = ?33 OR ?33 IS NULL)
+  AND (media_nodes.storage_location_id = ?34 OR ?34 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?35 OR ?35 IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
   AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
@@ -2828,6 +2858,7 @@ CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 type ListMediaNodesFilteredParams struct {
 	Limit                int64
 	Offset               int64
+	PreviewExtensions    interface{}
 	NameQuery            sql.NullString
 	FtsQuery             sql.NullString
 	Tag                  sql.NullString
@@ -2865,6 +2896,7 @@ type ListMediaNodesFilteredParams struct {
 type ListMediaNodesFilteredRow struct {
 	MediaNode       MediaNode
 	DisplayMetadata string
+	PreviewNodeID   int64
 }
 
 // Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -2894,6 +2926,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
 		arg.Limit,
 		arg.Offset,
+		arg.PreviewExtensions,
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
@@ -2979,6 +3012,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 			&i.MediaNode.IngestFastHash,
 			&i.MediaNode.IngestSizeBytes,
 			&i.DisplayMetadata,
+			&i.PreviewNodeID,
 		); err != nil {
 			return nil, err
 		}
