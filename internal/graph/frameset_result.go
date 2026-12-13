@@ -272,11 +272,45 @@ func setMembers(ctx context.Context, r resultReader, nodeID int64) (members map[
 	return members, nodeID, nil
 }
 
+// expandSetMembers adds transitive active non-REJECTED FRAME_OF targets under
+// headID to members so multi-hop chains are included in the set's capture window.
+func expandSetMembers(ctx context.Context, r resultReader, headID int64, members map[int64]bool) error {
+	var frontier []int64
+	for id := range members {
+		if id != headID {
+			frontier = append(frontier, id)
+		}
+	}
+	for len(frontier) > 0 {
+		slices.Sort(frontier)
+		ids, err := idList(frontier)
+		if err != nil {
+			return err
+		}
+		edges, err := r.ListFrameEdges(ctx, ids)
+		if err != nil {
+			return fmt.Errorf("list frame edges: %w", err)
+		}
+		var next []int64
+		for _, e := range edges {
+			if e.IsActive != 1 || e.ReviewState == "REJECTED" {
+				continue
+			}
+			if members[e.SourceNodeID] && !members[e.TargetNodeID] {
+				members[e.TargetNodeID] = true
+				next = append(next, e.TargetNodeID)
+			}
+		}
+		frontier = next
+	}
+	return nil
+}
+
 // IsFrameSetResult reports whether target matches FrameSetResultResolver's
 // rules for a camera-rendered result of the frame set containing frame: frame
 // belongs to a set led by an unsuperseded first frame (frame itself, or the
-// head reached by following an active non-REJECTED FRAME_OF edge when the
-// set's head moved after another resolver linked target), and target is an
+// head reached by following active non-REJECTED FRAME_OF edges when the set's
+// head moved after another resolver linked target), and target is an
 // unsuperseded video (timelapse) or non-frame still (panorama) from the same
 // camera captured between the head and 10 minutes after the set's last frame.
 func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sqlcgen.MediaNode) (bool, error) {
@@ -306,8 +340,11 @@ func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sql
 			return false, fmt.Errorf("get frame set head: %w", err)
 		}
 	}
+	if err := expandSetMembers(ctx, q, head.ID, members); err != nil {
+		return false, err
+	}
 	info, ok := frameInfoOf(head.FilePath, head.FileName)
-	if !ok || head.SupersededBy.Valid || !head.CapturedAtCorrectedUnix.Valid || len(members) == 1 {
+	if !ok || head.SupersededBy.Valid || !head.CapturedAtCorrectedUnix.Valid || len(members) == 1 || !members[frame.ID] {
 		return false, nil
 	}
 	if !resultOfKind(info.Kind, target.FileExt) ||

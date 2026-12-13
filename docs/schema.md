@@ -312,8 +312,8 @@ transcription because it can hold the clip's only sound.
 `internal/graph.FrameSetResultResolver` (Tier 3, `frame_set_result`) links a set to what the
 camera rendered from it, with a `FINAL_EXPORT` edge from the first frame (source) to the result
 (target). `FINAL_EXPORT` never authorizes pruning: the result is a camera original. For the same
-reason, trashing a set's first frame (or a former first frame whose active `FRAME_OF` edge now
-points at a newer head) with `keepExports=false` leaves a set's rendered result in place, whether
+reason, trashing any frame of the set (its head, or a frame whose active `FRAME_OF` edge points
+at that head) with `keepExports=false` leaves a set's rendered result in place, whether
 the edge is `AUTO_ACCEPTED` or `CONFIRMED` and even when another automated resolver (such as
 `heuristic_spatial_temporal`) wrote the `FINAL_EXPORT` row. Any reviewed non-manual `FINAL_EXPORT`
 whose target matches the candidate rules below is spared, not only the single pair
