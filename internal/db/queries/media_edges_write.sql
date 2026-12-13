@@ -130,6 +130,24 @@ WHERE id = ?1
   AND relationship_type = 'FRAME_OF'
   AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW');
 
+-- name: ReproposeRetiredFrameEdge :one
+-- Hands a retired folder-rule frame edge to the loose-frame fallback, when its
+-- frames left their set folder. This LOWERS confidence, on purpose: the one
+-- exception to "confidence only ever goes up" (docs/schema.md). UpsertMediaEdge
+-- cannot do it: its MAX would keep the row's frame_set resolver and
+-- AUTO_ACCEPTED state and make it active again. A human decision, an active row
+-- and another resolver's row are never touched.
+UPDATE media_edges
+SET confidence = sqlc.arg(confidence), tier = sqlc.arg(tier),
+    resolver = sqlc.arg(resolver), evidence_json = sqlc.arg(evidence_json),
+    review_state = 'NEEDS_REVIEW', is_active = 1, updated_at = unixepoch()
+WHERE id = sqlc.arg(id)
+  AND relationship_type = 'FRAME_OF'
+  AND resolver = 'frame_set'
+  AND is_active = 0
+  AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW')
+RETURNING *;
+
 -- name: ListEdgesTouchingNodes :many
 -- Every edge, in any state, from or to one of node_ids (a JSON array).
 SELECT *
