@@ -69,6 +69,9 @@ WHERE state = 'FAILED' AND node_id IN (
             AND e.relationship_type IN ('PROXY_OF')));
 
 -- name: CountFailedOcr :one
+-- Failed scans of a skipped frame set are not retried and do not count as
+-- failures (CountFailedOcr, ListFailedOcr, RetryOcr match
+-- ListOcrScanCandidates).
 SELECT COUNT(*)
 FROM ocr_scans o
 JOIN media_nodes n ON n.id = o.node_id
@@ -157,6 +160,9 @@ WHERE state = 'FAILED' AND node_id IN (
             AND f.relationship_type = 'FRAME_OF'));
 
 -- name: CountFailedClip :one
+-- Failed scans of a skipped frame (FRAME_OF target) are not retried and do
+-- not count as failures (CountFailedClip, ListFailedClip, RetryClip match
+-- ListClipScanCandidates).
 SELECT COUNT(*)
 FROM clip_scan_state s
 JOIN media_nodes n ON n.id = s.node_id
@@ -245,6 +251,9 @@ WHERE state = 'FAILED' AND node_id IN (
             AND f.relationship_type = 'FRAME_OF'));
 
 -- name: CountFailedFace :one
+-- Failed scans of a skipped frame set are not retried and do not count as
+-- failures (CountFailedFace, ListFailedFace, RetryFace match
+-- ListFaceScanCandidates).
 SELECT COUNT(*)
 FROM face_scan_state s
 JOIN media_nodes n ON n.id = s.node_id

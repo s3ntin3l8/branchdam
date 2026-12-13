@@ -144,9 +144,18 @@ type Querier interface {
 	CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error)
 	CountFaceReviewQueue(ctx context.Context) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
+	// not count as failures (CountFailedClip, ListFailedClip, RetryClip match
+	// ListClipScanCandidates).
 	CountFailedClip(ctx context.Context, arg CountFailedClipParams) (int64, error)
+	// Failed scans of a skipped frame set are not retried and do not count as
+	// failures (CountFailedFace, ListFailedFace, RetryFace match
+	// ListFaceScanCandidates).
 	CountFailedFace(ctx context.Context, arg CountFailedFaceParams) (int64, error)
 	CountFailedHashBackfill(ctx context.Context, arg CountFailedHashBackfillParams) (int64, error)
+	// Failed scans of a skipped frame set are not retried and do not count as
+	// failures (CountFailedOcr, ListFailedOcr, RetryOcr match
+	// ListOcrScanCandidates).
 	CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error)
 	CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedSummary(ctx context.Context, arg CountFailedSummaryParams) (int64, error)

@@ -44,6 +44,9 @@ type CountFailedClipParams struct {
 	Version string
 }
 
+// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
+// not count as failures (CountFailedClip, ListFailedClip, RetryClip match
+// ListClipScanCandidates).
 func (q *Queries) CountFailedClip(ctx context.Context, arg CountFailedClipParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFailedClip, arg.NodeID, arg.Model, arg.Version)
 	var count int64
@@ -90,6 +93,9 @@ type CountFailedFaceParams struct {
 	Model  string
 }
 
+// Failed scans of a skipped frame set are not retried and do not count as
+// failures (CountFailedFace, ListFailedFace, RetryFace match
+// ListFaceScanCandidates).
 func (q *Queries) CountFailedFace(ctx context.Context, arg CountFailedFaceParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFailedFace, arg.NodeID, arg.Model)
 	var count int64
@@ -159,6 +165,9 @@ type CountFailedOcrParams struct {
 	Exts   string
 }
 
+// Failed scans of a skipped frame set are not retried and do not count as
+// failures (CountFailedOcr, ListFailedOcr, RetryOcr match
+// ListOcrScanCandidates).
 func (q *Queries) CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFailedOcr, arg.NodeID, arg.Exts)
 	var count int64

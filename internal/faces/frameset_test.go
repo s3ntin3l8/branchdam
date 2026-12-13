@@ -134,3 +134,31 @@ func TestWorkerKeepsRejectedFaceOnLateFrameSet(t *testing.T) {
 		t.Fatalf("faces = %+v, want the face a person said is not them", got)
 	}
 }
+
+// The resolver retires a frame edge by deactivating it, leaving its
+// review_state AUTO_ACCEPTED: that must end the exclusion just as a rejection does.
+func TestWorkerRescansFramesOfRetiredEdge(t *testing.T) {
+	e := newEnv(t)
+	first, _ := e.node(".jpg", e.locID, []int{1})
+	frame, _ := e.node(".jpg", e.locID, []int{2})
+	edge := e.frameEdge(first, frame)
+	w := e.worker()
+	if stats := e.pass(w); stats.Done != 0 {
+		t.Fatalf("stats in the set = %+v", stats)
+	}
+
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.DeactivateFrameEdge(context.Background(), edge.ID)
+	})
+	if stats := e.pass(w); stats.Done != 2 || len(e.faces(frame)) != 1 {
+		t.Fatalf("stats after retiring = %+v, faces = %d; want both rescanned", stats, len(e.faces(frame)))
+	}
+
+	e.frameEdge(first, frame)
+	e.pass(w)
+	for _, id := range []int64{first, frame} {
+		if n := len(e.faces(id)); n != 0 {
+			t.Errorf("node %d keeps %d faces once back in the set", id, n)
+		}
+	}
+}
