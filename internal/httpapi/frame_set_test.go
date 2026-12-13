@@ -544,3 +544,30 @@ func TestFrameSetTrashAndRestoreThroughRoutes(t *testing.T) {
 		assert.ElementsMatch(t, []int64{nodes[1].ID, nodes[2].ID}, details.FrameAssetIDs, row.Event)
 	}
 }
+
+func TestFrameSetCountLeavesOutAFrameAnotherParentHolds(t *testing.T) {
+	f := newFrameSetFixture(t)
+	f.write("TIMELAPSE_0001.JPG", "TIMELAPSE_0002.JPG", "TIMELAPSE_0003.JPG", "TIMELAPSE_0009.JPG")
+	f.scan()
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		for _, pair := range [][2]string{{"0001", "0002"}, {"0001", "0003"}, {"0009", "0003"}} {
+			if _, err := q.UpsertMediaEdge(t.Context(), sqlcgen.UpsertMediaEdgeParams{
+				SourceNodeID:     f.node("TIMELAPSE_" + pair[0] + ".JPG").ID,
+				TargetNodeID:     f.node("TIMELAPSE_" + pair[1] + ".JPG").ID,
+				RelationshipType: "FRAME_OF", Confidence: 1, Tier: 1, Resolver: "manual",
+				EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	first := fmt.Sprintf("/api/v1/assets/%d", f.node("TIMELAPSE_0001.JPG").ID)
+	var one assetDTO
+	f.get(first, &one)
+	assert.Equal(t, &frameSetDTO{Kind: "timelapse", FrameCount: 2}, one.FrameSet)
+
+	require.Equal(t, http.StatusOK, f.send(http.MethodPost, first+"/trash", `{"keepExports":false}`))
+	assert.Equal(t, "ACTIVE", f.node("TIMELAPSE_0003.JPG").LifecycleState, "the other parent keeps it")
+}

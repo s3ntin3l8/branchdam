@@ -1681,7 +1681,16 @@ WHERE e.source_node_id IN (SELECT value FROM json_each(?1))
         AND EXISTS (SELECT 1 FROM trash_cascades c
                     WHERE c.parent_node_id = f.id AND c.export_node_id = t.id
                       AND c.restored_at IS NULL))
-    OR (f.lifecycle_state <> 'TRASHED' AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+    -- Trash leaves a frame that another live parent holds, unless that parent
+    -- is itself under this first frame and so is trashed with the set.
+    OR (f.lifecycle_state <> 'TRASHED' AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+        AND NOT EXISTS (SELECT 1 FROM companion_nodes AS other
+                        JOIN media_nodes op ON op.id = other.parent_id
+                        WHERE other.node_id = t.id
+                          AND other.parent_id <> f.id
+                          AND op.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+                          AND NOT EXISTS (SELECT 1 FROM companion_nodes AS own
+                                          WHERE own.node_id = op.id AND own.parent_id = f.id))))
   AND NOT EXISTS (SELECT 1 FROM media_edges pe
                   JOIN media_nodes p ON p.id = pe.source_node_id
                   WHERE pe.target_node_id = f.id
