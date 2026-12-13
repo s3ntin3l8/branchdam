@@ -239,7 +239,9 @@ func TestRescanGroupsExistingFlatFramesOnce(t *testing.T) {
 
 func TestRescanKeepsHumanReviewOfFlatFrames(t *testing.T) {
 	r := newFlatFrameRig(t)
-	r.timelapse("SN1", "", 4, 0)
+	for i := 2; i <= 5; i++ {
+		r.shot(fmt.Sprintf("TIMELAPSE_%04d.JPG", i), "SN1", 2*i)
+	}
 	r.scan()
 	edges := r.edges()
 	var active []sqlcgen.MediaEdge
@@ -265,20 +267,44 @@ func TestRescanKeepsHumanReviewOfFlatFrames(t *testing.T) {
 		t.Fatalf("review: %v", err)
 	}
 
-	// An earlier frame arrives: the set moves under it.
-	r.shot("TIMELAPSE_0001_1.JPG", "SN1", -2)
+	// The first frame arrives late: the set moves under it.
+	r.shot("TIMELAPSE_0001.JPG", "SN1", 2)
 	r.scan()
 	r.scan()
 
-	states := map[int64]string{}
-	rejectedTarget := active[1].TargetNodeID
+	// The confirmed frame also joins the new first frame, the rejected one
+	// stays out.
+	confirmed, rejected, plain := active[0], active[1], active[2]
+	newFirst := mustGetLiveNode(t, r.database, r.paths[len(r.paths)-1]).ID
+	var targets []int64
 	for _, e := range r.edges() {
-		states[e.ID] = e.ReviewState
-		if e.ID != active[1].ID && e.IsActive == 1 && e.TargetNodeID == rejectedTarget {
-			t.Errorf("rejected frame proposed again: %+v", e)
+		switch e.ID {
+		case confirmed.ID:
+			if e.ReviewState != "CONFIRMED" || e.IsActive != 1 {
+				t.Errorf("confirmed edge changed: %+v", e)
+			}
+		case rejected.ID:
+			if e.ReviewState != "REJECTED" {
+				t.Errorf("rejected edge changed: %+v", e)
+			}
+		case plain.ID:
+			if e.IsActive != 0 {
+				t.Errorf("unreviewed edge of the former first frame still active: %+v", e)
+			}
+		default:
+			if e.SourceNodeID != newFirst {
+				t.Errorf("unexpected edge: %+v", e)
+			} else if e.IsActive == 1 {
+				targets = append(targets, e.TargetNodeID)
+			}
 		}
 	}
-	if states[active[0].ID] != "CONFIRMED" || states[active[1].ID] != "REJECTED" {
-		t.Errorf("review states = %v, want the human's kept", states)
+	// Every frame but the rejected one: the former first, the confirmed and
+	// the unreviewed.
+	want := []int64{confirmed.SourceNodeID, confirmed.TargetNodeID, plain.TargetNodeID}
+	slices.Sort(targets)
+	slices.Sort(want)
+	if !slices.Equal(targets, want) {
+		t.Errorf("targets under the new first frame = %v, want %v", targets, want)
 	}
 }
