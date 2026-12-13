@@ -21,7 +21,7 @@ export function SelectField({ value, options, onChange, disabled }: SelectFieldP
   return (
     <select
       id={ids?.controlId}
-      aria-describedby={ids?.docId}
+      aria-describedby={ids?.describedBy}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}

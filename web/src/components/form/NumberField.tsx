@@ -17,7 +17,7 @@ export function NumberField({ value, onChange, disabled }: NumberFieldProps) {
   return (
     <input
       id={ids?.controlId}
-      aria-describedby={ids?.docId}
+      aria-describedby={ids?.describedBy}
       type="number"
       value={Number.isNaN(value) ? "" : value}
       onChange={(e) => onChange(e.target.valueAsNumber)}

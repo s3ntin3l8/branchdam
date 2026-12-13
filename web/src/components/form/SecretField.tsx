@@ -40,7 +40,7 @@ export function SecretField({ hasValue, value, onChange, disabled, generatable }
     <div className="flex gap-2">
       <input
         id={ids?.controlId}
-        aria-describedby={ids?.docId}
+        aria-describedby={ids?.describedBy}
         type={reveal ? "text" : "password"}
         value={value}
         onChange={(e) => onChange(e.target.value)}

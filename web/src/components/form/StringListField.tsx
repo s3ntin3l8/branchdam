@@ -54,7 +54,7 @@ export function StringListField({ value, onChange, disabled, placeholder }: Stri
       <div className="flex gap-2">
         <input
           id={ids?.controlId}
-          aria-describedby={ids?.docId}
+          aria-describedby={ids?.describedBy}
           type="text"
           value={entry}
           onChange={(e) => setEntry(e.target.value)}

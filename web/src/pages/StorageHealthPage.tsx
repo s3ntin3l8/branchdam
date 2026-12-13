@@ -204,6 +204,16 @@ const SIDECAR_MODE_OPTIONS: SelectOption[] = [
 const SIDECAR_MODE_DOC =
   "off — never write a sidecar · create — write one where none exists and keep branchDAM's own fresh · merge — also update the branchDAM-owned fields of a sidecar another tool wrote.";
 
+// Plain-words help for the watch and sweep rows. Kept in sync with
+// docs/configuration.md's storage location table.
+const WATCH_DOC =
+  "Picks up new and changed files within seconds, as they happen. Use it for local disks; it misses changes on network shares (SMB/NFS).";
+const SWEEP_DOC =
+  "Checks the whole location for changes every sweep interval. Use it for network shares, where watching doesn't work. Turn on one of the two, not both.";
+const SWEEP_INTERVAL_DOC = "How often a periodic sweep runs. 0 uses the default of 600 (10 minutes).";
+const NEVER_SCANNED_REASON =
+  "Not used on the archive: it is never watched or swept. Run a scan to pick up changes.";
+
 function draftFromLoc(loc: StorageLocationHealth): StorageLocationDraft {
   return {
     name: loc.name,
@@ -264,6 +274,9 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
   const sweepSecsInvalid = Number.isNaN(draft.sweepIntervalSecs) || draft.sweepIntervalSecs < 0;
   const cacheTtlInvalid = Number.isNaN(draft.cacheTtlHours) || draft.cacheTtlHours < 0;
   const canSave = dirty && !nameInvalid && !sweepSecsInvalid && !cacheTtlInvalid;
+  // The server never watches or sweeps the archive or a virtual location.
+  const watchSweepUnused = loc.tier === "TIER3_MASTER_ARCHIVE" || (loc.isVirtual ?? false);
+  const watchSweepReason = watchSweepUnused ? NEVER_SCANNED_REASON : undefined;
   const sidecarsDisabled = loc.readOnly || (loc.isVirtual ?? false);
   const sidecarsDisabledReason = loc.isVirtual
     ? "Virtual locations never write sidecars."
@@ -338,20 +351,43 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
         <TextField value={draft.name} onChange={(v) => update("name", v)} />
       </FieldRow>
 
-      <FieldRow label="Watch for changes" source={isOverridden(loc, "watch") ? "override" : "config"} pendingRestart>
-        <ToggleField checked={draft.watch} onChange={(v) => update("watch", v)} />
+      <FieldRow
+        label="Watch for changes"
+        source={isOverridden(loc, "watch") ? "override" : "config"}
+        doc={watchSweepUnused ? undefined : WATCH_DOC}
+        readOnlyReason={watchSweepReason}
+        pendingRestart
+      >
+        <ToggleField checked={draft.watch} onChange={(v) => update("watch", v)} disabled={watchSweepUnused} />
       </FieldRow>
 
-      <FieldRow label="Periodic sweep" source={isOverridden(loc, "sweep") ? "override" : "config"} pendingRestart>
-        <ToggleField checked={draft.sweep} onChange={(v) => update("sweep", v)} />
+      <FieldRow
+        label="Periodic sweep"
+        source={isOverridden(loc, "sweep") ? "override" : "config"}
+        doc={watchSweepUnused ? undefined : SWEEP_DOC}
+        readOnlyReason={watchSweepReason}
+        pendingRestart
+      >
+        <ToggleField checked={draft.sweep} onChange={(v) => update("sweep", v)} disabled={watchSweepUnused} />
+        {!watchSweepUnused && draft.watch && draft.sweep && (
+          <p role="status" className="mt-1 text-xs text-amber-400">
+            Watching and sweeping the same location does the work twice.
+          </p>
+        )}
       </FieldRow>
 
       <FieldRow
         label="Sweep interval (seconds)"
         source={isOverridden(loc, "sweepIntervalSecs") ? "override" : "config"}
+        doc={SWEEP_INTERVAL_DOC}
+        readOnlyReason={watchSweepReason}
         pendingRestart
       >
-        <NumberField value={draft.sweepIntervalSecs} onChange={(v) => update("sweepIntervalSecs", v)} />
+        <NumberField
+          value={draft.sweepIntervalSecs}
+          onChange={(v) => update("sweepIntervalSecs", v)}
+          disabled={watchSweepUnused}
+        />
       </FieldRow>
 
       {loc.prunable && (

@@ -13,7 +13,7 @@ export function TextField({ value, onChange, disabled, placeholder }: TextFieldP
   return (
     <input
       id={ids?.controlId}
-      aria-describedby={ids?.docId}
+      aria-describedby={ids?.describedBy}
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}
