@@ -259,7 +259,7 @@ Defaults for the asset list in the web UI; see [asset-list.md](asset-list.md#ass
 |---|---|---|---|
 | `defaultView` | string | `table` | `table` or `grid`, for a browser that hasn't chosen a view. |
 | `defaultSections` | string | `day` | How the grid view is split: `day`, `month`, `year`, `place`, `camera` or `none`. |
-| `defaultRowHeightPx` | int | `180` | The grid view's row height for a browser that hasn't chosen one: 100 to 400 in steps of 20. |
+| `defaultRowHeightPx` | int | `180` | The grid view's row height for a browser that hasn't chosen one: 100 to 400 in steps of 20. Any other value in `config.yaml` is moved to the nearest step, with a warning in the log. |
 
 ## `faces`
 

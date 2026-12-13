@@ -959,6 +959,12 @@ func Load(path string) (Config, error) {
 		cfg.Immich.APIKey = ""
 	}
 
+	if px := snapRowHeight(cfg.AssetList.DefaultRowHeightPx); px != cfg.AssetList.DefaultRowHeightPx {
+		slog.Warn("assetList.defaultRowHeightPx is not 100-400 in steps of 20; adjusted",
+			"value", cfg.AssetList.DefaultRowHeightPx, "using", px)
+		cfg.AssetList.DefaultRowHeightPx = px
+	}
+
 	if err := validateSecretExpansion(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
@@ -988,6 +994,17 @@ func Load(path string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// snapRowHeight moves a row height to the nearest position of the asset grid's
+// slider, the same way the web does (clampRowHeight in web/src/lib/assetView.ts),
+// so the API reports the height the grid renders.
+func snapRowHeight(px int) int {
+	if px <= 0 {
+		return 180
+	}
+	px = min(max(px, 100), 400)
+	return (px + 10) / 20 * 20
 }
 
 // ValidateTimezoneName reports why name is not usable as a capture time
