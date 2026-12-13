@@ -124,7 +124,7 @@ describe("AssetListPage grid view", () => {
   it("renders the grid for ?view=grid, loading 100 at a time", async () => {
     listing([asset(1)]);
     renderPage();
-    expect(await tileLink("photo1.jpg")).toHaveAttribute("href", "/assets/1");
+    expect(await tileLink("photo1.jpg")).toHaveAttribute("href", expect.stringMatching(/^\/assets\/1\?ctx=/));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Grid" })).toBeChecked();
     expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 0 }));

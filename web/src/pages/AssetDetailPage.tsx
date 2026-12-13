@@ -20,6 +20,7 @@ import AssetCaptureTime from "../components/AssetCaptureTime";
 import AssetMediaPreview from "../components/AssetMediaPreview";
 import FrameSetPreview from "../components/FrameSetPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
+import ListStepper from "../components/ListStepper";
 import Thumbnail from "../components/Thumbnail";
 import AssetEnrichmentStatus from "../components/AssetEnrichmentStatus";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
@@ -617,17 +618,26 @@ function DetailMessage({
 // local state (an open inherit preview, a planned purge, a trash dialog, the
 // metadata filter) would otherwise carry over to the next asset and its
 // confirm would act on that asset under the previous one's plan. Keying the
-// page by the id remounts it per asset.
+// page by the id remounts it per asset (which also stops a playing video).
 export default function AssetDetailPage() {
   const { id } = useParams<{ id: string }>();
-  return <AssetDetailPageForAsset key={id} id={id} />;
+  return (
+    <>
+      <ListStepper assetId={assetIdFrom(id)} />
+      <AssetDetailPageForAsset key={id} id={id} />
+    </>
+  );
+}
+
+// Only a positive integer is an asset id; anything else (a node UUID, a
+// typo) stays undefined so no query fires for /assets/NaN.
+function assetIdFrom(id: string | undefined): number | undefined {
+  const parsed = id ? Number(id) : NaN;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
-  // Only a positive integer is an asset id; anything else (a node UUID, a
-  // typo) stays undefined so no query fires for /assets/NaN.
-  const parsedId = id ? Number(id) : NaN;
-  const assetId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : undefined;
+  const assetId = assetIdFrom(id);
   const [searchParams, setSearchParams] = useSearchParams();
 
   // The lineage route takes `Depth int`: a fractional ?depth=2.5 would

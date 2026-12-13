@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Asset, AssetFrame, FrameSet } from "../api/types";
 import { useAssetPeople } from "../hooks/queries";
+import { useAssetLink } from "../hooks/useAssetLink";
 import { useFrameFlip } from "../hooks/useFrameFlip";
 import { formatCamera } from "../lib/assetColumns";
 import { formatBytes } from "../lib/formatBytes";
@@ -81,6 +82,7 @@ function frameSetSummary(set: FrameSet, frames: AssetFrame[]): string {
 function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) {
   const detail = useQuery({ queryKey: ["asset", asset.id], queryFn: () => api.getAsset(asset.id), staleTime: 60_000 });
   const people = useAssetPeople(asset.id);
+  const assetLink = useAssetLink();
   const a: Asset = { ...detail.data, ...asset };
 
   const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
@@ -128,7 +130,7 @@ function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) 
         <p className="min-w-0 flex-1 truncate" title={organised || undefined}>
           {organised}
         </p>
-        <Link to={`/assets/${a.id}`} className="shrink-0 text-sky-400 hover:underline">
+        <Link {...assetLink(a.id)} className="shrink-0 text-sky-400 hover:underline">
           Open
         </Link>
       </div>

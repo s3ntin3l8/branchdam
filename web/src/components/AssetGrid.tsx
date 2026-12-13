@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEve
 import { Link, useNavigate } from "react-router";
 import type { Asset } from "../api/types";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
+import { useAssetLink } from "../hooks/useAssetLink";
 import { isVideo } from "../lib/assetView";
 import { justifiedLayout, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
 import { scrollParentOf } from "../lib/scrollParent";
@@ -140,12 +141,14 @@ export default function AssetGrid({
   }, [assets.length, hasMore, busy, loadFailed, onLoadMore]);
 
   const navigate = useNavigate();
+  const assetLink = useAssetLink();
   const onOpen = useCallback(
     (id: number) => {
       savePosition();
-      void navigate(`/assets/${id}`);
+      const { to, state } = assetLink(id);
+      void navigate(to, { state });
     },
-    [navigate, savePosition],
+    [assetLink, navigate, savePosition],
   );
   const { tabStopId, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
     gridRef,
@@ -278,6 +281,7 @@ interface TileProps {
 export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen, onShiftClick, cell }: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
   const peek = usePeekTrigger(a);
+  const assetLink = useAssetLink();
   const match =
     a.smartMatch && isVideo(a)
       ? `match at ${formatMediaTime(a.smartMatch.frameMs)}`
@@ -316,7 +320,7 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         version={thumbnailVersion(a)}
         className="h-full w-full object-cover"
       />
-      <Link to={`/assets/${a.id}`} tabIndex={cell && -1} aria-label={a.fileName} aria-describedby={infoId} onClick={onClick} className="absolute inset-0 focus:outline-none" />
+      <Link {...assetLink(a.id)} tabIndex={cell && -1} aria-label={a.fileName} aria-describedby={infoId} onClick={onClick} className="absolute inset-0 focus:outline-none" />
       <input
         type="checkbox"
         tabIndex={cell && -1}

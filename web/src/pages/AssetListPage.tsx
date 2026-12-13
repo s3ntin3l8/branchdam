@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams, Link } from "react-router";
+import { useLocation, useSearchParams, Link, type LinkProps } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
 import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
@@ -45,8 +45,10 @@ import AssetViewControls from "../components/AssetViewControls";
 import AssetSectionGrid from "../components/AssetSectionGrid";
 import { isDateGroup, SECTION_OPTIONS, sectionIdsKey, sectionsFrom } from "../lib/assetSections";
 import { assetViewFrom, clampRowHeight, isVideo, storeAssetView, storeRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../lib/assetView";
+import { LIST_PAGE_SIZE } from "../lib/listContext";
+import { ListedAssetsContext, useAssetLink, type ListedAssets } from "../hooks/useAssetLink";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = LIST_PAGE_SIZE;
 const SEARCH_DEBOUNCE_MS = 300;
 
 // The server's whitelist (internal/httpapi's ListAssetsInput.Sort). A
@@ -185,12 +187,15 @@ const DURATION_FIELDS = [
   { key: "maxDuration", label: "Max length" },
 ] as const;
 
+// AssetRowLink is a link to a listed asset. It is its own component so it can
+// read the list context the list provides around its rows.
+function AssetRowLink({ id, startMs, ...props }: { id: number; startMs?: number } & Omit<LinkProps, "to" | "state" | "id">) {
+  const assetLink = useAssetLink();
+  return <Link {...props} {...assetLink(id, startMs === undefined ? undefined : { startMs: String(startMs) })} />;
+}
+
 export default function AssetListPage() {
-  return (
-    <PeekProvider>
-      <AssetList />
-    </PeekProvider>
-  );
+  return <AssetList />;
 }
 
 function AssetList() {
@@ -1042,7 +1047,19 @@ function AssetList() {
     );
   };
 
-  return (
+  // Each listed asset's position in the whole list, for its link's list
+  // context. Every view reads the same list, so the detail page can step
+  // through it in pages of the table's size.
+  const positions = new Map<number, number>();
+  if (groupBy) for (const [position, a] of sectionAssets) positions.set(a.id, position);
+  else assets.forEach((a, i) => positions.set(a.id, grid ? i : offset + i));
+  const listed: ListedAssets = {
+    search: searchParams.toString(),
+    params: (groupBy ? sectionParams : filterQuery) ?? filterQuery,
+    positions,
+  };
+
+  const content = (
     <div ref={pageRef} className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
@@ -1862,9 +1879,9 @@ function AssetList() {
                     <PeekThumbnail asset={a} />
                   </td>
                   <td className="py-2 pr-4">
-                    <Link to={`/assets/${a.id}`} className="text-sky-400 hover:underline font-mono text-xs">
+                    <AssetRowLink id={a.id} className="text-sky-400 hover:underline font-mono text-xs">
                       {a.filePath}
-                    </Link>
+                    </AssetRowLink>
                     {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
                     {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
                     {a.smartMatch && isVideo(a) && (
@@ -1873,12 +1890,13 @@ function AssetList() {
                       </div>
                     )}
                     {a.transcriptMatch && (
-                      <Link
-                        to={`/assets/${a.id}?startMs=${a.transcriptMatch.startMs}`}
+                      <AssetRowLink
+                        id={a.id}
+                        startMs={a.transcriptMatch.startMs}
                         className="mt-1 line-clamp-2 max-w-[56ch] break-words text-xs text-sky-400 hover:underline"
                       >
                         At {formatMediaTime(a.transcriptMatch.startMs)} · “{a.transcriptMatch.text}”
-                      </Link>
+                      </AssetRowLink>
                     )}
                   </td>
                   {shownColumns.map((c) => (
@@ -1996,6 +2014,13 @@ function AssetList() {
         />
       )}
     </div>
+  );
+
+  // PeekProvider sits inside, so the peek's own link has the context too.
+  return (
+    <ListedAssetsContext.Provider value={listed}>
+      <PeekProvider>{content}</PeekProvider>
+    </ListedAssetsContext.Provider>
   );
 }
 

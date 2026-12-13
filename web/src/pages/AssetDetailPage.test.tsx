@@ -1,16 +1,20 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, type NavigateFunction } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import AssetDetailPage from "./AssetDetailPage";
 import { api } from "../api/client";
 import type { AssetDetail, StorageLocation } from "../api/types";
+import { encodeListContext } from "../lib/listContext";
 
 vi.mock("../api/client", () => ({
   api: {
     me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
     listProcessingFailures: vi.fn(),
+    listAssets: vi.fn(),
+    putAssetField: vi.fn(),
     retryProcessing: vi.fn(),
     getAsset: vi.fn(),
     getSimilarAssets: vi.fn().mockResolvedValue({ assets: [] }),
@@ -217,7 +221,10 @@ async function renderAt42AfterVisiting43() {
 
   let navigate: NavigateFunction | undefined;
   function NavigateProbe() {
-    navigate = useNavigate();
+    const current = useNavigate();
+    useEffect(() => {
+      navigate = current;
+    }, [current]);
     return null;
   }
   render(
@@ -1265,5 +1272,181 @@ describe("AssetDetailPage companion files", () => {
     expect(xmpLink).toHaveAttribute("href", "/assets/47");
     expect(section).toHaveTextContent("3 KB");
     expect(within(section).queryByText("selects.edl")).not.toBeInTheDocument();
+  });
+});
+
+// 51 assets, ids 101..151, so the list has two pages of 50 and 1.
+const LIST = Array.from({ length: 51 }, (_, i) => ({ ...asset, id: 101 + i, fileName: `clip${101 + i}.mp4`, fileExt: "mp4", thumbState: "READY" as const }));
+
+function LocationProbe() {
+  const location = useLocation();
+  const type = useNavigationType();
+  return <output data-testid="location">{`${type} ${location.pathname}`}</output>;
+}
+
+function renderStepping(id: number, pos: number | undefined, listed = LIST) {
+  vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
+    assets: listed.slice(offset, offset + limit),
+    total: listed.length,
+  }));
+  vi.mocked(api.getAsset).mockImplementation(async (wanted) => LIST.find((a) => a.id === wanted)!);
+  vi.mocked(api.putAssetField).mockReset().mockResolvedValue({ field: "rating", effective: null, sources: [] });
+  const ctx =
+    pos === undefined ? "" : `?ctx=${encodeURIComponent(encodeListContext({ search: "mediaType=video", params: { mediaType: "video" }, pos }))}`;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[`/assets/${id}${ctx}`]}>
+        <LocationProbe />
+        <Routes>
+          <Route path="/assets/:id" element={<AssetDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const nextButton = () => screen.getByRole("button", { name: "Next →" });
+const previousButton = () => screen.getByRole("button", { name: "← Previous" });
+const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+
+describe("AssetDetailPage stepping through the list", () => {
+  it("disables Previous at the start, and → replaces the entry with the second asset", async () => {
+    // Set by property only for the prefetch; rendered images use attributes.
+    const imageSrc = vi.spyOn(window.HTMLImageElement.prototype, "src", "set");
+    renderStepping(101, 0);
+    await heading("clip101.mp4");
+    expect(await screen.findByText("1 of 51")).toBeVisible();
+    expect(previousButton()).toBeDisabled();
+    // With nowhere to go, the arrow is left to the browser.
+    expect(fireEvent.keyDown(window, { key: "ArrowLeft" })).toBe(true);
+    expect(api.listAssets).toHaveBeenCalledWith({ mediaType: "video", limit: 50, offset: 0 });
+    // The next asset's detail data is read ahead.
+    await waitFor(() => expect(api.getAsset).toHaveBeenCalledWith(102));
+    expect(imageSrc).toHaveBeenCalledWith("/api/v1/assets/102/thumbnail");
+    imageSrc.mockRestore();
+
+    await userEvent.keyboard("{ArrowRight}");
+
+    await heading("clip102.mp4");
+    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /assets/102");
+    expect(screen.getByText("2 of 51")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowLeft}");
+    await heading("clip101.mp4");
+  });
+
+  it("continues onto the next page from a page's last row, and stops at the list's end", async () => {
+    renderStepping(150, 49);
+    await heading("clip150.mp4");
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+    expect(api.listAssets).toHaveBeenCalledWith({ mediaType: "video", limit: 50, offset: 50 });
+
+    await userEvent.keyboard("{ArrowRight}");
+
+    await heading("clip151.mp4");
+    expect(await screen.findByText("51 of 51")).toBeVisible();
+    expect(nextButton()).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Back to list" })).toHaveAttribute("href", "/assets?mediaType=video&page=2");
+    // Back across the boundary.
+    await waitFor(() => expect(previousButton()).toBeEnabled());
+    await userEvent.click(previousButton());
+    await heading("clip150.mp4");
+    expect(screen.getByRole("link", { name: "Back to list" })).toHaveAttribute("href", "/assets?mediaType=video&page=1");
+  });
+
+  it("finds the asset by id when the list has shifted", async () => {
+    renderStepping(103, 1);
+    expect(await screen.findByText("3 of 51")).toBeVisible();
+    await userEvent.click(nextButton());
+    await heading("clip104.mp4");
+  });
+
+  it("steps to the asset that took its place when the current one left the list", async () => {
+    renderStepping(102, 1, LIST.filter((a) => a.id !== 102));
+    await heading("clip102.mp4");
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+    await userEvent.click(nextButton());
+    await heading("clip103.mp4");
+    expect(screen.getByText("2 of 50")).toBeVisible();
+  });
+
+  it("finds an asset that has moved onto the next page", async () => {
+    // Saved at position 48; it is now at 50.
+    renderStepping(151, 48);
+    expect(await screen.findByText("51 of 51")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to list" })).toHaveAttribute("href", "/assets?mediaType=video&page=2");
+    await userEvent.click(previousButton());
+    await heading("clip150.mp4");
+  });
+
+  it("uses where the asset was last seen once it leaves the list", async () => {
+    // Saved at position 1, found at 2, then filtered out by the rating.
+    let listed = LIST;
+    renderStepping(103, 1);
+    vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
+      assets: listed.slice(offset, offset + limit),
+      total: listed.length,
+    }));
+    await screen.findByText("3 of 51");
+    listed = LIST.filter((a) => a.id !== 103);
+
+    await userEvent.keyboard("1");
+    expect(await screen.findByText("3 of 50")).toBeVisible();
+    await userEvent.click(nextButton());
+    await heading("clip104.mp4");
+  });
+
+  it("links back to the list's last page when the asset at its end leaves it", async () => {
+    renderStepping(151, 50, LIST.slice(0, 50));
+    expect(await screen.findByText("50 of 50")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to list" })).toHaveAttribute("href", "/assets?mediaType=video&page=1");
+  });
+
+  it("removes the previous asset's player when stepping", async () => {
+    const { container } = renderStepping(101, 0);
+    await heading("clip101.mp4");
+    const player = await waitFor(() => {
+      const video = container.querySelector("video");
+      expect(video).not.toBeNull();
+      return video!;
+    });
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+    await userEvent.click(nextButton());
+    await heading("clip102.mp4");
+    expect(player).not.toBeInTheDocument();
+  });
+
+  it("shows no stepping controls and ignores the keys without a context", async () => {
+    renderStepping(101, undefined);
+    await heading("clip101.mp4");
+    expect(screen.queryByRole("navigation", { name: "List navigation" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowRight}4");
+    expect(screen.getByTestId("location")).toHaveTextContent("/assets/101");
+    expect(api.putAssetField).not.toHaveBeenCalled();
+  });
+
+  it("leaves the keys to a tag input being typed in", async () => {
+    renderStepping(101, 0);
+    await heading("clip101.mp4");
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Add tag" }), "a{ArrowRight}4");
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/assets/101");
+    expect(api.putAssetField).not.toHaveBeenCalled();
+  });
+
+  it("sets the rating with a number key and says so", async () => {
+    renderStepping(101, 0);
+    await heading("clip101.mp4");
+    await screen.findByText("1 of 51");
+
+    await userEvent.keyboard("4");
+
+    expect(api.putAssetField).toHaveBeenCalledWith(101, "rating", "4");
+    expect(await screen.findByText("Rated 4 of 5 stars: clip101.mp4")).toBeVisible();
+    await userEvent.keyboard("{Control>}5{/Control}6");
+    expect(api.putAssetField).toHaveBeenCalledTimes(1);
   });
 });
