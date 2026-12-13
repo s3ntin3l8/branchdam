@@ -536,6 +536,8 @@ type assetDTO struct {
 	// under the asset. Filled by the asset list only; omitted when false/zero.
 	HasMetadataConflicts bool  `json:"hasMetadataConflicts,omitempty"`
 	CompanionCount       int64 `json:"companionCount,omitempty"`
+	// Set by the asset list only (fillAssetListFields).
+	*AssetListFields
 }
 
 // tileMarkers returns, for the given nodes, which have a metadata conflict
@@ -992,6 +994,9 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		if v, ok := scores[r.ID]; ok {
 			out.Body.Assets[i].QualityScore = &v
 		}
+	}
+	if err := fillAssetListFields(ctx, s.db.Reader, out.Body.Assets); err != nil {
+		return nil, huma.Error500InternalServerError("list asset fields", err)
 	}
 	out.Body.Total = total
 	return out, nil

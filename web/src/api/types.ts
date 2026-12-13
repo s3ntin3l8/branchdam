@@ -191,6 +191,18 @@ export interface Asset {
   // list only; absent when false or zero.
   hasMetadataConflicts?: boolean;
   companionCount?: number;
+  // The fields below are set by the asset list (and collection assets) only.
+  // durationSeconds is null for a still.
+  durationSeconds?: number | null;
+  // rating and label are the effective values (AssetField.effective.value).
+  rating?: string;
+  label?: string;
+  tags?: string[];
+  // "city, country", empty when unlocated.
+  place?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
   // smartMatch is set on a smart (semantic) search result: cosine
   // similarity of the query to the best frame, and that frame's offset.
   smartMatch?: SmartMatch;

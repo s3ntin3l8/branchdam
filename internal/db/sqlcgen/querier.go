@@ -915,6 +915,9 @@ type Querier interface {
 	// Every source's value for one node; the caller picks the effective one
 	// with the same precedence as v_asset_fields_effective.
 	ListAssetFields(ctx context.Context, nodeID int64) ([]AssetField, error)
+	ListAssetFrameRates(ctx context.Context, nodeIds string) ([]ListAssetFrameRatesRow, error)
+	ListAssetPlaceNames(ctx context.Context, nodeIds string) ([]ListAssetPlaceNamesRow, error)
+	ListAssetTagNames(ctx context.Context, nodeIds string) ([]ListAssetTagNamesRow, error)
 	ListAssetTags(ctx context.Context, nodeID int64) ([]AssetTag, error)
 	// Backs GET /api/v1/users (admin-only). Used by the pairing UI's
 	// "Owned by" selector (when it lands -- today defaults to the creating
@@ -1586,6 +1589,11 @@ type Querier interface {
 	// smart-search worker) of the given nodes; node_ids is a JSON array. Backs
 	// the qualityScore field of the asset list and detail DTOs.
 	ListQualityScores(ctx context.Context, nodeIds string) ([]ListQualityScoresRow, error)
+	// Batched per-page reads behind the asset list's extra columns. Each takes
+	// the page's node ids as a JSON array.
+	// Every source's rating and label; the caller picks the effective one with
+	// fields.Effective, as GET /api/v1/assets/{id}/fields does.
+	ListRatingLabelFields(ctx context.Context, nodeIds string) ([]AssetField, error)
 	ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJob, error)
 	// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
 	// node id order after after_id, whose current full_hash is only

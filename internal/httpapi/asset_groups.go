@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -130,13 +128,7 @@ func uniqueKey(seen map[string]int, key string) string {
 	return key
 }
 
-// placeLabel is "city, country", leaving out a part the location lacks. A
-// country without a name shows as its code.
+// placeLabel is the group's "city, country" (shortPlace).
 func placeLabel(r sqlcgen.CountAssetGroupsRow) string {
-	country := r.Country
-	if country == "" {
-		country = r.CountryCode
-	}
-	parts := slices.DeleteFunc([]string{r.City, country}, func(s string) bool { return s == "" })
-	return strings.Join(parts, ", ")
+	return shortPlace(r.City, r.Country, r.CountryCode)
 }
