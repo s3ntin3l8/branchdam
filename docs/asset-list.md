@@ -17,11 +17,15 @@ Besides the asset's own record, each entry of `GET /api/v1/assets` (and of
 | `fps` | a video's frame rate; omitted when unknown |
 | `lensModel` | the lens's name; omitted when unknown |
 | `previewNodeId` | the live (`ACTIVE`/`HIDDEN`) video child over a `CONFIRMED` or `AUTO_ACCEPTED` `PROXY_OF` edge, such as a DJI `.LRF`; the lowest id of several. A preview plays it instead of the original. Omitted when there is none |
-| `previewClip` | `true` when the server has a preview clip for the video ([configuration](configuration.md#preview-clips)). Omitted otherwise |
 
 `durationSec`, `displayWidth` and `displayHeight` are also present where known.
 Single-asset and graph responses do not carry the fields in the table. Each is
 read with one query per page, so the cost does not grow with the page size.
+
+Every asset response, single-asset and graph ones included, carries
+`previewClip`: `true` when the server has a preview clip for the video
+([configuration](configuration.md#preview-clips)) and the asset is not
+`ARCHIVED`. It is omitted otherwise.
 
 ## Frame sets
 

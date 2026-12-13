@@ -16,7 +16,8 @@ import (
 
 // handlePreviewClip serves a node's preview clip with range support. Like
 // handleThumbnail it is registered on the mux and readable by any
-// authenticated browser principal.
+// authenticated browser principal. An ARCHIVED asset's clip is not served, as
+// /stream does not serve its original.
 func (s *Server) handlePreviewClip(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || s.thumbs == nil {
@@ -24,15 +25,16 @@ func (s *Server) handlePreviewClip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	node, err := s.db.Reader.GetMediaNodeByID(r.Context(), id)
-	if err != nil || node.PreviewClipState != thumbs.ClipReady {
+	if err != nil || !hasServablePreviewClip(node) {
 		http.NotFound(w, r)
 		return
 	}
 	f, err := os.Open(s.thumbs.ClipPath(node.NodeUuid))
 	if err != nil {
 		// As for thumbnails: only a file that is really gone (a restore
-		// without the cache directory) is generated again.
-		if errors.Is(err, fs.ErrNotExist) {
+		// without the cache directory) is generated again, and only for a
+		// live node, which the worker can claim.
+		if errors.Is(err, fs.ErrNotExist) && (node.LifecycleState == "ACTIVE" || node.LifecycleState == "HIDDEN") {
 			ictx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), thumbnailInvalidateTimeout)
 			defer cancel()
 			if err := s.db.InTx(ictx, func(q *sqlcgen.Queries) error {
@@ -57,6 +59,12 @@ func (s *Server) handlePreviewClip(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", `"`+node.NodeUuid+"-"+node.PreviewClipVersion+"-"+strconv.FormatInt(info.ModTime().UnixNano(), 10)+`"`)
 	w.Header().Set("Cache-Control", "private, no-cache")
 	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
+// hasServablePreviewClip is the one rule behind both the endpoint and the
+// asset DTO's previewClip field.
+func hasServablePreviewClip(n sqlcgen.MediaNode) bool {
+	return n.PreviewClipState == thumbs.ClipReady && n.LifecycleState != "ARCHIVED"
 }
 
 type previewStateCounts struct {

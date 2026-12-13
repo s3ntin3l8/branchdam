@@ -46,7 +46,6 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	syncpkg "github.com/s3ntin3l8/branchdam/internal/sync"
-	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
@@ -510,7 +509,7 @@ type assetDTO struct {
 	// until there is one. It changes when the thumbnail is regenerated.
 	ThumbVersion string `json:"thumbVersion,omitempty"`
 	// PreviewClip is true when GET /api/v1/assets/{id}/preview-clip has a
-	// clip to serve.
+	// clip to serve (never for an ARCHIVED asset).
 	PreviewClip bool `json:"previewClip,omitempty"`
 	// UploadedByUserID is the nullable attribution FK
 	// (media_nodes.uploaded_by_user_id, migration 00020). NULL = no
@@ -666,7 +665,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		IndexedAtUnix:     n.CreatedAt,
 		ThumbState:        n.ThumbState,
 		ThumbVersion:      n.ThumbVersion,
-		PreviewClip:       n.PreviewClipState == thumbs.ClipReady,
+		PreviewClip:       hasServablePreviewClip(n),
 	}
 	if n.SupersededBy.Valid {
 		v := n.SupersededBy.Int64

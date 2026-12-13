@@ -115,3 +115,57 @@ func TestPreviewClipRouteListAndStatus(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "PENDING", row.PreviewClipState)
 }
+
+func TestPreviewClipRouteByLifecycle(t *testing.T) {
+	database := openThumbnailTestDB(t)
+	ctx := context.Background()
+	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	srv := New(Deps{DB: database, Engine: graph.NewEngine(database, nil), Hub: sse.New(), Version: "test", ThumbCache: cache, agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey)})
+
+	ids := map[string]sqlcgen.MediaNode{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "clips", RootPath: "/clips", Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		for i, lifecycle := range []string{"ARCHIVED", "MISSING"} {
+			name := strings.ToLower(lifecycle) + ".mp4"
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198abcd-0000-7000-8000-00000000001%d", i), StorageLocationID: loc.ID,
+				FilePath: "/clips/" + name, FileName: name, FileExt: "mp4",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: lifecycle,
+			})
+			if err != nil {
+				return err
+			}
+			ids[lifecycle] = n
+			if _, err := q.SetPreviewClipState(ctx, sqlcgen.SetPreviewClipStateParams{
+				ID: n.ID, FromState: "NONE", State: "READY", Version: "1",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	get := func(path string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+		return rr
+	}
+
+	archived := ids["ARCHIVED"]
+	require.NoError(t, os.MkdirAll(filepath.Dir(cache.ClipPath(archived.NodeUuid)), 0o755))
+	require.NoError(t, os.WriteFile(cache.ClipPath(archived.NodeUuid), []byte("0123456789"), 0o600))
+	assert.Equal(t, http.StatusNotFound, get(fmt.Sprintf("/api/v1/assets/%d/preview-clip", archived.ID)).Code)
+	rr := get(fmt.Sprintf("/api/v1/assets/%d", archived.ID))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.NotContains(t, rr.Body.String(), `"previewClip"`)
+
+	// The worker cannot claim a missing node, so a read miss leaves it READY.
+	missing := ids["MISSING"]
+	assert.Equal(t, http.StatusNotFound, get(fmt.Sprintf("/api/v1/assets/%d/preview-clip", missing.ID)).Code)
+	row, err := database.Reader.GetMediaNodeByID(ctx, missing.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "READY", row.PreviewClipState)
+}

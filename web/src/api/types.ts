@@ -205,7 +205,7 @@ export interface Asset {
   previewNodeId?: number;
   lensModel?: string;
   // previewClip: the server has a short low-resolution clip of the video
-  // (GET /assets/{id}/preview-clip); absent when not.
+  // (GET /assets/{id}/preview-clip); absent when not, and for an ARCHIVED asset.
   previewClip?: boolean;
   // The fields below are set by the asset list (and collection assets) only.
   // durationSeconds is null for a still.
