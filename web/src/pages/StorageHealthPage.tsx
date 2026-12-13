@@ -381,7 +381,7 @@ function StorageLocationEditForm({ loc, onClose }: { loc: StorageLocationHealth;
       <FieldRow
         label="Sweep interval (seconds)"
         source={isOverridden(loc, "sweepIntervalSecs") ? "override" : "config"}
-        doc={SWEEP_INTERVAL_DOC}
+        doc={watchSweepUnused ? undefined : SWEEP_INTERVAL_DOC}
         readOnlyReason={watchSweepReason}
         pendingRestart
       >

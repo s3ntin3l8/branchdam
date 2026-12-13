@@ -537,7 +537,7 @@ describe("StorageHealthPage", () => {
     }
     const interval = screen.getByLabelText("Sweep interval (seconds)");
     expect(interval).toBeDisabled();
-    expect(interval).toHaveAccessibleDescription(expect.stringContaining(reason));
+    expect(interval).toHaveAccessibleDescription(reason);
     // The override stays visible and clearable; no work is done twice here.
     expect(screen.getByRole("switch", { name: "Periodic sweep" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Reset to config" })).toBeEnabled();
