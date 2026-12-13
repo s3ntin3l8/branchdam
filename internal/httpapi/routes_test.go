@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1352,6 +1353,30 @@ func TestGetAssetCaptureTimeMetadata(t *testing.T) {
 				t.Errorf("%s = %s, want %q", key, raw, want)
 			}
 		}
+	}
+
+	// The list reports the source only on the row that has one. Raw maps, so
+	// an omitted key differs from an empty value.
+	rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/assets", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("list assets: %d %s", rr.Code, rr.Body)
+	}
+	var list struct {
+		Assets []map[string]json.RawMessage `json:"assets"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]string{}
+	for _, a := range list.Assets {
+		if _, ok := a["indexedAtUnix"]; !ok {
+			t.Errorf("list row %s has no indexedAtUnix", a["fileName"])
+		}
+		sources[string(a["fileName"])] = string(a["captureTimeSource"])
+	}
+	want := map[string]string{`"capture-false.jpg"`: "", `"capture-true.jpg"`: `"exif_local"`}
+	if !maps.Equal(sources, want) {
+		t.Errorf("list captureTimeSource = %v, want %v", sources, want)
 	}
 }
 

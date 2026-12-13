@@ -49,6 +49,14 @@ WHERE node_id IN (
     WHERE lifecycle_state = 'ARCHIVED' AND superseded_by IS NOT NULL
 );
 
+-- name: ListNodeMetadataValuesByKey :many
+-- One internal metadata value per node, for the given nodes; node_ids is a
+-- JSON array. Backs the captureTimeSource field of the asset list.
+SELECT node_id, value
+FROM node_metadata
+WHERE source = 'internal' AND key = sqlc.arg(key)
+  AND node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
+
 -- name: ListQualityScores :many
 -- The combined quality score (internal quality:score, 0-100, written by the
 -- smart-search worker) of the given nodes; node_ids is a JSON array. Backs

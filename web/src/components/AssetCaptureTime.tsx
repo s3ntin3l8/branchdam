@@ -2,22 +2,13 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { Asset, AssetDetail } from "../api/types";
 import { useMe, useSetCaptureClockOffset } from "../hooks/queries";
+import { captureTimeLabels } from "../lib/captureTimeLabels";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { isPreviewableVideo } from "../lib/videoMetadata";
 import NodePickerModal from "./NodePickerModal";
 
 const inputClass = "rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-neutral-100";
 const buttonClass = "rounded border border-neutral-700 px-2.5 py-1.5 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50";
-
-const captureTimeLabels = new Map([
-  ["exif_offset", "Camera time with zone"],
-  ["exif_local", "Camera local time"],
-  ["sony_xml", "Sony clip metadata"],
-  ["keys", "QuickTime Keys"],
-  ["xmp", "XMP"],
-  ["quicktime_utc", "QuickTime UTC"],
-  ["quicktime_utc_end", "QuickTime UTC (end of recording, corrected)"],
-]);
 
 const captureZoneLabels = new Map([
   ["gps", "from GPS"],

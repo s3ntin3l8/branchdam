@@ -1496,6 +1496,9 @@ type Querier interface {
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error)
+	// One internal metadata value per node, for the given nodes; node_ids is a
+	// JSON array. Backs the captureTimeSource field of the asset list.
+	ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)

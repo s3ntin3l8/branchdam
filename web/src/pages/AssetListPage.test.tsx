@@ -619,7 +619,7 @@ describe("AssetListPage columns", () => {
     vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
-      assets: [baseAsset({ fastHash: "abc123", capturedAtUnix: 1_700_000_000, indexedAtUnix: 1_700_000_060, qualityScore: 87.5 })],
+      assets: [baseAsset({ fastHash: "abc123", capturedAtUnix: 1_700_000_000, captureTimeSource: "exif_local", indexedAtUnix: 1_700_000_060, qualityScore: 87.5 })],
       total: 1,
     });
     function CurrentSearch() {
@@ -639,9 +639,15 @@ describe("AssetListPage columns", () => {
     expect(screen.queryByText("INDEXED_FULL")).not.toBeInTheDocument();
   });
 
+  it("names the capture-time source in the Captured cell's tooltip", async () => {
+    await renderList();
+    expect(screen.getByTitle("Camera local time")).toHaveAttribute("datetime", "2023-11-14T22:13:20.000Z");
+  });
+
   it("shows the hidden columns when picked", async () => {
     await renderList();
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    expect(screen.getByRole("checkbox", { name: "Indexed" })).not.toBeChecked();
     for (const name of ["Indexed", "Type", "Tier status", "Fast Hash"]) {
       await userEvent.click(screen.getByRole("checkbox", { name }));
     }
