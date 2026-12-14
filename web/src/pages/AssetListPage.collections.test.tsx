@@ -137,10 +137,10 @@ describe("AssetListPage smart collections", () => {
   it("resolves all matching IDs from the collection and adds 750 in batches of 500 and 250", async () => {
     const assets = Array.from({ length: 750 }, (_, i) => listedAsset(i + 1));
     vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE, { ...LISBON, includedCount: 1 }] });
-    vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => ({
-      assets: assets.slice(offset, offset + limit),
-      total: assets.length,
-    }));
+    vi.mocked(api.listAssets).mockImplementation(async ({ limit = 50, offset = 0, stack } = {}) => {
+      const rows = stack === false ? assets : assets.slice(0, 1);
+      return { assets: rows.slice(offset, offset + limit), total: rows.length };
+    });
     renderAt("/assets?location=Lisbon&collection=4");
     await screen.findByText("Collection: Lisbon");
     await selectPage();
@@ -149,7 +149,10 @@ describe("AssetListPage smart collections", () => {
     await userEvent.selectOptions(picker.getByLabelText("Collection"), "5");
     await userEvent.click(picker.getByRole("button", { name: "Add" }));
     expect(await screen.findByText("Included 750 assets in Trams.")).toBeInTheDocument();
-    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ collection: 4, location: "Lisbon", limit: 500, offset: 500 }));
+    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ collection: 4, stack: false, limit: 1 }));
+    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({
+      collection: 4, location: "Lisbon", stack: false, limit: 500, offset: 500,
+    }));
     expect(vi.mocked(api.updateCollectionItems).mock.calls).toEqual([
       [5, { add: assets.slice(0, 500).map(({ id }) => id) }],
       [5, { add: assets.slice(500).map(({ id }) => id) }],
