@@ -283,11 +283,20 @@ SELECT e.id, e.source_node_id, e.target_node_id,
 FROM media_edges e
 JOIN media_nodes s ON s.id = e.source_node_id
 JOIN media_nodes t ON t.id = e.target_node_id
-WHERE e.is_active = 1
+WHERE e.id > ?1
+  AND e.is_active = 1
   AND e.resolver = 'filename_stem'
   AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+  AND (s.file_name LIKE 'TIMELAPSE_%' OR s.file_name LIKE 'PANO_%')
+  AND (t.file_name LIKE 'TIMELAPSE_%' OR t.file_name LIKE 'PANO_%')
 ORDER BY e.id
+LIMIT ?2
 `
+
+type ListActiveFilenameStemEdgesForSetRetireParams struct {
+	AfterID   int64
+	BatchSize int64
+}
 
 type ListActiveFilenameStemEdgesForSetRetireRow struct {
 	ID             int64
@@ -300,10 +309,10 @@ type ListActiveFilenameStemEdgesForSetRetireRow struct {
 }
 
 // Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
-// with both endpoints' file paths and names, used by the one-off cross-set
-// retirement pass. Human CONFIRMED/REJECTED edges are excluded.
-func (q *Queries) ListActiveFilenameStemEdgesForSetRetire(ctx context.Context) ([]ListActiveFilenameStemEdgesForSetRetireRow, error) {
-	rows, err := q.db.QueryContext(ctx, listActiveFilenameStemEdgesForSetRetire)
+// where both endpoints have a frame-set filename prefix, keyset-batched by id.
+// Human CONFIRMED/REJECTED edges are excluded.
+func (q *Queries) ListActiveFilenameStemEdgesForSetRetire(ctx context.Context, arg ListActiveFilenameStemEdgesForSetRetireParams) ([]ListActiveFilenameStemEdgesForSetRetireRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveFilenameStemEdgesForSetRetire, arg.AfterID, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}

@@ -222,8 +222,8 @@ type FilenameStemResolver struct{}
 func (FilenameStemResolver) Name() string { return "filename_stem" }
 func (FilenameStemResolver) Tier() int    { return 2 }
 
-func isDifferentFrameSet(a, b naming.FrameInfo) bool {
-	return a.Kind != b.Kind || a.Folder != b.Folder
+func isDifferentFrameSet(aPath string, a naming.FrameInfo, bPath string, b naming.FrameInfo) bool {
+	return a.Kind != b.Kind || a.Folder != b.Folder || filepath.Dir(aPath) != filepath.Dir(bPath)
 }
 
 func isCrossSetFramePair(aPath, aName, bPath, bName string) bool {
@@ -232,7 +232,7 @@ func isCrossSetFramePair(aPath, aName, bPath, bName string) bool {
 		return false
 	}
 	bInfo, bOK := frameInfoOf(bPath, bName)
-	return bOK && isDifferentFrameSet(aInfo, bInfo)
+	return bOK && isDifferentFrameSet(aPath, aInfo, bPath, bInfo)
 }
 
 func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
@@ -254,7 +254,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			continue
 		}
 		if childIsFrame {
-			if parentFrame, parentIsFrame := frameInfoOf(parent.FilePath, parent.FileName); parentIsFrame && isDifferentFrameSet(childFrame, parentFrame) {
+			if parentFrame, parentIsFrame := frameInfoOf(parent.FilePath, parent.FileName); parentIsFrame && isDifferentFrameSet(child.FilePath, childFrame, parent.FilePath, parentFrame) {
 				continue
 			}
 		}

@@ -975,9 +975,9 @@ type Querier interface {
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
 	// Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
-	// with both endpoints' file paths and names, used by the one-off cross-set
-	// retirement pass. Human CONFIRMED/REJECTED edges are excluded.
-	ListActiveFilenameStemEdgesForSetRetire(ctx context.Context) ([]ListActiveFilenameStemEdgesForSetRetireRow, error)
+	// where both endpoints have a frame-set filename prefix, keyset-batched by id.
+	// Human CONFIRMED/REJECTED edges are excluded.
+	ListActiveFilenameStemEdgesForSetRetire(ctx context.Context, arg ListActiveFilenameStemEdgesForSetRetireParams) ([]ListActiveFilenameStemEdgesForSetRetireRow, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)

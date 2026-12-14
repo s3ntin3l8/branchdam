@@ -40,8 +40,20 @@ func TestFilenameStemNoCrossSetMatch(t *testing.T) {
 	pano1b := seedAndResolve("/storage/archive/2026/08/panorama_AC003_001_0007", "PANO_0002.DNG", "dng", at1.Add(time.Second))
 	pano2a := seedAndResolve("/storage/archive/2026/08/panorama_AC003_001_0008", "PANO_0001.DNG", "dng", at2)
 	pano2b := seedAndResolve("/storage/archive/2026/08/panorama_AC003_001_0008", "PANO_0002.DNG", "dng", at2.Add(time.Second))
+	// Same card folder number in a different parent directory is still a distinct set.
+	pano3a := seedAndResolve("/storage/archive/2026/09/panorama_AC003_001_0007", "PANO_0001.DNG", "dng", at2.Add(24*time.Hour))
+	pano3b := seedAndResolve("/storage/archive/2026/09/panorama_AC003_001_0007", "PANO_0002.DNG", "dng", at2.Add(24*time.Hour+time.Second))
+	// Bare raw card folders (no <kind>_<model>_ prefix).
+	raw1a := seedAndResolve("/ingest/001_0022", "TIMELAPSE_0002.DNG", "dng", at1)
+	raw1b := seedAndResolve("/ingest/001_0022", "TIMELAPSE_0003.DNG", "dng", at1.Add(time.Second))
+	raw2a := seedAndResolve("/ingest/001_0023", "TIMELAPSE_0002.DNG", "dng", at2)
+	raw2b := seedAndResolve("/ingest/001_0023", "TIMELAPSE_0003.DNG", "dng", at2.Add(time.Second))
 
-	allFrames := []sqlcgen.MediaNode{tl1a, tl1b, tl2a, tl2b, pano1a, pano1b, pano2a, pano2b}
+	allFrames := []sqlcgen.MediaNode{
+		tl1a, tl1b, tl2a, tl2b,
+		pano1a, pano1b, pano2a, pano2b, pano3a, pano3b,
+		raw1a, raw1b, raw2a, raw2b,
+	}
 	for _, n := range allFrames {
 		if _, _, err := engine.ResolveAndCommit(ctx, asGraphNode(n)); err != nil {
 			t.Fatalf("ResolveAndCommit(%s): %v", n.FilePath, err)
@@ -67,6 +79,10 @@ func TestFilenameStemNoCrossSetMatch(t *testing.T) {
 	assertNoCrossSetEdge(tl1b, tl2b)
 	assertNoCrossSetEdge(pano1a, pano2a)
 	assertNoCrossSetEdge(pano1b, pano2b)
+	assertNoCrossSetEdge(pano1a, pano3a)
+	assertNoCrossSetEdge(pano1b, pano3b)
+	assertNoCrossSetEdge(raw1a, raw2a)
+	assertNoCrossSetEdge(raw1b, raw2b)
 
 	assertFrameOf := func(first, second sqlcgen.MediaNode) {
 		t.Helper()
@@ -87,6 +103,9 @@ func TestFilenameStemNoCrossSetMatch(t *testing.T) {
 	assertFrameOf(tl2a, tl2b)
 	assertFrameOf(pano1a, pano1b)
 	assertFrameOf(pano2a, pano2b)
+	assertFrameOf(pano3a, pano3b)
+	assertFrameOf(raw1a, raw1b)
+	assertFrameOf(raw2a, raw2b)
 
 	// Positive control: a developed export outside any set folder still matches
 	// by filename_stem.
@@ -132,13 +151,15 @@ func TestRetireCrossSetStemEdges(t *testing.T) {
 	tl2 := seed("/storage/archive/2026/08/timelapse_AC003_001_0023", "TIMELAPSE_0001.DNG", "dng", at2)
 	pano1 := seed("/storage/archive/2026/08/panorama_AC003_001_0007", "PANO_0001.DNG", "dng", at1)
 	pano2 := seed("/storage/archive/2026/08/panorama_AC003_001_0008", "PANO_0001.DNG", "dng", at2)
+	panoSameNum := seed("/storage/archive/2026/09/panorama_AC003_001_0007", "PANO_0001.DNG", "dng", at2.Add(24*time.Hour))
+	tl1Jpg := seed("/storage/archive/2026/08/timelapse_AC003_001_0022", "TIMELAPSE_0001.JPG", "jpg", at1)
 	raw1 := seed("/ingest/001_0022", "TIMELAPSE_0002.DNG", "dng", at1)
 	raw2 := seed("/ingest/001_0023", "TIMELAPSE_0002.DNG", "dng", at2)
 	rej1 := seed("/ingest/001_0022", "TIMELAPSE_0003.DNG", "dng", at1)
 	rej2 := seed("/ingest/001_0023", "TIMELAPSE_0003.DNG", "dng", at2)
 	export := seed("/storage/exports", "TIMELAPSE_0001.jpg", "jpg", at1)
 
-	var idNeedsReview, idAutoAccepted, idConfirmed, idRejected, idLegit int64
+	var idNeedsReview, idAutoAccepted, idSameNum, idSameSetSibling, idConfirmed, idRejected, idLegit int64
 	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		insert := func(src, dst int64, rel, state string, conf float64) (int64, error) {
 			e, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
@@ -158,6 +179,12 @@ func TestRetireCrossSetStemEdges(t *testing.T) {
 			return err
 		}
 		if idAutoAccepted, err = insert(pano1.ID, pano2.ID, "DERIVED_FROM", "AUTO_ACCEPTED", 0.90); err != nil {
+			return err
+		}
+		if idSameNum, err = insert(pano1.ID, panoSameNum.ID, "DERIVED_FROM", "NEEDS_REVIEW", 0.70); err != nil {
+			return err
+		}
+		if idSameSetSibling, err = insert(tl1.ID, tl1Jpg.ID, "DERIVED_FROM", "AUTO_ACCEPTED", 0.90); err != nil {
 			return err
 		}
 		if idConfirmed, err = insert(raw1.ID, raw2.ID, "DERIVED_FROM", "NEEDS_REVIEW", 0.70); err != nil {
@@ -188,6 +215,8 @@ func TestRetireCrossSetStemEdges(t *testing.T) {
 		}{
 			{tl2.ID, "NEEDS_REVIEW"},
 			{pano2.ID, "LINKED"},
+			{panoSameNum.ID, "NEEDS_REVIEW"},
+			{tl1Jpg.ID, "LINKED"},
 			{raw2.ID, "LINKED"},
 			{export.ID, "NEEDS_REVIEW"},
 		} {
@@ -206,8 +235,8 @@ func TestRetireCrossSetStemEdges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RetireCrossSetStemEdges: %v", err)
 	}
-	if retired != 2 {
-		t.Fatalf("retired = %d, want 2", retired)
+	if retired != 3 {
+		t.Fatalf("retired = %d, want 3", retired)
 	}
 
 	// Second call is a no-op (guarded + idempotent).
@@ -233,6 +262,8 @@ func TestRetireCrossSetStemEdges(t *testing.T) {
 
 	assertEdge(idNeedsReview, 0, "NEEDS_REVIEW")
 	assertEdge(idAutoAccepted, 0, "AUTO_ACCEPTED")
+	assertEdge(idSameNum, 0, "NEEDS_REVIEW")
+	assertEdge(idSameSetSibling, 1, "AUTO_ACCEPTED")
 	assertEdge(idConfirmed, 1, "CONFIRMED")
 	assertEdge(idRejected, 1, "REJECTED")
 	assertEdge(idLegit, 1, "NEEDS_REVIEW")
@@ -250,6 +281,8 @@ func TestRetireCrossSetStemEdges(t *testing.T) {
 
 	assertStatus(tl2.ID, "UNLINKED")
 	assertStatus(pano2.ID, "UNLINKED")
+	assertStatus(panoSameNum.ID, "UNLINKED")
+	assertStatus(tl1Jpg.ID, "LINKED")
 	assertStatus(raw2.ID, "LINKED")
 	assertStatus(export.ID, "NEEDS_REVIEW")
 }
