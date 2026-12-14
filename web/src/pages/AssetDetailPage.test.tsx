@@ -1486,9 +1486,11 @@ describe("AssetDetailPage stepping through the list", () => {
   });
 
   it("wraps the stepper and page body in one root element so grid layout keeps them together", async () => {
-    renderStepping(101, 0);
+    const { container } = renderStepping(101, 0);
     const nav = await screen.findByRole("navigation", { name: "List navigation" });
     const loading = screen.getByText("Loading…");
+    expect(container.children).toHaveLength(2);
+    expect(nav.parentElement).not.toBe(container);
     expect(nav.parentElement).toBe(loading.parentElement);
     await heading("clip101.mp4");
   });
