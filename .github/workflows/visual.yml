@@ -57,3 +57,13 @@ jobs:
       timeout-minutes: 45
       # A main run judges drift (the PR it merged was health-gated already): the health gate is for pull requests.
       health-gate: ${{ github.event_name != 'push' }}
+      # A pull request renders only the scenes in its `visual-expect` marker plus the smoke set; without a marker, or
+      # when it changes the render harness, it renders everything. Pushes to main always render everything and
+      # drift-check them, which catches what a narrowed check left out.
+      narrow-prs: true
+      # Comma-separated scene names (a path here would select every scene on it). Each is in every narrowed check:
+      #   assets              the main list, with the app header and navigation (desktop and phone)
+      #   asset-detail        the most-used detail view: preview, metadata sections, lineage graph
+      #   audit-queue         a second primary destination, so a shared-layout break shows away from the asset list
+      #   assets-grid-mobile  the phone grid (phone only)
+      smoke-routes: assets,asset-detail,audit-queue,assets-grid-mobile
