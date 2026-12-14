@@ -624,10 +624,10 @@ function DetailMessage({
 export default function AssetDetailPage() {
   const { id } = useParams<{ id: string }>();
   return (
-    <>
+    <div>
       <ListStepper assetId={assetIdFrom(id)} />
       <AssetDetailPageForAsset key={id} id={id} />
-    </>
+    </div>
   );
 }
 
