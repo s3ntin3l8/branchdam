@@ -206,6 +206,20 @@ configuration has arrived.
 - Below 640 px wide: a fixed 3-column square grid.
 - The layout uses `displayWidth` and `displayHeight` from the list response,
   so it doesn't move when thumbnails load.
+- Expanded placement (laid out, not yet opened by anything in the app): the
+  expanded tile takes a band two target rows tall in place of its row, and the
+  rows above don't move. It keeps its aspect ratio and starts where it was,
+  moved left to fit, or sideways by up to the target height where that fits the
+  tiles before it better. Loading another page doesn't move it once its old row
+  is full. The tiles beside it keep reading order: the ones before it to its left in
+  the top half, then top right, bottom left and bottom right, cropped by at most
+  10 %, with space left empty rather than cropped further. Those before it
+  that don't fit on its left flow on in the same order, so they can end up to
+  its right or below it. A space narrower
+  than half the target height is closed. A tile too wide to leave that much
+  takes the full width. On the square grid it takes 2 x 2 cells from its own
+  column (the last two in the last column). Up and down arrows go to the
+  nearest tile in the next row or half of the band.
 
 ### Tile size
 

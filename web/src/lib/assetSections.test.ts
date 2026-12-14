@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AssetGroup } from "../api/types";
 import { anchorAt, anchorPosition, layoutSections, scrubberMarks, sectionName, sectionTitle } from "./assetSections";
+import { rowHeight } from "./justifiedLayout";
 
 const group = (key: string, offset: number, count: number): AssetGroup => ({ key, label: key, offset, count });
 const shape = { width: 1000, small: false, rowHeight: 180, aspect: 1.5, gap: 4, smallColumns: 3 };
@@ -58,6 +59,38 @@ describe("layoutSections", () => {
     const moved = after[1].rows.filter((r) => r.tiles[0].index <= anchor.index).at(-1)!;
     expect(anchorPosition(after, anchor)).toBeCloseTo(after[1].top + 36 + moved.top + 5, 6);
     expect(anchorPosition(after, { key: "gone", index: 0, delta: 0 })).toBeUndefined();
+  });
+});
+
+describe("layoutSections with an expanded tile", () => {
+  const groups = [group("a", 0, 30), group("b", 30, 30), group("c", 60, 30)];
+
+  it("changes only that section, whose height includes the band", () => {
+    for (const small of [false, true]) {
+      const cache = new Map();
+      const plain = layoutSections(groups, new Map(), { ...shape, small }, cache);
+      const open = layoutSections(groups, new Map(), { ...shape, small }, cache, { key: "b", index: 4 });
+      expect(open.boxes[0].rows).toBe(plain.boxes[0].rows);
+      expect(open.boxes[2].rows).toBe(plain.boxes[2].rows);
+      expect(open.boxes[1].rows).not.toEqual(plain.boxes[1].rows);
+      const last = open.boxes[1].rows.at(-1)!;
+      expect(open.boxes[1].height).toBeCloseTo(36 + last.top + rowHeight(last.tiles), 6);
+      expect(open.boxes[1].height).toBeGreaterThan(plain.boxes[1].height);
+      expect(open.boxes[2].top).toBeCloseTo(open.boxes[1].top + open.boxes[1].height + 12, 6);
+      expect(open.rowCount).toBe(open.boxes.reduce((sum, box) => sum + box.rows.length, 0));
+      // The cached expanded section isn't returned once nothing is expanded.
+      expect(layoutSections(groups, new Map(), { ...shape, small }, cache).boxes[1].rows).toEqual(plain.boxes[1].rows);
+    }
+  });
+
+  it("keeps an anchor below the band", () => {
+    const { boxes } = layoutSections(groups, new Map(), shape, new Map(), { key: "b", index: 4 });
+    const band = boxes[1].rows.findIndex((r) => r.tiles.some((t) => t.left !== undefined));
+    const row = boxes[1].rows[band + 1];
+    const y = boxes[1].top + 36 + row.top + 5;
+    const anchor = anchorAt(boxes, y)!;
+    expect(anchor.index).toBe(row.tiles[0].index);
+    expect(anchorPosition(boxes, anchor)).toBeCloseTo(y, 6);
   });
 });
 

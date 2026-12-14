@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { justifiedLayout, squareLayout, type LayoutTile } from "./justifiedLayout";
+import { clampAspect, justifiedLayout, rowHeight, squareLayout, type LayoutTile } from "./justifiedLayout";
 
 const GAP = 4;
 const rowWidth = (row: LayoutTile[]) => row.reduce((sum, t) => sum + t.width, 0) + GAP * (row.length - 1);
@@ -65,5 +65,177 @@ describe("squareLayout", () => {
     const rows = squareLayout(7, 308, 3, GAP);
     expect(rows.map((row) => row.length)).toEqual([3, 3, 1]);
     expect(rows.flat().every((t) => t.width === 100 && t.height === 100)).toBe(true);
+  });
+});
+
+const T = 180;
+const BAND = 2 * T + GAP;
+const of = (...aspects: number[]) => aspects.map((aspect) => ({ aspect }));
+const many = (count: number, aspect = 1.5) => of(...Array<number>(count).fill(aspect));
+const bandOf = (rows: LayoutTile[][], index: number) => rows.findIndex((row) => row.some((t) => t.index === index && t.left !== undefined));
+const boxes = (row: LayoutTile[]) => row.map((t) => [t.index, Math.round(t.left!), t.top]);
+
+// Every item once and in order, inside the container, without overlap.
+function check(rows: LayoutTile[][], items: { aspect?: number }[], width: number, expanded: number) {
+  expect(rows.flat().map((t) => t.index)).toEqual(items.map((_, i) => i));
+  const band = rows[bandOf(rows, expanded)];
+  for (const a of band) {
+    expect(a.left!).toBeGreaterThanOrEqual(-0.001);
+    expect(a.left! + a.width).toBeLessThanOrEqual(width + 0.001);
+    for (const b of band) {
+      if (a === b) continue;
+      const apart = a.left! + a.width <= b.left! + 0.001 || b.left! + b.width <= a.left! + 0.001;
+      expect(apart || a.top! + a.height <= b.top! || b.top! + b.height <= a.top!).toBe(true);
+    }
+    if (a.index !== expanded) {
+      expect(a.height).toBe(T);
+      const natural = clampAspect(items[a.index].aspect) * T;
+      expect(Math.abs(a.width / natural - 1)).toBeLessThanOrEqual(0.1 + 1e-9);
+    }
+  }
+}
+
+describe("justifiedLayout with an expanded tile", () => {
+  const items = many(30);
+  const plain = justifiedLayout(items, 1200, T, GAP);
+  const perRow = plain[0].length;
+
+  it("returns the usual layout for an index outside the list", () => {
+    expect(justifiedLayout(items, 1200, T, GAP, 30)).toEqual(plain);
+    expect(justifiedLayout(items, 1200, T, GAP, -1)).toEqual(plain);
+  });
+
+  it("leaves the rows above unchanged and makes the band two rows tall", () => {
+    const expanded = 2 * perRow + 1;
+    const rows = justifiedLayout(items, 1200, T, GAP, expanded);
+    expect(rows.slice(0, 2)).toEqual(plain.slice(0, 2));
+    expect(bandOf(rows, expanded)).toBe(2);
+    expect(rowHeight(rows[2])).toBe(BAND);
+    const tile = rows[2].find((t) => t.index === expanded)!;
+    expect([tile.width, tile.height]).toEqual([1.5 * BAND, BAND]);
+  });
+
+  it("places a tile at the left edge, in the middle and at the right edge", () => {
+    for (const column of [0, 1, perRow - 1]) {
+      const expanded = perRow + column;
+      const rows = justifiedLayout(items, 1200, T, GAP, expanded);
+      check(rows, items, 1200, expanded);
+      const band = rows[1];
+      const tile = band.find((t) => t.index === expanded)!;
+      if (column === 0) expect(tile.left).toBe(0);
+      if (column === perRow - 1) expect(tile.left! + tile.width).toBeCloseTo(1200);
+      // Reading order: top left, top right, bottom left, bottom right.
+      const rank = (t: LayoutTile) => t.top! * 2 + (t.left! > tile.left! ? 1 : 0);
+      const others = band.filter((t) => t !== tile);
+      expect(others).toEqual([...others].sort((a, b) => rank(a) - rank(b) || a.left! - b.left!));
+    }
+  });
+
+  it("keeps the preceding tile to the left", () => {
+    const rows = justifiedLayout(items, 1200, T, GAP, 1);
+    const tile = rows[0].find((t) => t.index === 1)!;
+    expect(rows[0][0]).toMatchObject({ index: 0, left: 0, top: 0 });
+    expect(Math.abs(tile.left! - plain[0][1].width)).toBeLessThanOrEqual(T);
+  });
+
+  it("closes a space narrower than half a row", () => {
+    // 1:3 first leaves 60 px and a gap before the second tile.
+    const narrow = of(1 / 3, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5);
+    const rows = justifiedLayout(narrow, 1000, T, GAP, 1);
+    check(rows, narrow, 1000, 1);
+    expect(rows[0].find((t) => t.index === 1)!.left).toBe(0);
+  });
+
+  it("gives a panorama the full width, after the items before it", () => {
+    const wide = of(1.5, 1.5, 3, 1.5, 1.5, 1.5);
+    const rows = justifiedLayout(wide, 1000, T, GAP, 2);
+    expect(rows.flat().map((t) => t.index)).toEqual([0, 1, 2, 3, 4, 5]);
+    const band = rows[bandOf(rows, 2)];
+    expect(band).toEqual([{ index: 2, width: 1000, height: 1000 / 3, left: 0, top: 0 }]);
+  });
+
+  it("leaves the spaces partly empty when the items run out", () => {
+    const rows = justifiedLayout(many(2), 1200, T, GAP, 0);
+    expect(rows).toHaveLength(1);
+    expect(rowHeight(rows[0])).toBe(BAND);
+    expect(boxes(rows[0])).toEqual([[0, 0, 0], [1, 550, 0]]);
+    expect(rows[0][1].width).toBe(270);
+  });
+
+  it("never moves the tile, or what is left of it, once its row is full", () => {
+    const mix = Array.from({ length: 30 }, (_, i) => ({ aspect: [1.5, 0.667, 1.778, 1, 2.4][(i * 3) % 5] }));
+    for (const width of [700, 977, 1200, 1913]) {
+      const plainRows = justifiedLayout(mix, width, T, GAP);
+      for (const row of plainRows.slice(0, -1)) {
+        for (const { index } of row) {
+          const before = (count: number) => {
+            const band = justifiedLayout(mix.slice(0, count), width, T, GAP, index);
+            const tiles = band[band.findIndex((r) => r.some((t) => t.index === index))];
+            const left = tiles.find((t) => t.index === index)!.left!;
+            return { left, tiles: tiles.filter((t) => t.left! < left && t.top === 0) };
+          };
+          const full = before(mix.length);
+          // From the first item that closes the row.
+          for (let count = row.at(-1)!.index + 2; count < mix.length; count++) expect(before(count)).toEqual(full);
+        }
+      }
+    }
+  });
+
+  it("keeps a filled band where it is when items are appended", () => {
+    const short = justifiedLayout(items.slice(0, 20), 1200, T, GAP, 1);
+    const long = justifiedLayout(items, 1200, T, GAP, 1);
+    expect(long[0]).toEqual(short[0]);
+  });
+
+  it("holds its rules for any mix of shapes and widths", () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 250; n++) {
+      const mix = Array.from({ length: 1 + Math.floor(random() * 30) }, () => ({ aspect: 0.33 + random() ** 2 * 2.7 }));
+      const width = 640 + Math.floor(random() * 1300);
+      const expanded = Math.floor(random() * mix.length);
+      const before = justifiedLayout(mix, width, T, GAP);
+      const rows = justifiedLayout(mix, width, T, GAP, expanded);
+      check(rows, mix, width, expanded);
+      const r = before.findIndex((row) => row.some((t) => t.index === expanded));
+      expect(rows.slice(0, r)).toEqual(before.slice(0, r));
+
+      // A band with rows after it is filled, unless a space ran out before the end.
+      const band = bandOf(rows, expanded);
+      if (r === before.length - 1 || rows.length <= band + 2) continue;
+      const longer = justifiedLayout([...mix, ...many(10)], width, T, GAP, expanded);
+      expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
+    }
+  });
+});
+
+describe("squareLayout with an expanded tile", () => {
+  const places = (row: LayoutTile[]) => row.map((t) => [t.index, t.left, t.top, t.width]);
+
+  it("takes 2 x 2 cells from its own column", () => {
+    const rows = squareLayout(9, 308, 3, GAP, 3);
+    expect(rows.map((row) => rowHeight(row))).toEqual([100, 204, 100]);
+    expect(places(rows[1])).toEqual([[3, 0, 0, 204], [4, 208, 0, 100], [5, 208, 104, 100]]);
+    expect(rows.flat().map((t) => t.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("spans the last two columns from the last one", () => {
+    const rows = squareLayout(5, 308, 3, GAP, 2);
+    expect(places(rows[0])).toEqual([[0, 0, 0, 100], [1, 0, 104, 100], [2, 104, 0, 204]]);
+    expect(rows[1].map((t) => t.index)).toEqual([3, 4]);
+  });
+
+  it("places every item once with any number of columns", () => {
+    for (const columns of [1, 2, 3, 4]) {
+      for (let expanded = 0; expanded < 7; expanded++) {
+        const rows = squareLayout(7, 400, columns, GAP, expanded);
+        expect(rows.flat().map((t) => t.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      }
+    }
+  });
+
+  it("is unchanged for an index outside the list", () => {
+    expect(squareLayout(7, 308, 3, GAP, 7)).toEqual(squareLayout(7, 308, 3, GAP));
   });
 });
