@@ -1161,6 +1161,61 @@ printf '%s\n' '{"format":{"format_name":"wav","duration":"90.25"},"streams":[{"c
 	t.Fatalf("audio duration was not persisted: %+v", rows)
 }
 
+func TestScanAudioCoverArtSkipsVideoFields(t *testing.T) {
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+	// The cover is a video stream that ffprobe did not flag as an attached
+	// picture, which is how some embedded art is reported. It must not become
+	// dimensions or video production rows.
+	const probeJSON = `{"format":{"format_name":"mov,mp4,m4a","duration":"12.5","tags":{"timecode":"01:00:00:00"}},"streams":[{"codec_type":"video","codec_name":"mjpeg","width":640,"height":480,"pix_fmt":"yuvj420p","color_transfer":"bt709","bits_per_raw_sample":"8","r_frame_rate":"25/1","avg_frame_rate":"25/1","disposition":{"attached_pic":0}},{"codec_type":"audio","codec_name":"aac","channels":2,"sample_rate":"48000"}]}`
+	if err := os.WriteFile(filepath.Join(binDir, "ffprobe"), []byte("#!/bin/sh\nprintf '%s\\n' '"+probeJSON+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "voice.m4a")
+	writeFile(t, path, "audio with embedded cover")
+	database := openTestDB(t)
+	locationID := seedPipelineLocation(t, database, root)
+	deps := scanTestDeps(t, database, root, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-export", RootPath: root, Tier: "TIER2_EXPORTS"}
+
+	jobID, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+		t.Fatalf("scan job state = %q (last_error=%v)", job.State, job.LastError)
+	}
+	node := mustGetLiveNode(t, database, path)
+	rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		if row.Source == "ffprobe" {
+			got[row.Key] = row.Value
+		}
+	}
+	want := map[string]string{
+		"format_name": "mov,mp4,m4a", "duration_seconds": "12.5", "audio_codec": "aac",
+		"ffprobe:audio_channels": "2", "ffprobe:audio_sample_rate": "48000",
+		"ffprobe:start_timecode": "01:00:00:00",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ffprobe rows = %+v, want %+v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("metadata[%q] = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
 func TestScanProbesMXF(t *testing.T) {
 	binDir := t.TempDir()
 	callLog := filepath.Join(binDir, "ffprobe-call")

@@ -68,7 +68,9 @@ import (
 // whenever a change alters what a file yields (a new tag read, a new
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
-const Version = "4"
+//
+// 5 re-reads files so standalone audio already on disk gains its duration.
+const Version = "5"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.

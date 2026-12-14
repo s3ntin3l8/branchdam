@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
@@ -1202,11 +1203,17 @@ func exifMetadata(r Result) map[string]string {
 // ffprobeMetadata assembles the source='ffprobe' rows for a fresh node.
 // Structured fields only -- size_bytes is already a column, and RawJSON is
 // out of scope by design (#34).
+//
+// Standalone audio keeps the container and audio-stream rows (duration,
+// codecs, channels, sample rate, start timecode). A cover image is a video
+// stream to ffprobe; those picture and production fields are not stored,
+// so an embedded cover cannot give the file dimensions or a video grade.
 func ffprobeMetadata(r Result) map[string]string {
 	f := r.FFProbe
 	if f == nil {
 		return nil
 	}
+	picture := !mediatype.IsAudio(r.FileExt)
 	kv := make(map[string]string, 20)
 	if f.FormatName != "" {
 		kv["format_name"] = f.FormatName
@@ -1214,16 +1221,16 @@ func ffprobeMetadata(r Result) map[string]string {
 	if f.DurationSeconds != nil {
 		kv["duration_seconds"] = strconv.FormatFloat(*f.DurationSeconds, 'f', -1, 64)
 	}
-	if f.VideoCodec != "" {
+	if picture && f.VideoCodec != "" {
 		kv["video_codec"] = f.VideoCodec
 	}
 	if f.AudioCodec != "" {
 		kv["audio_codec"] = f.AudioCodec
 	}
-	if f.Width > 0 {
+	if picture && f.Width > 0 {
 		kv["width"] = strconv.Itoa(f.Width)
 	}
-	if f.Height > 0 {
+	if picture && f.Height > 0 {
 		kv["height"] = strconv.Itoa(f.Height)
 	}
 	// Video production fields (#741), under stable "ffprobe:" keys
@@ -1236,26 +1243,28 @@ func ffprobeMetadata(r Result) map[string]string {
 			kv[key] = v
 		}
 	}
-	if f.FPS != nil {
+	if picture && f.FPS != nil {
 		// Three decimals: 30000/1001 reads "29.97", which is how an editor
 		// names it; the exact rationals are ffprobe:avg_frame_rate and
 		// ffprobe:frame_rate.
 		kv[probe.FFProbeKeyFPS] = strconv.FormatFloat(math.Round(*f.FPS*1000)/1000, 'f', -1, 64)
 	}
-	set(probe.FFProbeKeyFrameRate, f.FrameRate)
-	set(probe.FFProbeKeyAvgFrameRate, f.AvgFrameRate)
+	if picture {
+		set(probe.FFProbeKeyFrameRate, f.FrameRate)
+		set(probe.FFProbeKeyAvgFrameRate, f.AvgFrameRate)
+		if f.Rotation != nil {
+			kv[probe.FFProbeKeyRotation] = strconv.Itoa(*f.Rotation)
+		}
+		set(probe.FFProbeKeyColorTransfer, f.ColorTransfer)
+		set(probe.FFProbeKeyColorPrimaries, f.ColorPrimaries)
+		set(probe.FFProbeKeyColorSpace, f.ColorSpace)
+		set(probe.FFProbeKeyPixFmt, f.PixFmt)
+		if f.BitDepth > 0 {
+			kv[probe.FFProbeKeyBitDepth] = strconv.Itoa(f.BitDepth)
+		}
+		set(probe.FFProbeKeyHDR, f.HDR())
+	}
 	set(probe.FFProbeKeyStartTimecode, f.StartTimecode)
-	if f.Rotation != nil {
-		kv[probe.FFProbeKeyRotation] = strconv.Itoa(*f.Rotation)
-	}
-	set(probe.FFProbeKeyColorTransfer, f.ColorTransfer)
-	set(probe.FFProbeKeyColorPrimaries, f.ColorPrimaries)
-	set(probe.FFProbeKeyColorSpace, f.ColorSpace)
-	set(probe.FFProbeKeyPixFmt, f.PixFmt)
-	if f.BitDepth > 0 {
-		kv[probe.FFProbeKeyBitDepth] = strconv.Itoa(f.BitDepth)
-	}
-	set(probe.FFProbeKeyHDR, f.HDR())
 	if f.AudioChannels > 0 {
 		kv[probe.FFProbeKeyAudioChannels] = strconv.Itoa(f.AudioChannels)
 	}

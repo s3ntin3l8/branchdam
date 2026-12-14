@@ -73,9 +73,11 @@ type Result struct {
 	// exiftool output this pass" (refreshEmbeddedTags).
 	ExifProbed bool
 
-	// FFProbe holds the parsed video-stream probe for this file; nil when the
-	// file isn't a video, ffprobe is absent, or probing failed. Persisted as
-	// node_metadata rows with source='ffprobe'. RawJSON is deliberately not
+	// FFProbe holds the parsed stream probe for this file; nil when the file
+	// is neither video nor audio, ffprobe is absent, or probing failed.
+	// Persisted as node_metadata rows with source='ffprobe'. An audio file
+	// keeps duration and audio-stream rows only: a cover image is not stored
+	// as dimensions or video production fields. RawJSON is deliberately not
 	// persisted (#34).
 	FFProbe *probe.FFProbeResult
 
