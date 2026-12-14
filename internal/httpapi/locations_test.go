@@ -760,7 +760,7 @@ func TestListAssetsAltitudeFilters(t *testing.T) {
 
 func TestLocationPointsInputMatchesListAssetsInput(t *testing.T) {
 	excluded := map[string]bool{
-		"limit": true, "offset": true, "sort": true, "groupBy": true, "tzOffsetMin": true,
+		"limit": true, "offset": true, "sort": true, "groupBy": true, "tzOffsetMin": true, "stack": true,
 	}
 	listType := reflect.TypeFor[ListAssetsInput]()
 	ptsType := reflect.TypeFor[ListLocationPointsInput]()

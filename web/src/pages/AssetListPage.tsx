@@ -398,7 +398,7 @@ function AssetList() {
     sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
   };
   const mapEnabled = config.data?.map?.enabled === true;
-  const mapFilterQuery = assetFilterQuery({ ...filterQuery, sort: undefined }).toString();
+  const mapFilterQuery = assetFilterQuery({ ...filterQuery, sort: undefined, stack: undefined }).toString();
   const showOnMapTo = mapFilterQuery ? `/map?${mapFilterQuery}` : "/map";
   const tzOffsetMin = -new Date().getTimezoneOffset();
   const sectionParams: AssetListParams | undefined = groupBy && !invalidDuration && !awaitingDefaults ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
