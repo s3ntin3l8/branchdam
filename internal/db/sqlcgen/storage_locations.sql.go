@@ -207,13 +207,19 @@ func (q *Queries) ListLargestLiveNodesByLocation(ctx context.Context, storageLoc
 
 const listLiveExtStatsByLocation = `-- name: ListLiveExtStatsByLocation :many
 SELECT
-    CAST(lower(file_ext) AS TEXT) AS file_ext,
+    CAST(CASE
+        WHEN lower(file_name) LIKE '%.dam.json' THEN 'dam.json'
+        ELSE lower(file_ext)
+    END AS TEXT) AS file_ext,
     CAST(COUNT(*) AS INTEGER) AS node_count,
     CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) AS total_bytes
 FROM media_nodes
 WHERE storage_location_id = ?1
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
-GROUP BY lower(file_ext)
+GROUP BY CASE
+    WHEN lower(file_name) LIKE '%.dam.json' THEN 'dam.json'
+    ELSE lower(file_ext)
+END
 `
 
 type ListLiveExtStatsByLocationRow struct {
@@ -252,6 +258,7 @@ SELECT
     CAST(COALESCE(SUM(CASE WHEN lifecycle_state IN ('ACTIVE','HIDDEN') THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS indexed_bytes,
     CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS trashed_bytes
 FROM media_nodes
+WHERE lifecycle_state <> 'ARCHIVED'
 GROUP BY storage_location_id
 `
 

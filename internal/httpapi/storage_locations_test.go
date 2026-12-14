@@ -851,6 +851,7 @@ func TestStorageLocationStats(t *testing.T) {
 	idProxy := seedTestNodeForStats(t, srv, loc1, "px1.lrf", "lrf", 300, "ACTIVE")
 	_ = seedTestNodeForStats(t, srv, loc1, "s1.xmp", "xmp", 20, "ACTIVE")
 	idProj := seedTestNodeForStats(t, srv, loc1, "edit.drp", "drp", 400, "ACTIVE")
+	_ = seedTestNodeForStats(t, srv, loc1, "shoot.dam.json", "json", 150, "ACTIVE")
 
 	// Non-live nodes on loc1.
 	seedTestNodeForStats(t, srv, loc1, "miss1.jpg", "jpg", 700, "MISSING")
@@ -884,7 +885,7 @@ func TestStorageLocationStats(t *testing.T) {
 		{Kind: "video", Count: 1, Bytes: 5000},
 		{Kind: "proxy", Count: 1, Bytes: 300},
 		{Kind: "sidecar", Count: 1, Bytes: 20},
-		{Kind: "project", Count: 1, Bytes: 400},
+		{Kind: "project", Count: 2, Bytes: 550},
 	}
 	if !slices.Equal(got.Kinds, wantKinds) {
 		t.Errorf("kinds = %+v, want %+v", got.Kinds, wantKinds)
