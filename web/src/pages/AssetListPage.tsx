@@ -1066,8 +1066,11 @@ function AssetList() {
 
   const filterCardRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const belowToolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarVisible, setToolbarVisible] = useState(false);
   const [toolbarFiltersOpen, setToolbarFiltersOpen] = useState(false);
+  const prevToolbarVisibleRef = useRef(toolbarVisible);
+  const prevStickyGapRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = filterCardRef.current;
@@ -1086,6 +1089,31 @@ function AssetList() {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    const card = filterCardRef.current;
+    const below = belowToolbarRef.current;
+    if (!card || !below) return;
+
+    const scroller = scrollParentOf(card);
+    const cardRect = card.getBoundingClientRect();
+    if (cardRect.height > 0 && !toolbarVisible) {
+      const rootTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+      if (cardRect.bottom <= rootTop) {
+        setToolbarVisible(true);
+      }
+    }
+
+    const gap = below.offsetTop - (card.offsetTop + card.offsetHeight);
+    if (prevStickyGapRef.current !== null && toolbarVisible !== prevToolbarVisibleRef.current) {
+      const delta = gap - prevStickyGapRef.current;
+      if (delta !== 0) {
+        scroller.scrollTop += delta;
+      }
+    }
+    prevToolbarVisibleRef.current = toolbarVisible;
+    prevStickyGapRef.current = gap;
+  }, [toolbarVisible, someSelected, isLoading]);
 
   useEffect(() => {
     if (!toolbarFiltersOpen) return;
@@ -1983,16 +2011,19 @@ function AssetList() {
                       </button>
                     </span>
                   ))}
-                  {activeFilters.length > MAX_TOOLBAR_CHIPS && (
-                    <button
-                      type="button"
-                      onClick={() => setToolbarFiltersOpen(true)}
-                      aria-label={`${activeFilters.length - MAX_TOOLBAR_CHIPS} more active filters`}
-                      className="shrink-0 rounded-full border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-700"
-                    >
-                      +{activeFilters.length - MAX_TOOLBAR_CHIPS}
-                    </button>
-                  )}
+                  {activeFilters.length > MAX_TOOLBAR_CHIPS && (() => {
+                    const hiddenCount = activeFilters.length - MAX_TOOLBAR_CHIPS;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setToolbarFiltersOpen(true)}
+                        aria-label={`${hiddenCount} more active ${hiddenCount === 1 ? "filter" : "filters"}`}
+                        className="shrink-0 rounded-full border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-700"
+                      >
+                        +{hiddenCount}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2053,8 +2084,33 @@ function AssetList() {
                 <section
                   id="toolbar-more-filters"
                   aria-label="More filters"
-                  className="absolute inset-x-0 top-full z-20 mt-1 max-h-[70vh] overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl"
+                  className="absolute inset-x-0 top-full z-20 mt-1 max-h-[70vh] space-y-4 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl"
                 >
+                  {hasActiveFilters && (
+                    <div role="group" className="flex flex-wrap items-center gap-2 border-b border-neutral-800 pb-3" aria-label="All active filters">
+                      {activeFilters.map((filter) => (
+                        <span
+                          key={filter.name}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300"
+                        >
+                          <span className="truncate">{filter.text}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeFilter(filter)}
+                            aria-label={`Remove ${filter.name} filter`}
+                            className="text-neutral-400 hover:text-neutral-200"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      {activeFilters.length > 1 && (
+                        <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {renderMoreFilters("toolbar-")}
                 </section>
               )}
@@ -2120,7 +2176,8 @@ function AssetList() {
         </div>
       )}
 
-      {purgeNotice && (
+      <div ref={belowToolbarRef} className="space-y-6">
+        {purgeNotice && (
         <p role="status" className="text-xs text-neutral-300">
           {purgeNotice}
         </p>
@@ -2281,6 +2338,7 @@ function AssetList() {
           </div>
         </>
       )}
+      </div>
 
       {archiveTarget && (
         <ConfirmDialog

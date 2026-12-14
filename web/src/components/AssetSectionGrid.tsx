@@ -140,6 +140,7 @@ export default function AssetSectionGrid({
   // Keeps what is on screen where it is when heights above it change, and
   // restores the position once on coming back.
   const restored = useRef(false);
+  const justRestored = useRef<{ sticky: number; scrolledPast: number } | null>(null);
   // How far into the grid the view was when last read.
   const lastPast = useRef(0);
   useLayoutEffect(() => {
@@ -149,8 +150,10 @@ export default function AssetSectionGrid({
     shownBoxes.current = boxes;
     const sticky = stickyHeight(grid);
     let anchor: GridAnchor | undefined;
+    let restoring = false;
     if (!restored.current) {
       restored.current = true;
+      restoring = true;
       anchor = savedAnchors.get(restoreKey);
     } else if (previous !== boxes) {
       // A grid that got shorter below the view's end has already had its
@@ -172,12 +175,31 @@ export default function AssetSectionGrid({
         scroller.scrollTop += by;
         if (atJump) jumped.current!.scrollTop = scroller.scrollTop;
       }
+      if (restoring) {
+        justRestored.current = { sticky, scrolledPast: scrolledPast(grid) };
+        requestAnimationFrame(() => {
+          justRestored.current = null;
+        });
+      }
     }
   }, [boxes, height, restoreKey]);
 
   // Content above the grid can move it without a scroll, so re-read the view
   // after each render. Unchanged values are not state changes.
-  useLayoutEffect(readView);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (grid && justRestored.current) {
+      const sticky = stickyHeight(grid);
+      if (
+        sticky !== justRestored.current.sticky &&
+        Math.abs(scrolledPast(grid) - justRestored.current.scrolledPast) < 2
+      ) {
+        scrollParentOf(grid).scrollTop -= sticky - justRestored.current.sticky;
+        justRestored.current = null;
+      }
+    }
+    readView();
+  });
 
   const savePosition = useCallback(() => {
     const grid = gridRef.current;

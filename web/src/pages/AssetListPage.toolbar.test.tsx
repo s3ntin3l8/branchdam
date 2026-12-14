@@ -110,6 +110,7 @@ function asset(overrides: Partial<Asset>): Asset {
 describe("AssetListPage sticky filter toolbar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     observers = [];
     globalThis.IntersectionObserver = ControlledObserver as unknown as typeof IntersectionObserver;
 
@@ -176,12 +177,17 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     const chipGroup = within(toolbar).getByRole("group", { name: "Active filters" });
     expect(within(chipGroup).getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
-    const overflowBtn = within(chipGroup).getByRole("button", { name: "1 more active filters" });
+    const overflowBtn = within(chipGroup).getByRole("button", { name: "1 more active filter" });
     expect(overflowBtn).toHaveTextContent("+1");
 
     await userEvent.click(overflowBtn);
     const dropdown = within(toolbar).getByRole("region", { name: "More filters" });
     expect(dropdown).toBeInTheDocument();
+
+    const allChips = within(dropdown).getByRole("group", { name: "All active filters" });
+    expect(within(allChips).getAllByRole("button", { name: /^Remove / })).toHaveLength(3);
+    await userEvent.click(within(allChips).getByRole("button", { name: "Remove location filter" }));
+    await waitFor(() => expect(currentParams().get("location")).toBeNull());
 
     await userEvent.selectOptions(within(dropdown).getByLabelText("Camera Make"), "Sony");
     await waitFor(() => expect(currentParams().get("cameraMake")).toBe("Sony"));
@@ -202,5 +208,16 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     await userEvent.click(within(toolbar).getByRole("button", { name: "Grid" }));
     await waitFor(() => expect(currentParams().get("view")).toBe("grid"));
+  });
+
+  it("pluralises the overflow button label when multiple filters are hidden", async () => {
+    renderWithLocation("/assets?q=sunset&mediaType=photo&location=Lisbon&capturedFrom=2025-01-01");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    setFilterCardVisible(false);
+    const toolbar = screen.getByRole("region", { name: "Filter toolbar" });
+    const chipGroup = within(toolbar).getByRole("group", { name: "Active filters" });
+    const overflowBtn = within(chipGroup).getByRole("button", { name: "2 more active filters" });
+    expect(overflowBtn).toHaveTextContent("+2");
   });
 });
