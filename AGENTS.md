@@ -80,8 +80,9 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
   screen should. A PR's CI check renders only those scenes plus the `smoke-routes` set in
   `.github/workflows/visual.yml` (`none` renders just that set). The first marker in the PR body wins, else the first
   in an issue the PR closes, so don't quote an example marker above the real one. The PR renders **every** scene when
-  there is no marker, when a name is not a `check` scene, or when it changes the render harness. Pushes to `main`
-  always render everything, and drift-check flags a changed scene the merged PR neither showed nor declared.
+  there is no marker, when a name is not a `check` scene, when it changes the render harness, or when it comes from a
+  fork. A narrowed check covers only its own scenes; after the merge, the `main` run renders everything, where
+  drift-check flags an undeclared pixel change and `visual / health` a new console error or serious axe finding.
 
 - **Determinism:** after changing the demo or a scene, `make visual-check REPEAT=2` must report no determinism
   failure. It relies on `DEMO_NOW` + `internal/clock` (skill §4) and one hash worker ordering the scan.

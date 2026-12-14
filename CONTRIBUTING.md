@@ -78,9 +78,12 @@ The screenshots and the per-change visual check run in a pinned
   unexpected and expected-but-unchanged; an unexpected change needs a reason in the pull request or a fix.
 - **Narrowed pull-request checks:** `visual.yml` sets `narrow-prs`, so a pull request renders only the scenes in its
   marker plus the `smoke-routes` set listed there (`none` renders just that set). It renders **every** scene when there
-  is no marker, when a name is not a `check` scene, when it changes the render harness (`scenes.json`, hooks, the
-  `Dockerfile`, `baseHarness`/`cacheKeyFiles` paths), or when it comes from a fork. Pushes to `main` render everything
-  and drift-check catches what a narrowed check left out.
+  is no marker, when a name is not a `check` scene, when it changes the render harness (`scenes.json`, hooks
+  (`hooks.mjs`, `host-hooks.sh`), the `Dockerfile`, `baseHarness`/`cacheKeyFiles` paths), or when it comes from a fork.
+  Both the pixels and `visual / health` cover only the rendered scenes, so the push to `main` renders everything:
+  drift-check flags an undeclared pixel change there, and `visual / health` a new console error or serious axe finding
+  (on the merge commit, not on the merged pull request). A narrowed check compares its scenes with a base from a full
+  render, so a scene that depends on what rendered before it (`"serial": true`) can differ there without a real change.
 - **`baseHarness`** renders the base with the head's `scripts/demo` and the merge base's server and web app, so a PR
   that fixes the demo isn't compared against the bug it fixes. A PR that changes `scripts/demo` together with code it
   depends on can fail to start its base demo; then every scene reports "new" (the reason is only a stderr line).
