@@ -6892,6 +6892,50 @@ func (q *Queries) ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg
 	return items, nil
 }
 
+const listUnseenActiveNodesForSweep = `-- name: ListUnseenActiveNodesForSweep :many
+SELECT file_path, file_name
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state = 'ACTIVE'
+  AND last_seen_at < ?2
+`
+
+type ListUnseenActiveNodesForSweepParams struct {
+	StorageLocationID int64
+	LastSeenAt        int64
+}
+
+type ListUnseenActiveNodesForSweepRow struct {
+	FilePath string
+	FileName string
+}
+
+// Returns active nodes whose last_seen_at predates a scan's started_at so the
+// pipeline can exclude housekeeping filenames (which the walk intentionally
+// skips) from the MISSING sweep using mediatype.IsHousekeepingFile.
+func (q *Queries) ListUnseenActiveNodesForSweep(ctx context.Context, arg ListUnseenActiveNodesForSweepParams) ([]ListUnseenActiveNodesForSweepRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnseenActiveNodesForSweep, arg.StorageLocationID, arg.LastSeenAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnseenActiveNodesForSweepRow{}
+	for rows.Next() {
+		var i ListUnseenActiveNodesForSweepRow
+		if err := rows.Scan(&i.FilePath, &i.FileName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVersionParentIDs = `-- name: ListVersionParentIDs :many
 SELECT DISTINCT parent_id FROM version_edges
 WHERE parent_id IN (SELECT value FROM json_each(?1))

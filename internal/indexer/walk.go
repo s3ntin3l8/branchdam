@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // isPartFile reports whether name is a staging file (*.part, case-insensitive)
@@ -74,7 +76,7 @@ func Walk(ctx context.Context, root string, onFile func(Record) error) error {
 			}
 			return nil
 		}
-		if d.Name()[0] == '.' || isPartFile(d.Name()) {
+		if d.Name()[0] == '.' || isPartFile(d.Name()) || mediatype.IsHousekeepingFile(d.Name()) {
 			return nil
 		}
 

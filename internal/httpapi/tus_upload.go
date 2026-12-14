@@ -17,6 +17,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tusupload"
 )
@@ -289,6 +290,10 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 	if err != nil {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},
 			tusError(http.StatusBadRequest, "ERR_INVALID_FILENAME", "invalid filename")
+	}
+	if mediatype.IsHousekeepingFile(cleanFilename) {
+		return handler.HTTPResponse{}, handler.FileInfoChanges{},
+			tusError(http.StatusUnprocessableEntity, "ERR_SKIPPED_FILE", "camera preview or index file skipped")
 	}
 	if _, err := normalizeCameraModel(params.CameraModel); err != nil {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},

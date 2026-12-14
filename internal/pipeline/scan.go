@@ -873,22 +873,37 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 		// steal -- so exclusion, not a whole-location skip, is the fix:
 		// everything else this scan genuinely did not see is still swept.
 		keepActive := uncertain.list()
-		if len(keepActive) == 0 {
-			// sqlc substitutes NULL for an empty slice, and file_path NOT IN
-			// (NULL) is unknown -- false -- in SQL's three-valued logic: an empty
-			// list would silently disable the sweep on every clean pass. A real
-			// file_path is always a non-empty absolute path, so this sentinel can
-			// never match one and NOT IN stays true for every row.
-			keepActive = []string{""}
-		} else {
+		if len(keepActive) > 0 {
 			log.Info("pipeline: excluding seen-but-uncertain paths from MISSING sweep", "jobID", jobID, "excluded", len(keepActive))
 		}
 
 		// A sweep failure is logged, never fatal -- the scan itself succeeded, and
 		// the node is simply swept one pass later (delayed-not-wrong).
 		if err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+			// Exclude already-indexed housekeeping rows (which Walk skips) from
+			// being flipped to MISSING. Evaluated in Go so the full filename rule
+			// (including the camera .db regex) stays in mediatype.IsHousekeepingFile.
+			unseenRows, err := q.ListUnseenActiveNodesForSweep(ctx, sqlcgen.ListUnseenActiveNodesForSweepParams{
+				StorageLocationID: location.ID,
+				LastSeenAt:        startedAt,
+			})
+			if err != nil {
+				return err
+			}
+			for _, row := range unseenRows {
+				if mediatype.IsHousekeepingFile(row.FileName) {
+					keepActive = append(keepActive, row.FilePath)
+				}
+			}
+			if len(keepActive) == 0 {
+				// sqlc substitutes NULL for an empty slice, and file_path NOT IN
+				// (NULL) is unknown -- false -- in SQL's three-valued logic: an empty
+				// list would silently disable the sweep on every clean pass. A real
+				// file_path is always a non-empty absolute path, so this sentinel can
+				// never match one and NOT IN stays true for every row.
+				keepActive = []string{""}
+			}
 			jsonKeepActive, _ := json.Marshal(keepActive)
-			var err error
 			swept, err = q.MarkUnseenNodesMissing(ctx, sqlcgen.MarkUnseenNodesMissingParams{
 				StorageLocationID: location.ID,
 				LastSeenAt:        startedAt,

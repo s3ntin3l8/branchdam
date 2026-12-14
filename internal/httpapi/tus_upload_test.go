@@ -949,3 +949,41 @@ func TestListUploads_AgentDeviceLabel(t *testing.T) {
 	assert.Equal(t, int64(0), byName["orphan.mp4"].Offset)
 	assert.Equal(t, int64(6), byName["orphan.mp4"].Size)
 }
+
+func TestTUSPreCreateSkipsHousekeepingFiles(t *testing.T) {
+	srv, loc, _ := setupTUSUploadServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	endpoint := ts.URL + tusBrowserBasePath
+
+	// Housekeeping file is rejected in pre-create with 422 ERR_SKIPPED_FILE before storing any bytes.
+	req, err := http.NewRequest(http.MethodPost, endpoint, nil)
+	require.NoError(t, err)
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	req.Header.Set("Upload-Length", "128")
+	req.Header.Set("Upload-Metadata", tusMeta(
+		"filename", "DJI_0001_D.SCR",
+		"storageLocationId", strconv.FormatInt(loc.ID, 10),
+	))
+	req.Header.Set("X-Authentik-Username", "admin")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode, "%s", body)
+	assert.Contains(t, string(body), "ERR_SKIPPED_FILE")
+
+	items, err := srv.tus.List()
+	require.NoError(t, err)
+	assert.Empty(t, items, "rejected housekeeping upload must not create staged state")
+
+	// Normal media file is accepted.
+	location := tusCreateUpload(t, endpoint, "admin", 128, tusMeta(
+		"filename", "DJI_0001_D.MP4",
+		"storageLocationId", strconv.FormatInt(loc.ID, 10),
+	))
+	assert.NotEmpty(t, location)
+}

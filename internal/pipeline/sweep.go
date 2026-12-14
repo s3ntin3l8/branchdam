@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"sync/atomic"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // sweepUnchanged reports whether rec matches a live, ACTIVE node's stored
@@ -134,6 +136,9 @@ func loadDuplicateSweep(ctx context.Context, database *db.DB, locationID int64, 
 	}
 	unseen := make(duplicateSweep, len(copies))
 	for _, copy := range copies {
+		if mediatype.IsHousekeepingFile(filepath.Base(copy.FilePath)) {
+			continue
+		}
 		unseen[copy.FilePath] = copy
 	}
 	return unseen

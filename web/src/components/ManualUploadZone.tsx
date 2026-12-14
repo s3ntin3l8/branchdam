@@ -23,6 +23,25 @@ export interface DedupNoticeItem {
   nodeUuid?: string;
 }
 
+// Mirrors internal/mediatype.IsHousekeepingFile: camera preview/index files and
+// OS folder metadata that the server also rejects on upload.
+const HOUSEKEEPING_EXTENSIONS = new Set(["thm", "scr"]);
+const CAMERA_DB_PATTERN = /^[a-z]{2,4}-?\d{2,4}\.db$/i;
+
+function isHousekeepingFile(name: string): boolean {
+  const base = name.split(/[/\\]/).pop() ?? "";
+  if (base === "" || base === ".") return false;
+  const lower = base.toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  if (dot >= 0 && HOUSEKEEPING_EXTENSIONS.has(lower.slice(dot + 1))) {
+    return true;
+  }
+  if (lower === "thumbs.db" || lower === "desktop.ini") {
+    return true;
+  }
+  return CAMERA_DB_PATTERN.test(base);
+}
+
 export default function ManualUploadZone() {
   const { data: locationsData, isLoading: loadingLocations } = useStorageLocations();
   const uploadFile = useUploadFile();
@@ -39,6 +58,7 @@ export default function ManualUploadZone() {
   const [customSubdir, setCustomSubdir] = useState<string>("");
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [dedupNotices, setDedupNotices] = useState<DedupNoticeItem[]>([]);
+  const [skippedCount, setSkippedCount] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isProcessingQueue, setIsProcessingQueue] = useState<boolean>(false);
 
@@ -73,7 +93,20 @@ export default function ManualUploadZone() {
   }, [archiveLocations, selectedLocationId]);
 
   const addFilesToQueue = useCallback((files: { file: File; relativePath?: string }[]) => {
-    const newItems: QueueItem[] = files.map(({ file, relativePath }) => ({
+    const kept: { file: File; relativePath?: string }[] = [];
+    let skipped = 0;
+    for (const entry of files) {
+      if (isHousekeepingFile(entry.file.name)) {
+        skipped += 1;
+      } else {
+        kept.push(entry);
+      }
+    }
+    if (skipped > 0) {
+      setSkippedCount((prev) => prev + skipped);
+    }
+    if (kept.length === 0) return;
+    const newItems: QueueItem[] = kept.map(({ file, relativePath }) => ({
       id: `${file.name}-${file.size}-${file.lastModified}-${crypto.randomUUID()}`,
       file,
       relativePath: relativePath || file.name,
@@ -388,6 +421,25 @@ export default function ManualUploadZone() {
           </fieldset>
         </div>
       </div>
+
+      {/* Skipped Housekeeping Files Notice */}
+      {skippedCount > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-2.5 text-xs text-neutral-300"
+        >
+          <span>Skipped {skippedCount} camera preview/index files (.THM, .SCR, .db)</span>
+          <button
+            type="button"
+            onClick={() => setSkippedCount(0)}
+            aria-label="Dismiss skipped files notice"
+            className="rounded px-2 py-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Dedup Notices */}
       {dedupNotices.length > 0 && (

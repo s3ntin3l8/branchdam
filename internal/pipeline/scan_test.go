@@ -455,6 +455,88 @@ func TestScanSweepMarksDeletedFileMissing(t *testing.T) {
 	}
 }
 
+// TestScanSweepPreservesExistingHousekeepingNodes verifies that an already-
+// indexed housekeeping row (e.g. X.SCR) stays ACTIVE after a scan whose walk
+// skips housekeeping files, while genuinely deleted non-housekeeping files still
+// become MISSING.
+func TestScanSweepPreservesExistingHousekeepingNodes(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "keep.jpg"), "photo content")
+	writeFile(t, filepath.Join(root, "X.SCR"), "screen preview")
+	writeFile(t, filepath.Join(root, "PP-101.db"), "camera db")
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	locationID := seedPipelineLocation(t, database, resolvedRoot)
+	deps := scanTestDeps(t, database, resolvedRoot, locationID)
+	loc := storage.Location{ID: locationID, Name: "test-export", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS", ReadOnly: false}
+
+	scrPath := filepath.Join(resolvedRoot, "X.SCR")
+	dbPath := filepath.Join(resolvedRoot, "PP-101.db")
+	gonePath := filepath.Join(resolvedRoot, "gone.jpg")
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, item := range []struct {
+			path, name, ext string
+		}{
+			{scrPath, "X.SCR", ".SCR"},
+			{dbPath, "PP-101.db", ".db"},
+			{gonePath, "gone.jpg", ".jpg"},
+		} {
+			nodeUUID, err := clock.NewV7()
+			if err != nil {
+				return err
+			}
+			if _, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          nodeUUID.String(),
+				StorageLocationID: locationID,
+				FilePath:          item.path,
+				FileName:          item.name,
+				FileExt:           item.ext,
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed nodes: %v", err)
+	}
+
+	waitForNextSecond(t)
+
+	jobID, err := RunScan(ctx, deps, loc)
+	if err != nil {
+		t.Fatalf("RunScan: %v", err)
+	}
+	if job := waitJobDone(t, database, jobID); job.State != "COMPLETED" {
+		t.Fatalf("scan state = %q (last_error=%v)", job.State, job.LastError)
+	}
+
+	for _, p := range []string{scrPath, dbPath} {
+		got, err := database.Reader.GetLiveNodeByPath(ctx, p)
+		if err != nil {
+			t.Fatalf("GetLiveNodeByPath(%s): %v", p, err)
+		}
+		if got.LifecycleState != "ACTIVE" {
+			t.Errorf("%s lifecycle_state = %q, want ACTIVE", filepath.Base(p), got.LifecycleState)
+		}
+	}
+
+	gone, err := database.Reader.GetLiveNodeByPath(ctx, gonePath)
+	if err != nil {
+		t.Fatalf("GetLiveNodeByPath(gone.jpg): %v", err)
+	}
+	if gone.LifecycleState != "MISSING" {
+		t.Errorf("gone.jpg lifecycle_state = %q, want MISSING", gone.LifecycleState)
+	}
+}
+
 // TestScanSweepTriggersMoveDetectionRebase is Pillar 5 wired end to end: the
 // MISSING sweep (#31) flags a deleted file, then a later scan finding the
 // same content at a new path rebases the original node in place -- same id,
