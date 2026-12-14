@@ -7,7 +7,7 @@ import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets,
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
-import BulkSelectionBar from "../components/BulkSelectionBar";
+import BulkSelectionBar, { SelectionSummary } from "../components/BulkSelectionBar";
 import {
   altitudeFromParams,
   collectionHref,
@@ -36,6 +36,7 @@ import type {
   AssetSort,
   BulkAssetFilter,
   CollectionQuery,
+  PurgeTrashRequest,
 } from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
@@ -616,7 +617,19 @@ function AssetList() {
   const canPurge = (a: Asset) =>
     a.lifecycleState === "TRASHED" && (isAdmin || (myUserID > 0 && a.uploadedByUserId === myUserID));
   const canSelect = (a: Asset) => (trashView ? canPurge(a) : canTrash(a));
-  const [purgeDialog, setPurgeDialog] = useState<"selected" | "all" | null>(null);
+  const [purgeDialog, setPurgeDialog] = useState<
+    | { mode: "all"; total: number }
+    | {
+        mode: "selected";
+        selectAllMatching: boolean;
+        count: number | undefined;
+        ids: number[];
+        filterQuery: AssetQueryParams;
+      }
+    | null
+  >(null);
+  const [purgeResolving, setPurgeResolving] = useState(false);
+  const [purgeResolveError, setPurgeResolveError] = useState<string | null>(null);
   const [purgeNotice, setPurgeNotice] = useState<string | null>(null);
 
   // Per-row archive confirmation. Restore has no confirm step, matching
@@ -646,9 +659,15 @@ function AssetList() {
   const [selectAllMatching, setSelectAllMatching] = useState(false);
   // The last keyboard or shift-click range stopped at the loaded assets.
   const [rangeTruncated, setRangeTruncated] = useState(false);
-  const [batchDialogOpen, setBatchDialogOpen] = useState(false);
+  const [batchDialog, setBatchDialog] = useState<{
+    selectAllMatching: boolean;
+    count: number | undefined;
+    ids: number[];
+    filterQuery: AssetQueryParams;
+  } | null>(null);
   const [batchPending, setBatchPending] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [batchResolveError, setBatchResolveError] = useState<string | null>(null);
   const [batchError, setBatchError] = useState<{ count: number; message: string } | null>(null);
   // The selectable ids of each section read for selection, so its header
   // knows whether it is selected while its assets aren't loaded.
@@ -780,21 +799,30 @@ function AssetList() {
     !collectionId ||
     (openCollection?.includedCount === 0 && openCollection.excludedCount === 0 && Object.keys(openCollection.query).length > 0);
 
-  const resolveMatchingIds = async () => {
+  const resolveMatchingIds = async (
+    query: AssetQueryParams = filterQuery,
+    predicate?: (a: Asset) => boolean,
+  ) => {
     // Collection writes accept ids only. Resolve the same filters as the
     // list, including its collection, before writing any batches.
-    const ids = new Set<number>();
+    const seen = new Set<number>();
+    const ids: number[] = [];
     let expectedTotal: number | undefined;
     do {
-      const { assets, total } = await api.listAssets({ ...filterQuery, stack: false, sort: "newest", limit: 500, offset: ids.size });
+      const { assets, total } = await api.listAssets({ ...query, stack: false, sort: "newest", limit: 500, offset: seen.size });
       expectedTotal ??= total;
-      const previousSize = ids.size;
-      for (const asset of assets) ids.add(asset.id);
-      if (total !== expectedTotal || ids.size > total || ids.size !== previousSize + assets.length || (assets.length === 0 && ids.size < total)) {
+      const previousSize = seen.size;
+      for (const asset of assets) {
+        if (!seen.has(asset.id)) {
+          seen.add(asset.id);
+          if (!predicate || predicate(asset)) ids.push(asset.id);
+        }
+      }
+      if (total !== expectedTotal || seen.size > total || seen.size !== previousSize + assets.length || (assets.length === 0 && seen.size < total)) {
         throw new Error("The matching selection changed while reading asset IDs. Try again.");
       }
-    } while (ids.size < expectedTotal);
-    return [...ids];
+    } while (seen.size < expectedTotal);
+    return ids;
   };
   const selectAllMatchingAssets = () => {
     selectionEpoch.current++;
@@ -904,9 +932,24 @@ function AssetList() {
   // iterating over) after every single archive in the batch. Invalidate
   // once, after the whole batch settles, instead.
   const runBatchArchive = async () => {
-    const ids = Array.from(selectedIds);
+    if (!batchDialog) return;
     setBatchPending(true);
     setBatchError(null);
+    setBatchResolveError(null);
+
+    let ids = batchDialog.ids;
+    if (batchDialog.selectAllMatching) {
+      setBatchProgress(null);
+      try {
+        ids = await resolveMatchingIds(batchDialog.filterQuery, canTrash);
+        if (ids.length === 0) throw new Error("No matching asset IDs were found.");
+      } catch (err) {
+        setBatchPending(false);
+        setBatchResolveError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+
     setBatchProgress({ done: 0, total: ids.length });
 
     const failed: number[] = [];
@@ -939,8 +982,9 @@ function AssetList() {
       void queryClient.invalidateQueries({ queryKey: ["asset-metadata", id] });
     }
     setBatchPending(false);
-    setBatchDialogOpen(false);
+    setBatchDialog(null);
     setBatchProgress(null);
+    setSelectAllMatching(false);
     if (failed.length > 0) {
       setSelectedIds(new Set(failed));
       setBatchError({ count: failed.length, message: firstErrorMessage ?? "unknown error" });
@@ -952,18 +996,44 @@ function AssetList() {
   // runPurge permanently deletes the selected trashed assets, or every
   // one the caller may delete. Skipped assets (not theirs, file changed,
   // read-only location) stay selected with the first reason shown.
-  const runPurge = () => {
-    const body = purgeDialog === "all" ? { all: true } : { assetIds: Array.from(selectedIds) };
+  const runPurge = async () => {
+    if (!purgeDialog) return;
+    setPurgeResolveError(null);
+    let body: PurgeTrashRequest;
+    let targetIdSet: Set<number>;
+    if (purgeDialog.mode === "all") {
+      body = { all: true };
+      targetIdSet = selectedIds;
+    } else if (purgeDialog.selectAllMatching) {
+      setPurgeResolving(true);
+      let ids: number[];
+      try {
+        ids = await resolveMatchingIds(purgeDialog.filterQuery, canPurge);
+        if (ids.length === 0) throw new Error("No matching asset IDs were found.");
+      } catch (err) {
+        setPurgeResolving(false);
+        setPurgeResolveError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+      setPurgeResolving(false);
+      body = { assetIds: ids };
+      targetIdSet = new Set(ids);
+    } else {
+      body = { assetIds: purgeDialog.ids };
+      targetIdSet = new Set(purgeDialog.ids);
+    }
+
     purgeTrash.mutate(body, {
       onSuccess: (res) => {
         setPurgeDialog(null);
+        setSelectAllMatching(false);
         const n = res.purged.length;
         const skipped = res.skipped.length;
         setPurgeNotice(
           `Deleted ${n} asset${n === 1 ? "" : "s"} permanently.` +
             (skipped > 0 ? ` ${skipped} skipped: ${res.skipped[0].reason}${skipped > 1 ? ", …" : ""}.` : ""),
         );
-        setSelectedIds(new Set(res.skipped.map((s) => s.assetId).filter((id) => selectedIds.has(id))));
+        setSelectedIds(new Set(res.skipped.map((s) => s.assetId).filter((id) => targetIdSet.has(id))));
       },
     });
   };
@@ -1705,7 +1775,8 @@ function AssetList() {
               type="button"
               onClick={() => {
                 purgeTrash.reset();
-                setPurgeDialog("all");
+                setPurgeResolveError(null);
+                setPurgeDialog({ mode: "all", total });
               }}
               className="text-xs font-medium text-red-300 hover:bg-red-900/60 border border-red-800/80 rounded px-2.5 py-1 bg-red-950/60"
             >
@@ -2240,13 +2311,16 @@ function AssetList() {
 
           {someSelected &&
             (trashView ? (
-              <div className="flex items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
-                <span className="text-indigo-200">{selectedIds.size} selected</span>
-                {rangeNote && (
-                  <span role="status" className="text-neutral-300">
-                    {rangeNote}
-                  </span>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
+                <SelectionSummary
+                  selectedCount={selectedIds.size}
+                  totalMatching={matchingCount}
+                  selectAllMatching={selectAllMatching}
+                  canSelectAllMatching={!selectAllMatching && allSelectableSelected && matchingCount !== undefined && matchingCount > selectedIds.size}
+                  note={rangeNote}
+                  onSelectAllMatching={selectAllMatchingAssets}
+                  countClassName="text-indigo-200"
+                />
                 <div className="flex items-center gap-3">
                   {batchError && (
                     <span className="text-red-400">
@@ -2264,7 +2338,14 @@ function AssetList() {
                     type="button"
                     onClick={() => {
                       purgeTrash.reset();
-                      setPurgeDialog("selected");
+                      setPurgeResolveError(null);
+                      setPurgeDialog({
+                        mode: "selected",
+                        selectAllMatching,
+                        count: selectAllMatching ? matchingCount : selectedIds.size,
+                        ids: Array.from(selectedIds),
+                        filterQuery,
+                      });
                     }}
                     className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60"
                   >
@@ -2291,7 +2372,15 @@ function AssetList() {
                 batchError={batchError}
                 onSelectAllMatching={selectAllMatchingAssets}
                 onClearSelection={clearSelection}
-                onTrashSelected={() => setBatchDialogOpen(true)}
+                onTrashSelected={() => {
+                  setBatchResolveError(null);
+                  setBatchDialog({
+                    selectAllMatching,
+                    count: selectAllMatching ? matchingCount : selectedIds.size,
+                    ids: Array.from(selectedIds),
+                    filterQuery,
+                  });
+                }}
               />
             ))}
         </div>
@@ -2377,7 +2466,6 @@ function AssetList() {
           onToggle={toggleRow}
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
-          // The trash view's permanent delete works on picked ids only.
           onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           hasMore={infinite.hasNextPage}
           busy={infinite.isFetchingNextPage}
@@ -2487,37 +2575,50 @@ function AssetList() {
         />
       )}
 
-      {batchDialogOpen && (
+      {batchDialog && (
         <ConfirmDialog
           titleId="batch-archive-title"
           title="Trash Selected Assets"
           body={
             batchPending && batchProgress
               ? `Trashing ${batchProgress.done}/${batchProgress.total}…`
-              : `Are you sure you want to trash ${selectedIds.size} asset${selectedIds.size === 1 ? "" : "s"}? Each will be moved to .trash/, marked TRASHED, and auto-purged after 30 days unless restored.`
+              : batchDialog.selectAllMatching
+                ? batchDialog.count === undefined
+                  ? "Are you sure you want to trash all matching assets? Each will be moved to .trash/, marked TRASHED, and auto-purged after 30 days unless restored."
+                  : `Are you sure you want to trash all ${batchDialog.count} matching asset${batchDialog.count === 1 ? "" : "s"}? Each will be moved to .trash/, marked TRASHED, and auto-purged after 30 days unless restored.`
+                : `Are you sure you want to trash ${batchDialog.ids.length} asset${batchDialog.ids.length === 1 ? "" : "s"}? Each will be moved to .trash/, marked TRASHED, and auto-purged after 30 days unless restored.`
           }
           confirmLabel="Confirm Trash"
           pendingLabel="Trashing…"
           isPending={batchPending}
+          error={batchResolveError ?? undefined}
+          errorLabel="Failed to trash"
           onConfirm={() => {
             void runBatchArchive();
           }}
-          onCancel={() => setBatchDialogOpen(false)}
+          onCancel={() => {
+            setBatchDialog(null);
+            setBatchResolveError(null);
+          }}
         />
       )}
 
       {purgeDialog && (
         <ConfirmDialog
           titleId="purge-trash-title"
-          title={purgeDialog === "all" ? "Empty Trash" : "Delete Permanently"}
+          title={purgeDialog.mode === "all" ? "Empty Trash" : "Delete Permanently"}
           body={
             <>
               <p>
-                {purgeDialog === "all"
+                {purgeDialog.mode === "all"
                   ? isAdmin
-                    ? `Permanently delete all ${total} trashed asset${total === 1 ? "" : "s"}?`
+                    ? `Permanently delete all ${purgeDialog.total} trashed asset${purgeDialog.total === 1 ? "" : "s"}?`
                     : "Permanently delete every trashed asset you uploaded?"
-                  : `Permanently delete ${selectedIds.size} trashed asset${selectedIds.size === 1 ? "" : "s"}?`}
+                  : purgeDialog.selectAllMatching
+                    ? purgeDialog.count === undefined
+                      ? "Permanently delete all matching trashed assets?"
+                      : `Permanently delete all ${purgeDialog.count} matching trashed asset${purgeDialog.count === 1 ? "" : "s"}?`
+                    : `Permanently delete ${purgeDialog.ids.length} trashed asset${purgeDialog.ids.length === 1 ? "" : "s"}?`}
               </p>
               <p className="mt-2">
                 Their files are removed from disk, including originals in the master archive, and they can no longer be
@@ -2527,11 +2628,16 @@ function AssetList() {
           }
           confirmLabel="Delete permanently"
           pendingLabel="Deleting…"
-          isPending={purgeTrash.isPending}
-          error={purgeTrash.isError ? purgeTrash.error : undefined}
+          isPending={purgeResolving || purgeTrash.isPending}
+          error={purgeResolveError ?? (purgeTrash.isError ? purgeTrash.error : undefined)}
           errorLabel="Failed to delete"
-          onConfirm={runPurge}
-          onCancel={() => setPurgeDialog(null)}
+          onConfirm={() => {
+            void runPurge();
+          }}
+          onCancel={() => {
+            setPurgeDialog(null);
+            setPurgeResolveError(null);
+          }}
         />
       )}
     </div>
