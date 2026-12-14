@@ -264,3 +264,58 @@ func TestSettingsLUTUploadRequeuesOnlyDLogM(t *testing.T) {
 	checkNode(normalID, "READY", "READY")
 	checkNode(hlgID, "READY", "READY")
 }
+
+func TestSettingsLUTHandlerRollsBackDiskOnDBError(t *testing.T) {
+	t.Run("fresh upload failure removes staged file", func(t *testing.T) {
+		srv, database, cache, _ := newLUTTestServer(t)
+		h := srv.Handler()
+		require.NoError(t, database.Close())
+
+		body, ct := makeLUTMultipart(t, "dlog_m.cube", validTestCube())
+		putReq := withForwardHeaders(httptest.NewRequest(http.MethodPut, "/api/v1/settings/luts/dlog_m", body), "admin", "dam-admins")
+		putReq.Header.Set("Content-Type", ct)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, putReq)
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+
+		_, err := os.Stat(filepath.Join(cache.LUTDir(), "dlog_m.cube"))
+		assert.True(t, os.IsNotExist(err), "expected no LUT file after failed fresh upload")
+	})
+
+	t.Run("replace and delete failures restore previous file", func(t *testing.T) {
+		srv, database, cache, _ := newLUTTestServer(t)
+		h := srv.Handler()
+
+		initial := validTestCube()
+		body, ct := makeLUTMultipart(t, "initial.cube", initial)
+		putReq := withForwardHeaders(httptest.NewRequest(http.MethodPut, "/api/v1/settings/luts/dlog_m", body), "admin", "dam-admins")
+		putReq.Header.Set("Content-Type", ct)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, putReq)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		// Close DB so requeueLUTProfileAndAudit fails on subsequent PUT/DELETE.
+		require.NoError(t, database.Close())
+
+		replacement := append([]byte("# replacement\n"), initial...)
+		body, ct = makeLUTMultipart(t, "replacement.cube", replacement)
+		putReq = withForwardHeaders(httptest.NewRequest(http.MethodPut, "/api/v1/settings/luts/dlog_m", body), "admin", "dam-admins")
+		putReq.Header.Set("Content-Type", ct)
+		rr = httptest.NewRecorder()
+		h.ServeHTTP(rr, putReq)
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+
+		saved, err := os.ReadFile(filepath.Join(cache.LUTDir(), "dlog_m.cube"))
+		require.NoError(t, err)
+		assert.Equal(t, initial, saved)
+
+		delReq := withForwardHeaders(httptest.NewRequest(http.MethodDelete, "/api/v1/settings/luts/dlog_m", nil), "admin", "dam-admins")
+		rr = httptest.NewRecorder()
+		h.ServeHTTP(rr, delReq)
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+
+		saved, err = os.ReadFile(filepath.Join(cache.LUTDir(), "dlog_m.cube"))
+		require.NoError(t, err)
+		assert.Equal(t, initial, saved)
+	})
+}

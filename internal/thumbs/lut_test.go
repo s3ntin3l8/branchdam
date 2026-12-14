@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -77,6 +79,25 @@ func TestValidateCubeLUT(t *testing.T) {
 		if err := ValidateCubeLUT(cube); err != nil {
 			t.Fatalf("ValidateCubeLUT with BOM and LUT_3D_INPUT_RANGE: %v", err)
 		}
+
+		postSize := strings.Replace(string(makeIdentityCube(2)), "LUT_3D_SIZE 2\n", "LUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 0.0 1.0\n", 1)
+		withBOMAndPostSize := append([]byte("\xef\xbb\xbf"), postSize...)
+		if err := ValidateCubeLUT(withBOMAndPostSize); err != nil {
+			t.Fatalf("ValidateCubeLUT with BOM and post-size LUT_3D_INPUT_RANGE: %v", err)
+		}
+		norm := normalizeCubeLUT(withBOMAndPostSize)
+		if err := ValidateCubeLUT(norm); err != nil {
+			t.Fatalf("ValidateCubeLUT on normalized cube: %v", err)
+		}
+		if bytes.HasPrefix(norm, []byte{0xEF, 0xBB, 0xBF}) {
+			t.Errorf("normalized cube still has UTF-8 BOM")
+		}
+		normStr := string(norm)
+		rangeIdx := strings.Index(normStr, "LUT_3D_INPUT_RANGE")
+		sizeIdx := strings.Index(normStr, "LUT_3D_SIZE")
+		if rangeIdx < 0 || sizeIdx < 0 || rangeIdx > sizeIdx {
+			t.Errorf("expected LUT_3D_INPUT_RANGE before LUT_3D_SIZE in normalized cube, got:\n%s", normStr)
+		}
 	})
 
 	t.Run("invalid LUT_3D_INPUT_RANGE", func(t *testing.T) {
@@ -117,13 +138,34 @@ func TestCacheLUTLifecycle(t *testing.T) {
 		t.Errorf("lutPath = %q", got)
 	}
 
-	// Replace
-	_, replaced, err = c.SaveLUT(probe.ColorProfileDLogM, data)
+	// Replace with BOM + post-size LUT_3D_INPUT_RANGE and verify stored bytes are normalized and ffmpeg-loadable.
+	bomPostRange := append([]byte("\xef\xbb\xbf"), strings.Replace(string(data), "LUT_3D_SIZE 2\n", "LUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 0.0 1.0\n", 1)...)
+	st, replaced, err = c.SaveLUT(probe.ColorProfileDLogM, bomPostRange)
 	if err != nil {
-		t.Fatalf("SaveLUT replace: %v", err)
+		t.Fatalf("SaveLUT replace with BOM/post-size range: %v", err)
 	}
 	if !replaced {
 		t.Error("expected replaced=true on second save")
+	}
+	stored, err := os.ReadFile(filepath.Join(lutDir, "dlog_m.cube"))
+	if err != nil {
+		t.Fatalf("ReadFile stored LUT: %v", err)
+	}
+	if bytes.HasPrefix(stored, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Errorf("stored LUT still has UTF-8 BOM")
+	}
+	if idxR, idxS := bytes.Index(stored, []byte("LUT_3D_INPUT_RANGE")), bytes.Index(stored, []byte("LUT_3D_SIZE")); idxR < 0 || idxS < 0 || idxR > idxS {
+		t.Errorf("expected LUT_3D_INPUT_RANGE before LUT_3D_SIZE in stored LUT, got:\n%s", stored)
+	}
+	if st.SizeBytes != int64(len(stored)) {
+		t.Errorf("SizeBytes = %d, want %d", st.SizeBytes, len(stored))
+	}
+	if ffmpegPath, err := exec.LookPath("ffmpeg"); err == nil {
+		outImg := filepath.Join(t.TempDir(), "lut-out.jpg")
+		cmd := exec.Command(ffmpegPath, "-y", "-f", "lavfi", "-i", "color=c=gray:s=16x16:d=0.1", "-vf", "lut3d=file="+filepath.Join(lutDir, "dlog_m.cube"), "-frames:v", "1", outImg)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg lut3d failed on stored normalized cube: %v\n%s", err, out)
+		}
 	}
 
 	// Remove
@@ -183,5 +225,21 @@ func TestCacheLUTStageRollback(t *testing.T) {
 	gotBytes, err = os.ReadFile(filepath.Join(lutDir, "dlog_m.cube"))
 	if err != nil || !bytes.Equal(gotBytes, first) {
 		t.Fatalf("expected original LUT restored on remove rollback, err=%v", err)
+	}
+
+	// Stale .bak / .tmp files are swept when SetLUTDir initializes.
+	staleBak := filepath.Join(lutDir, "dlog_m.stale.bak")
+	staleTmp := filepath.Join(lutDir, "dlog_m.stale.tmp")
+	if err := os.WriteFile(staleBak, []byte("stale"), 0o600); err != nil {
+		t.Fatalf("write stale bak: %v", err)
+	}
+	if err := os.WriteFile(staleTmp, []byte("stale"), 0o600); err != nil {
+		t.Fatalf("write stale tmp: %v", err)
+	}
+	c.SetLUTDir(lutDir)
+	for _, p := range []string{staleBak, staleTmp} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("expected stale file %s swept by SetLUTDir, stat err = %v", p, err)
+		}
 	}
 }

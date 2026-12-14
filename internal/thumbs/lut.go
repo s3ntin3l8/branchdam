@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -178,10 +179,75 @@ func parseTriple(fields []string) ([3]float64, error) {
 	return out, nil
 }
 
+// normalizeCubeLUT strips any leading UTF-8 BOM and moves any
+// LUT_3D_INPUT_RANGE directive that appears after LUT_3D_SIZE to immediately
+// before LUT_3D_SIZE. FFmpeg's lut3d parser scans for LUT_3D_SIZE at the start
+// of a line (so a BOM on that line breaks parsing) and only skips TITLE /
+// DOMAIN_* after LUT_3D_SIZE (so a post-size LUT_3D_INPUT_RANGE, as written by
+// DaVinci Resolve, is misparsed as an RGB row).
+func normalizeCubeLUT(data []byte) []byte {
+	stripped := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+	lines := strings.Split(string(stripped), "\n")
+	sizeIdx := -1
+	var postSizeRanges []int
+	for i, rawLine := range lines {
+		fields := strings.Fields(strings.TrimSpace(rawLine))
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		switch fields[0] {
+		case "LUT_3D_SIZE":
+			if sizeIdx == -1 {
+				sizeIdx = i
+			}
+		case "LUT_3D_INPUT_RANGE":
+			if sizeIdx != -1 && i > sizeIdx {
+				postSizeRanges = append(postSizeRanges, i)
+			}
+		}
+	}
+	if len(postSizeRanges) == 0 {
+		return stripped
+	}
+	skip := make(map[int]bool, len(postSizeRanges))
+	for _, idx := range postSizeRanges {
+		skip[idx] = true
+	}
+	out := make([]string, 0, len(lines))
+	for i := 0; i < sizeIdx; i++ {
+		out = append(out, lines[i])
+	}
+	for _, idx := range postSizeRanges {
+		out = append(out, lines[idx])
+	}
+	for i := sizeIdx; i < len(lines); i++ {
+		if skip[i] {
+			continue
+		}
+		out = append(out, lines[i])
+	}
+	return []byte(strings.Join(out, "\n"))
+}
+
 // SetLUTDir sets the directory where uploaded display LUTs (<profile>.cube)
-// are stored on the /data volume.
+// are stored on the /data volume, and sweeps any stale temporary backup files
+// left behind by an interrupted staged save or remove.
 func (c *Cache) SetLUTDir(dir string) {
 	c.lutDir = dir
+	if dir == "" {
+		return
+	}
+	for _, pattern := range []string{"*.bak", "*.tmp"} {
+		matches, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			continue
+		}
+		for _, m := range matches {
+			if err := os.Remove(m); err != nil && !errors.Is(err, os.ErrNotExist) {
+				slog.Warn("thumbs: remove stale LUT temp file", "path", m, "err", err)
+			}
+		}
+	}
 }
 
 // LUTDir returns the configured LUT storage directory, or "" if unset.
@@ -243,7 +309,9 @@ func (s *StagedLUTChange) Commit() {
 	}
 	s.done = true
 	if s.backupPath != "" {
-		_ = os.Remove(s.backupPath)
+		if err := os.Remove(s.backupPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("thumbs: remove LUT backup on commit", "backup", s.backupPath, "err", err)
+		}
 	}
 }
 
@@ -256,15 +324,21 @@ func (s *StagedLUTChange) Rollback() {
 	s.done = true
 	if s.isRemove {
 		if s.backupPath != "" {
-			_ = os.Rename(s.backupPath, s.dest)
+			if err := os.Rename(s.backupPath, s.dest); err != nil {
+				slog.Warn("thumbs: restore removed LUT backup on rollback", "backup", s.backupPath, "dest", s.dest, "err", err)
+			}
 		}
 		return
 	}
 	if s.hasBackup {
-		_ = os.Rename(s.backupPath, s.dest)
+		if err := os.Rename(s.backupPath, s.dest); err != nil {
+			slog.Warn("thumbs: restore previous LUT backup on rollback", "backup", s.backupPath, "dest", s.dest, "err", err)
+		}
 		return
 	}
-	_ = os.Remove(s.dest)
+	if err := os.Remove(s.dest); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("thumbs: remove staged LUT on rollback", "dest", s.dest, "err", err)
+	}
 }
 
 // StageSaveLUT validates data and atomically moves it into place as
@@ -279,6 +353,7 @@ func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, err
 	if err := ValidateCubeLUT(data); err != nil {
 		return nil, err
 	}
+	data = normalizeCubeLUT(data)
 	if c.lutDir == "" {
 		return nil, errors.New("thumbs: LUT directory is not configured")
 	}
