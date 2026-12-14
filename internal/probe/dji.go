@@ -58,6 +58,12 @@ const (
 	ColorProfileDLogM  = "dlog_m"
 )
 
+// LogColorProfiles lists the camera-recorded colour profile values
+// considered log footage (flat gamma needing a LUT before grading).
+var LogColorProfiles = []string{
+	ColorProfileDLogM,
+}
+
 // DJIColorProfile decodes the first packet of a DJI MP4's "djmd" metadata
 // stream and returns the camera-recorded colour profile ("normal", "hlg", or
 // "dlog_m"), or "" if the proto is unrecognised, the value is unmapped, or

@@ -13,7 +13,7 @@ import { navigateGrid } from "../lib/gridNavigation";
 import { lastAtOrBefore } from "../lib/assetSections";
 import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
-import { formatMediaTime } from "../lib/videoMetadata";
+import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
 import PeekButton from "./PeekButton";
 import FrameSetBadge from "./FrameSetBadge";
@@ -347,6 +347,7 @@ export function Tile({
   // A set's frames are companions too; the frame set badge counts those.
   const companions = (a.companionCount ?? 0) - (a.frameSet?.foldedCount ?? 0);
   const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
+  const logLabel = logColorProfileLabel(a.colorProfile);
 
   // Once something is selected, a plain click toggles the tile, and a
   // shift-click selects a range. When nothing is selected, a plain click
@@ -530,6 +531,7 @@ export function Tile({
                 </span>
               </span>
             )}
+            {logLabel && <span className={badge}>{logLabel}</span>}
             {a.durationSec !== undefined && <span className={badge}>{formatMediaTime(a.durationSec * 1000)}</span>}
           </div>
           {match && <div className="truncate bg-neutral-900/90 px-1.5 py-0.5 text-[11px] text-neutral-100">{match}</div>}

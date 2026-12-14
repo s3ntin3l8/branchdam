@@ -398,6 +398,7 @@ func TestValidateListParams(t *testing.T) {
 		"minAltitude":  "10",
 		"maxAltitude":  "100",
 		"hdr":          "hlg",
+		"colorProfile": "log",
 		"fps":          "29.97",
 	}
 	rt := reflect.TypeOf(ListAssetsInput{})

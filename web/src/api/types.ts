@@ -180,6 +180,9 @@ export interface Asset {
   // captureTimeSource: the tag capturedAtUnix came from. Set by the asset
   // list and the single asset read; absent when unknown.
   captureTimeSource?: string;
+  // colorProfile: the camera-recorded colour profile (internal:color_profile:
+  // normal, hlg, dlog_m). Set by the asset list; omitted when absent.
+  colorProfile?: string;
   indexedAtUnix?: number;
   thumbState: ThumbState;
   // thumbVersion: generation version of the cached thumbnail; changes when it
@@ -1241,6 +1244,7 @@ export interface AssetQueryParams {
   // this; fps keeps videos whose frame rate (ffprobe:fps) equals this at
   // 2 decimals ("29.97", "23.976", "30").
   hdr?: VideoHDR;
+  colorProfile?: VideoColorProfile;
   fps?: string;
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
@@ -1474,6 +1478,9 @@ export interface AssetTrackGeoJSON {
 // VideoHDR is the ffprobe:hdr classification the asset list filters by.
 export type VideoHDR = "pq" | "hlg" | "none";
 
+// VideoColorProfile is the internal:color_profile filter the asset list accepts.
+export type VideoColorProfile = "log" | "hlg" | "normal";
+
 // CollectionQuery is a smart collection's stored filter set: the filter
 // params of GET /api/v1/assets (internal/httpapi validateListParams).
 // limit, offset and sort are never stored; the server strips them.
@@ -1510,6 +1517,7 @@ export interface CollectionQuery {
   minAltitude?: string;
   maxAltitude?: string;
   hdr?: VideoHDR;
+  colorProfile?: VideoColorProfile;
   fps?: string;
 }
 

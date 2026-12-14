@@ -231,6 +231,7 @@ describe("AssetDetailPage video production fields", () => {
         row("ffprobe", "ffprobe:fps", "29.97"),
         row("ffprobe", "ffprobe:start_timecode", "01:02:03;04"),
         row("ffprobe", "ffprobe:hdr", "pq"),
+        row("internal", "internal:color_profile", "dlog_m"),
         row("exiftool", "XMP:TapeName", "A001"),
       ],
     });
@@ -240,8 +241,29 @@ describe("AssetDetailPage video production fields", () => {
     expect(production.getByRole("link", { name: "29.97 fps" })).toHaveAttribute("href", "/assets?fps=29.97");
     expect(production.getByText("01:02:03;04")).toBeInTheDocument();
     expect(production.getByRole("link", { name: "HDR (PQ)" })).toHaveAttribute("href", "/assets?hdr=pq");
+    expect(production.getByRole("link", { name: "D-Log M (log, needs a LUT)" })).toHaveAttribute(
+      "href",
+      "/assets?colorProfile=log",
+    );
     expect(production.getByText("Reel")).toBeInTheDocument();
     expect(production.getByText("A001")).toBeInTheDocument();
+  });
+
+  it("omits Colour profile from Video production when internal:color_profile is absent", async () => {
+    vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [asset], edges: [] });
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValueOnce({
+      enabled: false, configured: false, reachable: false, model: "", reindexing: false,
+      indexed: 0, backlog: 0, failed: 0, skipped: 0,
+    });
+    const row = (source: string, key: string, value: string) => ({ nodeId: 42, source, key, value });
+    vi.mocked(api.getAssetMetadata).mockResolvedValueOnce({
+      metadata: [row("ffprobe", "ffprobe:fps", "29.97")],
+    });
+    renderWithClient();
+
+    const production = within(await screen.findByLabelText("Video production"));
+    expect(production.queryByText("Colour profile")).not.toBeInTheDocument();
   });
 });
 
