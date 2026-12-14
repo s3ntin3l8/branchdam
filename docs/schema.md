@@ -853,9 +853,11 @@ frame when present). `GET /api/v1/assets/{id}/track` serves the track as
 GeoJSON. `GET /api/v1/locations/points` reports `hasTrack` for individual
 asset pins based on whether `node_tracks` has rows for that asset. Cluster
 points report `false`. It also accepts the asset list's filter parameters
-(`ListAssetsInput`, minus `limit`, `offset`, `sort`, `groupBy` and
+(`ListAssetsInput`, minus `limit`, `offset`, `sort`, `stack`, `groupBy` and
 `tzOffsetMin`) to narrow the returned points to assets the list would
-return. `minAltitude`/`maxAltitude` filter by the cached max altitude
+return. Because `stack` is excluded, the filtered map is always unstacked
+(matching the unfiltered map) and can show pins for versions that the
+default stacked asset list folds into one row. `minAltitude`/`maxAltitude` filter by the cached max altitude
 (`DJISRT:MaxAltRel` above takeoff first, falling back to `DJISRT:MaxAltAbs`
 in metres above sea level when relative altitude is absent).
 

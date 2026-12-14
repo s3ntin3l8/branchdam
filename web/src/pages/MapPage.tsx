@@ -196,8 +196,8 @@ export default function MapPage() {
 
   return (
     <div className="flex h-full flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-xl font-semibold text-neutral-100">Map</h1>
           {hasFilters && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-800/60 bg-sky-950/40 px-2.5 py-0.5 text-xs text-sky-300">
