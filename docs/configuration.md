@@ -590,10 +590,10 @@ they become active or hidden in a server-readable storage tier.
 
 `GET /api/v1/assets/{id}/thumbnail` 404s unless `thumb_state = READY`.
 
-Video files get a thumbnail the same way RAW stills do: `Cache.Generate` falls back to
-`probe.Prober.ExtractVideoPoster` (a single representative frame via `ffmpeg -ss ... -frames:v 1`,
-trying a one-second-in seek first and the very first frame as a guaranteed-to-exist fallback) when
-the source is neither natively decodable nor carries an exiftool-extractable embedded preview.
+Video files always get their thumbnail from `probe.Prober.ExtractVideoPoster` (a single
+representative frame via `ffmpeg -ss ... -frames:v 1`, trying a one-second-in seek first and the
+very first frame as a guaranteed-to-exist fallback); the direct-decode and exiftool embedded-preview
+paths in `Cache.Generate` are stills-only.
 This is why the runtime image ships `ffmpeg` alongside `ffprobe` as of #224 — see the Dockerfile's
 ffprobe/ffmpeg stage comment and docs/operations.md's Docker image size note for the size
 tradeoff that decision carries (an extra static binary, on the same order as `ffprobe` itself),

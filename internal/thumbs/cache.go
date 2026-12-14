@@ -110,17 +110,15 @@ func (c *Cache) shardDir(nodeUUID string) string {
 	return filepath.Join(c.root, nodeUUID[0:2], nodeUUID[2:4])
 }
 
-// Generate produces a thumbnail JPEG for the media file at filePath, trying
-// direct decoding (via guard.OpenRead) first, falling back to
+// Generate produces a thumbnail JPEG for the media file at filePath. For still
+// images it tries direct decoding (via guard.OpenRead) first and falls back to
 // prober.ExtractPreviewJPEG for formats Go's stdlib image package can't
-// handle -- camera RAW -- and, if that also yields nothing, falling back
-// further to prober.ExtractVideoPoster (a single representative frame via
-// ffmpeg) for video files, which are neither natively decodable nor carry an
-// exiftool-extractable preview at all. Returns ErrUnsupported, not a generic
-// error, when the source opened fine but none of the three paths yields a
-// decodable image; a source that couldn't be opened at all (missing,
-// permission denied) is a real error, distinct from ErrUnsupported, since
-// there was nothing to even attempt extraction against.
+// handle (e.g. camera RAW). Video files skip both still-image paths and always
+// use prober.ExtractVideoPoster (a single representative frame via ffmpeg).
+// Returns ErrUnsupported, not a generic error, when the source opened fine but
+// the applicable path yields no decodable image; a source that couldn't be
+// opened at all (missing, permission denied) is a real error, distinct from
+// ErrUnsupported, since there was nothing to even attempt extraction against.
 func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 	img, orientation, err := c.decodeStillRaw(ctx, filePath)
 	if err != nil {
