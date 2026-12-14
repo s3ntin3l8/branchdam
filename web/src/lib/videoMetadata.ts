@@ -8,7 +8,7 @@ export interface VideoProductionField {
   label: string;
   value: string;
   // href, when set, is the asset list filtered by this value (the frame
-  // rate and dynamic range rows; GET /api/v1/assets fps / hdr).
+  // rate, dynamic range and colour profile rows; GET /api/v1/assets fps / hdr / colorProfile).
   href?: string;
 }
 

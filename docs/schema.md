@@ -675,14 +675,19 @@ it gains the other `ffprobe` rows, including the production fields, the next
 time its location is fully scanned.
 
 The asset list (`GET /api/v1/assets`, and the bulk filter, metadata export, smart
-collections and MCP `search_assets` that share its filters) filters on two of these rows (#785):
+collections and MCP `search_assets` that share its filters) filters on these
+video production rows (#785, #1151):
 `hdr=pq|hlg|none` keeps nodes whose `ffprobe:hdr` row has that value (anything
-else is a 422), and `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
+else is a 422), `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
 2 decimals (`round(value, 2)` on both sides), so `fps=29.97` matches `29.97`,
-`fps=23.98` matches `23.976` and `fps=30` matches `30` but never `29.97`. Both
+`fps=23.98` matches `23.976` and `fps=30` matches `30` but never `29.97`, and
+`colorProfile=log|hlg|normal` keeps nodes whose `internal:color_profile` row
+(`source = 'internal'`) matches (`log` matches `probe.LogColorProfiles`,
+today `dlog_m`; `hlg` and `normal` match their own values). `hdr` and `fps`
 are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
 without the row (a still, or a clip not yet fully scanned) never matches. The
-asset detail page's frame rate and dynamic range rows link to the filtered list.
+asset detail page's frame rate, dynamic range and colour profile rows link to
+the filtered list.
 
 The same list accepts `mediaType=photo|video|audio|timelapse|panorama`. The photo,
 video and audio filters use the media extension registry. Timelapses and panoramas
@@ -1226,7 +1231,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

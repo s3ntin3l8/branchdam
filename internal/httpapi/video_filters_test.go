@@ -399,9 +399,12 @@ func TestListAssetsColorProfileFilter(t *testing.T) {
 		{"colorProfile=log", []int64{dlogID}},
 		{"colorProfile=hlg", []int64{hlgID}},
 		{"colorProfile=normal", []int64{normalID}},
-		// Structured-filter query path.
+		// Structured-filter query path (stacked and unstacked).
 		{"colorProfile=log&lifecycleState=ACTIVE", []int64{dlogID}},
 		{"colorProfile=hlg&lifecycleState=ACTIVE", []int64{hlgID}},
+		{"colorProfile=log&lifecycleState=ACTIVE&stack=false", []int64{dlogID}},
+		{"colorProfile=log&lifecycleState=ACTIVE&stack=false&sort=name_asc", []int64{dlogID}},
+		{"colorProfile=hlg&lifecycleState=ACTIVE&stack=false", []int64{hlgID}},
 	} {
 		ids, _, total := list(tc.qs)
 		assert.ElementsMatch(t, tc.want, ids, tc.qs)
