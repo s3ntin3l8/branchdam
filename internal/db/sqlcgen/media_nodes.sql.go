@@ -5722,7 +5722,9 @@ func (q *Queries) ListOrphanedCompanionIDs(ctx context.Context, nodeIds string) 
 }
 
 const listPendingThumbnails = `-- name: ListPendingThumbnails :many
-SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts
+SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'PENDING'
@@ -5745,6 +5747,8 @@ type ListPendingThumbnailsRow struct {
 	NodeUuid      string
 	FilePath      string
 	ThumbAttempts int64
+	ColorProfile  string
+	Hdr           string
 }
 
 // Claim eligible PENDING thumbnails oldest-first by id, using 00007's
@@ -5774,6 +5778,8 @@ func (q *Queries) ListPendingThumbnails(ctx context.Context, arg ListPendingThum
 			&i.NodeUuid,
 			&i.FilePath,
 			&i.ThumbAttempts,
+			&i.ColorProfile,
+			&i.Hdr,
 		); err != nil {
 			return nil, err
 		}
@@ -6710,7 +6716,9 @@ func (q *Queries) ListStackPairsSearch(ctx context.Context, arg ListStackPairsSe
 }
 
 const listStaleReadyThumbnails = `-- name: ListStaleReadyThumbnails :many
-SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability
+SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'READY'
@@ -6737,6 +6745,8 @@ type ListStaleReadyThumbnailsRow struct {
 	FilePath        string
 	ThumbAttempts   int64
 	ThumbCapability string
+	ColorProfile    string
+	Hdr             string
 }
 
 // Claim eligible READY thumbnails whose thumb_version predates the current
@@ -6766,6 +6776,8 @@ func (q *Queries) ListStaleReadyThumbnails(ctx context.Context, arg ListStaleRea
 			&i.FilePath,
 			&i.ThumbAttempts,
 			&i.ThumbCapability,
+			&i.ColorProfile,
+			&i.Hdr,
 		); err != nil {
 			return nil, err
 		}
@@ -7256,6 +7268,28 @@ func (q *Queries) RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg Ref
 		arg.FastHash,
 	)
 	return err
+}
+
+const requeueColorProfileThumbnails = `-- name: RequeueColorProfileThumbnails :execrows
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', thumb_version = '', updated_at = unixepoch()
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = ?1
+)
+`
+
+// Requeue thumbnails only for nodes carrying the given internal:color_profile
+// (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
+func (q *Queries) RequeueColorProfileThumbnails(ctx context.Context, colorProfile string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueColorProfileThumbnails, colorProfile)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const requeueStaleTerminalThumbnails = `-- name: RequeueStaleTerminalThumbnails :many

@@ -64,6 +64,8 @@ import type {
   LineageResponse,
   ListPairingsResponse,
   ListPatsResponse,
+  ListLUTsResponse,
+  LUTEntry,
   ListUsersParams,
   ListUsersResponse,
   LocationFacets,
@@ -411,6 +413,28 @@ export const api = {
   getAssetEnrichment: (id: number) => request<AssetEnrichment>(`/api/v1/assets/${id}/enrichment`),
   getOcrStatus: () => request<OcrStatus>("/api/v1/ocr/status"),
   getThumbnailStatus: () => request<ThumbnailStatus>("/api/v1/thumbnails/status"),
+  listSettingsLUTs: () => request<ListLUTsResponse>("/api/v1/settings/luts"),
+  uploadSettingsLUT: async (profile: string, file: File): Promise<LUTEntry> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`/api/v1/settings/luts/${encodeURIComponent(profile)}`, {
+      method: "PUT",
+      body: formData,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = (await res.json()) as { detail?: string };
+        if (body.detail) detail = body.detail;
+      } catch {
+        // non-JSON response
+      }
+      throw new ApiError(res.status, detail);
+    }
+    return (await res.json()) as LUTEntry;
+  },
+  deleteSettingsLUT: (profile: string) =>
+    request<LUTEntry>(`/api/v1/settings/luts/${encodeURIComponent(profile)}`, { method: "DELETE" }),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);

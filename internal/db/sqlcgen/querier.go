@@ -2395,6 +2395,12 @@ type Querier interface {
 	// AUTO_ACCEPTED state and make it active again. A human decision, an active row
 	// and another resolver's row are never touched.
 	ReproposeRetiredFrameEdge(ctx context.Context, arg ReproposeRetiredFrameEdgeParams) (MediaEdge, error)
+	// Requeue preview clips only for nodes carrying the given internal:color_profile
+	// (excluding NONE so non-candidates are not queued).
+	RequeueColorProfilePreviewClips(ctx context.Context, colorProfile string) (int64, error)
+	// Requeue thumbnails only for nodes carrying the given internal:color_profile
+	// (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
+	RequeueColorProfileThumbnails(ctx context.Context, colorProfile string) (int64, error)
 	// Retry earlier terminal results once the tools or the clip version differ.
 	RequeueStaleTerminalPreviewClips(ctx context.Context, capability string) (int64, error)
 	// Bound each startup writer transaction and resume after the last id

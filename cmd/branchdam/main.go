@@ -1287,6 +1287,11 @@ func startThumbWorker(ctx context.Context, cfg *config.Config, database *db.DB, 
 		return nil, nil
 	}
 	cache = thumbs.New(cacheDir, guard, prober, cfg.Thumbnails.MaxEdgePx)
+	dataDir := filepath.Dir(cacheDir)
+	if cfg.Database.Path != "" && cfg.Database.Path != ":memory:" {
+		dataDir = filepath.Dir(cfg.Database.Path)
+	}
+	cache.SetLUTDir(filepath.Join(dataDir, "luts"))
 	if !cfg.Thumbnails.Enabled {
 		return nil, cache
 	}

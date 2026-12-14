@@ -486,7 +486,7 @@ func (w *Worker) runStaleReadyBatch(ctx context.Context, stats Stats, nodes []sq
 func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleReadyThumbnailsRow) string {
 	genCtx, cancel := context.WithTimeout(ctx, generateTimeout)
 	defer cancel()
-	data, genErr := w.cache.Generate(genCtx, node.FilePath)
+	data, genErr := w.cache.GenerateForColor(genCtx, node.FilePath, node.ColorProfile, node.Hdr)
 	if genErr == nil {
 		if writeErr := w.cache.Write(node.NodeUuid, data); writeErr != nil {
 			genErr = fmt.Errorf("write cached thumbnail: %w", writeErr)
@@ -555,7 +555,7 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 	// mount must not park the whole batch (and Wait() at shutdown) forever.
 	genCtx, cancel := context.WithTimeout(ctx, generateTimeout)
 	defer cancel()
-	data, genErr := w.cache.Generate(genCtx, node.FilePath)
+	data, genErr := w.cache.GenerateForColor(genCtx, node.FilePath, node.ColorProfile, node.Hdr)
 	if genErr == nil {
 		if writeErr := w.cache.Write(node.NodeUuid, data); writeErr != nil {
 			genErr = fmt.Errorf("write cached thumbnail: %w", writeErr)

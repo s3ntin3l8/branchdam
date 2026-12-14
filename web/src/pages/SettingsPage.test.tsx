@@ -24,6 +24,9 @@ vi.mock("../api/client", async (importOriginal) => {
         thumbnails: { pending: 0, ready: 3, unsupported: 0, failed: 0 },
         previewClips: { pending: 0, ready: 2, unsupported: 0, failed: 0 },
       }),
+      listSettingsLUTs: vi.fn().mockResolvedValue({
+        luts: [{ profile: "dlog_m", label: "D-Log M", configured: false }],
+      }),
       runCaptureTimezoneBackfill: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
       revertAssistantTags: vi.fn(),

@@ -1743,6 +1743,35 @@ export function useThumbnailStatus(options: { refetchInterval?: number } = {}) {
   });
 }
 
+export function useSettingsLUTs() {
+  return useQuery({
+    queryKey: ["settings", "luts"],
+    queryFn: () => api.listSettingsLUTs(),
+  });
+}
+
+export function useUploadSettingsLUT() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ profile, file }: { profile: string; file: File }) => api.uploadSettingsLUT(profile, file),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings", "luts"] });
+      void qc.invalidateQueries({ queryKey: ["thumbnail-status"] });
+    },
+  });
+}
+
+export function useDeleteSettingsLUT() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (profile: string) => api.deleteSettingsLUT(profile),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings", "luts"] });
+      void qc.invalidateQueries({ queryKey: ["thumbnail-status"] });
+    },
+  });
+}
+
 export function useAssetOcr(id: number, enabled: boolean) {
   return useQuery({
     queryKey: ["asset-ocr", id],

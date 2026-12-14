@@ -129,7 +129,9 @@ func (q *Queries) InvalidatePreviewClip(ctx context.Context, id int64) error {
 }
 
 const listPendingPreviewClips = `-- name: ListPendingPreviewClips :many
-SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts
+SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'PENDING'
@@ -150,6 +152,8 @@ type ListPendingPreviewClipsRow struct {
 	NodeUuid            string
 	FilePath            string
 	PreviewClipAttempts int64
+	ColorProfile        string
+	Hdr                 string
 }
 
 func (q *Queries) ListPendingPreviewClips(ctx context.Context, arg ListPendingPreviewClipsParams) ([]ListPendingPreviewClipsRow, error) {
@@ -166,6 +170,8 @@ func (q *Queries) ListPendingPreviewClips(ctx context.Context, arg ListPendingPr
 			&i.NodeUuid,
 			&i.FilePath,
 			&i.PreviewClipAttempts,
+			&i.ColorProfile,
+			&i.Hdr,
 		); err != nil {
 			return nil, err
 		}
@@ -181,7 +187,9 @@ func (q *Queries) ListPendingPreviewClips(ctx context.Context, arg ListPendingPr
 }
 
 const listStalePreviewClips = `-- name: ListStalePreviewClips :many
-SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts, n.preview_clip_version
+SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts, n.preview_clip_version,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'READY'
@@ -203,6 +211,8 @@ type ListStalePreviewClipsRow struct {
 	FilePath            string
 	PreviewClipAttempts int64
 	PreviewClipVersion  string
+	ColorProfile        string
+	Hdr                 string
 }
 
 // READY clips made by another thumbs.PreviewClipVersion. The old clip is
@@ -222,6 +232,8 @@ func (q *Queries) ListStalePreviewClips(ctx context.Context, arg ListStalePrevie
 			&i.FilePath,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipVersion,
+			&i.ColorProfile,
+			&i.Hdr,
 		); err != nil {
 			return nil, err
 		}
@@ -250,6 +262,29 @@ WHERE id IN (
 
 func (q *Queries) QueuePreviewClips(ctx context.Context, batchSize int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, queuePreviewClips, batchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const requeueColorProfilePreviewClips = `-- name: RequeueColorProfilePreviewClips :execrows
+UPDATE media_nodes
+SET preview_clip_state = 'PENDING', preview_clip_version = '',
+    preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = ?1
+)
+  AND preview_clip_state <> 'NONE'
+`
+
+// Requeue preview clips only for nodes carrying the given internal:color_profile
+// (excluding NONE so non-candidates are not queued).
+func (q *Queries) RequeueColorProfilePreviewClips(ctx context.Context, colorProfile string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueColorProfilePreviewClips, colorProfile)
 	if err != nil {
 		return 0, err
 	}

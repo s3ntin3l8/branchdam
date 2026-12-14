@@ -36,7 +36,9 @@ WHERE preview_clip_state = 'PENDING'
   AND NOT EXISTS (SELECT 1 FROM preview_clip_candidates c WHERE c.node_id = media_nodes.id);
 
 -- name: ListPendingPreviewClips :many
-SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts
+SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'PENDING'
@@ -48,7 +50,9 @@ LIMIT sqlc.arg(batch_size);
 -- name: ListStalePreviewClips :many
 -- READY clips made by another thumbs.PreviewClipVersion. The old clip is
 -- served until its replacement is written.
-SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts, n.preview_clip_version
+SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts, n.preview_clip_version,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'READY'
@@ -80,6 +84,20 @@ UPDATE media_nodes
 SET preview_clip_state = 'PENDING', preview_clip_version = '',
     preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
 WHERE preview_clip_state IN ('FAILED', 'UNSUPPORTED');
+
+-- name: RequeueColorProfilePreviewClips :execrows
+-- Requeue preview clips only for nodes carrying the given internal:color_profile
+-- (excluding NONE so non-candidates are not queued).
+UPDATE media_nodes
+SET preview_clip_state = 'PENDING', preview_clip_version = '',
+    preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = sqlc.arg(color_profile)
+)
+  AND preview_clip_state <> 'NONE';
 
 -- name: InvalidatePreviewClip :exec
 -- A READY row whose file is gone from the cache is generated again.
