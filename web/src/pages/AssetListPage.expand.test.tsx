@@ -89,8 +89,8 @@ function DetailStub() {
   );
 }
 
-async function renderPage(list: Asset[], sections = "none") {
-  listing(list);
+async function renderPage(list: Asset[], sections = "none", serve = () => listing(list)) {
+  serve();
   const utils = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[`/assets?view=grid&sections=${sections}`]}>
@@ -201,7 +201,44 @@ describe("expanded tile: clicks", () => {
   });
 });
 
+describe("expanded tile: clicks that miss", () => {
+  it("doesn't open the asset page on a double-click that starts on the close button", async () => {
+    await renderPage(assets(10));
+    click(2);
+    fireEvent.click(screen.getByRole("button", { name: "Close preview" }), { detail: 1 });
+    fireEvent.doubleClick(link(2));
+    expect(screen.queryByText("detail page")).not.toBeInTheDocument();
+  });
+});
+
 describe("expanded tile: keys", () => {
+  it("doesn't expand a neighbour that loads after the tile was closed", async () => {
+    const groups: AssetGroup[] = [
+      { key: "2026-08-02", label: "2026-08-02", count: 100, offset: 0 },
+      { key: "2026-08-01", label: "2026-08-01", count: 3, offset: 100 },
+    ];
+    vi.mocked(api.listAssetGroups).mockResolvedValue({ groups, truncated: false });
+    const height = window.innerHeight;
+    window.innerHeight = 3000;
+    let arrive = () => {};
+    const list = assets(103);
+    await renderPage(list, "day", () => {
+      vi.mocked(api.listAssets).mockImplementation(async (params) => {
+        const offset = params?.offset ?? 0;
+        if (offset > 0) await new Promise<void>((resolve) => (arrive = resolve));
+        return { assets: list.slice(offset, offset + 100), total: list.length };
+      });
+    });
+    await screen.findByRole("link", { name: "photo100.jpg" });
+    click(100);
+    press("ArrowRight");
+    press("Escape");
+    await act(async () => arrive());
+    await screen.findByRole("link", { name: "photo101.jpg" });
+    expect(expandedIds()).toEqual([]);
+    window.innerHeight = height;
+  });
+
   it("moves with Left and Right across rows, and closes with Escape", async () => {
     await renderPage(assets(20));
     click(5);
@@ -327,6 +364,26 @@ describe("expanded tile: lifecycle", () => {
     await screen.findByRole("link", { name: "photo2.jpg" });
     expect(expandedIds()).toEqual([]);
     expect(screen.queryByTestId("asset-expanded")).not.toBeInTheDocument();
+  });
+
+  it("comes back to the same asset after opening a tile below the expanded one", async () => {
+    await renderPage(assets(60));
+    const topOf = (id: number) => parseFloat(row(id).style.top);
+    const closed = new Map(assets(60).map((a) => [a.id, topOf(a.id)]));
+    click(2);
+    // The row the view's top is at, and the asset it starts with.
+    const open = topOf(41);
+    const first = Number(row(41).querySelector<HTMLElement>("[data-tile]")!.dataset.tile);
+    expect(open).not.toBe(closed.get(first));
+    vi.spyOn(screen.getByRole("grid"), "getBoundingClientRect").mockReturnValue({ top: -open } as DOMRect);
+    fireEvent.click(within(screen.getByTestId("asset-expanded-strip")).getByRole("link", { name: "Open details" }));
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0 } as DOMRect);
+    document.documentElement.scrollTop = 0;
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    await screen.findByRole("link", { name: "photo41.jpg" });
+    expect(document.documentElement.scrollTop).toBeCloseTo(closed.get(first)!, 0);
+    rect.mockRestore();
+    document.documentElement.scrollTop = 0;
   });
 
   it("uses no popover in the grid", async () => {

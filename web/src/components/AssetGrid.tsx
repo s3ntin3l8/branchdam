@@ -10,6 +10,7 @@ import { stripDetails } from "../lib/expandedTile";
 import { isPeekKey } from "../hooks/usePeek";
 import { ExpandedMedia, ExpandedStrip } from "./ExpandedTile";
 import { navigateGrid } from "../lib/gridNavigation";
+import { lastAtOrBefore } from "../lib/assetSections";
 import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
@@ -81,15 +82,16 @@ export default function AssetGrid({
   if (expandedId !== null && found < 0) setExpandedId(null);
   const expandedIndex = found < 0 ? undefined : found;
 
-  const layout = useMemo(() => {
+  const place = useCallback(
+    (expanded: number | undefined) => {
     const rows = size.small
-      ? squareLayout(assets.length, size.width, SMALL_SCREEN_COLUMNS, GAP, expandedIndex)
+      ? squareLayout(assets.length, size.width, SMALL_SCREEN_COLUMNS, GAP, expanded)
       : justifiedLayout(
           assets.map((a) => ({ aspect: a.displayWidth && a.displayHeight ? a.displayWidth / a.displayHeight : undefined })),
           size.width,
           rowHeight,
           GAP,
-          expandedIndex,
+          expanded,
         );
     const placed: { top: number; tiles: LayoutTile[] }[] = [];
     let height = 0;
@@ -98,7 +100,13 @@ export default function AssetGrid({
       height += heightOf(tiles) + GAP;
     }
     return { rows: placed, height: Math.max(0, height - GAP) };
-  }, [assets, size, rowHeight, expandedIndex]);
+    },
+    [assets, size, rowHeight],
+  );
+  const layout = useMemo(() => place(expandedIndex), [place, expandedIndex]);
+  // Back shows the list with nothing expanded, so the position is saved in
+  // that layout's pixels.
+  const closed = useMemo(() => (expandedIndex === undefined ? undefined : place(undefined)), [place, expandedIndex]);
 
   // Content above the grid can move it without a scroll, so re-check the
   // window and sticky offset after each render. Unchanged values are not state changes.
@@ -120,8 +128,16 @@ export default function AssetGrid({
   }, [layout.height, restoreKey, updateRange]);
 
   const savePosition = useCallback(() => {
-    if (gridRef.current && restored.current) scrollPositions.set(restoreKey, scrolledPast(gridRef.current));
-  }, [restoreKey]);
+    if (!gridRef.current || !restored.current) return;
+    let past = scrolledPast(gridRef.current);
+    if (closed && past > 0) {
+      // The same row's first asset, where it is with the tile closed.
+      const row = layout.rows[lastAtOrBefore(layout.rows, past, (r) => r.top)];
+      const same = closed.rows[lastAtOrBefore(closed.rows, row.tiles[0].index, (r) => r.tiles[0].index)];
+      past += same.top - row.top;
+    }
+    scrollPositions.set(restoreKey, past);
+  }, [restoreKey, layout, closed]);
 
   useLayoutEffect(() => {
     const onScroll = (e: Event) => {

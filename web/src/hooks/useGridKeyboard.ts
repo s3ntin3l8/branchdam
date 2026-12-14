@@ -90,7 +90,10 @@ export function useGridKeyboard({
 
   const cellOf = (id: number) => gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
 
-  if (request && assetCount !== undefined && request.index >= assetCount) {
+  if (request?.move?.expand && request.move.sourceId !== expandedId) {
+    // The tile was closed, or another one opened, while its neighbour loaded.
+    setRequest({ index: request.index });
+  } else if (request && assetCount !== undefined && request.index >= assetCount) {
     setRequest(null);
   } else if (request && assets.has(request.index)) {
     const source = request.move && positions.byId.get(request.move.sourceId);

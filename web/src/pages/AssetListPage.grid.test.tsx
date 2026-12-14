@@ -539,7 +539,8 @@ describe("AssetListPage grid live updates", () => {
     });
     scroller.scrollTop = 600;
     fireEvent.scroll(document);
-    await user.dblClick(await tileLink("photo2.jpg"));
+    // A tile on screen: one above it would move the rows the position is in.
+    await user.dblClick(await tileLink("photo14.jpg"));
     vi.mocked(api.listAssets).mockClear();
     scroller.scrollTop = 0;
     await user.click(screen.getByRole("button", { name: "Back" }));

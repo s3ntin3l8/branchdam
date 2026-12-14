@@ -1,6 +1,6 @@
 // The grid's expanded tile: which asset it is, and what happens on screen when
 // it changes (docs/asset-list.md, "Expanded tile").
-import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { placeInGrid, revealDelta } from "../lib/expandedTile";
 import { scrollParentOf } from "../lib/scrollParent";
 import { useReducedMotion } from "../lib/useReducedMotion";
@@ -113,9 +113,24 @@ export function useExpandedTile({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening, and on a change of the bars
   }, [expandedId, stickyTop]);
 
+  // Once the person scrolls or presses something, a change of the bars no
+  // longer scrolls back to the tile.
+  useEffect(() => {
+    const stop = () => {
+      if (revealed.current) revealed.current.until = 0;
+    };
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
+    for (const input of inputs) window.addEventListener(input, stop, true);
+    return () => {
+      for (const input of inputs) window.removeEventListener(input, stop, true);
+    };
+  }, []);
+
   // A double-click opens the asset of its first click: that click expands the
   // tile, which can put another one under the second.
-  const clicked = useRef<number | null>(null);
+  // Null where that click was on something else, such as a button that the
+  // second click no longer finds.
+  const clicked = useRef<number | null | undefined>(undefined);
   const linkedId = (e: MouseEvent) => {
     const link = (e.target as Element).closest("[data-tile-link]");
     const id = link?.closest<HTMLElement>("[data-tile]")?.dataset.tile;
@@ -127,7 +142,7 @@ export function useExpandedTile({
     },
     onDoubleClick: (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      const id = clicked.current ?? linkedId(e);
+      const id = clicked.current === undefined ? linkedId(e) : clicked.current;
       if (id !== null) onOpen(id);
     },
   };
