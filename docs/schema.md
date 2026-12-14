@@ -620,8 +620,10 @@ the same keys where they apply (`format_name`, `duration_seconds`,
 `audio_codec`, the two `ffprobe:audio_*` rows, and `ffprobe:start_timecode` when
 the file carries one). It stores no picture: an embedded cover that ffprobe
 reports as a video stream does not write `width`, `height`, `video_codec` or
-any video production row, and the asset list therefore has no `displayWidth`
-or `displayHeight` for it.
+any video production row. A node probed before that rule keeps those rows
+until the next sweep (`probe.Version` 5), which deletes them. Those rows are
+what the asset detail's extracted tags and video-production table show. The
+asset list already omitted `displayWidth` and `displayHeight` for audio.
 
 For every video (`mediatype.IsVideo`) the scan stores the fields multicam
 sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,

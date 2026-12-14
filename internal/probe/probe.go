@@ -69,7 +69,8 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 5 re-reads files so standalone audio already on disk gains its duration.
+// 5 re-reads files so a sweep can delete picture and video-production rows
+// an earlier probe stored for standalone audio (an embedded cover).
 const Version = "5"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying

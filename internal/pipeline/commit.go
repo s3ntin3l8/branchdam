@@ -950,7 +950,10 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 	exif := exifMetadata(r)
 	ffprobe := ffprobeMetadata(r)
 	internal := internalMetadata(r)
-	if len(exif) > 0 || len(ffprobe) > 0 || len(internal) > 0 || r.ExifProbed {
+	// A successful audio probe must be able to delete cover rows even when
+	// this pass derives no ffprobe keys of its own.
+	clearAudioPicture := mediatype.IsAudio(r.FileExt) && r.FFProbe != nil
+	if len(exif) > 0 || len(ffprobe) > 0 || len(internal) > 0 || r.ExifProbed || clearAudioPicture {
 		// Only spend a ListNodeMetadata read on the writer connection when
 		// the probe actually derived rows to diff against. The pre-#105
 		// persistAllMetadata path made zero DB calls when neither tool
@@ -975,6 +978,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			return err
 		}
 		written += n
+		if clearAudioPicture {
+			if err := clearStaleAudioPictureMetadata(ctx, q, node.ID, ffprobe, prior); err != nil {
+				return err
+			}
+		}
 		m, err := reconcileMetadata(ctx, q, node.ID, "internal", internal, metadataCap, prior, log)
 		if err != nil {
 			return err
@@ -1033,6 +1041,44 @@ func metadataByKey(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (map[m
 		byKey[metadataRowKey{row.Source, row.Key}] = row.Value
 	}
 	return byKey, nil
+}
+
+// audioPictureKeys are the ffprobe rows that come from a video stream.
+// Standalone audio never writes them; a later probe deletes any already stored.
+var audioPictureKeys = map[string]struct{}{
+	"width": {}, "height": {}, "video_codec": {},
+	probe.FFProbeKeyFPS:            {},
+	probe.FFProbeKeyFrameRate:      {},
+	probe.FFProbeKeyAvgFrameRate:   {},
+	probe.FFProbeKeyRotation:       {},
+	probe.FFProbeKeyColorTransfer:  {},
+	probe.FFProbeKeyColorPrimaries: {},
+	probe.FFProbeKeyColorSpace:     {},
+	probe.FFProbeKeyPixFmt:         {},
+	probe.FFProbeKeyBitDepth:       {},
+	probe.FFProbeKeyHDR:            {},
+}
+
+// clearStaleAudioPictureMetadata deletes ffprobe picture rows a previous
+// probe stored for an audio file. ffprobe metadata is otherwise upsert-only,
+// so dropping the keys from ffprobeMetadata would leave the cover in place.
+// derived is this pass's ffprobe rows; a key still derived is kept.
+func clearStaleAudioPictureMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, derived map[string]string, prior map[metadataRowKey]string) error {
+	for row := range prior {
+		if row.source != "ffprobe" {
+			continue
+		}
+		if _, picture := audioPictureKeys[row.key]; !picture {
+			continue
+		}
+		if _, keep := derived[row.key]; keep {
+			continue
+		}
+		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: row.source, Key: row.key}); err != nil {
+			return fmt.Errorf("delete stale audio picture metadata %s: %w", row.key, err)
+		}
+	}
+	return nil
 }
 
 // Remove old warnings that the latest probe no longer reports.
@@ -1213,6 +1259,11 @@ func ffprobeMetadata(r Result) map[string]string {
 	if f == nil {
 		return nil
 	}
+	// picture is false for an audio extension. parseFFProbeJSON already skips
+	// a stream with disposition.attached_pic set, so this gate only binds a
+	// cover reported as an ordinary video stream (attached_pic 0). A genuine
+	// video that happens to carry an audio extension loses these rows: the
+	// extension is what the library calls audio.
 	picture := !mediatype.IsAudio(r.FileExt)
 	kv := make(map[string]string, 20)
 	if f.FormatName != "" {

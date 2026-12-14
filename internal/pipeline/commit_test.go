@@ -645,6 +645,89 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 	}
 }
 
+func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	base := Result{
+		Path: "/exports/voice.m4a", FileName: "voice.m4a", FileExt: "m4a",
+		Size: 40, ModTime: time.Now(), FastHash: "aaaaaaaaaaaaaaaa",
+		FFProbe: &probe.FFProbeResult{
+			FormatName: "mov,mp4,m4a", DurationSeconds: floatPtr(12.5), AudioCodec: "aac",
+		},
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{base}, 0); err != nil {
+		t.Fatal(err)
+	}
+	node := mustGetLiveNode(t, database, base.Path)
+	stale := map[string]string{
+		"width": "640", "height": "480", "video_codec": "mjpeg",
+		probe.FFProbeKeyHDR: "none", probe.FFProbeKeyPixFmt: "yuvj420p",
+	}
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for key, value := range stale {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: node.ID, Source: "ffprobe", Key: key, Value: value,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A touch that did not probe must keep the cover rows.
+	unprobed := base
+	unprobed.FFProbe = nil
+	if _, err := Commit(ctx, database, locationID, []Result{unprobed}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := ffprobeRows(t, database, node.ID)
+	for key, value := range stale {
+		if got[key] != value {
+			t.Fatalf("unprobed touch metadata[%q] = %q, want %q (rows %+v)", key, got[key], value, got)
+		}
+	}
+
+	probed := base
+	probed.FFProbe = &probe.FFProbeResult{
+		FormatName: "mov,mp4,m4a", DurationSeconds: floatPtr(12.5), AudioCodec: "aac",
+		VideoCodec: "mjpeg", Width: 640, Height: 480, PixFmt: "yuvj420p", ColorTransfer: "bt709",
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{probed}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got = ffprobeRows(t, database, node.ID)
+	want := map[string]string{
+		"format_name": "mov,mp4,m4a", "duration_seconds": "12.5", "audio_codec": "aac",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ffprobe rows = %+v, want %+v", got, want)
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Errorf("metadata[%q] = %q, want %q", key, got[key], value)
+		}
+	}
+}
+
+func ffprobeRows(t *testing.T, database *db.DB, nodeID int64) map[string]string {
+	t.Helper()
+	rows, err := database.Reader.ListNodeMetadata(context.Background(), nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		if row.Source == "ffprobe" {
+			got[row.Key] = row.Value
+		}
+	}
+	return got
+}
+
 // TestCommitPersistsVideoProductionFields backs #741: the ffprobe
 // production fields land under their stable "ffprobe:" keys alongside the
 // allowlisted exiftool production tags, and a node first indexed without
