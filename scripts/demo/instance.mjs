@@ -255,6 +255,37 @@ async function seedOcrFailure(dbPath) {
   }
 }
 
+// Give the demo two distinct ingest bursts so "Latest ingest" narrows the
+// asset list to the newest batch and renders a meaningful time range.
+async function seedIngestBatches(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    db.exec("BEGIN IMMEDIATE");
+    // Older shoots: 3 hours before the newest ingest (> 30-min burst gap).
+    db.prepare(
+      `UPDATE media_nodes
+          SET created_at = created_at - 10800
+        WHERE file_path LIKE '%/lisbon-coast/%'
+           OR file_path LIKE '%/atacama/%'
+           OR file_path LIKE '%/midsummer/%'`,
+    ).run();
+    // Spread the newest burst across 15 minutes so the filter chip shows a range.
+    db.prepare(
+      `UPDATE media_nodes
+          SET created_at = created_at - 900
+        WHERE file_path LIKE '%/zz-framesets/%'`,
+    ).run();
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
+}
+
 export async function startDemo({ keep = false } = {}) {
   // DEMO_NOW is validated before anything starts; it becomes the server's frozen clock (see clock.mjs).
   const demoNow = process.env.DEMO_NOW?.trim() ? parseDemoNow(process.env.DEMO_NOW) : null;
@@ -473,6 +504,7 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
+    await seedIngestBatches(cfg.database.path);
     // Smart collections (saved searches), including one shared with every user.
     // Seeded after the faces so "Anna" already matches.
     for (const body of [

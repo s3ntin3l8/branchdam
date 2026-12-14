@@ -815,11 +815,14 @@ function AssetList() {
   const [latestIngestPending, setLatestIngestPending] = useState(false);
   const handleLatestIngest = async () => {
     setLatestIngestPending(true);
+    setEditError("");
     try {
       const res = await api.latestIngest();
       if (res.count > 0 && res.from && res.to) {
         updateFilters({ addedFrom: res.from, addedTo: res.to });
       }
+    } catch (err) {
+      setEditError(`Could not load latest ingest: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLatestIngestPending(false);
     }

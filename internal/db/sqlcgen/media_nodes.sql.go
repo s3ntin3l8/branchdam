@@ -1229,7 +1229,8 @@ func (q *Queries) DelayReadyThumbRegeneration(ctx context.Context, arg DelayRead
 
 const getLatestIngestBurst = `-- name: GetLatestIngestBurst :one
 WITH ordered AS (
-    SELECT media_nodes.created_at AS created_at,
+    SELECT media_nodes.id AS id,
+           media_nodes.created_at AS created_at,
            LAG(media_nodes.created_at) OVER (ORDER BY media_nodes.created_at DESC, media_nodes.id DESC) AS prev_created_at
     FROM media_nodes
     WHERE lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -1243,7 +1244,7 @@ WITH ordered AS (
 grouped AS (
     SELECT created_at,
            SUM(CASE WHEN prev_created_at IS NOT NULL AND (prev_created_at - created_at) > CAST(?1 AS INTEGER) THEN 1 ELSE 0 END)
-               OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS burst_id
+               OVER (ORDER BY created_at DESC, id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS burst_id
     FROM ordered
 )
 SELECT CAST(COALESCE(MIN(created_at), 0) AS INTEGER) AS min_created_at,

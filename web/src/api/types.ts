@@ -1512,14 +1512,14 @@ export interface CollectionQuery {
   fps?: string;
 }
 
-// Collection mirrors internal/httpapi collectionDTO. No count: each card
-// asks /api/v1/collections/{id}/count on its own.
 export interface LatestIngestResponse {
   from?: string;
   to?: string;
   count: number;
 }
 
+// Collection mirrors internal/httpapi collectionDTO. No count: each card
+// asks /api/v1/collections/{id}/count on its own.
 export interface Collection {
   id: number;
   name: string;

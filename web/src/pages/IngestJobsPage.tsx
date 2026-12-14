@@ -554,34 +554,36 @@ export default function IngestJobsPage() {
                         {j.lastError || "—"}
                       </td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-2">
-                          {(() => {
-                            const href = jobAssetsHref(j);
-                            return href ? (
-                              <Link
-                                to={href}
-                                className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 hover:underline"
-                              >
-                                Show assets
-                              </Link>
-                            ) : null;
-                          })()}
-                          {/* A tag suggestion or capture-time backfill job is not a scan: it cannot be cancelled here. */}
-                          {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" && j.kind !== "CAPTURE_TZ_BACKFILL" ? (
-                            <button
-                              type="button"
-                              disabled={cancelMutation.isPending}
-                              onClick={() => openCancelDialog(j)}
-                              aria-label={`Cancel job #${j.id}`}
-                              className="rounded bg-red-950/60 border border-red-800/80 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900/80 disabled:opacity-50 transition-colors"
-                              title="Cancel this running scan job"
-                            >
-                              {cancelMutation.isPending && cancelTarget?.id === j.id ? "Cancelling…" : "Cancel"}
-                            </button>
-                          ) : !jobAssetsHref(j) ? (
-                            <span className="text-neutral-600">—</span>
-                          ) : null}
-                        </div>
+                        {(() => {
+                          const href = jobAssetsHref(j);
+                          return (
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {href ? (
+                                <Link
+                                  to={href}
+                                  className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 hover:underline"
+                                >
+                                  Show assets
+                                </Link>
+                              ) : null}
+                              {/* A tag suggestion or capture-time backfill job is not a scan: it cannot be cancelled here. */}
+                              {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" && j.kind !== "CAPTURE_TZ_BACKFILL" ? (
+                                <button
+                                  type="button"
+                                  disabled={cancelMutation.isPending}
+                                  onClick={() => openCancelDialog(j)}
+                                  aria-label={`Cancel job #${j.id}`}
+                                  className="rounded bg-red-950/60 border border-red-800/80 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900/80 disabled:opacity-50 transition-colors"
+                                  title="Cancel this running scan job"
+                                >
+                                  {cancelMutation.isPending && cancelTarget?.id === j.id ? "Cancelling…" : "Cancel"}
+                                </button>
+                              ) : !href ? (
+                                <span className="text-neutral-600">—</span>
+                              ) : null}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );
