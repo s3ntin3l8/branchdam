@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
@@ -949,7 +950,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 	exif := exifMetadata(r)
 	ffprobe := ffprobeMetadata(r)
 	internal := internalMetadata(r)
-	if len(exif) > 0 || len(ffprobe) > 0 || len(internal) > 0 || r.ExifProbed {
+	// A successful audio probe must be able to delete cover rows even when
+	// this pass derives no ffprobe keys of its own. exiftool's size rows
+	// are deleted only when exiftool actually ran.
+	clearAudioPicture := mediatype.IsAudio(r.FileExt) && (r.FFProbe != nil || r.ExifProbed)
+	if len(exif) > 0 || len(ffprobe) > 0 || len(internal) > 0 || r.ExifProbed || clearAudioPicture {
 		// Only spend a ListNodeMetadata read on the writer connection when
 		// the probe actually derived rows to diff against. The pre-#105
 		// persistAllMetadata path made zero DB calls when neither tool
@@ -974,6 +979,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			return err
 		}
 		written += n
+		if clearAudioPicture {
+			if err := clearStaleAudioPictureMetadata(ctx, q, node.ID, ffprobe, exif, prior, r.FFProbe != nil, r.ExifProbed); err != nil {
+				return err
+			}
+		}
 		m, err := reconcileMetadata(ctx, q, node.ID, "internal", internal, metadataCap, prior, log)
 		if err != nil {
 			return err
@@ -1032,6 +1042,51 @@ func metadataByKey(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (map[m
 		byKey[metadataRowKey{row.Source, row.Key}] = row.Value
 	}
 	return byKey, nil
+}
+
+// audioPictureKeys are the ffprobe rows that come from a video stream.
+// Standalone audio never writes them; a later probe deletes any already stored.
+var audioPictureKeys = map[string]struct{}{
+	"width": {}, "height": {}, "video_codec": {},
+	probe.FFProbeKeyFPS:            {},
+	probe.FFProbeKeyFrameRate:      {},
+	probe.FFProbeKeyAvgFrameRate:   {},
+	probe.FFProbeKeyRotation:       {},
+	probe.FFProbeKeyColorTransfer:  {},
+	probe.FFProbeKeyColorPrimaries: {},
+	probe.FFProbeKeyColorSpace:     {},
+	probe.FFProbeKeyPixFmt:         {},
+	probe.FFProbeKeyBitDepth:       {},
+	probe.FFProbeKeyHDR:            {},
+}
+
+// clearStaleAudioPictureMetadata deletes picture rows a previous probe
+// stored for an audio file. Both sources are otherwise upsert-only, so
+// dropping the keys from the writers would leave the cover in place.
+// ffprobe keys are removed only when ffprobe ran this pass, and exiftool
+// width/height only when exiftool ran. A key still derived is kept.
+func clearStaleAudioPictureMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, ffprobe, exif map[string]string, prior map[metadataRowKey]string, probedFF, probedExif bool) error {
+	for row := range prior {
+		switch {
+		case row.source == "ffprobe" && probedFF:
+			if _, picture := audioPictureKeys[row.key]; !picture {
+				continue
+			}
+			if _, keep := ffprobe[row.key]; keep {
+				continue
+			}
+		case row.source == "exiftool" && probedExif && (row.key == "width" || row.key == "height"):
+			if _, keep := exif[row.key]; keep {
+				continue
+			}
+		default:
+			continue
+		}
+		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: row.source, Key: row.key}); err != nil {
+			return fmt.Errorf("delete stale audio picture metadata %s/%s: %w", row.source, row.key, err)
+		}
+	}
+	return nil
 }
 
 // Remove old warnings that the latest probe no longer reports.
@@ -1183,7 +1238,7 @@ func exifMetadata(r Result) map[string]string {
 	if r.GPSLongitude != nil {
 		kv["Composite:GPSLongitude"] = strconv.FormatFloat(*r.GPSLongitude, 'f', -1, 64)
 	}
-	if r.ImageWidth > 0 && r.ImageHeight > 0 {
+	if !mediatype.IsAudio(r.FileExt) && r.ImageWidth > 0 && r.ImageHeight > 0 {
 		kv["width"] = strconv.Itoa(r.ImageWidth)
 		kv["height"] = strconv.Itoa(r.ImageHeight)
 	}
@@ -1202,11 +1257,22 @@ func exifMetadata(r Result) map[string]string {
 // ffprobeMetadata assembles the source='ffprobe' rows for a fresh node.
 // Structured fields only -- size_bytes is already a column, and RawJSON is
 // out of scope by design (#34).
+//
+// Standalone audio keeps the container and audio-stream rows (duration,
+// codecs, channels, sample rate, start timecode). A cover image is a video
+// stream to ffprobe; those picture and production fields are not stored,
+// so an embedded cover cannot give the file dimensions or a video grade.
 func ffprobeMetadata(r Result) map[string]string {
 	f := r.FFProbe
 	if f == nil {
 		return nil
 	}
+	// picture is false for an audio extension. parseFFProbeJSON already skips
+	// a stream with disposition.attached_pic set, so this gate only binds a
+	// cover reported as an ordinary video stream (attached_pic 0). A genuine
+	// video that happens to carry an audio extension loses these rows: the
+	// extension is what the library calls audio.
+	picture := !mediatype.IsAudio(r.FileExt)
 	kv := make(map[string]string, 20)
 	if f.FormatName != "" {
 		kv["format_name"] = f.FormatName
@@ -1214,16 +1280,16 @@ func ffprobeMetadata(r Result) map[string]string {
 	if f.DurationSeconds != nil {
 		kv["duration_seconds"] = strconv.FormatFloat(*f.DurationSeconds, 'f', -1, 64)
 	}
-	if f.VideoCodec != "" {
+	if picture && f.VideoCodec != "" {
 		kv["video_codec"] = f.VideoCodec
 	}
 	if f.AudioCodec != "" {
 		kv["audio_codec"] = f.AudioCodec
 	}
-	if f.Width > 0 {
+	if picture && f.Width > 0 {
 		kv["width"] = strconv.Itoa(f.Width)
 	}
-	if f.Height > 0 {
+	if picture && f.Height > 0 {
 		kv["height"] = strconv.Itoa(f.Height)
 	}
 	// Video production fields (#741), under stable "ffprobe:" keys
@@ -1236,26 +1302,28 @@ func ffprobeMetadata(r Result) map[string]string {
 			kv[key] = v
 		}
 	}
-	if f.FPS != nil {
+	if picture && f.FPS != nil {
 		// Three decimals: 30000/1001 reads "29.97", which is how an editor
 		// names it; the exact rationals are ffprobe:avg_frame_rate and
 		// ffprobe:frame_rate.
 		kv[probe.FFProbeKeyFPS] = strconv.FormatFloat(math.Round(*f.FPS*1000)/1000, 'f', -1, 64)
 	}
-	set(probe.FFProbeKeyFrameRate, f.FrameRate)
-	set(probe.FFProbeKeyAvgFrameRate, f.AvgFrameRate)
+	if picture {
+		set(probe.FFProbeKeyFrameRate, f.FrameRate)
+		set(probe.FFProbeKeyAvgFrameRate, f.AvgFrameRate)
+		if f.Rotation != nil {
+			kv[probe.FFProbeKeyRotation] = strconv.Itoa(*f.Rotation)
+		}
+		set(probe.FFProbeKeyColorTransfer, f.ColorTransfer)
+		set(probe.FFProbeKeyColorPrimaries, f.ColorPrimaries)
+		set(probe.FFProbeKeyColorSpace, f.ColorSpace)
+		set(probe.FFProbeKeyPixFmt, f.PixFmt)
+		if f.BitDepth > 0 {
+			kv[probe.FFProbeKeyBitDepth] = strconv.Itoa(f.BitDepth)
+		}
+		set(probe.FFProbeKeyHDR, f.HDR())
+	}
 	set(probe.FFProbeKeyStartTimecode, f.StartTimecode)
-	if f.Rotation != nil {
-		kv[probe.FFProbeKeyRotation] = strconv.Itoa(*f.Rotation)
-	}
-	set(probe.FFProbeKeyColorTransfer, f.ColorTransfer)
-	set(probe.FFProbeKeyColorPrimaries, f.ColorPrimaries)
-	set(probe.FFProbeKeyColorSpace, f.ColorSpace)
-	set(probe.FFProbeKeyPixFmt, f.PixFmt)
-	if f.BitDepth > 0 {
-		kv[probe.FFProbeKeyBitDepth] = strconv.Itoa(f.BitDepth)
-	}
-	set(probe.FFProbeKeyHDR, f.HDR())
 	if f.AudioChannels > 0 {
 		kv[probe.FFProbeKeyAudioChannels] = strconv.Itoa(f.AudioChannels)
 	}

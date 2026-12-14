@@ -621,7 +621,13 @@ is kept in `NEEDS_REVIEW` (capped at `0.79`).
 Standalone audio (`mediatype.IsAudio`) is probed with ffprobe too and stores
 the same keys where they apply (`format_name`, `duration_seconds`,
 `audio_codec`, the two `ffprobe:audio_*` rows, and `ffprobe:start_timecode` when
-the file carries one); it has no video-stream rows.
+the file carries one). It stores no picture. An embedded cover does not write
+`width`, `height`, `video_codec` or any video production row, from ffprobe or
+from exiftool. A node probed before that rule keeps those rows until the next
+sweep (`probe.Version` 7), which deletes them. Those rows are what the asset
+detail's extracted tags and video-production table show. The asset list
+already omitted `displayWidth` and `displayHeight` for audio. Stills and
+videos still store exiftool `width` and `height`.
 
 For every video (`mediatype.IsVideo`) the scan stores the fields multicam
 sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,

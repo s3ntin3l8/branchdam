@@ -41,6 +41,13 @@ func TestListAssetsDisplayMetadata(t *testing.T) {
 			{"ffprobe", "duration_seconds", "0"}, {"exiftool", "width", "640"}, {"exiftool", "height", "480"},
 		}, map[string]float64{"displayWidth": 1080, "displayHeight": 1920}},
 		{"voice", ".wav", []row{{"ffprobe", "duration_seconds", "3.25"}}, map[string]float64{"durationSec": 3.25}},
+		// A cover image stored as ffprobe or exiftool size is not the audio's picture.
+		{"cover", ".m4a", []row{
+			{"ffprobe", "duration_seconds", "8"},
+			{"ffprobe", "width", "640"}, {"ffprobe", "height", "480"},
+			{"ffprobe", "video_codec", "mjpeg"}, {"ffprobe", probe.FFProbeKeyHDR, "none"},
+			{"exiftool", "width", "640"}, {"exiftool", "height", "480"},
+		}, map[string]float64{"durationSec": 8}},
 		{"bare", ".jpg", nil, map[string]float64{}},
 	}
 

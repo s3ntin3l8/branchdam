@@ -645,6 +645,99 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 	}
 }
 
+func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	base := Result{
+		Path: "/exports/voice.m4a", FileName: "voice.m4a", FileExt: "m4a",
+		Size: 40, ModTime: time.Now(), FastHash: "aaaaaaaaaaaaaaaa",
+		FFProbe: &probe.FFProbeResult{
+			FormatName: "mov,mp4,m4a", DurationSeconds: floatPtr(12.5), AudioCodec: "aac",
+		},
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{base}, 0); err != nil {
+		t.Fatal(err)
+	}
+	node := mustGetLiveNode(t, database, base.Path)
+	staleFF := map[string]string{
+		"width": "640", "height": "480", "video_codec": "mjpeg",
+		probe.FFProbeKeyHDR: "none", probe.FFProbeKeyPixFmt: "yuvj420p",
+	}
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for key, value := range staleFF {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: node.ID, Source: "ffprobe", Key: key, Value: value,
+			}); err != nil {
+				return err
+			}
+		}
+		for _, key := range []string{"width", "height"} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: node.ID, Source: "exiftool", Key: key, Value: "640",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A touch that did not probe must keep the cover rows.
+	unprobed := base
+	unprobed.FFProbe = nil
+	if _, err := Commit(ctx, database, locationID, []Result{unprobed}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := metadataRows(t, database, node.ID)
+	for key, value := range staleFF {
+		if got["ffprobe|"+key] != value {
+			t.Fatalf("unprobed touch ffprobe[%q] = %q, want %q (rows %+v)", key, got["ffprobe|"+key], value, got)
+		}
+	}
+	if got["exiftool|width"] != "640" || got["exiftool|height"] != "640" {
+		t.Fatalf("unprobed touch dropped exiftool size: %+v", got)
+	}
+
+	probed := base
+	probed.ExifProbed = true
+	probed.ImageWidth, probed.ImageHeight = 640, 480
+	probed.FFProbe = &probe.FFProbeResult{
+		FormatName: "mov,mp4,m4a", DurationSeconds: floatPtr(12.5), AudioCodec: "aac",
+		VideoCodec: "mjpeg", Width: 640, Height: 480, PixFmt: "yuvj420p", ColorTransfer: "bt709",
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{probed}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got = metadataRows(t, database, node.ID)
+	want := map[string]string{
+		"ffprobe|format_name": "mov,mp4,m4a", "ffprobe|duration_seconds": "12.5", "ffprobe|audio_codec": "aac",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("metadata rows = %+v, want %+v", got, want)
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Errorf("metadata[%q] = %q, want %q", key, got[key], value)
+		}
+	}
+}
+
+func metadataRows(t *testing.T, database *db.DB, nodeID int64) map[string]string {
+	t.Helper()
+	rows, err := database.Reader.ListNodeMetadata(context.Background(), nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		got[row.Source+"|"+row.Key] = row.Value
+	}
+	return got
+}
+
 func TestCommitPersistsDJIColorProfile(t *testing.T) {
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -672,14 +765,7 @@ func TestCommitPersistsDJIColorProfile(t *testing.T) {
 	}
 
 	dlogNode := mustGetLiveNode(t, database, "/exports/dlogm.mp4")
-	rows, err := database.Reader.ListNodeMetadata(ctx, dlogNode.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, r := range rows {
-		got[r.Source+"|"+r.Key] = r.Value
-	}
+	got := metadataRows(t, database, dlogNode.ID)
 	if got["internal|"+probe.ColorProfileMetadataKey] != probe.ColorProfileDLogM {
 		t.Errorf("internal:color_profile = %q, want %q", got["internal|"+probe.ColorProfileMetadataKey], probe.ColorProfileDLogM)
 	}
@@ -688,13 +774,10 @@ func TestCommitPersistsDJIColorProfile(t *testing.T) {
 	}
 
 	plainNode := mustGetLiveNode(t, database, "/exports/plain.mp4")
-	plainRows, err := database.Reader.ListNodeMetadata(ctx, plainNode.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range plainRows {
-		if r.Key == probe.ColorProfileMetadataKey {
-			t.Errorf("plain.mp4 unexpectedly persisted %s=%s", r.Key, r.Value)
+	plain := metadataRows(t, database, plainNode.ID)
+	for key, value := range plain {
+		if strings.HasSuffix(key, "|"+probe.ColorProfileMetadataKey) {
+			t.Errorf("plain.mp4 unexpectedly persisted %s=%s", key, value)
 		}
 	}
 }
