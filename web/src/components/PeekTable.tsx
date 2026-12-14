@@ -5,11 +5,19 @@ import { thumbnailVersion } from "../lib/thumbnailVersion";
 import PeekButton from "./PeekButton";
 import Thumbnail from "./Thumbnail";
 
-// PeekThumbnail is the table's thumbnail cell: hover or the button peeks.
+// PeekThumbnail is the table's thumbnail cell: clicking it or the button peeks.
 export function PeekThumbnail({ asset }: { asset: Asset }) {
   const trigger = usePeekTrigger(asset);
   return (
-    <div data-peek-anchor className="group relative h-12 w-12" {...trigger?.anchorProps}>
+    <div
+      data-peek-anchor
+      className={`group relative h-12 w-12 ${trigger ? "cursor-pointer" : ""}`}
+      onClick={
+        trigger
+          ? (e) => trigger.toggle(e.currentTarget, e.currentTarget.querySelector<HTMLElement>("button") ?? undefined)
+          : undefined
+      }
+    >
       <Thumbnail assetId={asset.id} thumbState={asset.thumbState} alt={asset.fileName} version={thumbnailVersion(asset)} />
       {trigger && (
         <PeekButton

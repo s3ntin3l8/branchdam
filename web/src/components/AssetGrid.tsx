@@ -233,7 +233,8 @@ export default function AssetGrid({
                     selecting={someSelected}
                     onToggle={toggle}
                     onShiftClick={shiftClick}
-                    onOpen={savePosition}
+                    beforeNavigate={savePosition}
+                    onOpenAsset={onOpen}
                   />
                 );
               })}
@@ -270,14 +271,29 @@ interface TileProps {
   locked: boolean;
   selecting: boolean;
   onToggle: (id: number) => void;
-  onOpen: () => void;
+  beforeNavigate: () => void;
+  onOpenAsset: (id: number) => void;
   onShiftClick?: (id: number) => void;
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
   cell?: { column: number; tabStop: boolean };
 }
 
-export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen, onShiftClick, cell }: TileProps) {
+export function Tile({
+  asset: a,
+  tile,
+  left,
+  top,
+  selected,
+  selectable,
+  locked,
+  selecting,
+  onToggle,
+  beforeNavigate,
+  onOpenAsset,
+  onShiftClick,
+  cell,
+}: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
   const peek = usePeekTrigger(a);
   const assetLink = useAssetLink();
@@ -292,9 +308,9 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
   const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
 
   // Once something is selected, a plain click toggles the tile, and a
-  // shift-click selects a range. Other modified clicks still open the asset
-  // in a new tab or window.
-  const onClick = (e: MouseEvent) => {
+  // shift-click selects a range. When nothing is selected, a plain click
+  // opens the peek, while double-click and modified clicks open the asset page.
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.shiftKey) {
       if (!onShiftClick) return;
@@ -302,12 +318,24 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
       onShiftClick(a.id);
       return;
     }
-    if (!selecting) {
-      onOpen();
+    if (selecting) {
+      e.preventDefault();
+      if (selectable) onToggle(a.id);
+      return;
+    }
+    if (!peek || e.detail === 0) {
+      beforeNavigate();
       return;
     }
     e.preventDefault();
-    if (selectable) onToggle(a.id);
+    const tileEl = e.currentTarget.closest<HTMLElement>('[data-testid="asset-tile"]')!;
+    const returnTo = e.currentTarget.closest<HTMLElement>("[data-asset-id]") ?? e.currentTarget;
+    peek.toggle(tileEl, returnTo);
+  };
+
+  const onDoubleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    onOpenAsset(a.id);
   };
 
   const content = (
@@ -319,7 +347,15 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         version={thumbnailVersion(a)}
         className="h-full w-full object-cover"
       />
-      <Link {...assetLink(a.id)} tabIndex={cell && -1} aria-label={a.fileName} aria-describedby={infoId} onClick={onClick} className="absolute inset-0 focus:outline-none" />
+      <Link
+        {...assetLink(a.id)}
+        tabIndex={cell && -1}
+        aria-label={a.fileName}
+        aria-describedby={infoId}
+        onClick={onClick}
+        onDoubleClick={onDoubleClick}
+        className="absolute inset-0 focus:outline-none"
+      />
       <input
         type="checkbox"
         tabIndex={cell && -1}
@@ -353,7 +389,6 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
         selected ? "outline-2 outline-indigo-500" : ""
       }`}
       style={{ left, top, width: tile.width, height: tile.height }}
-      {...peek?.anchorProps}
       onKeyDown={peek?.onKeyDown}
     >
       {cell ? (

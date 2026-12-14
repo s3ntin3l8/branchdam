@@ -2,7 +2,7 @@
 // "Peek").
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
-import { isVideo, storedPreviewOnHover } from "./assetView";
+import { isVideo } from "./assetView";
 import { thumbnailVersion } from "./thumbnailVersion";
 import { isPreviewableVideo } from "./videoMetadata";
 
@@ -99,11 +99,4 @@ export function placePeek(
     left: clamp(middle(list.left, list.right, viewport.width) - size.width / 2, 0, Math.max(0, viewport.width - size.width)),
     top: clamp(middle(list.top, list.bottom, viewport.height) - size.height / 2, 0, Math.max(0, viewport.height - size.height)),
   };
-}
-
-// Hover opens nothing when turned off, on a touch device, or with data saver.
-export function hoverPreviewAllowed(): boolean {
-  if (!storedPreviewOnHover()) return false;
-  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return false;
-  return !window.matchMedia?.("(hover: none)")?.matches;
 }

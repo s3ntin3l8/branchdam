@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
@@ -68,6 +68,11 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "connection");
 });
 
+function DetailRoute() {
+  const { id } = useParams();
+  return <div>detail page {id}</div>;
+}
+
 async function renderPage(
   assets: Asset[],
   view: "grid" | "table" = "grid",
@@ -77,7 +82,10 @@ async function renderPage(
   const utils = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/assets?view=${view}&sections=none`]}>
-        <AssetListPage />
+        <Routes>
+          <Route path="/assets" element={<AssetListPage />} />
+          <Route path="/assets/:id" element={<DetailRoute />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -90,6 +98,7 @@ const peek = () => screen.queryByTestId("asset-peek");
 const media = () => screen.getByTestId("asset-peek-media");
 const button = (name: string) => screen.getByRole("button", { name: `Preview ${name}` });
 const tile = (name: string) => button(name).closest<HTMLElement>('[data-testid="asset-tile"]')!;
+const tileLink = (name: string) => tile(name).querySelector<HTMLAnchorElement>("a")!;
 const cell = (name: string) => tile(name).querySelector<HTMLElement>("[data-asset-id]")!;
 const thumbnailCell = (name: string) => button(name).closest<HTMLElement>("[data-peek-anchor]")!;
 const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -98,29 +107,33 @@ const pressP = (target: Element | null = document.activeElement) => fireEvent.ke
 describe("asset peek", () => {
   describe.each(["grid", "table"] as const)("in the %s", (view) => {
     const trigger = (name: string) => (view === "grid" ? tile(name) : thumbnailCell(name));
+    const clickTarget = (name: string) => (view === "grid" ? tileLink(name) : thumbnailCell(name));
 
-    it("opens once the pointer has rested 400 ms and closes when it leaves", async () => {
+    it("opens nothing when the pointer rests on a trigger", async () => {
+      window.localStorage.setItem("branchdam.assetList.previewOnHover", "true");
       await renderPage([video(1)], view);
       fireEvent.pointerEnter(trigger("clip1.mp4"));
-      await advance(300);
+      await advance(1000);
       expect(peek()).not.toBeInTheDocument();
       expect(document.querySelector("video")).toBeNull();
-      await advance(150);
-      expect(peek()).toBeInTheDocument();
-      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("opens on a click, moves to another item, and closes on a second click", async () => {
+      await renderPage([video(1), asset(2)], view);
+      fireEvent.click(clickTarget("clip1.mp4"), { detail: 1 });
+      expect(screen.getByRole("dialog", { name: "Preview of clip1.mp4" })).toHaveFocus();
       const player = document.querySelector("video")!;
       expect(player.getAttribute("src")).toBe("/api/v1/assets/1/stream");
 
-      // Across the gap into the peek, then out of both.
-      fireEvent.pointerLeave(trigger("clip1.mp4"));
-      fireEvent.pointerEnter(peek()!);
-      await advance(300);
-      expect(peek()).toBeInTheDocument();
-      fireEvent.pointerLeave(peek()!);
-      await advance(300);
-      expect(peek()).not.toBeInTheDocument();
+      fireEvent.click(clickTarget("photo2.jpg"), { detail: 1 });
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(screen.getByRole("dialog", { name: "Preview of photo2.jpg" })).toHaveFocus();
       expect(player).not.toHaveAttribute("src");
       expect(load).toHaveBeenCalled();
+
+      fireEvent.click(clickTarget("photo2.jpg"), { detail: 1 });
+      expect(peek()).not.toBeInTheDocument();
+      expect(view === "grid" ? cell("photo2.jpg") : button("photo2.jpg")).toHaveFocus();
     });
 
     it("opens at once from the button and with P, and returns the focus", async () => {
@@ -175,30 +188,59 @@ describe("asset peek", () => {
     expect(screen.getByRole("checkbox", { name: "Select photo1.jpg" })).not.toBeChecked();
   });
 
-  it("shows one peek at a time, which a resting pointer does not replace", async () => {
+  it("shows one peek at a time", async () => {
     await renderPage([asset(1), asset(2)]);
     fireEvent.click(button("photo1.jpg"));
     fireEvent.click(button("photo2.jpg"));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(screen.getByRole("dialog")).toHaveAccessibleName("Preview of photo2.jpg");
-    fireEvent.pointerEnter(tile("photo1.jpg"));
-    await advance(500);
-    expect(screen.getByRole("dialog")).toHaveAccessibleName("Preview of photo2.jpg");
   });
 
-  it.each([
-    ["a touch device", () => vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(hover: none)", addEventListener() {}, removeEventListener() {} }))],
-    ["data saver", () => Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } })],
-    ["the setting off", () => window.localStorage.setItem("branchdam.assetList.previewOnHover", "false")],
-  ])("ignores hover with %s, while the button still works", async (_, set) => {
-    set();
+  it("navigates on double-click, Enter, and Open details, while modifier-clicks keep link defaults", async () => {
+    const { unmount: unmount1 } = await renderPage([asset(1)]);
+    for (const init of [{ ctrlKey: true }, { metaKey: true }, { button: 1 }]) {
+      const notPrevented = fireEvent.click(tileLink("photo1.jpg"), init);
+      expect(notPrevented).toBe(true);
+      expect(peek()).not.toBeInTheDocument();
+    }
+    act(() => cell("photo1.jpg").focus());
+    fireEvent.keyDown(cell("photo1.jpg"), { key: "Enter" });
+    expect(await screen.findByText("detail page 1")).toBeInTheDocument();
+    unmount1();
+
+    const { unmount: unmount2 } = await renderPage([asset(1)]);
+    fireEvent.dblClick(tileLink("photo1.jpg"));
+    expect(await screen.findByText("detail page 1")).toBeInTheDocument();
+    unmount2();
+
+    const { unmount: unmount3 } = await renderPage([asset(1)]);
+    fireEvent.click(tileLink("photo1.jpg"), { detail: 1 });
+    fireEvent.click(screen.getByRole("link", { name: "Open details" }));
+    expect(await screen.findByText("detail page 1")).toBeInTheDocument();
+    unmount3();
+
     await renderPage([asset(1)]);
-    fireEvent.pointerEnter(tile("photo1.jpg"));
-    await advance(1000);
+    fireEvent.click(tileLink("photo1.jpg"));
     expect(peek()).not.toBeInTheDocument();
-    expect(button("photo1.jpg")).toHaveClass("[@media(hover:none)]:opacity-100");
-    fireEvent.click(button("photo1.jpg"));
-    expect(peek()).toBeInTheDocument();
+    expect(await screen.findByText("detail page 1")).toBeInTheDocument();
+  });
+
+  it("toggles tiles and range-selects on click once something is selected", async () => {
+    await renderPage([asset(1), asset(2), asset(3)]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
+    fireEvent.click(tileLink("photo2.jpg"), { detail: 1 });
+    expect(peek()).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select photo2.jpg" })).toBeChecked();
+
+    fireEvent.click(tileLink("photo3.jpg"), { detail: 1, shiftKey: true });
+    expect(peek()).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select photo3.jpg" })).toBeChecked();
+  });
+
+  it("keeps the file name link navigating in the table", async () => {
+    await renderPage([asset(1)], "table");
+    fireEvent.click(screen.getByRole("link", { name: "/scratch/photo1.jpg" }));
+    expect(await screen.findByText("detail page 1")).toBeInTheDocument();
   });
 
   it("is the same size from a tile at either end of the row heights", async () => {
@@ -281,12 +323,12 @@ describe("asset peek", () => {
     ]) {
       expect(peek()).toHaveTextContent(text);
     }
-    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", expect.stringMatching(/^\/assets\/1\?ctx=/));
+    expect(screen.getByRole("link", { name: "Open details" })).toHaveAttribute("href", expect.stringMatching(/^\/assets\/1\?ctx=/));
 
     vi.mocked(api.getAssetPeople).mockResolvedValue({ people: [] });
     fireEvent.click(button("photo2.jpg"));
     await advance(10);
-    expect(peek()).toHaveTextContent("photo2.jpg2 KBOpen");
+    expect(peek()).toHaveTextContent("photo2.jpg2 KBOpen details");
     expect(peek()).not.toHaveTextContent("—");
 
     fireEvent.click(button("photo1.jpg"));

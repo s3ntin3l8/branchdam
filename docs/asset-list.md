@@ -244,20 +244,21 @@ preview and shows its key details. Nothing plays inside a tile or a cell.
 
 **Opening.**
 
-- The pointer rests 400 ms on a grid tile or a table thumbnail. This does
-  nothing on touch devices, with the browser's data saver on, or when "Preview
-  on hover" is off (Settings -> Appearance, stored per browser).
+- A plain click (or tap) on a grid tile when nothing is selected, or on a table
+  thumbnail. Clicking another tile moves the peek to it; clicking the same tile
+  closes it. Double-clicking a tile, pressing `Enter` on a focused tile, or
+  following "Open details" in the peek opens the asset page; Ctrl/Cmd-click and
+  middle-click open it in a new tab.
 - The button on the tile or thumbnail: ▶ on videos and frame sets, ⓘ on
-  everything else. It opens at once, and on touch it is the only way.
+  everything else.
 - `P` on a focused grid tile (with or without sections) or with the focus in a
   table row, outside its text fields. Focus alone never opens it.
 
-**Closing.** A hover-opened peek closes when the pointer leaves both the
-trigger and the peek. A button or key opened one takes the focus and closes on
-Escape, a click outside, `P` or the button again, and gives the focus back.
-Every peek closes on scroll and on a change of the list's URL. Only one is
-open; a resting pointer doesn't replace a button or key opened one. Escape
-closes the peek first, and only a second Escape clears the grid's selection.
+**Closing.** An open peek takes the focus and closes on Escape, a click
+outside, `P` or the trigger or button again, and gives the focus back. Every
+peek closes on scroll and on a change of the list's URL. Only one is open at a
+time. Escape closes the peek first, and only a second Escape clears the grid's
+selection.
 
 **Size and place.** The media area is 540 px tall and follows the asset's
 aspect ratio (3:2 when unknown) up to 960 px wide; the whole peek fits 90 % of
@@ -288,7 +289,7 @@ and ← / → while the peek has the focus, step through the same frames.
 **Details.** Up to three lines: file name, capture time and place; camera and
 lens, size, duration, frame rate and file size; rating, label, quality,
 people, tags (five, then "+N"), lineage state (linked, needs review, missing),
-companion count and an "Open" link. Missing fields are left out. A frame set's
+companion count and an "Open details" link. Missing fields are left out. A frame set's
 second line starts with "Timelapse · 240 frames" or "Panorama · 12 frames" and
 the time from the first to the last frame's capture ("spanning 20:00"), and its
 companion count leaves the frames out.

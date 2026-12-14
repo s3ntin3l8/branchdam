@@ -72,10 +72,7 @@ async function openPeek(kind: FrameSet["kind"], total: number) {
           ref={createRef<HTMLDivElement>()}
           asset={setAsset(kind, total)}
           anchor={document.body}
-          pinned
           onClose={() => {}}
-          onPointerEnter={() => {}}
-          onPointerLeave={() => {}}
         />
       </MemoryRouter>
     </QueryClientProvider>,

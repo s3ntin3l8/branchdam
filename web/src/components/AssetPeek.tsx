@@ -22,11 +22,7 @@ interface AssetPeekProps {
   // The list row; fields it lacks come from the asset itself.
   asset: Asset;
   anchor: HTMLElement;
-  // Opened by button or key, so it takes the focus.
-  pinned: boolean;
   onClose: () => void;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
 }
 
 // PeekVideo plays muted and looping. The source is set and removed here, so
@@ -131,7 +127,7 @@ function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) 
           {organised}
         </p>
         <Link {...assetLink(a.id)} className="shrink-0 text-sky-400 hover:underline">
-          Open
+          Open details
         </Link>
       </div>
     </div>
@@ -140,7 +136,7 @@ function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) 
 
 // AssetPeek is the popover showing an asset's preview and key details
 // (docs/asset-list.md, "Peek"). Its place and size are fixed when it opens.
-export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPointerEnter, onPointerLeave }: AssetPeekProps) {
+export default function AssetPeek({ ref, asset, anchor, onClose }: AssetPeekProps) {
   const [{ size, place }] = useState(() => {
     const size = peekSize(asset, window.innerWidth, window.innerHeight);
     const rect = anchor.getBoundingClientRect();
@@ -157,8 +153,8 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
   const poster = asset.thumbState === "READY" ? api.thumbnailUrl(asset.id, thumbnailVersion(asset)) : undefined;
 
   useEffect(() => {
-    if (pinned) ref.current?.focus({ preventScroll: true });
-  }, [pinned, ref]);
+    ref.current?.focus({ preventScroll: true });
+  }, [ref]);
 
   const thumbnail = (
     <Thumbnail
@@ -179,8 +175,6 @@ export default function AssetPeek({ ref, asset, anchor, pinned, onClose, onPoint
       tabIndex={-1}
       className="fixed z-50 overflow-hidden rounded-lg border border-neutral-700 bg-panel shadow-2xl"
       style={{ left: place.left, top: place.top, width: size.width, height: size.height }}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
       onKeyDown={(e) => {
         if (flip.manual && asset.frameSet && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
           if (e.ctrlKey || e.metaKey || e.altKey) return;

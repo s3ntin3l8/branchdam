@@ -236,6 +236,13 @@ export default function AssetSectionGrid({
   }, [assets, assetCount]);
 
   const navigate = useNavigate();
+  const onOpen = useCallback(
+    (id: number) => {
+      savePosition();
+      void navigate(`/assets/${id}`);
+    },
+    [navigate, savePosition],
+  );
   const { tabStopId, focusedIndex, requestedIndex, toggle, shiftClick, gridProps } = useGridKeyboard({
     gridRef,
     assets: listedAssets,
@@ -265,10 +272,7 @@ export default function AssetSectionGrid({
     onSelectRange,
     onClearSelection,
     onSelectAllMatching,
-    onOpen: (id) => {
-      savePosition();
-      void navigate(`/assets/${id}`);
-    },
+    onOpen,
     // hasMore describes the server's section limit for selection notes.
     // Keyboard paging within the listed sections uses requestedIndex.
     hasMore: truncated,
@@ -463,7 +467,8 @@ export default function AssetSectionGrid({
                               selecting={someSelected}
                               onToggle={toggle}
                               onShiftClick={shiftClick}
-                              onOpen={savePosition}
+                              beforeNavigate={savePosition}
+                              onOpenAsset={onOpen}
                             />
                           );
                         })}
