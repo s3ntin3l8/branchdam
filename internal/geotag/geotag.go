@@ -88,6 +88,11 @@ const DefaultBatchSize = 200
 // a large initial index does not stall SSE notifications or shutdown.
 const DefaultInheritBudget = 20
 
+// DefaultTelemetryBudget bounds how many videos one Run probes for embedded
+// telemetry via exiftool -ee3 so a large initial video library does not stall
+// a single Run.
+const DefaultTelemetryBudget = 20
+
 // DefaultSuggestBudget bounds how many candidate assets one suggestion pass
 // examines. A pass over a large catalogue would otherwise examine every
 // GPS-less asset on every interval; the budget spreads the work over
@@ -126,14 +131,15 @@ type Worker struct {
 	enabled     func() bool
 	autoInherit func() bool
 
-	prober        *probe.Prober
-	telemetry     TelemetryReader
-	notify        func()
-	batchSize     int
-	inheritBudget int
-	suggestBudget int
-	minGap        time.Duration
-	kicks         <-chan struct{}
+	prober          *probe.Prober
+	telemetry       TelemetryReader
+	notify          func()
+	batchSize       int
+	inheritBudget   int
+	suggestBudget   int
+	telemetryBudget int
+	minGap          time.Duration
+	kicks           <-chan struct{}
 
 	inheritMu      sync.Mutex
 	pendingInherit []pendingInheritItem
@@ -212,6 +218,15 @@ func WithSuggestBudget(n int) Option {
 	}
 }
 
+// WithTelemetryBudget overrides DefaultTelemetryBudget.
+func WithTelemetryBudget(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.telemetryBudget = n
+		}
+	}
+}
+
 // NewWorker creates a geotag worker. guard reads DJI .srt files; nil
 // skips that source. log may be nil (discarding).
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Worker {
@@ -219,16 +234,17 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		log = slog.New(slog.DiscardHandler)
 	}
 	w := &Worker{
-		db:            database,
-		guard:         guard,
-		log:           log,
-		enabled:       func() bool { return true },
-		notify:        func() {},
-		batchSize:     DefaultBatchSize,
-		inheritBudget: DefaultInheritBudget,
-		suggestBudget: DefaultSuggestBudget,
-		minGap:        DefaultMinGap,
-		kick:          make(chan struct{}, 1),
+		db:              database,
+		guard:           guard,
+		log:             log,
+		enabled:         func() bool { return true },
+		notify:          func() {},
+		batchSize:       DefaultBatchSize,
+		inheritBudget:   DefaultInheritBudget,
+		suggestBudget:   DefaultSuggestBudget,
+		telemetryBudget: DefaultTelemetryBudget,
+		minGap:          DefaultMinGap,
+		kick:            make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -437,7 +453,14 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 // readTelemetry reads each candidate DJI video's paired .srt (through Guard)
 // and embedded djmd stream (through TelemetryReader) outside any transaction
 // (an NFS read can block for minutes), merges them per frame, downsamples, and
-// records the result in one writer transaction per video.
+// records the track, summary keys, source stamps, and embedded DJI:GPS* first
+// fix in one writer transaction per video. The corresponding node_locations
+// and node_places rows are resolved afterwards by pass() in the same Run so
+// own-EXIF precedence and lineage propagation stay in one place.
+//
+// When TelemetryReader is configured, each Run is bounded by telemetryBudget
+// so a large initial video library does not stall SSE notifications or
+// shutdown; remaining candidates are picked up on a kicked follow-up pass.
 func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 	if w.db == nil {
 		return false, nil
@@ -446,16 +469,22 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	var includeUnpaired int64
+	remaining := 0
 	if w.telemetry != nil {
 		includeUnpaired = 1
+		remaining = w.telemetryBudget
 	}
-	var changed bool
+	var changed, embUnavailable, stampedAny bool
 	var after int64
 	for {
+		lim := w.batchSize
+		if remaining > 0 && remaining < lim {
+			lim = remaining
+		}
 		rows, err := w.db.Reader.ListDJITrackCandidates(ctx, sqlcgen.ListDJITrackCandidatesParams{
 			AfterID:         after,
 			IncludeUnpaired: includeUnpaired,
-			Lim:             int64(w.batchSize),
+			Lim:             int64(lim),
 		})
 		if err != nil {
 			return changed, fmt.Errorf("list dji telemetry: %w", err)
@@ -466,11 +495,14 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 		type result struct {
 			videoID    int64
 			trackStamp string
+			stampTrack bool
 			srtID      int64
 			srtStamp   string
 			srtFrames  []djisrt.Frame
 			srtOK      bool
+			srtReadOK  bool
 			embFrames  []probe.DJITelemetryFrame
+			embReadOK  bool
 			track      []djisrt.Frame
 		}
 		var results []result
@@ -479,42 +511,56 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 				return changed, err
 			}
 			var srtFrames []djisrt.Frame
-			var srtOK bool
+			var srtOK, srtReadOK bool
 			var srtID int64
 			if row.SrtID > 0 && w.guard != nil {
 				srtID = row.SrtID
 				frames, ok, err := w.readSRT(row.SrtFilePath)
 				if err != nil {
-					// Unmounted share or permission problem: record nothing,
-					// retry on a later pass.
+					// Treat a per-source read error as an absent source so a
+					// readable embedded stream still produces a track; do not
+					// stamp the failed source so it is retried later.
 					w.log.Debug("geotag: read .srt failed", "node", srtID, "err", err)
-					continue
+				} else {
+					srtFrames = frames
+					srtOK = ok
+					srtReadOK = true
 				}
-				srtFrames = frames
-				srtOK = ok
 			}
 			var embFrames []probe.DJITelemetryFrame
-			if w.telemetry != nil {
-				var err error
-				embFrames, err = w.telemetry.ReadDJITelemetry(ctx, row.FilePath)
+			var embReadOK bool
+			if w.telemetry != nil && !embUnavailable {
+				frames, err := w.telemetry.ReadDJITelemetry(ctx, row.FilePath)
 				if err != nil {
 					if ctx.Err() != nil {
 						return changed, ctx.Err()
 					}
+					if errors.Is(err, probe.ErrToolUnavailable) {
+						embUnavailable = true
+					}
 					w.log.Debug("geotag: read embedded telemetry failed", "node", row.ID, "err", err)
-					continue
+				} else {
+					embFrames = frames
+					embReadOK = true
 				}
+			}
+			if !srtReadOK && !embReadOK {
+				continue
 			}
 			merged := MergeTelemetry(srtFrames, embFrames)
 			downsampled := djisrt.Downsample(merged, djisrt.TrackIntervalMs)
+			stampTrack := (srtID == 0 || srtReadOK) && (w.telemetry == nil || embReadOK)
 			results = append(results, result{
 				videoID:    row.ID,
 				trackStamp: row.TrackStamp,
+				stampTrack: stampTrack,
 				srtID:      srtID,
 				srtStamp:   row.SrtStamp,
 				srtFrames:  srtFrames,
 				srtOK:      srtOK,
+				srtReadOK:  srtReadOK,
 				embFrames:  embFrames,
+				embReadOK:  embReadOK,
 				track:      downsampled,
 			})
 		}
@@ -533,7 +579,7 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 				if err != nil {
 					return err
 				}
-				if r.srtID > 0 {
+				if r.srtID > 0 && r.srtReadOK {
 					status := "none"
 					if r.srtOK && len(r.srtFrames) > 0 {
 						status = "ok"
@@ -560,33 +606,50 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 						}
 					}
 				}
-				var embLatStr, embLonStr *string
-				for _, f := range r.embFrames {
-					if geo.Valid(f.Latitude, f.Longitude) {
-						lat := strconv.FormatFloat(f.Latitude, 'f', -1, 64)
-						lon := strconv.FormatFloat(f.Longitude, 'f', -1, 64)
-						embLatStr = &lat
-						embLonStr = &lon
-						break
+				if r.embReadOK {
+					var embLatStr, embLonStr *string
+					for _, f := range r.embFrames {
+						if geo.Valid(f.Latitude, f.Longitude) {
+							lat := strconv.FormatFloat(f.Latitude, 'f', -1, 64)
+							lon := strconv.FormatFloat(f.Longitude, 'f', -1, 64)
+							embLatStr = &lat
+							embLonStr = &lon
+							break
+						}
+					}
+					if err := writeOptionalMetaTx(ctx, q, r.videoID, djiEmbLatKey, embLatStr); err != nil {
+						return err
+					}
+					if err := writeOptionalMetaTx(ctx, q, r.videoID, djiEmbLonKey, embLonStr); err != nil {
+						return err
 					}
 				}
-				if err := writeOptionalMetaTx(ctx, q, r.videoID, djiEmbLatKey, embLatStr); err != nil {
-					return err
+				if r.stampTrack {
+					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+						NodeID: r.videoID, Source: "internal", Key: djiTrackStampKey, Value: r.trackStamp,
+					}); err != nil {
+						return err
+					}
+					stampedAny = true
 				}
-				if err := writeOptionalMetaTx(ctx, q, r.videoID, djiEmbLonKey, embLonStr); err != nil {
-					return err
-				}
-				return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: r.videoID, Source: "internal", Key: djiTrackStampKey, Value: r.trackStamp,
-				})
+				return nil
 			}); err != nil {
 				return changed, fmt.Errorf("record dji telemetry: %w", err)
 			}
 			changed = changed || trackChanged
 		}
 		after = rows[len(rows)-1].ID
-		if len(rows) < w.batchSize {
+		if len(rows) < lim {
 			return changed, nil
+		}
+		if w.telemetry != nil && w.telemetryBudget > 0 {
+			remaining -= len(rows)
+			if remaining <= 0 {
+				if !embUnavailable && stampedAny && ctx.Err() == nil {
+					w.Kick()
+				}
+				return changed, nil
+			}
 		}
 	}
 }
@@ -608,6 +671,13 @@ func (w *Worker) readSRT(path string) ([]djisrt.Frame, bool, error) {
 }
 
 func writeVideoTrackTx(ctx context.Context, q *sqlcgen.Queries, videoID int64, track []djisrt.Frame) (bool, error) {
+	existing, err := q.ListNodeTrack(ctx, videoID)
+	if err != nil {
+		return false, fmt.Errorf("list node track %d: %w", videoID, err)
+	}
+	if tracksEqual(existing, track) {
+		return false, nil
+	}
 	if _, err := q.DeleteNodeTrack(ctx, videoID); err != nil {
 		return false, fmt.Errorf("delete node track %d: %w", videoID, err)
 	}
@@ -635,32 +705,49 @@ func writeVideoTrackTx(ctx context.Context, q *sqlcgen.Queries, videoID int64, t
 	return true, nil
 }
 
+func tracksEqual(existing []sqlcgen.ListNodeTrackRow, track []djisrt.Frame) bool {
+	if len(existing) != len(track) {
+		return false
+	}
+	for i, pt := range track {
+		row := existing[i]
+		if row.TMs != pt.TimeOffsetMs ||
+			row.Lat != pt.Latitude ||
+			row.Lon != pt.Longitude ||
+			!nullFloatEqual(row.AltRel, pt.RelAlt) ||
+			!nullFloatEqual(row.AltAbs, pt.AbsAlt) ||
+			!nullFloatEqual(row.Roll, pt.Roll) ||
+			!nullFloatEqual(row.Pitch, pt.Pitch) ||
+			!nullFloatEqual(row.Yaw, pt.Yaw) ||
+			!nullFloatEqual(row.GimbalPitch, pt.GimbalPitch) ||
+			!nullFloatEqual(row.GimbalYaw, pt.GimbalYaw) ||
+			!nullFloatEqual(row.GimbalRoll, pt.GimbalRoll) {
+			return false
+		}
+	}
+	return true
+}
+
+func nullFloatEqual(a sql.NullFloat64, b *float64) bool {
+	if b == nil {
+		return !a.Valid
+	}
+	return a.Valid && a.Float64 == *b
+}
+
 func clearVideoTrackTx(ctx context.Context, q *sqlcgen.Queries, videoID int64) (bool, error) {
 	rows, err := q.DeleteNodeTrack(ctx, videoID)
 	if err != nil {
 		return false, fmt.Errorf("delete node track %d: %w", videoID, err)
+	}
+	if rows == 0 {
+		return false, nil
 	}
 	for _, k := range []string{
 		djiMaxAltRelKey, djiMaxAltAbsKey, djiDistanceMKey, djiBBoxKey,
 		djiISOKey, djiShutterKey, djiFNumKey,
 	} {
 		if err := writeOptionalMetaTx(ctx, q, videoID, k, nil); err != nil {
-			return false, err
-		}
-	}
-	return rows > 0, nil
-}
-
-func recordTrackForPairedVideosTx(ctx context.Context, q *sqlcgen.Queries, srtNodeID int64, track []djisrt.Frame) (bool, error) {
-	videos, err := q.ListPairedDJIVideos(ctx, srtNodeID)
-	if err != nil {
-		return false, fmt.Errorf("list paired dji videos: %w", err)
-	}
-	if len(videos) == 0 {
-		return false, nil
-	}
-	for _, vid := range videos {
-		if _, err := writeVideoTrackTx(ctx, q, vid, track); err != nil {
 			return false, err
 		}
 	}

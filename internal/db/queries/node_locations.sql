@@ -2,13 +2,16 @@
 -- Live nodes whose stored location differs from the one their evidence
 -- calls for, in node-id order after after_id (keyset). Precedence:
 --   1. own GPS (exiftool rows, written by scans and the agent drainer)
---   2. the first fix of a DJI .srt telemetry proxy. The point is the one
---      the geotag worker read from the .srt file itself through
---      storage.Guard (node_metadata source 'internal', DJISRT:* keys), never
---      edge evidence, which a paired device can write. The edge must be an
---      active PROXY_OF from an mp4/mov to an .srt in the same directory with
---      the same stem (the resolver's own rule), any review state but
---      REJECTED: a location authorises nothing.
+--   2. DJI flight telemetry (source 'dji_srt'): the first fix of a paired
+--      DJI .srt telemetry proxy (source_node_id = .srt node; node_metadata
+--      source 'internal', DJISRT:* keys), or when no paired .srt supplies a
+--      fix, the first valid fix from the video's embedded djmd stream
+--      (source_node_id = video node; DJI:GPS* keys). The worker reads both
+--      sources outside any transaction, never trusting edge evidence, which a
+--      paired device can write. The .srt edge must be an active PROXY_OF from
+--      an mp4/mov to an .srt in the same directory with the same stem (the
+--      resolver's own rule), any review state but REJECTED: a location
+--      authorises nothing.
 --   3. lineage: the winning parent's location. The winner ranks exactly as
 --      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 --      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
@@ -122,45 +125,6 @@ WHERE (c.source = 'user' AND c.geocoder_version <> sqlc.arg('version'))
           OR coalesce(r.source_node_id, 0) <> coalesce(c.source_node_id, 0)
           OR (r.source <> '' AND c.geocoder_version <> sqlc.arg('version'))))
 ORDER BY r.node_id
-LIMIT sqlc.arg('lim');
-
--- name: ListUnreadDJITelemetry :many
--- .srt nodes the geotag worker has not read yet that could locate a video:
--- the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
--- the same directory with the same stem. The worker reads each file through
--- storage.Guard outside any transaction and records DJISRT:Status ('ok' with
--- DJISRT:GPSLatitude/Longitude, or 'none') plus DJISRT:Stamp, the node's
--- mtime_unix:size_bytes when read. A changed file (a scan updates both, e.g.
--- after a copy finished) has a stale stamp and is read again. An unreadable
--- file records nothing and is retried on a later pass.
-SELECT DISTINCT srt.id, srt.file_path,
-       CAST(CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT) AS TEXT) AS stamp
-FROM media_edges e
-JOIN media_nodes srt ON srt.id = e.target_node_id
-JOIN media_nodes v ON v.id = e.source_node_id
-WHERE e.relationship_type = 'PROXY_OF'
-  AND e.review_state <> 'REJECTED'
-  AND e.is_active = 1
-  AND lower(ltrim(srt.file_ext, '.')) = 'srt'
-  AND lower(ltrim(v.file_ext, '.')) IN ('mp4', 'mov')
-  AND srt.filename_stem = v.filename_stem
-  AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
-      = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
-  AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
-  AND v.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-  AND srt.id > sqlc.arg('after_id')
-  AND NOT (
-      EXISTS (SELECT 1 FROM node_metadata m
-              WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
-                AND m.value = CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT))
-      AND (
-          EXISTS (SELECT 1 FROM node_metadata st
-                  WHERE st.node_id = srt.id AND st.source = 'internal'
-                    AND st.key = 'DJISRT:Status' AND st.value = 'none')
-          OR EXISTS (SELECT 1 FROM node_tracks nt WHERE nt.node_id = v.id)
-      )
-  )
-ORDER BY srt.id
 LIMIT sqlc.arg('lim');
 
 -- name: GetNodeLocation :one

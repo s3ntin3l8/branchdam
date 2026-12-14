@@ -437,11 +437,12 @@ func djiTelemetryExiftoolArgs(path string) []string {
 }
 
 // ReadDJITelemetry extracts per-frame embedded telemetry from a DJI video's
-// djmd metadata stream via exiftool -ee3. Returns nil, nil when exiftool is
-// unavailable or the file has no embedded telemetry frames.
+// djmd metadata stream via exiftool -ee3. Returns ErrToolUnavailable when
+// exiftool is absent, or nil, nil when the file has no embedded telemetry
+// frames.
 func (p *Prober) ReadDJITelemetry(ctx context.Context, path string) ([]DJITelemetryFrame, error) {
 	if !p.HasExiftool() {
-		return nil, nil
+		return nil, fmt.Errorf("%w: exiftool", ErrToolUnavailable)
 	}
 	response, err := p.readExiftool(ctx, djiTelemetryExiftoolArgs(path))
 	if err != nil {

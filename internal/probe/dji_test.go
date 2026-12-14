@@ -619,3 +619,11 @@ func TestParseDJITelemetry(t *testing.T) {
 		t.Errorf("frames[1] = %+v", frames[1])
 	}
 }
+
+func TestReadDJITelemetryUnavailable(t *testing.T) {
+	p := &Prober{} // HasExiftool() == false
+	_, err := p.ReadDJITelemetry(context.Background(), "/nonexistent/DJI_0001.MP4")
+	if !errors.Is(err, ErrToolUnavailable) {
+		t.Fatalf("err = %v, want ErrToolUnavailable", err)
+	}
+}

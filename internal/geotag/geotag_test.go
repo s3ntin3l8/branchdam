@@ -445,7 +445,7 @@ func TestRecordTrackForPairedVideosTx_DuplicateTimestampUpserts(t *testing.T) {
 		{TimeOffsetMs: 1500, Latitude: 30.3353, Longitude: -81.6553},
 	}
 	e.tx(func(q *sqlcgen.Queries) error {
-		_, err := recordTrackForPairedVideosTx(context.Background(), q, srt, track)
+		_, err := writeVideoTrackTx(context.Background(), q, video, track)
 		return err
 	})
 
@@ -488,11 +488,11 @@ func TestDJIEvidenceAloneLocatesNothing(t *testing.T) {
 	}
 	// The subtitle was read once and remembered as not telemetry; the
 	// missing file was not marked and will be retried.
-	rows, err := e.db.Reader.ListUnreadDJITelemetry(context.Background(), sqlcgen.ListUnreadDJITelemetryParams{Lim: 10})
+	rows, err := e.db.Reader.ListDJITrackCandidates(context.Background(), sqlcgen.ListDJITrackCandidatesParams{Lim: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].ID != ghost {
+	if len(rows) != 1 || rows[0].SrtID != ghost {
 		t.Fatalf("unread telemetry = %+v, want only the missing file", rows)
 	}
 }
@@ -853,7 +853,7 @@ func TestDJITelemetryRereadAfterFileChanges(t *testing.T) {
 		t.Fatal("located from a truncated .srt")
 	}
 	e.run() // cached as none: not read again while unchanged
-	rows, err := e.db.Reader.ListUnreadDJITelemetry(ctx, sqlcgen.ListUnreadDJITelemetryParams{Lim: 10})
+	rows, err := e.db.Reader.ListDJITrackCandidates(ctx, sqlcgen.ListDJITrackCandidatesParams{Lim: 10})
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("unread = %+v, %v; want none while the file is unchanged", rows, err)
 	}
@@ -1737,12 +1737,16 @@ func TestSuggestionPassLogsTheEmptyPassAtInfo(t *testing.T) {
 }
 
 type fakeTelemetryReader struct {
-	calls  int
-	byPath map[string][]probe.DJITelemetryFrame
+	calls     int
+	byPath    map[string][]probe.DJITelemetryFrame
+	errByPath map[string]error
 }
 
 func (f *fakeTelemetryReader) ReadDJITelemetry(_ context.Context, path string) ([]probe.DJITelemetryFrame, error) {
 	f.calls++
+	if err := f.errByPath[path]; err != nil {
+		return nil, err
+	}
 	return f.byPath[path], nil
 }
 
@@ -1869,4 +1873,168 @@ func TestDJIMergedTelemetryWorker(t *testing.T) {
 	if len(trackUpdated) != 2 || !trackUpdated[0].AltRel.Valid || trackUpdated[0].AltRel.Float64 != 42.0 {
 		t.Errorf("updated track[0].AltRel = %+v, want 42.0", trackUpdated[0].AltRel)
 	}
+}
+
+func TestDJITelemetryPerSourceErrorDegrades(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	// Video A: valid embedded telemetry + unreadable/missing .srt file on disk.
+	vidA := e.nodeNamed("DJI_0030", ".mp4")
+	srtA := e.nodeNamed("DJI_0030", ".srt")
+	e.edge(vidA, srtA, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	// Video B: valid .srt + embedded reader error.
+	vidB := e.nodeNamed("DJI_0031", ".mp4")
+	srtB := e.nodeNamed("DJI_0031", ".srt")
+	e.writeFile("DJI_0031.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 15.000 abs_alt: -13.300]\n",
+	))
+	e.edge(vidB, srtB, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	pathA := filepath.Join(e.root, "DJI_0030.mp4")
+	pathB := filepath.Join(e.root, "DJI_0031.mp4")
+	reader := &fakeTelemetryReader{
+		byPath: map[string][]probe.DJITelemetryFrame{
+			pathA: {
+				{TimeOffsetMs: 500, Latitude: 30.335111, Longitude: -81.655511, RelAlt: fptr(99.0), Yaw: fptr(123.4)},
+			},
+		},
+		errByPath: map[string]error{
+			pathB: errors.New("exiftool failed"),
+		},
+	}
+
+	notifications := 0
+	w := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader), WithNotify(func() { notifications++ }))
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Both videos got tracks and locations from the surviving source.
+	trackA, err := e.db.Reader.ListNodeTrack(ctx, vidA)
+	if err != nil || len(trackA) != 1 || !trackA[0].Yaw.Valid || trackA[0].Yaw.Float64 != 123.4 {
+		t.Fatalf("trackA = %+v, err=%v", trackA, err)
+	}
+	e.mustLoc(vidA, "dji_srt", "Jacksonville")
+
+	trackB, err := e.db.Reader.ListNodeTrack(ctx, vidB)
+	if err != nil || len(trackB) != 1 || !trackB[0].AltRel.Valid || trackB[0].AltRel.Float64 != 15.0 {
+		t.Fatalf("trackB = %+v, err=%v", trackB, err)
+	}
+	e.mustLoc(vidB, "dji_srt", "Jacksonville")
+
+	// Neither video got DJI:TrackStamp because one source failed on each.
+	for _, vid := range []int64{vidA, vidB} {
+		meta, err := e.db.Reader.ListNodeMetadata(ctx, vid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range meta {
+			if m.Source == "internal" && m.Key == djiTrackStampKey {
+				t.Errorf("video %d unexpectedly stamped with %s", vid, djiTrackStampKey)
+			}
+		}
+	}
+
+	// Second pass with persistent errors is a no-op for tracks/locations (no notify).
+	notifications = 0
+	s2, err := w.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s2.Written+s2.Removed != 0 || notifications != 0 {
+		t.Errorf("second pass = %+v, notifications=%d; want no-op", s2, notifications)
+	}
+
+	// Once .srt for A becomes readable, next pass merges it and stamps DJI:TrackStamp.
+	e.writeFile("DJI_0030.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 25.500 abs_alt: -13.300]\n",
+	))
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	trackA2, err := e.db.Reader.ListNodeTrack(ctx, vidA)
+	if err != nil || len(trackA2) != 1 || !trackA2[0].AltRel.Valid || trackA2[0].AltRel.Float64 != 25.5 {
+		t.Fatalf("merged trackA2 = %+v, err=%v; want AltRel=25.5", trackA2, err)
+	}
+}
+
+func TestDJITelemetryToolUnavailableRevisitsLater(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	vid := e.nodeNamed("DJI_0040", ".mp4")
+	path := filepath.Join(e.root, "DJI_0040.mp4")
+
+	// First Run: exiftool is unavailable -> video must NOT be stamped.
+	unavailReader := &fakeTelemetryReader{
+		errByPath: map[string]error{path: probe.ErrToolUnavailable},
+	}
+	w1 := NewWorker(e.db, e.guard, nil, WithTelemetryReader(unavailReader))
+	if _, err := w1.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.loc(vid); ok {
+		t.Fatal("located when exiftool unavailable")
+	}
+	meta, err := e.db.Reader.ListNodeMetadata(ctx, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range meta {
+		if m.Source == "internal" && m.Key == djiTrackStampKey {
+			t.Fatalf("video stamped with %s despite ErrToolUnavailable", djiTrackStampKey)
+		}
+	}
+
+	// Second Run: exiftool is now available -> video is revisited and located.
+	okReader := &fakeTelemetryReader{
+		byPath: map[string][]probe.DJITelemetryFrame{
+			path: {
+				{TimeOffsetMs: 0, Latitude: 30.3351, Longitude: -81.6555, RelAlt: fptr(10.0)},
+			},
+		},
+	}
+	w2 := NewWorker(e.db, e.guard, nil, WithTelemetryReader(okReader))
+	if _, err := w2.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.mustLoc(vid, "dji_srt", "Jacksonville")
+}
+
+func TestDJITelemetryBudget(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	v1 := e.nodeNamed("DJI_0050", ".mp4")
+	v2 := e.nodeNamed("DJI_0051", ".mp4")
+	v3 := e.nodeNamed("DJI_0052", ".mp4")
+	reader := &fakeTelemetryReader{
+		byPath: map[string][]probe.DJITelemetryFrame{
+			filepath.Join(e.root, "DJI_0050.mp4"): {{TimeOffsetMs: 0, Latitude: 30.3351, Longitude: -81.6555}},
+			filepath.Join(e.root, "DJI_0051.mp4"): {{TimeOffsetMs: 0, Latitude: 30.3351, Longitude: -81.6555}},
+			filepath.Join(e.root, "DJI_0052.mp4"): {{TimeOffsetMs: 0, Latitude: 30.3351, Longitude: -81.6555}},
+		},
+	}
+	w := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader), WithTelemetryBudget(2))
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reader.calls != 2 {
+		t.Fatalf("first Run reader.calls = %d, want 2", reader.calls)
+	}
+	e.mustLoc(v1, "dji_srt", "Jacksonville")
+	e.mustLoc(v2, "dji_srt", "Jacksonville")
+	if _, ok := e.loc(v3); ok {
+		t.Fatal("v3 exceeded telemetryBudget=2 in first Run")
+	}
+
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reader.calls != 3 {
+		t.Fatalf("second Run reader.calls = %d, want 3", reader.calls)
+	}
+	e.mustLoc(v3, "dji_srt", "Jacksonville")
 }

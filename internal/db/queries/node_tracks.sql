@@ -91,22 +91,3 @@ WHERE (sqlc.arg('include_unpaired') = 1 OR st.srt_id IS NOT NULL)
   )
 ORDER BY st.id
 LIMIT sqlc.arg('lim');
-
--- name: ListPairedDJIVideos :many
--- Video nodes paired to a DJI .srt node by the same rule as ListUnreadDJITelemetry:
--- active, non-rejected PROXY_OF from an mp4/mov in the same directory with the
--- same stem.
-SELECT DISTINCT v.id
-FROM media_edges e
-JOIN media_nodes srt ON srt.id = e.target_node_id
-JOIN media_nodes v ON v.id = e.source_node_id
-WHERE e.target_node_id = ?1
-  AND e.relationship_type = 'PROXY_OF'
-  AND e.review_state <> 'REJECTED'
-  AND e.is_active = 1
-  AND lower(ltrim(srt.file_ext, '.')) = 'srt'
-  AND lower(ltrim(v.file_ext, '.')) IN ('mp4', 'mov')
-  AND srt.filename_stem = v.filename_stem
-  AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
-      = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
-  AND v.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED');

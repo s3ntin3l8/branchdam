@@ -1423,7 +1423,7 @@ export interface TagCount {
 }
 
 // Where an asset was shot (internal/httpapi/locations.go locationDTO).
-// exif: its own GPS; dji_srt: a DJI telemetry proxy (sourceNodeId);
+// exif: its own GPS; dji_srt: a DJI telemetry proxy or embedded djmd stream (sourceNodeId);
 // lineage: copied from its parent (sourceNodeId); user: set by a person.
 export type LocationSource = "exif" | "dji_srt" | "lineage" | "user";
 
