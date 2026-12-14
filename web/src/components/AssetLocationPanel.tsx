@@ -11,7 +11,15 @@ import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
 
-function AssetFlightTrack({ track }: { track: AssetTrackGeoJSON }) {
+function AssetFlightTrack({
+  track,
+  currentTimeMs,
+  onSeek,
+}: {
+  track: AssetTrackGeoJSON;
+  currentTimeMs?: number;
+  onSeek?: (ms: number) => void;
+}) {
   // Only need map configuration once the asset has a track.
   const { data: config } = useConfig();
   const map = config?.map;
@@ -27,6 +35,8 @@ function AssetFlightTrack({ track }: { track: AssetTrackGeoJSON }) {
             track={track}
             label="Flight path map"
             className="isolate h-48 rounded-lg border border-neutral-800"
+            currentTimeMs={currentTimeMs}
+            onSeek={onSeek}
           />
         </Suspense>
       )}
@@ -70,7 +80,17 @@ function LocationSourceLabel({ location }: { location: AssetLocation }) {
   }
 }
 
-export default function AssetLocationPanel({ assetId }: { assetId: number }) {
+interface AssetLocationPanelProps {
+  assetId: number;
+  currentTimeMs?: number;
+  onSeek?: (ms: number) => void;
+}
+
+export default function AssetLocationPanel({
+  assetId,
+  currentTimeMs,
+  onSeek,
+}: AssetLocationPanelProps) {
   const { data, isLoading, isError } = useAssetLocation(assetId);
   // Both endpoints require an accessible asset. A null location still allows a track.
   const { data: track } = useAssetTrack(data && !isError ? assetId : null);
@@ -195,7 +215,9 @@ export default function AssetLocationPanel({ assetId }: { assetId: number }) {
         </div>
       )}
 
-      {track?.features.length ? <AssetFlightTrack track={track} /> : null}
+      {track?.features.length ? (
+        <AssetFlightTrack track={track} currentTimeMs={currentTimeMs} onSeek={onSeek} />
+      ) : null}
 
       {deleteLocation.isError && (
         <p role="alert" className="mt-2 text-xs text-red-400">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router";
 import {
   useAsset,
@@ -648,6 +648,29 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
   const depth = Number.isInteger(rawDepth) && rawDepth >= 1 && rawDepth <= 5 ? rawDepth : 2;
   const rawStartMs = searchParams.get("startMs");
   const startMs = rawStartMs && /^\d+$/.test(rawStartMs) ? Number(rawStartMs) : NaN;
+  const initialStartMs = Number.isSafeInteger(startMs) ? startMs : 0;
+
+  const [playbackState, setPlaybackState] = useState<{ assetId: number | undefined; ms: number }>({
+    assetId,
+    ms: initialStartMs,
+  });
+  const seekRef = useRef<((ms: number) => void) | null>(null);
+  const currentTimeMs = playbackState.assetId === assetId ? playbackState.ms : initialStartMs;
+
+  const handleTimeUpdate = useCallback(
+    (ms: number) => setPlaybackState({ assetId, ms }),
+    [assetId],
+  );
+  const handleRegisterSeek = useCallback((seek: ((ms: number) => void) | null) => {
+    seekRef.current = seek;
+  }, []);
+  const handleSeek = useCallback(
+    (ms: number) => {
+      seekRef.current?.(ms);
+      setPlaybackState({ assetId, ms });
+    },
+    [assetId],
+  );
 
   const { data: asset, isLoading, isError, error, refetch, isFetching } = useAsset(assetId);
   const { data: lineage, isLoading: isLineageLoading } = useAssetLineage(assetId, depth);
@@ -753,7 +776,11 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
 
       <AssetTagsPanel assetId={asset.id} />
 
-      <AssetLocationPanel assetId={asset.id} />
+      <AssetLocationPanel
+        assetId={asset.id}
+        currentTimeMs={currentTimeMs}
+        onSeek={handleSeek}
+      />
       <AssetPeoplePanel assetId={asset.id} />
 
       <section>
@@ -763,12 +790,16 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
             asset={asset}
             lineage={lineage}
             startMs={Number.isSafeInteger(startMs) ? startMs : undefined}
+            onTimeUpdate={handleTimeUpdate}
+            onRegisterSeek={handleRegisterSeek}
           />
         ) : (
           <AssetMediaPreview
             asset={asset}
             lineage={lineage}
             startMs={Number.isSafeInteger(startMs) ? startMs : undefined}
+            onTimeUpdate={handleTimeUpdate}
+            onRegisterSeek={handleRegisterSeek}
           />
         )}
         <AssetCaptureTime asset={asset} />
