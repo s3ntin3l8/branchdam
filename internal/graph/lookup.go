@@ -55,6 +55,7 @@ type querier interface {
 	ListLiveNodesByPreviousPath(ctx context.Context, arg sqlcgen.ListLiveNodesByPreviousPathParams) ([]sqlcgen.MediaNode, error)
 	ListLiveNodesByFileName(ctx context.Context, arg sqlcgen.ListLiveNodesByFileNameParams) ([]sqlcgen.MediaNode, error)
 	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
+	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
 }
 
 // dbLookup implements Lookup against a real *sqlcgen.Queries (i.e.
@@ -199,13 +200,18 @@ func (l *dbLookup) ByFileName(ctx context.Context, fileName string) ([]Node, err
 	return toNodes(rows), nil
 }
 
+func (l *dbLookup) GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error) {
+	return l.q.GetStorageLocationByID(ctx, id)
+}
+
 // ToNode converts a database sqlcgen.MediaNode row into a graph.Node value.
 func ToNode(r sqlcgen.MediaNode) Node {
 	n := Node{
-		ID:       r.ID,
-		FilePath: r.FilePath,
-		FileName: r.FileName,
-		FileExt:  r.FileExt,
+		ID:                r.ID,
+		StorageLocationID: r.StorageLocationID,
+		FilePath:          r.FilePath,
+		FileName:          r.FileName,
+		FileExt:           r.FileExt,
 	}
 	if r.OriginalDocumentID.Valid {
 		n.OriginalDocumentID = r.OriginalDocumentID.String

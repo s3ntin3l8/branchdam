@@ -226,12 +226,12 @@ func isDifferentFrameSet(aPath string, a naming.FrameInfo, bPath string, b namin
 	return a.Kind != b.Kind || a.Folder != b.Folder || filepath.Dir(aPath) != filepath.Dir(bPath)
 }
 
-func isCrossSetFramePair(aPath, aName, bPath, bName string) bool {
-	aInfo, aOK := frameInfoOf(aPath, aName)
+func isCrossSetFramePair(aRoot, aPath, aName, bRoot, bPath, bName string) bool {
+	aInfo, aOK := frameInfoInLocation(aRoot, aPath, aName)
 	if !aOK {
 		return false
 	}
-	bInfo, bOK := frameInfoOf(bPath, bName)
+	bInfo, bOK := frameInfoInLocation(bRoot, bPath, bName)
 	return bOK && isDifferentFrameSet(aPath, aInfo, bPath, bInfo)
 }
 
@@ -244,7 +244,8 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		return nil, err
 	}
 
-	childFrame, childIsFrame := frameInfoOf(child.FilePath, child.FileName)
+	rootCache := map[int64]string{}
+	childFrame, childIsFrame := frameInfoForNode(ctx, lookup, child, rootCache)
 	childSuffix := naming.Kind(child.FileName)
 	childSpaceBase, childRole := naming.SpaceIndexedBase(child.FileName)
 
@@ -254,7 +255,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			continue
 		}
 		if childIsFrame {
-			if parentFrame, parentIsFrame := frameInfoOf(parent.FilePath, parent.FileName); parentIsFrame && isDifferentFrameSet(child.FilePath, childFrame, parent.FilePath, parentFrame) {
+			if parentFrame, parentIsFrame := frameInfoForNode(ctx, lookup, parent, rootCache); parentIsFrame && isDifferentFrameSet(child.FilePath, childFrame, parent.FilePath, parentFrame) {
 				continue
 			}
 		}

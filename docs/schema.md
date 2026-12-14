@@ -292,7 +292,8 @@ transcription because it can hold the clip's only sound.
 
 - `internal/graph.FilenameStemResolver` emits no candidate when both nodes are camera
   frame-set members by the folder rule (`naming.FrameSetMember`, covering `TIMELAPSE_NNNN` and
-  `PANO_NNNN` in `NNN_NNNN` or `<kind>_<model>_<NNN_NNNN>`) and their set folders differ.
+  `PANO_NNNN` in `NNN_NNNN`, `<kind>_<model>_<NNN_NNNN>`, or `<model>_<NNN_NNNN>` with a
+  matching `<kind>` ancestor folder inside the storage location) and their set folders differ.
   A frame and a file outside any set folder (such as a developed export) still match as usual.
 - At startup, `internal/graph.RetireCrossSetStemEdges` runs once (guarded by
   `worker_fingerprints` key `graph_cross_set_stem_retire`) to set `is_active = 0` on existing
@@ -308,8 +309,9 @@ transcription because it can hold the clip's only sound.
 `internal/graph.FrameSetResolver` (Tier 1, `frame_set`) writes these edges:
 
 - A frame is a `.jpg`, `.jpeg` or `.dng` that `naming.FrameSetMember` matches: a `TIMELAPSE_NNNN`
-  or `PANO_NNNN` file in its `NNN_NNNN` card folder, or in the `<kind>_<model>_<NNN_NNNN>`
-  folder an upload renders.
+  or `PANO_NNNN` file in its `NNN_NNNN` card folder, in the `<kind>_<model>_<NNN_NNNN>`
+  folder an upload renders, or in an unprefixed `<model>_<NNN_NNNN>` folder with an ancestor
+  folder inside the storage location named for that kind (`timelapse` or `panorama`).
 - A set is the frames of one kind in one directory of one storage location. The first frame is
   the lowest number among its `ACTIVE`/`HIDDEN` frames; a DNG wins over a JPG of the same number.
   A set of one gets no edges.
@@ -356,8 +358,9 @@ including over the same pair, cascades like any other.
 `TIMELAPSE_0001_1.JPG` (a clash rename). It guesses, so its sets go to the review queue.
 
 - A candidate is a `.jpg`, `.jpeg` or `.dng` named `TIMELAPSE_NNNN` or `PANO_NNNN`, with or without
-  the `_N` clash suffix, whose parent folder is not a set folder (`NNN_NNNN` or
-  `<kind>_<model>_<NNN_NNNN>`). It needs a capture time and a camera serial or model.
+  the `_N` clash suffix, whose parent folder is not a set folder (`NNN_NNNN`,
+  `<kind>_<model>_<NNN_NNNN>`, or `<model>_<NNN_NNNN>` under a matching `<kind>` ancestor
+  inside the storage location). It needs a capture time and a camera serial or model.
 - Candidates of one kind in one directory, from one camera (serial, or model when there is no
   serial), form a chain ordered by capture time (clock corrections applied).
 - A new set starts where the frame number drops back to 0001 (including a second, later 0001 of the

@@ -156,8 +156,24 @@ type framePlan struct {
 
 func (p framePlan) empty() bool { return len(p.retire) == 0 && len(p.write) == 0 }
 
-func frameInfoOf(filePath, fileName string) (naming.FrameInfo, bool) {
-	return naming.FrameSetMember(filepath.ToSlash(filepath.Dir(filePath)), fileName)
+func frameInfoForNode(ctx context.Context, lookup Lookup, n Node, rootCache map[int64]string) (naming.FrameInfo, bool) {
+	if mediatype.FrameFileKind(n.FileName) == "" {
+		return naming.FrameInfo{}, false
+	}
+	dir := filepath.Dir(n.FilePath)
+	if info, ok := naming.FrameSetMember(filepath.Base(dir), n.FileName); ok {
+		return info, true
+	}
+	rootPath := ""
+	if n.StorageLocationID != 0 {
+		if cached, ok := rootCache[n.StorageLocationID]; ok {
+			rootPath = cached
+		} else if sr, ok := lookup.(storageRootReader); ok {
+			rootPath = storageLocationRoot(ctx, sr, n.StorageLocationID)
+			rootCache[n.StorageLocationID] = rootPath
+		}
+	}
+	return frameInfoInLocation(rootPath, n.FilePath, n.FileName)
 }
 
 func idList(ids []int64) (string, error) {
@@ -168,8 +184,15 @@ func idList(ids []int64) (string, error) {
 // isFrameCandidate reports whether the node can belong to a set, by the folder
 // rule or by the fallback.
 func isFrameCandidate(ctx context.Context, r storageRootReader, locationID int64, filePath, fileName string) bool {
+	if mediatype.FrameFileKind(fileName) == "" {
+		return false
+	}
+	dir := filepath.Dir(filePath)
+	if _, ok := naming.FrameSetMember(filepath.Base(dir), fileName); ok {
+		return true
+	}
 	rootPath := storageLocationRoot(ctx, r, locationID)
-	relDir := locationRelDir(rootPath, filepath.Dir(filePath))
+	relDir := locationRelDir(rootPath, dir)
 	if _, ok := naming.FrameSetMember(relDir, fileName); ok {
 		return true
 	}
