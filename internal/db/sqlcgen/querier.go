@@ -2023,6 +2023,10 @@ type Querier interface {
 	// after a copy finished) has a stale stamp and is read again. An unreadable
 	// file records nothing and is retried on a later pass.
 	ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error)
+	// Returns active nodes whose last_seen_at predates a scan's started_at so the
+	// pipeline can exclude housekeeping filenames (which the walk intentionally
+	// skips) from the MISSING sweep using mediatype.IsHousekeepingFile.
+	ListUnseenActiveNodesForSweep(ctx context.Context, arg ListUnseenActiveNodesForSweepParams) ([]ListUnseenActiveNodesForSweepRow, error)
 	// The assets whose confirmed suggestion has not been stamped into their
 	// file yet. The worker re-queues them when it starts: the stamp queue
 	// lives in memory, so a restart between a confirm and the pass that

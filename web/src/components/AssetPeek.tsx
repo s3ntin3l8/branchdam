@@ -27,7 +27,7 @@ interface AssetPeekProps {
 
 // PeekVideo plays muted and looping. The source is set and removed here, so
 // that closing really ends the download.
-function PeekVideo({ src, poster, startMs, onError }: { src: string; poster?: string; startMs?: number; onError: () => void }) {
+export function PeekVideo({ src, poster, startMs, onError }: { src: string; poster?: string; startMs?: number; onError: () => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const video = ref.current!;

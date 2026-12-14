@@ -279,6 +279,7 @@ export interface MetadataConflict {
 export interface AssetDetail extends Asset {
   captureTz?: string;
   captureTzSource?: string;
+  colorProfile?: string;
   metadataConflicts: MetadataConflict[];
   duplicateCopies: {
     storageLocation: string;
@@ -1742,6 +1743,7 @@ export interface NamingTemplatePreview {
   errors: string[];
   paths: string[];
   example: boolean;
+  framePath?: string;
 }
 
 export interface RetryFailedThumbnailsResponse {

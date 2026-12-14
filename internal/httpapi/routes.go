@@ -1835,6 +1835,7 @@ type GetAssetOutput struct {
 		AssetDTO
 		CaptureTz         string                `json:"captureTz,omitempty"`
 		CaptureTzSource   string                `json:"captureTzSource,omitempty"`
+		ColorProfile      string                `json:"colorProfile,omitempty"`
 		DuplicateCopies   []duplicateCopyDTO    `json:"duplicateCopies"`
 		MetadataConflicts []metadataConflictDTO `json:"metadataConflicts"`
 	}
@@ -1874,6 +1875,7 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			{probe.CaptureTimeSourceMetadataKey, &out.Body.CaptureTimeSource},
 			{pipeline.CaptureTZMetadataKey, &out.Body.CaptureTz},
 			{pipeline.CaptureTZSourceMetadataKey, &out.Body.CaptureTzSource},
+			{probe.ColorProfileMetadataKey, &out.Body.ColorProfile},
 		} {
 			value, err := q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
 				NodeID: node.ID, Source: "internal", Key: field.key,

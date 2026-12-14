@@ -168,3 +168,58 @@ func TestIsFrameSetFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderPathKeepingSetFolder(t *testing.T) {
+	capturedAt := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, tpl, folder, file, want string
+	}{
+		{
+			name:   "filed timelapse with media_type",
+			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
+			folder: "timelapse_PP-101_001_0275",
+			file:   "TIMELAPSE_0001.DNG",
+			want:   "2026/08/timelapse/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:   "filed panorama without media_type",
+			tpl:    "{yyyy}/{mm}/{original_name}",
+			folder: "panorama_Osmo_001_0023",
+			file:   "PANO_0001.DNG",
+			want:   "2026/08/panorama_Osmo_001_0023/PANO_0001.DNG",
+		},
+		{
+			name:   "filed frame flat template",
+			tpl:    "{original_name}",
+			folder: "timelapse_PP-101_001_0275",
+			file:   "TIMELAPSE_0001.DNG",
+			want:   "timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:   "raw card folder",
+			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
+			folder: "001_0189",
+			file:   "TIMELAPSE_0001.JPG",
+			want:   "2026/08/timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+		},
+		{
+			name:   "regular photo",
+			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
+			folder: "2026-08-16_DJI-Pocket-3",
+			file:   "DSC01234.ARW",
+			want:   "2026/08/photo/DSC01234.ARW",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := RenderPathKeepingSetFolder(tc.tpl, TemplateVars{
+				CapturedAt:   capturedAt,
+				CameraModel:  "DJI-Pocket-3",
+				OriginalName: tc.file,
+				SourceFolder: tc.folder,
+			})
+			if got != tc.want {
+				t.Errorf("RenderPathKeepingSetFolder(%q, %q/%q) = %q, want %q", tc.tpl, tc.folder, tc.file, got, tc.want)
+			}
+		})
+	}
+}

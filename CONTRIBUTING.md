@@ -70,10 +70,22 @@ The screenshots and the per-change visual check run in a pinned
 - **Speed:** `"workers": 6` in `scenes.json` renders six shots at once against the one demo (measured on a 4-vCPU
   runner: ~13.5 min per side with 3, ~14 with 4, ~8.3 with 6, ~7.4 with 8, every shot identical); a scene whose steps
   change the demo's data needs `"serial": true` (it then renders alone, after the rest). Every push to `main` renders
-  that commit once and caches it as the base, and a pull request whose merge base is cached renders only its own side. That run also checks the commit against its parent: a changed scene that the merged PR neither showed in its visual check nor declared in `visual-expect` is drift, flagged by a red `drift` check on the commit and a comment on the PR. Every report from a branch in this repository is published on its GitHub Pages site (`pr-<n>/`, `main/`), and the PR comment shows the changed shots with a link to it.
-- **Expected changes:** put `<!-- visual-expect: scene-a, scene-b -->` (scene names from `scenes.json`) in the pull
-  request description or in the issue it closes. The check's comment then sorts the changed scenes into expected,
+  that commit once and caches it as the base, and a pull request whose merge base is cached renders only its own side (a narrowed one too). That run also checks the commit against its parent: a changed scene that the merged PR neither showed in its visual check nor declared in `visual-expect` is drift, flagged by a red `drift` check on the commit and a comment on the PR. Every report from a branch in this repository is published on its GitHub Pages site (`pr-<n>/`, `main/`), and the PR comment shows the changed shots with a link to it.
+- **Expected changes:** every pull request, and every issue, that can change code carries
+  `<!-- visual-expect: scene-a, scene-b -->` (scene names from `scenes.json`), or `<!-- visual-expect: none -->` when no
+  screen should move. The first marker in the pull request description wins, else the first in an issue it closes, so
+  don't quote an example marker above the real one. The check's comment sorts the changed scenes into expected,
   unexpected and expected-but-unchanged; an unexpected change needs a reason in the pull request or a fix.
+- **Narrowed pull-request checks:** `visual.yml` sets `narrow-prs`, so a pull request renders only the scenes in its
+  marker plus the `smoke-routes` set listed there (`none` renders just that set). It renders **every** scene when there
+  is no marker, when a name is not a `check` scene, when it changes the render harness (`scenes.json`, hooks
+  (`hooks.mjs`, `host-hooks.sh`), the `Dockerfile`, `baseHarness`/`cacheKeyFiles` paths), or when it comes from a fork.
+  Both the pixels and `visual / health` cover only the rendered scenes, so the push to `main` renders everything:
+  drift-check flags an undeclared pixel change there, and `visual / health` a new console error or serious axe finding
+  (on the merge commit, not on the merged pull request). If the parent's render was never cached,
+  that run compares the commit with itself: drift is reported as not checked and health passes without comparing.
+  A narrowed check compares its scenes with a base from a full
+  render, so a scene that depends on what rendered before it (`"serial": true`) can differ there without a real change.
 - **`baseHarness`** renders the base with the head's `scripts/demo` and the merge base's server and web app, so a PR
   that fixes the demo isn't compared against the bug it fixes. A PR that changes `scripts/demo` together with code it
   depends on can fail to start its base demo; then every scene reports "new" (the reason is only a stderr line).

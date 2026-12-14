@@ -236,7 +236,7 @@ configuration has arrived.
 - Below 640 px wide: a fixed 3-column square grid.
 - The layout uses `displayWidth` and `displayHeight` from the list response,
   so it doesn't move when thumbnails load.
-- Expanded placement (laid out, not yet opened by anything in the app): the
+- Expanded placement (see "Expanded tile"): the
   expanded tile takes a band two target rows tall in place of its row, and the
   rows above don't move. It keeps its aspect ratio and starts where it was,
   moved left to fit, or sideways by up to the target height where that fits the
@@ -273,32 +273,74 @@ thumbnails are regenerated in the background, at roughly 3-4x the disk space of 
   count. The list response carries `hasMetadataConflicts` and
   `companionCount` for this; trashed and archived companions aren't counted.
 - On hover or focus: file name, capture time, quality score and the selection
-  checkbox, plus the preview button (see "Peek"). Screens without hover show
+  checkbox, plus the preview button (see "Expanded tile"). Screens without hover show
   the checkbox and the button always.
 - During a search: a one-line strip with the table's match snippet.
 
-### Peek
+### Expanded tile
 
-One popover, the same in both views and at every row height, plays an asset's
-preview and shows its key details. Nothing plays inside a tile or a cell.
+In the grid, a preview is the tile itself, grown two rows tall ("Grid layout"
+says where the other tiles go). The grid stays unbroken and nothing plays in a
+tile until it is expanded. The table uses the popover instead, see "Peek".
 
 **Opening.**
 
-- A plain click (or tap) on a grid tile when nothing is selected, or on a table
-  thumbnail. Clicking another tile moves the peek to it; clicking the same tile
-  closes it. Double-clicking a tile, pressing `Enter` on a focused tile, or
-  following "Open details" in the peek opens the asset page; Ctrl/Cmd-click and
-  middle-click open it in a new tab.
-- The button on the tile or thumbnail: ▶ on videos and frame sets, ⓘ on
-  everything else.
-- `P` on a focused grid tile (with or without sections) or with the focus in a
-  table row, outside its text fields. Focus alone never opens it.
+- A plain click (or tap) on a tile when nothing is selected. Clicking another
+  tile moves the expansion to it; clicking the same tile closes it.
+  Double-clicking a tile, pressing `Enter` on a focused tile, or following
+  "Open details" opens the asset page; Ctrl/Cmd-click and middle-click open it
+  in a new tab. Hovering opens nothing.
+- The button on the tile: ▶ on videos and frame sets, ⓘ on everything else.
+- `P` on a focused tile.
+
+**Content.** The media at the tile's size: a video plays muted and looping, and
+a frame set flips through its frames (the same sources, start time and frames
+as "Peek" describes), anything else shows its thumbnail. A strip along the
+bottom has the file name, capture time, camera, an "Open details" link and a
+close button. With reduced motion a frame set shows previous and next buttons
+instead of flipping. Stepping by hand stops the flipping.
+
+**Keys** while the expanded tile, or a control on it, has the focus:
+
+| Key | Action |
+|---|---|
+| Left, Right | Expand the previous or next asset in reading order and focus it |
+| `,`, `.` | Previous or next frame of a frame set |
+| Escape, P | Close; the tile keeps the focus. A second Escape clears a selection |
+
+**Scrolling.** Opening a tile, also with Left and Right, scrolls only as far as
+needed: down until the whole tile shows, with 8 px to spare, or up until it
+clears the sticky filter toolbar, bulk bar and section header. A tile taller
+than the space below them is lined up just under them. The scroll is smooth,
+and instant with reduced motion. Closing never scrolls.
+
+**Moving.** Tiles whose place changes slide there in 200 ms, except with
+reduced motion.
+
+**Closing.** Besides the above and the close button: selecting a tile, and any
+filter, sort or sections change. Loading more keeps the tile expanded. The
+expanded tile is not saved, so coming back from an asset page restores the
+scroll position with nothing expanded. It stays the same `gridcell`, with
+`aria-expanded="true"`.
+
+### Peek
+
+One popover, the same at every row height, plays an asset's preview and shows
+its key details in the table.
+
+**Opening.**
+
+- A plain click (or tap) on a table thumbnail. Clicking another thumbnail moves
+  the peek to it; clicking the same one closes it.
+- The button on the thumbnail: ▶ on videos and frame sets, ⓘ on everything
+  else.
+- `P` with the focus in a table row, outside its text fields. Focus alone never
+  opens it.
 
 **Closing.** An open peek takes the focus and closes on Escape, a click
 outside, `P` or the trigger or button again, and gives the focus back. Every
 peek closes on scroll and on a change of the list's URL. Only one is open at a
-time. Escape closes the peek first, and only a second Escape clears the grid's
-selection.
+time.
 
 **Size and place.** The media area is 540 px tall and follows the asset's
 aspect ratio (3:2 when unknown) up to 960 px wide; the whole peek fits 90 % of
@@ -420,8 +462,10 @@ Select and Deselect buttons have their own tab stops before the tile grid.
 | Enter | Open the asset; toggle it when something is already selected |
 | Shift + a key that moves | Extend the selection from the anchor |
 | Ctrl+A, Cmd+A | Select all matching |
-| P | Open or close the peek |
-| Escape | Close the peek; else clear the selection |
+| P | Expand the focused tile, or close it |
+| Escape | Close the expanded tile; else clear the selection |
+
+The keys of an expanded tile are listed under "Expanded tile".
 
 Moving the focus scrolls the tile into view. If the destination is unloaded
 in the sectioned grid, the current tile keeps focus until the destination
@@ -439,7 +483,7 @@ while there are more.
 The grid has `role="grid"` with one `row` per justified row, not a `listbox`:
 a tile holds a link and a checkbox, which an `option` may not contain. The
 roving `tabindex` is on the cell; the link and checkbox are out of the tab
-order. A cell's accessible name is the file name, capture time and selection
+order; an expanded tile's "Open details" link and close button are in it. A cell's accessible name is the file name, capture time and selection
 state; its description adds what the name leaves out (quality score, problem
 markers, frame set badge, companion count, duration and match text). The
 focused tile's row stays mounted however far the grid is scrolled, so the

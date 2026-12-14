@@ -195,8 +195,9 @@ In **Settings → Maintenance → Ingest & Archive**, build the naming template 
 tokens, folder separators (`/`), hyphens, underscores, and free text into place. Click a palette
 chip to append it. Focus a layout chip and press Left or Right to move it, or Delete to remove
 it. **Edit as text** opens the same template as a raw string. The preview shows paths calculated
-by the server for up to five recent assets, or a sample asset if the library is empty, followed
-by one sample timelapse frame.
+by the server for up to five recent assets (keeping any already-rendered set folder), or a sample
+asset if the library is empty, with one sample timelapse frame shown separately under **Example
+timelapse frame**.
 
 Settings saves reject unknown `{...}` tokens, a leading `/`, and path segments equal to `.`
 or `..`. The last segment must include `{original_name}` or `{stem}`. An empty template uses
@@ -220,9 +221,10 @@ folders and the file name: `2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_00
 model keeps two cameras' identical folder numbers apart. Once a frame of a set is stored, later
 frames go to the same directory, whatever their own capture date, so upload frame 0001 first. This
 looks only at the set folder's name, so if a camera ever reuses a folder number, the new set joins
-the old folder and clashing names get a `_1` suffix. Other files render as before. **Re-organise
-archive** moves a set folder as a whole (renamed `_1` frames included), dating it from its
-lowest-numbered frame; it also files a
+the old folder and clashing names get a `_1` suffix. Other files render as before. **Path preview**
+and **Re-organise archive** both keep an already-rendered set folder; **Re-organise archive** moves a
+set folder as a whole (renamed `_1` frames included), dating it from its lowest-numbered frame, and
+it also files a
 `NNN_NNNN` folder that was copied into the archive the same way.
 
 ## `pruning`

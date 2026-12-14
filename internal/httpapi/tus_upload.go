@@ -17,6 +17,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tusupload"
 )
@@ -290,6 +291,10 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},
 			tusError(http.StatusBadRequest, "ERR_INVALID_FILENAME", "invalid filename")
 	}
+	if mediatype.IsHousekeepingFile(cleanFilename) {
+		return handler.HTTPResponse{}, handler.FileInfoChanges{},
+			tusError(http.StatusUnprocessableEntity, "ERR_SKIPPED_FILE", "camera preview or index file skipped")
+	}
 	if _, err := normalizeCameraModel(params.CameraModel); err != nil {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},
 			tusError(http.StatusBadRequest, "ERR_INVALID_CAMERA_MODEL", "invalid camera model")
@@ -448,6 +453,8 @@ func (s *Server) tusIngestError(ctx context.Context, err error) error {
 		return tusError(http.StatusBadRequest, "ERR_CHECKSUM_MISMATCH", "checksum mismatch")
 	case errors.Is(err, ErrInvalidFilename):
 		return tusError(http.StatusBadRequest, "ERR_INVALID_FILENAME", "invalid filename")
+	case errors.Is(err, ErrSkippedFile):
+		return tusError(http.StatusUnprocessableEntity, "ERR_SKIPPED_FILE", "camera preview or index file skipped")
 	case errors.Is(err, ErrInvalidCameraModel):
 		return tusError(http.StatusBadRequest, "ERR_INVALID_CAMERA_MODEL", "invalid camera model")
 	case errors.Is(err, ErrInvalidPath), errors.Is(err, ErrPathEscapes):

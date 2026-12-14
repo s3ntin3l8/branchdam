@@ -618,12 +618,13 @@ is kept in `NEEDS_REVIEW` (capped at `0.79`).
 Standalone audio (`mediatype.IsAudio`) is probed with ffprobe too and stores
 the same keys where they apply (`format_name`, `duration_seconds`,
 `audio_codec`, the two `ffprobe:audio_*` rows, and `ffprobe:start_timecode` when
-the file carries one). It stores no picture: an embedded cover that ffprobe
-reports as a video stream does not write `width`, `height`, `video_codec` or
-any video production row. A node probed before that rule keeps those rows
-until the next sweep (`probe.Version` 5), which deletes them. Those rows are
-what the asset detail's extracted tags and video-production table show. The
-asset list already omitted `displayWidth` and `displayHeight` for audio.
+the file carries one). It stores no picture. An embedded cover does not write
+`width`, `height`, `video_codec` or any video production row, from ffprobe or
+from exiftool. A node probed before that rule keeps those rows until the next
+sweep (`probe.Version` 6), which deletes them. Those rows are what the asset
+detail's extracted tags and video-production table show. The asset list
+already omitted `displayWidth` and `displayHeight` for audio. Stills and
+videos still store exiftool `width` and `height`.
 
 For every video (`mediatype.IsVideo`) the scan stores the fields multicam
 sync, conform and grading need as `node_metadata` rows (`probe.FFProbe`,
@@ -647,6 +648,12 @@ one, `none` when the transfer is not PQ or HLG (including when it is unknown).
 | `ffprobe:bit_depth` | `bits_per_raw_sample`, else derived from `pix_fmt` (`...p10le` is 10, planar 8-bit YUV is 8) |
 | `ffprobe:hdr` | `pq` (`smpte2084`), `hlg` (`arib-std-b67`) or `none`; derived from `color_transfer` |
 | `ffprobe:audio_channels`, `ffprobe:audio_sample_rate` | First audio stream's `channels` and `sample_rate` |
+
+`source = 'internal'`, from a DJI `djmd` metadata track (`probe.DJIColorProfile`, `probe.ColorProfileMetadataKey`; written only when a recognised profile is detected):
+
+| Key | Value |
+|---|---|
+| `internal:color_profile` | `normal`, `hlg` or `dlog_m`; camera-recorded colour profile decoded from the first packet of a DJI `djmd` stream (`ffprobe:hdr` stays the container's view) |
 
 Stills have no ffprobe rows: their pixel size is stored as `exiftool` `width`
 and `height` (`File:ImageWidth`/`File:ImageHeight`, else `Composite:ImageSize`,

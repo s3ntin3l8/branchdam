@@ -96,6 +96,7 @@ The constants live in `internal/apierr`.
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
 | `STORAGE_NOT_CONFIGURED` | 409, 500, 503 | The server lacks storage configuration the request needs (no storage guard, no virtual location, no writable location). | Yes, later (server-side fix) |
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure (database, key lookup, a failed stat of a rebase target, ...). | Yes |
+| `ERR_SKIPPED_FILE` | 422 | An upload was rejected because the filename is a camera housekeeping/index file (`.THM`, `.SCR`, camera `.db`, `Thumbs.db`, `desktop.ini`). | No |
 | `SERVICE_UNAVAILABLE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `ERROR` | 503, 403, 404, 409, other | Fallbacks for an error raised without a specific code (e.g. by the HTTP framework itself). | By status |
 
 Event processing errors (§2) are not HTTP errors: `POST /api/v1/agent/events` answers `202` and the
@@ -680,6 +681,7 @@ is committed. Its response carries the result in headers, which saves a follow-u
 or non-admin browser principal, `404` unknown upload (including an upload that belongs to another
 device -- an upload ID is 128-bit random and only its creator may read, extend or delete it), `409`
 offset mismatch or already-complete upload, `413` the declared or sent length exceeds the limit,
+`422` (`ERR_SKIPPED_FILE`) camera preview or index file rejected before transfer,
 `429` too many partial uploads open for this principal, `503` no writable location configured or
 resumable uploads disabled.
 

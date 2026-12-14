@@ -279,6 +279,14 @@ export function NamingTemplateBuilder({ value, onChange, preview, checking, fail
             <ul data-testid="naming-template-paths" className="divide-y divide-neutral-800 rounded border border-neutral-800 bg-neutral-950/60 px-3 font-mono text-xs text-neutral-300">
               {preview.paths.map((path, index) => <li key={index} className="break-all py-1.5">{path}</li>)}
             </ul>
+            {preview.framePath && (
+              <>
+                <p className="mb-1.5 mt-3 text-xs text-neutral-400">Example timelapse frame</p>
+                <p data-testid="naming-template-frame-path" className="break-all rounded border border-neutral-800 bg-neutral-950/60 px-3 py-1.5 font-mono text-xs text-neutral-300">
+                  {preview.framePath}
+                </p>
+              </>
+            )}
           </>
         )}
       </section>

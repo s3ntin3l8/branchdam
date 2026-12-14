@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
@@ -357,5 +357,39 @@ describe("ManualUploadZone", () => {
     expect(screen.getByText("Cancelled")).toBeInTheDocument();
     expect(screen.getByText("Queued")).toBeInTheDocument();
     expect(api.uploadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters housekeeping files on drop and shows a dismissible skipped-files notice", async () => {
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: mockLocations });
+    renderWithClient(<ManualUploadZone />);
+    await screen.findByRole("combobox");
+
+    const dropPrompt = screen.getByText(/drag and drop media files or folders here/i);
+    const dropZone = dropPrompt.closest("div") as HTMLElement;
+
+    const files = [
+      new File(["video"], "A.MP4", { type: "video/mp4" }),
+      new File(["scr"], "A.SCR", { type: "image/jpeg" }),
+      new File(["thm"], "A.THM", { type: "image/jpeg" }),
+      new File(["db"], "PP-101.db", { type: "application/octet-stream" }),
+    ];
+
+    fireEvent.drop(dropZone, {
+      dataTransfer: {
+        files,
+      },
+    });
+
+    expect(await screen.findByText("Upload Queue (1 files)")).toBeInTheDocument();
+    expect(screen.getByText("A.MP4")).toBeInTheDocument();
+    expect(screen.queryByText("A.SCR")).not.toBeInTheDocument();
+    expect(screen.queryByText("A.THM")).not.toBeInTheDocument();
+    expect(screen.queryByText("PP-101.db")).not.toBeInTheDocument();
+
+    const notice = screen.getByText(/Skipped 3 camera preview\/index files/i);
+    expect(notice).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /dismiss skipped files notice/i }));
+    expect(screen.queryByText(/Skipped 3 camera preview\/index files/i)).not.toBeInTheDocument();
   });
 });

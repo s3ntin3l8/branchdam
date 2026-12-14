@@ -102,10 +102,8 @@ func TestNamingTemplatePreview(t *testing.T) {
 
 	sample := preview("{camera_make}/{hh}-{min}-{ss}_{media_type}/{stem}.{ext}").Body
 	if !sample.Example || len(sample.Errors) != 0 ||
-		!slices.Equal(sample.Paths, []string{
-			"Sony/14-30-45_photo/DSC01234.ARW",
-			"DJI/14-30-45_timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
-		}) {
+		!slices.Equal(sample.Paths, []string{"Sony/14-30-45_photo/DSC01234.ARW"}) ||
+		sample.FramePath != "DJI/14-30-45_timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG" {
 		t.Fatalf("unexpected example: %+v", sample)
 	}
 	if !slices.ContainsFunc(sample.Tokens, func(token naming.TemplateToken) bool {
@@ -115,7 +113,7 @@ func TestNamingTemplatePreview(t *testing.T) {
 	}
 
 	invalid := preview("{camera}/folder").Body
-	if len(invalid.Errors) != 2 || len(invalid.Paths) != 0 || !slices.Equal(invalid.Tokens, sample.Tokens) {
+	if len(invalid.Errors) != 2 || len(invalid.Paths) != 0 || invalid.FramePath != "" || !slices.Equal(invalid.Tokens, sample.Tokens) {
 		t.Fatalf("unexpected invalid preview: %+v", invalid)
 	}
 
@@ -125,15 +123,30 @@ func TestNamingTemplatePreview(t *testing.T) {
 		seedInheritNode(t, srv.db, loc, filepath.Join(root, fmt.Sprintf("IMG%d.jpg", i)), fmt.Sprintf("uuid-%d", i))
 	}
 	seedInheritNode(t, srv.db, loc, filepath.Join(root, "panorama_Osmo_001_0023", "PANO_0001.DNG"), "uuid-pano")
+	seedInheritNode(t, srv.db, loc, filepath.Join(root, "timelapse_PP-101_001_0275", "TIMELAPSE_0001.DNG"), "uuid-tl")
+
 	recent := preview("{media_type}/{camera_model}/{stem}.{ext}").Body
 	want := []string{
-		"panorama/unknown_camera/PANO_0001.DNG",
+		"timelapse/unknown_camera/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+		"panorama/unknown_camera/panorama_Osmo_001_0023/PANO_0001.DNG",
 		"photo/unknown_camera/IMG6.jpg", "photo/unknown_camera/IMG5.jpg", "photo/unknown_camera/IMG4.jpg",
-		"photo/unknown_camera/IMG3.jpg",
-		"timelapse/DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
 	}
-	if recent.Example || len(recent.Errors) != 0 || !slices.Equal(recent.Paths, want) {
-		t.Fatalf("recent paths = %+v, want %v", recent, want)
+	wantFrame := "timelapse/DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+	if recent.Example || len(recent.Errors) != 0 || !slices.Equal(recent.Paths, want) || recent.FramePath != wantFrame {
+		t.Fatalf("recent paths = %+v, want %v + frame %q", recent, want, wantFrame)
+	}
+
+	withoutMediaType := preview("{camera_model}/{stem}.{ext}").Body
+	wantNoMediaType := []string{
+		"unknown_camera/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+		"unknown_camera/panorama_Osmo_001_0023/PANO_0001.DNG",
+		"unknown_camera/IMG6.jpg", "unknown_camera/IMG5.jpg", "unknown_camera/IMG4.jpg",
+	}
+	wantFrameNoMediaType := "DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+	if withoutMediaType.Example || len(withoutMediaType.Errors) != 0 ||
+		!slices.Equal(withoutMediaType.Paths, wantNoMediaType) ||
+		withoutMediaType.FramePath != wantFrameNoMediaType {
+		t.Fatalf("withoutMediaType = %+v, want %v + frame %q", withoutMediaType, wantNoMediaType, wantFrameNoMediaType)
 	}
 }
 

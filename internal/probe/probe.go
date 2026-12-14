@@ -69,9 +69,10 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 5 re-reads files so a sweep can delete picture and video-production rows
-// an earlier probe stored for standalone audio (an embedded cover).
-const Version = "5"
+// 6 re-reads files so a sweep deletes picture rows an earlier probe stored
+// for standalone audio: ffprobe's cover and video-production rows, and
+// exiftool's width and height. 5 is the colour-profile bump and does not.
+const Version = "6"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -84,6 +85,8 @@ type Prober struct {
 	exiftoolPool *exiftoolPool
 	ffprobePath  string
 	ffmpegPath   string
+	// djiPacketFn overrides extractDJMDFirstPacket in tests.
+	djiPacketFn func(ctx context.Context, path string, streamIndex int) ([]byte, error)
 }
 
 // New resolves exiftool, ffprobe, and ffmpeg via exec.LookPath. A missing
@@ -1311,6 +1314,13 @@ type FFProbeResult struct {
 	// AudioChannels and AudioSampleRate come from the first audio stream.
 	AudioChannels   int
 	AudioSampleRate int
+	// ColorProfile is the camera-recorded colour profile decoded from a DJI
+	// djmd metadata stream ("normal", "hlg", "dlog_m"), or "" when absent or
+	// unrecognised.
+	ColorProfile string
+
+	hasDJMDStream   bool
+	djmdStreamIndex int
 }
 
 // node_metadata keys (source 'ffprobe') for the video production fields
@@ -1358,8 +1368,10 @@ func (r *FFProbeResult) HDR() string {
 }
 
 type ffprobeStream struct {
+	Index            int         `json:"index"`
 	CodecName        string      `json:"codec_name"`
 	CodecType        string      `json:"codec_type"`
+	CodecTagString   string      `json:"codec_tag_string"`
 	Width            int         `json:"width"`
 	Height           int         `json:"height"`
 	RFrameRate       string      `json:"r_frame_rate"`
@@ -1424,6 +1436,15 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 	if err != nil {
 		return nil, fmt.Errorf("probe: parse ffprobe output for %s: %w", path, err)
 	}
+	if result.hasDJMDStream {
+		pkt, err := p.readDJMDFirstPacket(ctx, path, result.djmdStreamIndex)
+		if err != nil {
+			return nil, err
+		}
+		if len(pkt) > 0 {
+			result.ColorProfile = DJIColorProfile(pkt)
+		}
+	}
 	return result, nil
 }
 
@@ -1451,6 +1472,10 @@ func parseFFProbeJSON(raw []byte) (*FFProbeResult, error) {
 	}
 	videoSeen, audioSeen := false, false
 	for _, s := range parsed.Streams {
+		if !result.hasDJMDStream && s.CodecTagString == "djmd" {
+			result.hasDJMDStream = true
+			result.djmdStreamIndex = s.Index
+		}
 		switch s.CodecType {
 		case "video":
 			// An attached picture (cover art) is a "video" stream too, with

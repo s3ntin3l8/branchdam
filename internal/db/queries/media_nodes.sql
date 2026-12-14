@@ -2794,6 +2794,16 @@ UPDATE media_nodes SET lifecycle_state = 'TRASHED', updated_at = unixepoch() WHE
 -- record that the asset is queryable again.
 UPDATE media_nodes SET lifecycle_state = 'ACTIVE', updated_at = unixepoch() WHERE id = ?1;
 
+-- name: ListUnseenActiveNodesForSweep :many
+-- Returns active nodes whose last_seen_at predates a scan's started_at so the
+-- pipeline can exclude housekeeping filenames (which the walk intentionally
+-- skips) from the MISSING sweep using mediatype.IsHousekeepingFile.
+SELECT file_path, file_name
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state = 'ACTIVE'
+  AND last_seen_at < ?2;
+
 -- name: MarkUnseenNodesMissing :execrows
 -- Phase 1 (#31): at the end of a clean full scan, every ACTIVE node under the
 -- scanned storage location whose last_seen_at predates the scan's start is

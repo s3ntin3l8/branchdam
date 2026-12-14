@@ -951,8 +951,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 	ffprobe := ffprobeMetadata(r)
 	internal := internalMetadata(r)
 	// A successful audio probe must be able to delete cover rows even when
-	// this pass derives no ffprobe keys of its own.
-	clearAudioPicture := mediatype.IsAudio(r.FileExt) && r.FFProbe != nil
+	// this pass derives no ffprobe keys of its own. exiftool's size rows
+	// are deleted only when exiftool actually ran.
+	clearAudioPicture := mediatype.IsAudio(r.FileExt) && (r.FFProbe != nil || r.ExifProbed)
 	if len(exif) > 0 || len(ffprobe) > 0 || len(internal) > 0 || r.ExifProbed || clearAudioPicture {
 		// Only spend a ListNodeMetadata read on the writer connection when
 		// the probe actually derived rows to diff against. The pre-#105
@@ -979,7 +980,7 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		}
 		written += n
 		if clearAudioPicture {
-			if err := clearStaleAudioPictureMetadata(ctx, q, node.ID, ffprobe, prior); err != nil {
+			if err := clearStaleAudioPictureMetadata(ctx, q, node.ID, ffprobe, exif, prior, r.FFProbe != nil, r.ExifProbed); err != nil {
 				return err
 			}
 		}
@@ -1059,23 +1060,30 @@ var audioPictureKeys = map[string]struct{}{
 	probe.FFProbeKeyHDR:            {},
 }
 
-// clearStaleAudioPictureMetadata deletes ffprobe picture rows a previous
-// probe stored for an audio file. ffprobe metadata is otherwise upsert-only,
-// so dropping the keys from ffprobeMetadata would leave the cover in place.
-// derived is this pass's ffprobe rows; a key still derived is kept.
-func clearStaleAudioPictureMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, derived map[string]string, prior map[metadataRowKey]string) error {
+// clearStaleAudioPictureMetadata deletes picture rows a previous probe
+// stored for an audio file. Both sources are otherwise upsert-only, so
+// dropping the keys from the writers would leave the cover in place.
+// ffprobe keys are removed only when ffprobe ran this pass, and exiftool
+// width/height only when exiftool ran. A key still derived is kept.
+func clearStaleAudioPictureMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, ffprobe, exif map[string]string, prior map[metadataRowKey]string, probedFF, probedExif bool) error {
 	for row := range prior {
-		if row.source != "ffprobe" {
-			continue
-		}
-		if _, picture := audioPictureKeys[row.key]; !picture {
-			continue
-		}
-		if _, keep := derived[row.key]; keep {
+		switch {
+		case row.source == "ffprobe" && probedFF:
+			if _, picture := audioPictureKeys[row.key]; !picture {
+				continue
+			}
+			if _, keep := ffprobe[row.key]; keep {
+				continue
+			}
+		case row.source == "exiftool" && probedExif && (row.key == "width" || row.key == "height"):
+			if _, keep := exif[row.key]; keep {
+				continue
+			}
+		default:
 			continue
 		}
 		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: row.source, Key: row.key}); err != nil {
-			return fmt.Errorf("delete stale audio picture metadata %s: %w", row.key, err)
+			return fmt.Errorf("delete stale audio picture metadata %s/%s: %w", row.source, row.key, err)
 		}
 	}
 	return nil
@@ -1230,7 +1238,7 @@ func exifMetadata(r Result) map[string]string {
 	if r.GPSLongitude != nil {
 		kv["Composite:GPSLongitude"] = strconv.FormatFloat(*r.GPSLongitude, 'f', -1, 64)
 	}
-	if r.ImageWidth > 0 && r.ImageHeight > 0 {
+	if !mediatype.IsAudio(r.FileExt) && r.ImageWidth > 0 && r.ImageHeight > 0 {
 		kv["width"] = strconv.Itoa(r.ImageWidth)
 		kv["height"] = strconv.Itoa(r.ImageHeight)
 	}
@@ -1343,6 +1351,9 @@ func internalMetadata(r Result) map[string]string {
 	}
 	if r.PHashSource != "" {
 		kv[probe.PHashSourceMetadataKey] = r.PHashSource
+	}
+	if r.FFProbe != nil && r.FFProbe.ColorProfile != "" {
+		kv[probe.ColorProfileMetadataKey] = r.FFProbe.ColorProfile
 	}
 	if len(kv) == 0 {
 		return nil

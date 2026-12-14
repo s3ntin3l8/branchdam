@@ -661,14 +661,21 @@ func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := mustGetLiveNode(t, database, base.Path)
-	stale := map[string]string{
+	staleFF := map[string]string{
 		"width": "640", "height": "480", "video_codec": "mjpeg",
 		probe.FFProbeKeyHDR: "none", probe.FFProbeKeyPixFmt: "yuvj420p",
 	}
 	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		for key, value := range stale {
+		for key, value := range staleFF {
 			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 				NodeID: node.ID, Source: "ffprobe", Key: key, Value: value,
+			}); err != nil {
+				return err
+			}
+		}
+		for _, key := range []string{"width", "height"} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: node.ID, Source: "exiftool", Key: key, Value: "640",
 			}); err != nil {
 				return err
 			}
@@ -684,14 +691,19 @@ func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
 	if _, err := Commit(ctx, database, locationID, []Result{unprobed}, 0); err != nil {
 		t.Fatal(err)
 	}
-	got := ffprobeRows(t, database, node.ID)
-	for key, value := range stale {
-		if got[key] != value {
-			t.Fatalf("unprobed touch metadata[%q] = %q, want %q (rows %+v)", key, got[key], value, got)
+	got := metadataRows(t, database, node.ID)
+	for key, value := range staleFF {
+		if got["ffprobe|"+key] != value {
+			t.Fatalf("unprobed touch ffprobe[%q] = %q, want %q (rows %+v)", key, got["ffprobe|"+key], value, got)
 		}
+	}
+	if got["exiftool|width"] != "640" || got["exiftool|height"] != "640" {
+		t.Fatalf("unprobed touch dropped exiftool size: %+v", got)
 	}
 
 	probed := base
+	probed.ExifProbed = true
+	probed.ImageWidth, probed.ImageHeight = 640, 480
 	probed.FFProbe = &probe.FFProbeResult{
 		FormatName: "mov,mp4,m4a", DurationSeconds: floatPtr(12.5), AudioCodec: "aac",
 		VideoCodec: "mjpeg", Width: 640, Height: 480, PixFmt: "yuvj420p", ColorTransfer: "bt709",
@@ -699,12 +711,12 @@ func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
 	if _, err := Commit(ctx, database, locationID, []Result{probed}, 0); err != nil {
 		t.Fatal(err)
 	}
-	got = ffprobeRows(t, database, node.ID)
+	got = metadataRows(t, database, node.ID)
 	want := map[string]string{
-		"format_name": "mov,mp4,m4a", "duration_seconds": "12.5", "audio_codec": "aac",
+		"ffprobe|format_name": "mov,mp4,m4a", "ffprobe|duration_seconds": "12.5", "ffprobe|audio_codec": "aac",
 	}
 	if len(got) != len(want) {
-		t.Fatalf("ffprobe rows = %+v, want %+v", got, want)
+		t.Fatalf("metadata rows = %+v, want %+v", got, want)
 	}
 	for key, value := range want {
 		if got[key] != value {
@@ -713,7 +725,7 @@ func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
 	}
 }
 
-func ffprobeRows(t *testing.T, database *db.DB, nodeID int64) map[string]string {
+func metadataRows(t *testing.T, database *db.DB, nodeID int64) map[string]string {
 	t.Helper()
 	rows, err := database.Reader.ListNodeMetadata(context.Background(), nodeID)
 	if err != nil {
@@ -721,11 +733,53 @@ func ffprobeRows(t *testing.T, database *db.DB, nodeID int64) map[string]string 
 	}
 	got := map[string]string{}
 	for _, row := range rows {
-		if row.Source == "ffprobe" {
-			got[row.Key] = row.Value
-		}
+		got[row.Source+"|"+row.Key] = row.Value
 	}
 	return got
+}
+
+func TestCommitPersistsDJIColorProfile(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{
+			Path: "/exports/dlogm.mp4", FileName: "dlogm.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "d1d1d1d1d1d1d1d1",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "hevc",
+				ColorTransfer: "bt709", ColorProfile: probe.ColorProfileDLogM,
+			},
+		},
+		{
+			Path: "/exports/plain.mp4", FileName: "plain.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "e2e2e2e2e2e2e2e2",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "h264",
+				ColorTransfer: "bt709", ColorProfile: "",
+			},
+		},
+	}, 0); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	dlogNode := mustGetLiveNode(t, database, "/exports/dlogm.mp4")
+	got := metadataRows(t, database, dlogNode.ID)
+	if got["internal|"+probe.ColorProfileMetadataKey] != probe.ColorProfileDLogM {
+		t.Errorf("internal:color_profile = %q, want %q", got["internal|"+probe.ColorProfileMetadataKey], probe.ColorProfileDLogM)
+	}
+	if got["ffprobe|"+probe.FFProbeKeyHDR] != probe.HDRNone {
+		t.Errorf("ffprobe:hdr = %q, want %q (container view unchanged)", got["ffprobe|"+probe.FFProbeKeyHDR], probe.HDRNone)
+	}
+
+	plainNode := mustGetLiveNode(t, database, "/exports/plain.mp4")
+	plain := metadataRows(t, database, plainNode.ID)
+	for key, value := range plain {
+		if strings.HasSuffix(key, "|"+probe.ColorProfileMetadataKey) {
+			t.Errorf("plain.mp4 unexpectedly persisted %s=%s", key, value)
+		}
+	}
 }
 
 // TestCommitPersistsVideoProductionFields backs #741: the ffprobe

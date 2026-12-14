@@ -15,6 +15,7 @@ import (
 
 var (
 	ErrInvalidFilename         = errors.New("invalid filename")
+	ErrSkippedFile             = errors.New("camera preview or index file skipped")
 	ErrInvalidCameraModel      = errors.New("invalid camera model")
 	ErrInvalidPath             = errors.New("invalid path")
 	ErrPathEscapes             = errors.New("path escapes storage location")
@@ -68,6 +69,9 @@ func (s *Server) writeUploadError(ctx context.Context, w http.ResponseWriter, er
 	case errors.Is(err, ErrInvalidFilename):
 		status, code = http.StatusBadRequest, apierr.CodeValidationFailed
 		userMsg = "invalid filename"
+	case errors.Is(err, ErrSkippedFile):
+		status, code = http.StatusUnprocessableEntity, apierr.CodeSkippedFile
+		userMsg = "camera preview or index file skipped"
 	case errors.Is(err, ErrInvalidCameraModel):
 		status, code = http.StatusBadRequest, apierr.CodeValidationFailed
 		userMsg = "invalid camera model"

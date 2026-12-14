@@ -12,4 +12,8 @@ func TestExifMetadataImageSize(t *testing.T) {
 	if _, ok := kv["width"]; ok {
 		t.Errorf("half a size was stored: %v", kv)
 	}
+	kv = exifMetadata(Result{FileExt: "m4a", ImageWidth: 640, ImageHeight: 480})
+	if _, ok := kv["width"]; ok || kv["height"] != "" {
+		t.Errorf("audio cover size was stored: %v", kv)
+	}
 }
