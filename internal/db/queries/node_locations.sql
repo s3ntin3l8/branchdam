@@ -2,13 +2,16 @@
 -- Live nodes whose stored location differs from the one their evidence
 -- calls for, in node-id order after after_id (keyset). Precedence:
 --   1. own GPS (exiftool rows, written by scans and the agent drainer)
---   2. the first fix of a DJI .srt telemetry proxy. The point is the one
---      the geotag worker read from the .srt file itself through
---      storage.Guard (node_metadata source 'internal', DJISRT:* keys), never
---      edge evidence, which a paired device can write. The edge must be an
---      active PROXY_OF from an mp4/mov to an .srt in the same directory with
---      the same stem (the resolver's own rule), any review state but
---      REJECTED: a location authorises nothing.
+--   2. DJI flight telemetry (source 'dji_srt'): the first fix of a paired
+--      DJI .srt telemetry proxy (source_node_id = .srt node; node_metadata
+--      source 'internal', DJISRT:* keys), or when no paired .srt supplies a
+--      fix, the first valid fix from the video's embedded djmd stream
+--      (source_node_id = video node; DJI:GPS* keys). The worker reads both
+--      sources outside any transaction, never trusting edge evidence, which a
+--      paired device can write. The .srt edge must be an active PROXY_OF from
+--      an mp4/mov to an .srt in the same directory with the same stem (the
+--      resolver's own rule), any review state but REJECTED: a location
+--      authorises nothing.
 --   3. lineage: the winning parent's location. The winner ranks exactly as
 --      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 --      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
@@ -62,6 +65,10 @@ src AS (
             WHERE m.node_id = b.dji_node_id AND m.source = 'internal' AND m.key = 'DJISRT:GPSLatitude') AS dji_lat,
            (SELECT CAST(m.value AS REAL) FROM node_metadata m
             WHERE m.node_id = b.dji_node_id AND m.source = 'internal' AND m.key = 'DJISRT:GPSLongitude') AS dji_lon,
+           (SELECT CAST(m.value AS REAL) FROM node_metadata m
+            WHERE m.node_id = b.node_id AND m.source = 'internal' AND m.key = 'DJI:GPSLatitude') AS emb_lat,
+           (SELECT CAST(m.value AS REAL) FROM node_metadata m
+            WHERE m.node_id = b.node_id AND m.source = 'internal' AND m.key = 'DJI:GPSLongitude') AS emb_lon,
            b.parent_id, pl.lat AS parent_lat, pl.lon AS parent_lon
     FROM base b
     LEFT JOIN node_locations pl ON pl.node_id = b.parent_id
@@ -71,16 +78,32 @@ want AS (
            CASE WHEN s.own_ok THEN 'exif'
                 WHEN s.dji_lat BETWEEN -90 AND 90 AND s.dji_lon BETWEEN -180 AND 180
                      AND NOT (s.dji_lat = 0 AND s.dji_lon = 0) THEN 'dji_srt'
+                WHEN s.emb_lat BETWEEN -90 AND 90 AND s.emb_lon BETWEEN -180 AND 180
+                     AND NOT (s.emb_lat = 0 AND s.emb_lon = 0) THEN 'dji_srt'
                 WHEN s.parent_lat IS NOT NULL THEN 'lineage'
                 ELSE '' END AS source
-    , s.own_lat, s.own_lon, s.dji_lat, s.dji_lon, s.dji_node_id, s.parent_id, s.parent_lat, s.parent_lon
+    , s.own_lat, s.own_lon, s.dji_lat, s.dji_lon, s.dji_node_id,
+      (s.dji_lat BETWEEN -90 AND 90 AND s.dji_lon BETWEEN -180 AND 180
+       AND NOT (s.dji_lat = 0 AND s.dji_lon = 0)) AS dji_ok,
+      s.emb_lat, s.emb_lon, s.parent_id, s.parent_lat, s.parent_lon
     FROM src s
 ),
 resolved AS (
     SELECT w.node_id, w.source,
-           CASE w.source WHEN 'exif' THEN w.own_lat WHEN 'dji_srt' THEN w.dji_lat WHEN 'lineage' THEN w.parent_lat END AS lat,
-           CASE w.source WHEN 'exif' THEN w.own_lon WHEN 'dji_srt' THEN w.dji_lon WHEN 'lineage' THEN w.parent_lon END AS lon,
-           CASE w.source WHEN 'dji_srt' THEN w.dji_node_id WHEN 'lineage' THEN w.parent_id END AS source_node_id
+           CASE w.source
+               WHEN 'exif' THEN w.own_lat
+               WHEN 'dji_srt' THEN CASE WHEN w.dji_ok THEN w.dji_lat ELSE w.emb_lat END
+               WHEN 'lineage' THEN w.parent_lat
+           END AS lat,
+           CASE w.source
+               WHEN 'exif' THEN w.own_lon
+               WHEN 'dji_srt' THEN CASE WHEN w.dji_ok THEN w.dji_lon ELSE w.emb_lon END
+               WHEN 'lineage' THEN w.parent_lon
+           END AS lon,
+           CASE w.source
+               WHEN 'dji_srt' THEN CASE WHEN w.dji_ok THEN w.dji_node_id ELSE w.node_id END
+               WHEN 'lineage' THEN w.parent_id
+           END AS source_node_id
     FROM want w
 )
 SELECT r.node_id,
@@ -102,45 +125,6 @@ WHERE (c.source = 'user' AND c.geocoder_version <> sqlc.arg('version'))
           OR coalesce(r.source_node_id, 0) <> coalesce(c.source_node_id, 0)
           OR (r.source <> '' AND c.geocoder_version <> sqlc.arg('version'))))
 ORDER BY r.node_id
-LIMIT sqlc.arg('lim');
-
--- name: ListUnreadDJITelemetry :many
--- .srt nodes the geotag worker has not read yet that could locate a video:
--- the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
--- the same directory with the same stem. The worker reads each file through
--- storage.Guard outside any transaction and records DJISRT:Status ('ok' with
--- DJISRT:GPSLatitude/Longitude, or 'none') plus DJISRT:Stamp, the node's
--- mtime_unix:size_bytes when read. A changed file (a scan updates both, e.g.
--- after a copy finished) has a stale stamp and is read again. An unreadable
--- file records nothing and is retried on a later pass.
-SELECT DISTINCT srt.id, srt.file_path,
-       CAST(CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT) AS TEXT) AS stamp
-FROM media_edges e
-JOIN media_nodes srt ON srt.id = e.target_node_id
-JOIN media_nodes v ON v.id = e.source_node_id
-WHERE e.relationship_type = 'PROXY_OF'
-  AND e.review_state <> 'REJECTED'
-  AND e.is_active = 1
-  AND lower(ltrim(srt.file_ext, '.')) = 'srt'
-  AND lower(ltrim(v.file_ext, '.')) IN ('mp4', 'mov')
-  AND srt.filename_stem = v.filename_stem
-  AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
-      = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
-  AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
-  AND v.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-  AND srt.id > sqlc.arg('after_id')
-  AND NOT (
-      EXISTS (SELECT 1 FROM node_metadata m
-              WHERE m.node_id = srt.id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
-                AND m.value = CAST(srt.mtime_unix AS TEXT) || ':' || CAST(srt.size_bytes AS TEXT))
-      AND (
-          EXISTS (SELECT 1 FROM node_metadata st
-                  WHERE st.node_id = srt.id AND st.source = 'internal'
-                    AND st.key = 'DJISRT:Status' AND st.value = 'none')
-          OR EXISTS (SELECT 1 FROM node_tracks nt WHERE nt.node_id = v.id)
-      )
-  )
-ORDER BY srt.id
 LIMIT sqlc.arg('lim');
 
 -- name: GetNodeLocation :one

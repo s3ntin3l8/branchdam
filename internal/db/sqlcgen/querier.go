@@ -1164,6 +1164,10 @@ type Querier interface {
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
+	// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
+	// is missing or stale. When include_unpaired is 0, only videos with a paired
+	// .srt are returned.
+	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:
 	// parent (edge source) to child (edge target) over active, accepted
 	// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining
@@ -1328,13 +1332,16 @@ type Querier interface {
 	// Live nodes whose stored location differs from the one their evidence
 	// calls for, in node-id order after after_id (keyset). Precedence:
 	//   1. own GPS (exiftool rows, written by scans and the agent drainer)
-	//   2. the first fix of a DJI .srt telemetry proxy. The point is the one
-	//      the geotag worker read from the .srt file itself through
-	//      storage.Guard (node_metadata source 'internal', DJISRT:* keys), never
-	//      edge evidence, which a paired device can write. The edge must be an
-	//      active PROXY_OF from an mp4/mov to an .srt in the same directory with
-	//      the same stem (the resolver's own rule), any review state but
-	//      REJECTED: a location authorises nothing.
+	//   2. DJI flight telemetry (source 'dji_srt'): the first fix of a paired
+	//      DJI .srt telemetry proxy (source_node_id = .srt node; node_metadata
+	//      source 'internal', DJISRT:* keys), or when no paired .srt supplies a
+	//      fix, the first valid fix from the video's embedded djmd stream
+	//      (source_node_id = video node; DJI:GPS* keys). The worker reads both
+	//      sources outside any transaction, never trusting edge evidence, which a
+	//      paired device can write. The .srt edge must be an active PROXY_OF from
+	//      an mp4/mov to an .srt in the same directory with the same stem (the
+	//      resolver's own rule), any review state but REJECTED: a location
+	//      authorises nothing.
 	//   3. lineage: the winning parent's location. The winner ranks exactly as
 	//      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 	//      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
@@ -1742,10 +1749,6 @@ type Querier interface {
 	// Returns the subset of node_ids (JSON array) that are orphaned companions:
 	// a companion with no live (ACTIVE/HIDDEN) parent on any companion edge.
 	ListOrphanedCompanionIDs(ctx context.Context, nodeIds string) ([]int64, error)
-	// Video nodes paired to a DJI .srt node by the same rule as ListUnreadDJITelemetry:
-	// active, non-rejected PROXY_OF from an mp4/mov in the same directory with the
-	// same stem.
-	ListPairedDJIVideos(ctx context.Context, targetNodeID int64) ([]int64, error)
 	// Offset pagination. Audit log for a single pairing is bounded (a few
 	// hundred events over the lifetime of a device, never tens of thousands),
 	// so offset drift isn't a concern the way it is for the unbounded
@@ -2014,15 +2017,6 @@ type Querier interface {
 	// filename (e.g. "IMG_0001.JPG") cannot fan out unboundedly.
 	ListUnlinkedNodesByReferenceBaseName(ctx context.Context, arg ListUnlinkedNodesByReferenceBaseNameParams) ([]MediaNode, error)
 	ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]ListUnnamedUnhiddenFaceAppearancesRow, error)
-	// .srt nodes the geotag worker has not read yet that could locate a video:
-	// the target of an active, non-rejected PROXY_OF edge from an mp4/mov in
-	// the same directory with the same stem. The worker reads each file through
-	// storage.Guard outside any transaction and records DJISRT:Status ('ok' with
-	// DJISRT:GPSLatitude/Longitude, or 'none') plus DJISRT:Stamp, the node's
-	// mtime_unix:size_bytes when read. A changed file (a scan updates both, e.g.
-	// after a copy finished) has a stale stamp and is read again. An unreadable
-	// file records nothing and is retried on a later pass.
-	ListUnreadDJITelemetry(ctx context.Context, arg ListUnreadDJITelemetryParams) ([]ListUnreadDJITelemetryRow, error)
 	// Returns active nodes whose last_seen_at predates a scan's started_at so the
 	// pipeline can exclude housekeeping filenames (which the walk intentionally
 	// skips) from the MISSING sweep using mediatype.IsHousekeepingFile.

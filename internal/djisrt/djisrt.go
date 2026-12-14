@@ -48,9 +48,8 @@ type Point struct {
 	Longitude float64
 }
 
-// Frame is a single telemetry fix extracted from a DJI .srt cue.
-// Optional fields (RelAlt, AbsAlt, ISO, Shutter, FNum) are nil / empty
-// when absent from the cue.
+// Frame is a single telemetry fix extracted from a DJI .srt cue or merged
+// with embedded video telemetry. Optional fields are nil / empty when absent.
 type Frame struct {
 	TimeOffsetMs int64
 	Latitude     float64
@@ -60,6 +59,12 @@ type Frame struct {
 	ISO          *int
 	Shutter      string
 	FNum         *float64
+	Roll         *float64
+	Pitch        *float64
+	Yaw          *float64
+	GimbalPitch  *float64
+	GimbalYaw    *float64
+	GimbalRoll   *float64
 }
 
 // TrackIntervalMs is the minimum spacing between intermediate points when

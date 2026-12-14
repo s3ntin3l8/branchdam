@@ -528,7 +528,7 @@ func main() {
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
-
+		geotag.WithTelemetryReader(prober),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
 	settingsStore.Subscribe(func(_ *config.Config) {

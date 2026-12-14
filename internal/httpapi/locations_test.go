@@ -892,3 +892,100 @@ func TestLocationPointsFilters(t *testing.T) {
 		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
 	}
 }
+
+func TestAssetTrackAnglesAndEmbeddedMaxAltitude(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	var withAnglesID, withoutAnglesID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "tracks-angles", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		mkNode := func(uuid, name string) (int64, error) {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: uuid, StorageLocationID: loc.ID, FilePath: "/archive/" + name,
+				FileName: name, FileExt: "mp4", IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			return n.ID, err
+		}
+		if withAnglesID, err = mkNode("0198eeee-2000-7000-8000-000000000001", "DJI_EMB.mp4"); err != nil {
+			return err
+		}
+		if withoutAnglesID, err = mkNode("0198eeee-2000-7000-8000-000000000002", "DJI_SRT.mp4"); err != nil {
+			return err
+		}
+		if err := q.InsertNodeTrackPoint(ctx, sqlcgen.InsertNodeTrackPointParams{
+			NodeID: withAnglesID, TMs: 0, Lat: 30.3351, Lon: -81.6555,
+			AltRel:      sql.NullFloat64{Float64: 18.0, Valid: true},
+			Roll:        sql.NullFloat64{Float64: 1.5, Valid: true},
+			Pitch:       sql.NullFloat64{Float64: -2.5, Valid: true},
+			Yaw:         sql.NullFloat64{Float64: 90.0, Valid: true},
+			GimbalPitch: sql.NullFloat64{Float64: -15.0, Valid: true},
+			GimbalYaw:   sql.NullFloat64{Float64: 89.5, Valid: true},
+			GimbalRoll:  sql.NullFloat64{Float64: 0.1, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.InsertNodeTrackPoint(ctx, sqlcgen.InsertNodeTrackPointParams{
+			NodeID: withoutAnglesID, TMs: 0, Lat: 30.3352, Lon: -81.6554,
+			AltRel: sql.NullFloat64{Float64: 60.0, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: withAnglesID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: "18.000",
+		}); err != nil {
+			return err
+		}
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: withoutAnglesID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: "60.000",
+		})
+	})
+	require.NoError(t, err)
+
+	// 1. Track with angles returns the angle fields.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", withAnglesID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	var bodyWith map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &bodyWith))
+	ptWith := bodyWith["features"].([]any)[0].(map[string]any)["properties"].(map[string]any)["points"].([]any)[0].(map[string]any)
+	assert.Equal(t, 1.5, ptWith["roll"])
+	assert.Equal(t, -2.5, ptWith["pitch"])
+	assert.Equal(t, 90.0, ptWith["yaw"])
+	assert.Equal(t, -15.0, ptWith["gimbalPitch"])
+	assert.Equal(t, 89.5, ptWith["gimbalYaw"])
+	assert.Equal(t, 0.1, ptWith["gimbalRoll"])
+
+	// 2. Track without angles omits the angle fields.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/track", withoutAnglesID), cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	var bodyWithout map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &bodyWithout))
+	ptWithout := bodyWithout["features"].([]any)[0].(map[string]any)["properties"].(map[string]any)["points"].([]any)[0].(map[string]any)
+	for _, key := range []string{"roll", "pitch", "yaw", "gimbalPitch", "gimbalYaw", "gimbalRoll"} {
+		_, present := ptWithout[key]
+		assert.False(t, present, "expected %s to be omitted when NULL", key)
+	}
+
+	// 3. maxAltitude filters the embedded-telemetry video by DJISRT:MaxAltRel.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?maxAltitude=30", cookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	var listResp struct {
+		Assets []struct {
+			ID int64 `json:"id"`
+		} `json:"assets"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &listResp))
+	require.Len(t, listResp.Assets, 1)
+	assert.Equal(t, withAnglesID, listResp.Assets[0].ID)
+}

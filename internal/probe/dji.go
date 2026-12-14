@@ -389,20 +389,179 @@ func SummarizeDJIExposure(docs []map[string]any) *DJIExposureSummary {
 	return out
 }
 
-func parseDJIDocTag(key string) (string, bool) {
+func parseDJIDocKey(key string) (int, string, bool) {
 	if !strings.HasPrefix(key, "Doc") {
-		return "", false
+		return 0, "", false
 	}
 	colon := strings.IndexByte(key, ':')
 	if colon <= 3 {
-		return "", false
+		return 0, "", false
 	}
-	for i := 3; i < colon; i++ {
-		if key[i] < '0' || key[i] > '9' {
-			return "", false
+	n, err := strconv.Atoi(key[3:colon])
+	if err != nil || n <= 0 {
+		return 0, "", false
+	}
+	return n, key[colon+1:], true
+}
+
+func parseDJIDocTag(key string) (string, bool) {
+	_, tag, ok := parseDJIDocKey(key)
+	return tag, ok
+}
+
+// DJITelemetryFrame is a single per-frame telemetry sample extracted from a
+// DJI video's embedded djmd stream via exiftool -ee3.
+type DJITelemetryFrame struct {
+	TimeOffsetMs int64
+	Latitude     float64
+	Longitude    float64
+	RelAlt       *float64
+	AbsAlt       *float64
+	Roll         *float64
+	Pitch        *float64
+	Yaw          *float64
+	GimbalPitch  *float64
+	GimbalYaw    *float64
+	GimbalRoll   *float64
+}
+
+func djiTelemetryExiftoolArgs(path string) []string {
+	return []string{
+		"-ee3", "-n", "-j", "-G3",
+		"-SampleTime", "-GPSLatitude", "-GPSLongitude",
+		"-RelativeAltitude", "-AbsoluteAltitude",
+		"-DroneRoll", "-DronePitch", "-DroneYaw",
+		"-GimbalPitch", "-GimbalYaw", "-GimbalRoll",
+		"--", path,
+	}
+}
+
+// ReadDJITelemetry extracts per-frame embedded telemetry from a DJI video's
+// djmd metadata stream via exiftool -ee3. Returns ErrToolUnavailable when
+// exiftool is absent, or nil, nil when the file has no embedded telemetry
+// frames.
+func (p *Prober) ReadDJITelemetry(ctx context.Context, path string) ([]DJITelemetryFrame, error) {
+	if !p.HasExiftool() {
+		return nil, fmt.Errorf("%w: exiftool", ErrToolUnavailable)
+	}
+	response, err := p.readExiftool(ctx, djiTelemetryExiftoolArgs(path))
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("probe: dji telemetry exiftool %s: %w", path, ctxErr)
+		}
+		return nil, fmt.Errorf("probe: dji telemetry exiftool %s: %w", path, err)
+	}
+	if response.status != 0 {
+		return nil, fmt.Errorf("probe: dji telemetry exiftool %s exited with status %d: %s", path, response.status, strings.TrimSpace(response.stderr))
+	}
+	var docs []map[string]any
+	if err := json.Unmarshal(response.stdout, &docs); err != nil {
+		return nil, fmt.Errorf("probe: dji telemetry parse json %s: %w", path, err)
+	}
+	return ParseDJITelemetry(docs), nil
+}
+
+// ParseDJITelemetry turns a parsed exiftool -ee3 -n -j -G3 document list
+// into chronological per-frame telemetry samples. Documents without a
+// SampleTime are ignored.
+func ParseDJITelemetry(docs []map[string]any) []DJITelemetryFrame {
+	if len(docs) == 0 {
+		return nil
+	}
+	type rawFrame struct {
+		hasSampleTime bool
+		sampleTime    float64
+		lat           float64
+		lon           float64
+		relAlt        *float64
+		absAlt        *float64
+		roll          *float64
+		pitch         *float64
+		yaw           *float64
+		gimbalPitch   *float64
+		gimbalYaw     *float64
+		gimbalRoll    *float64
+	}
+	var out []DJITelemetryFrame
+	for _, doc := range docs {
+		byNum := make(map[int]*rawFrame)
+		for k, v := range doc {
+			num, tag, ok := parseDJIDocKey(k)
+			if !ok {
+				continue
+			}
+			val, ok := parseDJIFloat(v)
+			if !ok {
+				continue
+			}
+			rf := byNum[num]
+			if rf == nil {
+				rf = &rawFrame{}
+				byNum[num] = rf
+			}
+			switch tag {
+			case "SampleTime":
+				rf.hasSampleTime = true
+				rf.sampleTime = val
+			case "GPSLatitude":
+				rf.lat = val
+			case "GPSLongitude":
+				rf.lon = val
+			case "RelativeAltitude":
+				c := val
+				rf.relAlt = &c
+			case "AbsoluteAltitude":
+				c := val
+				rf.absAlt = &c
+			case "DroneRoll":
+				c := val
+				rf.roll = &c
+			case "DronePitch":
+				c := val
+				rf.pitch = &c
+			case "DroneYaw":
+				c := val
+				rf.yaw = &c
+			case "GimbalPitch":
+				c := val
+				rf.gimbalPitch = &c
+			case "GimbalYaw":
+				c := val
+				rf.gimbalYaw = &c
+			case "GimbalRoll":
+				c := val
+				rf.gimbalRoll = &c
+			}
+		}
+		if len(byNum) == 0 {
+			continue
+		}
+		nums := make([]int, 0, len(byNum))
+		for num := range byNum {
+			nums = append(nums, num)
+		}
+		slices.Sort(nums)
+		for _, num := range nums {
+			rf := byNum[num]
+			if !rf.hasSampleTime {
+				continue
+			}
+			out = append(out, DJITelemetryFrame{
+				TimeOffsetMs: int64(math.Round(rf.sampleTime * 1000)),
+				Latitude:     rf.lat,
+				Longitude:    rf.lon,
+				RelAlt:       rf.relAlt,
+				AbsAlt:       rf.absAlt,
+				Roll:         rf.roll,
+				Pitch:        rf.pitch,
+				Yaw:          rf.yaw,
+				GimbalPitch:  rf.gimbalPitch,
+				GimbalYaw:    rf.gimbalYaw,
+				GimbalRoll:   rf.gimbalRoll,
+			})
 		}
 	}
-	return key[colon+1:], true
+	return out
 }
 
 func parseDJIFloat(v any) (float64, bool) {
