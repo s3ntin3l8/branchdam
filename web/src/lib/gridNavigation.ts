@@ -10,7 +10,8 @@ export function isNavKey(key: string): key is NavKey {
 
 export interface NavRow {
   top: number;
-  tiles: { index: number; width: number; height: number }[];
+  // `left` and `top` are set in an expanded tile's band (LayoutTile).
+  tiles: { index: number; width: number; height: number; left?: number; top?: number }[];
 }
 
 export interface NavTarget {
@@ -19,43 +20,62 @@ export interface NavTarget {
   pastEnd: boolean;
 }
 
+// The horizontal centre of every tile of `row`.
+function centres(row: NavRow, gap: number): { index: number; centre: number }[] {
+  let left = 0;
+  return row.tiles.map((tile) => {
+    const x = tile.left ?? left;
+    left = x + tile.width + gap;
+    return { index: tile.index, centre: x + tile.width / 2 };
+  });
+}
+
 // The tile of `row` whose horizontal centre is nearest `centre`.
 function nearest(row: NavRow, gap: number, centre: number): number {
-  let left = 0;
   let best = row.tiles[0].index;
   let bestDistance = Infinity;
-  for (const tile of row.tiles) {
-    const distance = Math.abs(left + tile.width / 2 - centre);
+  for (const tile of centres(row, gap)) {
+    const distance = Math.abs(tile.centre - centre);
     if (distance < bestDistance) {
       best = tile.index;
       bestDistance = distance;
     }
-    left += tile.width + gap;
   }
   return best;
 }
 
+// Splits a band into its two sub-rows, the expanded tile being part of both.
+function visualRows(row: NavRow): NavRow[] {
+  const tops = [...new Set(row.tiles.map((tile) => tile.top ?? 0))].sort((a, b) => a - b);
+  if (tops.length < 2) return [row];
+  return tops.map((top) => ({
+    top: row.top + top,
+    tiles: row.tiles
+      .filter((tile) => (tile.top ?? 0) <= top && top < (tile.top ?? 0) + tile.height)
+      .sort((a, b) => (a.left ?? 0) - (b.left ?? 0)),
+  }));
+}
+
 export function navigateGrid(
-  rows: NavRow[],
+  layoutRows: NavRow[],
   gap: number,
   index: number,
   key: NavKey,
   // The height of one screen, for PageUp and PageDown.
   pageHeight: number,
 ): NavTarget {
-  const r = rows.findIndex((row) => row.tiles.some((tile) => tile.index === index));
+  const rows = layoutRows.flatMap(visualRows);
+  const holds = (row: NavRow) => row.tiles.some((tile) => tile.index === index);
+  // The expanded tile is left upwards from its first sub-row and downwards
+  // from its last.
+  let r = rows.findIndex(holds);
   if (r < 0) return { index, pastEnd: false };
+  if (key === "ArrowDown" || key === "PageDown") while (r + 1 < rows.length && holds(rows[r + 1])) r++;
   const lastRow = rows[rows.length - 1];
-  const last = lastRow.tiles[lastRow.tiles.length - 1].index;
+  const tiles = layoutRows[layoutRows.length - 1].tiles;
+  const last = tiles[tiles.length - 1].index;
 
-  let centre = 0;
-  for (const tile of rows[r].tiles) {
-    if (tile.index === index) {
-      centre += tile.width / 2;
-      break;
-    }
-    centre += tile.width + gap;
-  }
+  const centre = centres(rows[r], gap).find((tile) => tile.index === index)!.centre;
   const to = (row: number) => nearest(rows[row], gap, centre);
 
   switch (key) {

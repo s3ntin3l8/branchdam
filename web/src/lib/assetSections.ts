@@ -1,7 +1,7 @@
 // The asset grid's sections (docs/asset-list.md, "Sections").
 import type { AssetGroup, AssetGroupBy } from "../api/types";
 import { navigateGrid, type NavKey, type NavTarget } from "./gridNavigation";
-import { clampAspect, DEFAULT_ASPECT, justifiedLayout, squareLayout, type LayoutTile } from "./justifiedLayout";
+import { clampAspect, DEFAULT_ASPECT, justifiedLayout, rowHeight as heightOf, squareLayout, type LayoutTile } from "./justifiedLayout";
 
 export type SectionsChoice = AssetGroupBy | "none";
 
@@ -108,14 +108,14 @@ function stackRows(placed: LayoutTile[][], gap: number): SectionRow[] {
   let y = 0;
   return placed.map((tiles) => {
     const row = { top: y, tiles };
-    y += tiles[0].height + gap;
+    y += heightOf(tiles) + gap;
     return row;
   });
 }
 
 const rowsHeight = (rows: SectionRow[]) => {
   const last = rows.at(-1);
-  return last ? last.top + last.tiles[0].height : 0;
+  return last ? last.top + heightOf(last.tiles) : 0;
 };
 
 // Uniform rows repeat, so height and row count can be calculated from one
@@ -148,12 +148,14 @@ function uniformMetrics(aspect: number, width: number, rowHeight: number, gap: n
 // that isn't loaded takes the assumed shape, so an unloaded section's height
 // is an estimate from its count. A section is laid out again only when its
 // own input changes, and one with nothing loaded places its tiles only when
-// its rows are read, so a resize doesn't cost the whole library.
+// its rows are read, so a resize doesn't cost the whole library. `expanded`
+// names a section and a tile within it to lay out two rows tall.
 export function layoutSections(
   groups: AssetGroup[],
   assets: ReadonlyMap<number, { displayWidth?: number; displayHeight?: number }>,
   shape: SectionShape,
   cache: SectionCache,
+  expanded?: { key: string; index: number },
 ): { boxes: SectionBox[]; height: number; rowCount: number } {
   const boxes: SectionBox[] = [];
   let top = 0;
@@ -172,24 +174,28 @@ export function layoutSections(
         loaded += `${i}:${aspects[i]},`;
       }
     }
-    const signature = `${group.count}|${width}|${small}|${rowHeight}|${aspect}|${loaded}`;
+    const open =
+      expanded?.key === group.key && expanded.index >= 0 && expanded.index < group.count ? expanded.index : undefined;
+    const signature = `${group.count}|${width}|${small}|${rowHeight}|${aspect}|${open}|${loaded}`;
     let entry = cache.get(group.key);
     if (entry?.signature !== signature) {
       let rows: SectionRow[] | undefined;
       const place = () =>
         (rows ??= stackRows(
           small
-            ? squareLayout(group.count, width, smallColumns, gap)
+            ? squareLayout(group.count, width, smallColumns, gap, open)
             : justifiedLayout(
                 Array.from({ length: group.count }, (_, i) => ({ aspect: aspects[i] ?? aspect })),
                 width,
                 rowHeight,
                 gap,
+                open,
               ),
           gap,
         ));
       let metrics: RowMetrics;
-      if (loaded) {
+      // The estimates know nothing of an expanded tile.
+      if (loaded || open !== undefined) {
         const placed = place();
         metrics = { height: rowsHeight(placed), rowCount: placed.length };
       } else if (small) {
