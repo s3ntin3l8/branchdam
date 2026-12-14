@@ -197,7 +197,7 @@ describe("AssetListPage smart collections", () => {
     expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(5, { remove: [11] });
   });
 
-  it("disables collection actions when an active matching selection can no longer be resolved", async () => {
+  it("explains why bulk actions are disabled when a matching selection becomes empty", async () => {
     vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 60 });
     const { queryClient } = renderAt(collectionHref(MINE.id, MINE.query));
@@ -208,10 +208,12 @@ describe("AssetListPage smart collections", () => {
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ["assets"] });
     });
-    const add = screen.getByRole("button", { name: "Add to collection…" });
-    await waitFor(() => expect(add).toBeDisabled());
-    expect(add.parentElement).toHaveAttribute("title", "The matching selection cannot be resolved to asset IDs.");
-    expect(screen.getByRole("button", { name: "Remove from Trams" })).toBeDisabled();
+    await screen.findByText("All 0 matching selected");
+    for (const name of ["Tag", "Rating", "Label", "Location", "Inherit metadata", "Add to collection…", "Remove from Trams"]) {
+      const action = screen.getByRole("button", { name });
+      expect(action).toBeDisabled();
+      expect(action.parentElement).toHaveAttribute("title", "The matching selection cannot be resolved to asset IDs.");
+    }
   });
 
   it("retries a partial matching removal with the original IDs after the collection changes", async () => {

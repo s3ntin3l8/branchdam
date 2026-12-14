@@ -483,8 +483,9 @@ export async function startDemo({ keep = false } = {}) {
       try {
         const collection = await api("/api/v1/collections", { method: "POST", body: JSON.stringify(body) });
         if (body.name === "Best shots") {
-          const [original] = assetsOf(await api("/api/v1/assets?q=DSC01101&limit=5")).filter((a) => a.fileName === "DSC01101.ARW");
-          if (!original) throw new Error("the demo asset DSC01101.ARW to include in Best shots was not indexed");
+          // This original's seeded quality score is below the collection's cutoff.
+          const [original] = assetsOf(await api("/api/v1/assets?q=DSC01102&limit=5")).filter((a) => a.fileName === "DSC01102.ARW");
+          if (!original) throw new Error("the demo asset DSC01102.ARW to include in Best shots was not indexed");
           await api(`/api/v1/collections/${collection.id}/items`, {
             method: "POST",
             body: JSON.stringify({ add: [original.id] }),
