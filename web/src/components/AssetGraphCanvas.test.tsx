@@ -95,6 +95,62 @@ describe("AssetGraphCanvas", () => {
     );
     expect(screen.queryByText(/no known lineage edges/i)).not.toBeInTheDocument();
   });
+
+  it("shows the frame count on a frame set's first frame node", () => {
+    render(
+      <MemoryRouter>
+        <AssetGraphCanvas
+          assetId={1}
+          lineage={{
+            rootId: 1,
+            nodes: [
+              {
+                id: 1,
+                nodeUuid: "uuid-1",
+                filePath: "/tmp/TIMELAPSE_0001.DNG",
+                fileName: "TIMELAPSE_0001.DNG",
+                fileExt: ".dng",
+                sizeBytes: 1000,
+                indexingStatus: "INDEXED_FULL",
+                graphStatus: "LINKED",
+                lifecycleState: "ACTIVE",
+                storageLocationId: 1,
+                thumbState: "PENDING",
+                orphanedCompanion: false,
+                frameSet: { kind: "timelapse", frameCount: 3601, foldedCount: 3600 },
+              },
+              {
+                id: 2,
+                nodeUuid: "uuid-2",
+                filePath: "/tmp/timelapse.mp4",
+                fileName: "timelapse.mp4",
+                fileExt: ".mp4",
+                sizeBytes: 5000,
+                indexingStatus: "INDEXED_FULL",
+                graphStatus: "LINKED",
+                lifecycleState: "ACTIVE",
+                storageLocationId: 1,
+                thumbState: "PENDING",
+                orphanedCompanion: false,
+              },
+            ],
+            edges: [
+              {
+                id: 10,
+                sourceNodeId: 1,
+                targetNodeId: 2,
+                relationshipType: "FINAL_EXPORT",
+                confidence: 0.99,
+                reviewState: "AUTO_ACCEPTED",
+                resolver: "frame_set_result",
+              },
+            ],
+          }}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByText(`${(3601).toLocaleString()} frames`)).toBeInTheDocument();
+  });
 });
 
 describe("buildOneHopFlow", () => {

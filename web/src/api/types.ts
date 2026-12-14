@@ -245,7 +245,7 @@ export interface Asset {
   // .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
   orphanedCompanion: boolean;
   // frameSet: set on a timelapse or panorama set's first frame, by the asset
-  // list and the single asset read.
+  // list, the single asset read, and the lineage graph.
   frameSet?: FrameSet;
 }
 

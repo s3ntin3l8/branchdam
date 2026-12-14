@@ -30,7 +30,11 @@ Every asset response, single-asset and graph ones included, carries
 ## Frame sets
 
 A timelapse or panorama set's first frame also carries
-`frameSet: {kind, frameCount, foldedCount}`, here and on `GET /api/v1/assets/{id}`.
+`frameSet: {kind, frameCount, foldedCount}`, here, on `GET /api/v1/assets/{id}`,
+and on nodes of `GET /api/v1/assets/{id}/lineage` (which omits `FRAME_OF`
+children from a set's first frame; querying a frame still includes its own
+`FRAME_OF` edge to the first frame, and `GET /api/v1/assets/{id}/graph`
+follows the same rule).
 `frameCount` is the first frame plus the frames that trashing it (or, once
 trashed, restoring it) moves with it, so frames under an unreviewed `FRAME_OF`
 edge, missing frames and frames trashed on their own are not counted. Nor is a
