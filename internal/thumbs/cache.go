@@ -59,6 +59,7 @@ const jpegQuality = 80
 // unbounded number of files.
 type Cache struct {
 	root      string
+	lutDir    string
 	guard     *storage.Guard
 	prober    *probe.Prober
 	maxEdgePx int
@@ -122,12 +123,20 @@ func (c *Cache) shardDir(nodeUUID string) string {
 // permission denied) is a real error, distinct from ErrUnsupported, since
 // there was nothing to even attempt extraction against.
 func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
+	return c.GenerateForColor(ctx, filePath, "", "")
+}
+
+// GenerateForColor produces a thumbnail JPEG for filePath, applying any
+// display transform required for colorProfile (internal:color_profile) and
+// hdr (ffprobe:hdr) when extracting a video poster frame.
+func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hdr string) ([]byte, error) {
 	img, orientation, err := c.decodeStillRaw(ctx, filePath)
 	if err != nil {
 		if !errors.Is(err, ErrUnsupported) || !mediatype.IsVideo(filepath.Ext(filePath)) {
 			return nil, err
 		}
-		img, err = c.extractVideoPoster(ctx, filePath)
+		vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile))
+		img, err = c.extractVideoPoster(ctx, filePath, vf)
 		if err != nil {
 			return nil, err
 		}
@@ -237,11 +246,11 @@ func ScaleToMaxEdge(img image.Image, maxEdgePx int) image.Image {
 // thumbnail -- five subprocess spawns per miss, which scales badly across a
 // real DAM tree where non-media files can be a large fraction of scanned
 // nodes.
-func (c *Cache) extractVideoPoster(ctx context.Context, filePath string) (image.Image, error) {
+func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefix []string) (image.Image, error) {
 	if c.prober == nil {
 		return nil, ErrUnsupported
 	}
-	poster, vErr := c.prober.ExtractVideoPoster(ctx, filePath)
+	poster, vErr := c.prober.ExtractVideoPosterWithTransform(ctx, filePath, vfPrefix)
 	if vErr != nil {
 		// Not expected to be reachable except when ctx itself was
 		// cancelled/timed out mid-extraction (ExtractVideoPoster's own

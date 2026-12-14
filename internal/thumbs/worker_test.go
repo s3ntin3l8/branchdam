@@ -1390,7 +1390,7 @@ func TestWorkerKeepsPlainVersionAtDefaultEdge(t *testing.T) {
 	ctx := context.Background()
 	// The value migration 00081 backfilled, before the edge was versioned.
 	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{ID: node.ID, ThumbState: "READY", ThumbVersion: "1"})
+		return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{ID: node.ID, ThumbState: "READY", ThumbVersion: GenerationVersion})
 	}); err != nil {
 		t.Fatalf("stamp plain version: %v", err)
 	}

@@ -639,6 +639,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/agent/upload", s.handleAgentUpload)
 	// Web browser multipart upload
 	mux.HandleFunc("POST /api/v1/upload", s.handleWebUpload)
+	// Admin LUT .cube upload
+	mux.HandleFunc("PUT /api/v1/settings/luts/{profile}", s.handlePutSettingsLUT)
 	// Resumable uploads (tus), mounted at /api/v1/uploads/tus for browsers
 	// and at /api/v1/agent/uploads/tus behind AgentChain. The single-request
 	// routes above stay the small-file path.

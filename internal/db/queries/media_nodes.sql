@@ -2953,7 +2953,9 @@ ORDER BY n.id;
 -- but noisy, and never productive. No other tier is excluded here: Tier 1
 -- scratch, Tier 2 exports, Tier 3 masters, and PROJECTS are all
 -- server-readable.
-SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts
+SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'PENDING'
@@ -2972,7 +2974,9 @@ LIMIT sqlc.arg(batch_size);
 -- A failed regeneration leaves the row READY with a retry deadline and the
 -- target version in thumb_capability; it is skipped until the deadline,
 -- unless the target version has changed since.
-SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability
+SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'READY'
@@ -3066,6 +3070,19 @@ UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', thumb_version = '', updated_at = unixepoch()
 WHERE thumb_state IN ('FAILED', 'UNSUPPORTED');
+
+-- name: RequeueColorProfileThumbnails :execrows
+-- Requeue thumbnails only for nodes carrying the given internal:color_profile
+-- (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', thumb_version = '', updated_at = unixepoch()
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = sqlc.arg(color_profile)
+);
 
 -- name: InvalidateThumbnail :exec
 -- Resets a node's thumbnail generation state to PENDING with attempts

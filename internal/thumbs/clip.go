@@ -14,7 +14,7 @@ import (
 // clip looks like (length, start, size, codec, bit rate). Bumping it makes
 // ClipWorker regenerate READY clips, each old clip staying servable until
 // replaced.
-const PreviewClipVersion = "1"
+const PreviewClipVersion = "2"
 
 // clipsDir is the preview clips' shard tree inside the cache directory.
 const clipsDir = "clips"
@@ -43,6 +43,12 @@ func (c *Cache) clipCapability() string {
 // guard.OpenRead before ffmpeg reads it. Returns ErrUnsupported when no clip
 // can ever come of this file with the tools present.
 func (c *Cache) GenerateClip(ctx context.Context, filePath, nodeUUID string) error {
+	return c.GenerateClipForColor(ctx, filePath, nodeUUID, "", "")
+}
+
+// GenerateClipForColor writes nodeUUID's preview clip of the video at
+// filePath, applying any display transform required for colorProfile and hdr.
+func (c *Cache) GenerateClipForColor(ctx context.Context, filePath, nodeUUID, colorProfile, hdr string) error {
 	if c.prober == nil || !c.prober.HasFFmpeg() {
 		return fmt.Errorf("%w: %w", ErrUnsupported, probe.ErrToolUnavailable)
 	}
@@ -67,7 +73,8 @@ func (c *Cache) GenerateClip(ctx context.Context, filePath, nodeUUID string) err
 		return fmt.Errorf("thumbs: close temp clip: %w", err)
 	}
 
-	if err := c.prober.ExtractPreviewClip(ctx, filePath, tmpPath); err != nil {
+	vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile))
+	if err := c.prober.ExtractPreviewClipWithTransform(ctx, filePath, tmpPath, vf); err != nil {
 		if errors.Is(err, probe.ErrNoVideoStream) {
 			return fmt.Errorf("%w: %w", ErrUnsupported, err)
 		}

@@ -531,17 +531,22 @@ var videoPosterSeekOffsets = []string{"1", "0"}
 // ffmpeg's own parser, never re-parsed as a flag itself, so a path starting
 // with "-" can't be misread the way it could in a flag-value-ambiguous
 // context.
-func videoPosterArgs(path, seekSeconds string) []string {
-	return []string{
+func videoPosterArgs(path, seekSeconds string, vfPrefix ...string) []string {
+	args := []string{
 		"-y", "-nostdin", "-v", "error",
 		"-ss", seekSeconds,
 		"-i", path,
+	}
+	if len(vfPrefix) > 0 {
+		args = append(args, "-vf", strings.Join(vfPrefix, ","))
+	}
+	return append(args,
 		"-frames:v", "1",
 		"-q:v", "3",
 		"-f", "image2pipe",
 		"-vcodec", "mjpeg",
 		"pipe:1",
-	}
+	)
 }
 
 // CaptureTimeSourceMetadataKey is the node_metadata key (under source
@@ -1786,16 +1791,22 @@ func (p *Prober) ExtractAudio(ctx context.Context, path, dir string) (string, er
 // happens) must land on the latter, not silently and permanently give up on
 // that node.
 func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, error) {
-	poster, _, err := p.extractVideoPosterWithSeek(ctx, path)
+	return p.ExtractVideoPosterWithTransform(ctx, path, nil)
+}
+
+// ExtractVideoPosterWithTransform extracts a single representative frame from
+// the video at path, prepending vfPrefix to ffmpeg's -vf chain when non-empty.
+func (p *Prober) ExtractVideoPosterWithTransform(ctx context.Context, path string, vfPrefix []string) ([]byte, error) {
+	poster, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix)
 	return poster, err
 }
 
-func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string) ([]byte, string, error) {
+func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vfPrefix []string) ([]byte, string, error) {
 	if !p.HasFFmpeg() {
 		return nil, "", nil
 	}
 	for _, seek := range videoPosterSeekOffsets {
-		cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek)...)
+		cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek, vfPrefix...)...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -1848,7 +1859,7 @@ func (p *Prober) ExtractVideoPHash(ctx context.Context, path string, durationSec
 		}
 	}
 
-	poster, seek, err := p.extractVideoPosterWithSeek(ctx, path)
+	poster, seek, err := p.extractVideoPosterWithSeek(ctx, path, nil)
 	if err != nil {
 		return nil, "", err
 	}

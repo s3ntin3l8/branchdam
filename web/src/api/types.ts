@@ -420,6 +420,19 @@ export interface ThumbnailStatus {
   previewClips: PreviewStateCounts;
 }
 
+export interface LUTEntry {
+  profile: string;
+  label: string;
+  configured: boolean;
+  fileName?: string;
+  sizeBytes?: number;
+  updatedAt?: number;
+}
+
+export interface ListLUTsResponse {
+  luts: LUTEntry[];
+}
+
 export interface OcrStatus {
   enabled: boolean;
   // ocr.url is set.

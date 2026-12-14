@@ -268,6 +268,14 @@
       "padding": 24
     },
     {
+      "name": "settings-thumbnail-luts",
+      "path": "/settings#workers",
+      "tags": ["check"],
+      "settle": "[aria-labelledby=\"thumbnail-luts-heading\"]",
+      "target": "section[aria-labelledby=\"thumbnail-luts-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "asset-duplicate-copies",
       "path": "/assets?q=DSC01101.ARW",
       "tags": ["check", "audit"],

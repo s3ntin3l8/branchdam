@@ -48,6 +48,8 @@ const (
 	EventRestart            = "restart.executed"
 	EventSettingsUpdated    = "settings.updated"
 	EventThumbnailsRetried  = "thumbnails.retried"
+	EventLUTUploaded        = "lut.uploaded"
+	EventLUTRemoved         = "lut.removed"
 	EventProcessingRetried  = "processing.retried"
 	EventStorageLocationPut = "storage_location.upserted"
 	EventStorageLocationDel = "storage_location.deleted"
