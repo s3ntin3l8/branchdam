@@ -176,10 +176,11 @@ type NamingTemplatePreviewInput struct {
 
 type NamingTemplatePreviewOutput struct {
 	Body struct {
-		Tokens  []naming.TemplateToken `json:"tokens"`
-		Errors  []string               `json:"errors"`
-		Paths   []string               `json:"paths"`
-		Example bool                   `json:"example"`
+		Tokens    []naming.TemplateToken `json:"tokens"`
+		Errors    []string               `json:"errors"`
+		Paths     []string               `json:"paths"`
+		Example   bool                   `json:"example"`
+		FramePath string                 `json:"framePath,omitempty"`
 	}
 }
 
@@ -217,15 +218,15 @@ func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemp
 		if asset.UploadCameraModel.Valid && asset.UploadCameraModel.String != "" {
 			cameraModel = asset.UploadCameraModel.String
 		}
-		out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.TemplateVars{
+		out.Body.Paths = append(out.Body.Paths, naming.RenderPathKeepingSetFolder(tpl, naming.TemplateVars{
 			CapturedAt: capturedAt, CameraMake: asset.CameraMake.String, CameraModel: cameraModel,
 			LensModel: asset.LensModel.String, OriginalName: asset.FileName,
 			SourceFolder: filepath.Base(filepath.Dir(asset.FilePath)),
 		}))
 	}
-	// Always last: how a timelapse frame is filed, which recent assets
-	// rarely show.
-	out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.ExampleFrameSetVars()))
+	// Shown separately under "Example timelapse frame" so it doesn't blend
+	// into the recent assets list.
+	out.Body.FramePath = naming.RenderPath(tpl, naming.ExampleFrameSetVars())
 	return out, nil
 }
 

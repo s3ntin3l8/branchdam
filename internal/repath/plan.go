@@ -631,7 +631,7 @@ func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (di
 	if node.UploadCameraModel.Valid && node.UploadCameraModel.String != "" {
 		cameraModel = node.UploadCameraModel.String
 	}
-	rendered := naming.RenderPath(tpl, naming.TemplateVars{
+	rendered := naming.RenderPathKeepingSetFolder(tpl, naming.TemplateVars{
 		CapturedAt:   time.Unix(capturedAtUnix, 0).UTC(),
 		CameraMake:   node.CameraMake.String,
 		CameraModel:  cameraModel,
@@ -639,10 +639,6 @@ func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (di
 		OriginalName: m.fileName,
 		SourceFolder: path.Base(path.Dir(m.from)),
 	})
-	if key.rendered != "" {
-		// An already-rendered set folder keeps its name as it is.
-		rendered = path.Join(path.Dir(rendered), key.rendered, path.Base(rendered))
-	}
 	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))
 	if !filepath.IsLocal(filepath.FromSlash(cleanRel)) {
 		return "", "rendered target path escapes location root"

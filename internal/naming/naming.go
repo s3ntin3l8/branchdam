@@ -450,3 +450,14 @@ func RenderPath(tpl string, vars TemplateVars) string {
 	name := strings.LastIndex(rendered, "/") + 1
 	return rendered[:name] + folder + "/" + rendered[name:]
 }
+
+// RenderPathKeepingSetFolder renders tpl for an already-filed file, keeping
+// its rendered frame-set folder between the rendered directory and the file
+// name when SourceFolder is one.
+func RenderPathKeepingSetFolder(tpl string, vars TemplateVars) string {
+	rendered := RenderPath(tpl, vars)
+	if IsRenderedFrameSetFolder(vars.SourceFolder, vars.OriginalName) {
+		return path.Join(path.Dir(rendered), vars.SourceFolder, path.Base(rendered))
+	}
+	return rendered
+}

@@ -1742,6 +1742,7 @@ export interface NamingTemplatePreview {
   errors: string[];
   paths: string[];
   example: boolean;
+  framePath?: string;
 }
 
 export interface RetryFailedThumbnailsResponse {
