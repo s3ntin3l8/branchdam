@@ -843,7 +843,7 @@ func TestStorageLocationStats(t *testing.T) {
 	loc1 := seedTestStorageLocation(t, srv, "Loc 1", "/data/loc1", "TIER1_LOCAL_SCRATCH", true)
 	loc2 := seedTestStorageLocation(t, srv, "Loc 2", "/data/loc2", "TIER3_MASTER_ARCHIVE", false)
 
-	// Seed live nodes on loc1 across multiple kinds (deliberately omit "audio" and "other" to check omission).
+	// Seed live nodes on loc1 across multiple kinds (deliberately omit "audio" to check omission).
 	idPhoto1 := seedTestNodeForStats(t, srv, loc1, "p1.jpg", "jpg", 100, "ACTIVE")
 	idPhoto2 := seedTestNodeForStats(t, srv, loc1, "p2.png", "PNG", 500, "HIDDEN")
 	idRaw := seedTestNodeForStats(t, srv, loc1, "r1.arw", "ARW", 2000, "ACTIVE")
@@ -852,6 +852,7 @@ func TestStorageLocationStats(t *testing.T) {
 	_ = seedTestNodeForStats(t, srv, loc1, "s1.xmp", "xmp", 20, "ACTIVE")
 	idProj := seedTestNodeForStats(t, srv, loc1, "edit.drp", "drp", 400, "ACTIVE")
 	_ = seedTestNodeForStats(t, srv, loc1, "shoot.dam.json", "json", 150, "ACTIVE")
+	_ = seedTestNodeForStats(t, srv, loc1, "notes.json", "json", 40, "ACTIVE")
 
 	// Non-live nodes on loc1.
 	seedTestNodeForStats(t, srv, loc1, "miss1.jpg", "jpg", 700, "MISSING")
@@ -886,6 +887,7 @@ func TestStorageLocationStats(t *testing.T) {
 		{Kind: "proxy", Count: 1, Bytes: 300},
 		{Kind: "sidecar", Count: 1, Bytes: 20},
 		{Kind: "project", Count: 2, Bytes: 550},
+		{Kind: "other", Count: 1, Bytes: 40},
 	}
 	if !slices.Equal(got.Kinds, wantKinds) {
 		t.Errorf("kinds = %+v, want %+v", got.Kinds, wantKinds)
