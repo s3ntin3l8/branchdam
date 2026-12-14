@@ -481,9 +481,18 @@ export async function startDemo({ keep = false } = {}) {
       { name: "Best shots", query: { minQuality: 80 } },
     ]) {
       try {
-        await api("/api/v1/collections", { method: "POST", body: JSON.stringify(body) });
+        const collection = await api("/api/v1/collections", { method: "POST", body: JSON.stringify(body) });
+        if (body.name === "Best shots") {
+          // This original's seeded quality score is below the collection's cutoff.
+          const [original] = assetsOf(await api("/api/v1/assets?q=DSC01102&limit=5")).filter((a) => a.fileName === "DSC01102.ARW");
+          if (!original) throw new Error("the demo asset DSC01102.ARW to include in Best shots was not indexed");
+          await api(`/api/v1/collections/${collection.id}/items`, {
+            method: "POST",
+            body: JSON.stringify({ add: [original.id] }),
+          });
+        }
       } catch (err) {
-        // Ignore 404/405 when running against a server build that predates /api/v1/collections.
+        // Ignore 404/405 when running against a server build that predates collections or their items route.
         if (err.status !== 404 && err.status !== 405) throw err;
       }
     }

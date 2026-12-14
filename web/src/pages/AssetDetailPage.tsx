@@ -29,6 +29,7 @@ import AssetProcessingPanel from "../components/AssetProcessingPanel";
 import AssetFieldsPanel from "../components/AssetFieldsPanel";
 import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
+import AddToCollectionButton from "../components/AddToCollectionButton";
 import { AssetQualityBadge, AssetQualityBreakdown } from "../components/AssetQuality";
 import type { Asset, InheritMetadataResponse, MetadataConflict } from "../api/types";
 import { formatBytes } from "../lib/formatBytes";
@@ -721,6 +722,9 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {asset.lifecycleState !== "ARCHIVED" && asset.lifecycleState !== "TRASHED" && (
+            <AddToCollectionButton resolveIds={async () => [asset.id]} />
+          )}
           <AssetPruneControl asset={asset} />
           <AssetDeleteControl asset={asset} />
         </div>

@@ -325,11 +325,12 @@ function AssetList() {
     isFetching: collectionsFetching,
   } = useCollections({ enabled: collectionId !== undefined });
   const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
+  const ownedCollection = myUserID > 0 && openCollection?.ownerUserId === myUserID ? openCollection : undefined;
   // ?edit=1 (the Collections tab's "Edit filters") keeps the collection
   // while its filters change, so they can be saved back to it. Anyone can
   // type the URL, so it is ignored once the collection turns out not to be
   // the caller's (writes are owner-only).
-  const canSaveTo = openCollection !== undefined && openCollection.queryValid && openCollection.ownerUserId === myUserID;
+  const canSaveTo = ownedCollection?.queryValid === true;
   const editing =
     collectionId !== undefined &&
     searchParams.get("edit") === "1" &&
@@ -446,6 +447,16 @@ function AssetList() {
   // hold back the next one.
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Removing the last assets on a collection page can move its final page.
+  useEffect(() => {
+    if (!filterQuery.collection || grid || !paged.data || page <= totalPages) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (totalPages === 1) next.delete("page");
+      else next.set("page", String(totalPages));
+      return next;
+    }, { replace: true });
+  }, [filterQuery.collection, grid, page, paged.data, setSearchParams, totalPages]);
 
   // Uploaders of expanded version rows, which the page's assets don't hold.
   const [versionUploaderIds, setVersionUploaderIds] = useState<number[]>([]);
@@ -612,7 +623,9 @@ function AssetList() {
   selectionFilterParams.delete("sort");
   selectionFilterParams.delete("view");
   selectionFilterParams.delete("sections");
-  const filterKey = selectionFilterParams.toString();
+  // The list can fall back to the URL filters when the collection is deleted
+  // or unshared. Clear any selection made against its former membership.
+  const filterKey = JSON.stringify([selectionFilterParams.toString(), filterQuery.collection]);
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
     setPrevFilterKey(filterKey);
@@ -655,13 +668,13 @@ function AssetList() {
     }
   }, [someSelected, allSelectableSelected]);
 
-  // A bulk filter acts on every matching asset, folded or not, so "select all
-  // matching" counts them all, not the stacked rows.
+  // Count every matching asset, including folded versions. Keep the count
+  // query independent of the display sort, just like the selection itself.
   const unstackedCount = useAssets(
-    { ...filterQuery, stack: false, limit: 1 },
+    { ...filterQuery, stack: false, sort: "newest", limit: 1 },
     { enabled: stacked && someSelected && !invalidDuration },
   );
-  const matchingCount = (stacked ? unstackedCount.data?.total : undefined) ?? total;
+  const matchingCount = stacked ? unstackedCount.data?.total : listTotal;
 
   // The rows whose versions are shown.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -714,11 +727,28 @@ function AssetList() {
     setRangeTruncated((prev) => truncated ?? (prev && remove.length === 0));
   };
 
-  // A bulk filter cannot express a collection's hand-picked lists (#1004),
-  // so it would act on a different set. Unknown until the collection has
-  // loaded.
-  const allowSelectAllMatching =
-    !collectionId || (openCollection?.includedCount === 0 && openCollection.excludedCount === 0);
+  // Metadata bulk edits cannot express a collection's hand-picked membership
+  // (#1004), including an empty filter. Wait until the collection has loaded.
+  const allowMatchingMetadataEdits =
+    !collectionId ||
+    (openCollection?.includedCount === 0 && openCollection.excludedCount === 0 && Object.keys(openCollection.query).length > 0);
+
+  const resolveMatchingIds = async () => {
+    // Collection writes accept ids only. Resolve the same filters as the
+    // list, including its collection, before writing any batches.
+    const ids = new Set<number>();
+    let expectedTotal: number | undefined;
+    do {
+      const { assets, total } = await api.listAssets({ ...filterQuery, stack: false, sort: "newest", limit: 500, offset: ids.size });
+      expectedTotal ??= total;
+      const previousSize = ids.size;
+      for (const asset of assets) ids.add(asset.id);
+      if (total !== expectedTotal || ids.size > total || ids.size !== previousSize + assets.length || (assets.length === 0 && ids.size < total)) {
+        throw new Error("The matching selection changed while reading asset IDs. Try again.");
+      }
+    } while (ids.size < expectedTotal);
+    return [...ids];
+  };
   const selectAllMatchingAssets = () => {
     selectionEpoch.current++;
     setSelectAllMatching(true);
@@ -1266,11 +1296,11 @@ function AssetList() {
                 disabled={myUploadsPending || updateCollection.isPending || invalidDuration}
                 className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
               >
-                {updateCollection.isPending ? "Saving…" : `Save to ${openCollection.name}`}
+                {updateCollection.isPending ? "Saving…" : `Save to ${ownedCollection.name}`}
               </button>
               <button
                 type="button"
-                onClick={() => leaveEditMode(openCollection.id, openCollection.query)}
+                onClick={() => leaveEditMode(ownedCollection.id, ownedCollection.query)}
                 disabled={updateCollection.isPending}
                 className="text-xs text-neutral-400 hover:underline disabled:opacity-50"
               >
@@ -1887,13 +1917,19 @@ function AssetList() {
           </div>
         ) : (
           <BulkSelectionBar
+            key={filterKey}
             selectedCount={selectedIds.size}
             totalMatching={matchingCount}
             selectAllMatching={selectAllMatching}
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
-            // Offered once the count it names is known.
-            allowSelectAllMatching={allowSelectAllMatching && (!stacked || unstackedCount.data !== undefined)}
+            allowMatchingMetadataEdits={allowMatchingMetadataEdits}
+            resolveMatchingIds={resolveMatchingIds}
+            ownedCollection={ownedCollection}
+            onRemoveFromCollection={() => {
+              clearSelection();
+              setSectionSelection({ key: "", ids: new Map() });
+            }}
             note={rangeNote}
             batchError={batchError}
             onSelectAllMatching={selectAllMatchingAssets}
@@ -1963,7 +1999,7 @@ function AssetList() {
           onToggle={toggleRow}
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
-          onSelectAllMatching={!trashView && allowSelectAllMatching ? selectAllMatchingAssets : undefined}
+          onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           sectionIds={sectionIds}
           busySection={busySection}
           onSelectSection={(group, select) => void selectSection(group, select)}
@@ -1982,7 +2018,7 @@ function AssetList() {
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
           // The trash view's permanent delete works on picked ids only.
-          onSelectAllMatching={!trashView && allowSelectAllMatching ? selectAllMatchingAssets : undefined}
+          onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           hasMore={infinite.hasNextPage}
           busy={infinite.isFetchingNextPage}
           loadFailed={infinite.isFetchNextPageError}

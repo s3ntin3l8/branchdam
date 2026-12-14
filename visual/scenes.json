@@ -143,6 +143,30 @@
       "padding": 24
     },
     {
+      "name": "collections-add-dialog",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[aria-label=\"Select all on this page\"]" },
+        { "click": "button:text-is(\"Add to collection…\")" }
+      ],
+      "settle": "[role=\"dialog\"] select:has(option:text-is(\"Dolomites trip\"))",
+      "target": "[role=\"dialog\"]",
+      "padding": 16
+    },
+    {
+      "name": "collections-matching-selection",
+      "path": "/assets?minQuality=80&collection=3",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "tbody input[type=checkbox]:enabled >> nth=0" },
+        { "click": "[aria-label=\"Bulk selection actions\"] button:has-text(\"matching\")" }
+      ],
+      "settle": "[title=\"Select individual assets to edit metadata in this collection.\"]",
+      "target": "[aria-label=\"Bulk selection actions\"]",
+      "padding": 24
+    },
+    {
       "name": "assets-trash",
       "path": "/assets?lifecycleState=TRASHED",
       "tags": ["check", "audit"],

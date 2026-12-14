@@ -1487,6 +1487,11 @@ export interface CollectionInput {
   shared?: boolean;
 }
 
+export interface CollectionItemsInput {
+  add?: number[];
+  remove?: number[];
+}
+
 export interface Place {
   id: number;
   name: string;

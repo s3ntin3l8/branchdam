@@ -187,6 +187,7 @@ function NewCollectionDialog({ onClose }: { onClose: () => void }) {
 
 // describeQuery is the one-line summary of a collection's filters.
 function describeQuery(query: CollectionQuery): string {
+  if (Object.keys(query).length === 0) return "Hand-picked";
   const parts: string[] = [];
   if (query.q) parts.push(`“${query.q}”`);
   if (query.smart) parts.push(`“${query.smart}”`);
@@ -313,6 +314,9 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
         {collection.queryValid ? <CollectionCount {...collection} /> : <span className="text-neutral-500">No count</span>}
         <span className="text-neutral-400"> · by {isOwner ? "you" : collection.ownerName}</span>
       </p>
+      {(collection.includedCount > 0 || collection.excludedCount > 0) && (
+        <p className="text-xs text-neutral-400">+{collection.includedCount} added, −{collection.excludedCount} removed</p>
+      )}
       {update.isError && (
         <p role="alert" className="text-xs text-red-400">
           Could not save: {String(update.error)}
