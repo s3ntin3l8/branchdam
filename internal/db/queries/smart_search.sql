@@ -28,6 +28,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -119,6 +121,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- (media_nodes.sql).
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   AND (p.min_rating IS NULL OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
@@ -196,6 +200,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -273,6 +279,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   AND (p.min_rating IS NULL OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
@@ -337,6 +345,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -446,6 +456,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- (media_nodes.sql).
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   AND (p.min_rating IS NULL OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
@@ -523,6 +535,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -609,6 +623,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   AND (p.min_rating IS NULL OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'

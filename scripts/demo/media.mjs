@@ -33,6 +33,10 @@ export const SHOOTS = [
   { slug: "midsummer", title: "Midsummer", palette: "dusk", date: "2026:06:28", first: 1401, frames: 6, body: 1, keywords: ["sunset", "festival"] },
 ];
 
+// Shoots shifted back by seedIngestBatches (instance.mjs) so the demo has two
+// distinct ingest bursts while dolomites stays in the newest batch.
+export const OLDER_SHOOT_SLUGS = ["lisbon-coast", "atacama", "midsummer"];
+
 // The original the demo trashes after the scan (instance.mjs): a leaf, with no camera JPEG,
 // export, review copy, project reference, GPS, face or smart-search seed (media.test.mjs).
 export const DEMO_TRASHED_FILE = "DSC01305.ARW";

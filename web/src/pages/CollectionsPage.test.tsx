@@ -259,6 +259,8 @@ describe("CollectionsPage", () => {
       uploadedByUserId: 3,
       capturedFrom: "2026-08-02T22:00:00.000Z",
       capturedTo: "2026-08-25T22:00:00.000Z",
+      addedFrom: "2026-08-10T10:00:00.000Z",
+      addedTo: "2026-08-10T12:00:00.000Z",
       minRating: 4,
       label: "Red",
       minQuality: 80,

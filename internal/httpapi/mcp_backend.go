@@ -52,6 +52,8 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 		Person:               in.Person,
 		CapturedFrom:         in.CapturedFrom,
 		CapturedTo:           in.CapturedTo,
+		AddedFrom:            in.AddedFrom,
+		AddedTo:              in.AddedTo,
 		MinRating:            in.MinRating,
 		Label:                in.Label,
 		Undescribed:          in.Undescribed,

@@ -305,7 +305,7 @@ filter** or the **current page selection**; both endpoints are also usable direc
 | `GET /api/v1/export/metadata.zip` | one standalone `<filename>.xmp` sidecar per asset |
 
 Both take **exactly the asset list's filter params** (`q`, `tag`, `person`, `location`,
-`capturedFrom`/`capturedTo`, `minRating`, `label`, `undescribed`, `minQuality`, `smart`,
+`capturedFrom`/`capturedTo`, `addedFrom`/`addedTo`, `minRating`, `label`, `undescribed`, `minQuality`, `smart`,
 `cameraMake`, `cameraModel`, `graphStatus`, `storageLocationId`, `lifecycleState`, `unlinkedOnly`,
 `uploadedByUserId`, `includeCompanions`, `sort`), so "export what I am looking at" needs no second query language.
 `limit`/`offset` are ignored: an export covers every matching asset, not one page, and the

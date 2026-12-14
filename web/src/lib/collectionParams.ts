@@ -98,6 +98,12 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (capturedFrom) query.capturedFrom = capturedFrom;
   const capturedTo = localDayStart(params.get("capturedTo") ?? "", 1);
   if (capturedTo) query.capturedTo = capturedTo;
+  const rawAddedFrom = params.get("addedFrom")?.trim() ?? "";
+  const addedFrom = localDayStart(rawAddedFrom) ?? (isISOInstant(rawAddedFrom) ? rawAddedFrom : undefined);
+  if (addedFrom) query.addedFrom = addedFrom;
+  const rawAddedTo = params.get("addedTo")?.trim() ?? "";
+  const addedTo = localDayStart(rawAddedTo, 1) ?? (isISOInstant(rawAddedTo) ? rawAddedTo : undefined);
+  if (addedTo) query.addedTo = addedTo;
   const minRating = positiveInt(params.get("minRating"));
   if (minRating && minRating <= 5) query.minRating = minRating;
   const minQuality = minQualityFromParams(params);
@@ -137,6 +143,8 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   const { from, to } = collectionCaptureDays(query);
   if (from) params.set("capturedFrom", localDay(from));
   if (to) params.set("capturedTo", localDay(to));
+  if (query.addedFrom) params.set("addedFrom", query.addedFrom);
+  if (query.addedTo) params.set("addedTo", query.addedTo);
   if (query.minRating) params.set("minRating", String(query.minRating));
   if (query.minQuality) params.set("minQuality", String(query.minQuality));
   if (query.minAltitude) params.set("minAltitude", query.minAltitude);
@@ -181,6 +189,10 @@ export function collectionCaptureDays({ capturedFrom, capturedTo }: CollectionQu
 function parseCaptureInstant(instant: string, offsetMs = 0): Date | undefined {
   const t = Date.parse(instant);
   return Number.isNaN(t) ? undefined : new Date(t + offsetMs);
+}
+
+function isISOInstant(raw: string): boolean {
+  return raw.includes("T") && !Number.isNaN(Date.parse(raw));
 }
 
 // localDay is the viewer's local YYYY-MM-DD for the asset-list URL.

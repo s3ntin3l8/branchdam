@@ -14,6 +14,7 @@ vi.mock("../api/client", () => ({
     listUsers: vi.fn(),
     config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn(),
+    latestIngest: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
     getAssetFacets: vi.fn(),
@@ -321,5 +322,50 @@ describe("AssetListPage list context", () => {
     expect(context.search).toBe("q=Strand&page=2");
     // The same params the list asked with, so the detail page shares its cache.
     expect(api.listAssets).toHaveBeenCalledWith({ ...context.params, limit: 50, offset: 50 });
+  });
+});
+
+describe("AssetListPage latest ingest and added range", () => {
+  it("sets addedFrom and addedTo from Latest ingest and shows a removable chip", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.latestIngest).mockResolvedValue({
+      from: "2026-12-13T21:04:00Z",
+      to: "2026-12-13T23:58:01Z",
+      count: 42,
+    });
+    renderWithLocation("/assets");
+
+    await user.click(screen.getByRole("button", { name: "Latest ingest" }));
+
+    await waitFor(() => {
+      expect(currentParams().get("addedFrom")).toBe("2026-12-13T21:04:00Z");
+      expect(currentParams().get("addedTo")).toBe("2026-12-13T23:58:01Z");
+    });
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          addedFrom: "2026-12-13T21:04:00Z",
+          addedTo: "2026-12-13T23:58:01Z",
+        }),
+      ),
+    );
+
+    const removeBtn = screen.getByRole("button", { name: "Remove added filter" });
+    expect(removeBtn.parentElement?.textContent).toMatch(/^Added /);
+
+    await user.click(removeBtn);
+    await waitFor(() => {
+      expect(currentParams().has("addedFrom")).toBe(false);
+      expect(currentParams().has("addedTo")).toBe(false);
+    });
+  });
+
+  it("renders Added from and Added to inputs in More filters", async () => {
+    const user = userEvent.setup();
+    renderWithLocation("/assets");
+    await user.click(screen.getByRole("button", { name: /More filters/ }));
+
+    expect(screen.getByLabelText("Added from")).toBeInTheDocument();
+    expect(screen.getByLabelText("Added to")).toBeInTheDocument();
   });
 });

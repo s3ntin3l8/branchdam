@@ -1219,7 +1219,7 @@ edges.
 
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
-  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `minRating`, `label`, `undescribed`,
+  `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
   `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the

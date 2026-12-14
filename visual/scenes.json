@@ -20,6 +20,13 @@
       "tags": ["presentation", "check", "audit"]
     },
     {
+      "name": "assets-latest-ingest",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "button:text-is(\"Latest ingest\")" }],
+      "settle": "[aria-label=\"Active filters\"]"
+    },
+    {
       "name": "assets-frame-set",
       "path": "/assets?q=framesets",
       "tags": ["check", "audit"],

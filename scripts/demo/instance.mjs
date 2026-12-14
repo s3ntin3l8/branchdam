@@ -9,7 +9,7 @@ import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
 import { SEEDED_AT, seedFaces } from "./faces.mjs";
 import { DEMO_CLIP_MODEL, seedSmartSearch, startMlStub } from "./smartsearch.mjs";
-import { DEMO_TRASHED_FILE, generateMedia } from "./media.mjs";
+import { DEMO_TRASHED_FILE, FRAME_SETS, FRAME_SETS_DIR, OLDER_SHOOT_SLUGS, generateMedia } from "./media.mjs";
 import { DEMO_TAG_RULE } from "./tagrules.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
 
@@ -255,6 +255,46 @@ async function seedOcrFailure(dbPath) {
   }
 }
 
+const OLDER_BATCH_OFFSET_SECONDS = 3 * 3600;
+const NEWEST_BURST_SPREAD_SECONDS = 900;
+
+// Give the demo two distinct ingest bursts so "Latest ingest" narrows the
+// asset list to the newest batch and renders a meaningful time range.
+async function seedIngestBatches(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    db.exec("BEGIN IMMEDIATE");
+    // Older shoots: 3 hours before the newest ingest (> 30-min burst gap).
+    if (OLDER_SHOOT_SLUGS.length > 0) {
+      const clauses = OLDER_SHOOT_SLUGS.map(() => "file_path LIKE ?").join(" OR ");
+      db.prepare(
+        `UPDATE media_nodes
+            SET created_at = created_at - ?
+          WHERE ${clauses}`,
+      ).run(OLDER_BATCH_OFFSET_SECONDS, ...OLDER_SHOOT_SLUGS.map((slug) => `%/${slug}/%`));
+    }
+    // Spread the newest burst across 15 minutes so the filter chip shows a range.
+    // Only the first frame of each set is a non-companion media_nodes row (frames
+    // 2..N are folded into companion_nodes, which the burst query ignores), so
+    // shifting the set's media_nodes moves the burst's start back by 15 minutes.
+    if (FRAME_SETS.length > 0) {
+      db.prepare(
+        `UPDATE media_nodes
+            SET created_at = created_at - ?
+          WHERE file_path LIKE ?`,
+      ).run(NEWEST_BURST_SPREAD_SECONDS, `%/${FRAME_SETS_DIR}/%`);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
+}
+
 export async function startDemo({ keep = false } = {}) {
   // DEMO_NOW is validated before anything starts; it becomes the server's frozen clock (see clock.mjs).
   const demoNow = process.env.DEMO_NOW?.trim() ? parseDemoNow(process.env.DEMO_NOW) : null;
@@ -473,6 +513,7 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
+    await seedIngestBatches(cfg.database.path);
     // Smart collections (saved searches), including one shared with every user.
     // Seeded after the faces so "Anna" already matches.
     for (const body of [

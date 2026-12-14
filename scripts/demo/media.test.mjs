@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEMO_PEOPLE } from "./faces.mjs";
-import { DEMO_TRASHED_FILE, SHOOTS } from "./media.mjs";
+import { DEMO_TRASHED_FILE, FRAME_SETS, FRAME_SETS_DIR, OLDER_SHOOT_SLUGS, SHOOTS } from "./media.mjs";
 import { DEMO_CLIP_FRAMES } from "./smartsearch.mjs";
 
 // instance.mjs trashes DEMO_TRASHED_FILE so the assets-trash scenes have a row. It must stay a leaf
@@ -19,4 +19,18 @@ test("the trashed demo asset is a leaf original", () => {
   const faceFiles = DEMO_PEOPLE.flatMap((p) => p.faces.map((f) => f.file));
   assert.ok(!faceFiles.includes(DEMO_TRASHED_FILE), "has a seeded face");
   assert.ok(!DEMO_CLIP_FRAMES.some((f) => f.file === DEMO_TRASHED_FILE), "has a seeded smart-search vector");
+});
+
+test("demo ingest bursts reference valid shoots and frame sets", () => {
+  const shootSlugs = new Set(SHOOTS.map((s) => s.slug));
+  assert.ok(OLDER_SHOOT_SLUGS.length > 0, "at least one older shoot is shifted");
+  for (const slug of OLDER_SHOOT_SLUGS) {
+    assert.ok(shootSlugs.has(slug), `${slug} is not in SHOOTS`);
+  }
+  assert.ok(
+    SHOOTS.some((s) => !OLDER_SHOOT_SLUGS.includes(s.slug)),
+    "at least one shoot stays in the newest burst",
+  );
+  assert.ok(FRAME_SETS_DIR.length > 0, "FRAME_SETS_DIR must be non-empty");
+  assert.ok(FRAME_SETS.some((s) => s.frames >= 1), "FRAME_SETS must generate at least one master frame");
 });
