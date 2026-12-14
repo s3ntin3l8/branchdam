@@ -352,8 +352,10 @@ Claude's custom-connector docs.
 - **API:** `GET /api/v1/assets/{id}/similar?limit=20&maxDistance=12`
   and the `find_similar` tool, both calling the same handler.
 - **Candidates:** other `ACTIVE` or `HIDDEN` nodes that have a
-  perceptual hash. The source node is excluded. `TRASHED`, `MISSING`
-  and `ARCHIVED` nodes are not candidates.
+  perceptual hash, excluding companions in `companion_nodes` (folded
+  or orphaned) and, when the source is a set frame, its own set's
+  first frame. The source node is excluded. `TRASHED`, `MISSING` and
+  `ARCHIVED` nodes are not candidates.
 - **Ranking:** by perceptual-hash Hamming distance (64-bit DCT hash,
   `hashing.PerceptualHash` / `hashing.HammingDistance`), nearest
   first, then ascending id. `maxDistance` defaults to 12 and cannot
