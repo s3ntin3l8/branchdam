@@ -188,6 +188,13 @@ export async function settle({ page, scene }) {
     const bar = page.locator('[aria-label="Bulk selection actions"]');
     const top = (await bar.count()) ? bar : tile.locator("xpath=..");
     await top.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    if (scene.name === "assets-grid-scrolled") {
+      await page.evaluate(() => {
+        const main = document.querySelector("main");
+        if (main) main.scrollTop += 320;
+      });
+      await page.locator('[aria-label="Filter toolbar"]').waitFor();
+    }
   }
 
   // Thumbnails are lazy (`loading="lazy"`) and fade in. A full-page shot would catch the ones below the fold unloaded,

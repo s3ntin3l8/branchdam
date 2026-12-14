@@ -20,7 +20,7 @@ import {
 } from "../lib/assetSections";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
 import { scrollParentOf } from "../lib/scrollParent";
-import { GAP, scrolledPast, SMALL_SCREEN_COLUMNS, useGridSize, useViewRange } from "../hooks/useGridWindow";
+import { GAP, scrolledPast, SMALL_SCREEN_COLUMNS, stickyHeight, useGridSize, useViewRange } from "../hooks/useGridWindow";
 import { Tile } from "./AssetGrid";
 import TimelineScrubber from "./TimelineScrubber";
 
@@ -51,10 +51,6 @@ interface AssetSectionGridProps {
   busySection: string | null;
   onSelectSection: (group: AssetGroup, select: boolean) => void;
 }
-
-// What the sticky bars above the grid (the bulk bar) cover of its scroller.
-const stickyHeight = (grid: Element) =>
-  scrollParentOf(grid).querySelector<HTMLElement>("[data-sticky-top]")?.offsetHeight ?? 0;
 
 // AssetSectionGrid is the grid split into sections, each justified on its own
 // under a sticky header. Every section is placed from the start, unloaded ones

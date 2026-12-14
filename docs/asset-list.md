@@ -157,6 +157,16 @@ sort and selection are shared, and switching views keeps them.
 - **Clear filters** clears the remembered filters (`sort`, `view`,
   `sections` and `stack` stay), and signing out clears the remembered query entirely.
 
+### Compact sticky filter toolbar
+
+Once the filter card scrolls out of view, a one-line sticky toolbar pins to the
+top of the list. It holds the search field (bound to the same state), up to two
+active-filter chips with overflow shown as `+N`, a **Filters** button that
+opens the More filters panel as a dropdown under the bar, and the sort and view
+controls. Below 640 px wide, only the search field and the **Filters** button
+are shown. When assets are selected, the bulk selection bar sits in the same
+sticky container directly below the toolbar.
+
 ### Version stacks
 
 The table shows one row per original: its versions are folded into it

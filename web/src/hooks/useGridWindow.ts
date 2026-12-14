@@ -20,6 +20,11 @@ export function scrolledPast(grid: Element): number {
   return top - grid.getBoundingClientRect().top;
 }
 
+// What the sticky bars above the grid (the filter toolbar and bulk bar) cover of its scroller.
+export function stickyHeight(grid: Element): number {
+  return scrollParentOf(grid).querySelector<HTMLElement>("[data-sticky-top]")?.offsetHeight ?? 0;
+}
+
 // useGridSize measures the grid's width and the kind of screen it is on.
 export function useGridSize(gridRef: RefObject<HTMLDivElement | null>) {
   const [size, setSize] = useState({ width: 0, small: false, wide: false });
