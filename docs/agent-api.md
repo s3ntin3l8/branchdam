@@ -96,7 +96,7 @@ The constants live in `internal/apierr`.
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
 | `STORAGE_NOT_CONFIGURED` | 409, 500, 503 | The server lacks storage configuration the request needs (no storage guard, no virtual location, no writable location). | Yes, later (server-side fix) |
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure (database, key lookup, a failed stat of a rebase target, ...). | Yes |
-| `ERR_SKIPPED_FILE` | 422 | A tus upload was rejected at creation because the filename is a camera housekeeping/index file (`.THM`, `.SCR`, camera `.db`, `Thumbs.db`, `desktop.ini`). | No |
+| `ERR_SKIPPED_FILE` | 422 | An upload was rejected because the filename is a camera housekeeping/index file (`.THM`, `.SCR`, camera `.db`, `Thumbs.db`, `desktop.ini`). | No |
 | `SERVICE_UNAVAILABLE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `ERROR` | 503, 403, 404, 409, other | Fallbacks for an error raised without a specific code (e.g. by the HTTP framework itself). | By status |
 
 Event processing errors (§2) are not HTTP errors: `POST /api/v1/agent/events` answers `202` and the

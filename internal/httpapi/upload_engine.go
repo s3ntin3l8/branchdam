@@ -26,6 +26,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -298,6 +299,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	cleanFilename, err := cleanUploadFilename(params.Filename)
 	if err != nil {
 		return nil, err
+	}
+	if mediatype.IsHousekeepingFile(cleanFilename) {
+		return nil, ErrSkippedFile
 	}
 
 	clientCameraModel := strings.TrimSpace(params.CameraModel)

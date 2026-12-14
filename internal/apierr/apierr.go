@@ -78,6 +78,10 @@ const (
 	CodeStorageNotConfigured = "STORAGE_NOT_CONFIGURED"
 	// CodeInternal: an unexpected server-side failure. 500.
 	CodeInternal = "INTERNAL_ERROR"
+	// CodeSkippedFile: an upload was rejected because the filename is a
+	// camera housekeeping or index file (.THM, .SCR, camera .db, Thumbs.db,
+	// desktop.ini). 422.
+	CodeSkippedFile = "ERR_SKIPPED_FILE"
 	// CodeUnavailable: a 503 with no more specific code.
 	CodeUnavailable = "SERVICE_UNAVAILABLE"
 	// CodeForbidden, CodeNotFound, CodeConflict and CodeError are the

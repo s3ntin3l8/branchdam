@@ -453,6 +453,8 @@ func (s *Server) tusIngestError(ctx context.Context, err error) error {
 		return tusError(http.StatusBadRequest, "ERR_CHECKSUM_MISMATCH", "checksum mismatch")
 	case errors.Is(err, ErrInvalidFilename):
 		return tusError(http.StatusBadRequest, "ERR_INVALID_FILENAME", "invalid filename")
+	case errors.Is(err, ErrSkippedFile):
+		return tusError(http.StatusUnprocessableEntity, "ERR_SKIPPED_FILE", "camera preview or index file skipped")
 	case errors.Is(err, ErrInvalidCameraModel):
 		return tusError(http.StatusBadRequest, "ERR_INVALID_CAMERA_MODEL", "invalid camera model")
 	case errors.Is(err, ErrInvalidPath), errors.Is(err, ErrPathEscapes):
