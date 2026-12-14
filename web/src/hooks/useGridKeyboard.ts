@@ -30,6 +30,9 @@ interface GridKeyboardOptions {
   // Absent where "select all matching" isn't offered.
   onSelectAllMatching?: () => void;
   onOpen: (id: number) => void;
+  // Left and Right on the expanded tile expand the one they move to.
+  expandedId?: number | null;
+  onExpand?: (id: number) => void;
   hasMore: boolean;
   onLoadMore?: () => void;
 }
@@ -50,11 +53,14 @@ export function useGridKeyboard({
   onClearSelection,
   onSelectAllMatching,
   onOpen,
+  expandedId,
+  onExpand,
   hasMore,
   onLoadMore,
 }: GridKeyboardOptions) {
   // The last focused tile, and where it was in case it leaves the list.
-  const [focused, setFocused] = useState<{ id: number; index: number; scroll?: boolean } | null>(null);
+  // `expand` leaves the scrolling to the expanded tile.
+  const [focused, setFocused] = useState<{ id: number; index: number; scroll?: boolean; expand?: boolean } | null>(null);
   const [enteredGrid, setEnteredGrid] = useState(false);
   // Where ranges start, and the ids the current range added: a shorter range
   // from the same anchor takes those back.
@@ -70,7 +76,7 @@ export function useGridKeyboard({
   // is mounted. End can also request the next chunk without moving there.
   const [request, setRequest] = useState<{
     index: number;
-    move?: { sourceId: number; key: NavKey; pageHeight: number };
+    move?: { sourceId: number; key: NavKey; pageHeight: number; expand: boolean };
   } | null>(null);
   const positions = useMemo(() => {
     const ordered = [...assets.keys()].sort((a, b) => a - b);
@@ -84,7 +90,10 @@ export function useGridKeyboard({
 
   const cellOf = (id: number) => gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
 
-  if (request && assetCount !== undefined && request.index >= assetCount) {
+  if (request?.move?.expand && request.move.sourceId !== expandedId) {
+    // The tile was closed, or another one opened, while its neighbour loaded.
+    setRequest({ index: request.index });
+  } else if (request && assetCount !== undefined && request.index >= assetCount) {
     setRequest(null);
   } else if (request && assets.has(request.index)) {
     const source = request.move && positions.byId.get(request.move.sourceId);
@@ -94,7 +103,9 @@ export function useGridKeyboard({
       const { index } = getTarget(source, request.move.key, request.move.pageHeight);
       const destination = assets.get(index);
       if (destination) {
-        setFocused({ id: destination.id, index, scroll: true });
+        const { expand } = request.move;
+        setFocused({ id: destination.id, index, scroll: true, expand });
+        if (expand) onExpand?.(destination.id);
         setRequest(null);
       } else {
         setRequest({ ...request, index });
@@ -110,7 +121,7 @@ export function useGridKeyboard({
       if (!cell) return;
       lastScrolled.current = focused;
       cell.focus({ preventScroll: true });
-      cell.scrollIntoView?.({ block: "nearest" });
+      if (!focused.expand) cell.scrollIntoView?.({ block: "nearest" });
       return;
     }
     // A relayout can replace the focused cell even when its row is pinned.
@@ -182,12 +193,17 @@ export function useGridKeyboard({
     const target = getTarget(index, key, pageHeight);
     const next = assets.get(target.index);
     if (extend) rangeTo(target.index, index, (target.pastEnd && hasMore) || target.loadIndex !== undefined);
+    const expand =
+      !extend && (key === "ArrowLeft" || key === "ArrowRight") && assets.get(index)!.id === expandedId;
     const loadIndex = next ? target.loadIndex : target.index;
     setRequest(loadIndex === undefined ? null : {
       index: loadIndex,
-      move: next ? undefined : { sourceId: assets.get(index)!.id, key, pageHeight },
+      move: next ? undefined : { sourceId: assets.get(index)!.id, key, pageHeight, expand },
     });
-    if (next) setFocused({ id: next.id, index: target.index, scroll: true });
+    if (next) {
+      setFocused({ id: next.id, index: target.index, scroll: true, expand });
+      if (expand) onExpand?.(next.id);
+    }
     if (target.pastEnd && hasMore) onLoadMore?.();
   };
 

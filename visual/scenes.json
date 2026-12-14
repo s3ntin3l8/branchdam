@@ -85,6 +85,18 @@
       "tags": ["check", "audit"]
     },
     {
+      "name": "assets-grid-expanded-edge",
+      "path": "/assets?view=grid",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"]
+    },
+    {
+      "name": "assets-grid-mobile-expanded",
+      "path": "/assets?view=grid",
+      "viewports": ["phone"],
+      "tags": ["check", "audit"]
+    },
+    {
       "name": "assets-grid-days",
       "path": "/assets?view=grid&sections=day",
       "viewports": ["desktop"],

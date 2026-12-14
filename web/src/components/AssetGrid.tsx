@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Asset } from "../api/types";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { isVideo } from "../lib/assetView";
-import { justifiedLayout, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
+import { justifiedLayout, rowHeight as heightOf, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
+import { useExpandedId, useExpandedTile } from "../hooks/useExpandedTile";
+import { stripDetails } from "../lib/expandedTile";
+import { isPeekKey } from "../hooks/usePeek";
+import { ExpandedMedia, ExpandedStrip } from "./ExpandedTile";
 import { navigateGrid } from "../lib/gridNavigation";
+import { lastAtOrBefore } from "../lib/assetSections";
 import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
 import PeekButton from "./PeekButton";
-import { usePeekTrigger } from "../hooks/usePeek";
 import FrameSetBadge from "./FrameSetBadge";
 import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, stickyHeight, useGridSize, useViewRange } from "../hooks/useGridWindow";
 
@@ -72,24 +76,39 @@ export default function AssetGrid({
   const size = useGridSize(gridRef);
   const [range, updateRange] = useViewRange(gridRef);
   const [stickyTop, setStickyTop] = useState(0);
+  const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
+  const indexById = useMemo(() => new Map(assets.map((a, i) => [a.id, i])), [assets]);
+  const found = expandedId === null ? -1 : (indexById.get(expandedId) ?? -1);
+  // Gone from the list.
+  if (expandedId !== null && found < 0) setExpandedId(null);
+  const expandedIndex = found < 0 ? undefined : found;
 
-  const layout = useMemo(() => {
+  const place = useCallback(
+    (expanded: number | undefined) => {
     const rows = size.small
-      ? squareLayout(assets.length, size.width, SMALL_SCREEN_COLUMNS, GAP)
+      ? squareLayout(assets.length, size.width, SMALL_SCREEN_COLUMNS, GAP, expanded)
       : justifiedLayout(
           assets.map((a) => ({ aspect: a.displayWidth && a.displayHeight ? a.displayWidth / a.displayHeight : undefined })),
           size.width,
           rowHeight,
           GAP,
+          expanded,
         );
     const placed: { top: number; tiles: LayoutTile[] }[] = [];
     let height = 0;
     for (const tiles of rows) {
       placed.push({ top: height, tiles });
-      height += tiles[0].height + GAP;
+      height += heightOf(tiles) + GAP;
     }
     return { rows: placed, height: Math.max(0, height - GAP) };
-  }, [assets, size, rowHeight]);
+    },
+    [assets, size, rowHeight],
+  );
+  const layout = useMemo(() => place(expandedIndex), [place, expandedIndex]);
+  // Back shows the list with nothing expanded, so the position is saved in
+  // that layout's pixels.
+  const open = expandedIndex !== undefined;
+  const closed = useMemo(() => (open ? place(undefined) : undefined), [place, open]);
 
   // Content above the grid can move it without a scroll, so re-check the
   // window and sticky offset after each render. Unchanged values are not state changes.
@@ -111,8 +130,16 @@ export default function AssetGrid({
   }, [layout.height, restoreKey, updateRange]);
 
   const savePosition = useCallback(() => {
-    if (gridRef.current && restored.current) scrollPositions.set(restoreKey, scrolledPast(gridRef.current));
-  }, [restoreKey]);
+    if (!gridRef.current || !restored.current) return;
+    let past = scrolledPast(gridRef.current);
+    if (closed && past > 0) {
+      // The same row's first asset, where it is with the tile closed.
+      const row = layout.rows[lastAtOrBefore(layout.rows, past, (r) => r.top)];
+      const same = closed.rows[lastAtOrBefore(closed.rows, row.tiles[0].index, (r) => r.tiles[0].index)];
+      past += same.top - row.top;
+    }
+    scrollPositions.set(restoreKey, past);
+  }, [restoreKey, layout, closed]);
 
   useLayoutEffect(() => {
     const onScroll = (e: Event) => {
@@ -169,13 +196,17 @@ export default function AssetGrid({
     onClearSelection,
     onSelectAllMatching,
     onOpen,
+    expandedId,
+    onExpand: setExpandedId,
     hasMore,
     onLoadMore: busy || loadFailed ? undefined : onLoadMore,
   });
 
+  const expansion = useExpandedTile({ gridRef, expandedId, setExpandedId, stickyTop, onOpen });
+
   const someSelected = selectAllMatching || selectedIds.size > 0;
   const inWindow = (row: (typeof layout.rows)[number]) =>
-    row.top + row.tiles[0].height >= range.top && row.top <= range.bottom;
+    row.top + heightOf(row.tiles) >= range.top && row.top <= range.bottom;
   const holds = (row: (typeof layout.rows)[number], id: number | undefined) =>
     row.tiles.some((tile) => assets[tile.index].id === id);
   // The focused tile's row stays mounted wherever the window is.
@@ -194,7 +225,7 @@ export default function AssetGrid({
   }, [mountedIds, onVisibleChange]);
 
   return (
-    <div data-peek-list>
+    <div>
       <div
         ref={gridRef}
         role="grid"
@@ -206,6 +237,7 @@ export default function AssetGrid({
         style={{ height: layout.height, "--tile-scroll-top": `${stickyTop + 8}px` } as CSSProperties}
         tabIndex={tabStopMounted ? undefined : 0}
         {...gridProps}
+        {...expansion.clickProps}
       >
         {mounted.map((row) => {
           let left = 0;
@@ -217,12 +249,12 @@ export default function AssetGrid({
               role="row"
               aria-rowindex={row.rowIndex + 1}
               className="absolute inset-x-0"
-              style={{ top: row.top, height: row.tiles[0].height }}
+              style={{ top: row.top, height: heightOf(row.tiles) }}
             >
               {row.tiles.map((tile, column) => {
                 const asset = assets[tile.index];
-                const x = left;
-                left += tile.width + GAP;
+                const x = tile.left ?? left;
+                left = x + tile.width + GAP;
                 const selectable = canSelect(asset);
                 return (
                   <Tile
@@ -230,7 +262,7 @@ export default function AssetGrid({
                     asset={asset}
                     tile={tile}
                     left={x}
-                    top={0}
+                    top={tile.top ?? 0}
                     cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
                     selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
                     selectable={selectable}
@@ -239,7 +271,8 @@ export default function AssetGrid({
                     onToggle={toggle}
                     onShiftClick={shiftClick}
                     beforeNavigate={savePosition}
-                    onOpenAsset={onOpen}
+                    expanded={asset.id === expandedId}
+                    onExpandToggle={expansion.toggle}
                   />
                 );
               })}
@@ -277,7 +310,9 @@ interface TileProps {
   selecting: boolean;
   onToggle: (id: number) => void;
   beforeNavigate: () => void;
-  onOpenAsset: (id: number) => void;
+  // Opens the tile, or closes it.
+  expanded: boolean;
+  onExpandToggle: (id: number) => void;
   onShiftClick?: (id: number) => void;
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
@@ -295,12 +330,13 @@ export function Tile({
   selecting,
   onToggle,
   beforeNavigate,
-  onOpenAsset,
+  expanded,
+  onExpandToggle,
   onShiftClick,
   cell,
 }: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
-  const peek = usePeekTrigger(a);
+  const stepRef = useRef<((by: 1 | -1) => void) | null>(null);
   const assetLink = useAssetLink();
   const match =
     a.smartMatch && isVideo(a)
@@ -314,7 +350,8 @@ export function Tile({
 
   // Once something is selected, a plain click toggles the tile, and a
   // shift-click selects a range. When nothing is selected, a plain click
-  // opens the peek, while double-click and modified clicks open the asset page.
+  // expands the tile, while double-click and modified clicks open the asset
+  // page. The grid handles the double-click.
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.shiftKey) {
@@ -328,37 +365,60 @@ export function Tile({
       if (selectable) onToggle(a.id);
       return;
     }
-    if (!peek || e.detail === 0) {
+    if (e.detail === 0) {
       beforeNavigate();
       return;
     }
     e.preventDefault();
-    const tileEl = e.currentTarget.closest<HTMLElement>('[data-testid="asset-tile"]')!;
-    const returnTo = e.currentTarget.closest<HTMLElement>("[data-asset-id]") ?? e.currentTarget;
-    peek.toggle(tileEl, returnTo);
+    // The second click of a double-click leaves the tile as the first put it.
+    if (e.detail === 1) onExpandToggle(a.id);
   };
 
-  const onDoubleClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    onOpenAsset(a.id);
+  // The grid's own keys are for the cell: a button or link of the expanded
+  // tile keeps Enter and Space.
+  const onControlKey = (e: KeyboardEvent) => {
+    if ((e.key === "Enter" || e.key === " ") && (e.target as Element).closest("[data-expanded-control]")) {
+      e.stopPropagation();
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    onControlKey(e);
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isPeekKey(e)) {
+      e.preventDefault();
+      onExpandToggle(a.id);
+    } else if (expanded && e.key === "Escape") {
+      // The tile closes first; the selection waits for a second Escape.
+      e.preventDefault();
+      e.stopPropagation();
+      onExpandToggle(a.id);
+    } else if (expanded && (e.key === "," || e.key === ".")) {
+      e.preventDefault();
+      stepRef.current?.(e.key === "." ? 1 : -1);
+    }
   };
 
   const content = (
     <>
-      <Thumbnail
-        assetId={a.id}
-        thumbState={a.thumbState}
-        alt=""
-        version={thumbnailVersion(a)}
-        className="h-full w-full object-cover"
-      />
+      {expanded ? (
+        <ExpandedMedia asset={a} stepRef={stepRef} />
+      ) : (
+        <Thumbnail
+          assetId={a.id}
+          thumbState={a.thumbState}
+          alt=""
+          version={thumbnailVersion(a)}
+          className="h-full w-full object-cover"
+        />
+      )}
       <Link
         {...assetLink(a.id)}
         tabIndex={cell && -1}
         aria-label={a.fileName}
         aria-describedby={infoId}
         onClick={onClick}
-        onDoubleClick={onDoubleClick}
+        data-tile-link
         className="absolute inset-0 focus:outline-none"
       />
       <input
@@ -376,25 +436,33 @@ export function Tile({
           selecting ? "opacity-100" : "opacity-0"
         }`}
       />
-      {peek && (
+      {/* An expanded tile has its close button instead; this one's glyph would read as a word of its name. */}
+      {!expanded && (
         <PeekButton
           asset={a}
+          popup={false}
           tabIndex={cell && -1}
-          onClick={(e) => peek.onButtonClick(e, e.currentTarget.closest<HTMLElement>('[data-testid="asset-tile"]')!)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpandToggle(a.id);
+          }}
           className="left-7 top-1"
         />
       )}
+      {expanded && <ExpandedStrip asset={a} onClose={() => onExpandToggle(a.id)} beforeNavigate={beforeNavigate} />}
     </>
   );
 
   return (
     <div
       data-testid="asset-tile"
+      data-tile={a.id}
       className={`group absolute overflow-hidden rounded bg-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-400 ${
         selected ? "outline-2 outline-indigo-500" : ""
       }`}
       style={{ left, top, width: tile.width, height: tile.height }}
-      onKeyDown={peek?.onKeyDown}
+      onKeyDown={onKeyDown}
+      onKeyUp={onControlKey}
     >
       {cell ? (
         // The cell holds no text of its own, so its short name doesn't
@@ -406,7 +474,15 @@ export function Tile({
           tabIndex={cell.tabStop ? 0 : -1}
           aria-colindex={cell.column}
           aria-selected={selected}
-          aria-label={[a.fileName, capturedAt, selected ? "selected" : "not selected"].filter(Boolean).join(", ")}
+          aria-expanded={expanded || undefined}
+          // An expanded tile shows its strip's text, which the name then holds.
+          aria-label={[
+            a.fileName,
+            ...(expanded ? [stripDetails(a).join(" · "), "Open details"] : [capturedAt]),
+            selected ? "selected" : "not selected",
+          ]
+            .filter(Boolean)
+            .join(", ")}
           aria-describedby={infoId}
           className="absolute inset-0 scroll-mb-2 scroll-mt-[var(--tile-scroll-top,3.5rem)] focus:outline-none"
         >
@@ -431,7 +507,7 @@ export function Tile({
             <span className={`${marker} border-amber-800/60 bg-amber-950 text-amber-300`}>Metadata conflict</span>
           )}
         </div>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col">
+        <div className={expanded ? "sr-only" : "pointer-events-none absolute inset-x-0 bottom-0 flex flex-col"}>
           <div className="flex flex-col items-start gap-0.5 bg-neutral-900/90 px-1.5 py-1 text-[11px] text-neutral-100 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
             {/* A cell's name already says these two, so its description skips them. */}
             <span aria-hidden={cell && true} className="w-full truncate font-medium">
