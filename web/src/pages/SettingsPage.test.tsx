@@ -219,6 +219,39 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith({ set: { "ingest.namingTemplate": good } }));
   });
 
+  it("shows the example timelapse frame under its own caption apart from recent assets", async () => {
+    const template = "{yyyy}/{mm}/{media_type}/{original_name}";
+    const responseFor = (value: string) => settingsResponse({
+      fields: [field({
+        key: "ingest.namingTemplate",
+        label: "Naming Template",
+        group: "Ingest & Archive",
+        value,
+      })],
+    });
+    vi.mocked(api.config).mockResolvedValue({ version: "v1" });
+    vi.mocked(api.getSettings).mockResolvedValue(responseFor(template));
+    vi.mocked(api.previewNamingTemplate).mockResolvedValue({
+      tokens: [{ name: "original_name", label: "Original filename", example: "DSC01234.ARW" }],
+      errors: [],
+      paths: ["2026/08/timelapse/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG"],
+      example: false,
+      framePath: "2025/06/timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+    });
+
+    renderWithClient(<SettingsPage />);
+    const row = within(await screen.findByTestId("field-row-ingest.namingTemplate"));
+    expect(await row.findByText("Recent assets")).toBeInTheDocument();
+    const recentList = row.getByTestId("naming-template-paths");
+    expect(within(recentList).getByText("2026/08/timelapse/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG")).toBeInTheDocument();
+    expect(within(recentList).queryByText("2025/06/timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG")).not.toBeInTheDocument();
+
+    expect(row.getByText("Example timelapse frame")).toBeInTheDocument();
+    expect(row.getByTestId("naming-template-frame-path")).toHaveTextContent(
+      "2025/06/timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+    );
+  });
+
   // Vite's `define` DOES substitute __BRANCHDAM_BUILD__ in vitest (we
   // verified that explicitly -- it ends up inlined as the git short
   // sha + dirty marker from vite.config.ts's resolveBuildId()), so
