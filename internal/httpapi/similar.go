@@ -94,10 +94,14 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 		out.Body.Reason = noPerceptualHashReason
 		return out, nil
 	}
+	exclude, err := s.similarExcludedIDs(ctx, node.ID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list frame set parents", err)
+	}
 	best := &similarHeap{}
 	heap.Init(best)
 	err = s.db.ForEachLivePhash(ctx, func(row db.LivePhash) error {
-		if row.ID == node.ID {
+		if exclude[row.ID] {
 			return nil
 		}
 		dist := hashing.HammingDistance(node.Phash.Int64, row.Phash)
@@ -173,12 +177,27 @@ func (h similarHeap) sorted() []similarAssetDTO {
 	return out
 }
 
-// listSimilarSemantic ranks every live asset by its best frame-to-frame
-// cosine similarity to the source's CLIP frame vectors (a proxy's: its
-// master's). The source's proxy family (the source, its masters, and every
-// proxy of either) is excluded: those are the same footage. All reads
-// finish before scoring, and scoring runs on the in-memory index with no
-// transaction open.
+// similarExcludedIDs returns the node IDs excluded from similar-asset
+// results for sourceID: the source itself and, if sourceID is a folded
+// frame of a set, its own set's first frame (via active, accepted FRAME_OF).
+func (s *Server) similarExcludedIDs(ctx context.Context, sourceID int64) (map[int64]bool, error) {
+	exclude := map[int64]bool{sourceID: true}
+	parents, err := s.db.Reader.ListFrameSetParentIDs(ctx, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parents {
+		exclude[p] = true
+	}
+	return exclude, nil
+}
+
+// listSimilarSemantic ranks every live non-companion asset by its best
+// frame-to-frame cosine similarity to the source's CLIP frame vectors
+// (a proxy's: its master's). The source's proxy family (the source, its
+// masters, and every proxy of either) and its own set's first frame (when
+// the source is a folded frame) are excluded. All reads finish before
+// scoring, and scoring runs on the in-memory index with no transaction open.
 func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit int) (*SimilarAssetsOutput, error) {
 	if s.smartSearch == nil {
 		return nil, huma.Error503ServiceUnavailable("smart search is not available on this server")
@@ -186,6 +205,10 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 	cfg := s.smartSearch.Config()
 	if !cfg.Usable() {
 		return nil, huma.Error503ServiceUnavailable("smart search is off: enable smartSearch.enabled and set faces.mlUrl (the Immich ML service)")
+	}
+	exclude, err := s.similarExcludedIDs(ctx, sourceID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list frame set parents", err)
 	}
 	pairs, err := s.db.Reader.ListProxyMasters(ctx)
 	if err != nil {
@@ -198,7 +221,6 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
 	}
 	family := append([]int64{sourceID}, masters[sourceID]...)
-	exclude := make(map[int64]bool, len(family))
 	for _, id := range family {
 		exclude[id] = true
 		for _, p := range proxies[id] {

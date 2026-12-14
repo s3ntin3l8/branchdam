@@ -130,7 +130,7 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(counted(n, "segment", "segments")), body, nil
 		})
 
-	sdkmcp.AddTool(s, tool("find_similar", "Find live assets that look like this one. mode perceptual (the default) ranks by perceptual-hash Hamming distance, nearest first; maxDistance is 0 to 64 (omitted means 12) and a source with no hash returns an empty list and reason no_perceptual_hash. mode semantic ranks by smart-search (CLIP) frame vectors, best frame-to-frame cosine first, with smartMatch {score, frameMs} on each asset; it skips the source's proxies and masters, fails while smart search is off, and a source with no vectors returns an empty list and reason no_smart_vectors. limit is 1 to 100 (omitted means 20)."),
+	sdkmcp.AddTool(s, tool("find_similar", "Find live non-companion assets that look like this one (skips companions in companion_nodes and, for a set frame, its own set's first frame). mode perceptual (the default) ranks by perceptual-hash Hamming distance, nearest first; maxDistance is 0 to 64 (omitted means 12) and a source with no hash returns an empty list and reason no_perceptual_hash. mode semantic ranks by smart-search (CLIP) frame vectors, best frame-to-frame cosine first, with smartMatch {score, frameMs} on each asset; it also skips the source's proxies and masters, fails while smart search is off, and a source with no vectors returns an empty list and reason no_smart_vectors. limit is 1 to 100 (omitted means 20)."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in FindSimilarInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err

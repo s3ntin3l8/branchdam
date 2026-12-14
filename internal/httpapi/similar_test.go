@@ -418,3 +418,153 @@ func TestListSimilarSemantic(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, status(base+"?mode=semantic"))
 	assert.Equal(t, http.StatusOK, status(base))
 }
+
+func TestListSimilarExcludesFrameSetsAndProxy(t *testing.T) {
+	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
+	ctx := context.Background()
+	cookie, _ := mintSessionForUser(t, database, userSvc, "similar-frameset-admin", true, "local")
+
+	ids := map[string]int64{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "similar-frameset", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		insert := func(name, ext string, phash int64) error {
+			row, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "frameset-" + name, StorageLocationID: loc.ID,
+				FilePath: "/" + name, FileName: name, FileExt: ext,
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				Phash: sql.NullInt64{Int64: phash, Valid: true},
+			})
+			if err != nil {
+				return err
+			}
+			ids[name] = row.ID
+			return nil
+		}
+		// Two frame sets with identical perceptual hashes.
+		for _, name := range []string{
+			"TIMELAPSE_0001.DNG", "TIMELAPSE_0002.DNG", "TIMELAPSE_0003.DNG",
+			"PANO_0001.DNG", "PANO_0002.DNG", "PANO_0003.DNG",
+		} {
+			if err := insert(name, "dng", 0); err != nil {
+				return err
+			}
+		}
+		// A video with a folded .lrf proxy and a sibling video sharing a distinct hash.
+		const videoHash = int64(0x7FFF0000FFFF0000)
+		for _, n := range []struct{ name, ext string }{
+			{"CLIP1.MP4", "mp4"},
+			{"CLIP1.LRF", "lrf"},
+			{"CLIP2.MP4", "mp4"},
+		} {
+			if err := insert(n.name, n.ext, videoHash); err != nil {
+				return err
+			}
+		}
+		link := func(src, dst, rel string) error {
+			_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: ids[src], TargetNodeID: ids[dst], RelationshipType: rel,
+				Confidence: 1, Tier: 1, Resolver: "frame_set", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			})
+			return err
+		}
+		for _, e := range [][3]string{
+			{"TIMELAPSE_0001.DNG", "TIMELAPSE_0002.DNG", "FRAME_OF"},
+			{"TIMELAPSE_0001.DNG", "TIMELAPSE_0003.DNG", "FRAME_OF"},
+			{"PANO_0001.DNG", "PANO_0002.DNG", "FRAME_OF"},
+			{"PANO_0001.DNG", "PANO_0003.DNG", "FRAME_OF"},
+			{"CLIP1.MP4", "CLIP1.LRF", "PROXY_OF"},
+		} {
+			if err := link(e[0], e[1], e[2]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	handler := srv.Handler()
+	// A folded frame's similar list excludes every folded frame of both sets
+	// and its own set's first frame, while keeping the second set's first frame.
+	frameRes := getSimilar(t, handler, cookie, ids["TIMELAPSE_0002.DNG"], "")
+	assert.Equal(t, []int64{ids["PANO_0001.DNG"]}, similarIDs(frameRes.Assets))
+
+	// A set's first frame also excludes folded frames of both sets.
+	headRes := getSimilar(t, handler, cookie, ids["TIMELAPSE_0001.DNG"], "")
+	assert.Equal(t, []int64{ids["PANO_0001.DNG"]}, similarIDs(headRes.Assets))
+
+	// A folded .lrf proxy is not returned for its video's sibling assets.
+	siblingRes := getSimilar(t, handler, cookie, ids["CLIP2.MP4"], "")
+	assert.Equal(t, []int64{ids["CLIP1.MP4"]}, similarIDs(siblingRes.Assets))
+}
+
+func TestListSimilarSemanticExcludesCompanionsAndFrameSet(t *testing.T) {
+	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
+	ctx := context.Background()
+	cookie, _ := mintSessionForUser(t, database, userSvc, "semantic-comp-admin", true, "local")
+
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.9, MaxResults: 1}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder { return &fakeCLIP{} })
+
+	ids := map[string]int64{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "semantic-comp", RootPath: "/semantic-comp", Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		if err != nil {
+			return err
+		}
+		for _, n := range []struct{ name, ext string }{
+			{"TL_0001.DNG", "dng"}, {"TL_0002.DNG", "dng"},
+			{"PANO_0001.DNG", "dng"}, {"PANO_0002.DNG", "dng"},
+			{"CLIP1.MP4", "mp4"}, {"CLIP1.LRF", "lrf"}, {"CLIP2.MP4", "mp4"},
+		} {
+			row, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "semcomp-" + n.name, StorageLocationID: loc.ID,
+				FilePath: "/semantic-comp/" + n.name, FileName: n.name, FileExt: n.ext,
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[n.name] = row.ID
+		}
+		for _, e := range [][3]string{
+			{"TL_0001.DNG", "TL_0002.DNG", "FRAME_OF"},
+			{"PANO_0001.DNG", "PANO_0002.DNG", "FRAME_OF"},
+			{"CLIP1.MP4", "CLIP1.LRF", "PROXY_OF"},
+		} {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: ids[e[0]], TargetNodeID: ids[e[1]], RelationshipType: e[2],
+				Confidence: 1, Tier: 1, Resolver: "frame_set", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	for _, name := range []string{"TL_0001.DNG", "TL_0002.DNG", "PANO_0001.DNG", "PANO_0002.DNG", "CLIP1.MP4", "CLIP1.LRF", "CLIP2.MP4"} {
+		require.NoError(t, idx.Set(model, ids[name], []smartsearch.Frame{{Ms: 0, Vec: []float32{1, 0}}}))
+	}
+
+	handler := srv.Handler()
+	names := func(b similarBody) []string {
+		out := make([]string, len(b.Assets))
+		for i, a := range b.Assets {
+			out[i] = a.FileName
+		}
+		return out
+	}
+
+	frameRes := getSimilar(t, handler, cookie, ids["TL_0002.DNG"], "?mode=semantic")
+	assert.Equal(t, []string{"PANO_0001.DNG", "CLIP1.MP4", "CLIP2.MP4"}, names(frameRes))
+
+	siblingRes := getSimilar(t, handler, cookie, ids["CLIP2.MP4"], "?mode=semantic")
+	assert.Equal(t, []string{"TL_0001.DNG", "PANO_0001.DNG", "CLIP1.MP4"}, names(siblingRes))
+}
