@@ -1216,6 +1216,10 @@ export interface AssetQueryParams {
   // instants in the browser's time zone.
   capturedFrom?: string;
   capturedTo?: string;
+  // addedFrom / addedTo bound when the node was indexed (created_at) as
+  // RFC 3339 instants, half-open [from, to).
+  addedFrom?: string;
+  addedTo?: string;
   // minRating (1-5) keeps assets whose effective rating (user >
   // assistant > file) is at least this.
   minRating?: number;
@@ -1495,6 +1499,9 @@ export interface CollectionQuery {
   // RFC 3339 instants, half-open [capturedFrom, capturedTo).
   capturedFrom?: string;
   capturedTo?: string;
+  // RFC 3339 instants, half-open [addedFrom, addedTo).
+  addedFrom?: string;
+  addedTo?: string;
   minRating?: number;
   label?: string;
   minQuality?: number;
@@ -1507,6 +1514,12 @@ export interface CollectionQuery {
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card
 // asks /api/v1/collections/{id}/count on its own.
+export interface LatestIngestResponse {
+  from?: string;
+  to?: string;
+  count: number;
+}
+
 export interface Collection {
   id: number;
   name: string;

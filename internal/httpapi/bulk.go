@@ -51,6 +51,8 @@ type BulkAssetFilter struct {
 	Person               string   `json:"person,omitempty" maxLength:"128"`
 	CapturedFrom         string   `json:"capturedFrom,omitempty" maxLength:"64"`
 	CapturedTo           string   `json:"capturedTo,omitempty" maxLength:"64"`
+	AddedFrom            string   `json:"addedFrom,omitempty" maxLength:"64"`
+	AddedTo              string   `json:"addedTo,omitempty" maxLength:"64"`
 	MinRating            int64    `json:"minRating,omitempty" minimum:"0" maximum:"5"`
 	Label                string   `json:"label,omitempty" maxLength:"64"`
 	Undescribed          bool     `json:"undescribed,omitempty"`
@@ -267,6 +269,8 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		Person:               filter.Person,
 		CapturedFrom:         filter.CapturedFrom,
 		CapturedTo:           filter.CapturedTo,
+		AddedFrom:            filter.AddedFrom,
+		AddedTo:              filter.AddedTo,
 		MinRating:            filter.MinRating,
 		Label:                filter.Label,
 		Undescribed:          filter.Undescribed,
@@ -294,7 +298,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		ids, err = s.db.Reader.ListMediaNodeIDsSearchUnstacked(ctx, sqlcgen.ListMediaNodeIDsSearchUnstackedParams{
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	} else {
 		ids, err = s.db.Reader.ListMediaNodeIDsFilteredUnstacked(ctx, sqlcgen.ListMediaNodeIDsFilteredUnstackedParams{
@@ -302,7 +306,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
 		})
 	}
 	if err != nil {

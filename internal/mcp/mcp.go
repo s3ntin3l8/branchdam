@@ -68,6 +68,8 @@ type SearchAssetsInput struct {
 	Location             string   `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
 	CapturedFrom         string   `json:"capturedFrom,omitempty" jsonschema:"RFC 3339 date-time; only assets captured at or after it"`
 	CapturedTo           string   `json:"capturedTo,omitempty" jsonschema:"RFC 3339 date-time; only assets captured before it"`
+	AddedFrom            string   `json:"addedFrom,omitempty" jsonschema:"RFC 3339 date-time; only assets added (indexed) at or after it"`
+	AddedTo              string   `json:"addedTo,omitempty" jsonschema:"RFC 3339 date-time; only assets added (indexed) before it"`
 	MinRating            int64    `json:"minRating,omitempty" jsonschema:"1 to 5; only files whose own star rating is at least this"`
 	Label                string   `json:"label,omitempty" jsonschema:"the file's colour label, e.g. Red, case-insensitive"`
 	Undescribed          bool     `json:"undescribed,omitempty" jsonschema:"when true, only assets with no description from any source"`

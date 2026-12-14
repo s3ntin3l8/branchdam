@@ -390,6 +390,8 @@ func TestValidateListParams(t *testing.T) {
 	samples := map[string]any{
 		"capturedFrom": "2025-06-01T00:00:00Z",
 		"capturedTo":   "2025-07-01T00:00:00Z",
+		"addedFrom":    "2025-06-01T00:00:00Z",
+		"addedTo":      "2025-07-01T00:00:00Z",
 		"mediaType":    "video",
 		"minDuration":  float64(0),
 		"maxDuration":  float64(30),

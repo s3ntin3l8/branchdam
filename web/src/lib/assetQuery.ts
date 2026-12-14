@@ -35,6 +35,8 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.location?.trim()) qs.set("location", params.location.trim());
   if (params.capturedFrom) qs.set("capturedFrom", params.capturedFrom);
   if (params.capturedTo) qs.set("capturedTo", params.capturedTo);
+  if (params.addedFrom) qs.set("addedFrom", params.addedFrom);
+  if (params.addedTo) qs.set("addedTo", params.addedTo);
   if (params.minRating) qs.set("minRating", String(params.minRating));
   if (params.label?.trim()) qs.set("label", params.label.trim());
   if (params.undescribed) qs.set("undescribed", "true");
@@ -74,6 +76,8 @@ const ASSET_FILTER_KEYS = [
   "location",
   "capturedFrom",
   "capturedTo",
+  "addedFrom",
+  "addedTo",
   "minRating",
   "label",
   "undescribed",
@@ -123,6 +127,10 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (rawCapturedFrom) filters.capturedFrom = localDayStart(rawCapturedFrom) ?? rawCapturedFrom;
   const rawCapturedTo = searchParams.get("capturedTo")?.trim();
   if (rawCapturedTo) filters.capturedTo = localDayStart(rawCapturedTo, 1) ?? rawCapturedTo;
+  const rawAddedFrom = searchParams.get("addedFrom")?.trim();
+  if (rawAddedFrom) filters.addedFrom = localDayStart(rawAddedFrom) ?? rawAddedFrom;
+  const rawAddedTo = searchParams.get("addedTo")?.trim();
+  if (rawAddedTo) filters.addedTo = localDayStart(rawAddedTo, 1) ?? rawAddedTo;
   const minRating = positiveInt(searchParams.get("minRating"));
   if (minRating !== undefined && minRating <= 5) filters.minRating = minRating;
   const label = searchParams.get("label")?.trim();
@@ -172,6 +180,7 @@ export function countAssetFilters(filters: LocationPointFilters): number {
   if (filters.person) count++;
   if (filters.location) count++;
   if (filters.capturedFrom || filters.capturedTo) count++;
+  if (filters.addedFrom || filters.addedTo) count++;
   if (filters.minRating !== undefined) count++;
   if (filters.label) count++;
   if (filters.undescribed) count++;

@@ -163,6 +163,33 @@ function capturedLabel(from: string, to: string): string {
   return `${text(from, false)} – ${single(to)}`;
 }
 
+function isISOInstant(raw: string): boolean {
+  return raw.includes("T") && !Number.isNaN(Date.parse(raw));
+}
+
+function formatAddedInstant(d: Date, withYear: boolean): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${withYear ? ` ${d.getFullYear()}` : ""} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function addedChipLabel(from: string, to: string): string {
+  if ((!from || localDayStart(from)) && (!to || localDayStart(to))) {
+    return `Added: ${capturedLabel(from, to)}`;
+  }
+  const thisYear = new Date().getFullYear();
+  const fromMs = from ? Date.parse(from) : NaN;
+  const toMs = to ? Date.parse(to) : NaN;
+  const fromDate = !Number.isNaN(fromMs) ? new Date(fromMs) : undefined;
+  const toDate = !Number.isNaN(toMs)
+    ? new Date(fromDate && toMs > fromMs ? toMs - 1000 : toMs)
+    : undefined;
+  const fmt = (d: Date) => formatAddedInstant(d, d.getFullYear() !== thisYear);
+  if (fromDate && toDate) return `Added ${fmt(fromDate)} – ${fmt(toDate)}`;
+  if (fromDate) return `Added from ${fmt(fromDate)}`;
+  if (toDate) return `Added until ${fmt(toDate)}`;
+  return "Added";
+}
+
 // One active filter of the list, shown as a removable chip. `updates` is
 // what its ✕ hands to updateFilters; `inPanel` marks a filter whose control
 // lives under "More filters".
@@ -243,6 +270,12 @@ function AssetList() {
   const rawCapturedTo = searchParams.get("capturedTo") || "";
   const capturedFrom = localDayStart(rawCapturedFrom) ? rawCapturedFrom : "";
   const capturedTo = localDayStart(rawCapturedTo) ? rawCapturedTo : "";
+  const rawAddedFrom = searchParams.get("addedFrom") || "";
+  const rawAddedTo = searchParams.get("addedTo") || "";
+  const addedFromDay = localDayStart(rawAddedFrom) ? rawAddedFrom : "";
+  const addedToDay = localDayStart(rawAddedTo) ? rawAddedTo : "";
+  const addedFromAPI = addedFromDay ? localDayStart(addedFromDay) : isISOInstant(rawAddedFrom) ? rawAddedFrom : undefined;
+  const addedToAPI = addedToDay ? localDayStart(addedToDay, 1) : isISOInstant(rawAddedTo) ? rawAddedTo : undefined;
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const label = searchParams.get("label") || "";
@@ -372,6 +405,8 @@ function AssetList() {
     person: person || undefined,
     capturedFrom: capturedFrom ? localDayStart(capturedFrom) : undefined,
     capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
+    addedFrom: addedFromAPI,
+    addedTo: addedToAPI,
     minRating: minRating || undefined,
     minQuality,
     minAltitude: minAltitude !== undefined ? Number(minAltitude) : undefined,
@@ -777,6 +812,19 @@ function AssetList() {
   const sectionIds = sectionSelection.key === selectionScope ? sectionSelection.ids : new Map<string, number[]>();
 
   // Selects or deselects every asset of one section, loaded or not.
+  const [latestIngestPending, setLatestIngestPending] = useState(false);
+  const handleLatestIngest = async () => {
+    setLatestIngestPending(true);
+    try {
+      const res = await api.latestIngest();
+      if (res.count > 0 && res.from && res.to) {
+        updateFilters({ addedFrom: res.from, addedTo: res.to });
+      }
+    } finally {
+      setLatestIngestPending(false);
+    }
+  };
+
   const selectSection = async (group: AssetGroup, select: boolean) => {
     if (!sectionParams || !groupsParams) return;
     setBusySection(group.key);
@@ -1018,6 +1066,7 @@ function AssetList() {
   addFilter(minDuration !== undefined || invalidMin, "min length", `Min length: ${minLength}`, ["minDuration"]);
   addFilter(maxDuration !== undefined || invalidMax, "max length", `Max length: ${maxLength}`, ["maxDuration"]);
   addFilter(capturedFrom || capturedTo, "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
+  addFilter(addedFromAPI || addedToAPI, "added", addedFromAPI || addedToAPI ? addedChipLabel(addedFromDay || rawAddedFrom, addedToDay || rawAddedTo) : "", ["addedFrom", "addedTo"], Boolean(addedFromDay || addedToDay));
   addFilter(location, "location", `Location: ${location}`, ["location"]);
   addFilter(person, "person", `Person: ${person}`, ["person"]);
   addFilter(tag, "tag", `Tag: ${tag}`, ["tag"], true);
@@ -1451,6 +1500,29 @@ function AssetList() {
               className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
             />
           </div>
+          {/* Added date range: whole days, both ends inclusive. */}
+          <div>
+            <label htmlFor="added-from-filter" className="block text-neutral-400 mb-1">Added from</label>
+            <input
+              id="added-from-filter"
+              type="date"
+              value={addedFromDay}
+              max={addedToDay || undefined}
+              onChange={(e) => updateFilters({ addedFrom: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="added-to-filter" className="block text-neutral-400 mb-1">Added to</label>
+            <input
+              id="added-to-filter"
+              type="date"
+              value={addedToDay}
+              min={addedFromDay || undefined}
+              onChange={(e) => updateFilters({ addedTo: e.target.value })}
+              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
 
           <div className="w-44">
             <label htmlFor="location-filter" className="block text-neutral-400 mb-1">Location</label>
@@ -1537,6 +1609,14 @@ function AssetList() {
             />
             <AssetViewControls view={view} onViewChange={changeView} rowHeight={rowHeight} onRowHeightChange={changeRowHeight} />
           </div>
+          <button
+            type="button"
+            disabled={latestIngestPending}
+            onClick={handleLatestIngest}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+          >
+            {latestIngestPending ? "Loading…" : "Latest ingest"}
+          </button>
           <button
             type="button"
             onClick={() => setPanelOpen((open) => !open)}

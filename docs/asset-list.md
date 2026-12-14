@@ -2,6 +2,20 @@
 
 The list has a table and a grid view, see "Asset list views" below.
 
+## Filtering by when assets were added
+
+`GET /api/v1/assets` (and bulk, groups, stacks, map points, MCP `search_assets`,
+and saved collections) accept `addedFrom` and `addedTo` as RFC 3339 instants
+bounding `media_nodes.created_at` (`indexedAtUnix`) as a half-open range
+`[addedFrom, addedTo)`.
+
+`GET /api/v1/assets/latest-ingest` returns `{from, to, count}` for the newest
+ingest burst: starting at the newest `created_at` among live nodes that are not
+folded companions (`companion_nodes`), it walks back while the gap to the next
+older node is at most 30 minutes (`latestIngestMaxGap`). When no assets exist,
+it returns `{count: 0}` rather than an error. The **Latest ingest** button in
+the asset list's filter bar applies that window as `addedFrom` / `addedTo`.
+
 ## Fields per asset
 
 Besides the asset's own record, each entry of `GET /api/v1/assets` (and of

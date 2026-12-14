@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useJobs, useCancelJob, useStorageLocations, useUploads, useImports } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatBytes } from "../lib/formatBytes";
@@ -15,6 +15,27 @@ function formatISOTime(iso?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString();
+}
+
+function addedWindowHref(fromMs: number, toMs: number): string | null {
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs <= 0 || toMs <= 0) return null;
+  const endMs = toMs >= fromMs ? toMs + 1000 : fromMs + 1000;
+  const qs = new URLSearchParams({
+    addedFrom: new Date(fromMs).toISOString(),
+    addedTo: new Date(endMs).toISOString(),
+  });
+  return `/assets?${qs.toString()}`;
+}
+
+function importAssetsHref(startedAt: string, updatedAt: string): string | null {
+  return addedWindowHref(Date.parse(startedAt), Date.parse(updatedAt));
+}
+
+function jobAssetsHref(job: Pick<ScanJob, "startedAt" | "finishedAt" | "updatedAt">): string | null {
+  if (!job.startedAt) return null;
+  const endUnix = job.finishedAt || job.updatedAt;
+  if (!endUnix) return null;
+  return addedWindowHref(job.startedAt * 1000, endUnix * 1000);
 }
 
 const importStateBadge: Record<AgentImportState, string> = {
@@ -242,10 +263,23 @@ export default function IngestJobsPage() {
                         </span>
                       )}
                     </div>
-                    <div className="font-mono text-neutral-400 whitespace-nowrap">
-                      {imp.filesDone} / {imp.filesTotal} files
-                      {imp.filesFailed > 0 ? ` · ${imp.filesFailed} failed` : ""}
-                      {imp.filesQueued > 0 ? ` · ${imp.filesQueued} queued` : ""}
+                    <div className="flex items-center gap-3 font-mono text-neutral-400 whitespace-nowrap">
+                      <span>
+                        {imp.filesDone} / {imp.filesTotal} files
+                        {imp.filesFailed > 0 ? ` · ${imp.filesFailed} failed` : ""}
+                        {imp.filesQueued > 0 ? ` · ${imp.filesQueued} queued` : ""}
+                      </span>
+                      {(() => {
+                        const href = importAssetsHref(imp.startedAt, imp.updatedAt);
+                        return href ? (
+                          <Link
+                            to={href}
+                            className="font-sans text-indigo-400 hover:text-indigo-300 hover:underline"
+                          >
+                            Show assets
+                          </Link>
+                        ) : null;
+                      })()}
                     </div>
                   </div>
 
@@ -519,22 +553,35 @@ export default function IngestJobsPage() {
                       <td className="py-2.5 px-4 font-mono text-red-400 max-w-xs truncate">
                         {j.lastError || "—"}
                       </td>
-                      <td className="py-2.5 px-4 text-right">
-                        {/* A tag suggestion or capture-time backfill job is not a scan: it cannot be cancelled here. */}
-                        {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" && j.kind !== "CAPTURE_TZ_BACKFILL" ? (
-                          <button
-                            type="button"
-                            disabled={cancelMutation.isPending}
-                            onClick={() => openCancelDialog(j)}
-                            aria-label={`Cancel job #${j.id}`}
-                            className="rounded bg-red-950/60 border border-red-800/80 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900/80 disabled:opacity-50 transition-colors"
-                            title="Cancel this running scan job"
-                          >
-                            {cancelMutation.isPending && cancelTarget?.id === j.id ? "Cancelling…" : "Cancel"}
-                          </button>
-                        ) : (
-                          <span className="text-neutral-600">—</span>
-                        )}
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {(() => {
+                            const href = jobAssetsHref(j);
+                            return href ? (
+                              <Link
+                                to={href}
+                                className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 hover:underline"
+                              >
+                                Show assets
+                              </Link>
+                            ) : null;
+                          })()}
+                          {/* A tag suggestion or capture-time backfill job is not a scan: it cannot be cancelled here. */}
+                          {j.state === "RUNNING" && j.kind !== "TAG_SUGGESTIONS" && j.kind !== "CAPTURE_TZ_BACKFILL" ? (
+                            <button
+                              type="button"
+                              disabled={cancelMutation.isPending}
+                              onClick={() => openCancelDialog(j)}
+                              aria-label={`Cancel job #${j.id}`}
+                              className="rounded bg-red-950/60 border border-red-800/80 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900/80 disabled:opacity-50 transition-colors"
+                              title="Cancel this running scan job"
+                            >
+                              {cancelMutation.isPending && cancelTarget?.id === j.id ? "Cancelling…" : "Cancel"}
+                            </button>
+                          ) : !jobAssetsHref(j) ? (
+                            <span className="text-neutral-600">—</span>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );

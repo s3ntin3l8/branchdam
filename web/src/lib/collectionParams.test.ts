@@ -57,6 +57,8 @@ describe("collectionHref", () => {
       uploadedByUserId: 2,
       capturedFrom: new Date(2025, 5, 1).toISOString(),
       capturedTo: new Date(2025, 6, 1).toISOString(),
+      addedFrom: "2025-06-15T10:00:00.000Z",
+      addedTo: "2025-06-15T12:00:00.000Z",
       minRating: 4,
       minQuality: 73,
       hasMetadataConflicts: true,

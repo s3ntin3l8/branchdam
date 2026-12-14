@@ -691,6 +691,10 @@ type Querier interface {
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
 	// The worker's backoff reads the attempt count before recording the next.
 	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)
+	// Returns the newest ingest burst among live nodes that are not folded
+	// companions (companion_nodes): walks back from the newest created_at
+	// while the gap to the next older node is at most max_gap_seconds.
+	GetLatestIngestBurst(ctx context.Context, maxGapSeconds int64) (GetLatestIngestBurstRow, error)
 	GetLatestJobByKind(ctx context.Context, kind string) (ScanJob, error)
 	// Retrieves the most recent media node at a given path, including archived rows.
 	GetLatestNodeByPath(ctx context.Context, filePath string) (MediaNode, error)

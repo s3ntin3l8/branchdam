@@ -487,6 +487,8 @@ type ListLocationPointsInput struct {
 	Person               string        `query:"person" maxLength:"128"`
 	CapturedFrom         string        `query:"capturedFrom" maxLength:"64"`
 	CapturedTo           string        `query:"capturedTo" maxLength:"64"`
+	AddedFrom            string        `query:"addedFrom" maxLength:"64"`
+	AddedTo              string        `query:"addedTo" maxLength:"64"`
 	MinRating            int64         `query:"minRating" default:"0" minimum:"0" maximum:"5"`
 	Label                string        `query:"label" maxLength:"64"`
 	Undescribed          bool          `query:"undescribed"`
@@ -519,6 +521,8 @@ func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
 		Person:               in.Person,
 		CapturedFrom:         in.CapturedFrom,
 		CapturedTo:           in.CapturedTo,
+		AddedFrom:            in.AddedFrom,
+		AddedTo:              in.AddedTo,
 		MinRating:            in.MinRating,
 		Label:                in.Label,
 		Undescribed:          in.Undescribed,

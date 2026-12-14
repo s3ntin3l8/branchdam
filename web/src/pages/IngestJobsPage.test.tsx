@@ -350,4 +350,77 @@ describe("IngestJobsPage: agent imports", () => {
     });
     expect(container.firstElementChild).not.toHaveClass("max-w-6xl");
   });
+
+  it("links each scan job and agent import to /assets filtered by its time window", async () => {
+    const startedUnix = 1765663200; // 2025-12-13T22:00:00Z
+    const finishedUnix = 1765666800; // 2025-12-13T23:00:00Z
+    const updatedUnix = 1765665000; // 2025-12-13T22:30:00Z
+    vi.mocked(api.listJobs).mockResolvedValueOnce({
+      jobs: [
+        {
+          id: 201,
+          kind: "FULL_SCAN",
+          state: "COMPLETED",
+          startedAt: startedUnix,
+          finishedAt: finishedUnix,
+          updatedAt: finishedUnix,
+          filesSeen: 10,
+          filesHashed: 10,
+          filesDuplicate: 0,
+          filesFailed: 0,
+          edgesCreated: 1,
+        },
+        {
+          id: 202,
+          kind: "INCREMENTAL",
+          state: "RUNNING",
+          startedAt: startedUnix,
+          updatedAt: updatedUnix,
+          filesSeen: 5,
+          filesHashed: 3,
+          filesDuplicate: 0,
+          filesFailed: 0,
+          edgesCreated: 0,
+        },
+      ],
+      total: 2,
+    });
+    vi.mocked(api.listImports).mockResolvedValueOnce({
+      imports: [
+        {
+          runId: "run-link",
+          agentId: "laptop-1",
+          device: "Field Laptop",
+          source: "/Volumes/CARD",
+          state: "running",
+          startedAt: "2026-12-13T22:00:00.000Z",
+          updatedAt: "2026-12-13T22:30:00.000Z",
+          stalled: false,
+          filesDone: 3,
+          filesTotal: 10,
+          filesFailed: 0,
+          filesQueued: 7,
+          bytesDone: 1024,
+          bytesTotal: 4096,
+        },
+      ],
+    });
+
+    renderWithClient(<IngestJobsPage />);
+
+    const links = await screen.findAllByRole("link", { name: "Show assets" });
+    expect(links).toHaveLength(3);
+
+    const impParams = new URL(links[0].getAttribute("href")!, "http://test.local").searchParams;
+    expect(impParams.get("addedFrom")).toBe("2026-12-13T22:00:00.000Z");
+    expect(impParams.get("addedTo")).toBe("2026-12-13T22:30:01.000Z");
+
+    const completedParams = new URL(links[1].getAttribute("href")!, "http://test.local").searchParams;
+    expect(completedParams.get("addedFrom")).toBe(new Date(startedUnix * 1000).toISOString());
+    expect(completedParams.get("addedTo")).toBe(new Date((finishedUnix + 1) * 1000).toISOString());
+
+    const runningParams = new URL(links[2].getAttribute("href")!, "http://test.local").searchParams;
+    expect(runningParams.get("addedFrom")).toBe(new Date(startedUnix * 1000).toISOString());
+    expect(runningParams.get("addedTo")).toBe(new Date((updatedUnix + 1) * 1000).toISOString());
+  });
 });

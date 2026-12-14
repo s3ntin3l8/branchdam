@@ -39,6 +39,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -133,6 +135,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -334,6 +338,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -430,6 +436,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -587,6 +595,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -681,6 +691,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -779,6 +791,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -873,6 +887,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -970,6 +986,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -1064,6 +1082,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -1152,6 +1172,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -1264,6 +1286,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -1462,6 +1486,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -1576,6 +1602,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -1730,6 +1758,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -1842,6 +1872,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -1928,6 +1960,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -2040,6 +2074,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -2133,6 +2169,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -2245,6 +2283,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -3413,6 +3453,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -3507,6 +3549,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -3607,6 +3651,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('location') AS TEXT) AS location_query,
                    CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
                    CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('added_from') AS INTEGER) AS added_from,
+                   CAST(sqlc.narg('added_to') AS INTEGER) AS added_to,
                    CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
                    CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
                    CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
@@ -3719,6 +3765,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   -- without a capture time never matches a range.
   AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
   AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
   -- rating and label are the effective values (asset_fields: a user
   -- value outranks the file's own XMP:Rating / XMP:Label).
   AND (p.min_rating IS NULL OR EXISTS (
@@ -3785,3 +3833,31 @@ CROSS JOIN media_nodes AS n ON n.id = walk.node_id
 WHERE walk.node_id <> walk.root_id
 ORDER BY walk.root_id, n.captured_at_corrected_unix IS NULL,
          n.captured_at_corrected_unix, n.id;
+
+-- name: GetLatestIngestBurst :one
+-- Returns the newest ingest burst among live nodes that are not folded
+-- companions (companion_nodes): walks back from the newest created_at
+-- while the gap to the next older node is at most max_gap_seconds.
+WITH ordered AS (
+    SELECT media_nodes.created_at AS created_at,
+           LAG(media_nodes.created_at) OVER (ORDER BY media_nodes.created_at DESC, media_nodes.id DESC) AS prev_created_at
+    FROM media_nodes
+    WHERE lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+      AND superseded_by IS NULL
+      AND NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND EXISTS (SELECT 1 FROM companion_nodes AS comp
+                           JOIN media_nodes pn ON pn.id = comp.parent_id
+                           WHERE comp.node_id = media_nodes.id
+                             AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN')))
+),
+grouped AS (
+    SELECT created_at,
+           SUM(CASE WHEN prev_created_at IS NOT NULL AND (prev_created_at - created_at) > CAST(sqlc.arg('max_gap_seconds') AS INTEGER) THEN 1 ELSE 0 END)
+               OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS burst_id
+    FROM ordered
+)
+SELECT CAST(COALESCE(MIN(created_at), 0) AS INTEGER) AS min_created_at,
+       CAST(COALESCE(MAX(created_at), 0) AS INTEGER) AS max_created_at,
+       COUNT(*) AS node_count
+FROM grouped
+WHERE burst_id = 0;

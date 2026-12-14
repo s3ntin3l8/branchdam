@@ -133,7 +133,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         // Re-probes, search index updates and clock offsets can change these totals.
         const saved = queryClient.getQueryData<{ collections: Collection[] }>(["collections"]);
         for (const { id, query } of saved?.collections ?? []) {
-          if (query.hasMetadataConflicts || query.smart || query.q || query.capturedFrom || query.capturedTo) {
+          if (query.hasMetadataConflicts || query.smart || query.q || query.capturedFrom || query.capturedTo || query.addedFrom || query.addedTo) {
             void queryClient.invalidateQueries({ queryKey: ["collection-count", id] });
           }
         }
