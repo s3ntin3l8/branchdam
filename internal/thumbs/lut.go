@@ -179,35 +179,54 @@ func parseTriple(fields []string) ([3]float64, error) {
 	return out, nil
 }
 
-// normalizeCubeLUT strips any leading UTF-8 BOM and moves any
-// LUT_3D_INPUT_RANGE directive that appears after LUT_3D_SIZE to immediately
-// before LUT_3D_SIZE. FFmpeg's lut3d parser scans for LUT_3D_SIZE at the start
-// of a line (so a BOM on that line breaks parsing) and only skips TITLE /
-// DOMAIN_* after LUT_3D_SIZE (so a post-size LUT_3D_INPUT_RANGE, as written by
-// DaVinci Resolve, is misparsed as an RGB row).
+// normalizeCubeLUT strips any leading UTF-8 BOM, trims surrounding whitespace
+// from directive keyword lines, and moves any LUT_3D_INPUT_RANGE directive
+// that appears after LUT_3D_SIZE to immediately before LUT_3D_SIZE. FFmpeg's
+// lut3d parser scans for keywords at the start of a line (so a BOM or leading
+// whitespace breaks parsing) and only skips TITLE / DOMAIN_* after
+// LUT_3D_SIZE (so a post-size LUT_3D_INPUT_RANGE, as written by DaVinci
+// Resolve, is misparsed as an RGB row).
 func normalizeCubeLUT(data []byte) []byte {
 	stripped := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	lines := strings.Split(string(stripped), "\n")
 	sizeIdx := -1
+	changed := false
 	var postSizeRanges []int
 	for i, rawLine := range lines {
-		fields := strings.Fields(strings.TrimSpace(rawLine))
+		trimmed := strings.TrimSpace(rawLine)
+		fields := strings.Fields(trimmed)
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
 			continue
 		}
 		switch fields[0] {
+		case "TITLE", "DOMAIN_MIN", "DOMAIN_MAX":
+			if rawLine != trimmed {
+				lines[i] = trimmed
+				changed = true
+			}
 		case "LUT_3D_SIZE":
+			if rawLine != trimmed {
+				lines[i] = trimmed
+				changed = true
+			}
 			if sizeIdx == -1 {
 				sizeIdx = i
 			}
 		case "LUT_3D_INPUT_RANGE":
+			if rawLine != trimmed {
+				lines[i] = trimmed
+				changed = true
+			}
 			if sizeIdx != -1 && i > sizeIdx {
 				postSizeRanges = append(postSizeRanges, i)
 			}
 		}
 	}
 	if len(postSizeRanges) == 0 {
-		return stripped
+		if !changed {
+			return stripped
+		}
+		return []byte(strings.Join(lines, "\n"))
 	}
 	skip := make(map[int]bool, len(postSizeRanges))
 	for _, idx := range postSizeRanges {

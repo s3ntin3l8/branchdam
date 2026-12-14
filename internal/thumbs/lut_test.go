@@ -100,6 +100,37 @@ func TestValidateCubeLUT(t *testing.T) {
 		}
 	})
 
+	t.Run("indented directives trimmed for ffmpeg", func(t *testing.T) {
+		indented := "  TITLE \"Indented\"\n  DOMAIN_MIN 0 0 0\n  DOMAIN_MAX 1 1 1\n  LUT_3D_SIZE 2\n  LUT_3D_INPUT_RANGE 0.0 1.0\n" +
+			strings.Repeat("0.5 0.5 0.5\n", 8)
+		if err := ValidateCubeLUT([]byte(indented)); err != nil {
+			t.Fatalf("ValidateCubeLUT indented: %v", err)
+		}
+		norm := string(normalizeCubeLUT([]byte(indented)))
+		for _, kw := range []string{"TITLE", "DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_SIZE", "LUT_3D_INPUT_RANGE"} {
+			if !strings.Contains(norm, "\n"+kw+" ") && !strings.HasPrefix(norm, kw+" ") {
+				t.Errorf("expected %s at start of line in normalized cube, got:\n%s", kw, norm)
+			}
+		}
+		// Also test indented directives without post-size LUT_3D_INPUT_RANGE.
+		indentedNoRange := "  LUT_3D_SIZE 2\n" + strings.Repeat("0.5 0.5 0.5\n", 8)
+		normNoRange := string(normalizeCubeLUT([]byte(indentedNoRange)))
+		if !strings.HasPrefix(normNoRange, "LUT_3D_SIZE 2\n") {
+			t.Errorf("expected trimmed LUT_3D_SIZE without post-size range, got:\n%s", normNoRange)
+		}
+		if ffmpegPath, err := exec.LookPath("ffmpeg"); err == nil {
+			cubePath := filepath.Join(t.TempDir(), "indented.cube")
+			if err := os.WriteFile(cubePath, []byte(norm), 0o600); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			outImg := filepath.Join(t.TempDir(), "out.jpg")
+			cmd := exec.Command(ffmpegPath, "-y", "-f", "lavfi", "-i", "color=c=gray:s=16x16:d=0.1", "-vf", "lut3d=file="+cubePath, "-frames:v", "1", outImg)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("ffmpeg lut3d failed on normalized indented cube: %v\n%s", err, out)
+			}
+		}
+	})
+
 	t.Run("invalid LUT_3D_INPUT_RANGE", func(t *testing.T) {
 		for _, header := range []string{
 			"LUT_3D_INPUT_RANGE 0.0\n",
