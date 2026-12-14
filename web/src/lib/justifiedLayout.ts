@@ -26,7 +26,8 @@ export interface LayoutTile {
   top?: number;
 }
 
-export const rowHeight = (tiles: LayoutTile[]) => Math.max(...tiles.map((t) => (t.top ?? 0) + t.height));
+// 0 for an empty row.
+export const rowHeight = (tiles: LayoutTile[]) => Math.max(0, ...tiles.map((t) => (t.top ?? 0) + t.height));
 
 export function clampAspect(aspect: number | undefined): number {
   if (!aspect || !Number.isFinite(aspect) || aspect <= 0) return DEFAULT_ASPECT;

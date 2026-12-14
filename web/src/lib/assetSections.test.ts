@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetGroup } from "../api/types";
-import { anchorAt, anchorPosition, layoutSections, scrubberMarks, sectionName, sectionTitle } from "./assetSections";
+import { anchorAt, anchorPosition, layoutSections, navigateSectionRows, scrubberMarks, sectionName, sectionTitle } from "./assetSections";
 import { rowHeight } from "./justifiedLayout";
 
 const group = (key: string, offset: number, count: number): AssetGroup => ({ key, label: key, offset, count });
@@ -91,6 +91,17 @@ describe("layoutSections with an expanded tile", () => {
     const anchor = anchorAt(boxes, y)!;
     expect(anchor.index).toBe(row.tiles[0].index);
     expect(anchorPosition(boxes, anchor)).toBeCloseTo(y, 6);
+  });
+
+  it("moves up and down through the band by the listed index", () => {
+    const { boxes } = layoutSections(groups, new Map(), shape, new Map(), { key: "b", index: 4 });
+    const rows = boxes[1].rows;
+    const band = rows.findIndex((r) => r.tiles.some((t) => t.left !== undefined));
+    // As indices in the whole list; section b starts at 30.
+    const listed = (row: number) => rows[row].tiles.map((t) => 30 + t.index);
+    const down = (from: number) => navigateSectionRows(boxes, 4, from, "ArrowDown", 500).index;
+    expect(listed(band)).toContain(down(listed(band - 1)[0]));
+    expect(listed(band + 1)).toContain(down(34));
   });
 });
 
