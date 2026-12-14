@@ -289,7 +289,7 @@ export function Layout() {
           {fullWidth ? (
             <Outlet />
           ) : (
-            <div data-testid="page-width-cap" className="mx-auto w-full max-w-screen-2xl">
+            <div data-testid="page-width-cap" className="mx-auto grid min-h-full w-full max-w-screen-2xl grid-cols-1">
               <Outlet />
             </div>
           )}

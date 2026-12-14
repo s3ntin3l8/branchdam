@@ -2,6 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { compile } from "tailwindcss";
 import { Layout } from "./App";
 
 vi.mock("./hooks/useEventStream", () => ({
@@ -306,8 +310,24 @@ describe("Layout page width cap", () => {
   it("caps and centres page content at 1536 px (max-w-screen-2xl) by default", () => {
     renderWithHandle("/jobs");
     const cap = screen.getByTestId("page-width-cap");
-    expect(cap).toHaveClass("mx-auto", "w-full", "max-w-screen-2xl");
+    expect(cap).toHaveClass("mx-auto", "grid", "min-h-full", "w-full", "max-w-screen-2xl", "grid-cols-1");
     expect(cap).toContainElement(screen.getByText("page body"));
+  });
+
+  it("compiles max-w-screen-2xl to 96rem (1536 px) in the app stylesheet", async () => {
+    const stylesDir = join(dirname(fileURLToPath(import.meta.url)), "styles");
+    const entryCss = readFileSync(join(stylesDir, "index.css"), "utf8");
+    const twDir = dirname(fileURLToPath(import.meta.resolve("tailwindcss/package.json")));
+    const compiler = await compile(entryCss, {
+      base: stylesDir,
+      loadStylesheet: async (id, base) => {
+        const path = id === "tailwindcss" ? join(twDir, "index.css") : resolve(base, id);
+        return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+      },
+    });
+    const compiled = compiler.build(["max-w-screen-2xl"]);
+    expect(compiled).toMatch(/--breakpoint-2xl:\s*96rem\s*;/);
+    expect(compiled).toMatch(/\.max-w-screen-2xl\s*\{[^}]*max-width:\s*var\(--breakpoint-2xl\)/);
   });
 
   it("omits the width cap when the matched route sets handle.fullWidth", () => {
