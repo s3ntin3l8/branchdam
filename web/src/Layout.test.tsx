@@ -2,6 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { compile } from "tailwindcss";
 import { Layout } from "./App";
 
 vi.mock("./hooks/useEventStream", () => ({
@@ -275,5 +279,60 @@ describe("Layout people navigation entry", () => {
     visible.mockReturnValue(false);
     renderLayout({ kind: "user", authenticated: true, isAdmin: false });
     expect(screen.queryByRole("link", { name: "People" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Layout page width cap", () => {
+  function renderWithHandle(path: string, handle?: { fullWidth?: boolean }) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    (useMe as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { kind: "user", authenticated: true, isAdmin: true },
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <Layout />,
+          children: [
+            { path: path.slice(1), element: <div>page body</div>, handle },
+          ],
+        },
+      ],
+      { initialEntries: [path] },
+    );
+    return render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("caps and centres page content at 1536 px (max-w-screen-2xl) by default", () => {
+    renderWithHandle("/jobs");
+    const cap = screen.getByTestId("page-width-cap");
+    expect(cap).toHaveClass("mx-auto", "grid", "min-h-full", "w-full", "max-w-screen-2xl", "grid-cols-1");
+    expect(cap).toContainElement(screen.getByText("page body"));
+  });
+
+  it("compiles max-w-screen-2xl to 96rem (1536 px) in the app stylesheet", async () => {
+    const stylesDir = join(dirname(fileURLToPath(import.meta.url)), "styles");
+    const entryCss = readFileSync(join(stylesDir, "index.css"), "utf8");
+    const twDir = dirname(fileURLToPath(import.meta.resolve("tailwindcss/package.json")));
+    const compiler = await compile(entryCss, {
+      base: stylesDir,
+      loadStylesheet: async (id, base) => {
+        const path = id === "tailwindcss" ? join(twDir, "index.css") : resolve(base, id);
+        return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+      },
+    });
+    const compiled = compiler.build(["max-w-screen-2xl"]);
+    expect(compiled).toMatch(/--breakpoint-2xl:\s*96rem\s*;/);
+    expect(compiled).toMatch(/\.max-w-screen-2xl\s*\{[^}]*max-width:\s*var\(--breakpoint-2xl\)/);
+  });
+
+  it("omits the width cap when the matched route sets handle.fullWidth", () => {
+    renderWithHandle("/assets", { fullWidth: true });
+    expect(screen.queryByTestId("page-width-cap")).not.toBeInTheDocument();
+    expect(screen.getByText("page body")).toBeInTheDocument();
   });
 });

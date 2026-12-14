@@ -873,7 +873,7 @@ export default function StorageHealthPage() {
 
   return (
     <DirtyFormContext.Provider value={dirtyContextValue}>
-      <div className="p-6 space-y-8 max-w-6xl">
+      <div className="p-6 space-y-8">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-neutral-100">Storage Health</h1>

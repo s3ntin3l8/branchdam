@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Navigate, NavLink, Outlet, useLocation, useMatches, useNavigate } from "react-router";
+import type { RouteHandle } from "./router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEventStream } from "./hooks/useEventStream";
 import { useMe, useUnlinkedCount, useConfig, usePeopleNavVisible } from "./hooks/queries";
@@ -66,8 +67,12 @@ export function Layout() {
   const meQuery = useMe();
   const me = meQuery.data;
   const location = useLocation();
+  const matches = useMatches();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const fullWidth = matches.some(
+    (match) => (match.handle as RouteHandle | undefined)?.fullWidth === true,
+  );
 
   // Below the md breakpoint the sidebar collapses behind a menu button in
   // a top bar and opens as a drawer over the page. It closes on navigation
@@ -281,7 +286,13 @@ export function Layout() {
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
         <ErrorBoundary>
-          <Outlet />
+          {fullWidth ? (
+            <Outlet />
+          ) : (
+            <div data-testid="page-width-cap" className="mx-auto grid min-h-full w-full max-w-screen-2xl grid-cols-1">
+              <Outlet />
+            </div>
+          )}
         </ErrorBoundary>
       </main>
     </div>

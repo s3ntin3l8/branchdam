@@ -969,4 +969,14 @@ describe("StorageHealthPage: pending restart", () => {
     expect(await screen.findByText("PENDING RESTART")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restart to apply" })).toBeInTheDocument();
   });
+
+  it("uses the full available width without a max-w-6xl cap on its root", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+    });
+    const { container } = renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Storage Health" })).toBeInTheDocument());
+    expect(container.firstElementChild).not.toHaveClass("max-w-6xl");
+  });
 });
