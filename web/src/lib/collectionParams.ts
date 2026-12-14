@@ -7,7 +7,7 @@ import { localDayStart } from "./fileMetadata";
 
 const STRING_KEYS = ["q", "smart", "tag", "person", "location", "label", "cameraMake", "cameraModel", "graphStatus", "lifecycleState"] as const;
 
-function positiveInt(raw: string | null): number | undefined {
+export function positiveInt(raw: string | null): number | undefined {
   if (!raw) return undefined;
   const n = Number(raw);
   return Number.isInteger(n) && n > 0 ? n : undefined;

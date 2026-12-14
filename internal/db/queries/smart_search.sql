@@ -177,6 +177,142 @@ WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
                     AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY f.fid;
 
+-- name: ListMediaNodeIDsSearchUnstacked :many
+-- Unstacked variant of ListMediaNodeIDsSearch (stack=false): avoids
+-- materializing the filtered CTE when version folding is off.
+WITH
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1
+)
+SELECT media_nodes.id
+FROM media_nodes
+CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
+                   CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
+                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query,
+                   CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
+                   CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('fps') AS REAL) AS fps_query,
+                   CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
+                   CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
+                   CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('frame_kind') AS TEXT) AS frame_kind,
+                   CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
+                   CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
+                   CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
+    LIMIT -1
+) AS h ON h.rid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
+WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+  AND superseded_by IS NULL
+  AND (EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND EXISTS (SELECT 1 FROM companion_nodes AS comp
+                           JOIN media_nodes pn ON pn.id = comp.parent_id
+                           WHERE comp.node_id = media_nodes.id
+                             AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))
+  AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
+  AND (p.tag_query IS NULL OR EXISTS (
+       SELECT 1 FROM asset_tags
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
+ORDER BY media_nodes.id;
+
 -- name: ListMediaNodeIDsFiltered :many
 -- Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
@@ -367,6 +503,151 @@ WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
                   WHERE ve.node_id = f.fid
                     AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY f.fid;
+
+-- name: ListMediaNodeIDsFilteredUnstacked :many
+-- Unstacked variant of ListMediaNodeIDsFiltered (stack=false): avoids
+-- materializing the filtered CTE when version folding is off.
+WITH
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
+    LIMIT -1
+)
+SELECT media_nodes.id
+FROM media_nodes
+CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
+                   CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
+                   CAST(sqlc.narg('tag') AS TEXT) AS tag_query,
+                   CAST(sqlc.narg('person') AS TEXT) AS person_query,
+                   CAST(sqlc.narg('location') AS TEXT) AS location_query,
+                   CAST(sqlc.narg('captured_from') AS INTEGER) AS captured_from,
+                   CAST(sqlc.narg('captured_to') AS INTEGER) AS captured_to,
+                   CAST(sqlc.narg('min_rating') AS INTEGER) AS min_rating,
+                   CAST(sqlc.narg('min_quality') AS REAL) AS min_quality,
+                   CAST(sqlc.narg('min_altitude') AS REAL) AS min_altitude,
+                   CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
+                   CAST(sqlc.narg('label') AS TEXT) AS label_query,
+                   CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('fps') AS REAL) AS fps_query,
+                   CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
+                   CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
+                   CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
+                   CAST(sqlc.arg('hand_picked_only') AS BOOLEAN) AS hand_picked_only,
+                   CAST(sqlc.narg('media_extensions') AS TEXT) AS media_extensions,
+                   CAST(sqlc.narg('frame_kind') AS TEXT) AS frame_kind,
+                   CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
+                   CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
+                   CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
+    LIMIT -1
+) AS h ON h.rid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
+WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
+  AND media_nodes.superseded_by IS NULL
+  AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+        AND (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+             OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (media_nodes.lifecycle_state = sqlc.narg('lifecycle_state')
+       OR (sqlc.narg('lifecycle_state') IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = sqlc.narg('camera_make') OR sqlc.narg('camera_make') IS NULL)
+  AND (media_nodes.camera_model = sqlc.narg('camera_model') OR sqlc.narg('camera_model') IS NULL)
+  AND (media_nodes.graph_status = sqlc.narg('graph_status') OR sqlc.narg('graph_status') IS NULL)
+  AND (media_nodes.storage_location_id = sqlc.narg('storage_location_id') OR sqlc.narg('storage_location_id') IS NULL)
+  AND (media_nodes.uploaded_by_user_id = sqlc.narg('uploaded_by_user_id') OR sqlc.narg('uploaded_by_user_id') IS NULL)
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND EXISTS (SELECT 1 FROM companion_nodes AS comp
+                           JOIN media_nodes pn ON pn.id = comp.parent_id
+                           WHERE comp.node_id = media_nodes.id
+                             AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))
+  AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
+  AND (p.tag_query IS NULL OR EXISTS (
+       SELECT 1 FROM asset_tags
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  AND (p.person_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+       AND node_people.person_name = p.person_query))
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
+ORDER BY media_nodes.id;
 
 -- name: ListClipScanCandidates :many
 -- Nodes the smart-search worker still has to embed, in node-id order after

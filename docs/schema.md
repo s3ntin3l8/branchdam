@@ -852,7 +852,13 @@ plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
 frame when present). `GET /api/v1/assets/{id}/track` serves the track as
 GeoJSON. `GET /api/v1/locations/points` reports `hasTrack` for individual
 asset pins based on whether `node_tracks` has rows for that asset. Cluster
-points report `false`. `minAltitude`/`maxAltitude` filter by the cached max altitude
+points report `false`. It also accepts the asset list's filter parameters
+(`ListAssetsInput`, minus `limit`, `offset`, `sort`, `stack`, `groupBy` and
+`tzOffsetMin`) to narrow the returned points to assets the list would
+return. Because `stack` is excluded, the filtered map is always unstacked
+(matching the unfiltered map) and can show pins for versions that the
+default stacked asset list folds into one row.
+`minAltitude`/`maxAltitude` filter by the cached max altitude
 (`DJISRT:MaxAltRel` above takeoff first, falling back to `DJISRT:MaxAltAbs`
 in metres above sea level when relative altitude is absent).
 
@@ -1289,10 +1295,12 @@ above).
   filter-targeted action (`filter`, "select all matching") applies to every asset in the
   set, folded or not.
 
-In the list queries the filtered set is the `filtered` CTE, evaluated once; the outer query
+In the stacked list queries the filtered set is the `filtered` CTE, evaluated once; the outer query
 keeps the roots. The anti-joins use `EXISTS` against the CTE on purpose: `IN (SELECT ...)`
 makes SQLite run the filters a second time, or probe the parent index once per node of the
-set, which is quadratic.
+set, which is quadratic. With `stack=false`, dedicated unstacked queries skip the `filtered`
+CTE and query `media_nodes` directly (preserving early `LIMIT` termination on the default
+`id DESC` sort).
 
 ### Archive re-path journal (migration 00078)
 

@@ -262,6 +262,81 @@ func (q *Queries) ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow
 	return items, nil
 }
 
+const listFilteredLocationsInBBox = `-- name: ListFilteredLocationsInBBox :many
+SELECT l.node_id, l.lat, l.lon,
+       EXISTS (SELECT 1 FROM node_tracks t WHERE t.node_id = l.node_id) AS has_track
+FROM json_each(?1) AS j
+JOIN node_locations l ON l.node_id = j.value
+JOIN media_nodes n ON n.id = l.node_id
+WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+  -- Companions stay off the map even when orphaned, so unlike the asset
+  -- list there is no parent liveness join on companion_nodes.
+  AND NOT (n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM companion_nodes AS comp WHERE comp.node_id = n.id))
+  AND l.lat >= ?2 AND l.lat <= ?3
+  AND (
+    (?4 <= ?5 AND l.lon >= ?4 AND l.lon <= ?5)
+    OR
+    (?4 > ?5 AND (l.lon >= ?4 OR l.lon <= ?5))
+  )
+ORDER BY l.node_id
+LIMIT ?6
+`
+
+type ListFilteredLocationsInBBoxParams struct {
+	Ids    interface{}
+	MinLat float64
+	MaxLat float64
+	MinLon interface{}
+	MaxLon interface{}
+	Lim    int64
+}
+
+type ListFilteredLocationsInBBoxRow struct {
+	NodeID   int64
+	Lat      float64
+	Lon      float64
+	HasTrack bool
+}
+
+// Same bbox, companion exclusion and ordering as ListLocationsInBBox,
+// restricted to the asset list's filtered node ids (JSON array).
+func (q *Queries) ListFilteredLocationsInBBox(ctx context.Context, arg ListFilteredLocationsInBBoxParams) ([]ListFilteredLocationsInBBoxRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFilteredLocationsInBBox,
+		arg.Ids,
+		arg.MinLat,
+		arg.MaxLat,
+		arg.MinLon,
+		arg.MaxLon,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilteredLocationsInBBoxRow{}
+	for rows.Next() {
+		var i ListFilteredLocationsInBBoxRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Lat,
+			&i.Lon,
+			&i.HasTrack,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGeotagCandidates = `-- name: ListGeotagCandidates :many
 WITH base AS (
     SELECT n.id AS node_id,

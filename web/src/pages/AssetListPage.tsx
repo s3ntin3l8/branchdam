@@ -1,5 +1,6 @@
 import { useCallback, useEffect, Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams, Link, type LinkProps } from "react-router";
+import { assetFilterQuery } from "../lib/assetQuery";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
 import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
@@ -397,6 +398,9 @@ function AssetList() {
     // there is relevance); client.listAssets sends it in that case.
     sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
   };
+  const mapEnabled = config.data?.map?.enabled === true;
+  const mapFilterQuery = assetFilterQuery({ ...filterQuery, sort: undefined, stack: undefined }).toString();
+  const showOnMapTo = mapFilterQuery ? `/map?${mapFilterQuery}` : "/map";
   const tzOffsetMin = -new Date().getTimezoneOffset();
   const sectionParams: AssetListParams | undefined = groupBy && !invalidDuration && !awaitingDefaults ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
   const groupsParams = groupBy && sectionParams ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
@@ -1240,6 +1244,14 @@ function AssetList() {
             </button>
           )}
           {!invalidDuration && <ExportMetadataMenu filterQuery={filterQuery} selectedIds={Array.from(selectedIds)} />}
+          {mapEnabled && !invalidDuration && (hasActiveFilters || Boolean(collectionId)) && (
+            <Link
+              to={showOnMapTo}
+              className="text-xs text-neutral-200 hover:text-neutral-100 border border-neutral-700 rounded px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700"
+            >
+              Show on map
+            </Link>
+          )}
           {hasActiveFilters && (
             <button
               type="button"
@@ -1985,6 +1997,9 @@ function AssetList() {
           selectAllMatching={selectAllMatching}
           canSelect={canSelect}
           onToggle={toggleRow}
+          onSelectRange={selectRange}
+          onClearSelection={clearSelection}
+          onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           sectionIds={sectionIds}
           busySection={busySection}
           onSelectSection={(group, select) => void selectSection(group, select)}

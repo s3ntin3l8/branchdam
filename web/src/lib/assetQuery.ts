@@ -1,4 +1,14 @@
-import type { AssetQueryParams } from "../api/types";
+import type { Asset, AssetQueryParams, LocationPointFilters } from "../api/types";
+import {
+  altitudeFromParams,
+  durationFromParams,
+  fpsFromParams,
+  hdrFromParams,
+  mediaTypeFromParams,
+  minQualityFromParams,
+  positiveInt,
+} from "./collectionParams";
+import { localDayStart } from "./fileMetadata";
 
 // assetFilterQuery encodes the asset list's filters (the server's
 // ListAssetsInput) as query params. The asset list sends these plus paging;
@@ -43,4 +53,134 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   // must be sent; without it "newest" is the default and stays implicit.
   if (params.sort && (params.sort !== "newest" || params.smart?.trim())) qs.set("sort", params.sort);
   return qs;
+}
+
+const ASSET_FILTER_KEYS = [
+  "collection",
+  "cameraMake",
+  "cameraModel",
+  "mediaType",
+  "minDuration",
+  "maxDuration",
+  "graphStatus",
+  "storageLocationId",
+  "lifecycleState",
+  "unlinkedOnly",
+  "includeCompanions",
+  "uploadedByUserId",
+  "q",
+  "tag",
+  "person",
+  "location",
+  "capturedFrom",
+  "capturedTo",
+  "minRating",
+  "label",
+  "undescribed",
+  "hasMetadataConflicts",
+  "minQuality",
+  "minAltitude",
+  "maxAltitude",
+  "hdr",
+  "fps",
+  "smart",
+] as const;
+
+export function parseAssetFilterParams(searchParams: URLSearchParams): LocationPointFilters {
+  const filters: LocationPointFilters = {};
+  const collection = positiveInt(searchParams.get("collection"));
+  if (collection !== undefined) filters.collection = collection;
+  const cameraMake = searchParams.get("cameraMake")?.trim();
+  if (cameraMake) filters.cameraMake = cameraMake;
+  const cameraModel = searchParams.get("cameraModel")?.trim();
+  if (cameraModel) filters.cameraModel = cameraModel;
+  const mediaType = mediaTypeFromParams(searchParams);
+  if (mediaType) filters.mediaType = mediaType;
+  const { minDuration, maxDuration, invalidRange } = durationFromParams(searchParams);
+  if (!invalidRange) {
+    if (minDuration !== undefined) filters.minDuration = minDuration;
+    if (maxDuration !== undefined) filters.maxDuration = maxDuration;
+  }
+  const graphStatus = searchParams.get("graphStatus")?.trim();
+  if (graphStatus) filters.graphStatus = graphStatus as Asset["graphStatus"];
+  const storageLocationId = positiveInt(searchParams.get("storageLocationId"));
+  if (storageLocationId !== undefined) filters.storageLocationId = storageLocationId;
+  const lifecycleState = searchParams.get("lifecycleState")?.trim();
+  if (lifecycleState) filters.lifecycleState = lifecycleState as Asset["lifecycleState"];
+  if (searchParams.get("unlinkedOnly") === "true") filters.unlinkedOnly = true;
+  if (searchParams.get("includeCompanions") === "true") filters.includeCompanions = true;
+  const uploadedByUserId = positiveInt(searchParams.get("uploadedByUserId"));
+  if (uploadedByUserId !== undefined) filters.uploadedByUserId = uploadedByUserId;
+  const q = searchParams.get("q")?.trim();
+  if (q) filters.q = q;
+  const tag = searchParams.get("tag")?.trim();
+  if (tag) filters.tag = tag;
+  const person = searchParams.get("person")?.trim();
+  if (person) filters.person = person;
+  const location = searchParams.get("location")?.trim();
+  if (location) filters.location = location;
+  const rawCapturedFrom = searchParams.get("capturedFrom")?.trim();
+  if (rawCapturedFrom) filters.capturedFrom = localDayStart(rawCapturedFrom) ?? rawCapturedFrom;
+  const rawCapturedTo = searchParams.get("capturedTo")?.trim();
+  if (rawCapturedTo) filters.capturedTo = localDayStart(rawCapturedTo, 1) ?? rawCapturedTo;
+  const minRating = positiveInt(searchParams.get("minRating"));
+  if (minRating !== undefined && minRating <= 5) filters.minRating = minRating;
+  const label = searchParams.get("label")?.trim();
+  if (label) filters.label = label;
+  if (searchParams.get("undescribed") === "true") filters.undescribed = true;
+  if (searchParams.get("hasMetadataConflicts") === "true") filters.hasMetadataConflicts = true;
+  const minQuality = minQualityFromParams(searchParams);
+  if (minQuality !== undefined) filters.minQuality = minQuality;
+  const minAltitude = altitudeFromParams(searchParams, "minAltitude");
+  if (minAltitude !== undefined) filters.minAltitude = Number(minAltitude);
+  const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
+  if (maxAltitude !== undefined) filters.maxAltitude = Number(maxAltitude);
+  const hdr = hdrFromParams(searchParams);
+  if (hdr) filters.hdr = hdr;
+  const fps = fpsFromParams(searchParams);
+  if (fps) filters.fps = fps;
+  const smart = searchParams.get("smart")?.trim();
+  if (smart) filters.smart = smart;
+  return filters;
+}
+
+export function clearAssetFilterParams(searchParams: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(searchParams);
+  for (const key of ASSET_FILTER_KEYS) {
+    next.delete(key);
+  }
+  return next;
+}
+
+// Counts active filters excluding collection (which is shown by name) and
+// grouping capturedFrom/capturedTo as one capture-date filter.
+export function countAssetFilters(filters: LocationPointFilters): number {
+  let count = 0;
+  if (filters.cameraMake) count++;
+  if (filters.cameraModel) count++;
+  if (filters.mediaType) count++;
+  if (filters.minDuration !== undefined) count++;
+  if (filters.maxDuration !== undefined) count++;
+  if (filters.graphStatus) count++;
+  if (filters.storageLocationId !== undefined) count++;
+  if (filters.lifecycleState) count++;
+  if (filters.unlinkedOnly) count++;
+  if (filters.includeCompanions) count++;
+  if (filters.uploadedByUserId !== undefined) count++;
+  if (filters.q) count++;
+  if (filters.tag) count++;
+  if (filters.person) count++;
+  if (filters.location) count++;
+  if (filters.capturedFrom || filters.capturedTo) count++;
+  if (filters.minRating !== undefined) count++;
+  if (filters.label) count++;
+  if (filters.undescribed) count++;
+  if (filters.hasMetadataConflicts) count++;
+  if (filters.minQuality !== undefined) count++;
+  if (filters.minAltitude !== undefined) count++;
+  if (filters.maxAltitude !== undefined) count++;
+  if (filters.hdr) count++;
+  if (filters.fps) count++;
+  if (filters.smart) count++;
+  return count;
 }

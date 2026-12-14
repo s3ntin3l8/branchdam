@@ -318,3 +318,26 @@ WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   )
 ORDER BY l.node_id
 LIMIT sqlc.arg('lim');
+
+-- name: ListFilteredLocationsInBBox :many
+-- Same bbox, companion exclusion and ordering as ListLocationsInBBox,
+-- restricted to the asset list's filtered node ids (JSON array).
+SELECT l.node_id, l.lat, l.lon,
+       EXISTS (SELECT 1 FROM node_tracks t WHERE t.node_id = l.node_id) AS has_track
+FROM json_each(sqlc.arg('ids')) AS j
+JOIN node_locations l ON l.node_id = j.value
+JOIN media_nodes n ON n.id = l.node_id
+WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+  -- Companions stay off the map even when orphaned, so unlike the asset
+  -- list there is no parent liveness join on companion_nodes.
+  AND NOT (n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+           AND EXISTS (SELECT 1 FROM companion_nodes AS comp WHERE comp.node_id = n.id))
+  AND l.lat >= sqlc.arg('min_lat') AND l.lat <= sqlc.arg('max_lat')
+  AND (
+    (sqlc.arg('min_lon') <= sqlc.arg('max_lon') AND l.lon >= sqlc.arg('min_lon') AND l.lon <= sqlc.arg('max_lon'))
+    OR
+    (sqlc.arg('min_lon') > sqlc.arg('max_lon') AND (l.lon >= sqlc.arg('min_lon') OR l.lon <= sqlc.arg('max_lon')))
+  )
+ORDER BY l.node_id
+LIMIT sqlc.arg('lim');

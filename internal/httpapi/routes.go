@@ -1202,16 +1202,27 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 	var ids []int64
 	var err error
 	if !f.hasFilters() {
-		ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, sqlcgen.ListMediaNodeIDsSearchParams{
+		params := sqlcgen.ListMediaNodeIDsSearchParams{
 			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
-		})
+		}
+		if !f.stack {
+			ids, err = s.db.Reader.ListMediaNodeIDsSearchUnstacked(ctx, sqlcgen.ListMediaNodeIDsSearchUnstackedParams{
+				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+			})
+		} else {
+			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, params)
+		}
 	} else {
-		ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
+		params := sqlcgen.ListMediaNodeIDsFilteredParams{
 			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
@@ -1220,7 +1231,20 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
-		})
+		}
+		if !f.stack {
+			ids, err = s.db.Reader.ListMediaNodeIDsFilteredUnstacked(ctx, sqlcgen.ListMediaNodeIDsFilteredUnstackedParams{
+				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
+				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
+				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+			})
+		} else {
+			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, params)
+		}
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list asset ids", err)
@@ -1249,6 +1273,22 @@ func splitIDs(ids, picked []int64) (rest, in []int64) {
 	return rest, in
 }
 
+func collectPageRows[R any](rows []R, unpack func(R) (sqlcgen.MediaNode, string, int64)) ([]sqlcgen.MediaNode, map[int64]pageColumns) {
+	nodes := make([]sqlcgen.MediaNode, len(rows))
+	columns := make(map[int64]pageColumns, len(rows))
+	for i, r := range rows {
+		n, disp, preview := unpack(r)
+		nodes[i] = n
+		columns[n.ID] = pageColumns{display: disp, previewNodeID: preview}
+	}
+	return nodes, columns
+}
+
+// isDefaultIDDescSort reports whether f's ORDER BY reduces to media_nodes.id DESC.
+func (f assetFilters) isDefaultIDDescSort() bool {
+	return f.groupBy == "" && !f.ftsQuery.Valid && (f.sortKey == "" || f.sortKey == "newest")
+}
+
 // listAssetPage runs one page of the asset list query for f, in the list's
 // order. It is the list handler's only definition of "the filtered assets",
 // shared with the metadata export's paging loop. The map holds each node's
@@ -1260,26 +1300,56 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 	}
 	previewExtensions := sql.NullString{String: string(encoded), Valid: true}
 	if !f.hasFilters() {
-		rows, err := s.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
+		params := sqlcgen.ListMediaNodesParams{
 			Stack:             f.stack,
 			PreviewExtensions: previewExtensions,
 			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
-		})
+		}
+		if !f.stack {
+			if f.isDefaultIDDescSort() {
+				rows, err := s.db.Reader.ListMediaNodesUnstackedDefault(ctx, sqlcgen.ListMediaNodesUnstackedDefaultParams{
+					PreviewExtensions: previewExtensions,
+					Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+					MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+					Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+					CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+				})
+				if err != nil {
+					return nil, nil, huma.Error500InternalServerError("list assets", err)
+				}
+				nodes, columns := collectPageRows(rows, func(r sqlcgen.ListMediaNodesUnstackedDefaultRow) (sqlcgen.MediaNode, string, int64) {
+					return r.MediaNode, r.DisplayMetadata, r.PreviewNodeID
+				})
+				return nodes, columns, nil
+			}
+			rows, err := s.db.Reader.ListMediaNodesUnstacked(ctx, sqlcgen.ListMediaNodesUnstackedParams{
+				PreviewExtensions: previewExtensions,
+				Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
+				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+			})
+			if err != nil {
+				return nil, nil, huma.Error500InternalServerError("list assets", err)
+			}
+			nodes, columns := collectPageRows(rows, func(r sqlcgen.ListMediaNodesUnstackedRow) (sqlcgen.MediaNode, string, int64) {
+				return r.MediaNode, r.DisplayMetadata, r.PreviewNodeID
+			})
+			return nodes, columns, nil
+		}
+		rows, err := s.db.Reader.ListMediaNodes(ctx, params)
 		if err != nil {
 			return nil, nil, huma.Error500InternalServerError("list assets", err)
 		}
-		nodes := make([]sqlcgen.MediaNode, len(rows))
-		columns := make(map[int64]pageColumns, len(rows))
-		for i, r := range rows {
-			nodes[i] = r.MediaNode
-			columns[r.MediaNode.ID] = pageColumns{display: r.DisplayMetadata, previewNodeID: r.PreviewNodeID}
-		}
+		nodes, columns := collectPageRows(rows, func(r sqlcgen.ListMediaNodesRow) (sqlcgen.MediaNode, string, int64) {
+			return r.MediaNode, r.DisplayMetadata, r.PreviewNodeID
+		})
 		return nodes, columns, nil
 	}
-	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, sqlcgen.ListMediaNodesFilteredParams{
+	params := sqlcgen.ListMediaNodesFilteredParams{
 		Stack:                f.stack,
 		PreviewExtensions:    previewExtensions,
 		Limit:                limit,
@@ -1317,16 +1387,106 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		GraphStatus:          f.graphStatus,
 		StorageLocationID:    f.storageLocationID,
 		UploadedByUserID:     f.uploadedByUserID,
-	})
+	}
+	if !f.stack {
+		if f.isDefaultIDDescSort() {
+			rows, err := s.db.Reader.ListMediaNodesFilteredUnstackedDefault(ctx, sqlcgen.ListMediaNodesFilteredUnstackedDefaultParams{
+				PreviewExtensions:    params.PreviewExtensions,
+				Limit:                params.Limit,
+				Offset:               params.Offset,
+				NameQuery:            params.NameQuery,
+				FtsQuery:             params.FtsQuery,
+				Tag:                  params.Tag,
+				Location:             params.Location,
+				Person:               params.Person,
+				Smart:                f.smart,
+				Transcript:           f.transcript,
+				IncludeCompanions:    params.IncludeCompanions,
+				MediaExtensions:      params.MediaExtensions,
+				FrameKind:            params.FrameKind,
+				MinDuration:          params.MinDuration,
+				MaxDuration:          params.MaxDuration,
+				Collection:           params.Collection,
+				HandPickedOnly:       params.HandPickedOnly,
+				CapturedFrom:         params.CapturedFrom,
+				CapturedTo:           params.CapturedTo,
+				MinRating:            params.MinRating,
+				Label:                params.Label,
+				Undescribed:          params.Undescribed,
+				HasMetadataConflicts: params.HasMetadataConflicts,
+				MinQuality:           params.MinQuality,
+				MinAltitude:          params.MinAltitude,
+				MaxAltitude:          params.MaxAltitude,
+				Hdr:                  params.Hdr,
+				Fps:                  params.Fps,
+				LifecycleState:       params.LifecycleState,
+				CameraMake:           params.CameraMake,
+				CameraModel:          params.CameraModel,
+				GraphStatus:          params.GraphStatus,
+				StorageLocationID:    params.StorageLocationID,
+				UploadedByUserID:     params.UploadedByUserID,
+			})
+			if err != nil {
+				return nil, nil, huma.Error500InternalServerError("list filtered assets", err)
+			}
+			nodes, columns := collectPageRows(rows, func(r sqlcgen.ListMediaNodesFilteredUnstackedDefaultRow) (sqlcgen.MediaNode, string, int64) {
+				return r.MediaNode, r.DisplayMetadata, r.PreviewNodeID
+			})
+			return nodes, columns, nil
+		}
+		rows, err := s.db.Reader.ListMediaNodesFilteredUnstacked(ctx, sqlcgen.ListMediaNodesFilteredUnstackedParams{
+			PreviewExtensions:    params.PreviewExtensions,
+			Limit:                params.Limit,
+			Offset:               params.Offset,
+			NameQuery:            params.NameQuery,
+			FtsQuery:             params.FtsQuery,
+			Tag:                  params.Tag,
+			Location:             params.Location,
+			Person:               params.Person,
+			Smart:                f.smart,
+			Transcript:           f.transcript,
+			IncludeCompanions:    params.IncludeCompanions,
+			MediaExtensions:      params.MediaExtensions,
+			FrameKind:            params.FrameKind,
+			MinDuration:          params.MinDuration,
+			MaxDuration:          params.MaxDuration,
+			Collection:           params.Collection,
+			HandPickedOnly:       params.HandPickedOnly,
+			Sort:                 params.Sort,
+			GroupBy:              params.GroupBy,
+			CapturedFrom:         params.CapturedFrom,
+			CapturedTo:           params.CapturedTo,
+			MinRating:            params.MinRating,
+			Label:                params.Label,
+			Undescribed:          params.Undescribed,
+			HasMetadataConflicts: params.HasMetadataConflicts,
+			MinQuality:           params.MinQuality,
+			MinAltitude:          params.MinAltitude,
+			MaxAltitude:          params.MaxAltitude,
+			Hdr:                  params.Hdr,
+			Fps:                  params.Fps,
+			LifecycleState:       params.LifecycleState,
+			CameraMake:           params.CameraMake,
+			CameraModel:          params.CameraModel,
+			GraphStatus:          params.GraphStatus,
+			StorageLocationID:    params.StorageLocationID,
+			UploadedByUserID:     params.UploadedByUserID,
+		})
+		if err != nil {
+			return nil, nil, huma.Error500InternalServerError("list filtered assets", err)
+		}
+		nodes, columns := collectPageRows(rows, func(r sqlcgen.ListMediaNodesFilteredUnstackedRow) (sqlcgen.MediaNode, string, int64) {
+			return r.MediaNode, r.DisplayMetadata, r.PreviewNodeID
+		})
+		return nodes, columns, nil
+	}
+	rows, err := s.db.Reader.ListMediaNodesFiltered(ctx, params)
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("list filtered assets", err)
 	}
-	nodes := make([]sqlcgen.MediaNode, len(rows))
-	columns := make(map[int64]pageColumns, len(rows))
-	for i, r := range rows {
-		nodes[i] = r.MediaNode
-		columns[r.MediaNode.ID] = pageColumns{display: r.DisplayMetadata, previewNodeID: r.PreviewNodeID}
-	}
+	nodes, columns := collectPageRows(rows, func(r sqlcgen.ListMediaNodesFilteredRow) (sqlcgen.MediaNode, string, int64) {
+		return r.MediaNode, r.DisplayMetadata, r.PreviewNodeID
+	})
 	return nodes, columns, nil
 }
 
@@ -1479,15 +1639,24 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 // which falls back to the page length, it returns the query's error.
 func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error) {
 	if !f.hasFilters() {
-		return s.db.Reader.CountMediaNodesSearch(ctx, sqlcgen.CountMediaNodesSearchParams{
+		params := sqlcgen.CountMediaNodesSearchParams{
 			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
-		})
+		}
+		if !f.stack {
+			return s.db.Reader.CountMediaNodesSearchUnstacked(ctx, sqlcgen.CountMediaNodesSearchUnstackedParams{
+				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
+				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, Fps: f.meta.fps,
+			})
+		}
+		return s.db.Reader.CountMediaNodesSearch(ctx, params)
 	}
-	return s.db.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
+	params := sqlcgen.CountMediaNodesFilteredParams{
 		Stack:                f.stack,
 		NameQuery:            f.nameQuery,
 		FtsQuery:             f.ftsQuery,
@@ -1520,7 +1689,43 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		GraphStatus:          f.graphStatus,
 		StorageLocationID:    f.storageLocationID,
 		UploadedByUserID:     f.uploadedByUserID,
-	})
+	}
+	if !f.stack {
+		return s.db.Reader.CountMediaNodesFilteredUnstacked(ctx, sqlcgen.CountMediaNodesFilteredUnstackedParams{
+			NameQuery:            params.NameQuery,
+			FtsQuery:             params.FtsQuery,
+			Tag:                  params.Tag,
+			Location:             params.Location,
+			Person:               params.Person,
+			Smart:                f.smart,
+			Transcript:           f.transcript,
+			IncludeCompanions:    params.IncludeCompanions,
+			MediaExtensions:      params.MediaExtensions,
+			FrameKind:            params.FrameKind,
+			MinDuration:          params.MinDuration,
+			MaxDuration:          params.MaxDuration,
+			Collection:           params.Collection,
+			HandPickedOnly:       params.HandPickedOnly,
+			CapturedFrom:         params.CapturedFrom,
+			CapturedTo:           params.CapturedTo,
+			MinRating:            params.MinRating,
+			Label:                params.Label,
+			Undescribed:          params.Undescribed,
+			HasMetadataConflicts: params.HasMetadataConflicts,
+			MinQuality:           params.MinQuality,
+			MinAltitude:          params.MinAltitude,
+			MaxAltitude:          params.MaxAltitude,
+			Hdr:                  params.Hdr,
+			Fps:                  params.Fps,
+			LifecycleState:       params.LifecycleState,
+			CameraMake:           params.CameraMake,
+			CameraModel:          params.CameraModel,
+			GraphStatus:          params.GraphStatus,
+			StorageLocationID:    params.StorageLocationID,
+			UploadedByUserID:     params.UploadedByUserID,
+		})
+	}
+	return s.db.Reader.CountMediaNodesFiltered(ctx, params)
 }
 
 // --- /api/v1/assets/facets ---

@@ -684,6 +684,12 @@
       "settle": "path.leaflet-interactive[stroke=\"#0284c7\"]"
     },
     {
+      "name": "map-filtered",
+      "path": "/map?capturedFrom=2026-09-01T00:00:00Z&capturedTo=2026-10-01T00:00:00Z",
+      "tags": ["check", "audit"],
+      "settle": "path.leaflet-interactive[stroke=\"#0369a1\"]"
+    },
+    {
       "name": "map-track",
       "path": "/map",
       "tags": ["check", "audit"],

@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -168,4 +170,146 @@ func TestAssetStacks_CollectionsAndBulk(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	got := e.rows(t, "/api/v1/assets?tag=keeper&stack=false")
 	assert.ElementsMatch(t, []string{"clip.mp4", "clip_edit.mp4"}, got.names)
+}
+
+func TestAssetStacks_UnstackedMatchesStackedWithoutEdges(t *testing.T) {
+	e := newCompanionHTTPTestEnv(t)
+	ctx := context.Background()
+
+	n1 := e.seedNode(t, "alpha.jpg")
+	n2 := e.seedNode(t, "beta.mp4")
+	n3 := e.seedNode(t, "gamma.mov")
+	n4 := e.seedNode(t, "delta_archived.jpg")
+
+	// Enrich nodes with metadata, tags, fields, locations, and a collection,
+	// with zero version edges.
+	require.NoError(t, e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.UpdateMediaNodePromotedColumns(ctx, sqlcgen.UpdateMediaNodePromotedColumnsParams{
+			ID:             n1.ID,
+			CameraMake:     sql.NullString{String: "Sony", Valid: true},
+			CameraModel:    sql.NullString{String: "A7IV", Valid: true},
+			CapturedAtUnix: sql.NullInt64{Int64: 1700000100, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.UpdateMediaNodePromotedColumns(ctx, sqlcgen.UpdateMediaNodePromotedColumnsParams{
+			ID:             n2.ID,
+			CameraMake:     sql.NullString{String: "DJI", Valid: true},
+			CameraModel:    sql.NullString{String: "Mavic 3", Valid: true},
+			CapturedAtUnix: sql.NullInt64{Int64: 1700000200, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.UpdateMediaNodePromotedColumns(ctx, sqlcgen.UpdateMediaNodePromotedColumnsParams{
+			ID:             n3.ID,
+			CameraMake:     sql.NullString{String: "Sony", Valid: true},
+			CameraModel:    sql.NullString{String: "FX3", Valid: true},
+			CapturedAtUnix: sql.NullInt64{Int64: 1700000300, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := q.ArchiveMediaNode(ctx, n4.ID); err != nil {
+			return err
+		}
+		if err := q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n1.ID, Field: "rating", Value: "5"}); err != nil {
+			return err
+		}
+		if err := q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n2.ID, Field: "label", Value: "keeper"}); err != nil {
+			return err
+		}
+		if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+			NodeID: n1.ID, Lat: 38.7, Lon: -9.1, CountryCode: "PT", Country: "Portugal", City: "Lisbon", Source: "exif",
+		}); err != nil {
+			return err
+		}
+		for _, m := range []sqlcgen.InsertNodeMetadataParams{
+			{NodeID: n1.ID, Source: "internal", Key: "quality:score", Value: "88"},
+			{NodeID: n1.ID, Source: "internal", Key: "internal:conflict:DateTimeOriginal", Value: "mismatch"},
+			{NodeID: n2.ID, Source: "ffprobe", Key: "duration_seconds", Value: "42"},
+			{NodeID: n2.ID, Source: "ffprobe", Key: "ffprobe:hdr", Value: "hlg"},
+			{NodeID: n2.ID, Source: "ffprobe", Key: "ffprobe:fps", Value: "23.976"},
+			{NodeID: n2.ID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: "120"},
+		} {
+			if err := q.InsertNodeMetadata(ctx, m); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	rr := e.post(t, "/api/v1/assets/bulk", map[string]any{
+		"filter":     map[string]any{"q": "alpha"},
+		"operations": map[string]any{"addTags": []string{"landscape"}},
+	})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	rr = e.post(t, "/api/v1/assets/bulk", map[string]any{
+		"filter":     map[string]any{"q": "beta"},
+		"operations": map[string]any{"addTags": []string{"aerial"}},
+	})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	rr = e.post(t, "/api/v1/collections", map[string]any{
+		"name":  "aerials",
+		"query": map[string]any{"tag": "aerial"},
+	})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var col struct {
+		ID int64 `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &col))
+
+	filterSets := []string{
+		"",
+		"q=alpha",
+		"q=" + n3.NodeUuid,
+		"tag=landscape",
+		"location=Lisbon",
+		"mediaType=video",
+		"minRating=4",
+		"label=keeper",
+		"undescribed=true",
+		"minQuality=80",
+		"minDuration=10&maxDuration=60",
+		"minAltitude=50&maxAltitude=200",
+		"hdr=hlg&fps=23.98",
+		"hasMetadataConflicts=true",
+		"capturedFrom=2023-11-14T22:15:00Z&capturedTo=2023-11-14T22:20:00Z",
+		fmt.Sprintf("collection=%d", col.ID),
+		// Filtered-path queries:
+		fmt.Sprintf("storageLocationId=%d", e.locID),
+		"cameraMake=Sony",
+		"cameraModel=FX3",
+		"graphStatus=UNLINKED",
+		"lifecycleState=ACTIVE",
+		"lifecycleState=ARCHIVED",
+		// Sorts and groupBy:
+		"sort=newest",
+		"sort=name_asc",
+		"sort=captured_desc",
+		"sort=size_asc",
+		"sort=camera_asc",
+		"sort=quality",
+		"groupBy=day",
+		"groupBy=place",
+		"groupBy=camera",
+	}
+
+	for _, qs := range filterSets {
+		sep := "?"
+		if qs != "" {
+			sep = "?" + qs + "&"
+		}
+		unstacked := e.rows(t, "/api/v1/assets"+sep+"stack=false")
+		stacked := e.rows(t, "/api/v1/assets"+sep+"stack=true")
+		assert.Equal(t, stacked.names, unstacked.names, "rows mismatch for %q", qs)
+		assert.Equal(t, stacked.total, unstacked.total, "total mismatch for %q", qs)
+
+		// Also verify /api/v1/assets/groups (which exercises listAssetIDs) matches.
+		if !strings.Contains(qs, "groupBy=") {
+			gu := e.get(t, "/api/v1/assets/groups"+sep+"groupBy=camera&stack=false")
+			gs := e.get(t, "/api/v1/assets/groups"+sep+"groupBy=camera&stack=true")
+			require.Equal(t, http.StatusOK, gu.Code, gu.Body.String())
+			require.Equal(t, http.StatusOK, gs.Code, gs.Body.String())
+			assert.Equal(t, gs.Body.String(), gu.Body.String(), "groups mismatch for %q", qs)
+		}
+	}
 }
