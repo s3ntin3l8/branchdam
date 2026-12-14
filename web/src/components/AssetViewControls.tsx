@@ -49,42 +49,44 @@ export default function AssetViewControls({ view, onViewChange, rowHeight, onRow
           ))}
         </div>
       </fieldset>
-      <div>
-        <label htmlFor="asset-row-height" className="mb-1 block text-neutral-400">
-          Row height
-        </label>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label="Smaller rows"
-            disabled={rowHeight <= MIN_ROW_HEIGHT}
-            onClick={() => onRowHeightChange(clampRowHeight(rowHeight - ROW_HEIGHT_STEP))}
-            className={stepButton}
-          >
-            −
-          </button>
-          <input
-            id="asset-row-height"
-            type="range"
-            min={MIN_ROW_HEIGHT}
-            max={MAX_ROW_HEIGHT}
-            step={ROW_HEIGHT_STEP}
-            value={rowHeight}
-            aria-valuetext={`${rowHeight} px rows`}
-            onChange={(e) => onRowHeightChange(clampRowHeight(Number(e.target.value)))}
-            className="w-24 accent-indigo-500"
-          />
-          <button
-            type="button"
-            aria-label="Larger rows"
-            disabled={rowHeight >= MAX_ROW_HEIGHT}
-            onClick={() => onRowHeightChange(clampRowHeight(rowHeight + ROW_HEIGHT_STEP))}
-            className={stepButton}
-          >
-            +
-          </button>
+      {view === "grid" && (
+        <div>
+          <label htmlFor="asset-row-height" className="mb-1 block text-neutral-400">
+            Row height
+          </label>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Smaller rows"
+              disabled={rowHeight <= MIN_ROW_HEIGHT}
+              onClick={() => onRowHeightChange(clampRowHeight(rowHeight - ROW_HEIGHT_STEP))}
+              className={stepButton}
+            >
+              −
+            </button>
+            <input
+              id="asset-row-height"
+              type="range"
+              min={MIN_ROW_HEIGHT}
+              max={MAX_ROW_HEIGHT}
+              step={ROW_HEIGHT_STEP}
+              value={rowHeight}
+              aria-valuetext={`${rowHeight} px rows`}
+              onChange={(e) => onRowHeightChange(clampRowHeight(Number(e.target.value)))}
+              className="w-24 accent-indigo-500"
+            />
+            <button
+              type="button"
+              aria-label="Larger rows"
+              disabled={rowHeight >= MAX_ROW_HEIGHT}
+              onClick={() => onRowHeightChange(clampRowHeight(rowHeight + ROW_HEIGHT_STEP))}
+              className={stepButton}
+            >
+              +
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }

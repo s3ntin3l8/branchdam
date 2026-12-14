@@ -103,7 +103,7 @@ describe("AssetListPage server defaults", () => {
 
   it("sets the slider to defaultRowHeightPx when nothing is stored, without storing it", async () => {
     vi.mocked(api.config).mockResolvedValue(serverDefaults({ defaultRowHeightPx: 260 }));
-    renderPage();
+    renderPage("/assets?view=grid");
     await waitFor(() => expect(slider()).toHaveValue("260"));
     expect(window.localStorage.getItem(HEIGHT_KEY)).toBeNull();
   });
@@ -111,7 +111,7 @@ describe("AssetListPage server defaults", () => {
   it("keeps the browser's stored row height", async () => {
     window.localStorage.setItem(HEIGHT_KEY, "120");
     vi.mocked(api.config).mockResolvedValue(serverDefaults({ defaultRowHeightPx: 260 }));
-    renderPage();
+    renderPage("/assets?view=grid");
     await settled();
     expect(slider()).toHaveValue("120");
   });
@@ -154,7 +154,15 @@ describe("AssetListPage server defaults", () => {
     renderPage();
     await settled();
     expect(radio("Table")).toBeChecked();
-    expect(slider()).toHaveValue("180");
+    expect(screen.queryByRole("slider", { name: "Row height" })).not.toBeInTheDocument();
     expect(api.listAssets).toHaveBeenCalled();
+  });
+
+  it("falls back to the built-in row-height default in the grid when the configuration can't be read", async () => {
+    vi.mocked(api.config).mockRejectedValue(new Error("offline"));
+    renderPage("/assets?view=grid&sections=none");
+    await settled();
+    expect(radio("Grid")).toBeChecked();
+    expect(slider()).toHaveValue("180");
   });
 });
