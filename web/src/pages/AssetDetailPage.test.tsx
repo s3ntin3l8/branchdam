@@ -99,13 +99,14 @@ function renderWithClient() {
 
 const otherAsset: AssetDetail = { ...asset, id: 43, fileName: "a43.jpg", filePath: "/mnt/scratch/a43.jpg" };
 
-it("adds the displayed asset to a collection", async () => {
+it.each(["ACTIVE", "MISSING"] as const)("adds the displayed %s asset to a collection", async (lifecycleState) => {
   const collection: Collection = {
     id: 9, name: "Porto", ownerUserId: 7, ownerName: "me", query: {}, queryValid: true, shared: false,
     createdAt: 1, updatedAt: 1, includedCount: 0, excludedCount: 0,
   };
-  vi.mocked(api.getAsset).mockResolvedValueOnce(asset);
-  vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [asset], edges: [] });
+  const displayedAsset = { ...asset, lifecycleState };
+  vi.mocked(api.getAsset).mockResolvedValueOnce(displayedAsset);
+  vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [displayedAsset], edges: [] });
   vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [] });
   vi.mocked(api.listCollections).mockResolvedValue({ collections: [collection] });
   vi.mocked(api.updateCollectionItems).mockResolvedValue({ ...collection, includedCount: 1 });
@@ -120,7 +121,7 @@ it("adds the displayed asset to a collection", async () => {
   expect(api.updateCollectionItems).toHaveBeenCalledExactlyOnceWith(9, { add: [42] });
 });
 
-it.each(["ARCHIVED", "MISSING", "TRASHED"] as const)("hides Add to collection for a %s asset", async (lifecycleState) => {
+it.each(["ARCHIVED", "TRASHED"] as const)("hides Add to collection for a %s asset", async (lifecycleState) => {
   const unavailableAsset = { ...asset, lifecycleState };
   vi.mocked(api.getAsset).mockResolvedValueOnce(unavailableAsset);
   vi.mocked(api.getAssetLineage).mockResolvedValueOnce({ rootId: 42, nodes: [unavailableAsset], edges: [] });

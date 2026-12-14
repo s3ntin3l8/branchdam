@@ -22,7 +22,7 @@ const METADATA_ACTIONS = {
 
 export interface BulkSelectionBarProps {
   selectedCount: number;
-  totalMatching: number;
+  totalMatching: number | undefined;
   selectAllMatching: boolean;
   selectedIds: number[];
   currentFilter: BulkAssetFilter;
@@ -81,7 +81,7 @@ export default function BulkSelectionBar({
   const [removeError, setRemoveError] = useState("");
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
-  const canSelectAllMatching = !selectAllMatching && totalMatching > selectedCount;
+  const canSelectAllMatching = !selectAllMatching && totalMatching !== undefined && totalMatching > selectedCount;
   const matchingUnavailable = selectAllMatching && totalMatching === 0;
   const matchingUnavailableReason = matchingUnavailable ? "The matching selection cannot be resolved to asset IDs." : undefined;
   const metadataDisabledReason = matchingUnavailableReason ??
@@ -211,8 +211,12 @@ export default function BulkSelectionBar({
   const handleConfirm = async (e: FormEvent) => {
     e.preventDefault();
     setValidationError(null);
+    if (metadataDisabledReason) {
+      setValidationError(metadataDisabledReason);
+      return;
+    }
     const operations = buildOperations();
-    if (!operations || metadataDisabledReason) return;
+    if (!operations) return;
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -310,7 +314,7 @@ export default function BulkSelectionBar({
       >
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-medium text-neutral-200">
-            {selectAllMatching ? `All ${totalMatching} matching selected` : `${selectedCount} selected`}
+            {selectAllMatching ? `All ${totalMatching === undefined ? "" : `${totalMatching} `}matching selected` : `${selectedCount} selected`}
           </span>
           {note && (
             <span role="status" className="text-neutral-300">
@@ -400,9 +404,10 @@ export default function BulkSelectionBar({
           {phase === "confirm" && (
             <form onSubmit={handleConfirm} className="space-y-4 text-xs">
               <p className="text-neutral-300">
-                Apply this change to <strong>{effectiveCount}</strong>{" "}
-                {selectAllMatching ? "matching " : ""}
-                asset{effectiveCount === 1 ? "" : "s"}.
+                Apply this change to{" "}
+                {effectiveCount === undefined ? "all matching assets" : (
+                  <><strong>{effectiveCount}</strong> {selectAllMatching ? "matching " : ""}asset{effectiveCount === 1 ? "" : "s"}</>
+                )}.
               </p>
 
               {activeAction === "tag" && (
@@ -517,7 +522,7 @@ export default function BulkSelectionBar({
                 </p>
               )}
 
-              {validationError && <p className="text-red-400">{validationError}</p>}
+              {validationError && <p role="alert" className="text-red-400">{validationError}</p>}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -531,7 +536,7 @@ export default function BulkSelectionBar({
                   type="submit"
                   className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500"
                 >
-                  Confirm ({effectiveCount})
+                  Confirm{effectiveCount !== undefined && ` (${effectiveCount})`}
                 </button>
               </div>
             </form>
@@ -542,11 +547,16 @@ export default function BulkSelectionBar({
               <p>
                 {progressDone > 0 ? (
                   <>
-                    Processed <strong>{progressDone}</strong> of <strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}…
+                    Processed <strong>{progressDone}</strong>
+                    {effectiveCount !== undefined && <> of <strong>{effectiveCount}</strong></>}{" "}
+                    asset{(effectiveCount ?? progressDone) === 1 ? "" : "s"}…
                   </>
                 ) : (
                   <>
-                    Applying changes to <strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}…
+                    Applying changes to{" "}
+                    {effectiveCount === undefined ? "matching assets" : (
+                      <><strong>{effectiveCount}</strong> asset{effectiveCount === 1 ? "" : "s"}</>
+                    )}…
                   </>
                 )}
               </p>

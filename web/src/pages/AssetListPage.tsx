@@ -664,13 +664,13 @@ function AssetList() {
     }
   }, [someSelected, allSelectableSelected]);
 
-  // A bulk filter acts on every matching asset, folded or not, so "select all
-  // matching" counts them all, not the stacked rows.
+  // Count every matching asset, including folded versions. Keep the count
+  // query independent of the display sort, just like the selection itself.
   const unstackedCount = useAssets(
-    { ...filterQuery, stack: false, limit: 1 },
+    { ...filterQuery, stack: false, sort: "newest", limit: 1 },
     { enabled: stacked && someSelected && !invalidDuration },
   );
-  const matchingCount = stacked ? (unstackedCount.data?.total ?? 0) : total;
+  const matchingCount = stacked ? unstackedCount.data?.total : listTotal;
 
   // The rows whose versions are shown.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());

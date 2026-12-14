@@ -145,6 +145,10 @@ describe("AssetListPage smart collections", () => {
     await screen.findByText("Collection: Lisbon");
     await selectPage();
     await userEvent.click(screen.getByRole("button", { name: "Select all 750 matching" }));
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "name_asc");
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ sort: "name_asc" })));
+    expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ sort: "name_asc", stack: false, limit: 1 }));
+    expect(screen.getByText("All 750 matching selected")).toBeInTheDocument();
     const picker = await openCollectionPicker();
     await userEvent.selectOptions(picker.getByLabelText("Collection"), "5");
     await userEvent.click(picker.getByRole("button", { name: "Add" }));
@@ -217,6 +221,25 @@ describe("AssetListPage smart collections", () => {
       expect(action).toBeDisabled();
       expect(action.parentElement).toHaveAttribute("title", "The matching selection cannot be resolved to asset IDs.");
     }
+  });
+
+  it("explains why an open metadata dialog can no longer apply to all matching assets", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 60 });
+    const { queryClient } = renderAt(collectionHref(MINE.id, MINE.query));
+    await screen.findByText("Collection: Trams");
+    await selectPage();
+    await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
+    const tagButton = screen.getByRole("button", { name: "Tag" });
+    await userEvent.click(tagButton);
+    const dialog = within(screen.getByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Add tags (comma-separated)"), "tram");
+    act(() => {
+      queryClient.setQueryData(["collections"], { collections: [{ ...MINE, includedCount: 1 }] });
+    });
+    await waitFor(() => expect(tagButton).toBeDisabled());
+    await userEvent.click(dialog.getByRole("button", { name: "Confirm (60)" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("Select individual assets to edit metadata in this collection.");
   });
 
   it("retries a partial matching removal with the original IDs after the collection changes", async () => {

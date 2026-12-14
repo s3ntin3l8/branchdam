@@ -722,7 +722,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {(asset.lifecycleState === "ACTIVE" || asset.lifecycleState === "HIDDEN") && (
+          {asset.lifecycleState !== "ARCHIVED" && asset.lifecycleState !== "TRASHED" && (
             <AddToCollectionButton resolveIds={async () => [asset.id]} />
           )}
           <AssetPruneControl asset={asset} />

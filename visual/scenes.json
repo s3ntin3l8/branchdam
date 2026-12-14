@@ -157,7 +157,7 @@
     {
       "name": "collections-matching-selection",
       "path": "/assets?minQuality=80&collection=3",
-      "tags": ["check"],
+      "tags": ["check", "audit"],
       "steps": [
         { "click": "tbody input[type=checkbox]:enabled >> nth=0" },
         { "click": "[aria-label=\"Bulk selection actions\"] button:has-text(\"matching\")" }
