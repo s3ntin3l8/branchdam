@@ -1,0 +1,136 @@
+// The grid's expanded tile: which asset it is, and what happens on screen when
+// it changes (docs/asset-list.md, "Expanded tile").
+import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { placeInGrid, revealDelta } from "../lib/expandedTile";
+import { scrollParentOf } from "../lib/scrollParent";
+import { useReducedMotion } from "../lib/useReducedMotion";
+import { stickyHeight } from "./useGridWindow";
+
+// How long after opening a change of the sticky bars scrolls the tile again:
+// scrolling to it can bring the filter toolbar in over it.
+const SETTLE_MS = 1000;
+const MOVE_MS = 200;
+
+// useExpandedId holds the expanded asset. It is not saved, and selecting
+// anything closes it.
+export function useExpandedId(selectedIds: Set<number>, selectAllMatching: boolean) {
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [selection, setSelection] = useState({ selectedIds, selectAllMatching });
+  if (selection.selectedIds !== selectedIds || selection.selectAllMatching !== selectAllMatching) {
+    setSelection({ selectedIds, selectAllMatching });
+    const added = [...selectedIds].some((id) => !selection.selectedIds.has(id));
+    if (added || (selectAllMatching && !selection.selectAllMatching)) setExpandedId(null);
+  }
+  return [expandedId, setExpandedId] as const;
+}
+
+interface ExpandedTileOptions {
+  gridRef: RefObject<HTMLDivElement | null>;
+  expandedId: number | null;
+  setExpandedId: (id: number | null) => void;
+  // What the sticky bars cover, and what else sticks below them.
+  stickyTop: number;
+  headerHeight?: number;
+  onOpen: (id: number) => void;
+}
+
+// useExpandedTile opens and closes the tile, scrolls it into view, moves the
+// other tiles to their new places and handles double-clicks.
+export function useExpandedTile({
+  gridRef,
+  expandedId,
+  setExpandedId,
+  stickyTop,
+  headerHeight = 0,
+  onOpen,
+}: ExpandedTileOptions) {
+  const reducedMotion = useReducedMotion();
+  const cellOf = (id: number) => gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
+
+  const toggle = (id: number) => {
+    cellOf(id)?.focus({ preventScroll: true });
+    setExpandedId(id === expandedId ? null : id);
+  };
+
+  // A row formed anew renders its tiles anew: the opened one takes the focus
+  // back.
+  const focused = useRef(expandedId);
+  useLayoutEffect(() => {
+    if (focused.current === expandedId) return;
+    focused.current = expandedId;
+    if (expandedId === null) return;
+    const cell = cellOf(expandedId);
+    if (cell && !cell.contains(document.activeElement)) cell.focus({ preventScroll: true });
+  });
+
+  // Tiles whose place changed move there. Only for a change of the expanded
+  // tile: not on a resize or while pages load.
+  const places = useRef(new Map<string, { x: number; y: number }>());
+  const placedFor = useRef(expandedId);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const moved = placedFor.current !== expandedId && !reducedMotion;
+    placedFor.current = expandedId;
+    const next = new Map<string, { x: number; y: number }>();
+    for (const tile of grid.querySelectorAll<HTMLElement>("[data-tile]")) {
+      const place = placeInGrid(grid, tile);
+      const id = tile.dataset.tile!;
+      next.set(id, place);
+      const before = places.current.get(id);
+      if (!moved || !before || (before.x === place.x && before.y === place.y)) continue;
+      tile.animate?.(
+        [{ transform: `translate(${before.x - place.x}px, ${before.y - place.y}px)` }, { transform: "none" }],
+        { duration: MOVE_MS, easing: "ease-out" },
+      );
+    }
+    places.current = next;
+  });
+
+  // Scroll to the tile on opening it. Closing never scrolls.
+  const revealed = useRef<{ id: number; until: number } | null>(null);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (expandedId === null) revealed.current = null;
+    if (!grid || expandedId === null) return;
+    if (revealed.current?.id !== expandedId) revealed.current = { id: expandedId, until: performance.now() + SETTLE_MS };
+    else if (performance.now() > revealed.current.until) return;
+    const tile = grid.querySelector<HTMLElement>(`[data-tile="${expandedId}"]`);
+    if (!tile) return;
+    const scroller = scrollParentOf(grid);
+    // jsdom has no scrollingElement.
+    const view =
+      scroller === (document.scrollingElement ?? document.documentElement)
+        ? { top: 0, bottom: window.innerHeight }
+        : scroller.getBoundingClientRect();
+    const top = grid.getBoundingClientRect().top + placeInGrid(grid, tile).y;
+    const by = revealDelta(
+      { top, height: parseFloat(tile.style.height) },
+      view.top + stickyHeight(grid) + headerHeight,
+      view.bottom,
+    );
+    if (Math.abs(by) >= 1) scroller.scrollBy?.({ top: by, behavior: reducedMotion ? "instant" : "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening, and on a change of the bars
+  }, [expandedId, stickyTop]);
+
+  // A double-click opens the asset of its first click: that click expands the
+  // tile, which can put another one under the second.
+  const clicked = useRef<number | null>(null);
+  const linkedId = (e: MouseEvent) => {
+    const link = (e.target as Element).closest("[data-tile-link]");
+    const id = link?.closest<HTMLElement>("[data-tile]")?.dataset.tile;
+    return id === undefined ? null : Number(id);
+  };
+  const clickProps = {
+    onClickCapture: (e: MouseEvent) => {
+      if (e.detail <= 1) clicked.current = linkedId(e);
+    },
+    onDoubleClick: (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const id = clicked.current ?? linkedId(e);
+      if (id !== null) onOpen(id);
+    },
+  };
+
+  return { toggle, clickProps };
+}

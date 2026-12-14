@@ -12,7 +12,7 @@ function holdImage(img: HTMLImageElement | null) {
 const RING = 2 * Math.PI * 9;
 
 const stepButton =
-  "absolute top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-neutral-900/90 text-neutral-100 hover:bg-neutral-800 disabled:opacity-50";
+  "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-neutral-900/90 text-neutral-100 hover:bg-neutral-800 disabled:opacity-50";
 
 // PeekFrames is the peek's media area for a frame set: the first frame's
 // thumbnail (children) until a sampled frame shows, and the sampled frames,

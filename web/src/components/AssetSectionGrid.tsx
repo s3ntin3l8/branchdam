@@ -19,6 +19,8 @@ import {
   type SectionCache,
 } from "../lib/assetSections";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
+import { useExpandedId, useExpandedTile } from "../hooks/useExpandedTile";
+import { rowHeight as heightOf } from "../lib/justifiedLayout";
 import { scrollParentOf } from "../lib/scrollParent";
 import { GAP, scrolledPast, SMALL_SCREEN_COLUMNS, stickyHeight, useGridSize, useViewRange } from "../hooks/useGridWindow";
 import { Tile } from "./AssetGrid";
@@ -89,6 +91,23 @@ export default function AssetSectionGrid({
   const [aspect, setAspect] = useState<number>();
   if (aspect === undefined && assets.size > 0) setAspect(averageAspect(assets.values()));
 
+  const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
+  // Where the expanded asset is: its section and place in it.
+  let openKey: string | undefined;
+  let openIndex = 0;
+  if (expandedId !== null) {
+    let position: number | undefined;
+    for (const [at, asset] of assets) if (asset.id === expandedId) position = at;
+    const group =
+      position === undefined ? undefined : groups.find((g) => position >= g.offset && position < g.offset + g.count);
+    // Gone from the list.
+    if (!group) setExpandedId(null);
+    else {
+      openKey = group.key;
+      openIndex = position! - group.offset;
+    }
+  }
+
   const { boxes, height, rowCount } = useMemo(
     () =>
       layoutSections(
@@ -103,8 +122,9 @@ export default function AssetSectionGrid({
           smallColumns: SMALL_SCREEN_COLUMNS,
         },
         cache,
+        openKey === undefined ? undefined : { key: openKey, index: openIndex },
       ),
-    [groups, assets, size.width, size.small, rowHeight, aspect, cache],
+    [groups, assets, size.width, size.small, rowHeight, aspect, cache, openKey, openIndex],
   );
 
   const shownBoxes = useRef<SectionBox[]>([]);
@@ -298,9 +318,21 @@ export default function AssetSectionGrid({
     onClearSelection,
     onSelectAllMatching,
     onOpen,
+    expandedId,
+    onExpand: setExpandedId,
     // hasMore describes the server's section limit for selection notes.
     // Keyboard paging within the listed sections uses requestedIndex.
     hasMore: truncated,
+  });
+
+  // After the anchoring above, which a change of the boxes can scroll.
+  const expansion = useExpandedTile({
+    gridRef,
+    expandedId,
+    setExpandedId,
+    stickyTop,
+    headerHeight: SECTION_HEADER_HEIGHT,
+    onOpen,
   });
 
   const mounted = boxes.filter((b) => b.top + b.height >= range.top && b.top <= range.bottom);
@@ -310,7 +342,7 @@ export default function AssetSectionGrid({
   };
   const mountedRows = mounted.map((box) => ({
     box,
-    rows: box.rows.filter((row) => inWindow(box, row.top, row.tiles[0].height)),
+    rows: box.rows.filter((row) => inWindow(box, row.top, heightOf(row.tiles))),
   }));
 
   const boxAt = (position: number) => {
@@ -390,7 +422,7 @@ export default function AssetSectionGrid({
   const scrubber = size.wide && isDateGroup(groupBy) && groups.length > 1;
 
   return (
-    <div data-peek-list>
+    <div>
       <div className="flex items-start gap-2">
         {/* The browser's scroll anchoring would correct the same shift twice. */}
         <div className="relative min-w-0 flex-1 [overflow-anchor:none]">
@@ -433,6 +465,7 @@ export default function AssetSectionGrid({
             className="relative"
             style={{ height, "--tile-scroll-top": `${stickyTop + SECTION_HEADER_HEIGHT + 8}px` } as CSSProperties}
             {...gridProps}
+            {...expansion.clickProps}
           >
             {renderedSections.map(({ box, rows }) => {
               const { group } = box;
@@ -457,15 +490,15 @@ export default function AssetSectionGrid({
                         className="absolute inset-x-0"
                         style={{
                           top: SECTION_HEADER_HEIGHT + row.top,
-                          height: row.tiles[0].height,
+                          height: heightOf(row.tiles),
                           scrollMarginTop: SECTION_HEADER_HEIGHT,
                         }}
                       >
                         {row.tiles.map((tile, column) => {
                           const position = group.offset + tile.index;
                           const asset = assets.get(position);
-                          const x = left;
-                          left += tile.width + GAP;
+                          const x = tile.left ?? left;
+                          left = x + tile.width + GAP;
                           if (!asset) {
                             return (
                               <div
@@ -473,7 +506,7 @@ export default function AssetSectionGrid({
                                 data-testid="asset-placeholder"
                                 aria-hidden="true"
                                 className="absolute rounded bg-neutral-900"
-                                style={{ left: x, width: tile.width, height: tile.height }}
+                                style={{ left: x, top: tile.top ?? 0, width: tile.width, height: tile.height }}
                               />
                             );
                           }
@@ -484,7 +517,7 @@ export default function AssetSectionGrid({
                               asset={asset}
                               tile={tile}
                               left={x}
-                              top={0}
+                              top={tile.top ?? 0}
                               cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
                               selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
                               selectable={selectable}
@@ -493,7 +526,8 @@ export default function AssetSectionGrid({
                               onToggle={toggle}
                               onShiftClick={shiftClick}
                               beforeNavigate={savePosition}
-                              onOpenAsset={onOpen}
+                              expanded={asset.id === expandedId}
+                              onExpandToggle={expansion.toggle}
                             />
                           );
                         })}

@@ -80,7 +80,9 @@ export function useFrameFlip(asset: Asset): FrameFlip {
   const loading = kind !== undefined && (sample ? settledCount < frames.length : !list.isError);
   // Not before every image has settled: an unloaded frame can't be shown.
   const canStep = kind !== undefined && !loading && playable.length > 1;
-  const playing = !manual && canStep;
+  // Stepping by hand holds the frame it went to.
+  const [held, setHeld] = useState(false);
+  const playing = !manual && canStep && !held;
 
   useEffect(() => {
     if (!playing) return;
@@ -96,7 +98,9 @@ export function useFrameFlip(asset: Asset): FrameFlip {
     manual,
     canStep,
     step: (by) => {
-      if (canStep) setAt((i) => i + by);
+      if (!canStep) return;
+      setHeld(true);
+      setAt((i) => i + by);
     },
     settle: (url, ok) => setSettled((s) => new Map(s).set(url, ok)),
   };
