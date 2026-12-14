@@ -1289,10 +1289,12 @@ above).
   filter-targeted action (`filter`, "select all matching") applies to every asset in the
   set, folded or not.
 
-In the list queries the filtered set is the `filtered` CTE, evaluated once; the outer query
+In the stacked list queries the filtered set is the `filtered` CTE, evaluated once; the outer query
 keeps the roots. The anti-joins use `EXISTS` against the CTE on purpose: `IN (SELECT ...)`
 makes SQLite run the filters a second time, or probe the parent index once per node of the
-set, which is quadratic.
+set, which is quadratic. With `stack=false`, dedicated unstacked queries skip the `filtered`
+CTE and query `media_nodes` directly (preserving early `LIMIT` termination on the default
+`id DESC` sort).
 
 ### Archive re-path journal (migration 00078)
 
