@@ -645,6 +645,60 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 	}
 }
 
+func TestCommitPersistsDJIColorProfile(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{
+			Path: "/exports/dlogm.mp4", FileName: "dlogm.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "d1d1d1d1d1d1d1d1",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "hevc",
+				ColorTransfer: "bt709", ColorProfile: probe.ColorProfileDLogM,
+			},
+		},
+		{
+			Path: "/exports/plain.mp4", FileName: "plain.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "e2e2e2e2e2e2e2e2",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "h264",
+				ColorTransfer: "bt709", ColorProfile: "",
+			},
+		},
+	}, 0); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	dlogNode := mustGetLiveNode(t, database, "/exports/dlogm.mp4")
+	rows, err := database.Reader.ListNodeMetadata(ctx, dlogNode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Source+"|"+r.Key] = r.Value
+	}
+	if got["internal|"+probe.ColorProfileMetadataKey] != probe.ColorProfileDLogM {
+		t.Errorf("internal:color_profile = %q, want %q", got["internal|"+probe.ColorProfileMetadataKey], probe.ColorProfileDLogM)
+	}
+	if got["ffprobe|"+probe.FFProbeKeyHDR] != probe.HDRNone {
+		t.Errorf("ffprobe:hdr = %q, want %q (container view unchanged)", got["ffprobe|"+probe.FFProbeKeyHDR], probe.HDRNone)
+	}
+
+	plainNode := mustGetLiveNode(t, database, "/exports/plain.mp4")
+	plainRows, err := database.Reader.ListNodeMetadata(ctx, plainNode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range plainRows {
+		if r.Key == probe.ColorProfileMetadataKey {
+			t.Errorf("plain.mp4 unexpectedly persisted %s=%s", r.Key, r.Value)
+		}
+	}
+}
+
 // TestCommitPersistsVideoProductionFields backs #741: the ffprobe
 // production fields land under their stable "ffprobe:" keys alongside the
 // allowlisted exiftool production tags, and a node first indexed without
