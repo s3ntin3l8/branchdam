@@ -185,6 +185,10 @@ func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Imag
 	if err != nil {
 		return nil, 0, fmt.Errorf("thumbs: open source: %w", err)
 	}
+	if mediatype.IsVideo(filepath.Ext(filePath)) {
+		_ = f.Close()
+		return nil, 0, ErrUnsupported
+	}
 	orientation := probe.ReadExifOrientation(f)
 	_, seekErr := f.Seek(0, io.SeekStart)
 	var (

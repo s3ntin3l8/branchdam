@@ -40,6 +40,22 @@ func TestExifCameraIdentityFallbacks(t *testing.T) {
 			wantMake: "Google", wantModel: "Pixel 10 Pro Fold",
 		},
 		{
+			name: "Google Pixel Android tags (ExifTool 13.68 AndroidMake)",
+			row: map[string]any{
+				"QuickTime:AndroidMake":    "Google",
+				"QuickTime:AndroidModel":   "Pixel 10 Pro Fold",
+				"QuickTime:AndroidVersion": "16",
+			},
+			wantMake: "Google", wantModel: "Pixel 10 Pro Fold",
+		},
+		{
+			name: "Google Pixel AndroidMake only",
+			row: map[string]any{
+				"QuickTime:AndroidMake": "Google",
+			},
+			wantMake: "Google",
+		},
+		{
 			name: "Samsung Android 7 carries no identity",
 			row:  map[string]any{"QuickTime:AndroidVersion": "7.0"},
 		},

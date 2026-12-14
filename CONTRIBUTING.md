@@ -27,6 +27,11 @@ make check-web   # frontend: cd web && lint + typecheck + test + build
   and `make vulncheck`.
 - golangci-lint is pinned by the Makefile's `GOLANGCI_LINT_VERSION` (v2 module path, matching `.golangci.yml`'s
   `version: "2"`) and by `golangci/golangci-lint-action` in CI. Bump both together.
+- ExifTool is pinned in [`scripts/exiftool-version.env`](scripts/exiftool-version.env) (`EXIFTOOL_VERSION` and
+  `EXIFTOOL_SHA256` from <https://exiftool.org/checksums.txt>) and installed by
+  [`scripts/install-exiftool.sh`](scripts/install-exiftool.sh) across the `Dockerfile`, CI Go tests
+  (`.github/ci-probe-tools.sh`), and visual checks (`.github/visual-setup.sh`). To bump it, update both values in
+  `scripts/exiftool-version.env` (and bump `probe.Version` in `internal/probe/probe.go` if extracted tags change).
 - `sqlc-diff` is a no-op without the `sqlc` binary. After changing a migration or query, run `sqlc generate` and
   commit `internal/db/sqlcgen/` in the same PR: CI has no codegen step, so a stale `sqlcgen/` breaks
   `go build -tags sqlite_fts5 ./...` on `main`. See [`docs/schema.md`](docs/schema.md) for
