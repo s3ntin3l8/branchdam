@@ -1265,8 +1265,11 @@ export type AssetSort =
 export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "collection" | "stack">;
 
 // GET /api/v1/locations/points accepts the asset list's filters (including
-// collection) without paging or sort.
-export type LocationPointFilters = Omit<AssetQueryParams, "limit" | "offset" | "sort">;
+// collection) without paging, sort, stacking or grouping.
+export type LocationPointFilters = Omit<
+  AssetQueryParams,
+  "limit" | "offset" | "sort" | "stack" | "groupBy" | "tzOffsetMin"
+>;
 
 export interface BulkLocationOp {
   lat: number;

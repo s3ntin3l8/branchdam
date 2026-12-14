@@ -857,7 +857,8 @@ points report `false`. It also accepts the asset list's filter parameters
 `tzOffsetMin`) to narrow the returned points to assets the list would
 return. Because `stack` is excluded, the filtered map is always unstacked
 (matching the unfiltered map) and can show pins for versions that the
-default stacked asset list folds into one row. `minAltitude`/`maxAltitude` filter by the cached max altitude
+default stacked asset list folds into one row.
+`minAltitude`/`maxAltitude` filter by the cached max altitude
 (`DJISRT:MaxAltRel` above takeoff first, falling back to `DJISRT:MaxAltAbs`
 in metres above sea level when relative altitude is absent).
 
