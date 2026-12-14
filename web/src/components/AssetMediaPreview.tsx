@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import Dialog from "./Dialog";
@@ -15,6 +15,8 @@ interface AssetMediaPreviewProps {
   startMs?: number;
   // A frame picked from the asset's frame strip, shown in place of the asset.
   frame?: AssetFrame;
+  onTimeUpdate?: (ms: number) => void;
+  onRegisterSeek?: (seek: ((ms: number) => void) | null) => void;
 }
 
 // FrameImage is keyed by its URL, so a failed thumbnail doesn't stick to the
@@ -63,7 +65,14 @@ function isFlightLog(ext: string): boolean {
   return ext.toLowerCase().replace(/^\./, "") === "srt";
 }
 
-export default function AssetMediaPreview({ asset, lineage, startMs, frame }: AssetMediaPreviewProps) {
+export default function AssetMediaPreview({
+  asset,
+  lineage,
+  startMs,
+  frame,
+  onTimeUpdate,
+  onRegisterSeek,
+}: AssetMediaPreviewProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string>();
@@ -118,10 +127,15 @@ export default function AssetMediaPreview({ asset, lineage, startMs, frame }: As
   // The fragment applies the link's timestamp when the browser loads the
   // media. Segment clicks seek the current player without reloading it.
   const initialTime = startMs === undefined ? "" : `#t=${startMs / 1000}`;
-  const seek = (ms: number) => {
+  const seek = useCallback((ms: number) => {
     const player = videoRef.current ?? audioRef.current;
     if (player) player.currentTime = ms / 1000;
-  };
+  }, []);
+  useEffect(() => {
+    if (!onRegisterSeek) return;
+    onRegisterSeek(canSeek ? seek : null);
+    return () => onRegisterSeek(null);
+  }, [canSeek, onRegisterSeek, seek]);
   const handleLoadedMetadata = () => setFailedSource((failed) => failed === mediaKey ? undefined : failed);
 
   const hasProxyPair = Boolean(originalNode && proxyNode && originalNode.id !== proxyNode.id);
@@ -183,6 +197,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs, frame }: As
             ref={videoRef}
             onErrorCapture={() => setFailedSource(mediaKey)}
             onLoadedMetadata={handleLoadedMetadata}
+            onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime * 1000)}
             controls
             preload="metadata"
             poster={api.thumbnailUrl(activeAsset.id, thumbnailVersion(activeAsset))}
@@ -227,6 +242,7 @@ export default function AssetMediaPreview({ asset, lineage, startMs, frame }: As
             preload="metadata"
             onError={() => setFailedSource(mediaKey)}
             onLoadedMetadata={handleLoadedMetadata}
+            onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime * 1000)}
             className="w-full max-w-md"
             data-testid="asset-audio-player"
             src={api.streamUrl(activeAsset.id, version) + initialTime}

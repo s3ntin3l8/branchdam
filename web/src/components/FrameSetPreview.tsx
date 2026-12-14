@@ -13,6 +13,8 @@ interface Props {
   asset: Asset;
   lineage?: LineageResponse;
   startMs?: number;
+  onTimeUpdate?: (ms: number) => void;
+  onRegisterSeek?: (seek: ((ms: number) => void) | null) => void;
 }
 
 function StripThumbnail({ frame }: { frame: AssetFrame }) {
@@ -32,7 +34,13 @@ function StripThumbnail({ frame }: { frame: AssetFrame }) {
 
 // FrameSetPreview is the preview of a set's first frame: the media preview,
 // and under it a strip that picks, steps through and plays the set's frames.
-export default function FrameSetPreview({ asset, lineage, startMs }: Props) {
+export default function FrameSetPreview({
+  asset,
+  lineage,
+  startMs,
+  onTimeUpdate,
+  onRegisterSeek,
+}: Props) {
   const { data, isError, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = useAssetFrames(asset.id);
   const frames = data?.pages.flatMap((p) => p.frames) ?? [];
   const total = data?.pages.at(-1)?.total ?? 0;
@@ -96,6 +104,8 @@ export default function FrameSetPreview({ asset, lineage, startMs }: Props) {
         lineage={lineage}
         startMs={startMs}
         frame={selected === null ? undefined : frames[selected]}
+        onTimeUpdate={onTimeUpdate}
+        onRegisterSeek={onRegisterSeek}
       />
       <section aria-labelledby="asset-frames-heading">
         <div className="mb-2 flex items-center justify-between gap-3">
