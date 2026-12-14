@@ -309,8 +309,7 @@ export default function BulkSelectionBar({
       <div
         role="region"
         aria-label="Bulk selection actions"
-        data-sticky-top
-        className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs"
       >
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-medium text-neutral-200">

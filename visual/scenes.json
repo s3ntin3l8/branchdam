@@ -117,6 +117,13 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-grid-scrolled",
+      "path": "/assets?view=grid&mediaType=photo",
+      "viewports": ["desktop", "phone"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]"
+    },
+    {
       "name": "assets-orphaned-companion",
       "path": "/assets?q=DSC01305.ARW.xmp",
       "tags": ["check"],

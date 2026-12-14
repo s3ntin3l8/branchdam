@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Asset } from "../api/types";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
@@ -13,7 +13,7 @@ import Thumbnail from "./Thumbnail";
 import PeekButton from "./PeekButton";
 import { usePeekTrigger } from "../hooks/usePeek";
 import FrameSetBadge from "./FrameSetBadge";
-import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, useGridSize, useViewRange } from "../hooks/useGridWindow";
+import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, stickyHeight, useGridSize, useViewRange } from "../hooks/useGridWindow";
 
 // On a narrower tile the widest problem marker would reach the checkbox and
 // the preview button, so the markers go below them.
@@ -71,6 +71,7 @@ export default function AssetGrid({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const size = useGridSize(gridRef);
   const [range, updateRange] = useViewRange(gridRef);
+  const [stickyTop, setStickyTop] = useState(0);
 
   const layout = useMemo(() => {
     const rows = size.small
@@ -91,8 +92,12 @@ export default function AssetGrid({
   }, [assets, size, rowHeight]);
 
   // Content above the grid can move it without a scroll, so re-check the
-  // window after each render. An unchanged window is not a state change.
-  useLayoutEffect(updateRange);
+  // window and sticky offset after each render. Unchanged values are not state changes.
+  const readView = useCallback(() => {
+    updateRange();
+    if (gridRef.current) setStickyTop(stickyHeight(gridRef.current));
+  }, [updateRange]);
+  useLayoutEffect(readView);
 
   // Restore once, when the layout first has a height.
   const restored = useRef(false);
@@ -112,18 +117,18 @@ export default function AssetGrid({
   useLayoutEffect(() => {
     const onScroll = (e: Event) => {
       savePosition();
-      updateRange();
+      readView();
       // Only a scroll that can move the grid, not one in a dialog or a panel.
       if (e.target instanceof Node && gridRef.current && e.target.contains(gridRef.current)) onScrolled();
     };
     // Capture: the scrolling element is <main>, and scroll doesn't bubble.
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", updateRange);
+    window.addEventListener("resize", readView);
     return () => {
       window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", updateRange);
+      window.removeEventListener("resize", readView);
     };
-  }, [savePosition, updateRange, onScrolled]);
+  }, [savePosition, readView, onScrolled]);
 
   // A new observer reports at once, so a page that didn't push the end out
   // of view is followed by the next one.
@@ -198,7 +203,7 @@ export default function AssetGrid({
         // Unknown while there is more to load.
         aria-rowcount={hasMore ? -1 : layout.rows.length}
         className="relative w-full select-none"
-        style={{ height: layout.height }}
+        style={{ height: layout.height, "--tile-scroll-top": `${stickyTop + 8}px` } as CSSProperties}
         tabIndex={tabStopMounted ? undefined : 0}
         {...gridProps}
       >
