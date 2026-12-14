@@ -220,3 +220,13 @@ WHERE id = ?1
   AND is_active = 1
   AND resolver = 'filename_stem'
   AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED');
+
+-- name: ListFrameSetParentIDs :many
+-- Active, accepted FRAME_OF parents of node_id (the set's first frame).
+SELECT DISTINCT source_node_id
+FROM media_edges
+WHERE target_node_id = sqlc.arg('node_id')
+  AND relationship_type = 'FRAME_OF'
+  AND is_active = 1
+  AND review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+ORDER BY source_node_id;

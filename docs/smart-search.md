@@ -85,12 +85,15 @@ hash. `mode` defaults to `perceptual`, which is unchanged (`docs/schema.md` "Sim
 assets").
 
 - **Scoring.** The source's frame vectors (a proxy's: its master's) are compared with
-  every live (`ACTIVE`/`HIDDEN`) asset's. An asset's score is the best cosine over every
+  every live (`ACTIVE`/`HIDDEN`), non-companion asset's. An asset's score is the best cosine over every
   pair of a source frame and one of its frames; `smartMatch.frameMs` is the asset's frame of
   that pair. A candidate proxy scores as its master, as in text search. Scoring runs on the
   in-memory index with no transaction open; nothing calls the Immich ML service.
 - **Excluded.** The source itself, its masters and every proxy of either (the same
-  footage). `TRASHED`, `MISSING` and `ARCHIVED` assets are never candidates.
+  footage), folded companions (`companion_nodes`: set frames, `.lrf`/`.srt`/`.xmp`/`.aac`),
+  and — when the source is a folded frame — its own set's first frame (its active,
+  accepted `FRAME_OF` parent); other sets' first frames remain candidates.
+  `TRASHED`, `MISSING` and `ARCHIVED` assets are never candidates.
 - **Result.** The best `limit` (default 20, maximum 100), best first, ties by id; only
   those `limit` are kept while scoring. Each asset
   carries `smartMatch: {score, frameMs}` and no `distance`; `maxDistance` is ignored.

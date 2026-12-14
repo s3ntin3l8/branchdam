@@ -7,12 +7,15 @@ import (
 
 // livePhashesSQL is the candidate set for GET /api/v1/assets/{id}/similar.
 // It is not a sqlc :many query: that would materialise every live hash
-// before ranking. ForEachLivePhash streams one row at a time.
+// before ranking. ForEachLivePhash streams one row at a time. Folded
+// companions (companion_nodes: set frames, .lrf/.srt proxies, .xmp, .aac)
+// are excluded in SQL.
 const livePhashesSQL = `
 SELECT id, node_uuid, file_path, file_name, thumb_state, phash
 FROM media_nodes
 WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND phash IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes c WHERE c.node_id = media_nodes.id)
 `
 
 // LivePhash is one candidate row for a similar-asset scan.
@@ -49,14 +52,16 @@ func (d *DB) ForEachLivePhash(ctx context.Context, fn func(LivePhash) error) err
 }
 
 // liveNodeIDsSQL is the candidate set for the semantic similar-asset
-// lookup: the same lifecycle states as livePhashesSQL, without the hash.
+// lookup: the same lifecycle and companion exclusions as livePhashesSQL,
+// without the hash.
 const liveNodeIDsSQL = `
 SELECT id FROM media_nodes
 WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes c WHERE c.node_id = media_nodes.id)
 ORDER BY id
 `
 
-// LiveNodeIDs lists every live (ACTIVE or HIDDEN) node id, ascending.
+// LiveNodeIDs lists every live (ACTIVE or HIDDEN), non-companion node id, ascending.
 func (d *DB) LiveNodeIDs(ctx context.Context) ([]int64, error) {
 	rows, err := d.reader.QueryContext(ctx, liveNodeIDsSQL)
 	if err != nil {

@@ -1315,6 +1315,8 @@ type Querier interface {
 	// folded under a live first frame heads no set of its own.
 	// Keep the ORDER BY after parent_id in sync with ListCompanionsOfNode.
 	ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error)
+	// Active, accepted FRAME_OF parents of node_id (the set's first frame).
+	ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error)
 	// The sources of the frame sets with a frame captured between from_unix and
 	// to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
 	// again and shifts the ones after it.

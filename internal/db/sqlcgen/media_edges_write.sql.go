@@ -660,6 +660,40 @@ func (q *Queries) ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEd
 	return items, nil
 }
 
+const listFrameSetParentIDs = `-- name: ListFrameSetParentIDs :many
+SELECT DISTINCT source_node_id
+FROM media_edges
+WHERE target_node_id = ?1
+  AND relationship_type = 'FRAME_OF'
+  AND is_active = 1
+  AND review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+ORDER BY source_node_id
+`
+
+// Active, accepted FRAME_OF parents of node_id (the set's first frame).
+func (q *Queries) ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameSetParentIDs, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var source_node_id int64
+		if err := rows.Scan(&source_node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFrameSetSourcesInWindow = `-- name: ListFrameSetSourcesInWindow :many
 WITH shot AS (
   SELECT id
