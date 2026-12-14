@@ -3,6 +3,7 @@ package mediatype
 
 import (
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -206,4 +207,28 @@ func isProjectExt(norm string) bool {
 	}
 	_, ok := projectfile.GetParser("." + norm)
 	return ok
+}
+
+// cameraDBPattern matches camera-generated SQLite gallery index databases such
+// as DJI's PP-101.db or AC203.db, case-insensitively.
+var cameraDBPattern = regexp.MustCompile(`(?i)^[a-z]{2,4}-?\d{2,4}\.db$`)
+
+// IsHousekeepingFile reports whether name is a camera preview, camera index
+// database, or OS folder housekeeping file that must never be uploaded or
+// indexed as a media asset. Keep in sync with
+// web/src/components/ManualUploadZone.tsx (isHousekeepingFile).
+func IsHousekeepingFile(name string) bool {
+	base := path.Base(strings.ReplaceAll(name, `\`, `/`))
+	if base == "." || base == "/" {
+		return false
+	}
+	lower := strings.ToLower(base)
+	switch path.Ext(lower) {
+	case ".thm", ".scr":
+		return true
+	}
+	if lower == "thumbs.db" || lower == "desktop.ini" {
+		return true
+	}
+	return cameraDBPattern.MatchString(base)
 }

@@ -198,3 +198,74 @@ func TestKind(t *testing.T) {
 		}
 	}
 }
+
+func TestIsHousekeepingFile(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+	}{
+		// Camera preview files
+		{"DJI_20260829120000_0001_D.THM", true},
+		{"DJI_20260829120000_0001_D.thm", true},
+		{"PANO_0001.Thm", true},
+		{"DJI_20260829120000_0001_D.SCR", true},
+		{"DJI_20260829120000_0001_D.scr", true},
+		{"PANO_0001.Scr", true},
+		// Camera gallery index databases
+		{"PP-101.db", true},
+		{"pp-101.DB", true},
+		{"AC203.db", true},
+		{"OA-1024.db", true},
+		{"ABCD12.db", true},
+		// OS housekeeping files
+		{"Thumbs.db", true},
+		{"thumbs.db", true},
+		{"THUMBS.DB", true},
+		{"desktop.ini", true},
+		{"Desktop.INI", true},
+		// Path inputs use basename
+		{"DCIM/DJI_001/PP-101.db", true},
+		{`DCIM\DJI_001\DJI_0001_D.SCR`, true},
+		// Non-housekeeping .db and .ini files must not match
+		{"branchdam.db", false},
+		{"library.db", false},
+		{"my-notes.db", false},
+		{"a12.db", false},
+		{"ABCDE-101.db", false},
+		{"PP-1.db", false},
+		{"PP-12345.db", false},
+		{"PP-101.db.bak", false},
+		{"config.ini", false},
+		// Real media and sidecars
+		{"DJI_0001_D.MP4", false},
+		{"DJI_0001_D.LRF", false},
+		{"DJI_0001_D.SRT", false},
+		{"DJI_0001_D.DNG", false},
+		{"DJI_0001_D.JPG", false},
+		{"DJI_0001_D.XMP", false},
+		{"DJI_0001_D.AAC", false},
+		{"", false},
+		{".", false},
+	}
+	for _, tc := range cases {
+		if got := IsHousekeepingFile(tc.name); got != tc.want {
+			t.Errorf("IsHousekeepingFile(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestIsHousekeepingFileExcludesMediaAndSidecars(t *testing.T) {
+	var all []string
+	all = append(all, PhotoExtensions()...)
+	all = append(all, VideoExtensions()...)
+	all = append(all, AudioExtensions()...)
+	all = append(all, "srt", "lrf", "xmp", "aac")
+
+	for _, ext := range all {
+		for _, name := range []string{"sample." + ext, "SAMPLE." + strings.ToUpper(ext)} {
+			if IsHousekeepingFile(name) {
+				t.Errorf("IsHousekeepingFile(%q) = true, must be false for media/sidecar extension %q", name, ext)
+			}
+		}
+	}
+}

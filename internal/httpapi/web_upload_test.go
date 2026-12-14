@@ -823,3 +823,37 @@ func TestWebUpload_VideoPHash(t *testing.T) {
 		assert.False(t, iNode.Phash.Valid, "image upload must skip pHash when workers.perceptualHash is false")
 	})
 }
+
+func TestWebUpload_RejectsHousekeepingFile(t *testing.T) {
+	srv, database, _, _, _, _ := serverWithGuard(t)
+
+	archiveDir := filepath.Join(t.TempDir(), "archive")
+	require.NoError(t, os.MkdirAll(archiveDir, 0o755))
+	require.NoError(t, database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		_, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name:     "MasterArchive",
+			RootPath: archiveDir,
+			Tier:     "TIER3_MASTER_ARCHIVE",
+		})
+		return err
+	}))
+	syncGuardFromDB(t, srv, database)
+	handler := srv.Handler()
+
+	for _, name := range []string{"DJI_0001_D.SCR", "DJI_0001_D.THM", "PP-101.db", "desktop.ini"} {
+		t.Run(name, func(t *testing.T) {
+			req, _ := createMultipartUploadRequest(t, name, []byte("housekeeping bytes"), nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, "ERR_SKIPPED_FILE", body["code"])
+		})
+	}
+
+	entries, err := os.ReadDir(archiveDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "rejected housekeeping uploads must not write files to the archive")
+}

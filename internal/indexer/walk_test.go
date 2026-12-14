@@ -238,3 +238,33 @@ func TestWalkSkipsPartFiles(t *testing.T) {
 		t.Fatalf("paths = %v, want [final.jpg]", paths)
 	}
 }
+
+func TestWalkSkipsHousekeepingFiles(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFile(t, filepath.Join(root, "DJI_0001_D.MP4"), "video")
+	writeFixtureFile(t, filepath.Join(root, "DJI_0001_D.LRF"), "proxy")
+	writeFixtureFile(t, filepath.Join(root, "DJI_0001_D.SRT"), "telemetry")
+	writeFixtureFile(t, filepath.Join(root, "DJI_0001_D.THM"), "thumb")
+	writeFixtureFile(t, filepath.Join(root, "DJI_0001_D.SCR"), "screen")
+	writeFixtureFile(t, filepath.Join(root, "PP-101.db"), "camera-db")
+	writeFixtureFile(t, filepath.Join(root, "sub", "Thumbs.db"), "win-thumbs")
+	writeFixtureFile(t, filepath.Join(root, "sub", "desktop.ini"), "win-ini")
+
+	var paths []string
+	err := Walk(context.Background(), root, func(r Record) error {
+		paths = append(paths, filepath.Base(r.Path))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Walk: %v", err)
+	}
+	want := []string{"DJI_0001_D.LRF", "DJI_0001_D.MP4", "DJI_0001_D.SRT"}
+	if len(paths) != len(want) {
+		t.Fatalf("paths = %v, want %v", paths, want)
+	}
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Fatalf("paths = %v, want %v", paths, want)
+		}
+	}
+}

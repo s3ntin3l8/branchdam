@@ -565,3 +565,47 @@ func TestWatchIgnoresPartFiles(t *testing.T) {
 		t.Fatalf("watcher reported .part file: %+v", seen)
 	}
 }
+
+func TestWatchSkipsHousekeepingFiles(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	go func() {
+		_ = Watch(ctx, root, 20*time.Millisecond, testLogger(), func(r Record) error {
+			mu.Lock()
+			seen[filepath.Base(r.Path)] = true
+			mu.Unlock()
+			return nil
+		}, noRemovals(t), noOverflows(t), nil)
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	for name, body := range map[string]string{
+		"DJI_0001_D.SCR": "screen",
+		"DJI_0001_D.THM": "thumb",
+		"PP-101.db":      "camera-db",
+		"desktop.ini":    "ini",
+		"real.mp4":       "video",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	waitFor(t, 3*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return seen["real.mp4"]
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, skipped := range []string{"DJI_0001_D.SCR", "DJI_0001_D.THM", "PP-101.db", "desktop.ini"} {
+		if seen[skipped] {
+			t.Fatalf("watcher reported housekeeping file %s: %+v", skipped, seen)
+		}
+	}
+}
