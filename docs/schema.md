@@ -683,11 +683,11 @@ else is a 422), `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
 `fps=23.98` matches `23.976` and `fps=30` matches `30` but never `29.97`, and
 `colorProfile=log|hlg|normal` keeps nodes whose `internal:color_profile` row
 (`source = 'internal'`) matches (`log` matches `probe.LogColorProfiles`,
-today `dlog_m`; `hlg` and `normal` match their own values). `hdr` and `fps`
-are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
-without the row (a still, or a clip not yet fully scanned) never matches. The
-asset detail page's frame rate, dynamic range and colour profile rows link to
-the filtered list.
+today `dlog_m`; `hlg` and `normal` match their own values). `hdr`, `fps`
+(`source = 'ffprobe'`) and `colorProfile` (`source = 'internal'`) are `EXISTS`
+checks on `node_metadata` rows; a node without the row (a still, or a clip not
+yet fully scanned) never matches. The asset detail page's frame rate, dynamic
+range and colour profile rows link to the filtered list.
 
 The same list accepts `mediaType=photo|video|audio|timelapse|panorama`. The photo,
 video and audio filters use the media extension registry. Timelapses and panoramas
