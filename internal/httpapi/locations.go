@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -468,6 +469,68 @@ type locationPointDTO struct {
 type ListLocationPointsInput struct {
 	BBox string `query:"bbox" doc:"Bounding box minLon,minLat,maxLon,maxLat"`
 	Zoom string `query:"zoom" doc:"Map zoom level (0..22)"`
+
+	CameraMake           string        `query:"cameraMake"`
+	CameraModel          string        `query:"cameraModel"`
+	GraphStatus          string        `query:"graphStatus"`
+	StorageLocationID    int64         `query:"storageLocationId"`
+	LifecycleState       string        `query:"lifecycleState"`
+	UnlinkedOnly         bool          `query:"unlinkedOnly"`
+	IncludeCompanions    bool          `query:"includeCompanions"`
+	MediaType            string        `query:"mediaType" enum:"photo,video,audio,timelapse,panorama"`
+	MinDuration          durationParam `query:"minDuration" minimum:"0"`
+	MaxDuration          durationParam `query:"maxDuration" minimum:"0"`
+	UploadedByUserID     int64         `query:"uploadedByUserId" default:"0"`
+	Q                    string        `query:"q" maxLength:"256"`
+	Tag                  string        `query:"tag" maxLength:"64"`
+	Location             string        `query:"location" maxLength:"128"`
+	Person               string        `query:"person" maxLength:"128"`
+	CapturedFrom         string        `query:"capturedFrom" maxLength:"64"`
+	CapturedTo           string        `query:"capturedTo" maxLength:"64"`
+	MinRating            int64         `query:"minRating" default:"0" minimum:"0" maximum:"5"`
+	Label                string        `query:"label" maxLength:"64"`
+	Undescribed          bool          `query:"undescribed"`
+	HasMetadataConflicts bool          `query:"hasMetadataConflicts"`
+	MinQuality           int64         `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
+	MinAltitude          string        `query:"minAltitude" maxLength:"32"`
+	MaxAltitude          string        `query:"maxAltitude" maxLength:"32"`
+	HDR                  string        `query:"hdr" enum:"pq,hlg,none"`
+	FPS                  string        `query:"fps" maxLength:"16"`
+	Smart                string        `query:"smart" maxLength:"256"`
+	Collection           int64         `query:"collection" default:"0" minimum:"0"`
+}
+
+func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
+	return ListAssetsInput{
+		CameraMake:           in.CameraMake,
+		CameraModel:          in.CameraModel,
+		GraphStatus:          in.GraphStatus,
+		StorageLocationID:    in.StorageLocationID,
+		LifecycleState:       in.LifecycleState,
+		UnlinkedOnly:         in.UnlinkedOnly,
+		IncludeCompanions:    in.IncludeCompanions,
+		MediaType:            in.MediaType,
+		MinDuration:          in.MinDuration,
+		MaxDuration:          in.MaxDuration,
+		UploadedByUserID:     in.UploadedByUserID,
+		Q:                    in.Q,
+		Tag:                  in.Tag,
+		Location:             in.Location,
+		Person:               in.Person,
+		CapturedFrom:         in.CapturedFrom,
+		CapturedTo:           in.CapturedTo,
+		MinRating:            in.MinRating,
+		Label:                in.Label,
+		Undescribed:          in.Undescribed,
+		HasMetadataConflicts: in.HasMetadataConflicts,
+		MinQuality:           in.MinQuality,
+		MinAltitude:          in.MinAltitude,
+		MaxAltitude:          in.MaxAltitude,
+		HDR:                  in.HDR,
+		FPS:                  in.FPS,
+		Smart:                in.Smart,
+		Collection:           in.Collection,
+	}
 }
 
 type ListLocationPointsOutput struct {
@@ -587,18 +650,65 @@ func (s *Server) handleListLocationPoints(ctx context.Context, in *ListLocationP
 	if err != nil {
 		return nil, err
 	}
-	// Bounded by maxLocationRows so large libraries do not pull the full table
-	// per pan; clusters are sampled from those rows.
-	rows, err := s.db.Reader.ListLocationsInBBox(ctx, sqlcgen.ListLocationsInBBoxParams{
-		MinLat: minLat,
-		MaxLat: maxLat,
-		MinLon: minLon,
-		MaxLon: maxLon,
-		Lim:    maxLocationRows,
-	})
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list location points", err)
+
+	listIn := in.toListAssetsInput()
+	var rows []sqlcgen.ListLocationsInBBoxRow
+	if listIn == (ListAssetsInput{}) {
+		// Bounded by maxLocationRows so large libraries do not pull the full table
+		// per pan; clusters are sampled from those rows.
+		rows, err = s.db.Reader.ListLocationsInBBox(ctx, sqlcgen.ListLocationsInBBoxParams{
+			MinLat: minLat,
+			MaxLat: maxLat,
+			MinLon: minLon,
+			MaxLon: maxLon,
+			Lim:    maxLocationRows,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list location points", err)
+		}
+	} else {
+		if err := checkListFilters(&listIn); err != nil {
+			return nil, err
+		}
+		f, smartBy, err := s.prepareAssetSearch(ctx, &listIn)
+		if err != nil {
+			return nil, err
+		}
+		var ids []int64
+		if smartBy != nil {
+			ids = make([]int64, 0, len(smartBy))
+			for id := range smartBy {
+				ids = append(ids, id)
+			}
+		} else {
+			ids, err = s.listAssetIDs(ctx, f)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if len(ids) > 0 {
+			rawIDs, err := json.Marshal(ids)
+			if err != nil {
+				return nil, huma.Error500InternalServerError("encode asset ids", err)
+			}
+			filtered, err := s.db.Reader.ListFilteredLocationsInBBox(ctx, sqlcgen.ListFilteredLocationsInBBoxParams{
+				Ids:    string(rawIDs),
+				MinLat: minLat,
+				MaxLat: maxLat,
+				MinLon: minLon,
+				MaxLon: maxLon,
+				Lim:    maxLocationRows,
+			})
+			if err != nil {
+				return nil, huma.Error500InternalServerError("list filtered location points", err)
+			}
+			rows = make([]sqlcgen.ListLocationsInBBoxRow, len(filtered))
+			for i, r := range filtered {
+				rows[i] = sqlcgen.ListLocationsInBBoxRow(r)
+			}
+		}
 	}
+
 	return &ListLocationPointsOutput{
 		Body: clusterPointsByGrid(rows, zoom, maxLocationClusters),
 	}, nil

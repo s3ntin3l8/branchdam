@@ -1251,6 +1251,9 @@ type Querier interface {
 	// arguments are JSON arrays.
 	ListFieldMetadata(ctx context.Context, arg ListFieldMetadataParams) ([]ListFieldMetadataRow, error)
 	ListFilenameStemsForBackfill(ctx context.Context, arg ListFilenameStemsForBackfillParams) ([]ListFilenameStemsForBackfillRow, error)
+	// Same bbox, companion exclusion and ordering as ListLocationsInBBox,
+	// restricted to the asset list's filtered node ids (JSON array).
+	ListFilteredLocationsInBBox(ctx context.Context, arg ListFilteredLocationsInBBoxParams) ([]ListFilteredLocationsInBBoxRow, error)
 	// The nodes whose file_path starts with a directory prefix: path_from is
 	// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 	// LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in

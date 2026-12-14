@@ -449,8 +449,12 @@ export const api = {
   wipeFaces: () => request<{ ok: boolean }>("/api/v1/faces", { method: "DELETE" }),
   faceCropUrl: (appearanceId: number) => `/api/v1/faces/appearances/${appearanceId}/crop`,
   listLocations: () => request<LocationFacets>("/api/v1/locations"),
-  getLocationPoints: (bbox: string, zoom: number) =>
-    request<LocationPoint[]>(`/api/v1/locations/points?bbox=${encodeURIComponent(bbox)}&zoom=${encodeURIComponent(String(zoom))}`),
+  getLocationPoints: (bbox: string, zoom: number, filters?: import("./types").LocationPointFilters) => {
+    const qs = filters ? assetFilterQuery({ ...filters, sort: undefined }) : new URLSearchParams();
+    qs.set("bbox", bbox);
+    qs.set("zoom", String(zoom));
+    return request<LocationPoint[]>(`/api/v1/locations/points?${qs.toString()}`);
+  },
   getAssetTrack: (id: number) => request<AssetTrackGeoJSON>(`/api/v1/assets/${id}/track`),
   listPlaces: () => request<{ places: Place[] }>("/api/v1/places"),
   createPlace: (body: PlaceInput) =>

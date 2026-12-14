@@ -30,13 +30,13 @@ vi.mock("../api/client", () => ({
   },
 }));
 
-function renderWithClient(ui: React.ReactElement) {
+function renderWithClient(ui: React.ReactElement, initialEntry?: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={initialEntry ? [initialEntry] : undefined}>{ui}</MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -946,5 +946,31 @@ describe("AssetListPage version stacks", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Stack versions" }));
     expect(await screen.findByText("/scratch/clip_edit.mp4")).toBeInTheDocument();
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ stack: false }));
+  });
+});
+
+describe("AssetListPage Show on map", () => {
+  it("links to /map with active filter params and without page or sort", async () => {
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" },
+    });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
+
+    renderWithClient(
+      <AssetListPage />,
+      "/assets?capturedFrom=2026-09-01&location=Italy&page=2&sort=name_asc",
+    );
+
+    const link = await screen.findByRole("link", { name: "Show on map" });
+    const href = link.getAttribute("href") ?? "";
+    expect(href).toMatch(/^\/map\?/);
+    const qs = new URLSearchParams(href.split("?")[1]);
+    expect(qs.get("location")).toBe("Italy");
+    expect(qs.get("capturedFrom")).toBeTruthy();
+    expect(qs.has("page")).toBe(false);
+    expect(qs.has("sort")).toBe(false);
   });
 });
