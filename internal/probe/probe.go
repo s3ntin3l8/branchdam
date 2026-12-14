@@ -1327,6 +1327,11 @@ type FFProbeResult struct {
 	// DJIExposure is the clip-level exposure summary decoded from a DJI djmd
 	// metadata stream via exiftool -ee3, or nil when absent.
 	DJIExposure *DJIExposureSummary
+	// DJIExposureErr records a non-fatal failure from reading the optional
+	// -ee3 exposure track (e.g. exiftool timeout on a long clip or malformed
+	// JSON) so callers can debug-log it without discarding the rest of the
+	// FFProbeResult.
+	DJIExposureErr error
 
 	hasDJMDStream   bool
 	djmdStreamIndex int
@@ -1455,9 +1460,13 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 		}
 		exposure, err := p.readDJIExposure(ctx, path)
 		if err != nil {
-			return nil, err
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, err
+			}
+			result.DJIExposureErr = err
+		} else {
+			result.DJIExposure = exposure
 		}
-		result.DJIExposure = exposure
 	}
 	return result, nil
 }

@@ -310,16 +310,16 @@ func (p *Prober) readDJIExposure(ctx context.Context, path string) (*DJIExposure
 	response, err := p.readExiftool(ctx, djiExiftoolArgs(path))
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("probe: exiftool %s: %w", path, ctxErr)
+			return nil, fmt.Errorf("probe: dji exposure exiftool %s: %w", path, ctxErr)
 		}
-		return nil, nil
+		return nil, fmt.Errorf("probe: dji exposure exiftool %s: %w", path, err)
 	}
 	if response.status != 0 {
-		return nil, nil
+		return nil, fmt.Errorf("probe: dji exposure exiftool %s exited with status %d: %s", path, response.status, strings.TrimSpace(response.stderr))
 	}
 	var docs []map[string]any
 	if err := json.Unmarshal(response.stdout, &docs); err != nil {
-		return nil, nil
+		return nil, fmt.Errorf("probe: dji exposure parse json %s: %w", path, err)
 	}
 	return SummarizeDJIExposure(docs), nil
 }

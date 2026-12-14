@@ -1467,6 +1467,9 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 		if err != nil {
 			deps.logOrDiscard().Debug("pipeline: ffprobe probe failed, indexing without it", "path", rec.Path, "err", err)
 		} else {
+			if ff.DJIExposureErr != nil {
+				deps.logOrDiscard().Debug("pipeline: dji exposure read failed, indexing without it", "path", rec.Path, "err", ff.DJIExposureErr)
+			}
 			result.FFProbe = ff
 		}
 	}

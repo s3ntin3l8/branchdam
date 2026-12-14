@@ -872,7 +872,7 @@ cameras that write no `.srt`, such as the Osmo Pocket 3 and Osmo Action 4),
 `internal/probe` also reads the per-frame metadata via `exiftool -ee3` and
 summarizes clip medians into `node_metadata` (`source` `internal`, written
 only when present): `DJI:ISO`, `DJI:ISORange` (`min-max` when min and max
-differ), `DJI:ShutterSpeed` (`1/N` exposure time), `DJI:ColorTemperature`,
+differ), `DJI:ShutterSpeed` (`1/N` exposure time when under 1s, decimal seconds otherwise), `DJI:ColorTemperature`,
 and `DJI:FNumber`. These sit beside `DJISRT:*` and do not replace them. `GET /api/v1/assets/{id}/track` serves the track as
 GeoJSON. `GET /api/v1/locations/points` reports `hasTrack` for individual
 asset pins based on whether `node_tracks` has rows for that asset. Cluster

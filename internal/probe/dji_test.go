@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -490,4 +491,91 @@ fi
 			t.Errorf("stay-open exiftool request missing %s in log:\n%s", flag, logged)
 		}
 	}
+}
+
+func TestFFProbeDJIExposureNonFatalFailures(t *testing.T) {
+	dir := t.TempDir()
+	fakeFFProbe := filepath.Join(dir, "ffprobe-djmd.sh")
+	ffprobeScript := `#!/bin/sh
+cat <<'EOF'
+{"streams":[
+  {"index":0,"codec_type":"video","codec_name":"hevc","width":3840,"height":2160,"r_frame_rate":"30000/1001","avg_frame_rate":"30000/1001"},
+  {"index":1,"codec_type":"data","codec_name":"bin_data","codec_tag_string":"djmd"}
+],"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"1.0"}}
+EOF
+`
+	if err := os.WriteFile(fakeFFProbe, []byte(ffprobeScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dummyMP4 := filepath.Join(dir, "clip.mp4")
+	if err := os.WriteFile(dummyMP4, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("timeout preserves FFProbeResult", func(t *testing.T) {
+		slowExiftool := filepath.Join(dir, "slow-exiftool.sh")
+		if err := os.WriteFile(slowExiftool, []byte("#!/bin/sh\nexec sleep 2\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := &Prober{
+			ffprobePath:  fakeFFProbe,
+			exiftoolPath: slowExiftool,
+			djiPacketFn: func(context.Context, string, int) ([]byte, error) {
+				return mustDecodeHex(t, djiFixtureDLogMHex), nil
+			},
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+
+		res, err := p.FFProbe(ctx, dummyMP4)
+		if err != nil {
+			t.Fatalf("FFProbe(timeout) = %v, want non-fatal nil error", err)
+		}
+		if res.VideoCodec != "hevc" || res.ColorProfile != ColorProfileDLogM {
+			t.Errorf("FFProbeResult fields lost: codec=%q profile=%q", res.VideoCodec, res.ColorProfile)
+		}
+		if res.DJIExposure != nil {
+			t.Errorf("res.DJIExposure = %+v, want nil", res.DJIExposure)
+		}
+		if !errors.Is(res.DJIExposureErr, context.DeadlineExceeded) {
+			t.Errorf("res.DJIExposureErr = %v, want context.DeadlineExceeded", res.DJIExposureErr)
+		}
+	})
+
+	t.Run("non-zero status and invalid json record DJIExposureErr", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			script string
+		}{
+			{name: "nonzero", script: "#!/bin/sh\necho 'bad input' >&2\nexit 1\n"},
+			{name: "invalid_json", script: "#!/bin/sh\nprintf 'not-json'\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				exPath := filepath.Join(dir, "exiftool-"+tc.name+".sh")
+				if err := os.WriteFile(exPath, []byte(tc.script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				p := &Prober{
+					ffprobePath:  fakeFFProbe,
+					exiftoolPath: exPath,
+					djiPacketFn: func(context.Context, string, int) ([]byte, error) {
+						return mustDecodeHex(t, djiFixtureDLogMHex), nil
+					},
+				}
+				res, err := p.FFProbe(context.Background(), dummyMP4)
+				if err != nil {
+					t.Fatalf("FFProbe(%s) = %v, want non-fatal nil error", tc.name, err)
+				}
+				if res.VideoCodec != "hevc" || res.ColorProfile != ColorProfileDLogM {
+					t.Errorf("FFProbeResult fields lost: codec=%q profile=%q", res.VideoCodec, res.ColorProfile)
+				}
+				if res.DJIExposure != nil {
+					t.Errorf("res.DJIExposure = %+v, want nil", res.DJIExposure)
+				}
+				if res.DJIExposureErr == nil {
+					t.Errorf("res.DJIExposureErr = nil, want non-nil error")
+				}
+			})
+		}
+	})
 }
