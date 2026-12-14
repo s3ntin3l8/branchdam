@@ -736,6 +736,7 @@ func TestCommitPersistsVideoProductionFields(t *testing.T) {
 		"XMP:ShotName":                        "12A",
 		"XMP:CameraLabel":                     "A",
 		"QuickTime:TimeCode":                  "3", // the tmcd track reference: never persisted
+		"QuickTime:TimecodeTrack":             "3", // ExifTool 13.68 tmcd track reference: never persisted
 	}
 	fresh.ExifProbed = true
 	stats, err := Commit(ctx, database, locationID, []Result{fresh}, 0)
@@ -784,6 +785,9 @@ func TestCommitPersistsVideoProductionFields(t *testing.T) {
 	}
 	if _, ok := got["exiftool|QuickTime:TimeCode"]; ok {
 		t.Error("QuickTime:TimeCode persisted; it is not on the allowlist")
+	}
+	if _, ok := got["exiftool|QuickTime:TimecodeTrack"]; ok {
+		t.Error("QuickTime:TimecodeTrack persisted; it is not on the allowlist")
 	}
 
 	// A later probe that reports a different value overwrites the row.

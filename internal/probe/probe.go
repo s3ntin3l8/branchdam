@@ -728,15 +728,20 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 // from one source as a unit, never mixed across these sources; only a
 // make-only pair whose make matches the DJI encoder's may take its model
 // from that encoder.
-var cameraMakeModelSources = [][2]string{
-	{"EXIF:Make", "EXIF:Model"},
-	{"XML:DeviceManufacturer", "XML:DeviceModelName"},
-	{"QuickTime:AndroidManufacturer", "QuickTime:AndroidModel"},
-	{"QuickTime:Make", "QuickTime:Model"},
+type makeModelSource struct {
+	makes []string
+	model string
+}
+
+var cameraMakeModelSources = []makeModelSource{
+	{makes: []string{"EXIF:Make"}, model: "EXIF:Model"},
+	{makes: []string{"XML:DeviceManufacturer"}, model: "XML:DeviceModelName"},
+	{makes: []string{"QuickTime:AndroidMake", "QuickTime:AndroidManufacturer"}, model: "QuickTime:AndroidModel"},
+	{makes: []string{"QuickTime:Make"}, model: "QuickTime:Model"},
 	// Under -G (family 0) exiftool reports Apple's Keys atoms as
 	// QuickTime:Make/Model, matched above; this pair only matters if the
 	// args ever switch to -G1.
-	{"Keys:Make", "Keys:Model"},
+	{makes: []string{"Keys:Make"}, model: "Keys:Model"},
 }
 
 // djiEncoderPrefix marks a DJI clip's QuickTime:Encoder ("DJI NEO2",
@@ -752,8 +757,13 @@ const djiEncoderPrefix = "DJI "
 func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 	encMake, encModel := djiEncoderMakeModel(row)
 	for _, src := range cameraMakeModelSources {
-		mk := strings.TrimSpace(valString(row, src[0]))
-		md := strings.TrimSpace(valString(row, src[1]))
+		var mk string
+		for _, k := range src.makes {
+			if mk = strings.TrimSpace(valString(row, k)); mk != "" {
+				break
+			}
+		}
+		md := strings.TrimSpace(valString(row, src.model))
 		if mk != "" || md != "" {
 			// A make-only pair ("DJI" with no model) may still take its
 			// model from the DJI encoder, but only when the makes agree:
