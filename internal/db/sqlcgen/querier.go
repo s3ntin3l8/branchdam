@@ -427,6 +427,9 @@ type Querier interface {
 	// layer; SQLite's json_valid CHECK on the column protects against
 	// malformed storage. expires_at is nullable for non-expiring tokens.
 	CreateUserPAT(ctx context.Context, arg CreateUserPATParams) (UserPat, error)
+	// Retires an active resolver-written filename_stem edge between frames of
+	// different sets. A human decision is never touched.
+	DeactivateCrossSetStemEdge(ctx context.Context, id int64) error
 	// Retires a resolver-written frame edge when its set moves to a new first
 	// frame or the frame leaves the set. A human decision is never touched.
 	DeactivateFrameEdge(ctx context.Context, id int64) error
@@ -971,6 +974,10 @@ type Querier interface {
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
+	// Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
+	// with both endpoints' file paths and names, used by the one-off cross-set
+	// retirement pass. Human CONFIRMED/REJECTED edges are excluded.
+	ListActiveFilenameStemEdgesForSetRetire(ctx context.Context) ([]ListActiveFilenameStemEdgesForSetRetireRow, error)
 	// "Pending" panel: list of un-consumed, un-expired tokens for a given
 	// user. The /admin/users/{id}/resets endpoint will use this in #408.
 	ListActivePasswordResetTokens(ctx context.Context, arg ListActivePasswordResetTokensParams) ([]PasswordResetToken, error)

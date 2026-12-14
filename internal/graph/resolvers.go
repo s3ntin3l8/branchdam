@@ -222,6 +222,19 @@ type FilenameStemResolver struct{}
 func (FilenameStemResolver) Name() string { return "filename_stem" }
 func (FilenameStemResolver) Tier() int    { return 2 }
 
+func isDifferentFrameSet(a, b naming.FrameInfo) bool {
+	return a.Kind != b.Kind || a.Folder != b.Folder
+}
+
+func isCrossSetFramePair(aPath, aName, bPath, bName string) bool {
+	aInfo, aOK := frameInfoOf(aPath, aName)
+	if !aOK {
+		return false
+	}
+	bInfo, bOK := frameInfoOf(bPath, bName)
+	return bOK && isDifferentFrameSet(aInfo, bInfo)
+}
+
 func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
 	if child.FilenameStem == "" {
 		return nil, nil
@@ -231,6 +244,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 		return nil, err
 	}
 
+	childFrame, childIsFrame := frameInfoOf(child.FilePath, child.FileName)
 	childSuffix := naming.Kind(child.FileName)
 	childSpaceBase, childRole := naming.SpaceIndexedBase(child.FileName)
 
@@ -238,6 +252,11 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 	for _, parent := range parents {
 		if parent.ID == child.ID {
 			continue
+		}
+		if childIsFrame {
+			if parentFrame, parentIsFrame := frameInfoOf(parent.FilePath, parent.FileName); parentIsFrame && isDifferentFrameSet(childFrame, parentFrame) {
+				continue
+			}
 		}
 
 		childKind, parentKind := childSuffix, naming.Kind(parent.FileName)

@@ -239,6 +239,20 @@ func main() {
 		log.Info("backfilled filename stems", "nodes", updatedStems)
 	}
 
+	retiredStemEdges, err := graph.RetireCrossSetStemEdges(ctx, database)
+	if ctx.Err() != nil {
+		closeDatabase(log, database, false)
+		return
+	}
+	if err != nil {
+		log.Error("retire cross-set filename stem edges", "err", err)
+		closeDatabase(log, database, false)
+		os.Exit(1)
+	}
+	if retiredStemEdges > 0 {
+		log.Info("retired cross-set filename stem edges", "edges", retiredStemEdges)
+	}
+
 	// A single unresolvable mount (M6) does not abort startup -- see
 	// storage.LoadGuard's doc comment. skippedLocationIDs are the
 	// locations LoadGuard excluded; deactivateStorageLocations persists

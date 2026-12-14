@@ -288,6 +288,17 @@ regardless of arrival order. The Tier-2 `DERIVED_FROM` edge scores `0.90` with
 direction and confidence limits still apply. The audio remains eligible for its own
 transcription because it can hold the clip's only sound.
 
+### Cross-set frame stem exclusion
+
+- `internal/graph.FilenameStemResolver` emits no candidate when both nodes are camera
+  frame-set members by the folder rule (`naming.FrameSetMember`, covering `TIMELAPSE_NNNN` and
+  `PANO_NNNN` in `NNN_NNNN` or `<kind>_<model>_<NNN_NNNN>`) and their set folders differ.
+  A frame and a file outside any set folder (such as a developed export) still match as usual.
+- At startup, `internal/graph.RetireCrossSetStemEdges` runs once (guarded by
+  `worker_fingerprints` key `graph_cross_set_stem_retire`) to set `is_active = 0` on existing
+  `filename_stem` edges in `NEEDS_REVIEW` or `AUTO_ACCEPTED` that meet the same predicate,
+  recomputing both endpoints' `graph_status` without touching `CONFIRMED`/`REJECTED` rows.
+
 ### Timelapse and panorama frame sets
 
 `media_edges.relationship_type` is one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,
