@@ -151,6 +151,12 @@ type Worker struct {
 	suggestCursor int64
 	rewindSuggest atomic.Bool
 
+	// telemetryCursor is the node id the next budgeted telemetry pass
+	// resumes after, so failing candidates at lower ids do not starve
+	// later videos across runs.
+	telemetryMu     sync.Mutex
+	telemetryCursor int64
+
 	kick      chan struct{}
 	startOnce sync.Once
 	wg        sync.WaitGroup
@@ -450,6 +456,18 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	return total, nil
 }
 
+func (w *Worker) telemetryResumePoint() int64 {
+	w.telemetryMu.Lock()
+	defer w.telemetryMu.Unlock()
+	return w.telemetryCursor
+}
+
+func (w *Worker) setTelemetryResumePoint(nodeID int64) {
+	w.telemetryMu.Lock()
+	defer w.telemetryMu.Unlock()
+	w.telemetryCursor = nodeID
+}
+
 // readTelemetry reads each candidate DJI video's paired .srt (through Guard)
 // and embedded djmd stream (through TelemetryReader) outside any transaction
 // (an NFS read can block for minutes), merges them per frame, downsamples, and
@@ -470,12 +488,16 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 	}
 	var includeUnpaired int64
 	remaining := 0
+	var after int64
+	budgeted := w.telemetry != nil && w.telemetryBudget > 0
 	if w.telemetry != nil {
 		includeUnpaired = 1
 		remaining = w.telemetryBudget
 	}
-	var changed, embUnavailable, stampedAny bool
-	var after int64
+	if budgeted {
+		after = w.telemetryResumePoint()
+	}
+	var changed, embUnavailable bool
 	for {
 		lim := w.batchSize
 		if remaining > 0 && remaining < lim {
@@ -490,6 +512,9 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 			return changed, fmt.Errorf("list dji telemetry: %w", err)
 		}
 		if len(rows) == 0 {
+			if budgeted {
+				w.setTelemetryResumePoint(0)
+			}
 			return changed, nil
 		}
 		type result struct {
@@ -630,7 +655,6 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 					}); err != nil {
 						return err
 					}
-					stampedAny = true
 				}
 				return nil
 			}); err != nil {
@@ -640,12 +664,16 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < lim {
+			if budgeted {
+				w.setTelemetryResumePoint(0)
+			}
 			return changed, nil
 		}
-		if w.telemetry != nil && w.telemetryBudget > 0 {
+		if budgeted {
 			remaining -= len(rows)
 			if remaining <= 0 {
-				if !embUnavailable && stampedAny && ctx.Err() == nil {
+				w.setTelemetryResumePoint(after)
+				if !embUnavailable && ctx.Err() == nil {
 					w.Kick()
 				}
 				return changed, nil

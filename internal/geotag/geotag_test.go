@@ -2038,3 +2038,63 @@ func TestDJITelemetryBudget(t *testing.T) {
 	}
 	e.mustLoc(v3, "dji_srt", "Jacksonville")
 }
+
+func TestDJITelemetryBudgetCursorAdvancesPastFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	e.nodeNamed("DJI_0060", ".mp4")
+	e.nodeNamed("DJI_0061", ".mp4")
+	v3 := e.nodeNamed("DJI_0062", ".mp4")
+
+	boom := errors.New("persistent exiftool error")
+	reader := &fakeTelemetryReader{
+		errByPath: map[string]error{
+			filepath.Join(e.root, "DJI_0060.mp4"): boom,
+			filepath.Join(e.root, "DJI_0061.mp4"): boom,
+		},
+		byPath: map[string][]probe.DJITelemetryFrame{
+			filepath.Join(e.root, "DJI_0062.mp4"): {{TimeOffsetMs: 0, Latitude: 30.3351, Longitude: -81.6555}},
+		},
+	}
+	w := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader), WithTelemetryBudget(2))
+
+	// First Run: both budgeted slots fail and stamp nothing, yet the cursor
+	// must advance and a follow-up kick must be queued.
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reader.calls != 2 {
+		t.Fatalf("first Run reader.calls = %d, want 2", reader.calls)
+	}
+	select {
+	case <-w.kick:
+	default:
+		t.Fatal("expected follow-up Kick after budget exhaustion on failing batch")
+	}
+	if _, ok := e.loc(v3); ok {
+		t.Fatal("v3 exceeded telemetryBudget=2 in first Run")
+	}
+
+	// Second Run: resumes after v2, reaches v3, and resets cursor at end of sweep.
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reader.calls != 3 {
+		t.Fatalf("second Run reader.calls = %d, want 3", reader.calls)
+	}
+	e.mustLoc(v3, "dji_srt", "Jacksonville")
+	select {
+	case <-w.kick:
+		t.Fatal("unexpected Kick after reaching end of candidate sweep")
+	default:
+	}
+
+	// Third Run: cursor wrapped back to 0 so failing candidates are retried.
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reader.calls != 5 {
+		t.Fatalf("third Run reader.calls = %d, want 5", reader.calls)
+	}
+}
