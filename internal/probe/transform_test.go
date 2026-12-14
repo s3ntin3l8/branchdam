@@ -101,6 +101,7 @@ func TestDisplayTransformFFmpegRoundTrip(t *testing.T) {
 		cmd := exec.CommandContext(ctx, ffmpeg,
 			"-y", "-nostdin", "-v", "error",
 			"-f", "lavfi", "-i", "color=c=red:s=64x64:d=0.3",
+			"-vf", "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc",
 			"-pix_fmt", "yuv420p10le",
 			"-color_primaries", "bt2020",
 			"-color_trc", "arib-std-b67",
@@ -115,6 +116,9 @@ func TestDisplayTransformFFmpegRoundTrip(t *testing.T) {
 		poster, err := p.ExtractVideoPosterWithTransform(ctx, clipPath, vf)
 		if err != nil {
 			t.Fatalf("ExtractVideoPosterWithTransform(HLG): %v", err)
+		}
+		if len(poster) == 0 {
+			t.Fatal("ExtractVideoPosterWithTransform(HLG) returned empty poster")
 		}
 		if _, _, err := image.Decode(bytes.NewReader(poster)); err != nil {
 			t.Fatalf("decode HLG poster: %v", err)
