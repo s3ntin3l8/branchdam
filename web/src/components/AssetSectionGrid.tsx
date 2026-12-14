@@ -194,6 +194,13 @@ export default function AssetSectionGrid({
         sticky !== justRestored.current.sticky &&
         Math.abs(scrolledPast(grid) - justRestored.current.scrolledPast) < 2
       ) {
+        // Deliberately cancels AssetListPage's toolbarVisible-flip compensation:
+        // the page keeps the viewport still, whereas anchor restore wants the
+        // restored anchor back at sticky + delta (not hidden under the bar).
+        // Depends on AssetListPage's layout effect running after this one and
+        // readView()'s setStickyTop flushing a commit before the rAF clears
+        // justRestored; reordering those effects or dropping either half breaks
+        // Back-to-a-scrolled-list or double-compensates.
         scrollParentOf(grid).scrollTop -= sticky - justRestored.current.sticky;
         justRestored.current = null;
       }

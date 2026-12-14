@@ -163,9 +163,11 @@ Once the filter card scrolls out of view, a one-line sticky toolbar pins to the
 top of the list. It holds the search field (bound to the same state), up to two
 active-filter chips with overflow shown as `+N`, a **Filters** button that
 opens the More filters panel as a dropdown under the bar, and the sort and view
-controls. Below 640 px wide, only the search field and the **Filters** button
-are shown. When assets are selected, the bulk selection bar sits in the same
-sticky container directly below the toolbar.
+controls. The dropdown also lists every active filter with its remove button
+(and **Clear all** when more than one is active), so filters hidden behind `+N`
+or on narrow screens can still be cleared. Below 640 px wide, only the search
+field and the **Filters** button are shown. When assets are selected, the bulk
+selection bar sits in the same sticky container directly below the toolbar.
 
 ### Version stacks
 

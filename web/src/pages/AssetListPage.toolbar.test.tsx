@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
@@ -219,5 +219,56 @@ describe("AssetListPage sticky filter toolbar", () => {
     const chipGroup = within(toolbar).getByRole("group", { name: "Active filters" });
     const overflowBtn = within(chipGroup).getByRole("button", { name: "2 more active filters" });
     expect(overflowBtn).toHaveTextContent("+2");
+  });
+
+  it("compensates scroller.scrollTop by the measured flow gap delta when the toolbar flips", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/assets"]}>
+          <main>
+            <AssetListPage />
+            <LocationProbe />
+          </main>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("/scratch/photo1.jpg");
+
+    const scroller = container.querySelector("main") as HTMLElement;
+    const card = screen.getByLabelText("Search", { selector: "#asset-search" }).closest("div.rounded-lg") as HTMLElement;
+    const below = card.nextElementSibling as HTMLElement;
+
+    const offsetTopSpy = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this === below) {
+        return container.querySelector("[data-sticky-top]") ? 194 : 124;
+      }
+      return 0;
+    });
+    const offsetHeightSpy = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.hasAttribute("data-sticky-top")) return 46;
+      if (this === card) return 100;
+      return 0;
+    });
+    onTestFinished(() => {
+      offsetTopSpy.mockRestore();
+      offsetHeightSpy.mockRestore();
+    });
+
+    // Seed prevStickyGapRef with the stubbed layout (124 - 100 = 24) before flipping.
+    scroller.scrollTop = 200;
+    setFilterCardVisible(false);
+    setFilterCardVisible(true);
+    scroller.scrollTop = 200;
+
+    setFilterCardVisible(false);
+    expect(scroller.scrollTop).toBe(270);
+
+    setFilterCardVisible(true);
+    expect(scroller.scrollTop).toBe(200);
   });
 });
