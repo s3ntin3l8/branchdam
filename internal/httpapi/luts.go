@@ -159,7 +159,7 @@ func (s *Server) handlePutSettingsLUT(w http.ResponseWriter, r *http.Request) {
 			writeProblemDetail(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		s.log.Error("save LUT", "profile", sanitizeForLog(profile), "err", err)
+		s.log.Error("save LUT", "profile", sanitizeForLog(profile), "err", sanitizeForLog(err.Error()))
 		writeProblemDetail(w, http.StatusInternalServerError, "could not save LUT")
 		return
 	}
@@ -169,7 +169,7 @@ func (s *Server) handlePutSettingsLUT(w http.ResponseWriter, r *http.Request) {
 		"sizeBytes": st.SizeBytes,
 		"replaced":  replaced,
 	}); err != nil {
-		s.log.Error("requeue LUT nodes", "profile", sanitizeForLog(profile), "err", err)
+		s.log.Error("requeue LUT nodes", "profile", sanitizeForLog(profile), "err", sanitizeForLog(err.Error()))
 		writeProblemDetail(w, http.StatusInternalServerError, "could not requeue thumbnails")
 		return
 	}
@@ -196,7 +196,7 @@ func (s *Server) handleDeleteSettingsLUT(ctx context.Context, in *DeleteLUTInput
 	}
 	removed, err := s.thumbs.RemoveLUT(in.Profile)
 	if err != nil {
-		s.log.Error("remove LUT", "profile", sanitizeForLog(in.Profile), "err", err)
+		s.log.Error("remove LUT", "profile", sanitizeForLog(in.Profile), "err", sanitizeForLog(err.Error()))
 		return nil, huma.Error500InternalServerError("could not remove LUT")
 	}
 	if !removed {
@@ -204,7 +204,7 @@ func (s *Server) handleDeleteSettingsLUT(ctx context.Context, in *DeleteLUTInput
 	}
 
 	if err := s.requeueLUTProfileAndAudit(ctx, in.Profile, audit.EventLUTRemoved, map[string]any{}); err != nil {
-		s.log.Error("requeue LUT nodes after delete", "profile", sanitizeForLog(in.Profile), "err", err)
+		s.log.Error("requeue LUT nodes after delete", "profile", sanitizeForLog(in.Profile), "err", sanitizeForLog(err.Error()))
 		return nil, huma.Error500InternalServerError("could not requeue thumbnails")
 	}
 	s.hub.Broadcast()
