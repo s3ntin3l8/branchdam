@@ -453,7 +453,9 @@ func RenderPath(tpl string, vars TemplateVars) string {
 
 // RenderPathKeepingSetFolder renders tpl for an already-filed file, keeping
 // its rendered frame-set folder between the rendered directory and the file
-// name when SourceFolder is one.
+// name when SourceFolder is one. Any caller rendering an existing node's
+// target path (such as the path preview or re-path) must use this instead of
+// RenderPath so the two cannot drift.
 func RenderPathKeepingSetFolder(tpl string, vars TemplateVars) string {
 	rendered := RenderPath(tpl, vars)
 	if IsRenderedFrameSetFolder(vars.SourceFolder, vars.OriginalName) {
