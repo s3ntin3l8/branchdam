@@ -82,7 +82,9 @@ The screenshots and the per-change visual check run in a pinned
   (`hooks.mjs`, `host-hooks.sh`), the `Dockerfile`, `baseHarness`/`cacheKeyFiles` paths), or when it comes from a fork.
   Both the pixels and `visual / health` cover only the rendered scenes, so the push to `main` renders everything:
   drift-check flags an undeclared pixel change there, and `visual / health` a new console error or serious axe finding
-  (on the merge commit, not on the merged pull request). A narrowed check compares its scenes with a base from a full
+  (on the merge commit, not on the merged pull request). If the parent's render was never cached,
+  that run compares the commit with itself: drift is reported as not checked and health passes without comparing.
+  A narrowed check compares its scenes with a base from a full
   render, so a scene that depends on what rendered before it (`"serial": true`) can differ there without a real change.
 - **`baseHarness`** renders the base with the head's `scripts/demo` and the merge base's server and web app, so a PR
   that fixes the demo isn't compared against the bug it fixes. A PR that changes `scripts/demo` together with code it
