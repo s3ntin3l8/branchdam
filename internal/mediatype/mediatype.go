@@ -5,6 +5,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
 
 // "ts" is an MPEG transport stream and "lrf" is DJI's low-resolution video proxy.
@@ -168,4 +170,40 @@ func IsCameraRawVideo(ext string) bool {
 // IsSidecar reports whether ext identifies an XMP or SubRip sidecar format.
 func IsSidecar(ext string) bool {
 	return sidecarExts[normalize(ext)]
+}
+
+// KindOrder is the canonical display order of media kinds returned by Kind.
+var KindOrder = []string{"photo", "raw", "video", "proxy", "audio", "sidecar", "project", "other"}
+
+// Kind classifies a file extension (case-insensitively, with or without a
+// leading dot) into one of KindOrder: photo, raw, video, proxy, audio, sidecar,
+// project, or other.
+func Kind(ext string) string {
+	norm := normalize(ext)
+	switch {
+	case norm == "lrf":
+		return "proxy"
+	case IsRaw(norm):
+		return "raw"
+	case IsImage(norm):
+		return "photo"
+	case IsVideo(norm):
+		return "video"
+	case IsAudio(norm):
+		return "audio"
+	case IsSidecar(norm):
+		return "sidecar"
+	case isProjectExt(norm):
+		return "project"
+	default:
+		return "other"
+	}
+}
+
+func isProjectExt(norm string) bool {
+	if norm == "" {
+		return false
+	}
+	_, ok := projectfile.GetParser("." + norm)
+	return ok
 }

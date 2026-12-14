@@ -787,6 +787,9 @@ export interface StorageLocationHealth {
   // server; optional here so fixtures that predate it stay valid.
   pendingRestart?: boolean;
   nodeCount: number;
+  // Always sent by the server; optional here so fixtures that predate it stay valid.
+  indexedBytes?: number;
+  trashedBytes?: number;
   totalBytes: number;
   usedBytes: number;
   freeBytes: number;
@@ -911,6 +914,47 @@ export interface StorageHealth {
   locations: StorageLocationHealth[];
   queues: StorageQueueHealth;
   agents?: AgentScratchHealth[];
+}
+
+export type StorageLocationMediaKind =
+  | "photo"
+  | "raw"
+  | "video"
+  | "proxy"
+  | "audio"
+  | "sidecar"
+  | "project"
+  | "other";
+
+export interface StorageLocationKindStats {
+  kind: StorageLocationMediaKind;
+  count: number;
+  bytes: number;
+}
+
+export interface StorageLocationLifecycleStats {
+  count: number;
+  bytes: number;
+}
+
+export interface StorageLocationLargestFile {
+  nodeId: number;
+  fileName: string;
+  bytes: number;
+}
+
+export interface StorageServerDataStats {
+  databaseBytes: number;
+  thumbnailBytes: number;
+  thumbnailBytesAt: number;
+}
+
+export interface StorageLocationStats {
+  kinds: StorageLocationKindStats[];
+  missing: StorageLocationLifecycleStats;
+  trashed: StorageLocationLifecycleStats;
+  largestFiles: StorageLocationLargestFile[];
+  serverData: StorageServerDataStats;
 }
 
 export interface PruneRequest {

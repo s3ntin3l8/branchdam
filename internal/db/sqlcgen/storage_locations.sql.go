@@ -82,6 +82,36 @@ func (q *Queries) DeactivateStorageLocationsNotIn(ctx context.Context, currentRo
 	return result.RowsAffected()
 }
 
+const getLifecycleSizeStatsByLocation = `-- name: GetLifecycleSizeStatsByLocation :one
+SELECT
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'MISSING' THEN 1 ELSE 0 END), 0) AS INTEGER) AS missing_count,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'MISSING' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS missing_bytes,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN 1 ELSE 0 END), 0) AS INTEGER) AS trashed_count,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS trashed_bytes
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state IN ('MISSING', 'TRASHED')
+`
+
+type GetLifecycleSizeStatsByLocationRow struct {
+	MissingCount int64
+	MissingBytes int64
+	TrashedCount int64
+	TrashedBytes int64
+}
+
+func (q *Queries) GetLifecycleSizeStatsByLocation(ctx context.Context, storageLocationID int64) (GetLifecycleSizeStatsByLocationRow, error) {
+	row := q.db.QueryRowContext(ctx, getLifecycleSizeStatsByLocation, storageLocationID)
+	var i GetLifecycleSizeStatsByLocationRow
+	err := row.Scan(
+		&i.MissingCount,
+		&i.MissingBytes,
+		&i.TrashedCount,
+		&i.TrashedBytes,
+	)
+	return i, err
+}
+
 const getStorageLocationByID = `-- name: GetStorageLocationByID :one
 SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual
 FROM storage_locations
@@ -137,16 +167,106 @@ func (q *Queries) GetStorageLocationByPath(ctx context.Context, rootPath string)
 	return i, err
 }
 
-const listNodeCountsByLocation = `-- name: ListNodeCountsByLocation :many
-SELECT storage_location_id, COUNT(*) AS node_count
+const listLargestLiveNodesByLocation = `-- name: ListLargestLiveNodesByLocation :many
+SELECT id, file_name, size_bytes
 FROM media_nodes
-WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+WHERE storage_location_id = ?1
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+ORDER BY size_bytes DESC, id ASC
+LIMIT 5
+`
+
+type ListLargestLiveNodesByLocationRow struct {
+	ID        int64
+	FileName  string
+	SizeBytes int64
+}
+
+func (q *Queries) ListLargestLiveNodesByLocation(ctx context.Context, storageLocationID int64) ([]ListLargestLiveNodesByLocationRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLargestLiveNodesByLocation, storageLocationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLargestLiveNodesByLocationRow{}
+	for rows.Next() {
+		var i ListLargestLiveNodesByLocationRow
+		if err := rows.Scan(&i.ID, &i.FileName, &i.SizeBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveExtStatsByLocation = `-- name: ListLiveExtStatsByLocation :many
+SELECT
+    CAST(CASE
+        WHEN lower(file_name) LIKE '%.dam.json' THEN 'dam.json'
+        ELSE lower(file_ext)
+    END AS TEXT) AS file_ext,
+    CAST(COUNT(*) AS INTEGER) AS node_count,
+    CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) AS total_bytes
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+GROUP BY CASE
+    WHEN lower(file_name) LIKE '%.dam.json' THEN 'dam.json'
+    ELSE lower(file_ext)
+END
+`
+
+type ListLiveExtStatsByLocationRow struct {
+	FileExt    string
+	NodeCount  int64
+	TotalBytes int64
+}
+
+func (q *Queries) ListLiveExtStatsByLocation(ctx context.Context, storageLocationID int64) ([]ListLiveExtStatsByLocationRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveExtStatsByLocation, storageLocationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveExtStatsByLocationRow{}
+	for rows.Next() {
+		var i ListLiveExtStatsByLocationRow
+		if err := rows.Scan(&i.FileExt, &i.NodeCount, &i.TotalBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeCountsByLocation = `-- name: ListNodeCountsByLocation :many
+SELECT
+    storage_location_id,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state NOT IN ('ARCHIVED','TRASHED') THEN 1 ELSE 0 END), 0) AS INTEGER) AS node_count,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state IN ('ACTIVE','HIDDEN') THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS indexed_bytes,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS trashed_bytes
+FROM media_nodes
+WHERE lifecycle_state <> 'ARCHIVED'
 GROUP BY storage_location_id
 `
 
 type ListNodeCountsByLocationRow struct {
 	StorageLocationID int64
 	NodeCount         int64
+	IndexedBytes      int64
+	TrashedBytes      int64
 }
 
 func (q *Queries) ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCountsByLocationRow, error) {
@@ -158,7 +278,12 @@ func (q *Queries) ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCount
 	items := []ListNodeCountsByLocationRow{}
 	for rows.Next() {
 		var i ListNodeCountsByLocationRow
-		if err := rows.Scan(&i.StorageLocationID, &i.NodeCount); err != nil {
+		if err := rows.Scan(
+			&i.StorageLocationID,
+			&i.NodeCount,
+			&i.IndexedBytes,
+			&i.TrashedBytes,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

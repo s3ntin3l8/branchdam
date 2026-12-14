@@ -128,6 +128,7 @@ import type {
   SourceStatusResult,
   StartScanRequest,
   StorageHealth,
+  StorageLocationStats,
   StorageLocation,
   TagCount,
   TagRule,
@@ -599,6 +600,8 @@ export const api = {
   listImports: () => request<AgentImportList>("/api/v1/imports"),
 
   getStorageHealth: () => request<StorageHealth>("/api/v1/storage-health"),
+  getStorageLocationStats: (id: number) =>
+    request<StorageLocationStats>(`/api/v1/storage-health/locations/${encodeURIComponent(id)}/stats`),
   deleteAgentTelemetry: (agentId: string) =>
     request<{ ok: boolean }>(`/api/v1/storage-health/agents/${encodeURIComponent(agentId)}`, {
       method: "DELETE",

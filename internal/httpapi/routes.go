@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -67,6 +69,7 @@ func (s *Server) registerRoutes(api huma.API) {
 
 	huma.Get(api, "/api/v1/storage-locations", s.handleListStorageLocations)
 	huma.Get(api, "/api/v1/storage-health", s.handleStorageHealth)
+	huma.Get(api, "/api/v1/storage-health/locations/{id}/stats", s.handleStorageLocationStats)
 	huma.Get(api, "/api/v1/storage-health/agents", s.handleListAgentTelemetry)
 	huma.Delete(api, "/api/v1/storage-health/agents/{agentId}", s.handleDeleteAgentTelemetry)
 	huma.Put(api, "/api/v1/storage-locations/{id}", s.handlePutStorageLocation)
@@ -4966,6 +4969,8 @@ type storageLocationHealthDTO struct {
 	// with no per-field provenance.
 	OverriddenFields     []string `json:"overriddenFields"`
 	NodeCount            int64    `json:"nodeCount"`
+	IndexedBytes         int64    `json:"indexedBytes"`
+	TrashedBytes         int64    `json:"trashedBytes"`
 	TotalBytes           uint64   `json:"totalBytes"`
 	UsedBytes            uint64   `json:"usedBytes"`
 	FreeBytes            uint64   `json:"freeBytes"`
@@ -5148,9 +5153,9 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 		return nil, huma.Error500InternalServerError("fetch storage health metrics", err)
 	}
 
-	countMap := make(map[int64]int64, len(counts))
+	countMap := make(map[int64]sqlcgen.ListNodeCountsByLocationRow, len(counts))
 	for _, c := range counts {
-		countMap[c.StorageLocationID] = c.NodeCount
+		countMap[c.StorageLocationID] = c
 	}
 
 	overrides, err := settings.LoadStorageLocationOverrides(ctx, s.db.Reader)
@@ -5260,7 +5265,9 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			Disabled:             eff.Disabled,
 			OverriddenFields:     overriddenFields,
 			PendingRestart:       pendingRestart,
-			NodeCount:            countMap[loc.ID],
+			NodeCount:            countMap[loc.ID].NodeCount,
+			IndexedBytes:         countMap[loc.ID].IndexedBytes,
+			TrashedBytes:         countMap[loc.ID].TrashedBytes,
 			WatcherBacklog:       watcherBacklog,
 			WatcherDroppedEvents: watcherDropped,
 			MaxConcurrentReads:   s.readLimiter.Limit(loc.ID),
@@ -5294,6 +5301,193 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	}
 
 	return out, nil
+}
+
+// --- /api/v1/storage-health/locations/{id}/stats ---
+
+const thumbSizeCacheTTL = 10 * time.Minute
+
+type thumbSizeCache struct {
+	mu         sync.Mutex
+	hasValue   bool
+	bytes      int64
+	measuredAt time.Time
+}
+
+type storageLocationStatsInput struct {
+	ID int64 `path:"id"`
+}
+
+type storageLocationKindStatsDTO struct {
+	Kind  string `json:"kind"`
+	Count int64  `json:"count"`
+	Bytes int64  `json:"bytes"`
+}
+
+type storageLocationLifecycleStatsDTO struct {
+	Count int64 `json:"count"`
+	Bytes int64 `json:"bytes"`
+}
+
+type storageLocationLargestFileDTO struct {
+	NodeID   int64  `json:"nodeId"`
+	FileName string `json:"fileName"`
+	Bytes    int64  `json:"bytes"`
+}
+
+type storageServerDataStatsDTO struct {
+	DatabaseBytes    int64 `json:"databaseBytes"`
+	ThumbnailBytes   int64 `json:"thumbnailBytes"`
+	ThumbnailBytesAt int64 `json:"thumbnailBytesAt"`
+}
+
+type storageLocationStatsDTO struct {
+	Kinds        []storageLocationKindStatsDTO    `json:"kinds"`
+	Missing      storageLocationLifecycleStatsDTO `json:"missing"`
+	Trashed      storageLocationLifecycleStatsDTO `json:"trashed"`
+	LargestFiles []storageLocationLargestFileDTO  `json:"largestFiles"`
+	ServerData   storageServerDataStatsDTO        `json:"serverData"`
+}
+
+type storageLocationStatsOutput struct {
+	Body storageLocationStatsDTO
+}
+
+func (s *Server) handleStorageLocationStats(ctx context.Context, in *storageLocationStatsInput) (*storageLocationStatsOutput, error) {
+	var extRows []sqlcgen.ListLiveExtStatsByLocationRow
+	var lifecycleStats sqlcgen.GetLifecycleSizeStatsByLocationRow
+	var largestRows []sqlcgen.ListLargestLiveNodesByLocationRow
+
+	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.GetStorageLocationByID(ctx, in.ID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return huma.Error404NotFound("storage location not found")
+			}
+			return huma.Error500InternalServerError("get storage location", err)
+		}
+		var err error
+		extRows, err = q.ListLiveExtStatsByLocation(ctx, in.ID)
+		if err != nil {
+			return huma.Error500InternalServerError("list extension stats", err)
+		}
+		lifecycleStats, err = q.GetLifecycleSizeStatsByLocation(ctx, in.ID)
+		if err != nil {
+			return huma.Error500InternalServerError("get lifecycle size stats", err)
+		}
+		largestRows, err = q.ListLargestLiveNodesByLocation(ctx, in.ID)
+		if err != nil {
+			return huma.Error500InternalServerError("list largest live nodes", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	byKind := make(map[string]storageLocationKindStatsDTO, len(mediatype.KindOrder))
+	for _, row := range extRows {
+		k := mediatype.Kind(row.FileExt)
+		cur := byKind[k]
+		cur.Kind = k
+		cur.Count += row.NodeCount
+		cur.Bytes += row.TotalBytes
+		byKind[k] = cur
+	}
+	kinds := make([]storageLocationKindStatsDTO, 0, len(byKind))
+	for _, k := range mediatype.KindOrder {
+		if entry, ok := byKind[k]; ok && entry.Count > 0 {
+			kinds = append(kinds, entry)
+		}
+	}
+
+	largestFiles := make([]storageLocationLargestFileDTO, len(largestRows))
+	for i, r := range largestRows {
+		largestFiles[i] = storageLocationLargestFileDTO{
+			NodeID:   r.ID,
+			FileName: r.FileName,
+			Bytes:    r.SizeBytes,
+		}
+	}
+
+	thumbBytes, thumbAt := s.measureThumbnailBytes()
+
+	return &storageLocationStatsOutput{
+		Body: storageLocationStatsDTO{
+			Kinds: kinds,
+			Missing: storageLocationLifecycleStatsDTO{
+				Count: lifecycleStats.MissingCount,
+				Bytes: lifecycleStats.MissingBytes,
+			},
+			Trashed: storageLocationLifecycleStatsDTO{
+				Count: lifecycleStats.TrashedCount,
+				Bytes: lifecycleStats.TrashedBytes,
+			},
+			LargestFiles: largestFiles,
+			ServerData: storageServerDataStatsDTO{
+				DatabaseBytes:    s.measureDatabaseBytes(),
+				ThumbnailBytes:   thumbBytes,
+				ThumbnailBytesAt: thumbAt.Unix(),
+			},
+		},
+	}, nil
+}
+
+func (s *Server) measureDatabaseBytes() int64 {
+	cfg := s.cfg()
+	if cfg == nil || cfg.Database.Path == "" || cfg.Database.Path == ":memory:" {
+		return 0
+	}
+	var total int64
+	for _, path := range []string{
+		cfg.Database.Path,
+		cfg.Database.Path + "-wal",
+		cfg.Database.Path + "-shm",
+	} {
+		if info, err := os.Stat(path); err == nil {
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+func (s *Server) measureThumbnailBytes() (int64, time.Time) {
+	var cacheDir string
+	if cfg := s.cfg(); cfg != nil {
+		cacheDir = cfg.Thumbnails.CacheDir
+	}
+
+	s.thumbSizeCache.mu.Lock()
+	defer s.thumbSizeCache.mu.Unlock()
+
+	now := clock.Now()
+	if s.thumbSizeCache.hasValue && now.Sub(s.thumbSizeCache.measuredAt) < thumbSizeCacheTTL && now.Sub(s.thumbSizeCache.measuredAt) >= 0 {
+		return s.thumbSizeCache.bytes, s.thumbSizeCache.measuredAt
+	}
+
+	var total int64
+	if cacheDir != "" {
+		_ = filepath.WalkDir(cacheDir, func(_ string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			if info.Mode().IsRegular() {
+				total += info.Size()
+			}
+			return nil
+		})
+	}
+
+	s.thumbSizeCache.bytes = total
+	s.thumbSizeCache.measuredAt = now
+	s.thumbSizeCache.hasValue = true
+	return total, now
 }
 
 // --- /api/v1/prune ---

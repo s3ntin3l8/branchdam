@@ -166,3 +166,35 @@ func TestExtensionSets(t *testing.T) {
 		})
 	}
 }
+
+func TestKind(t *testing.T) {
+	cases := []struct {
+		ext  string
+		want string
+	}{
+		{"jpg", "photo"},
+		{".JPEG", "photo"},
+		{"ARW", "raw"},
+		{".dng", "raw"},
+		{"mp4", "video"},
+		{"braw", "video"},
+		{"lrf", "proxy"},
+		{".LRF", "proxy"},
+		{"mp3", "audio"},
+		{"wav", "audio"},
+		{"xmp", "sidecar"},
+		{"SRT", "sidecar"},
+		{"drp", "project"},
+		{".PRPROJ", "project"},
+		{"fcpxml", "project"},
+		{"edl", "project"},
+		{"dam.json", "project"},
+		{"txt", "other"},
+		{"", "other"},
+	}
+	for _, tc := range cases {
+		if got := Kind(tc.ext); got != tc.want {
+			t.Errorf("Kind(%q) = %q, want %q", tc.ext, got, tc.want)
+		}
+	}
+}

@@ -380,6 +380,9 @@ type Server struct {
 
 	// renameNoReplace overrides Guard.RenameNoReplace during staged upload placement in tests.
 	renameNoReplace func(src, dst string) error
+
+	// thumbSizeCache memoizes the thumbnails.cacheDir walk for 10 minutes.
+	thumbSizeCache thumbSizeCache
 }
 
 // cfg returns the current effective config -- config.yaml/.env as loaded,
