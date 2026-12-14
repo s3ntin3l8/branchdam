@@ -9,6 +9,7 @@ import { api } from "../api/client";
 vi.mock("../api/client", () => ({
   api: {
     getStorageHealth: vi.fn(),
+    getStorageLocationStats: vi.fn(),
     deleteAgentTelemetry: vi.fn(),
     pruneCache: vi.fn(),
     putStorageLocation: vi.fn(),
@@ -61,6 +62,28 @@ function baseLocation(overrides: Partial<import("../api/types").StorageLocationH
     usedBytes: 400000000000,
     freeBytes: 600000000000,
     isDegraded: false,
+    ...overrides,
+  };
+}
+
+function baseStats(overrides: Partial<import("../api/types").StorageLocationStats> = {}): import("../api/types").StorageLocationStats {
+  return {
+    kinds: [
+      { kind: "video", count: 2, bytes: 1024 },
+      { kind: "photo", count: 10, bytes: 1024 },
+      { kind: "raw", count: 4, bytes: 2048 },
+    ],
+    missing: { count: 0, bytes: 0 },
+    trashed: { count: 0, bytes: 0 },
+    largestFiles: [
+      { nodeId: 7, fileName: "big.mov", bytes: 4000 },
+      { nodeId: 8, fileName: "still.jpg", bytes: 800 },
+    ],
+    serverData: {
+      databaseBytes: 2048,
+      thumbnailBytes: 4096,
+      thumbnailBytesAt: Math.floor(Date.now() / 1000) - 120,
+    },
     ...overrides,
   };
 }
@@ -941,6 +964,160 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("READ-ONLY")).toBeInTheDocument();
     expect(screen.getByText(/Virtual staging namespace for offline agent ingest/)).toBeInTheDocument();
     expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText("branchDAM Files")).toBeInTheDocument();
+  });
+});
+
+describe("StorageHealthPage: location share and details", () => {
+  it("splits the capacity bar into branchDAM, other files and free space", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ totalBytes: 1000, usedBytes: 400, freeBytes: 600, indexedBytes: 100 })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+
+    const legend = "branchDAM files 100 B · Other files 300 B · Free 600 B";
+    const bar = await screen.findByRole("img", { name: legend });
+    expect(screen.getByText(legend)).toBeInTheDocument();
+    const [branch, other] = bar.querySelectorAll("div");
+    expect(branch).toHaveClass("bg-indigo-500");
+    expect(branch).toHaveStyle({ width: "10%" });
+    expect(other).toHaveClass("bg-neutral-500");
+    expect(other).toHaveStyle({ width: "30%" });
+    expect(screen.getByText("branchDAM Files").parentElement).toHaveTextContent("100 B");
+  });
+
+  it("caps the branchDAM segment at used space when indexed bytes are larger", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation({ totalBytes: 1000, usedBytes: 400, freeBytes: 600, indexedBytes: 900 })],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+
+    const legend = "branchDAM files 400 B · Other files 0 B · Free 600 B";
+    const bar = await screen.findByRole("img", { name: legend });
+    const [branch, other] = bar.querySelectorAll("div");
+    expect(branch).toHaveStyle({ width: "40%" });
+    expect(other).toHaveStyle({ width: "0%" });
+  });
+
+  it("colours the capacity line amber above 75% and red above 90%", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [
+        baseLocation({ id: 1, name: "Amber Mount", totalBytes: 1000, usedBytes: 800, freeBytes: 200 }),
+        baseLocation({ id: 2, name: "Red Mount", rootPath: "/mnt/red", totalBytes: 1000, usedBytes: 950, freeBytes: 50 }),
+      ],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+
+    expect(await screen.findByText("Capacity Used: 80%")).toHaveClass("text-amber-400");
+    expect(screen.getByText("Capacity Used: 95%")).toHaveClass("text-red-400");
+    expect(screen.getByText("Capacity Used: 80%")).not.toHaveClass("text-red-400");
+  });
+
+  it("shows In Trash only when trashed bytes are above zero", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
+      locations: [baseLocation({ trashedBytes: 0 })],
+      queues: emptyQueues(),
+    });
+    const { unmount } = renderWithClient(<StorageHealthPage />);
+    expect(await screen.findByText("branchDAM Files")).toBeInTheDocument();
+    expect(screen.queryByText("In Trash")).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.getStorageHealth).mockResolvedValueOnce({
+      locations: [baseLocation({ trashedBytes: 2048 })],
+      queues: emptyQueues(),
+    });
+    renderWithClient(<StorageHealthPage />);
+    expect((await screen.findByText("In Trash")).parentElement).toHaveTextContent("2 KB");
+  });
+
+  it("fetches location stats once, only after Details is opened", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageLocationStats).mockClear();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+    });
+    vi.mocked(api.getStorageLocationStats).mockResolvedValue(baseStats());
+
+    renderWithClient(<StorageHealthPage />);
+    expect(await screen.findByRole("button", { name: "Details" })).toBeInTheDocument();
+    expect(api.getStorageLocationStats).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Details" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Scratch Mount details" });
+    await waitFor(() => expect(api.getStorageLocationStats).toHaveBeenCalledTimes(1));
+    expect(api.getStorageLocationStats).toHaveBeenCalledWith(1);
+
+    expect(within(dialog).getByRole("row", { name: /Photos/ })).toHaveTextContent("10");
+    expect(within(dialog).getByRole("row", { name: /Photos/ })).toHaveTextContent("1 KB");
+    expect(within(dialog).getByRole("row", { name: /RAW photos/ })).toHaveTextContent("4");
+    expect(within(dialog).getByRole("row", { name: /Videos/ })).toHaveTextContent("2");
+    expect(within(dialog).getByRole("row", { name: /Total/ })).toHaveTextContent("16");
+    expect(within(dialog).getByRole("row", { name: /Total/ })).toHaveTextContent("4 KB");
+    expect(within(dialog).getByRole("link", { name: "big.mov" })).toHaveAttribute("href", "/assets/7");
+    expect(within(dialog).getByRole("link", { name: "still.jpg" })).toHaveAttribute("href", "/assets/8");
+    expect(within(dialog).getByText("branchDAM data on this server")).toBeInTheDocument();
+    expect(within(dialog).getByText("Shared by all locations")).toBeInTheDocument();
+    expect(within(dialog).getByText("Database").parentElement).toHaveTextContent("2 KB");
+    expect(within(dialog).getByText("Thumbnails").parentElement).toHaveTextContent("4 KB");
+    expect(within(dialog).getByText(/measured 2m ago/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Indexed but not found on disk/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Trashed:/)).not.toBeInTheDocument();
+  });
+
+  it("retries a failed stats fetch", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageLocationStats).mockClear();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+    });
+    vi.mocked(api.getStorageLocationStats).mockRejectedValueOnce(new Error("stats down"));
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Details" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Scratch Mount details" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Couldn't load library stats.");
+    vi.mocked(api.getStorageLocationStats).mockResolvedValueOnce(baseStats({
+      missing: { count: 2, bytes: 512 },
+      trashed: { count: 1, bytes: 256 },
+    }));
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+
+    expect(await within(dialog).findByRole("row", { name: /Photos/ })).toBeInTheDocument();
+    expect(api.getStorageLocationStats).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByText(/Indexed but not found on disk/)).toHaveTextContent("2 files");
+    expect(within(dialog).getByText(/^Trashed:/)).toHaveTextContent("1 file");
+  });
+
+  it("keeps a dirty edit draft open when Details is opened", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageLocationStats).mockResolvedValue(baseStats());
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const nameInput = screen.getByLabelText("Name");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Draft In Progress");
+
+    await user.click(screen.getByRole("button", { name: "Details" }));
+
+    expect(await screen.findByRole("dialog", { name: "Scratch Mount details" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Draft In Progress");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
 

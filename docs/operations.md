@@ -442,6 +442,14 @@ Both `indexedBytes` and `trashedBytes` are `0` when a location has no matching n
   - `thumbnailBytes`: total regular-file size under `thumbnails.cacheDir`, cached in memory for 10 minutes (`internal/clock`) so concurrent requests share one directory walk and unreadable entries are skipped.
   - `thumbnailBytesAt`: Unix timestamp (seconds) when `thumbnailBytes` was measured.
 
+On the Storage Health page each real location's capacity bar splits `usedBytes` into branchDAM's
+indexed files (indigo, capped at `usedBytes`) and everything else on the disk (grey), with free
+space left empty. The "Capacity Used" percentage turns amber above 75% and red above 90%.
+**Details**, next to **Edit**, opens a library dialog for that location: the kind breakdown,
+missing and trashed counts when they are above zero, the five largest files, and the server-wide
+database and thumbnail sizes (shared by every location). The stats request runs only while the
+dialog is open, and opening it does not close or reset an in-progress **Edit**.
+
 ## Storage location safe-field overrides
 
 The Storage Health page's inline **Edit** control lets an operator override seven fields per
