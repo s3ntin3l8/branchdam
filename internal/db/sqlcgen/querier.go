@@ -1164,6 +1164,10 @@ type Querier interface {
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
+	// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
+	// is missing or stale. When include_unpaired is 0, only videos with a paired
+	// .srt are returned.
+	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:
 	// parent (edge source) to child (edge target) over active, accepted
 	// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining

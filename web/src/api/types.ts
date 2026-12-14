@@ -1452,6 +1452,12 @@ export interface TrackPoint {
   lon: number;
   altRel?: number;
   altAbs?: number;
+  roll?: number;
+  pitch?: number;
+  yaw?: number;
+  gimbalPitch?: number;
+  gimbalYaw?: number;
+  gimbalRoll?: number;
 }
 
 export interface AssetTrackFeature {

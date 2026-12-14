@@ -24,22 +24,37 @@ func (q *Queries) DeleteNodeTrack(ctx context.Context, nodeID int64) (int64, err
 }
 
 const insertNodeTrackPoint = `-- name: InsertNodeTrackPoint :exec
-INSERT INTO node_tracks (node_id, t_ms, lat, lon, alt_rel, alt_abs)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO node_tracks (
+    node_id, t_ms, lat, lon, alt_rel, alt_abs,
+    roll, pitch, yaw, gimbal_pitch, gimbal_yaw, gimbal_roll
+)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
 ON CONFLICT(node_id, t_ms) DO UPDATE SET
     lat = excluded.lat,
     lon = excluded.lon,
     alt_rel = excluded.alt_rel,
-    alt_abs = excluded.alt_abs
+    alt_abs = excluded.alt_abs,
+    roll = excluded.roll,
+    pitch = excluded.pitch,
+    yaw = excluded.yaw,
+    gimbal_pitch = excluded.gimbal_pitch,
+    gimbal_yaw = excluded.gimbal_yaw,
+    gimbal_roll = excluded.gimbal_roll
 `
 
 type InsertNodeTrackPointParams struct {
-	NodeID int64
-	TMs    int64
-	Lat    float64
-	Lon    float64
-	AltRel sql.NullFloat64
-	AltAbs sql.NullFloat64
+	NodeID      int64
+	TMs         int64
+	Lat         float64
+	Lon         float64
+	AltRel      sql.NullFloat64
+	AltAbs      sql.NullFloat64
+	Roll        sql.NullFloat64
+	Pitch       sql.NullFloat64
+	Yaw         sql.NullFloat64
+	GimbalPitch sql.NullFloat64
+	GimbalYaw   sql.NullFloat64
+	GimbalRoll  sql.NullFloat64
 }
 
 func (q *Queries) InsertNodeTrackPoint(ctx context.Context, arg InsertNodeTrackPointParams) error {
@@ -50,23 +65,147 @@ func (q *Queries) InsertNodeTrackPoint(ctx context.Context, arg InsertNodeTrackP
 		arg.Lon,
 		arg.AltRel,
 		arg.AltAbs,
+		arg.Roll,
+		arg.Pitch,
+		arg.Yaw,
+		arg.GimbalPitch,
+		arg.GimbalYaw,
+		arg.GimbalRoll,
 	)
 	return err
 }
 
+const listDJITrackCandidates = `-- name: ListDJITrackCandidates :many
+WITH paired AS (
+    SELECT v.id,
+           v.file_path,
+           (SELECT srt.id FROM media_edges e
+            JOIN media_nodes srt ON srt.id = e.target_node_id
+            WHERE e.source_node_id = v.id
+              AND e.relationship_type = 'PROXY_OF'
+              AND e.review_state <> 'REJECTED'
+              AND e.is_active = 1
+              AND lower(ltrim(srt.file_ext, '.')) = 'srt'
+              AND srt.filename_stem = v.filename_stem
+              AND substr(srt.file_path, 1, length(srt.file_path) - length(srt.file_name))
+                  = substr(v.file_path, 1, length(v.file_path) - length(v.file_name))
+              AND srt.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
+            ORDER BY e.id LIMIT 1) AS srt_id,
+           CAST(v.mtime_unix AS TEXT) || ':' || CAST(v.size_bytes AS TEXT) AS video_stamp
+    FROM media_nodes v
+    WHERE v.id > ?3
+      AND lower(ltrim(v.file_ext, '.')) IN ('mp4', 'mov')
+      AND v.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
+),
+stamped AS (
+    SELECT p.id,
+           p.file_path,
+           p.srt_id,
+           s.file_path AS srt_file_path,
+           CASE WHEN s.id IS NOT NULL
+                THEN CAST(s.mtime_unix AS TEXT) || ':' || CAST(s.size_bytes AS TEXT)
+                ELSE '' END AS srt_stamp,
+           p.video_stamp || '|' ||
+           CASE WHEN s.id IS NOT NULL
+                THEN CAST(s.id AS TEXT) || ':' || CAST(s.mtime_unix AS TEXT) || ':' || CAST(s.size_bytes AS TEXT)
+                ELSE '' END AS track_stamp
+    FROM paired p
+    LEFT JOIN media_nodes s ON s.id = p.srt_id
+)
+SELECT st.id,
+       st.file_path,
+       CAST(coalesce(st.srt_id, 0) AS INTEGER) AS srt_id,
+       CAST(coalesce(st.srt_file_path, '') AS TEXT) AS srt_file_path,
+       CAST(st.srt_stamp AS TEXT) AS srt_stamp,
+       CAST(st.track_stamp AS TEXT) AS track_stamp
+FROM stamped st
+WHERE (?1 = 1 OR st.srt_id IS NOT NULL)
+  AND (
+      NOT EXISTS (
+          SELECT 1 FROM node_metadata m
+          WHERE m.node_id = st.id AND m.source = 'internal' AND m.key = 'DJI:TrackStamp'
+            AND m.value = st.track_stamp
+      )
+      OR (
+          st.srt_id IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM node_metadata m
+              WHERE m.node_id = st.srt_id AND m.source = 'internal' AND m.key = 'DJISRT:Stamp'
+                AND m.value = st.srt_stamp
+          )
+      )
+  )
+ORDER BY st.id
+LIMIT ?2
+`
+
+type ListDJITrackCandidatesParams struct {
+	IncludeUnpaired interface{}
+	Lim             int64
+	AfterID         int64
+}
+
+type ListDJITrackCandidatesRow struct {
+	ID          int64
+	FilePath    string
+	SrtID       int64
+	SrtFilePath string
+	SrtStamp    string
+	TrackStamp  string
+}
+
+// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
+// is missing or stale. When include_unpaired is 0, only videos with a paired
+// .srt are returned.
+func (q *Queries) ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDJITrackCandidates, arg.IncludeUnpaired, arg.Lim, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDJITrackCandidatesRow{}
+	for rows.Next() {
+		var i ListDJITrackCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FilePath,
+			&i.SrtID,
+			&i.SrtFilePath,
+			&i.SrtStamp,
+			&i.TrackStamp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeTrack = `-- name: ListNodeTrack :many
-SELECT t_ms, lat, lon, alt_rel, alt_abs
+SELECT t_ms, lat, lon, alt_rel, alt_abs,
+       roll, pitch, yaw, gimbal_pitch, gimbal_yaw, gimbal_roll
 FROM node_tracks
 WHERE node_id = ?1
 ORDER BY t_ms ASC
 `
 
 type ListNodeTrackRow struct {
-	TMs    int64
-	Lat    float64
-	Lon    float64
-	AltRel sql.NullFloat64
-	AltAbs sql.NullFloat64
+	TMs         int64
+	Lat         float64
+	Lon         float64
+	AltRel      sql.NullFloat64
+	AltAbs      sql.NullFloat64
+	Roll        sql.NullFloat64
+	Pitch       sql.NullFloat64
+	Yaw         sql.NullFloat64
+	GimbalPitch sql.NullFloat64
+	GimbalYaw   sql.NullFloat64
+	GimbalRoll  sql.NullFloat64
 }
 
 func (q *Queries) ListNodeTrack(ctx context.Context, nodeID int64) ([]ListNodeTrackRow, error) {
@@ -84,6 +223,12 @@ func (q *Queries) ListNodeTrack(ctx context.Context, nodeID int64) ([]ListNodeTr
 			&i.Lon,
 			&i.AltRel,
 			&i.AltAbs,
+			&i.Roll,
+			&i.Pitch,
+			&i.Yaw,
+			&i.GimbalPitch,
+			&i.GimbalYaw,
+			&i.GimbalRoll,
 		); err != nil {
 			return nil, err
 		}

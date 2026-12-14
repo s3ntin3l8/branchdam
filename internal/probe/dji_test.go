@@ -579,3 +579,43 @@ EOF
 		}
 	})
 }
+
+func TestParseDJITelemetry(t *testing.T) {
+	docs := []map[string]any{
+		{
+			"SourceFile":            "/tmp/DJI_0001.MP4",
+			"Doc2:SampleTime":       1.033,
+			"Doc2:GPSLatitude":      30.3352,
+			"Doc2:GPSLongitude":     -81.6554,
+			"Doc2:RelativeAltitude": 25.5,
+			"Doc2:AbsoluteAltitude": -13.3,
+			"Doc2:DroneRoll":        1.2,
+			"Doc2:DronePitch":       -2.4,
+			"Doc2:DroneYaw":         180.0,
+			"Doc2:GimbalPitch":      -15.0,
+			"Doc2:GimbalYaw":        179.5,
+			"Doc2:GimbalRoll":       0.2,
+			"Doc1:SampleTime":       0.0,
+			"Doc1:GPSLatitude":      30.3351,
+			"Doc1:GPSLongitude":     -81.6555,
+			"Doc1:DroneYaw":         90.0,
+		},
+	}
+	frames := ParseDJITelemetry(docs)
+	if len(frames) != 2 {
+		t.Fatalf("len(frames) = %d, want 2", len(frames))
+	}
+	if frames[0].TimeOffsetMs != 0 || frames[0].Latitude != 30.3351 || frames[0].Yaw == nil || *frames[0].Yaw != 90.0 {
+		t.Errorf("frames[0] = %+v", frames[0])
+	}
+	if frames[1].TimeOffsetMs != 1033 || frames[1].RelAlt == nil || *frames[1].RelAlt != 25.5 ||
+		frames[1].AbsAlt == nil || *frames[1].AbsAlt != -13.3 ||
+		frames[1].Roll == nil || *frames[1].Roll != 1.2 ||
+		frames[1].Pitch == nil || *frames[1].Pitch != -2.4 ||
+		frames[1].Yaw == nil || *frames[1].Yaw != 180.0 ||
+		frames[1].GimbalPitch == nil || *frames[1].GimbalPitch != -15.0 ||
+		frames[1].GimbalYaw == nil || *frames[1].GimbalYaw != 179.5 ||
+		frames[1].GimbalRoll == nil || *frames[1].GimbalRoll != 0.2 {
+		t.Errorf("frames[1] = %+v", frames[1])
+	}
+}

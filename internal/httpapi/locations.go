@@ -188,11 +188,17 @@ func (s *Server) handleGetAssetLocation(ctx context.Context, in *AssetPathInput)
 }
 
 type trackPointDTO struct {
-	TMs    int64    `json:"tMs"`
-	Lat    float64  `json:"lat"`
-	Lon    float64  `json:"lon"`
-	AltRel *float64 `json:"altRel,omitempty"`
-	AltAbs *float64 `json:"altAbs,omitempty"`
+	TMs         int64    `json:"tMs"`
+	Lat         float64  `json:"lat"`
+	Lon         float64  `json:"lon"`
+	AltRel      *float64 `json:"altRel,omitempty"`
+	AltAbs      *float64 `json:"altAbs,omitempty"`
+	Roll        *float64 `json:"roll,omitempty"`
+	Pitch       *float64 `json:"pitch,omitempty"`
+	Yaw         *float64 `json:"yaw,omitempty"`
+	GimbalPitch *float64 `json:"gimbalPitch,omitempty"`
+	GimbalYaw   *float64 `json:"gimbalYaw,omitempty"`
+	GimbalRoll  *float64 `json:"gimbalRoll,omitempty"`
 }
 
 type trackGeometryDTO struct {
@@ -287,6 +293,12 @@ func (s *Server) handleGetAssetTrack(ctx context.Context, in *AssetPathInput) (*
 				maxAltAbs = &c
 			}
 		}
+		pt.Roll = optFloat64(r.Roll)
+		pt.Pitch = optFloat64(r.Pitch)
+		pt.Yaw = optFloat64(r.Yaw)
+		pt.GimbalPitch = optFloat64(r.GimbalPitch)
+		pt.GimbalYaw = optFloat64(r.GimbalYaw)
+		pt.GimbalRoll = optFloat64(r.GimbalRoll)
 		points[i] = pt
 	}
 
@@ -315,6 +327,14 @@ func (s *Server) handleGetAssetTrack(ctx context.Context, in *AssetPathInput) (*
 		},
 	}}
 	return out, nil
+}
+
+func optFloat64(v sql.NullFloat64) *float64 {
+	if !v.Valid {
+		return nil
+	}
+	c := v.Float64
+	return &c
 }
 
 type PutAssetLocationInput struct {

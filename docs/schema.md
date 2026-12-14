@@ -259,6 +259,7 @@ Every migration after `00001_init.sql`, in order:
 | `00091_node_path_history.sql` | `node_path_history` (`id`, `node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `file_path`, `replaced_at`, `UNIQUE(file_path, node_id)`), plus `idx_node_path_history_file_path (file_path)` | Records a node's previous `file_path` whenever its path changes (repath, move detection, agent node-moved/rebase) so project-file and render-manifest references to the old path can still resolve to the moved node. Down drops the index then the table |
 | `00092_version_edges_view.sql` | View `version_edges` | The one definition of a version edge, see "Version stacks" below. A migration that rebuilds `media_edges` or `media_nodes` must drop it before the companion views it reads and recreate it. Down drops the view |
 | `00093_media_nodes_location_size_idx.sql` | Partial covering index `ix_media_nodes_location_size` on `media_nodes(storage_location_id, lifecycle_state, size_bytes)` `WHERE lifecycle_state <> 'ARCHIVED'` | Lets `ListNodeCountsByLocation` sum live and trashed bytes without table lookups. Uses `<> 'ARCHIVED'` instead of `ix_media_nodes_file_path`'s `NOT IN ('ARCHIVED','TRASHED')` because `ListNodeCountsByLocation` also sums `TRASHED` bytes; the query's `WHERE lifecycle_state <> 'ARCHIVED'` must keep matching this predicate for the index to stay covering. Down drops the index |
+| `00094_node_tracks_angles.sql` | Nullable `REAL` columns `roll`, `pitch`, `yaw`, `gimbal_pitch`, `gimbal_yaw`, `gimbal_roll` on `node_tracks` | Stores per-frame drone and gimbal attitude angles extracted from a DJI video's embedded `djmd` stream (`exiftool -ee3`) alongside merged flight-track points. Additive only; existing rows keep `NULL` angles. Down drops the six columns |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -849,17 +850,23 @@ first). MCP `get_asset` carries the same list as `fields`.
 
 1. `exif`: the node's own `Composite:GPSLatitude/Longitude` rows in
    `node_metadata`, from a scan or the agent drainer.
-2. `dji_srt`: the first fix of a DJI `.srt` telemetry proxy
-   (`source_node_id` is the `.srt` node). The worker reads the `.srt` file
-   itself through `storage.Guard.OpenRead`, outside any transaction, and
-   caches the point as `node_metadata` (`source` `internal`, keys
-   `DJISRT:Status`, `DJISRT:GPSLatitude`, `DJISRT:GPSLongitude`, and
-   `DJISRT:Stamp`, the node's `mtime_unix:size_bytes` at the read, so a file
-   that changes later, for example a copy that was still running, is read again). Edge
-   evidence is never used for coordinates, because a paired device can
-   write it. The edge must be an active `PROXY_OF` from an mp4/mov to an
-   `.srt` in the same directory with the same stem (the resolver's rule).
-   Any review state but `REJECTED` counts: a location authorises nothing.
+2. `dji_srt`: DJI flight telemetry, from either a paired `.srt` telemetry
+   proxy (`source_node_id` is the `.srt` node) or, when no paired `.srt`
+   provides a valid fix, the first valid fix in the video's embedded
+   `djmd` telemetry stream (`source_node_id` is the video node itself).
+   The worker reads the `.srt` file through `storage.Guard.OpenRead` and
+   the video's embedded telemetry via `probe.Prober` (`exiftool -ee3`),
+   both outside any transaction, and caches the first fixes in
+   `node_metadata` (`source` `internal`: `DJISRT:Status`,
+   `DJISRT:GPSLatitude`, `DJISRT:GPSLongitude`, `DJISRT:Stamp` on the
+   `.srt` node; `DJI:GPSLatitude`, `DJI:GPSLongitude`, `DJI:TrackStamp`
+   on the video node). `DJI:TrackStamp` combines the video's and any paired
+   `.srt`'s identity so an idle pass writes nothing and a changed file
+   rebuilds the track. Edge evidence is never used for coordinates, because
+   a paired device can write it. The `.srt` edge must be an active
+   `PROXY_OF` from an mp4/mov to an `.srt` in the same directory with the
+   same stem (the resolver's rule). Any review state but `REJECTED` counts:
+   a location authorises nothing.
 3. `lineage`: the winning parent's location (`source_node_id`). The
    winner ranks exactly as `pipeline.PickWinningParent` (the rule
    metadata inheritance uses). Inactive edges (`is_active = 0`) count for
@@ -869,13 +876,21 @@ A `user` row (`set_by_user_id`) is a person's manual location and
 outranks all three. The worker only refreshes its names after a
 `geocoder_version` bump. `(0, 0)` is "no fix" and is ignored.
 
-For paired DJI `.srt` videos, `internal/geotag` also records the
-downsampled flight track (at most one point per second) in `node_tracks`
-(migration 00069) keyed by `(node_id, t_ms)`, and caches summary
-metadata on the video node in `node_metadata` (`source` `internal`,
-`DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`,
-plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
-frame when present). For any video with a `djmd` data stream (including
+For DJI videos (with a paired `.srt`, embedded `djmd` telemetry, or both),
+`internal/geotag` builds a unified flight track by aligning `.srt` and
+embedded frames 1-to-1 by time offset (nearest partner within one frame
+interval). Per-frame merge precedence: `lat`/`lon` prefer the video when
+valid (not `0,0`), else `.srt`; `alt_rel` and `alt_abs` prefer `.srt`,
+else the video's `RelativeAltitude`/`AbsoluteAltitude`; `roll`, `pitch`,
+`yaw`, `gimbal_pitch`, `gimbal_yaw` and `gimbal_roll` come from the video
+only; `ISO`, `Shutter` and `FNum` come from `.srt` only. The merged
+track is downsampled (at most one point per second) into `node_tracks`
+(migrations 00069 and 00094) keyed by `(node_id, t_ms)`, and summary
+metadata is cached on the video node in `node_metadata` (`source`
+`internal`, `DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`,
+`DJISRT:BBox`, plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum`
+from the max-altitude frame when present). For any video with a `djmd`
+data stream (including
 cameras that write no `.srt`, such as the Osmo Pocket 3 and Osmo Action 4),
 `internal/probe` also reads the per-frame metadata via `exiftool -ee3` and
 summarizes clip medians into `node_metadata` (`source` `internal`, written

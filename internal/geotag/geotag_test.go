@@ -1735,3 +1735,138 @@ func TestSuggestionPassLogsTheEmptyPassAtInfo(t *testing.T) {
 		t.Errorf("a pass that proposed something logged at info: %s", buf.String())
 	}
 }
+
+type fakeTelemetryReader struct {
+	calls  int
+	byPath map[string][]probe.DJITelemetryFrame
+}
+
+func (f *fakeTelemetryReader) ReadDJITelemetry(_ context.Context, path string) ([]probe.DJITelemetryFrame, error) {
+	f.calls++
+	return f.byPath[path], nil
+}
+
+func TestDJIMergedTelemetryWorker(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	// 1. Video with both .srt and embedded telemetry: merges .srt alt_rel + video yaw.
+	videoBoth := e.nodeNamed("DJI_0020", ".mp4")
+	srtBoth := e.nodeNamed("DJI_0020", ".srt")
+	e.writeFile("DJI_0020.srt", []byte(
+		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 25.500 abs_alt: -13.300]\n\n"+
+			"2\n00:00:01,500 --> 00:00:01,533\n[latitude: 30.335200] [longitude: -81.655400] [rel_alt: 30.000 abs_alt: -8.800]\n",
+	))
+	e.edge(videoBoth, srtBoth, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
+
+	// 2. Video without .srt: gets track, summary keys and location from embedded telemetry.
+	videoEmbOnly := e.nodeNamed("DJI_0021", ".mp4")
+
+	// 3. Plain video without telemetry: checked once, no track, not re-read on idle pass.
+	videoPlain := e.nodeNamed("PLAIN_0001", ".mp4")
+
+	bothPath := filepath.Join(e.root, "DJI_0020.mp4")
+	embOnlyPath := filepath.Join(e.root, "DJI_0021.mp4")
+	reader := &fakeTelemetryReader{
+		byPath: map[string][]probe.DJITelemetryFrame{
+			bothPath: {
+				{TimeOffsetMs: 500, Latitude: 30.335111, Longitude: -81.655511, RelAlt: fptr(99.0), Yaw: fptr(123.4)},
+				{TimeOffsetMs: 1500, Latitude: 30.335222, Longitude: -81.655422, RelAlt: fptr(99.0), Yaw: fptr(135.6)},
+			},
+			embOnlyPath: {
+				{TimeOffsetMs: 0, Latitude: 30.3351, Longitude: -81.6555, RelAlt: fptr(18.0), AbsAlt: fptr(-20.0), Yaw: fptr(45.0), GimbalPitch: fptr(-15.0)},
+				{TimeOffsetMs: 1000, Latitude: 30.3352, Longitude: -81.6554, RelAlt: fptr(22.0), AbsAlt: fptr(-16.0), Yaw: fptr(50.0), GimbalPitch: fptr(-12.0)},
+			},
+		},
+	}
+
+	w := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader))
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify merged track for videoBoth: .srt rel_alt (25.5, 30.0) + video yaw (123.4, 135.6).
+	trackBoth, err := e.db.Reader.ListNodeTrack(ctx, videoBoth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trackBoth) != 2 {
+		t.Fatalf("len(trackBoth) = %d, want 2", len(trackBoth))
+	}
+	if !trackBoth[0].AltRel.Valid || trackBoth[0].AltRel.Float64 != 25.5 {
+		t.Errorf("trackBoth[0].AltRel = %+v, want 25.5", trackBoth[0].AltRel)
+	}
+	if !trackBoth[0].Yaw.Valid || trackBoth[0].Yaw.Float64 != 123.4 {
+		t.Errorf("trackBoth[0].Yaw = %+v, want 123.4", trackBoth[0].Yaw)
+	}
+
+	// Verify embedded-only video got track, summary keys and location.
+	trackEmb, err := e.db.Reader.ListNodeTrack(ctx, videoEmbOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trackEmb) != 2 {
+		t.Fatalf("len(trackEmb) = %d, want 2", len(trackEmb))
+	}
+	if !trackEmb[0].GimbalPitch.Valid || trackEmb[0].GimbalPitch.Float64 != -15.0 {
+		t.Errorf("trackEmb[0].GimbalPitch = %+v, want -15.0", trackEmb[0].GimbalPitch)
+	}
+	metaEmb, err := e.db.Reader.ListNodeMetadata(ctx, videoEmbOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotMeta := map[string]string{}
+	for _, m := range metaEmb {
+		if m.Source == "internal" {
+			gotMeta[m.Key] = m.Value
+		}
+	}
+	if gotMeta[djiMaxAltRelKey] != "22.000" {
+		t.Errorf("emb-only MaxAltRel = %q, want 22.000", gotMeta[djiMaxAltRelKey])
+	}
+	if gotMeta[djiDistanceMKey] == "" || gotMeta[djiBBoxKey] == "" {
+		t.Errorf("emb-only summary missing distance/bbox: %+v", gotMeta)
+	}
+	e.mustLoc(videoEmbOnly, "dji_srt", "Jacksonville")
+
+	// Plain video got no track.
+	trackPlain, err := e.db.Reader.ListNodeTrack(ctx, videoPlain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trackPlain) != 0 {
+		t.Errorf("len(trackPlain) = %d, want 0", len(trackPlain))
+	}
+
+	// Second pass writes nothing and does not re-read telemetry.
+	callsAfterFirst := reader.calls
+	s2, err := w.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s2.Written+s2.Removed != 0 || s2.Rounds != 1 {
+		t.Errorf("second pass = %+v, want idle", s2)
+	}
+	if reader.calls != callsAfterFirst {
+		t.Errorf("second pass called telemetry reader %d more times, want 0", reader.calls-callsAfterFirst)
+	}
+
+	// Changing the .srt rebuilds the track.
+	newSRT := []byte("1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 42.000 abs_alt: -10.000]\n")
+	e.writeFile("DJI_0020.srt", newSRT)
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+			ID: srtBoth, SizeBytes: int64(len(newSRT)), MtimeUnix: 1_700_000_001,
+		})
+	})
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	trackUpdated, err := e.db.Reader.ListNodeTrack(ctx, videoBoth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trackUpdated) != 2 || !trackUpdated[0].AltRel.Valid || trackUpdated[0].AltRel.Float64 != 42.0 {
+		t.Errorf("updated track[0].AltRel = %+v, want 42.0", trackUpdated[0].AltRel)
+	}
+}

@@ -457,12 +457,18 @@ type NodeReference struct {
 }
 
 type NodeTrack struct {
-	NodeID int64
-	TMs    int64
-	Lat    float64
-	Lon    float64
-	AltRel sql.NullFloat64
-	AltAbs sql.NullFloat64
+	NodeID      int64
+	TMs         int64
+	Lat         float64
+	Lon         float64
+	AltRel      sql.NullFloat64
+	AltAbs      sql.NullFloat64
+	Roll        sql.NullFloat64
+	Pitch       sql.NullFloat64
+	Yaw         sql.NullFloat64
+	GimbalPitch sql.NullFloat64
+	GimbalYaw   sql.NullFloat64
+	GimbalRoll  sql.NullFloat64
 }
 
 type NodeTrashTime struct {

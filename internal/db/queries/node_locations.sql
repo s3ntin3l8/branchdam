@@ -62,6 +62,10 @@ src AS (
             WHERE m.node_id = b.dji_node_id AND m.source = 'internal' AND m.key = 'DJISRT:GPSLatitude') AS dji_lat,
            (SELECT CAST(m.value AS REAL) FROM node_metadata m
             WHERE m.node_id = b.dji_node_id AND m.source = 'internal' AND m.key = 'DJISRT:GPSLongitude') AS dji_lon,
+           (SELECT CAST(m.value AS REAL) FROM node_metadata m
+            WHERE m.node_id = b.node_id AND m.source = 'internal' AND m.key = 'DJI:GPSLatitude') AS emb_lat,
+           (SELECT CAST(m.value AS REAL) FROM node_metadata m
+            WHERE m.node_id = b.node_id AND m.source = 'internal' AND m.key = 'DJI:GPSLongitude') AS emb_lon,
            b.parent_id, pl.lat AS parent_lat, pl.lon AS parent_lon
     FROM base b
     LEFT JOIN node_locations pl ON pl.node_id = b.parent_id
@@ -71,16 +75,32 @@ want AS (
            CASE WHEN s.own_ok THEN 'exif'
                 WHEN s.dji_lat BETWEEN -90 AND 90 AND s.dji_lon BETWEEN -180 AND 180
                      AND NOT (s.dji_lat = 0 AND s.dji_lon = 0) THEN 'dji_srt'
+                WHEN s.emb_lat BETWEEN -90 AND 90 AND s.emb_lon BETWEEN -180 AND 180
+                     AND NOT (s.emb_lat = 0 AND s.emb_lon = 0) THEN 'dji_srt'
                 WHEN s.parent_lat IS NOT NULL THEN 'lineage'
                 ELSE '' END AS source
-    , s.own_lat, s.own_lon, s.dji_lat, s.dji_lon, s.dji_node_id, s.parent_id, s.parent_lat, s.parent_lon
+    , s.own_lat, s.own_lon, s.dji_lat, s.dji_lon, s.dji_node_id,
+      (s.dji_lat BETWEEN -90 AND 90 AND s.dji_lon BETWEEN -180 AND 180
+       AND NOT (s.dji_lat = 0 AND s.dji_lon = 0)) AS dji_ok,
+      s.emb_lat, s.emb_lon, s.parent_id, s.parent_lat, s.parent_lon
     FROM src s
 ),
 resolved AS (
     SELECT w.node_id, w.source,
-           CASE w.source WHEN 'exif' THEN w.own_lat WHEN 'dji_srt' THEN w.dji_lat WHEN 'lineage' THEN w.parent_lat END AS lat,
-           CASE w.source WHEN 'exif' THEN w.own_lon WHEN 'dji_srt' THEN w.dji_lon WHEN 'lineage' THEN w.parent_lon END AS lon,
-           CASE w.source WHEN 'dji_srt' THEN w.dji_node_id WHEN 'lineage' THEN w.parent_id END AS source_node_id
+           CASE w.source
+               WHEN 'exif' THEN w.own_lat
+               WHEN 'dji_srt' THEN CASE WHEN w.dji_ok THEN w.dji_lat ELSE w.emb_lat END
+               WHEN 'lineage' THEN w.parent_lat
+           END AS lat,
+           CASE w.source
+               WHEN 'exif' THEN w.own_lon
+               WHEN 'dji_srt' THEN CASE WHEN w.dji_ok THEN w.dji_lon ELSE w.emb_lon END
+               WHEN 'lineage' THEN w.parent_lon
+           END AS lon,
+           CASE w.source
+               WHEN 'dji_srt' THEN CASE WHEN w.dji_ok THEN w.dji_node_id ELSE w.node_id END
+               WHEN 'lineage' THEN w.parent_id
+           END AS source_node_id
     FROM want w
 )
 SELECT r.node_id,
