@@ -1433,7 +1433,11 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 		return nil, fmt.Errorf("probe: parse ffprobe output for %s: %w", path, err)
 	}
 	if result.hasDJMDStream {
-		if pkt, err := p.readDJMDFirstPacket(ctx, path, result.djmdStreamIndex); err == nil && len(pkt) > 0 {
+		pkt, err := p.readDJMDFirstPacket(ctx, path, result.djmdStreamIndex)
+		if err != nil {
+			return nil, err
+		}
+		if len(pkt) > 0 {
 			result.ColorProfile = DJIColorProfile(pkt)
 		}
 	}

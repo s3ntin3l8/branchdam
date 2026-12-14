@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -249,5 +250,14 @@ EOF
 	}
 	if djiRes.HDR() != HDRNone {
 		t.Errorf("djiRes.HDR() = %q, want %q (container view unchanged)", djiRes.HDR(), HDRNone)
+	}
+
+	// Context cancellation / deadline errors from djmd extraction must
+	// propagate rather than being silently swallowed as an empty profile.
+	djiProber.djiPacketFn = func(context.Context, string, int) ([]byte, error) {
+		return nil, context.DeadlineExceeded
+	}
+	if _, err := djiProber.FFProbe(context.Background(), mp4Path); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("FFProbe(dji timeout) error = %v, want context.DeadlineExceeded", err)
 	}
 }
