@@ -1757,6 +1757,65 @@ func TestGetAssetMetadataVideoProductionFields(t *testing.T) {
 	}
 }
 
+func TestAssetDetailColorProfile(t *testing.T) {
+	srv, database := fullTestServer(t)
+	ctx := context.Background()
+	locID := seedTestStorageLocation(t, srv, "Footage", "/footage", "TIER2_EXPORTS", false)
+	djiPath := "/footage/DJI_0001.MP4"
+	plainPath := "/footage/PLAIN.MP4"
+	if _, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{
+		{
+			Path: djiPath, FileName: "DJI_0001.MP4", FileExt: "mp4", Size: 100, ModTime: time.Unix(1000, 0),
+			FastHash: strings.Repeat("d", 16),
+			FFProbe: &probe.FFProbeResult{
+				VideoCodec: "hevc", ColorTransfer: "bt709", ColorProfile: probe.ColorProfileDLogM,
+			},
+		},
+		{
+			Path: plainPath, FileName: "PLAIN.MP4", FileExt: "mp4", Size: 100, ModTime: time.Unix(1000, 0),
+			FastHash: strings.Repeat("e", 16),
+			FFProbe: &probe.FFProbeResult{
+				VideoCodec: "h264", ColorTransfer: "bt709",
+			},
+		},
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	djiNode, err := database.Reader.GetLiveNodeByPath(ctx, djiPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := doJSON(t, srv.Handler(), http.MethodGet, fmt.Sprintf("/api/v1/assets/%d", djiNode.ID), nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("get dji asset: %d %s", rr.Code, rr.Body.String())
+	}
+	var djiBody map[string]json.RawMessage
+	if err := json.Unmarshal(rr.Body.Bytes(), &djiBody); err != nil {
+		t.Fatal(err)
+	}
+	var gotProfile string
+	if err := json.Unmarshal(djiBody["colorProfile"], &gotProfile); err != nil || gotProfile != probe.ColorProfileDLogM {
+		t.Errorf("colorProfile = %s, want %q", djiBody["colorProfile"], probe.ColorProfileDLogM)
+	}
+
+	plainNode, err := database.Reader.GetLiveNodeByPath(ctx, plainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr = doJSON(t, srv.Handler(), http.MethodGet, fmt.Sprintf("/api/v1/assets/%d", plainNode.ID), nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("get plain asset: %d %s", rr.Code, rr.Body.String())
+	}
+	var plainBody map[string]json.RawMessage
+	if err := json.Unmarshal(rr.Body.Bytes(), &plainBody); err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := plainBody["colorProfile"]; ok {
+		t.Errorf("plain asset unexpectedly returned colorProfile = %s", raw)
+	}
+}
+
 func TestAuditQueueEmpty(t *testing.T) {
 	srv, _ := fullTestServer(t)
 	rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/edges/audit", nil)

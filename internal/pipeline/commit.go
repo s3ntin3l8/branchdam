@@ -1284,6 +1284,9 @@ func internalMetadata(r Result) map[string]string {
 	if r.PHashSource != "" {
 		kv[probe.PHashSourceMetadataKey] = r.PHashSource
 	}
+	if r.FFProbe != nil && r.FFProbe.ColorProfile != "" {
+		kv[probe.ColorProfileMetadataKey] = r.FFProbe.ColorProfile
+	}
 	if len(kv) == 0 {
 		return nil
 	}

@@ -643,6 +643,12 @@ one, `none` when the transfer is not PQ or HLG (including when it is unknown).
 | `ffprobe:hdr` | `pq` (`smpte2084`), `hlg` (`arib-std-b67`) or `none`; derived from `color_transfer` |
 | `ffprobe:audio_channels`, `ffprobe:audio_sample_rate` | First audio stream's `channels` and `sample_rate` |
 
+`source = 'internal'`, from a DJI `djmd` metadata track (`probe.DJIColorProfile`, `probe.ColorProfileMetadataKey`; written only when a recognised profile is detected):
+
+| Key | Value |
+|---|---|
+| `internal:color_profile` | `normal`, `hlg` or `dlog_m`; camera-recorded colour profile decoded from the first packet of a DJI `djmd` stream (`ffprobe:hdr` stays the container's view) |
+
 Stills have no ffprobe rows: their pixel size is stored as `exiftool` `width`
 and `height` (`File:ImageWidth`/`File:ImageHeight`, else `Composite:ImageSize`,
 else `EXIF:ExifImageWidth`/`EXIF:ExifImageHeight`). A video carries these rows
