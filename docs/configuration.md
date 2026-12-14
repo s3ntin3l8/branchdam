@@ -181,7 +181,7 @@ session-cookie signing — that path is closed off entirely.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `namingTemplate` | string | `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}` | Path and filename pattern evaluated by server when ingesting media (`POST /api/v1/agent/upload`). The template accepts `{yyyy}`, `{mm}`, `{dd}`, `{hh}`, `{min}`, `{ss}` (capture date and time in UTC, with two-digit time values), `{camera_make}` (fallback `unknown_make`), `{camera_model}` (fallback `unknown_camera`), `{media_type}` (`timelapse` and `panorama` for frame stills in their original or kept set folders, `video` for video and camera RAW video, `photo` for other images and still RAW, `audio` for standalone audio, `other` otherwise; a repath plan moves a lone audio file like any other media, places a `.aac` next to the video of the same directory and filename stem as upload does, and places every other indexed audio file, including a `.aac` with no such video, by the template itself), `{lens_model}` (sanitized EXIF lens model, fallback `unknown_lens`), `{original_name}`, `{stem}`, `{ext}`. On upload, companion files follow their master's directory. Devices receive the template in the handshake. Older desktop agents do not recognize `{camera_make}`, `{hh}`, `{min}`, `{ss}`, `{media_type}`, or `{lens_model}`. Editable live via web UI settings. |
+| `namingTemplate` | string | `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}` | Path and filename pattern evaluated by server when ingesting media (`POST /api/v1/agent/upload`). The template accepts `{yyyy}`, `{mm}`, `{dd}`, `{hh}`, `{min}`, `{ss}` (capture date and time in UTC, with two-digit time values), `{camera_make}` (fallback `unknown_make`), `{camera_model}` (fallback `unknown_camera`), `{media_type}` (`timelapse` and `panorama` for frame stills in their original or kept set folders, `video` for video and camera RAW video, `photo` for other images and still RAW, `audio` for standalone audio, `other` otherwise; when `{media_type}` is a whole folder in the directory part, a frame set's folder drops its `<set>_` prefix; a repath plan moves a lone audio file like any other media, places a `.aac` next to the video of the same directory and filename stem as upload does, and places every other indexed audio file, including a `.aac` with no such video, by the template itself), `{lens_model}` (sanitized EXIF lens model, fallback `unknown_lens`), `{original_name}`, `{stem}`, `{ext}`. On upload, companion files follow their master's directory. Devices receive the template in the handshake. Older desktop agents do not recognize `{camera_make}`, `{hh}`, `{min}`, `{ss}`, `{media_type}`, or `{lens_model}`. Editable live via web UI settings. |
 | `hashBackfillConcurrency` | int | `1` | Files the background full-hash backfill (`internal/hashbackfill`) reads at once. The backfill computes a missing BLAKE3 `full_hash` for live nodes the `workers.fullHashPolicy` covers (Tier-3 masters by default), which a differential scan never does, so such a master can authorise Tier-1 pruning. It pauses while a scan runs; the remaining backlog shows on Storage Health. Applied at restart. |
 | `hashWorkers` | int | `0` (auto: 4, or `workers.hashWorkers` when that is set) | Goroutine count for the **hash stage** of a scan: open through `storage.Guard`, xxHash64 `fast_hash`, and the optional BLAKE3 `full_hash`. Hashing is I/O-bound, so a slow mount is governed by this and by each location's `maxConcurrentReads`, not by going wider. Restart to change. |
 | `probeWorkers` | int | `0` (auto: 4) | Goroutine count for the **probe stage**: exiftool, ffprobe and the image/video perceptual hashes. A hashed file is handed from the hash pool to this one over a bounded queue, so a 50 GB video's read no longer occupies the worker that would have probed the next files, and one slow probe cannot stall hashing. Restart to change. |
@@ -217,15 +217,20 @@ upload's `sourceFolder`) match, ignoring case:
 | `panorama` | `PANO_NNNN.<ext>` | `NNN_NNNN` |
 
 For such a file one folder, `<set>_<camera model>_<card folder>`, goes between the template's
-folders and the file name: `2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG`. The camera
-model keeps two cameras' identical folder numbers apart. Once a frame of a set is stored, later
+folders and the file name: `2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG`. When the
+template already has `{media_type}` as a whole folder in its directory part (not mixed with other
+text in a segment or in the file name), the `<set>_` prefix is dropped so the folder is
+`<camera model>_<card folder>`: `2026/08/timelapse/DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG`. An
+unprefixed `<model>_<card folder>` is recognised as a set folder only when one of its ancestor
+folders inside the storage location is named `timelapse` or `panorama` matching the frame's kind.
+The camera model keeps two cameras' identical folder numbers apart. Once a frame of a set is stored, later
 frames go to the same directory, whatever their own capture date, so upload frame 0001 first. This
 looks only at the set folder's name, so if a camera ever reuses a folder number, the new set joins
 the old folder and clashing names get a `_1` suffix. Other files render as before. **Path preview**
-and **Re-organise archive** both keep an already-rendered set folder; **Re-organise archive** moves a
-set folder as a whole (renamed `_1` frames included), dating it from its lowest-numbered frame, and
-it also files a
-`NNN_NNNN` folder that was copied into the archive the same way.
+and **Re-organise archive** both keep an already-rendered set folder (adding or dropping the `<set>_`
+prefix to match the template); **Re-organise archive** moves a set folder as a whole (renamed `_1`
+frames included), dating it from its lowest-numbered frame, and it also files a `NNN_NNNN` folder
+that was copied into the archive the same way.
 
 ## `pruning`
 

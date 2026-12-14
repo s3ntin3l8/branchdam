@@ -400,6 +400,26 @@ var frameSetPathCases = []frameSetPathCase{
 		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{original_name}",
 		Expected: "2026/08/DJI_0001.JPG",
 	},
+	{ // timelapse under {media_type} folder drops the kind prefix
+		SourceFolder: "001_0189", FileName: "TIMELAPSE_0001.JPG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{media_type}/{original_name}",
+		Expected: "2026/08/timelapse/DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+	},
+	{ // panorama under {media_type} folder drops the kind prefix
+		SourceFolder: "001_0023", FileName: "PANO_0001.JPG", CameraModel: "DJI-OsmoAction4",
+		CapturedAt: 1786000000, Template: "{yyyy}/{mm}/{media_type}/{original_name}",
+		Expected: "2026/08/panorama/DJI-OsmoAction4_001_0023/PANO_0001.JPG",
+	},
+	{ // timelapse with {media_type} in a mixed segment keeps the kind prefix
+		SourceFolder: "001_0189", FileName: "TIMELAPSE_0001.JPG", CameraModel: "DJI-Pocket-3",
+		CapturedAt: 1786000000, Template: "{yyyy}-{media_type}/{original_name}",
+		Expected: "2026-timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+	},
+	{ // panorama with {media_type} in a mixed segment keeps the kind prefix
+		SourceFolder: "001_0023", FileName: "PANO_0001.JPG", CameraModel: "DJI-OsmoAction4",
+		CapturedAt: 1786000000, Template: "{yyyy}-{media_type}/{original_name}",
+		Expected: "2026-panorama/panorama_DJI-OsmoAction4_001_0023/PANO_0001.JPG",
+	},
 }
 
 // queryFixture renders a query-parameter input struct as a JSON object

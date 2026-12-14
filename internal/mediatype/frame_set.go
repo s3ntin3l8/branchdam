@@ -31,16 +31,68 @@ func FrameSet(sourceFolder, fileName string) (kind string, ok bool) {
 	return kind, kind != ""
 }
 
-// IsRenderedFrameSetFolder reports whether folder is a kept set folder
-// ("<kind>_<model>_<source folder>") of the frame's kind.
-func IsRenderedFrameSetFolder(folder, fileName string) bool {
-	kind := renderedFrameSetKind(folder)
-	return kind != "" && frameNameKind(fileName, true) == kind
+// IsRenderedFrameSetFolder reports whether relDir's base folder is a kept set
+// folder ("<kind>_<model>_<source folder>", or "<model>_<source folder>" when
+// an ancestor folder within the storage location is named <kind>) of the
+// frame's kind. relDir is a slash-separated directory path relative to the
+// storage location root, or a bare folder name.
+func IsRenderedFrameSetFolder(relDir, fileName string) bool {
+	base := path.Base(relDir)
+	if kind := renderedFrameSetKind(base); kind != "" {
+		return frameNameKind(fileName, true) == kind
+	}
+	if !hasModelAndCardSuffix(base) {
+		return false
+	}
+	kind := frameNameKind(fileName, true)
+	return kind != "" && hasAncestorFolder(relDir, kind)
 }
 
-// IsFrameSetFolder reports whether folder names a raw or kept camera frame set.
-func IsFrameSetFolder(folder string) bool {
-	return djiSetFolderRe.MatchString(folder) || renderedFrameSetKind(folder) != ""
+// IsFrameSetFolder reports whether relDir's base folder names a raw or kept
+// camera frame set (including an unprefixed "<model>_<card>" folder under a
+// "timelapse" or "panorama" ancestor within the storage location).
+func IsFrameSetFolder(relDir string) bool {
+	base := path.Base(relDir)
+	if djiSetFolderRe.MatchString(base) || renderedFrameSetKind(base) != "" {
+		return true
+	}
+	if !hasModelAndCardSuffix(base) {
+		return false
+	}
+	for _, frame := range frameNames {
+		if hasAncestorFolder(relDir, frame.kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// StripFrameKindPrefix removes the "<kind>_" prefix from a prefixed set folder
+// name, returning "<model>_<card>" unchanged if folder is already unprefixed.
+func StripFrameKindPrefix(folder string) string {
+	if renderedFrameSetKind(folder) != "" {
+		_, rest, _ := strings.Cut(folder, "_")
+		return rest
+	}
+	return folder
+}
+
+func hasModelAndCardSuffix(folder string) bool {
+	start := len(folder) - len("000_0000")
+	return start > 1 && folder[start-1] == '_' && djiSetFolderRe.MatchString(folder[start:])
+}
+
+func hasAncestorFolder(relDir, name string) bool {
+	parent := path.Dir(path.Clean(relDir))
+	if parent == "." || parent == "/" || parent == "" {
+		return false
+	}
+	for seg := range strings.SplitSeq(parent, "/") {
+		if seg == name {
+			return true
+		}
+	}
+	return false
 }
 
 func renderedFrameSetKind(folder string) string {

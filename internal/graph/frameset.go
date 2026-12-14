@@ -55,8 +55,37 @@ func (FrameSetResolver) Resolve(context.Context, Node, Lookup) ([]Candidate, err
 // writer transaction's queries for the plan that is applied.
 type frameReader interface {
 	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
+	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
 	ListFrameDirNodes(ctx context.Context, arg sqlcgen.ListFrameDirNodesParams) ([]sqlcgen.ListFrameDirNodesRow, error)
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
+}
+
+type storageRootReader interface {
+	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
+}
+
+func storageLocationRoot(ctx context.Context, r storageRootReader, locationID int64) string {
+	if r == nil || locationID == 0 {
+		return ""
+	}
+	loc, err := r.GetStorageLocationByID(ctx, locationID)
+	if err != nil {
+		return ""
+	}
+	return loc.RootPath
+}
+
+func locationRelDir(rootPath, dir string) string {
+	if rootPath != "" {
+		if rel, err := filepath.Rel(rootPath, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.Base(dir)
+}
+
+func frameInfoInLocation(rootPath, filePath, fileName string) (naming.FrameInfo, bool) {
+	return naming.FrameSetMember(locationRelDir(rootPath, filepath.Dir(filePath)), fileName)
 }
 
 type frameDir struct {
@@ -128,7 +157,7 @@ type framePlan struct {
 func (p framePlan) empty() bool { return len(p.retire) == 0 && len(p.write) == 0 }
 
 func frameInfoOf(filePath, fileName string) (naming.FrameInfo, bool) {
-	return naming.FrameSetMember(filepath.Base(filepath.Dir(filePath)), fileName)
+	return naming.FrameSetMember(filepath.ToSlash(filepath.Dir(filePath)), fileName)
 }
 
 func idList(ids []int64) (string, error) {
@@ -138,12 +167,14 @@ func idList(ids []int64) (string, error) {
 
 // isFrameCandidate reports whether the node can belong to a set, by the folder
 // rule or by the fallback.
-func isFrameCandidate(filePath, fileName string) bool {
-	if _, ok := frameInfoOf(filePath, fileName); ok {
+func isFrameCandidate(ctx context.Context, r storageRootReader, locationID int64, filePath, fileName string) bool {
+	rootPath := storageLocationRoot(ctx, r, locationID)
+	relDir := locationRelDir(rootPath, filepath.Dir(filePath))
+	if _, ok := naming.FrameSetMember(relDir, fileName); ok {
 		return true
 	}
 	_, _, ok := naming.FlatFrame(fileName)
-	return ok && !naming.IsFrameSetFolder(filepath.Base(filepath.Dir(filePath)))
+	return ok && !naming.IsFrameSetFolder(relDir)
 }
 
 // planFrameSets compares the FRAME_OF edges around one directory with the
@@ -157,6 +188,8 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 	if err != nil {
 		return plan, fmt.Errorf("list frame directory: %w", err)
 	}
+	rootPath := storageLocationRoot(ctx, r, at.location)
+	relDir := locationRelDir(rootPath, at.dir)
 	inDir := map[int64]bool{anchor: true}
 	frames := map[int64]frame{}
 	for _, n := range nodes {
@@ -167,7 +200,7 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 		if n.SupersededBy.Valid || n.LifecycleState == "ARCHIVED" {
 			continue
 		}
-		if info, ok := frameInfoOf(n.FilePath, n.FileName); ok {
+		if info, ok := frameInfoInLocation(rootPath, n.FilePath, n.FileName); ok {
 			frames[n.ID] = frame{node: n, info: info}
 		}
 	}
@@ -293,7 +326,7 @@ func planFrameSets(ctx context.Context, r frameReader, at frameDir, anchor int64
 			}
 		}
 	}
-	planFlatFrames(&plan, at, nodes, edges, rejected, inDir)
+	planFlatFrames(&plan, at, relDir, nodes, edges, rejected, inDir)
 	return plan, nil
 }
 
@@ -349,8 +382,8 @@ func splitFlatChain(chain []flatFrame) [][]flatFrame {
 
 // flatFrameSets returns the sets the directory's loose frames form. A set
 // folder has none: the folder rule owns it.
-func flatFrameSets(at frameDir, nodes []sqlcgen.ListFrameDirNodesRow) [][]flatFrame {
-	if naming.IsFrameSetFolder(filepath.Base(at.dir)) {
+func flatFrameSets(at frameDir, relDir string, nodes []sqlcgen.ListFrameDirNodesRow) [][]flatFrame {
+	if naming.IsFrameSetFolder(relDir) {
 		return nil
 	}
 	type chainKey struct{ kind, serial, model string }
@@ -399,7 +432,7 @@ func flatFrameSets(at frameDir, nodes []sqlcgen.ListFrameDirNodesRow) [][]flatFr
 // folder rule's. It only ever retires its own unreviewed edges, and writes its
 // own or takes over an unreviewed folder-rule edge that is retired: the frames
 // left their set folder, and would otherwise stay ungrouped.
-func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNodesRow,
+func planFlatFrames(plan *framePlan, at frameDir, relDir string, nodes []sqlcgen.ListFrameDirNodesRow,
 	edges []sqlcgen.MediaEdge, rejected, inDir map[int64]bool,
 ) {
 	auto := func(e sqlcgen.MediaEdge) bool {
@@ -426,7 +459,7 @@ func planFlatFrames(plan *framePlan, at frameDir, nodes []sqlcgen.ListFrameDirNo
 	setOf := map[int64]int{} // 0 means "in no set"
 	// Sets with no frame to elect keep their edges, as in the folder rule.
 	unelected := map[int]bool{}
-	for i, set := range flatFrameSets(at, nodes) {
+	for i, set := range flatFrameSets(at, relDir, nodes) {
 		id := i + 1
 		var eligible []flatFrame
 		live := map[int64]bool{}
@@ -611,7 +644,7 @@ func (e *Engine) reconcileFrameSets(ctx context.Context, childID int64) ([]sqlcg
 			continue
 		}
 		// Most nodes are not frames and never were: don't list their directory.
-		if !isFrameCandidate(node.FilePath, node.FileName) {
+		if !isFrameCandidate(ctx, e.db.Reader, node.StorageLocationID, node.FilePath, node.FileName) {
 			ids, err := idList([]int64{node.ID})
 			if err != nil {
 				return nil, 0, err

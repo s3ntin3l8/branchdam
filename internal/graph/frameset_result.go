@@ -48,6 +48,7 @@ func (FrameSetResultResolver) Resolve(context.Context, Node, Lookup) ([]Candidat
 
 type resultReader interface {
 	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
+	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
 	ListFrameDirNodes(ctx context.Context, arg sqlcgen.ListFrameDirNodesParams) ([]sqlcgen.ListFrameDirNodesRow, error)
 	ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
@@ -92,7 +93,8 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 	if err != nil {
 		return plan, fmt.Errorf("get first frame: %w", err)
 	}
-	info, ok := frameInfoOf(first.FilePath, first.FileName)
+	rootPath := storageLocationRoot(ctx, r, first.StorageLocationID)
+	info, ok := frameInfoInLocation(rootPath, first.FilePath, first.FileName)
 	if !ok || first.SupersededBy.Valid || !first.CapturedAtCorrectedUnix.Valid {
 		return plan, nil
 	}
@@ -236,9 +238,10 @@ func setFrameIDs(ctx context.Context, r resultReader, first sqlcgen.MediaNode, k
 	if err != nil {
 		return nil, fmt.Errorf("list frame directory: %w", err)
 	}
+	rootPath := storageLocationRoot(ctx, r, first.StorageLocationID)
 	frames := map[int64]bool{}
 	for _, n := range nodes {
-		info, ok := frameInfoOf(n.FilePath, n.FileName)
+		info, ok := frameInfoInLocation(rootPath, n.FilePath, n.FileName)
 		if ok && info.Kind == kind && filepath.Dir(n.FilePath) == dir {
 			frames[n.ID] = true
 		}
@@ -314,7 +317,7 @@ func expandSetMembers(ctx context.Context, r resultReader, headID int64, members
 // unsuperseded video (timelapse) or non-frame still (panorama) from the same
 // camera captured between the head and 10 minutes after the set's last frame.
 func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sqlcgen.MediaNode) (bool, error) {
-	if _, ok := frameInfoOf(frame.FilePath, frame.FileName); !ok ||
+	if _, ok := frameInfoInLocation(storageLocationRoot(ctx, q, frame.StorageLocationID), frame.FilePath, frame.FileName); !ok ||
 		target.SupersededBy.Valid || !target.CapturedAtCorrectedUnix.Valid {
 		return false, nil
 	}
@@ -343,7 +346,7 @@ func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sql
 	if err := expandSetMembers(ctx, q, head.ID, members); err != nil {
 		return false, err
 	}
-	info, ok := frameInfoOf(head.FilePath, head.FileName)
+	info, ok := frameInfoInLocation(storageLocationRoot(ctx, q, head.StorageLocationID), head.FilePath, head.FileName)
 	if !ok || head.SupersededBy.Valid || !head.CapturedAtCorrectedUnix.Valid || len(members) == 1 || !members[frame.ID] {
 		return false, nil
 	}
