@@ -21,3 +21,5 @@ config.yaml
 
 coverage.txt
 junit.xml
+
+# cache restore probe
