@@ -55,6 +55,10 @@ const loadingFallback = <div className="p-6 text-neutral-400">Loading…</div>;
 // (see Layout's doc comment). /account and /mfa/setup stay inside the
 // shell -- they are for a signed-in user managing their own second
 // factor and tokens.
+export interface RouteHandle {
+  fullWidth?: boolean;
+}
+
 export const routeConfig: RouteObject[] = [
   {
     path: "/login",
@@ -71,14 +75,14 @@ export const routeConfig: RouteObject[] = [
     element: <Layout />,
     errorElement: <RouterErrorElement />,
     children: [
-      { index: true, element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense> },
-      { path: "assets", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense> },
+      { index: true, element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense>, handle: { fullWidth: true } satisfies RouteHandle },
+      { path: "assets", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense>, handle: { fullWidth: true } satisfies RouteHandle },
       { path: "assets/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading asset…</div>}><AssetDetailPage /></Suspense> },
       { path: "audit", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading audit queue…</div>}><AuditQueuePage /></Suspense> },
       { path: "collections", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading collections…</div>}><CollectionsPage /></Suspense> },
       { path: "people", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading people…</div>}><PeoplePage /></Suspense> },
       { path: "people/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading person…</div>}><PersonPage /></Suspense> },
-      { path: "map", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading map…</div>}><MapPage /></Suspense> },
+      { path: "map", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading map…</div>}><MapPage /></Suspense>, handle: { fullWidth: true } satisfies RouteHandle },
       { path: "ingest", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading ingest…</div>}><IngestPage /></Suspense> },
       { path: "jobs", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading jobs…</div>}><IngestJobsPage /></Suspense> },
       { path: "processing", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading processing status…</div>}><ProcessingPage /></Suspense> },

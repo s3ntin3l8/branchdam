@@ -10,6 +10,12 @@ import { routeConfig } from "./router";
 vi.mock("./pages/AssetListPage", () => ({
   default: () => <div>asset list page</div>,
 }));
+vi.mock("./pages/MapPage", () => ({
+  default: () => <div>map page</div>,
+}));
+vi.mock("./pages/AssetDetailPage", () => ({
+  default: () => <div>asset detail page</div>,
+}));
 
 describe("routeConfig", () => {
   it("registers /login and /password-reset as top-level routes outside the Layout shell", () => {
@@ -31,6 +37,14 @@ describe("routeConfig", () => {
     const layoutRoute = routeConfig.find((route) => route.path === "/");
     const last = layoutRoute?.children?.[layoutRoute.children.length - 1];
     expect(last?.path).toBe("*");
+  });
+
+  it("marks only /, /assets and /map as fullWidth in routeConfig", () => {
+    const layoutRoute = routeConfig.find((route) => route.path === "/");
+    const fullWidthPaths = (layoutRoute?.children ?? [])
+      .filter((r) => (r.handle as { fullWidth?: boolean } | undefined)?.fullWidth === true)
+      .map((r) => (r.index ? "(index)" : r.path));
+    expect(fullWidthPaths).toEqual(["(index)", "assets", "map"]);
   });
 });
 
@@ -220,5 +234,33 @@ describe("auth shell routing", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
     expect(router.state.location.state).toEqual({ from: "/" });
+  });
+
+  it("leaves /, /assets and /map uncapped while capping /assets/:id and other pages", async () => {
+    server.signedIn = true;
+
+    for (const [path, text] of [
+      ["/", "asset list page"],
+      ["/assets", "asset list page"],
+      ["/map", "map page"],
+    ] as const) {
+      const view = render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <RouterProvider router={createMemoryRouter(routeConfig, { initialEntries: [path] })} />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByTestId("page-width-cap")).not.toBeInTheDocument();
+      view.unmount();
+    }
+
+    const detailView = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={createMemoryRouter(routeConfig, { initialEntries: ["/assets/42"] })} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("asset detail page")).toBeInTheDocument();
+    expect(screen.getByTestId("page-width-cap")).toHaveClass("mx-auto", "max-w-screen-2xl");
+    detailView.unmount();
   });
 });

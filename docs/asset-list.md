@@ -135,6 +135,10 @@ Takes the list's filter parameters (including `collection`), a required
 
 ## Asset list views
 
+The asset list (`/assets` and `/`) and the map (`/map`) use the full width of the
+main pane; every other page in the app shell (including asset detail, Ingest Jobs,
+and Storage Health) is capped at 1536 px (`max-w-screen-2xl`) and centred.
+
 The asset list has two views of the same list, a table and a grid. Filters,
 sort and selection are shared, and switching views keeps them.
 

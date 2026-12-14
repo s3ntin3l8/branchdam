@@ -341,4 +341,13 @@ describe("IngestJobsPage: agent imports", () => {
     expect(within(section).getByText("DJI_20260808074156_0259_D.MP4")).toBeInTheDocument();
     expect(within(section).getByText("128 KB / 256 KB")).toBeInTheDocument();
   });
+
+  it("uses the full available width without a max-w-6xl cap on its root", async () => {
+    vi.mocked(api.listJobs).mockResolvedValueOnce({ jobs: [], total: 0 });
+    const { container } = renderWithClient(<IngestJobsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Ingest Jobs History" })).toBeInTheDocument();
+    });
+    expect(container.firstElementChild).not.toHaveClass("max-w-6xl");
+  });
 });

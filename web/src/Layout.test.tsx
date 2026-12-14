@@ -277,3 +277,42 @@ describe("Layout people navigation entry", () => {
     expect(screen.queryByRole("link", { name: "People" })).not.toBeInTheDocument();
   });
 });
+
+describe("Layout page width cap", () => {
+  function renderWithHandle(path: string, handle?: { fullWidth?: boolean }) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    (useMe as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { kind: "user", authenticated: true, isAdmin: true },
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <Layout />,
+          children: [
+            { path: path.slice(1), element: <div>page body</div>, handle },
+          ],
+        },
+      ],
+      { initialEntries: [path] },
+    );
+    return render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("caps and centres page content at 1536 px (max-w-screen-2xl) by default", () => {
+    renderWithHandle("/jobs");
+    const cap = screen.getByTestId("page-width-cap");
+    expect(cap).toHaveClass("mx-auto", "w-full", "max-w-screen-2xl");
+    expect(cap).toContainElement(screen.getByText("page body"));
+  });
+
+  it("omits the width cap when the matched route sets handle.fullWidth", () => {
+    renderWithHandle("/assets", { fullWidth: true });
+    expect(screen.queryByTestId("page-width-cap")).not.toBeInTheDocument();
+    expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+});
