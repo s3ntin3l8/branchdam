@@ -7,9 +7,9 @@ import (
 
 // livePhashesSQL is the candidate set for GET /api/v1/assets/{id}/similar.
 // It is not a sqlc :many query: that would materialise every live hash
-// before ranking. ForEachLivePhash streams one row at a time. Folded
-// companions (companion_nodes: set frames, .lrf/.srt proxies, .xmp, .aac)
-// are excluded in SQL.
+// before ranking. ForEachLivePhash streams one row at a time. Companions,
+// folded or orphaned (companion_nodes: set frames, .lrf/.srt proxies,
+// .xmp, .aac), are excluded in SQL regardless of parent liveness.
 const livePhashesSQL = `
 SELECT id, node_uuid, file_path, file_name, thumb_state, phash
 FROM media_nodes

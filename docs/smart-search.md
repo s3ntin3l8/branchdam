@@ -90,7 +90,7 @@ assets").
   that pair. A candidate proxy scores as its master, as in text search. Scoring runs on the
   in-memory index with no transaction open; nothing calls the Immich ML service.
 - **Excluded.** The source itself, its masters and every proxy of either (the same
-  footage), folded companions (`companion_nodes`: set frames, `.lrf`/`.srt`/`.xmp`/`.aac`),
+  footage), companions, folded or orphaned (`companion_nodes`: set frames, `.lrf`/`.srt`/`.xmp`/`.aac`),
   and — when the source is a folded frame — its own set's first frame (its active,
   accepted `FRAME_OF` parent); other sets' first frames remain candidates.
   `TRASHED`, `MISSING` and `ARCHIVED` assets are never candidates.

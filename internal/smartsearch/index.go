@@ -264,7 +264,8 @@ type SimilarQuery struct {
 	// Masters maps a proxy to its masters, as in Query: a candidate proxy
 	// scores as its best master.
 	Masters map[int64][]int64
-	// Exclude drops these candidates (the source and its proxy family).
+	// Exclude drops these candidates (the source, its proxy family, and
+	// any frame-set parent).
 	Exclude map[int64]bool
 	// Max caps the result (0 = no cap).
 	Max int

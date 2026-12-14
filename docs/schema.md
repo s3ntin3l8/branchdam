@@ -1077,10 +1077,10 @@ re-queues every unstamped confirmed row.
 nodes that have a perceptual hash, ordered by Hamming distance to the
 source hash, then by id. Defaults are `limit=20` (maximum 100) and
 `maxDistance=12` (0 through 64). The source node is excluded.
-`TRASHED`, `MISSING` and `ARCHIVED` nodes are not candidates. Folded
-companions (`companion_nodes`: folded frames of a timelapse or panorama
+`TRASHED`, `MISSING` and `ARCHIVED` nodes are not candidates. Companions,
+folded or orphaned (`companion_nodes`: folded frames of a timelapse or panorama
 set, `.lrf` proxies, `.srt`, `.xmp` and `.aac` sidecars) are excluded
-from candidates, and when the source is a folded frame of a set, its own
+from candidates regardless of parent liveness, and when the source is a folded frame of a set, its own
 set's first frame (its active, accepted `FRAME_OF` parent) is excluded
 too; other sets' first frames remain candidates. A source
 with no perceptual hash returns an empty `assets` list and
