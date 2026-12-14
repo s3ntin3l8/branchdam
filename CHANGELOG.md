@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.36.0](https://github.com/s3ntin3l8/branchdam/compare/v0.35.0...v0.36.0) (2026-12-14)
+
+
+### Features
+
+* **api:** apply a D-Log M LUT and HDR tone mapping to thumbnails and preview clips ([df420f4](https://github.com/s3ntin3l8/branchdam/commit/df420f4fd73bfd0e9142985d14f0d742069db5db))
+* **api:** detect a video's colour profile (D-Log M, HLG) from DJI's metadata track ([a49ef26](https://github.com/s3ntin3l8/branchdam/commit/a49ef26a0ea6bcb7f6150260470f8d0d9b86198c))
+* **api:** filter the asset list by when assets were added, with a latest-ingest shortcut ([fd282d1](https://github.com/s3ntin3l8/branchdam/commit/fd282d195171bc753a1951610e390612807d8b22))
+* **api:** merge a DJI drone's .SRT and embedded telemetry into one flight track ([b70d316](https://github.com/s3ntin3l8/branchdam/commit/b70d316b7899ca17ea5b2b351bb1fd8c9af69dbf))
+* **api:** read exposure (ISO, shutter, colour temperature) from DJI's per-frame metadata track ([59a9602](https://github.com/s3ntin3l8/branchdam/commit/59a96028217d67e8dd00b5243a9e981d565dcf5b))
+* **api:** record the duration of audio files ([#1147](https://github.com/s3ntin3l8/branchdam/issues/1147)) ([2a215fc](https://github.com/s3ntin3l8/branchdam/commit/2a215fc074b0da3b861a0e8a5d9a34f082912953))
+* **api:** report indexed file sizes and library stats per storage location ([5cd71c8](https://github.com/s3ntin3l8/branchdam/commit/5cd71c8fcb037469fd70348a814e807b3ac5a35c))
+* **api:** show the asset list's results on the map ([cc042b2](https://github.com/s3ntin3l8/branchdam/commit/cc042b20f661d6bc722a15dd619e9f08d5d4c27b))
+* **api:** stack an original's versions into one row in the asset list ([cb39d57](https://github.com/s3ntin3l8/branchdam/commit/cb39d57431ec58c6dedf3d2fdc1167cbfd4746d1))
+* **upload:** drop the kind prefix from a set folder under a {media_type} folder ([4e3ee7f](https://github.com/s3ntin3l8/branchdam/commit/4e3ee7fa7032fb50d18deb50bdb66aa653e56b43))
+* **upload:** skip camera preview and index files (.THM, .SCR, camera .db) on upload and scan ([cd38a86](https://github.com/s3ntin3l8/branchdam/commit/cd38a8614a12de3640963d89914df1e8ce18c309))
+* **web:** add assets to a collection and remove them from it ([a19e1af](https://github.com/s3ntin3l8/branchdam/commit/a19e1af3cb8c649152173355b923d68654c3aa22))
+* **web:** filter and badge videos shot in a log colour profile ([7e97d2a](https://github.com/s3ntin3l8/branchdam/commit/7e97d2ab23b2672bf9133f93712ac9c1dbb2a950))
+* **web:** keep the asset filters in reach with a compact sticky toolbar ([1198477](https://github.com/s3ntin3l8/branchdam/commit/11984772dbfd9547cb64480d37e63f1f26c07d5d))
+* **web:** navigate and range-select the sectioned asset grid with the keyboard ([ab445a5](https://github.com/s3ntin3l8/branchdam/commit/ab445a581c7124508e4d3d28203c40480064b295))
+* **web:** open the asset peek with a click instead of hover ([4877ad1](https://github.com/s3ntin3l8/branchdam/commit/4877ad1b9ff945f33e9bcc17ab7e2ac3fc60de09))
+* **web:** place an expanded tile two rows tall in the grid layouts ([1a308ed](https://github.com/s3ntin3l8/branchdam/commit/1a308ed854e53f9126afc22736475d0e6fdb380c))
+* **web:** preview an asset by expanding its tile in place in the grid ([fd0b5f0](https://github.com/s3ntin3l8/branchdam/commit/fd0b5f0e3b9f640e27707f7b4ce6bc9789d03906))
+* **web:** show branchDAM's share of each location's space and a library details dialog ([#1143](https://github.com/s3ntin3l8/branchdam/issues/1143)) ([7e6bb47](https://github.com/s3ntin3l8/branchdam/commit/7e6bb47f8fa58665dd08236cfd79a66e6fa66c95))
+* **web:** show the drone's heading on the flight map and follow video playback ([43c4c4e](https://github.com/s3ntin3l8/branchdam/commit/43c4c4e3ecf8ce4a3be24de80d0cd89f2a592041))
+* **web:** step through the list's results from an asset's page ([06f6a20](https://github.com/s3ntin3l8/branchdam/commit/06f6a205949f0fb984bcd3bbffa883e7f9f1ddaf))
+
+
+### Bug Fixes
+
+* **api:** keep a filed frame's set folder in the path preview ([31be49d](https://github.com/s3ntin3l8/branchdam/commit/31be49d805d0203b13cf26ccb7dae20cb5e8c7fc))
+* **api:** keep a frame set's frames out of the lineage graph ([2fa9764](https://github.com/s3ntin3l8/branchdam/commit/2fa9764264a89cdb056820fdf509c47116992de4))
+* **api:** leave a frame set's folded frames out of similar assets ([64deeec](https://github.com/s3ntin3l8/branchdam/commit/64deeec173c1148178e4b06085454d4bd73a0a09))
+* **ci:** stamp the demo's SPA with a fixed build id ([#1109](https://github.com/s3ntin3l8/branchdam/issues/1109)) ([d079b6c](https://github.com/s3ntin3l8/branchdam/commit/d079b6ca82920bce826e02753bea3ffc59aa0722))
+* **graph:** a heuristic edge to a frame set's rendered result still cascades on trash ([d6f20cd](https://github.com/s3ntin3l8/branchdam/commit/d6f20cd82a6d632f5ccd5592a38d5dfbb8878204))
+* **graph:** match project-file references against a node's previous paths ([84709d0](https://github.com/s3ntin3l8/branchdam/commit/84709d0ae2465a1d7e3e24e7a5b9b0de0aa23435))
+* **graph:** stop proposing name matches between frames of different timelapse or panorama sets ([024aafa](https://github.com/s3ntin3l8/branchdam/commit/024aafa2e34eb5db86ea943d5d95ba1ee6afbaad))
+* **web:** keep asset list filters when coming back from another page ([2c6e3cc](https://github.com/s3ntin3l8/branchdam/commit/2c6e3cc447a055f9686b4f217ec58ef832565f6b))
+* **web:** keep the asset list's scroll position when coming back from an asset ([eedf1ae](https://github.com/s3ntin3l8/branchdam/commit/eedf1ae98745d09a037c7c9d7de96581e8d2bdd5))
+* **web:** let Jobs and Storage health use the full width and cap other pages at 1536 px ([a22efe7](https://github.com/s3ntin3l8/branchdam/commit/a22efe7ecc0eb862a931e5609e14cd1446af4cb6))
+* **web:** show the row height control only in the grid view ([a40c83c](https://github.com/s3ntin3l8/branchdam/commit/a40c83c0bd4d3df571e58204b4b8ef2ba8eb79fd))
+* **web:** trash and delete every matching asset, not just the current page ([48e2912](https://github.com/s3ntin3l8/branchdam/commit/48e291259f4fc70df957e0dd39e2296042af84cf))
+
+
+### Performance Improvements
+
+* **api:** measure and reduce the unstacked asset list's query overhead ([2ddb259](https://github.com/s3ntin3l8/branchdam/commit/2ddb259b6f25c6be2d3a20080b79fff1c5ba63bc))
+
 ## [0.35.0](https://github.com/s3ntin3l8/branchdam/compare/v0.34.2...v0.35.0) (2026-12-13)
 
 
