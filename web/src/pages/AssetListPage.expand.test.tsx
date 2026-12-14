@@ -191,6 +191,17 @@ describe("expanded tile: clicks", () => {
     expect(screen.getByRole("checkbox", { name: "Select photo2.jpg" })).not.toBeChecked();
   });
 
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["middle", { button: 1 }],
+  ])("leaves a %s click to the link", async (_, init) => {
+    await renderPage(assets(10));
+    // Not prevented, so the browser opens a new tab.
+    expect(fireEvent.click(link(1), init)).toBe(true);
+    expect(expandedIds()).toEqual([]);
+  });
+
   it("opens the asset page on double-click, even where another tile took the second click", async () => {
     await renderPage(assets(20));
     click(2);

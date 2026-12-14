@@ -77,7 +77,8 @@ export default function AssetGrid({
   const [range, updateRange] = useViewRange(gridRef);
   const [stickyTop, setStickyTop] = useState(0);
   const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
-  const found = expandedId === null ? -1 : assets.findIndex((a) => a.id === expandedId);
+  const indexById = useMemo(() => new Map(assets.map((a, i) => [a.id, i])), [assets]);
+  const found = expandedId === null ? -1 : (indexById.get(expandedId) ?? -1);
   // Gone from the list.
   if (expandedId !== null && found < 0) setExpandedId(null);
   const expandedIndex = found < 0 ? undefined : found;
@@ -106,7 +107,8 @@ export default function AssetGrid({
   const layout = useMemo(() => place(expandedIndex), [place, expandedIndex]);
   // Back shows the list with nothing expanded, so the position is saved in
   // that layout's pixels.
-  const closed = useMemo(() => (expandedIndex === undefined ? undefined : place(undefined)), [place, expandedIndex]);
+  const open = expandedIndex !== undefined;
+  const closed = useMemo(() => (open ? place(undefined) : undefined), [place, open]);
 
   // Content above the grid can move it without a scroll, so re-check the
   // window and sticky offset after each render. Unchanged values are not state changes.

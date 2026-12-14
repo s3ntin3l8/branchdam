@@ -92,12 +92,12 @@ export default function AssetSectionGrid({
   if (aspect === undefined && assets.size > 0) setAspect(averageAspect(assets.values()));
 
   const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
+  const positionById = useMemo(() => new Map(Array.from(assets, ([at, a]) => [a.id, at])), [assets]);
   // Where the expanded asset is: its section and place in it.
   let openKey: string | undefined;
   let openIndex = 0;
   if (expandedId !== null) {
-    let position: number | undefined;
-    for (const [at, asset] of assets) if (asset.id === expandedId) position = at;
+    const position = positionById.get(expandedId);
     const group =
       position === undefined ? undefined : groups.find((g) => position >= g.offset && position < g.offset + g.count);
     // Gone from the list.
