@@ -442,13 +442,17 @@ Both `indexedBytes` and `trashedBytes` are `0` when a location has no matching n
   - `thumbnailBytes`: total regular-file size under `thumbnails.cacheDir`, cached in memory for 10 minutes (`internal/clock`) so concurrent requests share one directory walk and unreadable entries are skipped.
   - `thumbnailBytesAt`: Unix timestamp (seconds) when `thumbnailBytes` was measured.
 
-On the Storage Health page each real location's capacity bar splits `usedBytes` into branchDAM's
-indexed files (indigo, capped at `usedBytes`) and everything else on the disk (grey), with free
-space left empty. The "Capacity Used" percentage turns amber above 75% and red above 90%.
-**Details**, next to **Edit**, opens a library dialog for that location: the kind breakdown,
-missing and trashed counts when they are above zero, the five largest files, and the server-wide
-database and thumbnail sizes (shared by every location). The stats request runs only while the
-dialog is open, and opening it does not close or reset an in-progress **Edit**.
+On the Storage Health page each real location's capacity bar splits the used portion of the
+volume into branchDAM's indexed files (indigo, capped so it stays inside that used portion) and
+everything else on the disk (grey). The empty track is free space. The legend's Free figure is
+`totalBytes − usedBytes` (the empty track); the Free Space stat stays `freeBytes` from `statfs`,
+which can be smaller when the filesystem reserves blocks. The "Capacity Used" percentage turns
+amber above 75% and red above 90%. The **branchDAM Files** stat is the uncapped index, separate
+from the legend's "branchDAM files on disk". **Details**, next to **Edit**, opens a library
+dialog for that location: the kind breakdown, missing and trashed counts when they are above
+zero, the five largest files, and the server-wide database and thumbnail sizes (shared by every
+location). The stats request runs only while the dialog is open, and opening it does not close
+or reset an in-progress **Edit**.
 
 ## Storage location safe-field overrides
 

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useDeleteAgentTelemetry, usePruneCache, usePutStorageLocation, useStorageHealth, useStorageLocationStats } from "../hooks/queries";
 import type {
@@ -538,16 +538,20 @@ function orderedKinds(kinds: StorageLocationKindStats[]): StorageLocationKindSta
 }
 
 // branchDAM's indexed size can exceed statfs used (the two are measured
-// differently). The indigo segment is capped at used so it never paints
-// over free space; the legend reports that same capped split.
+// differently). The indigo segment, and the "on disk" legend figure, are
+// capped at the used space that actually fits on the volume so the bar
+// never paints over the empty track. freeBytes is st_bavail (it excludes
+// reserved blocks) and would under-report that empty track, so the legend's
+// Free is total − used. The "branchDAM Files" stat stays the uncapped index.
 function capacitySplit(loc: StorageLocationHealth) {
   const indexed = Math.max(0, loc.indexedBytes ?? 0);
-  const used = Math.max(0, loc.usedBytes);
-  const branchBytes = Math.min(indexed, used);
-  const otherBytes = Math.max(0, used - branchBytes);
-  const freeBytes = Math.max(0, loc.freeBytes);
-  const width = (bytes: number) => (loc.totalBytes > 0 ? (bytes / loc.totalBytes) * 100 : 0);
-  const legend = `branchDAM files ${formatBytes(branchBytes)} · Other files ${formatBytes(otherBytes)} · Free ${formatBytes(freeBytes)}`;
+  const total = Math.max(0, loc.totalBytes);
+  const usedOnDisk = Math.min(Math.max(0, loc.usedBytes), total);
+  const branchBytes = Math.min(indexed, usedOnDisk);
+  const otherBytes = Math.max(0, usedOnDisk - branchBytes);
+  const freeTrack = Math.max(0, total - usedOnDisk);
+  const width = (bytes: number) => (total > 0 ? (bytes / total) * 100 : 0);
+  const legend = `branchDAM files on disk ${formatBytes(branchBytes)} · Other files ${formatBytes(otherBytes)} · Free ${formatBytes(freeTrack)}`;
   return { branchPct: width(branchBytes), otherPct: width(otherBytes), legend };
 }
 
@@ -586,8 +590,6 @@ function LocationDetailsDialog({ loc, onClose }: { loc: StorageLocationHealth; o
       title={`${loc.name} details`}
       onClose={onClose}
       panelClassName={detailsPanelClass}
-      headerClassName="mb-4 flex items-center justify-between gap-4"
-      titleClassName="text-base font-semibold text-neutral-100"
       headerAction={
         <button
           type="button"
@@ -620,6 +622,8 @@ function LocationDetailsDialog({ loc, onClose }: { loc: StorageLocationHealth; o
 }
 
 function LocationStatsBody({ stats }: { stats: StorageLocationStats }) {
+  const libraryId = useId();
+  const largestId = useId();
   const kinds = orderedKinds(stats.kinds ?? []);
   const totalCount = kinds.reduce((sum, row) => sum + row.count, 0);
   const totalBytes = kinds.reduce((sum, row) => sum + row.bytes, 0);
@@ -627,8 +631,8 @@ function LocationStatsBody({ stats }: { stats: StorageLocationStats }) {
 
   return (
     <div className="space-y-5 text-xs">
-      <section aria-labelledby="location-library-heading">
-        <h3 id="location-library-heading" className="mb-2 text-sm font-semibold text-neutral-200">
+      <section aria-labelledby={libraryId}>
+        <h3 id={libraryId} className="mb-2 text-sm font-semibold text-neutral-200">
           Library
         </h3>
         <div className="overflow-x-auto rounded border border-neutral-800">
@@ -671,8 +675,8 @@ function LocationStatsBody({ stats }: { stats: StorageLocationStats }) {
         </p>
       )}
 
-      <section aria-labelledby="location-largest-heading">
-        <h3 id="location-largest-heading" className="mb-2 text-sm font-semibold text-neutral-200">
+      <section aria-labelledby={largestId}>
+        <h3 id={largestId} className="mb-2 text-sm font-semibold text-neutral-200">
           Largest files
         </h3>
         {largest.length === 0 ? (
@@ -721,6 +725,22 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
   const showCapacity = !loc.isVirtual && !loc.isDegraded;
   const droppedEvents = loc.watcherDroppedEvents ?? 0;
   const split = capacitySplit(loc);
+  const hasTrash = (loc.trashedBytes ?? 0) > 0;
+  // Disk cells are nodes, branchDAM, optional trash, used and free. Without a
+  // watcher they share the outer grid with Max Concurrent Reads (5 or 6).
+  // With a watcher they take their own row (4 or 5) and the outer grid stays
+  // at 4: Max Concurrent Reads plus the three watcher counters.
+  const diskRowClass = loc.watch
+    ? hasTrash
+      ? "col-span-full grid grid-cols-2 gap-2 sm:grid-cols-5"
+      : "col-span-full grid grid-cols-2 gap-2 sm:grid-cols-4"
+    : "contents";
+  const statsGridClass =
+    showCapacity && !loc.watch
+      ? hasTrash
+        ? "grid grid-cols-2 gap-2 border-t border-neutral-800 pt-2 text-center text-xs sm:grid-cols-6"
+        : "grid grid-cols-2 gap-2 border-t border-neutral-800 pt-2 text-center text-xs sm:grid-cols-5"
+      : "grid grid-cols-2 gap-2 border-t border-neutral-800 pt-2 text-center text-xs sm:grid-cols-4";
 
   return (
     <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-5 shadow-sm space-y-4">
@@ -838,16 +858,16 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
             <div className="h-full shrink-0 bg-indigo-500" style={{ width: `${split.branchPct}%` }} />
             <div className="h-full shrink-0 bg-neutral-500" style={{ width: `${split.otherPct}%` }} />
           </div>
-          <p data-capacity-legend className="mt-1.5 text-xs text-neutral-500">
+          <p data-capacity-legend aria-hidden="true" className="mt-1.5 text-xs text-neutral-500">
             {split.legend}
           </p>
         </div>
       )}
 
       {(showCapacity || loc.watch) && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-neutral-800 text-center text-xs">
+        <div className={statsGridClass}>
           {showCapacity && (
-            <div className={loc.watch ? "col-span-full grid grid-cols-2 sm:grid-cols-3 gap-2" : "contents"}>
+            <div className={diskRowClass}>
               <div>
                 <span className="block text-neutral-400">Indexed Nodes</span>
                 <span className="font-semibold text-neutral-200">{loc.nodeCount.toLocaleString()}</span>

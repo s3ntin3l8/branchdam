@@ -971,13 +971,13 @@ describe("StorageHealthPage", () => {
 describe("StorageHealthPage: location share and details", () => {
   it("splits the capacity bar into branchDAM, other files and free space", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
-      locations: [baseLocation({ totalBytes: 1000, usedBytes: 400, freeBytes: 600, indexedBytes: 100 })],
+      locations: [baseLocation({ totalBytes: 1000, usedBytes: 400, freeBytes: 500, indexedBytes: 100 })],
       queues: emptyQueues(),
     });
 
     renderWithClient(<StorageHealthPage />);
 
-    const legend = "branchDAM files 100 B · Other files 300 B · Free 600 B";
+    const legend = "branchDAM files on disk 100 B · Other files 300 B · Free 600 B";
     const bar = await screen.findByRole("img", { name: legend });
     expect(screen.getByText(legend)).toBeInTheDocument();
     const [branch, other] = bar.querySelectorAll("div");
@@ -986,6 +986,9 @@ describe("StorageHealthPage: location share and details", () => {
     expect(other).toHaveClass("bg-neutral-500");
     expect(other).toHaveStyle({ width: "30%" });
     expect(screen.getByText("branchDAM Files").parentElement).toHaveTextContent("100 B");
+    // freeBytes is st_bavail; the legend's Free is the empty track (total − used).
+    expect(screen.getByText("Free Space").parentElement).toHaveTextContent("500 B");
+    expect(screen.getByText("Indexed Nodes").parentElement!.parentElement).toHaveClass("sm:grid-cols-4");
   });
 
   it("caps the branchDAM segment at used space when indexed bytes are larger", async () => {
@@ -996,7 +999,7 @@ describe("StorageHealthPage: location share and details", () => {
 
     renderWithClient(<StorageHealthPage />);
 
-    const legend = "branchDAM files 400 B · Other files 0 B · Free 600 B";
+    const legend = "branchDAM files on disk 400 B · Other files 0 B · Free 600 B";
     const bar = await screen.findByRole("img", { name: legend });
     const [branch, other] = bar.querySelectorAll("div");
     expect(branch).toHaveStyle({ width: "40%" });
