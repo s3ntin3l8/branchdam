@@ -699,6 +699,96 @@ func TestCommitPersistsDJIColorProfile(t *testing.T) {
 	}
 }
 
+func TestCommitPersistsDJIExposure(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{
+			Path: "/exports/dji.mp4", FileName: "dji.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "d3d3d3d3d3d3d3d3",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "hevc",
+				DJIExposure: &probe.DJIExposureSummary{
+					ISO:              "130",
+					ISORange:         "100-400",
+					ShutterSpeed:     "1/50",
+					ColorTemperature: "6475",
+					FNumber:          "1.7",
+				},
+			},
+		},
+		{
+			Path: "/exports/plain_exp.mp4", FileName: "plain_exp.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "e4e4e4e4e4e4e4e4",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "h264",
+			},
+		},
+	}, 0); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	djiNode := mustGetLiveNode(t, database, "/exports/dji.mp4")
+	// Seed a DJISRT:* row to verify DJI:* sits beside it without replacing it.
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: djiNode.ID, Source: "internal", Key: "DJISRT:ISO", Value: "200",
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{
+			Path: "/exports/dji.mp4", FileName: "dji.mp4", FileExt: "mp4",
+			Size: 100, ModTime: time.Now(), FastHash: "d3d3d3d3d3d3d3d3",
+			FFProbe: &probe.FFProbeResult{
+				FormatName: "mov,mp4,m4a,3gp,3g2,mj2", VideoCodec: "hevc",
+				DJIExposure: &probe.DJIExposureSummary{
+					ISO:              "130",
+					ShutterSpeed:     "1/50",
+					ColorTemperature: "6475",
+				},
+			},
+		},
+	}, 0); err != nil {
+		t.Fatalf("re-Commit: %v", err)
+	}
+
+	rows, err := database.Reader.ListNodeMetadata(ctx, djiNode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Source+"|"+r.Key] = r.Value
+	}
+	for k, want := range map[string]string{
+		"internal|" + probe.DJIKeyISO:              "130",
+		"internal|" + probe.DJIKeyISORange:         "100-400",
+		"internal|" + probe.DJIKeyShutterSpeed:     "1/50",
+		"internal|" + probe.DJIKeyColorTemperature: "6475",
+		"internal|" + probe.DJIKeyFNumber:          "1.7",
+		"internal|DJISRT:ISO":                      "200",
+	} {
+		if got[k] != want {
+			t.Errorf("%s = %q, want %q", k, got[k], want)
+		}
+	}
+
+	plainNode := mustGetLiveNode(t, database, "/exports/plain_exp.mp4")
+	plainRows, err := database.Reader.ListNodeMetadata(ctx, plainNode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range plainRows {
+		if strings.HasPrefix(r.Key, "DJI:") {
+			t.Errorf("plain_exp.mp4 unexpectedly persisted %s=%s", r.Key, r.Value)
+		}
+	}
+}
+
 // TestCommitPersistsVideoProductionFields backs #741: the ffprobe
 // production fields land under their stable "ffprobe:" keys alongside the
 // allowlisted exiftool production tags, and a node first indexed without

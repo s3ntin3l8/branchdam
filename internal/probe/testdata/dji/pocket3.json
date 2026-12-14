@@ -1,0 +1,17 @@
+[
+  {
+    "Doc1:Protocol": "dvtm_PP-101.proto",
+    "Doc1:ISO": 130,
+    "Doc2:ISO": 130,
+    "Doc3:ISO": 130,
+    "Doc4:ISO": 130,
+    "Doc1:ShutterSpeed": 0.02,
+    "Doc2:ShutterSpeed": 0.02,
+    "Doc3:ShutterSpeed": 0.02,
+    "Doc4:ShutterSpeed": 0.02,
+    "Doc1:ColorTemperature": 6470,
+    "Doc2:ColorTemperature": 6473,
+    "Doc3:ColorTemperature": 6476,
+    "Doc4:ColorTemperature": 6479
+  }
+]

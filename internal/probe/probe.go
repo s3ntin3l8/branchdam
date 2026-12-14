@@ -68,7 +68,7 @@ import (
 // whenever a change alters what a file yields (a new tag read, a new
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
-const Version = "5"
+const Version = "6"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -1324,6 +1324,14 @@ type FFProbeResult struct {
 	// djmd metadata stream ("normal", "hlg", "dlog_m"), or "" when absent or
 	// unrecognised.
 	ColorProfile string
+	// DJIExposure is the clip-level exposure summary decoded from a DJI djmd
+	// metadata stream via exiftool -ee3, or nil when absent.
+	DJIExposure *DJIExposureSummary
+	// DJIExposureErr records a non-fatal failure from reading the optional
+	// -ee3 exposure track (e.g. exiftool timeout on a long clip or malformed
+	// JSON) so callers can debug-log it without discarding the rest of the
+	// FFProbeResult.
+	DJIExposureErr error
 
 	hasDJMDStream   bool
 	djmdStreamIndex int
@@ -1449,6 +1457,15 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 		}
 		if len(pkt) > 0 {
 			result.ColorProfile = DJIColorProfile(pkt)
+		}
+		exposure, err := p.readDJIExposure(ctx, path)
+		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, err
+			}
+			result.DJIExposureErr = err
+		} else {
+			result.DJIExposure = exposure
 		}
 	}
 	return result, nil

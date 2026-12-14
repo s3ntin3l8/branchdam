@@ -1,0 +1,21 @@
+[
+  {
+    "Doc1:Protocol": "dvtm_Mini4_Pro.proto",
+    "Doc1:ISO": 100,
+    "Doc2:ISO": 100,
+    "Doc3:ISO": 100,
+    "Doc4:ISO": 100,
+    "Doc1:ShutterSpeed": 0.0003125,
+    "Doc2:ShutterSpeed": 0.0003125,
+    "Doc3:ShutterSpeed": 0.0003125,
+    "Doc4:ShutterSpeed": 0.0003125,
+    "Doc1:ColorTemperature": 5600,
+    "Doc2:ColorTemperature": 5600,
+    "Doc3:ColorTemperature": 5600,
+    "Doc4:ColorTemperature": 5600,
+    "Doc1:FNumber": 1.7,
+    "Doc2:FNumber": 1.7,
+    "Doc3:FNumber": 1.7,
+    "Doc4:FNumber": 1.7
+  }
+]

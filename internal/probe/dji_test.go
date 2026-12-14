@@ -3,12 +3,15 @@ package probe
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -260,4 +263,319 @@ EOF
 	if _, err := djiProber.FFProbe(context.Background(), mp4Path); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("FFProbe(dji timeout) error = %v, want context.DeadlineExceeded", err)
 	}
+}
+
+func loadDJIFixture(t *testing.T, name string) []map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "dji", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	var docs []map[string]any
+	if err := json.Unmarshal(raw, &docs); err != nil {
+		t.Fatalf("unmarshal fixture %s: %v", name, err)
+	}
+	return docs
+}
+
+func TestSummarizeDJIExposureFixtures(t *testing.T) {
+	cases := []struct {
+		fixture string
+		want    DJIExposureSummary
+	}{
+		{
+			fixture: "pocket3.json",
+			want: DJIExposureSummary{
+				ISO:              "130",
+				ShutterSpeed:     "1/50",
+				ColorTemperature: "6475",
+			},
+		},
+		{
+			fixture: "action4.json",
+			want: DJIExposureSummary{
+				ISO:              "830",
+				ShutterSpeed:     "1/366",
+				ColorTemperature: "5088",
+			},
+		},
+		{
+			fixture: "mini4pro.json",
+			want: DJIExposureSummary{
+				ISO:              "100",
+				ShutterSpeed:     "1/3200",
+				ColorTemperature: "5600",
+				FNumber:          "1.7",
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.fixture, func(t *testing.T) {
+			got := SummarizeDJIExposure(loadDJIFixture(t, tc.fixture))
+			if got == nil {
+				t.Fatalf("SummarizeDJIExposure(%s) = nil, want %+v", tc.fixture, tc.want)
+			}
+			if *got != tc.want {
+				t.Errorf("SummarizeDJIExposure(%s) = %+v, want %+v", tc.fixture, *got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSummarizeDJIExposureEmptyAndRange(t *testing.T) {
+	if got := SummarizeDJIExposure(nil); got != nil {
+		t.Errorf("nil docs = %+v, want nil", got)
+	}
+	if got := SummarizeDJIExposure([]map[string]any{}); got != nil {
+		t.Errorf("empty docs = %+v, want nil", got)
+	}
+	if got := SummarizeDJIExposure([]map[string]any{{
+		"SourceFile":    "/media/DJI_0001.MP4",
+		"Doc1:Protocol": "dvtm_PP-101.proto",
+	}}); got != nil {
+		t.Errorf("docs without exposure tags = %+v, want nil", got)
+	}
+
+	got := SummarizeDJIExposure([]map[string]any{{
+		"Doc1:ISO":  100.0,
+		"Doc2:ISO":  200.0,
+		"Doc3:ISO":  400.0,
+		"Doc4:ISO":  800.0,
+		"Doc10:ISO": 0.0, // invalid zero ignored
+	}})
+	if got == nil {
+		t.Fatal("SummarizeDJIExposure(range) = nil")
+	}
+	if got.ISO != "300" || got.ISORange != "100-800" {
+		t.Errorf("got ISO=%q ISORange=%q, want ISO=300 ISORange=100-800", got.ISO, got.ISORange)
+	}
+}
+
+func TestFFProbeDJIExposureNoEE3ForPlainVideo(t *testing.T) {
+	exiftool := requireTool(t, "exiftool")
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+
+	dir := t.TempDir()
+	mp4Path := filepath.Join(dir, "plain.mp4")
+	cmd := exec.Command("ffmpeg", "-y", "-nostdin", "-v", "error",
+		"-f", "lavfi", "-i", "color=black:s=64x64:d=0.1",
+		"-c:v", "libx264", mp4Path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg generate plain.mp4: %v (%s)", err, out)
+	}
+
+	wrapper := filepath.Join(dir, "exiftool")
+	logPath := filepath.Join(dir, "exiftool-args.log")
+	t.Setenv("REAL_EXIFTOOL", exiftool)
+	t.Setenv("EXIFTOOL_ARG_LOG", logPath)
+	wrapperScript := `#!/bin/sh
+if [ "$1" = "-stay_open" ]; then
+    while IFS= read -r arg; do
+        printf '%s\n' "$arg" >> "$EXIFTOOL_ARG_LOG"
+        printf '%s\n' "$arg"
+        [ "$arg" != "False" ] || break
+    done | "$REAL_EXIFTOOL" "$@"
+else
+    printf '%s\n' "$@" >> "$EXIFTOOL_ARG_LOG"
+    exec "$REAL_EXIFTOOL" "$@"
+fi
+`
+	if err := os.WriteFile(wrapper, []byte(wrapperScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewWithExiftoolPool(1)
+	p.exiftoolPath = wrapper
+	p.exiftoolPool = newExiftoolPool(wrapper, 1)
+	defer p.Close()
+
+	res, err := p.FFProbe(context.Background(), mp4Path)
+	if err != nil {
+		t.Fatalf("FFProbe(plain.mp4): %v", err)
+	}
+	if res.DJIExposure != nil {
+		t.Errorf("plain.mp4 DJIExposure = %+v, want nil", res.DJIExposure)
+	}
+	if logData, err := os.ReadFile(logPath); err == nil && strings.Contains(string(logData), "-ee3") {
+		t.Errorf("plain.mp4 unexpectedly invoked exiftool -ee3: %s", logData)
+	}
+
+	// Now test with a djmd stream reported by ffprobe and a fake stay-open
+	// exiftool returning the Mini 4 Pro fixture.
+	fakeFFProbe := filepath.Join(dir, "ffprobe-djmd.sh")
+	ffprobeScript := `#!/bin/sh
+cat <<'EOF'
+{"streams":[
+  {"index":0,"codec_type":"video","codec_name":"hevc","width":3840,"height":2160,"r_frame_rate":"30000/1001","avg_frame_rate":"30000/1001"},
+  {"index":1,"codec_type":"data","codec_name":"bin_data","codec_tag_string":"djmd"}
+],"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"1.0"}}
+EOF
+`
+	if err := os.WriteFile(fakeFFProbe, []byte(ffprobeScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixtureBytes, err := os.ReadFile(filepath.Join("testdata", "dji", "mini4pro.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeExiftool := filepath.Join(dir, "fake-exiftool.sh")
+	exifLogPath := filepath.Join(dir, "fake-exiftool.log")
+	t.Setenv("DJI_FIXTURE_JSON", string(fixtureBytes))
+	t.Setenv("FAKE_EXIFTOOL_LOG", exifLogPath)
+	fakeExifScript := `#!/bin/sh
+if [ "$1" = "-stay_open" ]; then
+    while IFS= read -r arg; do
+        printf '%s\n' "$arg" >> "$FAKE_EXIFTOOL_LOG"
+        case "$arg" in
+            False) break ;;
+            -execute*)
+                id="${arg#-execute}"
+                printf '%s\n' "$DJI_FIXTURE_JSON"
+                printf '%s\n' "$marker"
+                printf '{ready%s}\n' "$id"
+                printf '%s:0\n' "$marker" >&2
+                ;;
+            -echo3)
+                IFS= read -r marker
+                printf '%s\n' "$marker" >> "$FAKE_EXIFTOOL_LOG"
+                ;;
+            -echo4)
+                IFS= read -r _e4
+                printf '%s\n' "$_e4" >> "$FAKE_EXIFTOOL_LOG"
+                ;;
+        esac
+    done
+fi
+`
+	if err := os.WriteFile(fakeExiftool, []byte(fakeExifScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	djiProber := &Prober{
+		ffprobePath:  fakeFFProbe,
+		exiftoolPath: fakeExiftool,
+		exiftoolPool: newExiftoolPool(fakeExiftool, 1),
+		djiPacketFn: func(context.Context, string, int) ([]byte, error) {
+			return mustDecodeHex(t, djiFixtureDLogMHex), nil
+		},
+	}
+	defer djiProber.Close()
+
+	djiRes, err := djiProber.FFProbe(context.Background(), mp4Path)
+	if err != nil {
+		t.Fatalf("FFProbe(dji): %v", err)
+	}
+	if djiRes.DJIExposure == nil {
+		t.Fatal("djiRes.DJIExposure = nil, want populated summary")
+	}
+	want := DJIExposureSummary{
+		ISO:              "100",
+		ShutterSpeed:     "1/3200",
+		ColorTemperature: "5600",
+		FNumber:          "1.7",
+	}
+	if *djiRes.DJIExposure != want {
+		t.Errorf("djiRes.DJIExposure = %+v, want %+v", *djiRes.DJIExposure, want)
+	}
+	logged, err := os.ReadFile(exifLogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"-ee3", "-n", "-j", "-G3", "-Protocol", "-ISO", "-ShutterSpeed", "-ColorTemperature", "-FNumber"} {
+		if !strings.Contains(string(logged), flag) {
+			t.Errorf("stay-open exiftool request missing %s in log:\n%s", flag, logged)
+		}
+	}
+}
+
+func TestFFProbeDJIExposureNonFatalFailures(t *testing.T) {
+	dir := t.TempDir()
+	fakeFFProbe := filepath.Join(dir, "ffprobe-djmd.sh")
+	ffprobeScript := `#!/bin/sh
+cat <<'EOF'
+{"streams":[
+  {"index":0,"codec_type":"video","codec_name":"hevc","width":3840,"height":2160,"r_frame_rate":"30000/1001","avg_frame_rate":"30000/1001"},
+  {"index":1,"codec_type":"data","codec_name":"bin_data","codec_tag_string":"djmd"}
+],"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"1.0"}}
+EOF
+`
+	if err := os.WriteFile(fakeFFProbe, []byte(ffprobeScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dummyMP4 := filepath.Join(dir, "clip.mp4")
+	if err := os.WriteFile(dummyMP4, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("timeout preserves FFProbeResult", func(t *testing.T) {
+		slowExiftool := filepath.Join(dir, "slow-exiftool.sh")
+		if err := os.WriteFile(slowExiftool, []byte("#!/bin/sh\nexec sleep 2\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := &Prober{
+			ffprobePath:  fakeFFProbe,
+			exiftoolPath: slowExiftool,
+			djiPacketFn: func(context.Context, string, int) ([]byte, error) {
+				return mustDecodeHex(t, djiFixtureDLogMHex), nil
+			},
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+
+		res, err := p.FFProbe(ctx, dummyMP4)
+		if err != nil {
+			t.Fatalf("FFProbe(timeout) = %v, want non-fatal nil error", err)
+		}
+		if res.VideoCodec != "hevc" || res.ColorProfile != ColorProfileDLogM {
+			t.Errorf("FFProbeResult fields lost: codec=%q profile=%q", res.VideoCodec, res.ColorProfile)
+		}
+		if res.DJIExposure != nil {
+			t.Errorf("res.DJIExposure = %+v, want nil", res.DJIExposure)
+		}
+		if !errors.Is(res.DJIExposureErr, context.DeadlineExceeded) {
+			t.Errorf("res.DJIExposureErr = %v, want context.DeadlineExceeded", res.DJIExposureErr)
+		}
+	})
+
+	t.Run("non-zero status and invalid json record DJIExposureErr", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			script string
+		}{
+			{name: "nonzero", script: "#!/bin/sh\necho 'bad input' >&2\nexit 1\n"},
+			{name: "invalid_json", script: "#!/bin/sh\nprintf 'not-json'\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				exPath := filepath.Join(dir, "exiftool-"+tc.name+".sh")
+				if err := os.WriteFile(exPath, []byte(tc.script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				p := &Prober{
+					ffprobePath:  fakeFFProbe,
+					exiftoolPath: exPath,
+					djiPacketFn: func(context.Context, string, int) ([]byte, error) {
+						return mustDecodeHex(t, djiFixtureDLogMHex), nil
+					},
+				}
+				res, err := p.FFProbe(context.Background(), dummyMP4)
+				if err != nil {
+					t.Fatalf("FFProbe(%s) = %v, want non-fatal nil error", tc.name, err)
+				}
+				if res.VideoCodec != "hevc" || res.ColorProfile != ColorProfileDLogM {
+					t.Errorf("FFProbeResult fields lost: codec=%q profile=%q", res.VideoCodec, res.ColorProfile)
+				}
+				if res.DJIExposure != nil {
+					t.Errorf("res.DJIExposure = %+v, want nil", res.DJIExposure)
+				}
+				if res.DJIExposureErr == nil {
+					t.Errorf("res.DJIExposureErr = nil, want non-nil error")
+				}
+			})
+		}
+	})
 }
