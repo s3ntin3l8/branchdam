@@ -29,3 +29,5 @@ createRoot(rootEl).render(
     </ThemeProvider>
   </StrictMode>,
 );
+
+// Throwaway: measures a narrowed visual check. Never merged.
