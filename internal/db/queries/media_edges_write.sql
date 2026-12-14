@@ -191,3 +191,32 @@ SET is_active = 0, updated_at = unixepoch()
 WHERE id = ?1
   AND resolver = 'frame_set_result'
   AND review_state IN ('AUTO_ACCEPTED', 'NEEDS_REVIEW');
+
+-- name: ListActiveFilenameStemEdgesForSetRetire :many
+-- Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
+-- where both endpoints have a frame-set filename prefix, keyset-batched by id.
+-- Human CONFIRMED/REJECTED edges are excluded.
+SELECT e.id, e.source_node_id, e.target_node_id,
+       s.file_path AS source_file_path, s.file_name AS source_file_name,
+       t.file_path AS target_file_path, t.file_name AS target_file_name
+FROM media_edges e
+JOIN media_nodes s ON s.id = e.source_node_id
+JOIN media_nodes t ON t.id = e.target_node_id
+WHERE e.id > sqlc.arg(after_id)
+  AND e.is_active = 1
+  AND e.resolver = 'filename_stem'
+  AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+  AND (s.file_name LIKE 'TIMELAPSE_%' OR s.file_name LIKE 'PANO_%')
+  AND (t.file_name LIKE 'TIMELAPSE_%' OR t.file_name LIKE 'PANO_%')
+ORDER BY e.id
+LIMIT sqlc.arg(batch_size);
+
+-- name: DeactivateCrossSetStemEdge :exec
+-- Retires an active resolver-written filename_stem edge between frames of
+-- different sets. A human decision is never touched.
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id = ?1
+  AND is_active = 1
+  AND resolver = 'filename_stem'
+  AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED');
