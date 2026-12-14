@@ -202,6 +202,25 @@ type Querier interface {
 	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
 	// second time, while EXISTS indexes the one materialized copy.
 	CountMediaNodesFiltered(ctx context.Context, arg CountMediaNodesFilteredParams) (int64, error)
+	// Unstacked variant of CountMediaNodesFiltered (stack=false): avoids materializing
+	// the filtered CTE when version folding is off.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
+	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+	// CTE reads. LIMIT -1 keeps it from being flattened.
+	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+	// sqlc's SQLite type inference only picks up the column's own (nullable)
+	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+	// makes it fall back to interface{} for every param.
+	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+	// unfiltered path; those two are listed only when asked for by name.
+	// Purged trash (migration 00068) is gone for good and never listed.
+	CountMediaNodesFilteredUnstacked(ctx context.Context, arg CountMediaNodesFilteredUnstackedParams) (int64, error)
 	// Backs GET /api/v1/assets' search-aware total (q, no structural filter;
 	// the plain unfiltered count is CountMediaNodes). Matches ListMediaNodes
 	// by excluding ARCHIVED and superseded rows and applying the same optional
@@ -221,6 +240,22 @@ type Querier interface {
 	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
 	// second time, while EXISTS indexes the one materialized copy.
 	CountMediaNodesSearch(ctx context.Context, arg CountMediaNodesSearchParams) (int64, error)
+	// Unstacked variant of CountMediaNodesSearch (stack=false): avoids materializing
+	// the filtered CTE when version folding is off.
+	// Backs GET /api/v1/assets' search-aware total (q, no structural filter;
+	// the plain unfiltered count is CountMediaNodes). Matches ListMediaNodes
+	// by excluding ARCHIVED and superseded rows and applying the same optional
+	// name_query (NULL = no search).
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
+	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+	// CTE reads. LIMIT -1 keeps it from being flattened.
+	CountMediaNodesSearchUnstacked(ctx context.Context, arg CountMediaNodesSearchUnstackedParams) (int64, error)
 	CountNodesAtPathForRepath(ctx context.Context, filePath string) (int64, error)
 	// How many nodes ListOcrScanCandidates would still return (status).
 	CountOcrScanBacklog(ctx context.Context, arg CountOcrScanBacklogParams) (int64, error)
@@ -1446,6 +1481,9 @@ type Querier interface {
 	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
 	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error)
+	// Unstacked variant of ListMediaNodeIDsFiltered (stack=false): avoids
+	// materializing the filtered CTE when version folding is off.
+	ListMediaNodeIDsFilteredUnstacked(ctx context.Context, arg ListMediaNodeIDsFilteredUnstackedParams) ([]int64, error)
 	// Smart (CLIP) search: the id-only variants of the asset list filters
 	// (GET /api/v1/assets with smart= and another filter scores only these
 	// ids), the scan worker's candidates and bookkeeping, and the frame vectors.
@@ -1464,6 +1502,9 @@ type Querier interface {
 	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
 	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error)
+	// Unstacked variant of ListMediaNodeIDsSearch (stack=false): avoids
+	// materializing the filtered CTE when version folding is off.
+	ListMediaNodeIDsSearchUnstacked(ctx context.Context, arg ListMediaNodeIDsSearchUnstackedParams) ([]int64, error)
 	// Backs POST /api/v1/agent/node-status: bulk status check for a batch of UUIDs.
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
 	// whether full_hash is server-computed (full_hash_provenance vouches for the
@@ -1528,9 +1569,89 @@ type Querier interface {
 	// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
 	// second time, while EXISTS indexes the one materialized copy.
 	ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error)
+	// Unstacked variant of ListMediaNodesFiltered (stack=false): avoids materializing
+	// and re-joining the filtered CTE when version folding is off.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
+	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+	// CTE reads. LIMIT -1 keeps it from being flattened.
+	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+	// sqlc's SQLite type inference only picks up the column's own (nullable)
+	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+	// makes it fall back to interface{} for every param.
+	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+	// unfiltered path; those two are listed only when asked for by name.
+	// Purged trash (migration 00068) is gone for good and never listed.
+	ListMediaNodesFilteredUnstacked(ctx context.Context, arg ListMediaNodesFilteredUnstackedParams) ([]ListMediaNodesFilteredUnstackedRow, error)
+	// Default-sort (newest / id DESC) unstacked variant of ListMediaNodesFiltered:
+	// preserves early LIMIT termination in SQLite when group_by and fts_query are unset.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
+	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+	// CTE reads. LIMIT -1 keeps it from being flattened.
+	// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+	// sqlc's SQLite type inference only picks up the column's own (nullable)
+	// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+	// makes it fall back to interface{} for every param.
+	// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+	// unfiltered path; those two are listed only when asked for by name.
+	// Purged trash (migration 00068) is gone for good and never listed.
+	ListMediaNodesFilteredUnstackedDefault(ctx context.Context, arg ListMediaNodesFilteredUnstackedDefaultParams) ([]ListMediaNodesFilteredUnstackedDefaultRow, error)
 	// Lists all non-archived media nodes on a storage location for re-path planning.
 	// Ordered so live rows precede TRASHED rows at the same path, then by id DESC.
 	ListMediaNodesForRepath(ctx context.Context, storageLocationID int64) ([]ListMediaNodesForRepathRow, error)
+	// Unstacked variant of ListMediaNodes (stack=false): avoids materializing
+	// and re-joining the filtered CTE when version folding is off.
+	// Backs GET /api/v1/assets. Excludes archived rows by default -- an
+	// archived node is reachable via its successor's superseded history, not
+	// the main asset list.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
+	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+	// CTE reads. LIMIT -1 keeps it from being flattened.
+	ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNodesUnstackedParams) ([]ListMediaNodesUnstackedRow, error)
+	// Default-sort (newest / id DESC) unstacked variant of ListMediaNodes:
+	// preserves early LIMIT termination in SQLite when group_by and fts_query are unset.
+	// Backs GET /api/v1/assets. Excludes archived rows by default -- an
+	// archived node is reachable via its successor's superseded history, not
+	// the main asset list.
+	// Materialize once: flattening this join makes MATCH/rank quadratic.
+	// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+	// smart is the smart (CLIP) search result, a JSON array of [id, score]
+	// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+	// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+	// [id, score] pairs from the transcript index, with a proxy already
+	// resolved to its master's hit); NULL when q is blank.
+	// The inner query picks and orders the page, so the metadata subquery
+	// runs only for returned rows, not for every row the sort sees. CROSS
+	// JOIN keeps page as the outer loop, which keeps its order.
+	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+	// CTE reads. LIMIT -1 keeps it from being flattened.
+	ListMediaNodesUnstackedDefault(ctx context.Context, arg ListMediaNodesUnstackedDefaultParams) ([]ListMediaNodesUnstackedDefaultRow, error)
 	// Returns the subset of node_ids (JSON array) with at least one recorded
 	// metadata conflict (the hasMetadataConflicts list filter's condition).
 	ListMetadataConflictIDs(ctx context.Context, nodeIds string) ([]int64, error)
