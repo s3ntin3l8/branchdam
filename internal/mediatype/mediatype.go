@@ -72,15 +72,15 @@ func Kinds() []string {
 	return []string{"photo", "video", "audio", "timelapse", "panorama", "other"}
 }
 
-// Classify returns the media kind using a parent folder name and filename.
-func Classify(parentFolder, fileName string) string {
+// Classify returns the media kind using a parent directory path (relative to
+// the storage location root, or a bare folder name) and filename.
+func Classify(parentDir, fileName string) string {
 	if isFrameStill(fileName) {
-		if kind, ok := FrameSet(parentFolder, fileName); ok {
+		if kind, ok := FrameSet(path.Base(parentDir), fileName); ok {
 			return kind
 		}
-		if IsRenderedFrameSetFolder(parentFolder, fileName) {
-			kind, _, _ := strings.Cut(parentFolder, "_")
-			return kind
+		if IsRenderedFrameSetFolder(parentDir, fileName) {
+			return FrameFileKind(fileName)
 		}
 	}
 	ext := path.Ext(fileName)

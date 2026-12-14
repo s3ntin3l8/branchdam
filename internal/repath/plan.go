@@ -575,8 +575,11 @@ func memberFrameSet(from string) (key frameSetKey, ok bool) {
 	if kind, raw := naming.FrameSet(parent, name); raw {
 		return frameSetKey{cardDir: dir, kind: kind}, true
 	}
-	if naming.IsRenderedFrameSetFolder(parent, name) {
-		return frameSetKey{rendered: parent}, true
+	if naming.IsRenderedFrameSetFolder(dir, name) {
+		return frameSetKey{
+			kind:     mediatype.FrameFileKind(name),
+			rendered: mediatype.StripFrameKindPrefix(parent),
+		}, true
 	}
 	return frameSetKey{}, false
 }
@@ -637,7 +640,8 @@ func renderTargetDir(tpl string, m *member, anchors map[frameSetKey]*member) (di
 		CameraModel:  cameraModel,
 		LensModel:    node.LensModel.String,
 		OriginalName: m.fileName,
-		SourceFolder: path.Base(path.Dir(m.from)),
+		SourceFolder: path.Base(dirOf(m.from)),
+		SourceDir:    dirOf(m.from),
 	})
 	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))
 	if !filepath.IsLocal(filepath.FromSlash(cleanRel)) {

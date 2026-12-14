@@ -23,6 +23,10 @@ func TestClassify(t *testing.T) {
 		{"DJI_001", "TIMELAPSE_0001.JPG", "photo"},
 		{"001_0189", "TIMELAPSE_0001.MP4", "video"},
 		{"panorama_DJI_001_0189", "TIMELAPSE_0001.JPG", "photo"},
+		{"2026/08/timelapse/PP-101_001_0275", "TIMELAPSE_0001.DNG", "timelapse"},
+		{"2026/08/panorama/PP-101_001_0295", "PANO_0001.DNG", "panorama"},
+		{"2026/08/panorama/PP-101_001_0275", "TIMELAPSE_0001.DNG", "photo"},
+		{"PP-101_001_0275", "TIMELAPSE_0001.DNG", "photo"},
 	} {
 		if got := Classify(tc.folder, tc.name); got != tc.want {
 			t.Errorf("Classify(%q, %q) = %q, want %q", tc.folder, tc.name, got, tc.want)

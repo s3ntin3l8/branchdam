@@ -127,11 +127,11 @@ func TestNamingTemplatePreview(t *testing.T) {
 
 	recent := preview("{media_type}/{camera_model}/{stem}.{ext}").Body
 	want := []string{
-		"timelapse/unknown_camera/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
-		"panorama/unknown_camera/panorama_Osmo_001_0023/PANO_0001.DNG",
+		"timelapse/unknown_camera/PP-101_001_0275/TIMELAPSE_0001.DNG",
+		"panorama/unknown_camera/Osmo_001_0023/PANO_0001.DNG",
 		"photo/unknown_camera/IMG6.jpg", "photo/unknown_camera/IMG5.jpg", "photo/unknown_camera/IMG4.jpg",
 	}
-	wantFrame := "timelapse/DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+	wantFrame := "timelapse/DJI-Pocket-3/DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
 	if recent.Example || len(recent.Errors) != 0 || !slices.Equal(recent.Paths, want) || recent.FramePath != wantFrame {
 		t.Fatalf("recent paths = %+v, want %v + frame %q", recent, want, wantFrame)
 	}
