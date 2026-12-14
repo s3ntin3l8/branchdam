@@ -202,10 +202,15 @@ describe("TrackMap", () => {
 
     // Focus the track group via keyboard, step to the second point, and click "Play from here".
     const trackGroup = screen.getByRole("group", { name: "Flight track points" });
+    expect(trackGroup).not.toHaveAttribute("aria-describedby");
     act(() => {
       trackGroup.focus();
     });
+    const details = screen.getByTestId("track-point-details");
+    expect(details).toHaveAttribute("aria-live", "polite");
+    expect(trackGroup).toHaveAttribute("aria-describedby", details.id);
     await user.keyboard("{ArrowRight}");
+    expect(details).toHaveTextContent("0:03");
     const playBtn = screen.getByRole("button", { name: "Play from here" });
     await user.click(playBtn);
     expect(onSeek).toHaveBeenCalledWith(3000);

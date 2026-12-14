@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AssetTrackGeoJSON, TrackPoint } from "../api/types";
@@ -67,6 +67,7 @@ export default function TrackMap({
   onSeek,
 }: TrackMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const detailsId = useId();
   const mapRef = useRef<L.Map | null>(null);
   const [activePoint, setActivePoint] = useState<TrackPoint | null>(null);
 
@@ -285,6 +286,7 @@ export default function TrackMap({
           tabIndex={0}
           role="group"
           aria-label="Flight track points"
+          aria-describedby={activePoint ? detailsId : undefined}
           onFocus={handleTrackFocus}
           onKeyDown={handleTrackKeyDown}
           className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[1000] focus:rounded focus:border focus:border-neutral-700 focus:bg-neutral-900/95 focus:px-2 focus:py-1 focus:text-xs focus:text-neutral-200"
@@ -294,6 +296,8 @@ export default function TrackMap({
       )}
       {activePoint && (
         <div
+          id={detailsId}
+          aria-live="polite"
           data-testid="track-point-details"
           className="absolute bottom-2 left-2 z-[1000] rounded-md border border-neutral-700 bg-neutral-900/95 px-2.5 py-2 text-xs text-neutral-200 shadow-lg backdrop-blur-sm"
         >

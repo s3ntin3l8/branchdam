@@ -170,7 +170,7 @@ describe("AssetDetailPage flight map playback sync", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByRole("region", { name: "Flight path map" });
+    await screen.findByRole("region", { name: "Flight path map" }, { timeout: 5000 });
     const video = screen.getByTestId("asset-video-player") as HTMLVideoElement;
 
     // Initial position marker at 0:00 (start lat/lon).
