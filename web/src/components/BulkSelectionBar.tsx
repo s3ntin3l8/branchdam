@@ -384,8 +384,8 @@ export default function BulkSelectionBar({
           <button
             type="button"
             onClick={onTrashSelected}
-            disabled={selectAllMatching}
-            title={selectAllMatching ? "Trash only applies to assets selected on this page" : undefined}
+            disabled={matchingUnavailable || removing}
+            title={matchingUnavailableReason}
             className="rounded border border-red-800/80 bg-red-950/60 px-2.5 py-1 font-medium text-red-300 hover:bg-red-900/60 disabled:opacity-40"
           >
             Trash selected

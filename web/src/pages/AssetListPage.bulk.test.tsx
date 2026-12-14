@@ -85,7 +85,7 @@ describe("AssetListPage bulk metadata edit", () => {
     const selectAllMatchingBtn = screen.getByRole("button", { name: "Select all 120 matching" });
     await userEvent.click(selectAllMatchingBtn);
     expect(screen.getByText("All 120 matching selected")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Trash selected" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Trash selected" })).toBeEnabled();
     // Individual row checkboxes are disabled while select-all-matching is active.
     expect(screen.getByRole("checkbox", { name: "Select photo1.jpg" })).toBeDisabled();
 
@@ -350,5 +350,62 @@ describe("AssetListPage bulk metadata edit", () => {
         expect.any(AbortSignal)
       )
     );
+  });
+
+  it("trashes all resolved matching assets when select-all-matching is active", async () => {
+    const pageAssets = Array.from({ length: 50 }, (_, i) => makeAsset(i + 1));
+    const allAssets = Array.from({ length: 120 }, (_, i) => makeAsset(i + 1));
+    vi.mocked(api.listAssets).mockImplementation(async (params) => {
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 50;
+      return {
+        assets: allAssets.slice(offset, offset + limit),
+        total: 120,
+      };
+    });
+    vi.mocked(api.deleteAsset).mockResolvedValue({ ok: true });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Trash selected" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("trash all 120 matching assets");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm Trash" }));
+
+    await waitFor(() => expect(api.deleteAsset).toHaveBeenCalledTimes(120));
+    expect(api.deleteAsset).toHaveBeenNthCalledWith(1, 1);
+    expect(api.deleteAsset).toHaveBeenNthCalledWith(120, 120);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(pageAssets).toHaveLength(50);
+  });
+
+  it("trashes nothing and shows the error when resolveMatchingIds fails", async () => {
+    const pageAssets = [makeAsset(1), makeAsset(2)];
+    vi.mocked(api.listAssets).mockImplementation(async (params) => {
+      if (params?.limit === 500) {
+        return { assets: [makeAsset(1)], total: 121 };
+      }
+      return { assets: pageAssets, total: 120 };
+    });
+    vi.mocked(api.deleteAsset).mockReset();
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 120 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Trash selected" }));
+
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm Trash" }));
+
+    expect(
+      await within(dialog).findByText(/The matching selection changed while reading asset IDs\. Try again\./),
+    ).toBeInTheDocument();
+    expect(api.deleteAsset).not.toHaveBeenCalled();
   });
 });
