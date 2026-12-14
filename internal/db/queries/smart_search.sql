@@ -8,12 +8,7 @@
 -- search scores only these when q, tag, person or location is set.
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH hits AS (
-    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
-           CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
-    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
-),
+WITH
 -- transcript is the spoken-word FTS hits of the same q=, as [id, score]
 -- pairs (a proxy already resolved to its master); NULL when q is blank.
 transcript AS (
@@ -21,8 +16,10 @@ transcript AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
     FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
     LIMIT -1
-)
-SELECT media_nodes.id
+),
+-- filtered is every node the list's filters let through, computed once.
+filtered AS (
+SELECT media_nodes.id AS fid
 FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
@@ -48,7 +45,14 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
                    CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
-LEFT JOIN hits AS h ON h.rid = media_nodes.id
+-- hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+-- CTE reads. LIMIT -1 keeps it from being flattened.
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+) AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -160,18 +164,24 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
-ORDER BY media_nodes.id;
+LIMIT -1
+)
+SELECT f.fid FROM filtered AS f
+-- Version stacks (docs/schema.md): with stack on, only the roots of the
+-- filtered set are rows. A node with a version parent in that set is folded.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
+WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
+   OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
+                  WHERE ve.node_id = f.fid
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
+ORDER BY f.fid;
 
 -- name: ListMediaNodeIDsFiltered :many
 -- Ids ListMediaNodesFiltered would list (same WHERE, no smart filter).
 -- Materialize once: flattening this join makes MATCH/rank quadratic.
 -- Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-WITH hits AS (
-    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
-           CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
-    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
-),
+WITH
 -- transcript is the spoken-word FTS hits of the same q=, as [id, score]
 -- pairs (a proxy already resolved to its master); NULL when q is blank.
 transcript AS (
@@ -179,8 +189,10 @@ transcript AS (
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
     FROM json_each(coalesce(sqlc.narg('transcript'), '[]')) AS j
     LIMIT -1
-)
-SELECT media_nodes.id
+),
+-- filtered is every node the list's filters let through, computed once.
+filtered AS (
+SELECT media_nodes.id AS fid
 FROM media_nodes
 CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fts_query') AS TEXT) AS fts_query,
@@ -206,7 +218,14 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('min_duration') AS INTEGER) AS min_duration,
                    CAST(sqlc.narg('max_duration') AS INTEGER) AS max_duration,
                    CAST(sqlc.arg('include_companions') AS BOOLEAN) AS include_companions) AS p
-LEFT JOIN hits AS h ON h.rid = media_nodes.id
+-- hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+-- CTE reads. LIMIT -1 keeps it from being flattened.
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(sqlc.narg('fts_query'), '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+) AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 -- Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 -- sqlc's SQLite type inference only picks up the column's own (nullable)
@@ -336,7 +355,18 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
-ORDER BY media_nodes.id;
+LIMIT -1
+)
+SELECT f.fid FROM filtered AS f
+-- Version stacks (docs/schema.md): with stack on, only the roots of the
+-- filtered set are rows. A node with a version parent in that set is folded.
+-- EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+-- second time, while EXISTS indexes the one materialized copy.
+WHERE NOT CAST(sqlc.arg('stack') AS BOOLEAN)
+   OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
+                  WHERE ve.node_id = f.fid
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
+ORDER BY f.fid;
 
 -- name: ListClipScanCandidates :many
 -- Nodes the smart-search worker still has to embed, in node-id order after

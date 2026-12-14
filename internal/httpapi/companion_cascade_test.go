@@ -155,7 +155,12 @@ func TestAudioCompanionListTrashAndRestore(t *testing.T) {
 
 	list := func(query string, expected map[string]bool) {
 		t.Helper()
-		rr := env.get(t, "/api/v1/assets"+query)
+		// Stacking off: this test is about companion folding only.
+		sep := "?"
+		if strings.Contains(query, "?") {
+			sep = "&"
+		}
+		rr := env.get(t, "/api/v1/assets"+query+sep+"stack=false")
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		var out ListAssetsOutput
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out.Body))

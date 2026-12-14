@@ -128,7 +128,7 @@ describe("NodePickerModal", () => {
     await user.type(input, "CLIP");
 
     await waitFor(() =>
-      expect(api.listAssets).toHaveBeenLastCalledWith({ limit: NODE_PICKER_PAGE_SIZE, offset: 0, q: "CLIP" })
+      expect(api.listAssets).toHaveBeenLastCalledWith({ limit: NODE_PICKER_PAGE_SIZE, offset: 0, q: "CLIP", stack: false })
     );
     await waitFor(() => expect(screen.queryByText("DSC_0001.ARW")).not.toBeInTheDocument());
     expect(screen.getByText("CLIP_9999.MP4")).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("NodePickerModal", () => {
 
     await user.click(screen.getByRole("button", { name: "Next page" }));
     expect(await screen.findByText("FILLER_0025.JPG")).toBeInTheDocument();
-    expect(api.listAssets).toHaveBeenLastCalledWith({ limit: NODE_PICKER_PAGE_SIZE, offset: 25, q: undefined });
+    expect(api.listAssets).toHaveBeenLastCalledWith({ limit: NODE_PICKER_PAGE_SIZE, offset: 25, q: undefined, stack: false });
 
     await user.click(screen.getByRole("button", { name: "Next page" }));
     expect(await screen.findByText("FILLER_0050.JPG")).toBeInTheDocument();

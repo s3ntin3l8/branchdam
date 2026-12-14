@@ -365,45 +365,46 @@ func (q *Queries) ListClipScanStatesForTest(ctx context.Context) ([]ClipScanStat
 }
 
 const listMediaNodeIDsFiltered = `-- name: ListMediaNodeIDsFiltered :many
-WITH hits AS (
-    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
-           CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
-    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
-),
+WITH
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?17, '[]')) AS j
+    FROM json_each(coalesce(?2, '[]')) AS j
     LIMIT -1
-)
-SELECT media_nodes.id
+),
+filtered AS (
+SELECT media_nodes.id AS fid
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
-                   CAST(?2 AS TEXT) AS fts_query,
-                   CAST(?3 AS TEXT) AS tag_query,
-                   CAST(?4 AS TEXT) AS person_query,
-                   CAST(?5 AS TEXT) AS location_query,
-                   CAST(?6 AS INTEGER) AS captured_from,
-                   CAST(?7 AS INTEGER) AS captured_to,
-                   CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS REAL) AS min_quality,
-                   CAST(?10 AS REAL) AS min_altitude,
-                   CAST(?11 AS REAL) AS max_altitude,
-                   CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS TEXT) AS hdr_query,
-                   CAST(?14 AS REAL) AS fps_query,
-                   CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?16 AS INTEGER) AS undescribed,
-                   CAST(?17 AS TEXT) AS transcript_matches,
-                   CAST(?18 AS INTEGER) AS collection_id,
-                   CAST(?19 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?20 AS TEXT) AS media_extensions,
-                   CAST(?21 AS TEXT) AS frame_kind,
-                   CAST(?22 AS INTEGER) AS min_duration,
-                   CAST(?23 AS INTEGER) AS max_duration,
-                   CAST(?24 AS BOOLEAN) AS include_companions) AS p
-LEFT JOIN hits AS h ON h.rid = media_nodes.id
+CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
+                   CAST(?4 AS TEXT) AS fts_query,
+                   CAST(?5 AS TEXT) AS tag_query,
+                   CAST(?6 AS TEXT) AS person_query,
+                   CAST(?7 AS TEXT) AS location_query,
+                   CAST(?8 AS INTEGER) AS captured_from,
+                   CAST(?9 AS INTEGER) AS captured_to,
+                   CAST(?10 AS INTEGER) AS min_rating,
+                   CAST(?11 AS REAL) AS min_quality,
+                   CAST(?12 AS REAL) AS min_altitude,
+                   CAST(?13 AS REAL) AS max_altitude,
+                   CAST(?14 AS TEXT) AS label_query,
+                   CAST(?15 AS TEXT) AS hdr_query,
+                   CAST(?16 AS REAL) AS fps_query,
+                   CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?18 AS INTEGER) AS undescribed,
+                   CAST(?2 AS TEXT) AS transcript_matches,
+                   CAST(?19 AS INTEGER) AS collection_id,
+                   CAST(?20 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?21 AS TEXT) AS media_extensions,
+                   CAST(?22 AS TEXT) AS frame_kind,
+                   CAST(?23 AS INTEGER) AS min_duration,
+                   CAST(?24 AS INTEGER) AS max_duration,
+                   CAST(?25 AS BOOLEAN) AS include_companions) AS p
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?4, '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+) AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND media_nodes.superseded_by IS NULL
@@ -415,19 +416,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?25
+        AND (media_nodes.lifecycle_state = ?26
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?25
-       OR (?25 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?26 OR ?26 IS NULL)
-  AND (media_nodes.camera_model = ?27 OR ?27 IS NULL)
-  AND (media_nodes.graph_status = ?28 OR ?28 IS NULL)
-  AND (media_nodes.storage_location_id = ?29 OR ?29 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?30 OR ?30 IS NULL)
+  AND (media_nodes.lifecycle_state = ?26
+       OR (?26 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?27 OR ?27 IS NULL)
+  AND (media_nodes.camera_model = ?28 OR ?28 IS NULL)
+  AND (media_nodes.graph_status = ?29 OR ?29 IS NULL)
+  AND (media_nodes.storage_location_id = ?30 OR ?30 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?31 OR ?31 IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
   -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
@@ -526,10 +527,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
-ORDER BY media_nodes.id
+LIMIT -1
+)
+SELECT f.fid FROM filtered AS f
+WHERE NOT CAST(?1 AS BOOLEAN)
+   OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
+                  WHERE ve.node_id = f.fid
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
+ORDER BY f.fid
 `
 
 type ListMediaNodeIDsFilteredParams struct {
+	Stack                bool
+	Transcript           interface{}
 	NameQuery            sql.NullString
 	FtsQuery             sql.NullString
 	Tag                  sql.NullString
@@ -546,7 +556,6 @@ type ListMediaNodeIDsFilteredParams struct {
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
-	Transcript           sql.NullString
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
 	MediaExtensions      sql.NullString
@@ -567,6 +576,9 @@ type ListMediaNodeIDsFilteredParams struct {
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // transcript is the spoken-word FTS hits of the same q=, as [id, score]
 // pairs (a proxy already resolved to its master); NULL when q is blank.
+// filtered is every node the list's filters let through, computed once.
+// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+// CTE reads. LIMIT -1 keeps it from being flattened.
 // Comparison before IS NULL in each clause (not the reverse) is load-bearing:
 // sqlc's SQLite type inference only picks up the column's own (nullable)
 // type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
@@ -574,8 +586,14 @@ type ListMediaNodeIDsFilteredParams struct {
 // No lifecycle_state means every state but ARCHIVED and TRASHED, like the
 // unfiltered path; those two are listed only when asked for by name.
 // Purged trash (migration 00068) is gone for good and never listed.
+// Version stacks (docs/schema.md): with stack on, only the roots of the
+// filtered set are rows. A node with a version parent in that set is folded.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNodeIDsFilteredParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeIDsFiltered,
+		arg.Stack,
+		arg.Transcript,
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
@@ -592,7 +610,6 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
-		arg.Transcript,
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
@@ -613,11 +630,11 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 	defer rows.Close()
 	items := []int64{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var fid int64
+		if err := rows.Scan(&fid); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, fid)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -630,45 +647,46 @@ func (q *Queries) ListMediaNodeIDsFiltered(ctx context.Context, arg ListMediaNod
 
 const listMediaNodeIDsSearch = `-- name: ListMediaNodeIDsSearch :many
 
-WITH hits AS (
-    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
-           CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?2, '""')
-    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
-),
+WITH
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?17, '[]')) AS j
+    FROM json_each(coalesce(?2, '[]')) AS j
     LIMIT -1
-)
-SELECT media_nodes.id
+),
+filtered AS (
+SELECT media_nodes.id AS fid
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
-                   CAST(?2 AS TEXT) AS fts_query,
-                   CAST(?3 AS TEXT) AS tag_query,
-                   CAST(?4 AS TEXT) AS person_query,
-                   CAST(?5 AS TEXT) AS location_query,
-                   CAST(?6 AS INTEGER) AS captured_from,
-                   CAST(?7 AS INTEGER) AS captured_to,
-                   CAST(?8 AS INTEGER) AS min_rating,
-                   CAST(?9 AS REAL) AS min_quality,
-                   CAST(?10 AS REAL) AS min_altitude,
-                   CAST(?11 AS REAL) AS max_altitude,
-                   CAST(?12 AS TEXT) AS label_query,
-                   CAST(?13 AS TEXT) AS hdr_query,
-                   CAST(?14 AS REAL) AS fps_query,
-                   CAST(?15 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?16 AS INTEGER) AS undescribed,
-                   CAST(?17 AS TEXT) AS transcript_matches,
-                   CAST(?18 AS INTEGER) AS collection_id,
-                   CAST(?19 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?20 AS TEXT) AS media_extensions,
-                   CAST(?21 AS TEXT) AS frame_kind,
-                   CAST(?22 AS INTEGER) AS min_duration,
-                   CAST(?23 AS INTEGER) AS max_duration,
-                   CAST(?24 AS BOOLEAN) AS include_companions) AS p
-LEFT JOIN hits AS h ON h.rid = media_nodes.id
+CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
+                   CAST(?4 AS TEXT) AS fts_query,
+                   CAST(?5 AS TEXT) AS tag_query,
+                   CAST(?6 AS TEXT) AS person_query,
+                   CAST(?7 AS TEXT) AS location_query,
+                   CAST(?8 AS INTEGER) AS captured_from,
+                   CAST(?9 AS INTEGER) AS captured_to,
+                   CAST(?10 AS INTEGER) AS min_rating,
+                   CAST(?11 AS REAL) AS min_quality,
+                   CAST(?12 AS REAL) AS min_altitude,
+                   CAST(?13 AS REAL) AS max_altitude,
+                   CAST(?14 AS TEXT) AS label_query,
+                   CAST(?15 AS TEXT) AS hdr_query,
+                   CAST(?16 AS REAL) AS fps_query,
+                   CAST(?17 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?18 AS INTEGER) AS undescribed,
+                   CAST(?2 AS TEXT) AS transcript_matches,
+                   CAST(?19 AS INTEGER) AS collection_id,
+                   CAST(?20 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?21 AS TEXT) AS media_extensions,
+                   CAST(?22 AS TEXT) AS frame_kind,
+                   CAST(?23 AS INTEGER) AS min_duration,
+                   CAST(?24 AS INTEGER) AS max_duration,
+                   CAST(?25 AS BOOLEAN) AS include_companions) AS p
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?4, '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+) AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
 WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND superseded_by IS NULL
@@ -780,10 +798,19 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
-ORDER BY media_nodes.id
+LIMIT -1
+)
+SELECT f.fid FROM filtered AS f
+WHERE NOT CAST(?1 AS BOOLEAN)
+   OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
+                  WHERE ve.node_id = f.fid
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
+ORDER BY f.fid
 `
 
 type ListMediaNodeIDsSearchParams struct {
+	Stack                bool
+	Transcript           interface{}
 	NameQuery            sql.NullString
 	FtsQuery             sql.NullString
 	Tag                  sql.NullString
@@ -800,7 +827,6 @@ type ListMediaNodeIDsSearchParams struct {
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	Undescribed          sql.NullInt64
-	Transcript           sql.NullString
 	Collection           sql.NullInt64
 	HandPickedOnly       bool
 	MediaExtensions      sql.NullString
@@ -820,8 +846,17 @@ type ListMediaNodeIDsSearchParams struct {
 // Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
 // transcript is the spoken-word FTS hits of the same q=, as [id, score]
 // pairs (a proxy already resolved to its master); NULL when q is blank.
+// filtered is every node the list's filters let through, computed once.
+// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+// CTE reads. LIMIT -1 keeps it from being flattened.
+// Version stacks (docs/schema.md): with stack on, only the roots of the
+// filtered set are rows. A node with a version parent in that set is folded.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
 func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeIDsSearchParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeIDsSearch,
+		arg.Stack,
+		arg.Transcript,
 		arg.NameQuery,
 		arg.FtsQuery,
 		arg.Tag,
@@ -838,7 +873,6 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.Undescribed,
-		arg.Transcript,
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
@@ -853,11 +887,11 @@ func (q *Queries) ListMediaNodeIDsSearch(ctx context.Context, arg ListMediaNodeI
 	defer rows.Close()
 	items := []int64{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var fid int64
+		if err := rows.Scan(&fid); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, fid)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

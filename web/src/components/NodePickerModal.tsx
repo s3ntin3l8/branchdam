@@ -51,6 +51,8 @@ function NodePickerDialog({
       limit: NODE_PICKER_PAGE_SIZE,
       offset: page * NODE_PICKER_PAGE_SIZE,
       q: debouncedQuery || undefined,
+      // Any version can be linked, not only the original.
+      stack: false,
     },
     { keepPreviousData: true }
   );

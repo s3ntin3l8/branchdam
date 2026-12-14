@@ -257,6 +257,7 @@ Every migration after `00001_init.sql`, in order:
 | `00088_frame_of_edge.sql` | Rebuilds `media_edges` to add `FRAME_OF` to the `relationship_type` CHECK | Recreates its indexes, `v_media_edges_resolved` and the companion views unchanged. Down refuses while any `FRAME_OF` row exists, because lineage rows are never deleted |
 | `00089_companion_frames.sql` | Replaces `companion_edges` (and `companion_nodes` on top of it) | Adds the targets of accepted or human-decided `FRAME_OF` edges, see "Companion files". Down restores the 00086 rule |
 | `00091_node_path_history.sql` | `node_path_history` (`id`, `node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `file_path`, `replaced_at`, `UNIQUE(file_path, node_id)`), plus `idx_node_path_history_file_path (file_path)` | Records a node's previous `file_path` whenever its path changes (repath, move detection, agent node-moved/rebase) so project-file and render-manifest references to the old path can still resolve to the moved node. Down drops the index then the table |
+| `00092_version_edges_view.sql` | View `version_edges` | The one definition of a version edge, see "Version stacks" below. A migration that rebuilds `media_edges` or `media_nodes` must drop it before the companion views it reads and recreate it. Down drops the view |
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
@@ -1205,8 +1206,8 @@ edges.
   after the start when both are supplied. The asset list shows the bounds as local calendar
   days with an inclusive end. `minRating` is an integer from 1 to 5 (0 clears the filter), and
   `label` is a string. An unknown key or a bad value is a 422.
-  `limit`, `offset`, `sort` and `collection` belong to the request that
-  opens a collection and are stripped. Zero values (no filter) are dropped, so the stored object is
+  `limit`, `offset`, `sort`, `collection`, `groupBy`, `tzOffsetMin` and `stack` belong
+  to the request that opens a collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
   every reader.
 - **Lifecycle:** like the asset list, a collection without `lifecycleState` lists every state
@@ -1261,6 +1262,37 @@ accepted ones only. Add a new kind of companion to `companion_edges` only.
 - **Location exclusion:** map pins and country/city/place facets in `node_locations.sql` exclude
   every `ACTIVE`/`HIDDEN` companion, folded or orphaned, regardless of parent liveness or
   `includeCompanions`.
+
+## Version stacks
+
+The asset list folds an original's versions into one row. The rule is defined once, in the
+view `version_edges(parent_id, node_id)` (00092): an active (`is_active = 1`),
+`AUTO_ACCEPTED` or `CONFIRMED` edge of type `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF` or
+`DUPLICATE_OF` that is not a companion edge (`companion_edges`; companions are folded as
+above).
+
+- **Folding is relative to the result set.** The list's filters (including `q`, `smart`,
+  `collection` and companion folding) are applied first. A node in that set is folded when a
+  version parent of it is also in the set. A search matching only an export still lists the
+  export; a filter matching the original and its exports lists only the original.
+- **Root:** a node in the set with no version parent in the set. Only roots are rows, and
+  `total` (and the `/assets/groups` counts and offsets) count rows.
+- **`stackCount`:** the root's descendants in the set, reached through version edges over
+  nodes in the set only. A node with two parents is counted under each.
+- **`GET /api/v1/assets/{id}/stack`** takes the list's filters and returns the descendants
+  of `{id}` in the set, in capture order (unknown capture time last).
+- **`stack=false`** lists every node, with no `stackCount`. Stacking is on by default for
+  `GET /api/v1/assets` and `/assets/groups`. It is a view setting, so a collection never
+  stores it. MCP `search_assets`, the collection count and assets routes and the metadata
+  export do not stack.
+- **Bulk actions:** an action that names a stacked row by id applies to that asset only. A
+  filter-targeted action (`filter`, "select all matching") applies to every asset in the
+  set, folded or not.
+
+In the list queries the filtered set is the `filtered` CTE, evaluated once; the outer query
+keeps the roots. The anti-joins use `EXISTS` against the CTE on purpose: `IN (SELECT ...)`
+makes SQLite run the filters a second time, or probe the parent index once per node of the
+set, which is quadratic.
 
 ### Archive re-path journal (migration 00078)
 

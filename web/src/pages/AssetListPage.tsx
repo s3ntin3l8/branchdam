@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams, Link, type LinkProps } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
@@ -39,6 +39,7 @@ import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
 import { formatMediaTime } from "../lib/videoMetadata";
 import AssetGrid from "../components/AssetGrid";
+import VersionRows from "../components/VersionRows";
 import PeekProvider from "../components/PeekProvider";
 import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
@@ -379,8 +380,14 @@ function AssetList() {
     fps,
     smart: smart || undefined,
   };
+  // Version stacks (?stack=false turns them off). Only the table folds: the
+  // grid has no way to show a stack yet, and the trash is managed per file.
+  const stackable = !grid && lifecycleState !== "TRASHED";
+  const stackOn = searchParams.get("stack") !== "false";
+  const stacked = stackable && stackOn;
   const filterQuery: AssetQueryParams = {
     ...currentBulkFilter,
+    stack: stacked ? undefined : false,
     // List and export only; see BulkAssetFilter. Dropped once the loaded
     // collections lack the id (deleted or unshared): the server would 404,
     // and the URL's filters can still be listed.
@@ -436,6 +443,9 @@ function AssetList() {
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  // Uploaders of expanded version rows, which the page's assets don't hold.
+  const [versionUploaderIds, setVersionUploaderIds] = useState<number[]>([]);
+
   // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
   // uploader ids on THIS page via ?ids=, so names resolve on every page --
   // not only for users that happen to fall in the first page of /users.
@@ -444,9 +454,11 @@ function AssetList() {
   const uploaderIds = useMemo(
     () =>
       Array.from(
-        new Set([...assets.map((a) => a.uploadedByUserId), urlUploadedBy].filter((id): id is number => !!id))
+        new Set(
+          [...assets.map((a) => a.uploadedByUserId), ...versionUploaderIds, urlUploadedBy].filter((id): id is number => !!id),
+        )
       ).sort((a, b) => a - b),
-    [assets, urlUploadedBy]
+    [assets, versionUploaderIds, urlUploadedBy]
   );
   const { data: usersData } = useUsers(
     { ids: uploaderIds, limit: Math.min(200, Math.max(1, uploaderIds.length)) },
@@ -606,6 +618,8 @@ function AssetList() {
     setRestoreTargetId(null);
     setPurgeNotice(null);
     setSectionError("");
+    // Expanded rows report their uploaders again.
+    setVersionUploaderIds([]);
   }
 
   // A selected row that became untrashable (a refetch shows it TRASHED or
@@ -636,6 +650,41 @@ function AssetList() {
       selectAllRef.current.indeterminate = someSelected && !allSelectableSelected;
     }
   }, [someSelected, allSelectableSelected]);
+
+  // A bulk filter acts on every matching asset, folded or not, so "select all
+  // matching" counts them all, not the stacked rows.
+  const unstackedCount = useAssets(
+    { ...filterQuery, stack: false, limit: 1 },
+    { enabled: stacked && someSelected && !invalidDuration },
+  );
+  const matchingCount = (stacked ? unstackedCount.data?.total : undefined) ?? total;
+
+  // The rows whose versions are shown.
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const toggleExpanded = (id: number) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // What the page does for its own rows, for the version rows below them: drop
+  // a selected one that can't be selected any more, and resolve its uploader.
+  const onVersionRows = (rows: Asset[]) => {
+    const stale = rows.filter((a) => !canSelect(a) && selectedIds.has(a.id));
+    if (stale.length > 0) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const a of stale) next.delete(a.id);
+        return next;
+      });
+    }
+    const unknown = rows
+      .map((a) => a.uploadedByUserId)
+      .filter((id): id is number => !!id && !versionUploaderIds.includes(id));
+    if (unknown.length > 0) setVersionUploaderIds((prev) => Array.from(new Set([...prev, ...unknown])));
+  };
 
   const toggleRow = (id: number) => {
     if (selectAllMatching) {
@@ -856,6 +905,13 @@ function AssetList() {
     changeSort(value);
   };
 
+  const changeStack = (on: boolean) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (on) nextParams.delete("stack");
+    else nextParams.set("stack", "false");
+    nextParams.set("page", "1");
+    setSearchParams(nextParams);
+  };
   // Changing the view keeps the page, the collection and the selection.
   const changeView = (next: AssetView) => {
     storeAssetView(next);
@@ -901,7 +957,7 @@ function AssetList() {
     searchTimer.current = null;
     const nextParams = new URLSearchParams();
     if (sort !== "newest" && sort !== "relevance") nextParams.set("sort", sort);
-    for (const key of ["view", "sections"]) {
+    for (const key of ["view", "sections", "stack"]) {
       const kept = searchParams.get(key);
       if (kept) nextParams.set(key, kept);
     }
@@ -1012,7 +1068,7 @@ function AssetList() {
     setSearchInput(query.smart || query.q || "");
     const href = collectionHref(id, query);
     const nextParams = new URLSearchParams(href.slice(href.indexOf("?")));
-    for (const key of ["sort", "view", "sections"]) {
+    for (const key of ["sort", "view", "sections", "stack"]) {
       const kept = latestParams.current.get(key);
       if (kept) nextParams.set(key, kept);
     }
@@ -1066,13 +1122,77 @@ function AssetList() {
     positions,
   };
 
+  // One table row; version marks a row expanded under its original.
+  const renderRow = (a: Asset, version: boolean) => (
+    <PeekRow asset={a} className={`border-b border-neutral-900 hover:bg-neutral-900 ${version ? "bg-neutral-900/40" : ""}`} data-version={version || undefined}>
+      <td className="py-2 pr-4">
+        <input
+          type="checkbox"
+          aria-label={`Select ${a.fileName}`}
+          checked={selectAllMatching ? canSelect(a) : selectedIds.has(a.id)}
+          disabled={!canSelect(a) || selectAllMatching}
+          title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
+          onChange={() => toggleRow(a.id)}
+          className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
+        />
+      </td>
+      <td className="py-2 pr-4">
+        <PeekThumbnail asset={a} />
+      </td>
+      <td className={`py-2 pr-4 ${version ? "pl-8" : ""}`}>
+        {version && (
+          <span aria-hidden="true" className="mr-1.5 text-xs text-neutral-400">
+            ↳
+          </span>
+        )}
+        <AssetRowLink id={a.id} className="text-sky-400 hover:underline font-mono text-xs">
+          {a.filePath}
+        </AssetRowLink>
+        {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
+        {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
+        {!version && (a.stackCount ?? 0) > 0 && (
+          <button
+            type="button"
+            aria-expanded={expanded.has(a.id)}
+            aria-label={`+${a.stackCount} version${a.stackCount === 1 ? "" : "s"} of ${a.fileName}`}
+            onClick={() => toggleExpanded(a.id)}
+            className="ml-2 rounded-full border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-700"
+          >
+            +{a.stackCount} version{a.stackCount === 1 ? "" : "s"}
+          </button>
+        )}
+        {a.smartMatch && isVideo(a) && (
+          <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
+            match at {formatMediaTime(a.smartMatch.frameMs)}
+          </div>
+        )}
+        {a.transcriptMatch && (
+          <AssetRowLink
+            id={a.id}
+            startMs={a.transcriptMatch.startMs}
+            className="mt-1 line-clamp-2 max-w-[56ch] break-words text-xs text-sky-400 hover:underline"
+          >
+            At {formatMediaTime(a.transcriptMatch.startMs)} · “{a.transcriptMatch.text}”
+          </AssetRowLink>
+        )}
+      </td>
+      {shownColumns.map((c) => (
+        <td key={c.id} className={`py-2 pr-4 text-xs ${c.cellClassName ?? ""}`}>
+          {c.cell(a, cellContext)}
+        </td>
+      ))}
+    </PeekRow>
+  );
+
   const content = (
     <div ref={pageRef} className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-neutral-100">Assets</h1>
           <p className="text-xs text-neutral-400 mt-0.5">
-            {total} total asset{total === 1 ? "" : "s"} indexed
+            {stacked
+              ? `${total} row${total === 1 ? "" : "s"}, versions stacked`
+              : `${total} total asset${total === 1 ? "" : "s"} indexed`}
           </p>
         </div>
 
@@ -1355,6 +1475,17 @@ function AssetList() {
                   <span id="asset-sections-hint" className="sr-only">{SECTIONS_OFF_HINT}</span>
                 )}
               </div>
+            )}
+            {stackable && (
+              <label className="flex items-center gap-2 py-1.5 text-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={stackOn}
+                  onChange={(e) => changeStack(e.target.checked)}
+                  className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+                />
+                Stack versions
+              </label>
             )}
             <ColumnPicker
               columns={offeredColumns}
@@ -1745,11 +1876,12 @@ function AssetList() {
         ) : (
           <BulkSelectionBar
             selectedCount={selectedIds.size}
-            totalMatching={total}
+            totalMatching={matchingCount}
             selectAllMatching={selectAllMatching}
             selectedIds={Array.from(selectedIds)}
             currentFilter={currentBulkFilter}
-            allowSelectAllMatching={allowSelectAllMatching}
+            // Offered once the count it names is known.
+            allowSelectAllMatching={allowSelectAllMatching && (!stacked || unstackedCount.data !== undefined)}
             note={rangeNote}
             batchError={batchError}
             onSelectAllMatching={selectAllMatchingAssets}
@@ -1870,48 +2002,18 @@ function AssetList() {
             </thead>
             <tbody>
               {assets.map((a) => (
-                <PeekRow key={a.id} asset={a} className="border-b border-neutral-900 hover:bg-neutral-900">
-                  <td className="py-2 pr-4">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${a.fileName}`}
-                      checked={selectAllMatching ? canSelect(a) : selectedIds.has(a.id)}
-                      disabled={!canSelect(a) || selectAllMatching}
-                      title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
-                      onChange={() => toggleRow(a.id)}
-                      className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0 disabled:opacity-40"
+                <Fragment key={a.id}>
+                  {renderRow(a, false)}
+                  {stacked && (a.stackCount ?? 0) > 0 && expanded.has(a.id) && (
+                    <VersionRows
+                      assetId={a.id}
+                      params={filterQuery}
+                      columnCount={shownColumns.length + 3}
+                      onRows={onVersionRows}
+                      renderRow={(v) => <Fragment key={v.id}>{renderRow(v, true)}</Fragment>}
                     />
-                  </td>
-                  <td className="py-2 pr-4">
-                    <PeekThumbnail asset={a} />
-                  </td>
-                  <td className="py-2 pr-4">
-                    <AssetRowLink id={a.id} className="text-sky-400 hover:underline font-mono text-xs">
-                      {a.filePath}
-                    </AssetRowLink>
-                    {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
-                    {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
-                    {a.smartMatch && isVideo(a) && (
-                      <div className="mt-0.5 text-xs text-neutral-300" data-testid={`smart-match-${a.id}`}>
-                        match at {formatMediaTime(a.smartMatch.frameMs)}
-                      </div>
-                    )}
-                    {a.transcriptMatch && (
-                      <AssetRowLink
-                        id={a.id}
-                        startMs={a.transcriptMatch.startMs}
-                        className="mt-1 line-clamp-2 max-w-[56ch] break-words text-xs text-sky-400 hover:underline"
-                      >
-                        At {formatMediaTime(a.transcriptMatch.startMs)} · “{a.transcriptMatch.text}”
-                      </AssetRowLink>
-                    )}
-                  </td>
-                  {shownColumns.map((c) => (
-                    <td key={c.id} className={`py-2 pr-4 text-xs ${c.cellClassName ?? ""}`}>
-                      {c.cell(a, cellContext)}
-                    </td>
-                  ))}
-                </PeekRow>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

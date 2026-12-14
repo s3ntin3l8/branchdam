@@ -124,7 +124,7 @@ func TestListAssetsSmart(t *testing.T) {
 	}
 	get := func(query string) list {
 		t.Helper()
-		return getJSON[list](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?"+query, userCookie, nil))
+		return getJSON[list](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?stack=false&"+query, userCookie, nil))
 	}
 	names := func(l list) []string {
 		out := make([]string, len(l.Assets))

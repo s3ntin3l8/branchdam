@@ -203,6 +203,9 @@ export interface Asset {
   // list only; absent when false or zero.
   hasMetadataConflicts?: boolean;
   companionCount?: number;
+  // stackCount: versions folded under the row. Set by the asset list only;
+  // absent when zero or when the list is not stacked.
+  stackCount?: number;
   // previewNodeId: the asset's live video proxy, which a preview plays;
   // lensModel: the lens's name. Set by the asset list only; absent when none.
   previewNodeId?: number;
@@ -1131,6 +1134,9 @@ export interface PairingAuditResponse {
 export type AssetMediaType = "photo" | "video" | "audio" | "timelapse" | "panorama";
 
 export interface AssetQueryParams {
+  // false lists every version as its own row; the server's default folds
+  // them under their original. A view setting, like sort.
+  stack?: boolean;
   // The open smart collection: applies its hand-picked includes and
   // excludes on top of the filters.
   collection?: number;
@@ -1256,7 +1262,7 @@ export type AssetSort =
   | "quality";
 
 // No collection: bulk filters do not resolve inside a collection yet (#1004).
-export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "collection">;
+export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "collection" | "stack">;
 
 export interface BulkLocationOp {
   lat: number;

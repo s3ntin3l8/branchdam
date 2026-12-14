@@ -21,6 +21,7 @@ vi.mock("../api/client", () => ({
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
     deleteAsset: vi.fn(),
+    getAssetStack: vi.fn(),
     restoreAsset: vi.fn(),
     me: vi.fn().mockResolvedValue({ kind: "user", authenticated: false, isAdmin: false }),
     putAssetField: vi.fn(),
@@ -410,7 +411,9 @@ describe("AssetListPage batch trash", () => {
 
     renderWithClient(<AssetListPage />);
     await waitFor(() => expect(screen.getByText("/scratch/a.jpg")).toBeInTheDocument());
-    const listCallsBeforeBatch = vi.mocked(api.listAssets).mock.calls.length;
+    // Page fetches only: a selection also counts the unstacked matches (limit 1).
+    const pageCalls = () => vi.mocked(api.listAssets).mock.calls.filter(([p]) => p?.limit !== 1).length;
+    const listCallsBeforeBatch = pageCalls();
 
     await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
     await userEvent.click(screen.getByRole("button", { name: "Trash selected" }));
@@ -429,7 +432,7 @@ describe("AssetListPage batch trash", () => {
     // directly instead of the useDeleteAsset hook (whose per-call
     // invalidation would refetch mid-batch and re-render the rows the loop
     // is still iterating over).
-    await waitFor(() => expect(vi.mocked(api.listAssets).mock.calls.length).toBe(listCallsBeforeBatch + 1));
+    await waitFor(() => expect(pageCalls()).toBe(listCallsBeforeBatch + 1));
   });
 
   it("Cancel dismisses the batch dialog without archiving, keeping the selection", async () => {
@@ -893,5 +896,55 @@ describe("AssetListPage frame sets", () => {
     expect(await screen.findByText("Timelapse · 240")).toBeInTheDocument();
     expect(screen.getByText("Panorama · 12")).toBeInTheDocument();
     expect(screen.getAllByText(/^(Timelapse|Panorama) · /)).toHaveLength(2);
+  });
+});
+
+describe("AssetListPage version stacks", () => {
+  const original = baseAsset({ id: 1, fileName: "clip.mp4", filePath: "/scratch/clip.mp4", stackCount: 2 });
+  const versions = [
+    baseAsset({ id: 2, fileName: "clip_edit.mp4", filePath: "/scratch/clip_edit.mp4" }),
+    baseAsset({ id: 3, fileName: "clip_export.mp4", filePath: "/scratch/clip_export.mp4" }),
+  ];
+
+  function setup() {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockImplementation(async (params) =>
+      params?.stack === false
+        ? { assets: [{ ...original, stackCount: 0 }, ...versions], total: 3 }
+        : { assets: [original], total: 1 },
+    );
+    vi.mocked(api.getAssetStack).mockResolvedValue({ assets: versions });
+    renderWithClient(<AssetListPage />);
+  }
+
+  it("shows a badge and expands the versions as rows", async () => {
+    setup();
+    const badge = await screen.findByRole("button", { name: "+2 versions of clip.mp4" });
+    expect(badge).toHaveTextContent("+2 versions");
+    expect(screen.queryByText("/scratch/clip_edit.mp4")).not.toBeInTheDocument();
+
+    await userEvent.click(badge);
+    expect(await screen.findByText("/scratch/clip_edit.mp4")).toBeInTheDocument();
+    expect(screen.getByText("/scratch/clip_export.mp4")).toBeInTheDocument();
+    expect(api.getAssetStack).toHaveBeenCalledWith(1, expect.anything());
+    expect(badge).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(badge);
+    expect(screen.queryByText("/scratch/clip_edit.mp4")).not.toBeInTheDocument();
+  });
+
+  it("offers select all matching for every version, not only the rows", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select clip.mp4" }));
+    expect(await screen.findByRole("button", { name: "Select all 3 matching" })).toBeInTheDocument();
+  });
+
+  it("sends stack=false when the toggle is off", async () => {
+    setup();
+    await screen.findByRole("button", { name: "+2 versions of clip.mp4" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Stack versions" }));
+    expect(await screen.findByText("/scratch/clip_edit.mp4")).toBeInTheDocument();
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ stack: false }));
   });
 });

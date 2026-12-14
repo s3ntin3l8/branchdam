@@ -147,7 +147,7 @@ func TestCompanionRuleAcrossSurfaces(t *testing.T) {
 				Assets []assetDTO `json:"assets"`
 				Total  int64      `json:"total"`
 			}
-			get(t, fmt.Sprintf("/api/v1/assets?limit=50&includeCompanions=%t%s", include, query), &body)
+			get(t, fmt.Sprintf("/api/v1/assets?limit=50&stack=false&includeCompanions=%t%s", include, query), &body)
 			out := make([]string, 0, len(body.Assets))
 			for _, a := range body.Assets {
 				out = append(out, a.FileName)
