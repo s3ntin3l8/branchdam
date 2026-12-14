@@ -422,6 +422,26 @@ carries, lineage and auto tags, people and the resolved place stay out of it.
 - The watcher sees the sidecar being written and re-probes the original, which now reads
   nothing new from it. This costs one probe per write.
 
+## Storage health and location stats
+
+`GET /api/v1/storage-health` reports per-location disk capacity (`totalBytes`, `usedBytes`, `freeBytes` from `statfs`) alongside what branchDAM actually tracks on each location:
+
+- `nodeCount`: indexed nodes on the location whose `lifecycle_state` is not `ARCHIVED` or `TRASHED` (includes `ACTIVE`, `HIDDEN`, and `MISSING`).
+- `indexedBytes`: sum of `size_bytes` for live nodes (`ACTIVE` and `HIDDEN`) on the location.
+- `trashedBytes`: sum of `size_bytes` for `TRASHED` nodes still on disk under `<root>/.trash/`.
+
+Both `indexedBytes` and `trashedBytes` are `0` when a location has no matching nodes, and are reported for virtual and degraded locations as well.
+
+`GET /api/v1/storage-health/locations/{id}/stats` returns a per-location library breakdown (404 for an unknown `id`):
+
+- `kinds`: live-node (`ACTIVE` and `HIDDEN`) `{kind, count, bytes}` rows in the fixed order `photo`, `raw`, `video`, `proxy` (`.lrf`), `audio`, `sidecar` (`.xmp`, `.srt`), `project` (`.dam.json`, `.drp`, `.fcpxml`, `.edl`, `.prproj`), `other`, omitting kinds with a count of `0`.
+- `missing` and `trashed`: `{count, bytes}` for `MISSING` and `TRASHED` nodes on that location.
+- `largestFiles`: up to 5 largest live nodes (`{nodeId, fileName, bytes}`).
+- `serverData`: server-wide branchDAM data sizes (identical across locations):
+  - `databaseBytes`: size of `database.path` plus its `-wal` and `-shm` files (missing files count as `0`).
+  - `thumbnailBytes`: total regular-file size under `thumbnails.cacheDir`, cached in memory for 10 minutes (`internal/clock`) so concurrent requests share one directory walk and unreadable entries are skipped.
+  - `thumbnailBytesAt`: Unix timestamp (seconds) when `thumbnailBytes` was measured.
+
 ## Storage location safe-field overrides
 
 The Storage Health page's inline **Edit** control lets an operator override seven fields per

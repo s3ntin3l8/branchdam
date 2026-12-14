@@ -6,12 +6,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -697,5 +702,257 @@ func TestStorageHealthCacheTtlHoursFallsBackWhenOverrideBecomesInvalid(t *testin
 	}
 	if body.Locations[0].CacheTtlHours != 0 {
 		t.Errorf("CacheTtlHours = %d, want 0 (base value -- the stored override is invalid on a non-prunable location)", body.Locations[0].CacheTtlHours)
+	}
+}
+
+func seedTestNodeForStats(t *testing.T, srv *Server, locID int64, fileName, fileExt string, sizeBytes int64, lifecycleState string) int64 {
+	t.Helper()
+	var nodeID int64
+	err := srv.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid:          uuid.NewString(),
+			StorageLocationID: locID,
+			FilePath:          "/loc/" + itoa(locID) + "/" + uuid.NewString() + "/" + fileName,
+			FileName:          fileName,
+			FileExt:           fileExt,
+			SizeBytes:         sizeBytes,
+			MtimeUnix:         1700000000,
+			IndexingStatus:    "INDEXED_FULL",
+			GraphStatus:       "UNLINKED",
+			LifecycleState:    lifecycleState,
+		})
+		if err != nil {
+			return err
+		}
+		nodeID = n.ID
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed media node %s: %v", fileName, err)
+	}
+	return nodeID
+}
+
+func TestStorageHealthIndexedAndTrashedBytes(t *testing.T) {
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-health-bytes.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+
+	srv := New(Deps{
+		Config:         &config.Config{},
+		DB:             database,
+		Hub:            sse.New(),
+		Version:        "test",
+		agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey),
+	})
+
+	loc1 := seedTestStorageLocation(t, srv, "Loc 1", "/data/loc1", "TIER1_LOCAL_SCRATCH", true)
+	loc2 := seedTestStorageLocation(t, srv, "Loc 2", "/data/loc2", "TIER3_MASTER_ARCHIVE", false)
+	var locEmpty int64
+	err = srv.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(context.Background(), sqlcgen.CreateStorageLocationParams{
+			Name: "Virtual Empty", RootPath: "virtual://empty", Tier: "TIER2_EXPORTS", IsVirtual: 1,
+		})
+		if err != nil {
+			return err
+		}
+		locEmpty = loc.ID
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed virtual location: %v", err)
+	}
+
+	// Loc 1: ACTIVE (100) + HIDDEN (250) = 350 indexed; TRASHED (400 + 50 = 450); MISSING (999) and ARCHIVED (888) excluded.
+	seedTestNodeForStats(t, srv, loc1, "a.jpg", "jpg", 100, "ACTIVE")
+	seedTestNodeForStats(t, srv, loc1, "b.jpg", "jpg", 250, "HIDDEN")
+	seedTestNodeForStats(t, srv, loc1, "c.jpg", "jpg", 400, "TRASHED")
+	seedTestNodeForStats(t, srv, loc1, "d.jpg", "jpg", 50, "TRASHED")
+	seedTestNodeForStats(t, srv, loc1, "e.jpg", "jpg", 999, "MISSING")
+	seedTestNodeForStats(t, srv, loc1, "f.jpg", "jpg", 888, "ARCHIVED")
+
+	// Loc 2: ACTIVE (1000), no trashed.
+	seedTestNodeForStats(t, srv, loc2, "g.mp4", "mp4", 1000, "ACTIVE")
+
+	rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/storage-health", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/storage-health status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+
+	var body struct {
+		Locations []struct {
+			ID           int64 `json:"id"`
+			IndexedBytes int64 `json:"indexedBytes"`
+			TrashedBytes int64 `json:"trashedBytes"`
+		} `json:"locations"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response body: %v", err)
+	}
+
+	byID := make(map[int64]struct{ indexed, trashed int64 }, len(body.Locations))
+	for _, l := range body.Locations {
+		byID[l.ID] = struct{ indexed, trashed int64 }{l.IndexedBytes, l.TrashedBytes}
+	}
+
+	if got := byID[loc1]; got.indexed != 350 || got.trashed != 450 {
+		t.Errorf("loc1 = %+v, want indexed=350 trashed=450", got)
+	}
+	if got := byID[loc2]; got.indexed != 1000 || got.trashed != 0 {
+		t.Errorf("loc2 = %+v, want indexed=1000 trashed=0", got)
+	}
+	if got := byID[locEmpty]; got.indexed != 0 || got.trashed != 0 {
+		t.Errorf("locEmpty = %+v, want indexed=0 trashed=0", got)
+	}
+}
+
+func TestStorageLocationStats(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	clock.Freeze(t0)
+	t.Cleanup(clock.Unfreeze)
+
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "stats.db")
+	cacheDir := filepath.Join(tmpDir, "thumbs")
+	if err := os.MkdirAll(filepath.Join(cacheDir, "aa"), 0o755); err != nil {
+		t.Fatalf("mkdir cacheDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, "aa", "1.jpg"), make([]byte, 1234), 0o644); err != nil {
+		t.Fatalf("write thumb 1: %v", err)
+	}
+
+	database, err := db.Open(context.Background(), dbPath)
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+
+	srv := New(Deps{
+		Config: &config.Config{
+			Database:   config.Database{Path: dbPath},
+			Thumbnails: config.Thumbnails{CacheDir: cacheDir},
+		},
+		DB:             database,
+		Hub:            sse.New(),
+		Version:        "test",
+		agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey),
+	})
+
+	loc1 := seedTestStorageLocation(t, srv, "Loc 1", "/data/loc1", "TIER1_LOCAL_SCRATCH", true)
+	loc2 := seedTestStorageLocation(t, srv, "Loc 2", "/data/loc2", "TIER3_MASTER_ARCHIVE", false)
+
+	// Seed live nodes on loc1 across multiple kinds (deliberately omit "audio" and "other" to check omission).
+	idPhoto1 := seedTestNodeForStats(t, srv, loc1, "p1.jpg", "jpg", 100, "ACTIVE")
+	idPhoto2 := seedTestNodeForStats(t, srv, loc1, "p2.png", "PNG", 500, "HIDDEN")
+	idRaw := seedTestNodeForStats(t, srv, loc1, "r1.arw", "ARW", 2000, "ACTIVE")
+	idVideo := seedTestNodeForStats(t, srv, loc1, "v1.braw", "braw", 5000, "ACTIVE")
+	idProxy := seedTestNodeForStats(t, srv, loc1, "px1.lrf", "lrf", 300, "ACTIVE")
+	_ = seedTestNodeForStats(t, srv, loc1, "s1.xmp", "xmp", 20, "ACTIVE")
+	idProj := seedTestNodeForStats(t, srv, loc1, "edit.drp", "drp", 400, "ACTIVE")
+
+	// Non-live nodes on loc1.
+	seedTestNodeForStats(t, srv, loc1, "miss1.jpg", "jpg", 700, "MISSING")
+	seedTestNodeForStats(t, srv, loc1, "miss2.mp4", "mp4", 800, "MISSING")
+	seedTestNodeForStats(t, srv, loc1, "trash1.jpg", "jpg", 900, "TRASHED")
+	seedTestNodeForStats(t, srv, loc1, "arch1.jpg", "jpg", 99999, "ARCHIVED")
+
+	// Nodes on loc2 must not be counted for loc1.
+	seedTestNodeForStats(t, srv, loc2, "other_loc.mp3", "mp3", 77777, "ACTIVE")
+	seedTestNodeForStats(t, srv, loc2, "other_trash.jpg", "jpg", 88888, "TRASHED")
+
+	// Unknown id returns 404.
+	rr404 := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/storage-health/locations/999999/stats", nil)
+	if rr404.Code != http.StatusNotFound {
+		t.Fatalf("unknown id status = %d, want 404 (body=%s)", rr404.Code, rr404.Body.String())
+	}
+
+	rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/storage-health/locations/"+itoa(loc1)+"/stats", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET stats status = %d, want 200 (body=%s)", rr.Code, rr.Body.String())
+	}
+
+	var got storageLocationStatsDTO
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode stats body: %v", err)
+	}
+
+	wantKinds := []storageLocationKindStatsDTO{
+		{Kind: "photo", Count: 2, Bytes: 600},
+		{Kind: "raw", Count: 1, Bytes: 2000},
+		{Kind: "video", Count: 1, Bytes: 5000},
+		{Kind: "proxy", Count: 1, Bytes: 300},
+		{Kind: "sidecar", Count: 1, Bytes: 20},
+		{Kind: "project", Count: 1, Bytes: 400},
+	}
+	if !slices.Equal(got.Kinds, wantKinds) {
+		t.Errorf("kinds = %+v, want %+v", got.Kinds, wantKinds)
+	}
+	if got.Missing != (storageLocationLifecycleStatsDTO{Count: 2, Bytes: 1500}) {
+		t.Errorf("missing = %+v, want {Count:2 Bytes:1500}", got.Missing)
+	}
+	if got.Trashed != (storageLocationLifecycleStatsDTO{Count: 1, Bytes: 900}) {
+		t.Errorf("trashed = %+v, want {Count:1 Bytes:900}", got.Trashed)
+	}
+
+	wantLargest := []storageLocationLargestFileDTO{
+		{NodeID: idVideo, FileName: "v1.braw", Bytes: 5000},
+		{NodeID: idRaw, FileName: "r1.arw", Bytes: 2000},
+		{NodeID: idPhoto2, FileName: "p2.png", Bytes: 500},
+		{NodeID: idProj, FileName: "edit.drp", Bytes: 400},
+		{NodeID: idProxy, FileName: "px1.lrf", Bytes: 300},
+	}
+	_ = idPhoto1
+	if !slices.Equal(got.LargestFiles, wantLargest) {
+		t.Errorf("largestFiles = %+v, want %+v", got.LargestFiles, wantLargest)
+	}
+
+	if got.ServerData.DatabaseBytes <= 0 {
+		t.Errorf("databaseBytes = %d, want > 0", got.ServerData.DatabaseBytes)
+	}
+	if got.ServerData.ThumbnailBytes != 1234 {
+		t.Errorf("thumbnailBytes = %d, want 1234", got.ServerData.ThumbnailBytes)
+	}
+	if got.ServerData.ThumbnailBytesAt != t0.Unix() {
+		t.Errorf("thumbnailBytesAt = %d, want %d", got.ServerData.ThumbnailBytesAt, t0.Unix())
+	}
+
+	// Add another thumbnail file and advance clock by 5 minutes (< 10m TTL): must return cached total.
+	if err := os.WriteFile(filepath.Join(cacheDir, "aa", "2.jpg"), make([]byte, 500), 0o644); err != nil {
+		t.Fatalf("write thumb 2: %v", err)
+	}
+	clock.Freeze(t0.Add(5 * time.Minute))
+	rrWithin := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/storage-health/locations/"+itoa(loc1)+"/stats", nil)
+	if rrWithin.Code != http.StatusOK {
+		t.Fatalf("GET stats within TTL status = %d", rrWithin.Code)
+	}
+	var gotWithin storageLocationStatsDTO
+	if err := json.Unmarshal(rrWithin.Body.Bytes(), &gotWithin); err != nil {
+		t.Fatalf("decode stats within TTL: %v", err)
+	}
+	if gotWithin.ServerData.ThumbnailBytes != 1234 {
+		t.Errorf("within TTL thumbnailBytes = %d, want cached 1234", gotWithin.ServerData.ThumbnailBytes)
+	}
+	if gotWithin.ServerData.ThumbnailBytesAt != t0.Unix() {
+		t.Errorf("within TTL thumbnailBytesAt = %d, want cached %d", gotWithin.ServerData.ThumbnailBytesAt, t0.Unix())
+	}
+
+	// Advance clock to t0 + 10 minutes: cache expired, must re-walk and include 2.jpg.
+	tAfter := t0.Add(10 * time.Minute)
+	clock.Freeze(tAfter)
+	rrAfter := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/storage-health/locations/"+itoa(loc1)+"/stats", nil)
+	if rrAfter.Code != http.StatusOK {
+		t.Fatalf("GET stats after TTL status = %d", rrAfter.Code)
+	}
+	var gotAfter storageLocationStatsDTO
+	if err := json.Unmarshal(rrAfter.Body.Bytes(), &gotAfter); err != nil {
+		t.Fatalf("decode stats after TTL: %v", err)
+	}
+	if gotAfter.ServerData.ThumbnailBytes != 1734 {
+		t.Errorf("after TTL thumbnailBytes = %d, want 1734", gotAfter.ServerData.ThumbnailBytes)
+	}
+	if gotAfter.ServerData.ThumbnailBytesAt != tAfter.Unix() {
+		t.Errorf("after TTL thumbnailBytesAt = %d, want %d", gotAfter.ServerData.ThumbnailBytesAt, tAfter.Unix())
 	}
 }

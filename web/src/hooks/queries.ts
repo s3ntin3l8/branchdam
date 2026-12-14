@@ -1166,6 +1166,14 @@ export function useStorageHealth() {
   });
 }
 
+export function useStorageLocationStats(id: number, enabled = true) {
+  return useQuery({
+    queryKey: ["storage-health", "location-stats", id],
+    queryFn: () => api.getStorageLocationStats(id),
+    enabled,
+  });
+}
+
 // usePruneCache backs both the Storage Health page's location-level purge
 // control and AssetDetailPage's per-asset [Purge Cache] action -- same
 // endpoint, the caller decides dry-run vs. execute and whether to narrow

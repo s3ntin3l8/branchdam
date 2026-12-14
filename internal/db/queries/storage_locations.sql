@@ -82,7 +82,38 @@ FROM storage_locations
 WHERE root_path = ?1;
 
 -- name: ListNodeCountsByLocation :many
-SELECT storage_location_id, COUNT(*) AS node_count
+SELECT
+    storage_location_id,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state NOT IN ('ARCHIVED','TRASHED') THEN 1 ELSE 0 END), 0) AS INTEGER) AS node_count,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state IN ('ACTIVE','HIDDEN') THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS indexed_bytes,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS trashed_bytes
 FROM media_nodes
-WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 GROUP BY storage_location_id;
+
+-- name: ListLiveExtStatsByLocation :many
+SELECT
+    CAST(lower(file_ext) AS TEXT) AS file_ext,
+    CAST(COUNT(*) AS INTEGER) AS node_count,
+    CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) AS total_bytes
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+GROUP BY lower(file_ext);
+
+-- name: GetLifecycleSizeStatsByLocation :one
+SELECT
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'MISSING' THEN 1 ELSE 0 END), 0) AS INTEGER) AS missing_count,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'MISSING' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS missing_bytes,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN 1 ELSE 0 END), 0) AS INTEGER) AS trashed_count,
+    CAST(COALESCE(SUM(CASE WHEN lifecycle_state = 'TRASHED' THEN size_bytes ELSE 0 END), 0) AS INTEGER) AS trashed_bytes
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state IN ('MISSING', 'TRASHED');
+
+-- name: ListLargestLiveNodesByLocation :many
+SELECT id, file_name, size_bytes
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+ORDER BY size_bytes DESC, id ASC
+LIMIT 5;

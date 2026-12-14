@@ -657,6 +657,7 @@ type Querier interface {
 	// Retrieves the most recent media node at a given path, including archived rows.
 	GetLatestNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
 	GetLatestProcessedAgentEventByAgent(ctx context.Context, agentID string) (GetLatestProcessedAgentEventByAgentRow, error)
+	GetLifecycleSizeStatsByLocation(ctx context.Context, storageLocationID int64) (GetLifecycleSizeStatsByLocationRow, error)
 	// The live-path lookup a scan does for every file: is there already a
 	// non-archived node at this exact path? Backed by ux_media_nodes_live_path
 	// (docs/schema.md fix #3).
@@ -1308,9 +1309,11 @@ type Querier interface {
 	// The embedded keyword lists of the given nodes (a JSON array of ids).
 	// Values are a JSON array of strings (probe.ParseKeywords).
 	ListKeywordMetadata(ctx context.Context, nodeIds string) ([]ListKeywordMetadataRow, error)
+	ListLargestLiveNodesByLocation(ctx context.Context, storageLocationID int64) ([]ListLargestLiveNodesByLocationRow, error)
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
 	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
+	ListLiveExtStatsByLocation(ctx context.Context, storageLocationID int64) ([]ListLiveExtStatsByLocationRow, error)
 	// Live nodes whose file_path lies in the half-open range [?1, ?2). The watcher
 	// passes "<dir>/" and the exclusive upper bound of that prefix range -- the
 	// prefix with its final byte incremented, which sorts immediately after
