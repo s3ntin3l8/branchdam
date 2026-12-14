@@ -795,3 +795,92 @@ func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
 		assert.Equal(t, tc.name, path.Base(rendered))
 	}
 }
+
+func TestFrameSetLineageAndGraph(t *testing.T) {
+	f := newFrameSetFixture(t)
+	paths := make([]string, 50)
+	for i := range 50 {
+		paths[i] = fmt.Sprintf("001_0189/TIMELAPSE_%04d.JPG", i+1)
+	}
+	f.write(paths...)
+	f.write("exports/timelapse.mp4")
+	f.scan()
+
+	first := f.node(paths[0])
+	frame5 := f.node(paths[4])
+	export := f.node("exports/timelapse.mp4")
+
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		_, err := q.CreateMediaEdge(t.Context(), sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: first.ID, TargetNodeID: export.ID, RelationshipType: "FINAL_EXPORT",
+			Confidence: 1, Tier: 1, Resolver: "manual", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	type lineageOut struct {
+		RootID int64      `json:"rootId"`
+		Nodes  []assetDTO `json:"nodes"`
+		Edges  []edgeDTO  `json:"edges"`
+	}
+
+	// First frame's lineage: no frame nodes or FRAME_OF edges, carries frameSet.frameCount = 50.
+	var firstLineage lineageOut
+	f.get(fmt.Sprintf("/api/v1/assets/%d/lineage?depth=2", first.ID), &firstLineage)
+	assert.Equal(t, first.ID, firstLineage.RootID)
+	require.Len(t, firstLineage.Nodes, 2)
+	nodeMap := make(map[int64]assetDTO, len(firstLineage.Nodes))
+	for _, n := range firstLineage.Nodes {
+		nodeMap[n.ID] = n
+	}
+	require.Contains(t, nodeMap, first.ID)
+	require.Contains(t, nodeMap, export.ID)
+	require.NotNil(t, nodeMap[first.ID].FrameSet)
+	assert.Equal(t, "timelapse", nodeMap[first.ID].FrameSet.Kind)
+	assert.Equal(t, 50, nodeMap[first.ID].FrameSet.FrameCount)
+	require.Len(t, firstLineage.Edges, 1)
+	assert.Equal(t, "FINAL_EXPORT", firstLineage.Edges[0].RelationshipType)
+
+	// Frame's lineage: frame, its first frame (with FRAME_OF), and what the first frame links to; no sibling frames.
+	var frameLineage lineageOut
+	f.get(fmt.Sprintf("/api/v1/assets/%d/lineage?depth=2", frame5.ID), &frameLineage)
+	assert.Equal(t, frame5.ID, frameLineage.RootID)
+	require.Len(t, frameLineage.Nodes, 3)
+	frameNodeMap := make(map[int64]assetDTO, len(frameLineage.Nodes))
+	for _, n := range frameLineage.Nodes {
+		frameNodeMap[n.ID] = n
+	}
+	require.Contains(t, frameNodeMap, frame5.ID)
+	require.Contains(t, frameNodeMap, first.ID)
+	require.Contains(t, frameNodeMap, export.ID)
+	require.NotNil(t, frameNodeMap[first.ID].FrameSet)
+	assert.Equal(t, 50, frameNodeMap[first.ID].FrameSet.FrameCount)
+	require.Len(t, frameLineage.Edges, 2)
+	edgePairs := make([]string, len(frameLineage.Edges))
+	for i, e := range frameLineage.Edges {
+		edgePairs[i] = fmt.Sprintf("%d>%d:%s", e.SourceNodeID, e.TargetNodeID, e.RelationshipType)
+	}
+	assert.ElementsMatch(t, []string{
+		fmt.Sprintf("%d>%d:FRAME_OF", first.ID, frame5.ID),
+		fmt.Sprintf("%d>%d:FINAL_EXPORT", first.ID, export.ID),
+	}, edgePairs)
+
+	// One-hop /graph route: omits FRAME_OF children from first frame, keeps FRAME_OF parent on frame.
+	type graphOut struct {
+		Parents  []edgeDTO `json:"parents"`
+		Children []edgeDTO `json:"children"`
+	}
+	var firstGraph graphOut
+	f.get(fmt.Sprintf("/api/v1/assets/%d/graph", first.ID), &firstGraph)
+	assert.Empty(t, firstGraph.Parents)
+	require.Len(t, firstGraph.Children, 1)
+	assert.Equal(t, "FINAL_EXPORT", firstGraph.Children[0].RelationshipType)
+	assert.Equal(t, export.ID, firstGraph.Children[0].TargetNodeID)
+
+	var frameGraph graphOut
+	f.get(fmt.Sprintf("/api/v1/assets/%d/graph", frame5.ID), &frameGraph)
+	assert.Empty(t, frameGraph.Children)
+	require.Len(t, frameGraph.Parents, 1)
+	assert.Equal(t, "FRAME_OF", frameGraph.Parents[0].RelationshipType)
+	assert.Equal(t, first.ID, frameGraph.Parents[0].SourceNodeID)
+}

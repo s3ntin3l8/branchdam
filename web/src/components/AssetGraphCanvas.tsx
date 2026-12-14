@@ -151,6 +151,11 @@ export function buildLineageFlow(rootId: number, lineage: LineageResponse): { no
         label: (
           <div className="text-center">
             <div className="font-semibold">{n.fileName}</div>
+            {n.frameSet && (
+              <div className="mt-0.5 text-[10px] opacity-80">
+                {n.frameSet.frameCount.toLocaleString()} frames
+              </div>
+            )}
             {isRoot && <div className="mt-0.5 text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">(Root Asset)</div>}
           </div>
         ),

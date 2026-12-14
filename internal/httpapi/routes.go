@@ -2158,9 +2158,12 @@ func (s *Server) handleAssetGraph(ctx context.Context, in *AssetPathInput) (*Ass
 	for i, e := range parents {
 		out.Body.Parents[i] = toEdgeDTO(e)
 	}
-	out.Body.Children = make([]edgeDTO, len(children))
-	for i, e := range children {
-		out.Body.Children[i] = toEdgeDTO(e)
+	out.Body.Children = make([]edgeDTO, 0, len(children))
+	for _, e := range children {
+		if e.RelationshipType == "FRAME_OF" {
+			continue
+		}
+		out.Body.Children = append(out.Body.Children, toEdgeDTO(e))
 	}
 	return out, nil
 }
@@ -2237,6 +2240,9 @@ func (s *Server) handleAssetLineage(ctx context.Context, in *AssetLineageInput) 
 			}
 		}
 		for _, c := range children {
+			if c.RelationshipType == "FRAME_OF" {
+				continue
+			}
 			if !nodeIDs[c.TargetNodeID] {
 				nodeIDs[c.TargetNodeID] = true
 				nextLevel = append(nextLevel, c.TargetNodeID)
@@ -2268,6 +2274,15 @@ func (s *Server) handleAssetLineage(ctx context.Context, in *AssetLineageInput) 
 		}
 		validNodes[n.ID] = true
 		outNodes = append(outNodes, toAssetDTO(n))
+	}
+	if len(outNodes) > 0 {
+		nodePtrs := make([]*assetDTO, len(outNodes))
+		for i := range outNodes {
+			nodePtrs[i] = &outNodes[i]
+		}
+		if err := fillFrameSets(ctx, s.db.Reader, nodePtrs...); err != nil {
+			return nil, huma.Error500InternalServerError("fill frame sets", err)
+		}
 	}
 
 	edges, err := s.db.Reader.ListEdgesForNodes(ctx, string(jsonBytes))
