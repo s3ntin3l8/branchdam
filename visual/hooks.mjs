@@ -254,8 +254,13 @@ export async function settle({ page, scene }) {
   if (scene.name === "assets-peek" || scene.name === "assets-grid-peek") {
     const info = 'button[aria-label="Preview DSC01103.jpg"]';
     if (!(await page.locator(info).count())) throw new Error(`${scene.name}: no ${info} to open the peek with`);
-    if (scene.name === "assets-peek") await page.locator(`[data-peek-anchor]:has(${info})`).first().hover();
-    else await page.locator(info).first().click();
+    const target =
+      scene.name === "assets-peek"
+        ? page.locator(`[data-peek-anchor]:has(${info})`).first()
+        : page.locator(`[data-testid="asset-tile"]:has(${info}) a`).first();
+    await target.scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await target.click();
     const peek = page.locator('[data-testid="asset-peek"]');
     await peek.locator("img").waitFor();
     await page.waitForFunction(() =>

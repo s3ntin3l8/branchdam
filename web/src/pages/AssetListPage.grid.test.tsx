@@ -222,7 +222,7 @@ describe("AssetListPage grid view", () => {
     await user.click(await tileLink("photo2.jpg"));
     expect(screen.getByRole("checkbox", { name: "Select photo2.jpg" })).not.toBeChecked();
     await user.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
-    await user.click(await tileLink("photo2.jpg"));
+    await user.dblClick(await tileLink("photo2.jpg"));
     expect(screen.getByText("detail page")).toBeInTheDocument();
   });
 
@@ -539,7 +539,7 @@ describe("AssetListPage grid live updates", () => {
     });
     scroller.scrollTop = 600;
     fireEvent.scroll(document);
-    await user.click(await tileLink("photo2.jpg"));
+    await user.dblClick(await tileLink("photo2.jpg"));
     vi.mocked(api.listAssets).mockClear();
     scroller.scrollTop = 0;
     await user.click(screen.getByRole("button", { name: "Back" }));
