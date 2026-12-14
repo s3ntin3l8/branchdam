@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import type { Asset } from "../api/types";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { useFrameFlip } from "../hooks/useFrameFlip";
-import { formatCamera } from "../lib/assetColumns";
+import { stripDetails } from "../lib/expandedTile";
 import { matchStartMs, previewSource } from "../lib/peek";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { PeekVideo } from "./AssetPeek";
@@ -62,9 +62,7 @@ interface ExpandedStripProps {
 
 export function ExpandedStrip({ asset: a, onClose, beforeNavigate }: ExpandedStripProps) {
   const assetLink = useAssetLink();
-  const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
-  const camera = a.cameraMake || a.cameraModel ? formatCamera(a.cameraMake, a.cameraModel) : undefined;
-  const details = [capturedAt, camera].filter(Boolean).join(" · ");
+  const details = stripDetails(a).join(" · ");
 
   return (
     <div
@@ -75,17 +73,17 @@ export function ExpandedStrip({ asset: a, onClose, beforeNavigate }: ExpandedStr
       <div className="min-w-0 grow basis-32">
         <p className="truncate font-medium" title={a.fileName}>
           {a.fileName}
-        </p>
+        </p>{" "}
         {details && (
           <p className="truncate text-neutral-300" title={details}>
             {details}
           </p>
         )}
-      </div>
+      </div>{" "}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <Link {...assetLink(a.id)} onClick={beforeNavigate} className="text-sky-400 hover:underline">
           Open details
-        </Link>
+        </Link>{" "}
         <button
           type="button"
           aria-label="Close preview"

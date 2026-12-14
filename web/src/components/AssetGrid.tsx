@@ -6,6 +6,7 @@ import { useAssetLink } from "../hooks/useAssetLink";
 import { isVideo } from "../lib/assetView";
 import { justifiedLayout, rowHeight as heightOf, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
 import { useExpandedId, useExpandedTile } from "../hooks/useExpandedTile";
+import { stripDetails } from "../lib/expandedTile";
 import { isPeekKey } from "../hooks/usePeek";
 import { ExpandedMedia, ExpandedStrip } from "./ExpandedTile";
 import { navigateGrid } from "../lib/gridNavigation";
@@ -417,16 +418,19 @@ export function Tile({
           selecting ? "opacity-100" : "opacity-0"
         }`}
       />
-      <PeekButton
-        asset={a}
-        popup={false}
-        tabIndex={cell && -1}
-        onClick={(e) => {
-          e.stopPropagation();
-          onExpandToggle(a.id);
-        }}
-        className="left-7 top-1"
-      />
+      {/* An expanded tile has its close button instead; this one's glyph would read as a word of its name. */}
+      {!expanded && (
+        <PeekButton
+          asset={a}
+          popup={false}
+          tabIndex={cell && -1}
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpandToggle(a.id);
+          }}
+          className="left-7 top-1"
+        />
+      )}
       {expanded && <ExpandedStrip asset={a} onClose={() => onExpandToggle(a.id)} beforeNavigate={beforeNavigate} />}
     </>
   );
@@ -453,7 +457,14 @@ export function Tile({
           aria-colindex={cell.column}
           aria-selected={selected}
           aria-expanded={expanded || undefined}
-          aria-label={[a.fileName, capturedAt, selected ? "selected" : "not selected"].filter(Boolean).join(", ")}
+          // An expanded tile shows its strip's text, which the name then holds.
+          aria-label={[
+            a.fileName,
+            ...(expanded ? [stripDetails(a).join(" · "), "Open details"] : [capturedAt]),
+            selected ? "selected" : "not selected",
+          ]
+            .filter(Boolean)
+            .join(", ")}
           aria-describedby={infoId}
           className="absolute inset-0 scroll-mb-2 scroll-mt-[var(--tile-scroll-top,3.5rem)] focus:outline-none"
         >

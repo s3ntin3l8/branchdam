@@ -331,9 +331,10 @@ describe("expanded tile: lifecycle", () => {
 
   it("uses no popover in the grid", async () => {
     await renderPage(assets(3));
+    expect(screen.getByRole("button", { name: "Preview photo1.jpg" })).not.toHaveAttribute("aria-haspopup");
     click(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview photo1.jpg" })).not.toHaveAttribute("aria-haspopup");
-    act(() => cell(1).focus());
+    // The strip's close button takes over from the tile's preview button.
+    expect(screen.queryByRole("button", { name: "Preview photo1.jpg" })).not.toBeInTheDocument();
   });
 });

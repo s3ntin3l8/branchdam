@@ -255,25 +255,71 @@ export async function settle({ page, scene }) {
       throw new Error(`${scene.name}: ${err.message.split("\n")[0]}`);
     });
 
-  // The asset peek is opened here rather than by scene steps. A still keeps the render deterministic (a frame set's
-  // peek flips), and it is named so that the markers on other tiles don't change which one opens; a demo without it
-  // fails the scene. Last, as a scroll closes the peek.
-  if (scene.name === "assets-peek" || scene.name === "assets-grid-peek") {
+  // The asset preview is opened here rather than by scene steps: the table's popover, or the grid's tile expanded in
+  // place. A still keeps the render deterministic (a frame set flips), and it is named so that the markers on other
+  // tiles don't change which one opens; a demo without it fails the scene. Last, as a scroll closes the popover.
+  const expands = ["assets-grid-peek", "assets-grid-expanded-edge", "assets-grid-mobile-expanded"];
+  if (scene.name === "assets-peek" || expands.includes(scene.name)) {
     const info = 'button[aria-label="Preview DSC01103.jpg"]';
     if (!(await page.locator(info).count())) throw new Error(`${scene.name}: no ${info} to open the peek with`);
-    const target =
+    let target =
       scene.name === "assets-peek"
         ? page.locator(`[data-peek-anchor]:has(${info})`).first()
         : page.locator(`[data-testid="asset-tile"]:has(${info}) a`).first();
     await target.scrollIntoViewIfNeeded();
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // That scroll can bring the filter toolbar in, which scrolls again to hold the rows still: a late one closes the
+    // popover. Click once the page has held its position.
+    await page.evaluate(async () => {
+      let last = -1;
+      for (let i = 0, steady = 0; i < 40 && steady < 5; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const top = document.querySelector("main")?.scrollTop;
+        steady = top === last ? steady + 1 : 0;
+        last = top;
+      }
+    });
+    if (scene.name !== "assets-peek") {
+      // A still in the middle of a row, or the last one of a row that ends at the grid's right edge, which expands
+      // leftwards. On the phone's square grid the named one does.
+      const name = await page.evaluate((scene) => {
+        if (scene === "assets-grid-mobile-expanded") return "DSC01103.jpg";
+        const grid = document.querySelector('[role="grid"]');
+        const box = grid.getBoundingClientRect();
+        return [...grid.querySelectorAll('[data-testid="asset-tile"]')]
+          .filter((tile) => {
+            const r = tile.getBoundingClientRect();
+            const atRight = Math.abs(r.right - box.right) < 1;
+            if (r.top < 0 || r.bottom > window.innerHeight) return false;
+            return scene === "assets-grid-expanded-edge" ? atRight : !atRight && r.left > box.left + 1;
+          })
+          .map((tile) => tile.querySelector("a")?.getAttribute("aria-label"))
+          .filter((label) => /\.(jpe?g|arw|dng|png)$/i.test(label ?? ""))[2];
+      }, scene.name);
+      if (!name) throw new Error(`${scene.name}: no still to expand`);
+      target = page.locator(`[data-testid="asset-tile"] a[aria-label="${name}"]`);
+    }
     await target.click();
-    const peek = page.locator('[data-testid="asset-peek"]');
-    await peek.locator("img").waitFor();
+    // The merge base opens its popover from the same click.
+    const preview = page.locator('[data-testid="asset-peek"], [data-testid="asset-expanded"]');
+    await preview.locator("img").first().waitFor();
     await page.waitForFunction(() =>
-      [...document.querySelectorAll('[data-testid="asset-peek"] img')].every((img) => img.complete),
+      [...document.querySelectorAll('[data-testid="asset-peek"] img, [data-testid="asset-expanded"] img')].every(
+        (img) => img.complete,
+      ),
     );
     await page.waitForLoadState("networkidle");
+    // The tiles slide to their places and the grid scrolls smoothly: wait for both to end. The table's popover does
+    // neither, and closes on any scroll, so it is shot at once.
+    if (scene.name !== "assets-peek") await page.evaluate(async () => {
+      const state = () =>
+        [document.querySelector("main")?.scrollTop, ...document.getAnimations().map((a) => a.playState)].join();
+      let last = "";
+      for (let i = 0, steady = 0; i < 40 && steady < 4; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        steady = state() === last ? steady + 1 : 0;
+        last = state();
+      }
+    });
   }
 
   if (scene.name === "settings-places") {
