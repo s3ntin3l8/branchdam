@@ -198,8 +198,11 @@ describe("expanded tile: clicks", () => {
   ])("leaves a %s click to the link", async (_, init) => {
     await renderPage(assets(10));
     // Not prevented, so the browser opens a new tab.
-    expect(fireEvent.click(link(1), init)).toBe(true);
+    expect(click(1, init)).toBe(true);
     expect(expandedIds()).toEqual([]);
+    // The same click without the modifier expands.
+    expect(click(1)).toBe(false);
+    expect(expandedIds()).toEqual([1]);
   });
 
   it("opens the asset page on double-click, even where another tile took the second click", async () => {
