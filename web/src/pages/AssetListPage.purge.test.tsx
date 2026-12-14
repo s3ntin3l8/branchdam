@@ -231,4 +231,45 @@ describe("AssetListPage permanent delete", () => {
     ).toBeInTheDocument();
     expect(api.purgeTrash).not.toHaveBeenCalled();
   });
+
+  it("excludes other users' and scanned trashed assets when a non-admin purges all matching", async () => {
+    const allAssets = Array.from({ length: 60 }, (_, i) => {
+      const id = i + 1;
+      if (id % 3 === 0) return trashed(id, `mine-${id}.jpg`, 7);
+      if (id % 3 === 1) return trashed(id, `theirs-${id}.jpg`, 8);
+      return trashed(id, `scanned-${id}.jpg`);
+    });
+    const ownIds = allAssets.filter((a) => a.uploadedByUserId === 7).map((a) => a.id);
+    vi.mocked(api.listAssets).mockImplementation(async (params) => {
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 50;
+      return {
+        assets: allAssets.slice(offset, offset + limit),
+        total: 60,
+      };
+    });
+    vi.mocked(api.purgeTrash).mockResolvedValue({
+      purged: ownIds,
+      skipped: [],
+      hasMore: false,
+      nextAfterId: 60,
+    });
+
+    renderTrashView({ isAdmin: false, attributionUserId: 7 });
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select mine-3.jpg" })).toBeEnabled());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+
+    await waitFor(() => expect(api.purgeTrash).toHaveBeenCalledTimes(1));
+    expect(api.purgeTrash).toHaveBeenCalledWith({
+      assetIds: ownIds,
+      afterId: 0,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(`Deleted ${ownIds.length} assets permanently.`);
+  });
 });

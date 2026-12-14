@@ -310,7 +310,7 @@ describe("AssetGrid keyboard", () => {
     expect(screen.getByText("All 40 matching selected")).toBeInTheDocument();
   });
 
-  it("selects all matching assets with Ctrl+A in the trash when there are more", async () => {
+  it("selects only the loaded assets with Ctrl+A in the trash, and says so", async () => {
     listing(
       photos(3).map((a) => ({ ...a, lifecycleState: "TRASHED" as const })),
       200,
@@ -321,7 +321,11 @@ describe("AssetGrid keyboard", () => {
     await focusTile(1);
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select photo1.jpg" })).toBeEnabled());
     await press(user, "{Control>}a{/Control}");
-    expect(screen.getByText("All 200 matching selected")).toBeInTheDocument();
+    expect(screen.getByText("3 selected")).toBeInTheDocument();
+    expect(screen.getByText("Only loaded assets are selected.")).toBeInTheDocument();
+    // A range inside them doesn't make that untrue.
+    fireEvent.click(screen.getByRole("link", { name: "photo2.jpg" }), { shiftKey: true });
+    expect(screen.getByText("Only loaded assets are selected.")).toBeInTheDocument();
   });
 
   it("selects the range from the anchor on shift-click, in both directions", async () => {

@@ -20,6 +20,49 @@ const METADATA_ACTIONS = {
   inherit: "Inherit metadata",
 };
 
+export interface SelectionSummaryProps {
+  selectedCount: number;
+  totalMatching: number | undefined;
+  selectAllMatching: boolean;
+  canSelectAllMatching: boolean;
+  note?: string;
+  onSelectAllMatching: () => void;
+  countClassName?: string;
+}
+
+export function SelectionSummary({
+  selectedCount,
+  totalMatching,
+  selectAllMatching,
+  canSelectAllMatching,
+  note,
+  onSelectAllMatching,
+  countClassName = "font-medium text-neutral-200",
+}: SelectionSummaryProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <span className={countClassName}>
+        {selectAllMatching ? `All ${totalMatching === undefined ? "" : `${totalMatching} `}matching selected` : `${selectedCount} selected`}
+      </span>
+      {note && (
+        <span role="status" className="text-neutral-300">
+          {note}
+        </span>
+      )}
+      {selectAllMatching && <span className="text-neutral-400">(use Clear to change selection)</span>}
+      {canSelectAllMatching && (
+        <button
+          type="button"
+          onClick={onSelectAllMatching}
+          className="rounded border border-indigo-700/80 bg-indigo-900/50 px-2.5 py-1 font-medium text-neutral-200 hover:bg-indigo-800/60"
+        >
+          Select all {totalMatching} matching
+        </button>
+      )}
+    </div>
+  );
+}
+
 export interface BulkSelectionBarProps {
   selectedCount: number;
   totalMatching: number | undefined;
@@ -311,28 +354,14 @@ export default function BulkSelectionBar({
         aria-label="Bulk selection actions"
         className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs"
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="font-medium text-neutral-200">
-            {selectAllMatching ? `All ${totalMatching === undefined ? "" : `${totalMatching} `}matching selected` : `${selectedCount} selected`}
-          </span>
-          {note && (
-            <span role="status" className="text-neutral-300">
-              {note}
-            </span>
-          )}
-          {selectAllMatching && (
-            <span className="text-neutral-400">(use Clear to change selection)</span>
-          )}
-          {canSelectAllMatching && (
-            <button
-              type="button"
-              onClick={onSelectAllMatching}
-              className="rounded border border-indigo-700/80 bg-indigo-900/50 px-2.5 py-1 font-medium text-neutral-200 hover:bg-indigo-800/60"
-            >
-              Select all {totalMatching} matching
-            </button>
-          )}
-        </div>
+        <SelectionSummary
+          selectedCount={selectedCount}
+          totalMatching={totalMatching}
+          selectAllMatching={selectAllMatching}
+          canSelectAllMatching={canSelectAllMatching}
+          note={note}
+          onSelectAllMatching={onSelectAllMatching}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           {batchError && (

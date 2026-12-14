@@ -408,4 +408,35 @@ describe("AssetListPage bulk metadata edit", () => {
     ).toBeInTheDocument();
     expect(api.deleteAsset).not.toHaveBeenCalled();
   });
+
+  it("skips MISSING assets when trashing all matching assets", async () => {
+    const allAssets = [
+      makeAsset(1),
+      makeAsset(2, { lifecycleState: "MISSING" }),
+      ...Array.from({ length: 58 }, (_, i) => makeAsset(i + 3)),
+    ];
+    vi.mocked(api.listAssets).mockImplementation(async (params) => {
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 50;
+      return {
+        assets: allAssets.slice(offset, offset + limit),
+        total: 60,
+      };
+    });
+    vi.mocked(api.deleteAsset).mockResolvedValue({ ok: true });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
+    await userEvent.click(screen.getByRole("button", { name: "Trash selected" }));
+
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm Trash" }));
+
+    await waitFor(() => expect(api.deleteAsset).toHaveBeenCalledTimes(59));
+    expect(api.deleteAsset).not.toHaveBeenCalledWith(2);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
 });

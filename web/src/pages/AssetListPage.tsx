@@ -7,7 +7,7 @@ import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets,
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
-import BulkSelectionBar from "../components/BulkSelectionBar";
+import BulkSelectionBar, { SelectionSummary } from "../components/BulkSelectionBar";
 import {
   altitudeFromParams,
   collectionHref,
@@ -799,21 +799,30 @@ function AssetList() {
     !collectionId ||
     (openCollection?.includedCount === 0 && openCollection.excludedCount === 0 && Object.keys(openCollection.query).length > 0);
 
-  const resolveMatchingIds = async (query: AssetQueryParams = filterQuery) => {
+  const resolveMatchingIds = async (
+    query: AssetQueryParams = filterQuery,
+    predicate?: (a: Asset) => boolean,
+  ) => {
     // Collection writes accept ids only. Resolve the same filters as the
     // list, including its collection, before writing any batches.
-    const ids = new Set<number>();
+    const seen = new Set<number>();
+    const ids: number[] = [];
     let expectedTotal: number | undefined;
     do {
-      const { assets, total } = await api.listAssets({ ...query, stack: false, sort: "newest", limit: 500, offset: ids.size });
+      const { assets, total } = await api.listAssets({ ...query, stack: false, sort: "newest", limit: 500, offset: seen.size });
       expectedTotal ??= total;
-      const previousSize = ids.size;
-      for (const asset of assets) ids.add(asset.id);
-      if (total !== expectedTotal || ids.size > total || ids.size !== previousSize + assets.length || (assets.length === 0 && ids.size < total)) {
+      const previousSize = seen.size;
+      for (const asset of assets) {
+        if (!seen.has(asset.id)) {
+          seen.add(asset.id);
+          if (!predicate || predicate(asset)) ids.push(asset.id);
+        }
+      }
+      if (total !== expectedTotal || seen.size > total || seen.size !== previousSize + assets.length || (assets.length === 0 && seen.size < total)) {
         throw new Error("The matching selection changed while reading asset IDs. Try again.");
       }
-    } while (ids.size < expectedTotal);
-    return [...ids];
+    } while (seen.size < expectedTotal);
+    return ids;
   };
   const selectAllMatchingAssets = () => {
     selectionEpoch.current++;
@@ -932,7 +941,7 @@ function AssetList() {
     if (batchDialog.selectAllMatching) {
       setBatchProgress(null);
       try {
-        ids = await resolveMatchingIds(batchDialog.filterQuery);
+        ids = await resolveMatchingIds(batchDialog.filterQuery, canTrash);
         if (ids.length === 0) throw new Error("No matching asset IDs were found.");
       } catch (err) {
         setBatchPending(false);
@@ -999,7 +1008,7 @@ function AssetList() {
       setPurgeResolving(true);
       let ids: number[];
       try {
-        ids = await resolveMatchingIds(purgeDialog.filterQuery);
+        ids = await resolveMatchingIds(purgeDialog.filterQuery, canPurge);
         if (ids.length === 0) throw new Error("No matching asset IDs were found.");
       } catch (err) {
         setPurgeResolving(false);
@@ -2303,30 +2312,15 @@ function AssetList() {
           {someSelected &&
             (trashView ? (
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-indigo-800/60 bg-indigo-950/60 px-4 py-2 text-xs">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-indigo-200">
-                    {selectAllMatching
-                      ? `All ${matchingCount === undefined ? "" : `${matchingCount} `}matching selected`
-                      : `${selectedIds.size} selected`}
-                  </span>
-                  {rangeNote && (
-                    <span role="status" className="text-neutral-300">
-                      {rangeNote}
-                    </span>
-                  )}
-                  {selectAllMatching && (
-                    <span className="text-neutral-400">(use Clear to change selection)</span>
-                  )}
-                  {!selectAllMatching && allSelectableSelected && matchingCount !== undefined && matchingCount > selectedIds.size && (
-                    <button
-                      type="button"
-                      onClick={selectAllMatchingAssets}
-                      className="rounded border border-indigo-700/80 bg-indigo-900/50 px-2.5 py-1 font-medium text-neutral-200 hover:bg-indigo-800/60"
-                    >
-                      Select all {matchingCount} matching
-                    </button>
-                  )}
-                </div>
+                <SelectionSummary
+                  selectedCount={selectedIds.size}
+                  totalMatching={matchingCount}
+                  selectAllMatching={selectAllMatching}
+                  canSelectAllMatching={!selectAllMatching && allSelectableSelected && matchingCount !== undefined && matchingCount > selectedIds.size}
+                  note={rangeNote}
+                  onSelectAllMatching={selectAllMatchingAssets}
+                  countClassName="text-indigo-200"
+                />
                 <div className="flex items-center gap-3">
                   {batchError && (
                     <span className="text-red-400">
@@ -2454,7 +2448,7 @@ function AssetList() {
           onToggle={toggleRow}
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
-          onSelectAllMatching={selectAllMatchingAssets}
+          onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           sectionIds={sectionIds}
           busySection={busySection}
           onSelectSection={(group, select) => void selectSection(group, select)}
@@ -2472,7 +2466,7 @@ function AssetList() {
           onToggle={toggleRow}
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
-          onSelectAllMatching={selectAllMatchingAssets}
+          onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
           hasMore={infinite.hasNextPage}
           busy={infinite.isFetchingNextPage}
           loadFailed={infinite.isFetchNextPageError}
