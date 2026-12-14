@@ -1355,6 +1355,24 @@ func internalMetadata(r Result) map[string]string {
 	if r.FFProbe != nil && r.FFProbe.ColorProfile != "" {
 		kv[probe.ColorProfileMetadataKey] = r.FFProbe.ColorProfile
 	}
+	if r.FFProbe != nil && r.FFProbe.DJIExposure != nil {
+		e := r.FFProbe.DJIExposure
+		if e.ISO != "" {
+			kv[probe.DJIKeyISO] = e.ISO
+		}
+		if e.ISORange != "" {
+			kv[probe.DJIKeyISORange] = e.ISORange
+		}
+		if e.ShutterSpeed != "" {
+			kv[probe.DJIKeyShutterSpeed] = e.ShutterSpeed
+		}
+		if e.ColorTemperature != "" {
+			kv[probe.DJIKeyColorTemperature] = e.ColorTemperature
+		}
+		if e.FNumber != "" {
+			kv[probe.DJIKeyFNumber] = e.FNumber
+		}
+	}
 	if len(kv) == 0 {
 		return nil
 	}

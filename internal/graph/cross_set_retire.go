@@ -50,7 +50,7 @@ func RetireCrossSetStemEdges(ctx context.Context, database *db.DB) (int64, error
 
 		var toRetire []sqlcgen.ListActiveFilenameStemEdgesForSetRetireRow
 		for _, e := range rows {
-			if isCrossSetFramePair(e.SourceFilePath, e.SourceFileName, e.TargetFilePath, e.TargetFileName) {
+			if isCrossSetFramePair(e.SourceRootPath, e.SourceFilePath, e.SourceFileName, e.TargetRootPath, e.TargetFilePath, e.TargetFileName) {
 				toRetire = append(toRetire, e)
 			}
 		}

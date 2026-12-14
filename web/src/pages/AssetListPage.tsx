@@ -12,6 +12,7 @@ import {
   altitudeFromParams,
   collectionHref,
   collectionQueryFromParams,
+  colorProfileFromParams,
   durationFromParams,
   fpsFromParams,
   hdrFromParams,
@@ -38,7 +39,7 @@ import type {
 } from "../api/types";
 import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
-import { formatMediaTime } from "../lib/videoMetadata";
+import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import AssetGrid from "../components/AssetGrid";
 import VersionRows from "../components/VersionRows";
 import PeekProvider from "../components/PeekProvider";
@@ -119,6 +120,13 @@ const HDR_OPTIONS: { value: string; label: string }[] = [
   { value: "pq", label: "HDR (PQ)" },
   { value: "hlg", label: "HDR (HLG)" },
   { value: "none", label: "SDR" },
+];
+
+// Camera-recorded colour profiles (internal:color_profile).
+const COLOR_PROFILE_OPTIONS: { value: string; label: string }[] = [
+  { value: "log", label: "Log (needs LUT)" },
+  { value: "hlg", label: "HLG" },
+  { value: "normal", label: "Standard" },
 ];
 
 // Common frame rates. The server matches ffprobe:fps at 2 decimals; a
@@ -296,6 +304,7 @@ function AssetList() {
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");
   const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
   const hdr = hdrFromParams(searchParams);
+  const colorProfile = colorProfileFromParams(searchParams);
   const fps = fpsFromParams(searchParams);
   // The select's value is the listed rate the URL's one equals, so
   // ?fps=29.970 still shows "29.97".
@@ -416,6 +425,7 @@ function AssetList() {
     label: label || undefined,
     hasMetadataConflicts: hasMetadataConflicts || undefined,
     hdr,
+    colorProfile,
     fps,
     smart: smart || undefined,
   };
@@ -1084,6 +1094,13 @@ function AssetList() {
   addFilter(label, "colour label", `Label: ${label}`, ["label"], true);
   addFilter(fps, "frame rate", `Frame rate: ${fpsOption} fps`, ["fps"], true);
   addFilter(hdr, "dynamic range", `Dynamic range: ${HDR_OPTIONS.find((o) => o.value === hdr)?.label}`, ["hdr"], true);
+  addFilter(
+    colorProfile,
+    "colour profile",
+    `Colour profile: ${COLOR_PROFILE_OPTIONS.find((o) => o.value === colorProfile)?.label}`,
+    ["colorProfile"],
+    true,
+  );
   addFilter(minQuality, "minimum quality", `Quality ≥ ${minQuality}`, ["minQuality"], true);
   addFilter(minAltitude, "min altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"], true);
   addFilter(maxAltitude, "max altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"], true);
@@ -1307,6 +1324,11 @@ function AssetList() {
         </AssetRowLink>
         {smartStatus?.enabled && <AssetQualityBadge assetId={a.id} className="ml-2" />}
         {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
+        {logColorProfileLabel(a.colorProfile) && (
+          <span className="ml-2 inline-flex items-center rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-neutral-100">
+            {logColorProfileLabel(a.colorProfile)}
+          </span>
+        )}
         {!version && (a.stackCount ?? 0) > 0 && (
           <button
             type="button"
@@ -1523,6 +1545,22 @@ function AssetList() {
           >
             <option value="">Any dynamic range</option>
             {HDR_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${idPrefix}color-profile-filter`} className="block text-neutral-400 mb-1">Colour profile</label>
+          <select
+            id={`${idPrefix}color-profile-filter`}
+            value={colorProfile ?? ""}
+            onChange={(e) => updateFilters({ colorProfile: e.target.value })}
+            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
+          >
+            <option value="">Any colour profile</option>
+            {COLOR_PROFILE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

@@ -205,6 +205,17 @@ func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemp
 		out.Body.Example = true
 		out.Body.Paths = append(out.Body.Paths, naming.RenderPath(tpl, naming.ExampleTemplateVars()))
 	}
+	var locRoots map[int64]string
+	if len(assets) > 0 {
+		locs, err := s.db.Reader.ListStorageLocations(ctx)
+		if err != nil {
+			return nil, err
+		}
+		locRoots = make(map[int64]string, len(locs))
+		for _, loc := range locs {
+			locRoots[loc.ID] = loc.RootPath
+		}
+	}
 	now := clock.Now()
 	for _, asset := range assets {
 		capturedAt := now
@@ -218,10 +229,18 @@ func (s *Server) handleNamingTemplatePreview(ctx context.Context, in *NamingTemp
 		if asset.UploadCameraModel.Valid && asset.UploadCameraModel.String != "" {
 			cameraModel = asset.UploadCameraModel.String
 		}
+		assetDir := filepath.Dir(asset.FilePath)
+		sourceDir := filepath.Base(assetDir)
+		if root := locRoots[asset.StorageLocationID]; root != "" {
+			if rel, err := filepath.Rel(root, assetDir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				sourceDir = filepath.ToSlash(rel)
+			}
+		}
 		out.Body.Paths = append(out.Body.Paths, naming.RenderPathKeepingSetFolder(tpl, naming.TemplateVars{
 			CapturedAt: capturedAt, CameraMake: asset.CameraMake.String, CameraModel: cameraModel,
 			LensModel: asset.LensModel.String, OriginalName: asset.FileName,
-			SourceFolder: filepath.Base(filepath.Dir(asset.FilePath)),
+			SourceFolder: filepath.Base(assetDir),
+			SourceDir:    sourceDir,
 		}))
 	}
 	// Shown separately under "Example timelapse frame" so it doesn't blend

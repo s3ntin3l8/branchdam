@@ -19,6 +19,7 @@ import (
 // database types, so they stay testable without a database.
 type Node struct {
 	ID                 int64
+	StorageLocationID  int64
 	FilePath           string
 	FileName           string
 	FileExt            string

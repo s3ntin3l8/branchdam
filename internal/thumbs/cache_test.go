@@ -387,3 +387,50 @@ func TestCacheGenerateVideoPosterContextCancellation(t *testing.T) {
 		t.Error("Generate with an expired context returned ErrUnsupported -- want a real error so worker.processOne retries via FAILED instead of landing on terminal UNSUPPORTED")
 	}
 }
+
+// TestCacheGenerateVideoSkipsExiftoolPreview verifies that videos never fall
+// back to exiftool's -PreviewImage/-JpgFromRaw/-ThumbnailImage tags (ExifTool
+// 13.68+ reports QuickTime:PreviewImage and QuickTime:ThumbnailImage on DJI
+// clips) and instead always use ffmpeg's video poster extraction.
+func TestCacheGenerateVideoSkipsExiftoolPreview(t *testing.T) {
+	dir := t.TempDir()
+	var poster bytes.Buffer
+	if err := jpeg.Encode(&poster, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	posterPath := filepath.Join(dir, "poster.jpg")
+	if err := os.WriteFile(posterPath, poster.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exiftoolLog := filepath.Join(t.TempDir(), "exiftool-called")
+	if err := os.WriteFile(filepath.Join(dir, "exiftool"), []byte(`#!/bin/sh
+echo "called" > "$EXIFTOOL_CALLED_LOG"
+exec /bin/cat "$POSTER_JPEG"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(`#!/bin/sh
+exec /bin/cat "$POSTER_JPEG"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("POSTER_JPEG", posterPath)
+	t.Setenv("EXIFTOOL_CALLED_LOG", exiftoolLog)
+
+	path := filepath.Join(dir, "dji_clip.mp4")
+	if err := os.WriteFile(path, []byte("video fixture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := New(t.TempDir(), tempDirGuard(t), probe.New(), 500)
+	data, err := c.Generate(context.Background(), path)
+	if err != nil {
+		t.Fatalf("Generate on video: %v", err)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("generated poster is not a decodable JPEG: %v", err)
+	}
+	if _, err := os.Stat(exiftoolLog); !os.IsNotExist(err) {
+		t.Errorf("exiftool preview extraction was invoked for a video file")
+	}
+}

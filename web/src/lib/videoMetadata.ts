@@ -8,13 +8,36 @@ export interface VideoProductionField {
   label: string;
   value: string;
   // href, when set, is the asset list filtered by this value (the frame
-  // rate and dynamic range rows; GET /api/v1/assets fps / hdr).
+  // rate, dynamic range and colour profile rows; GET /api/v1/assets fps / hdr / colorProfile).
   href?: string;
 }
 
 type Row = { source: string; key: string; value: string };
 
 const HDR_LABELS: Record<string, string> = { pq: "HDR (PQ)", hlg: "HDR (HLG)", none: "SDR" };
+
+const COLOR_PROFILE_LABELS: Record<string, string> = {
+  dlog_m: "D-Log M (log, needs a LUT)",
+  hlg: "HLG",
+  normal: "Standard",
+};
+
+const COLOR_PROFILE_FILTERS: Record<string, string> = {
+  dlog_m: "log",
+  hlg: "hlg",
+  normal: "normal",
+};
+
+const LOG_COLOR_PROFILE_BADGES: Record<string, string> = {
+  dlog_m: "D-Log M",
+};
+
+// logColorProfileLabel returns the short badge label for a log colour profile
+// (for example "D-Log M"), or undefined for non-log or unknown values.
+export function logColorProfileLabel(profile?: string): string | undefined {
+  if (!profile) return undefined;
+  return Object.hasOwn(LOG_COLOR_PROFILE_BADGES, profile) ? LOG_COLOR_PROFILE_BADGES[profile] : undefined;
+}
 
 // CAPTURE_FPS_KEYS are the camera's own capture rate tags, which differ from
 // the playback rate in slow motion (Sony XAVC, Android).
@@ -73,6 +96,14 @@ export function summarizeVideoProduction(rows: Row[]): VideoProductionField[] {
 
   const hdr = byKey.get("ffprobe:hdr");
   push("Dynamic range", hdr ? (HDR_LABELS[hdr] ?? hdr) : undefined, hdr && Object.hasOwn(HDR_LABELS, hdr) ? `/assets?hdr=${hdr}` : undefined);
+  const colorProfile = byKey.get("internal:color_profile");
+  push(
+    "Colour profile",
+    colorProfile ? (COLOR_PROFILE_LABELS[colorProfile] ?? colorProfile) : undefined,
+    colorProfile && Object.hasOwn(COLOR_PROFILE_FILTERS, colorProfile)
+      ? `/assets?colorProfile=${COLOR_PROFILE_FILTERS[colorProfile]}`
+      : undefined,
+  );
   push("Transfer", byKey.get("ffprobe:color_transfer"));
   push("Primaries", byKey.get("ffprobe:color_primaries"));
   const depth = byKey.get("ffprobe:bit_depth");

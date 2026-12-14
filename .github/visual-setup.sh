@@ -4,7 +4,11 @@
 # line makes Go fetch the version the module needs) and renders its synthetic media with ffmpeg and exiftool.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 npm --prefix web ci --no-audit --no-fund
 
 sudo apt-get update -qq
-sudo apt-get install -y -qq ffmpeg libimage-exiftool-perl
+sudo apt-get install -y -qq ffmpeg
+sudo bash "${SCRIPT_DIR}/../scripts/install-exiftool.sh"
+echo "exiftool $(exiftool -ver)"

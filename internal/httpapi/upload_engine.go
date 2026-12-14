@@ -1031,9 +1031,10 @@ func (s *Server) findCompanionMasterDir(
 	}
 	_, isFrame := naming.FrameSet(sourceFolder, frameName)
 	inOwnSet := func(dir string) bool {
-		folder := filepath.Base(dir)
+		slashDir := filepath.ToSlash(dir)
+		folder := path.Base(slashDir)
 		return !isFrame || folder == sourceFolder ||
-			(strings.HasSuffix(folder, "_"+sourceFolder) && naming.IsRenderedFrameSetFolder(folder, frameName))
+			(strings.HasSuffix(folder, "_"+sourceFolder) && naming.IsRenderedFrameSetFolder(slashDir, frameName))
 	}
 
 	// Both queries return newest first. Keep that order for equally good matches.

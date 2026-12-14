@@ -166,8 +166,8 @@ var exifRawAllowlist = map[string]bool{
 	// ffprobe:start_timecode, ...) carry the stream facts; these are what
 	// the camera or an editor recorded beside them:
 	//   - QuickTime:StartTimecode is the user-data start timecode
-	//     (QuickTime:TimeCode is only the tmcd track's reference, not a
-	//     timecode, so it is deliberately absent).
+	//     (QuickTime:TimeCode / QuickTime:TimecodeTrack are only the tmcd
+	//     track's reference, not a timecode, so both are deliberately absent).
 	//   - The XML:* tags come from a Sony XAVC NRT sidecar/embedded XML:
 	//     the capture fps (which differs from the playback fps in slow
 	//     motion), the format fps, and the LTC change table.

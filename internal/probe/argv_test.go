@@ -37,42 +37,50 @@ var adversarialPaths = []string{
 // that is itself crafted to look like a flag. The "--" separator is what
 // makes that safe; this test proves it holds across the whole allowlist.
 func TestExiftoolArgsNeverWrite(t *testing.T) {
-	for _, path := range adversarialPaths {
-		args := exiftoolReadArgs(exiftoolArgs(path))
+	for _, tc := range []struct {
+		name  string
+		build func(string) []string
+	}{
+		{"exiftoolArgs", exiftoolArgs},
+		{"djiExiftoolArgs", djiExiftoolArgs},
+	} {
+		for _, path := range adversarialPaths {
+			args := exiftoolReadArgs(tc.build(path))
 
-		// Only the portion BEFORE "--" matters for this check: anything
-		// after it (including a path deliberately crafted to look like a
-		// flag, e.g. "-overwrite_original" as a *filename*) is safe by
-		// construction -- exiftool treats it as a literal positional
-		// argument, never as a flag. Flagging matches in that region would
-		// fail on the very adversarial inputs this test exists to prove
-		// are handled safely.
-		sawSeparator := false
-		for i, a := range args {
-			if a == "--" {
-				sawSeparator = true
-				continue
+			// Only the portion BEFORE "--" matters for this check: anything
+			// after it (including a path deliberately crafted to look like a
+			// flag, e.g. "-overwrite_original" as a *filename*) is safe by
+			// construction -- exiftool treats it as a literal positional
+			// argument, never as a flag. Flagging matches in that region would
+			// fail on the very adversarial inputs this test exists to prove
+			// are handled safely.
+			sawSeparator := false
+			for i, a := range args {
+				if a == "--" {
+					sawSeparator = true
+					continue
+				}
+				if sawSeparator {
+					continue
+				}
+				if a == "-overwrite_original" {
+					t.Errorf("%s(%q) contains -overwrite_original before --: %v", tc.name, path, args)
+				}
+				if a == "-api" && (i+1 == len(args) || args[i+1] != "LargeFileSupport=1") {
+					t.Errorf("%s(%q) contains an unexpected API option: %v", tc.name, path, args)
+				}
+				if tagAssignmentRe.MatchString(a) {
+					t.Errorf("%s(%q) contains a tag assignment before --: %v", tc.name, path, args)
+				}
 			}
-			if sawSeparator {
-				continue
+			if !sawSeparator {
+				t.Errorf("%s(%q) has no -- separator: %v", tc.name, path, args)
 			}
-			if a == "-overwrite_original" {
-				t.Errorf("exiftoolArgs(%q) contains -overwrite_original before --: %v", path, args)
+			// The path itself must be the last argument, after --, so it can
+			// never be merged with or mistaken for a preceding flag.
+			if args[len(args)-1] != path {
+				t.Errorf("%s(%q) does not end with the path: %v", tc.name, path, args)
 			}
-			if a == "-api" && (i+1 == len(args) || args[i+1] != "LargeFileSupport=1") {
-				t.Errorf("exiftoolArgs(%q) contains an unexpected API option: %v", path, args)
-			}
-			if tagAssignmentRe.MatchString(a) {
-				t.Errorf("exiftoolArgs(%q) contains a tag assignment before --: %v", path, args)
-			}
-		}
-		if !sawSeparator {
-			t.Errorf("exiftoolArgs(%q) has no -- separator: %v", path, args)
-		}
-		// The path itself must be the last argument, after --, so it can
-		// never be merged with or mistaken for a preceding flag.
-		if args[len(args)-1] != path {
-			t.Errorf("exiftoolArgs(%q) does not end with the path: %v", path, args)
 		}
 	}
 }

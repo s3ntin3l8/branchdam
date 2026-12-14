@@ -279,10 +279,14 @@ func (q *Queries) LastCaptureUnix(ctx context.Context, nodeIds string) (int64, e
 const listActiveFilenameStemEdgesForSetRetire = `-- name: ListActiveFilenameStemEdgesForSetRetire :many
 SELECT e.id, e.source_node_id, e.target_node_id,
        s.file_path AS source_file_path, s.file_name AS source_file_name,
-       t.file_path AS target_file_path, t.file_name AS target_file_name
+       sl.root_path AS source_root_path,
+       t.file_path AS target_file_path, t.file_name AS target_file_name,
+       tl.root_path AS target_root_path
 FROM media_edges e
 JOIN media_nodes s ON s.id = e.source_node_id
+JOIN storage_locations sl ON sl.id = s.storage_location_id
 JOIN media_nodes t ON t.id = e.target_node_id
+JOIN storage_locations tl ON tl.id = t.storage_location_id
 WHERE e.id > ?1
   AND e.is_active = 1
   AND e.resolver = 'filename_stem'
@@ -304,8 +308,10 @@ type ListActiveFilenameStemEdgesForSetRetireRow struct {
 	TargetNodeID   int64
 	SourceFilePath string
 	SourceFileName string
+	SourceRootPath string
 	TargetFilePath string
 	TargetFileName string
+	TargetRootPath string
 }
 
 // Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
@@ -326,8 +332,10 @@ func (q *Queries) ListActiveFilenameStemEdgesForSetRetire(ctx context.Context, a
 			&i.TargetNodeID,
 			&i.SourceFilePath,
 			&i.SourceFileName,
+			&i.SourceRootPath,
 			&i.TargetFilePath,
 			&i.TargetFileName,
+			&i.TargetRootPath,
 		); err != nil {
 			return nil, err
 		}

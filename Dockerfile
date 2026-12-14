@@ -65,9 +65,12 @@ RUN VERSION="$(sed -n 's/.*: *"\([0-9][^"]*\)".*/\1/p' .release-please-manifest.
 # deviation from traefik-viewer's Dockerfile shape -- forced by directive
 # 9.4's exiftool/ffprobe requirement, not a style choice.
 FROM debian:bookworm-slim
+COPY scripts/exiftool-version.env scripts/install-exiftool.sh /tmp/exiftool-install/
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libimage-exiftool-perl ca-certificates tzdata \
-    && rm -rf /var/lib/apt/lists/*
+      perl ca-certificates tzdata curl \
+    && /tmp/exiftool-install/install-exiftool.sh \
+    && apt-get purge -y --auto-remove curl \
+    && rm -rf /var/lib/apt/lists/* /tmp/exiftool-install
 RUN useradd -r -u 65532 -m -d /nonexistent -s /usr/sbin/nologin nonroot
 COPY --from=ffprobe /ffprobe /usr/local/bin/ffprobe
 COPY --from=ffprobe /ffmpeg /usr/local/bin/ffmpeg

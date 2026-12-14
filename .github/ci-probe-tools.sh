@@ -50,30 +50,53 @@ if [ -z "${GITHUB_ACTIONS:-}" ]; then
   exit 0
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=../scripts/exiftool-version.env
+source "${REPO_ROOT}/scripts/exiftool-version.env"
+
 # Package names, not binaries: on Debian/Ubuntu the `ffmpeg` package ships
 # ffmpeg, ffprobe and ffplay, so either binary's absence means the same install.
 packages=()
-if ! command -v exiftool >/dev/null; then packages+=(libimage-exiftool-perl); fi
 if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
 
-if [ ${#packages[@]} -eq 0 ]; then
+need_exiftool=0
+if ! command -v exiftool >/dev/null || [ "$(exiftool -ver 2>/dev/null || true)" != "$EXIFTOOL_VERSION" ]; then
+  need_exiftool=1
+fi
+
+if [ ${#packages[@]} -eq 0 ] && [ "$need_exiftool" -eq 0 ]; then
   echo "probe tools already installed: exiftool $(exiftool -ver), ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')"
   exit 0
 fi
 
-echo "::group::apt-get install ${packages[*]}"
-# Acquire::Retries covers a flaky mirror. A dpkg lock held by the runner's own
-# setup is not waited out on purpose: that fails loudly instead of ending the
-# job green with the probe tests skipped.
-sudo apt-get update -o Acquire::Retries=3
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
-echo "::endgroup::"
+if [ ${#packages[@]} -gt 0 ]; then
+  echo "::group::apt-get install ${packages[*]}"
+  # Acquire::Retries covers a flaky mirror. A dpkg lock held by the runner's own
+  # setup is not waited out on purpose: that fails loudly instead of ending the
+  # job green with the probe tests skipped.
+  sudo apt-get update -o Acquire::Retries=3
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+  echo "::endgroup::"
+fi
+
+if [ "$need_exiftool" -eq 1 ]; then
+  echo "::group::install exiftool ${EXIFTOOL_VERSION}"
+  sudo bash "${REPO_ROOT}/scripts/install-exiftool.sh"
+  hash -r
+  echo "::endgroup::"
+fi
 
 for tool in exiftool ffmpeg ffprobe; do
   if ! command -v "$tool" >/dev/null; then
-    echo "::error::$tool is still missing after apt-get install; the probe-backed tests would skip"
+    echo "::error::$tool is still missing after install; the probe-backed tests would skip"
     exit 1
   fi
 done
+
+if [ "$(exiftool -ver 2>/dev/null || true)" != "$EXIFTOOL_VERSION" ]; then
+  echo "::error::exiftool version $(exiftool -ver 2>/dev/null || true) != expected ${EXIFTOOL_VERSION}"
+  exit 1
+fi
 
 echo "probe tools installed: exiftool $(exiftool -ver), ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')"

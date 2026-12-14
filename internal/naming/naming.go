@@ -183,10 +183,12 @@ func IsFrameName(fileName string) bool {
 	return ok
 }
 
-// IsRenderedFrameSetFolder reports whether folder is a set folder RenderPath
-// produced for the kind of frame fileName is.
-func IsRenderedFrameSetFolder(folder, fileName string) bool {
-	return mediatype.IsRenderedFrameSetFolder(folder, fileName)
+// IsRenderedFrameSetFolder reports whether relDir's base folder is a set
+// folder RenderPath produced for the kind of frame fileName is. relDir is a
+// slash-separated directory path relative to the storage location root, or a
+// bare folder name.
+func IsRenderedFrameSetFolder(relDir, fileName string) bool {
+	return mediatype.IsRenderedFrameSetFolder(relDir, fileName)
 }
 
 // flatFrameRe matches a DJI frame still wherever it sits, including the "_N"
@@ -211,11 +213,11 @@ func FlatFrame(fileName string) (kind string, number int, ok bool) {
 	return kind, number, true
 }
 
-// IsFrameSetFolder reports whether folder is a set folder by its name: a
-// camera's card folder, or the "<kind>_<model>_<card folder>" folder an upload
-// renders.
-func IsFrameSetFolder(folder string) bool {
-	return mediatype.IsFrameSetFolder(folder)
+// IsFrameSetFolder reports whether relDir's base folder is a set folder: a
+// camera's card folder, or the kept folder an upload renders (prefixed, or
+// unprefixed under a matching kind ancestor within the storage location).
+func IsFrameSetFolder(relDir string) bool {
+	return mediatype.IsFrameSetFolder(relDir)
 }
 
 // FrameInfo identifies one frame of a timelapse or panorama set.
@@ -227,24 +229,25 @@ type FrameInfo struct {
 	Number int
 }
 
-// FrameSetMember reports whether fileName, found directly in folder, is a
-// frame still of a set. folder is either the card folder or the set folder
-// RenderPath renders.
-func FrameSetMember(folder, fileName string) (FrameInfo, bool) {
+// FrameSetMember reports whether fileName, found directly in relDir (a
+// slash-separated path relative to the storage location root, or a bare folder
+// name), is a frame still of a set.
+func FrameSetMember(relDir, fileName string) (FrameInfo, bool) {
 	switch strings.ToLower(path.Ext(fileName)) {
 	case ".jpg", ".jpeg", ".dng":
 	default:
 		return FrameInfo{}, false
 	}
-	kind, ok := FrameSet(folder, fileName)
-	cardFolder := folder
+	base := path.Base(relDir)
+	kind, ok := FrameSet(base, fileName)
+	cardFolder := base
 	if !ok {
-		if !IsRenderedFrameSetFolder(folder, fileName) {
+		if !IsRenderedFrameSetFolder(relDir, fileName) {
 			return FrameInfo{}, false
 		}
-		kind, _, _ = strings.Cut(folder, "_")
+		kind = mediatype.FrameFileKind(fileName)
 		// djiSetFolderRe's "NNN_NNNN".
-		cardFolder = folder[len(folder)-8:]
+		cardFolder = base[len(base)-8:]
 	}
 	_, digits, _ := strings.Cut(fileName, "_")
 	number, err := strconv.Atoi(digits[:4])
@@ -274,6 +277,9 @@ type TemplateVars struct {
 	// SourceFolder is the name of the file's parent folder. It only affects
 	// frame-set files.
 	SourceFolder string
+	// SourceDir is the file's directory path relative to the storage location
+	// root (using "/" separators). When empty, SourceFolder is used.
+	SourceDir string
 }
 
 func splitBase(name string) (stem, ext string) {
@@ -342,7 +348,11 @@ var pathTokens = []struct {
 	{"camera_make", "Camera make", func(v TemplateVars) string { return v.CameraMake }},
 	{"camera_model", "Camera model", func(v TemplateVars) string { return v.CameraModel }},
 	{"media_type", "Media type (" + strings.Join(mediatype.Kinds(), ", ") + ")", func(v TemplateVars) string {
-		return mediatype.Classify(v.SourceFolder, v.OriginalName)
+		dir := v.SourceDir
+		if dir == "" {
+			dir = v.SourceFolder
+		}
+		return mediatype.Classify(dir, v.OriginalName)
 	}},
 	{"lens_model", "Lens model", func(v TemplateVars) string { return v.LensModel }},
 	{"original_name", "Original filename", func(v TemplateVars) string { return v.OriginalName }},
@@ -417,9 +427,26 @@ func ValidatePathTemplate(tpl string) []string {
 	return problems
 }
 
+func templateHasMediaTypeFolder(tpl string) bool {
+	if tpl == "" {
+		tpl = DefaultPathTemplate
+	}
+	slash := strings.LastIndex(tpl, "/")
+	if slash < 0 {
+		return false
+	}
+	for seg := range strings.SplitSeq(tpl[:slash], "/") {
+		if seg == "{media_type}" {
+			return true
+		}
+	}
+	return false
+}
+
 // RenderPath renders a relative path using tpl and vars. A frame-set file
-// gets its set's folder, "<kind>_<camera model>_<source folder>", between the
-// template's directory and the file name.
+// gets its set's folder, "<kind>_<camera model>_<source folder>" (or
+// "<camera model>_<source folder>" when the template has a {media_type}
+// folder), between the template's directory and the file name.
 func RenderPath(tpl string, vars TemplateVars) string {
 	if tpl == "" {
 		tpl = DefaultPathTemplate
@@ -446,20 +473,32 @@ func RenderPath(tpl string, vars TemplateVars) string {
 	if !ok {
 		return rendered
 	}
-	folder := kind + "_" + sanitizeSegment(vars.CameraModel) + "_" + vars.SourceFolder
+	folder := sanitizeSegment(vars.CameraModel) + "_" + vars.SourceFolder
+	if !templateHasMediaTypeFolder(tpl) {
+		folder = kind + "_" + folder
+	}
 	name := strings.LastIndex(rendered, "/") + 1
 	return rendered[:name] + folder + "/" + rendered[name:]
 }
 
 // RenderPathKeepingSetFolder renders tpl for an already-filed file, keeping
 // its rendered frame-set folder between the rendered directory and the file
-// name when SourceFolder is one. Any caller rendering an existing node's
+// name when SourceDir (or SourceFolder) is one, adding or dropping the
+// "<kind>_" prefix to match tpl. Any caller rendering an existing node's
 // target path (such as the path preview or re-path) must use this instead of
 // RenderPath so the two cannot drift.
 func RenderPathKeepingSetFolder(tpl string, vars TemplateVars) string {
 	rendered := RenderPath(tpl, vars)
-	if IsRenderedFrameSetFolder(vars.SourceFolder, vars.OriginalName) {
-		return path.Join(path.Dir(rendered), vars.SourceFolder, path.Base(rendered))
+	dir := vars.SourceDir
+	if dir == "" {
+		dir = vars.SourceFolder
+	}
+	if IsRenderedFrameSetFolder(dir, vars.OriginalName) {
+		folder := mediatype.StripFrameKindPrefix(path.Base(dir))
+		if !templateHasMediaTypeFolder(tpl) {
+			folder = mediatype.FrameFileKind(vars.OriginalName) + "_" + folder
+		}
+		return path.Join(path.Dir(rendered), folder, path.Base(rendered))
 	}
 	return rendered
 }

@@ -114,14 +114,17 @@ func TestUploadFrameSetFolders(t *testing.T) {
 
 func TestUploadFrameSetMediaTypeToken(t *testing.T) {
 	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
+	september := august.Add(4 * time.Second)
 	for route, upload := range frameUploaders {
 		t.Run(route, func(t *testing.T) {
 			srv, _, _ := setupTUSUploadServer(t)
 			srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
 				Ingest: config.Ingest{NamingTemplate: "{media_type}/{yyyy}/{mm}/{original_name}"},
 			}}
-			assert.Equal(t, "timelapse/2026/08/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+			assert.Equal(t, "timelapse/2026/08/DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
 				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "frame", august}))
+			assert.Equal(t, "timelapse/2026/08/DJI-Pocket-3_001_0189/TIMELAPSE_0002.JPG",
+				upload(t, srv, frameUpload{"TIMELAPSE_0002.JPG", "001_0189", "frame2", september}))
 			assert.Equal(t, "photo/2026/08/DJI_0001.JPG",
 				upload(t, srv, frameUpload{"DJI_0001.JPG", "DJI_001", "photo", august}))
 		})

@@ -3,6 +3,7 @@ import {
   altitudeFromParams,
   durationFromParams,
   fpsFromParams,
+  colorProfileFromParams,
   hdrFromParams,
   mediaTypeFromParams,
   minQualityFromParams,
@@ -49,6 +50,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
     qs.set("maxAltitude", String(params.maxAltitude));
   }
   if (params.hdr) qs.set("hdr", params.hdr);
+  if (params.colorProfile) qs.set("colorProfile", params.colorProfile);
   if (params.fps?.trim()) qs.set("fps", params.fps.trim());
   if (params.smart?.trim()) qs.set("smart", params.smart.trim());
   // With smart the server defaults to relevance, so an explicit "newest"
@@ -86,6 +88,7 @@ const ASSET_FILTER_KEYS = [
   "minAltitude",
   "maxAltitude",
   "hdr",
+  "colorProfile",
   "fps",
   "smart",
 ] as const;
@@ -145,6 +148,8 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (maxAltitude !== undefined) filters.maxAltitude = Number(maxAltitude);
   const hdr = hdrFromParams(searchParams);
   if (hdr) filters.hdr = hdr;
+  const colorProfile = colorProfileFromParams(searchParams);
+  if (colorProfile) filters.colorProfile = colorProfile;
   const fps = fpsFromParams(searchParams);
   if (fps) filters.fps = fps;
   const smart = searchParams.get("smart")?.trim();
@@ -189,6 +194,7 @@ export function countAssetFilters(filters: LocationPointFilters): number {
   if (filters.minAltitude !== undefined) count++;
   if (filters.maxAltitude !== undefined) count++;
   if (filters.hdr) count++;
+  if (filters.colorProfile) count++;
   if (filters.fps) count++;
   if (filters.smart) count++;
   return count;

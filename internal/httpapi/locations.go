@@ -497,6 +497,7 @@ type ListLocationPointsInput struct {
 	MinAltitude          string        `query:"minAltitude" maxLength:"32"`
 	MaxAltitude          string        `query:"maxAltitude" maxLength:"32"`
 	HDR                  string        `query:"hdr" enum:"pq,hlg,none"`
+	ColorProfile         string        `query:"colorProfile" enum:"log,hlg,normal"`
 	FPS                  string        `query:"fps" maxLength:"16"`
 	Smart                string        `query:"smart" maxLength:"256"`
 	Collection           int64         `query:"collection" default:"0" minimum:"0"`
@@ -531,6 +532,7 @@ func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
 		MinAltitude:          in.MinAltitude,
 		MaxAltitude:          in.MaxAltitude,
 		HDR:                  in.HDR,
+		ColorProfile:         in.ColorProfile,
 		FPS:                  in.FPS,
 		Smart:                in.Smart,
 		Collection:           in.Collection,

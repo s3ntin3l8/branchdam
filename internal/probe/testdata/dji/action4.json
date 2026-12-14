@@ -1,0 +1,17 @@
+[
+  {
+    "Doc1:Protocol": "dvtm_ac203.proto",
+    "Doc1:ISO": 830,
+    "Doc2:ISO": 830,
+    "Doc3:ISO": 830,
+    "Doc4:ISO": 830,
+    "Doc1:ShutterSpeed": "0.00273224043715847",
+    "Doc2:ShutterSpeed": "0.00273224043715847",
+    "Doc3:ShutterSpeed": "0.00273224043715847",
+    "Doc4:ShutterSpeed": "0.00271739130434783",
+    "Doc1:ColorTemperature": 5090,
+    "Doc2:ColorTemperature": 5088,
+    "Doc3:ColorTemperature": 5088,
+    "Doc4:ColorTemperature": 5088
+  }
+]

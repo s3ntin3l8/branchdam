@@ -292,7 +292,8 @@ transcription because it can hold the clip's only sound.
 
 - `internal/graph.FilenameStemResolver` emits no candidate when both nodes are camera
   frame-set members by the folder rule (`naming.FrameSetMember`, covering `TIMELAPSE_NNNN` and
-  `PANO_NNNN` in `NNN_NNNN` or `<kind>_<model>_<NNN_NNNN>`) and their set folders differ.
+  `PANO_NNNN` in `NNN_NNNN`, `<kind>_<model>_<NNN_NNNN>`, or `<model>_<NNN_NNNN>` with a
+  matching `<kind>` ancestor folder inside the storage location) and their set folders differ.
   A frame and a file outside any set folder (such as a developed export) still match as usual.
 - At startup, `internal/graph.RetireCrossSetStemEdges` runs once (guarded by
   `worker_fingerprints` key `graph_cross_set_stem_retire`) to set `is_active = 0` on existing
@@ -308,8 +309,9 @@ transcription because it can hold the clip's only sound.
 `internal/graph.FrameSetResolver` (Tier 1, `frame_set`) writes these edges:
 
 - A frame is a `.jpg`, `.jpeg` or `.dng` that `naming.FrameSetMember` matches: a `TIMELAPSE_NNNN`
-  or `PANO_NNNN` file in its `NNN_NNNN` card folder, or in the `<kind>_<model>_<NNN_NNNN>`
-  folder an upload renders.
+  or `PANO_NNNN` file in its `NNN_NNNN` card folder, in the `<kind>_<model>_<NNN_NNNN>`
+  folder an upload renders, or in an unprefixed `<model>_<NNN_NNNN>` folder with an ancestor
+  folder inside the storage location named for that kind (`timelapse` or `panorama`).
 - A set is the frames of one kind in one directory of one storage location. The first frame is
   the lowest number among its `ACTIVE`/`HIDDEN` frames; a DNG wins over a JPG of the same number.
   A set of one gets no edges.
@@ -356,8 +358,9 @@ including over the same pair, cascades like any other.
 `TIMELAPSE_0001_1.JPG` (a clash rename). It guesses, so its sets go to the review queue.
 
 - A candidate is a `.jpg`, `.jpeg` or `.dng` named `TIMELAPSE_NNNN` or `PANO_NNNN`, with or without
-  the `_N` clash suffix, whose parent folder is not a set folder (`NNN_NNNN` or
-  `<kind>_<model>_<NNN_NNNN>`). It needs a capture time and a camera serial or model.
+  the `_N` clash suffix, whose parent folder is not a set folder (`NNN_NNNN`,
+  `<kind>_<model>_<NNN_NNNN>`, or `<model>_<NNN_NNNN>` under a matching `<kind>` ancestor
+  inside the storage location). It needs a capture time and a camera serial or model.
 - Candidates of one kind in one directory, from one camera (serial, or model when there is no
   serial), form a chain ordered by capture time (clock corrections applied).
 - A new set starts where the frame number drops back to 0001 (including a second, later 0001 of the
@@ -621,7 +624,7 @@ the same keys where they apply (`format_name`, `duration_seconds`,
 the file carries one). It stores no picture. An embedded cover does not write
 `width`, `height`, `video_codec` or any video production row, from ffprobe or
 from exiftool. A node probed before that rule keeps those rows until the next
-sweep (`probe.Version` 6), which deletes them. Those rows are what the asset
+sweep (`probe.Version` 7), which deletes them. Those rows are what the asset
 detail's extracted tags and video-production table show. The asset list
 already omitted `displayWidth` and `displayHeight` for audio. Stills and
 videos still store exiftool `width` and `height`.
@@ -681,14 +684,19 @@ it gains the other `ffprobe` rows, including the production fields, the next
 time its location is fully scanned.
 
 The asset list (`GET /api/v1/assets`, and the bulk filter, metadata export, smart
-collections and MCP `search_assets` that share its filters) filters on two of these rows (#785):
+collections and MCP `search_assets` that share its filters) filters on these
+video production rows (#785, #1151):
 `hdr=pq|hlg|none` keeps nodes whose `ffprobe:hdr` row has that value (anything
-else is a 422), and `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
+else is a 422), `fps=<decimal>` keeps nodes whose `ffprobe:fps` equals it at
 2 decimals (`round(value, 2)` on both sides), so `fps=29.97` matches `29.97`,
-`fps=23.98` matches `23.976` and `fps=30` matches `30` but never `29.97`. Both
-are `EXISTS` checks on `node_metadata` rows with `source = 'ffprobe'`; a node
-without the row (a still, or a clip not yet fully scanned) never matches. The
-asset detail page's frame rate and dynamic range rows link to the filtered list.
+`fps=23.98` matches `23.976` and `fps=30` matches `30` but never `29.97`, and
+`colorProfile=log|hlg|normal` keeps nodes whose `internal:color_profile` row
+(`source = 'internal'`) matches (`log` matches `probe.LogColorProfiles`,
+today `dlog_m`; `hlg` and `normal` match their own values). `hdr`, `fps`
+(`source = 'ffprobe'`) and `colorProfile` (`source = 'internal'`) are `EXISTS`
+checks on `node_metadata` rows; a node without the row (a still, or a clip not
+yet fully scanned) never matches. The asset detail page's frame rate, dynamic
+range and colour profile rows link to the filtered list.
 
 The same list accepts `mediaType=photo|video|audio|timelapse|panorama`. The photo,
 video and audio filters use the media extension registry. Timelapses and panoramas
@@ -873,7 +881,13 @@ downsampled flight track (at most one point per second) in `node_tracks`
 metadata on the video node in `node_metadata` (`source` `internal`,
 `DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`,
 plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
-frame when present). `GET /api/v1/assets/{id}/track` serves the track as
+frame when present). For any video with a `djmd` data stream (including
+cameras that write no `.srt`, such as the Osmo Pocket 3 and Osmo Action 4),
+`internal/probe` also reads the per-frame metadata via `exiftool -ee3` and
+summarizes clip medians into `node_metadata` (`source` `internal`, written
+only when present): `DJI:ISO`, `DJI:ISORange` (`min-max` when min and max
+differ), `DJI:ShutterSpeed` (`1/N` when the rounded denominator is >= 2 (exposures up to ~0.67s), decimal seconds otherwise), `DJI:ColorTemperature`,
+and `DJI:FNumber`. These sit beside `DJISRT:*` and do not replace them. `GET /api/v1/assets/{id}/track` serves the track as
 GeoJSON. `GET /api/v1/locations/points` reports `hasTrack` for individual
 asset pins based on whether `node_tracks` has rows for that asset. Cluster
 points report `false`. It also accepts the asset list's filter parameters
@@ -1232,7 +1246,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

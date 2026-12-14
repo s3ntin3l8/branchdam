@@ -69,10 +69,10 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 6 re-reads files so a sweep deletes picture rows an earlier probe stored
+// 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
-// exiftool's width and height. 5 is the colour-profile bump and does not.
-const Version = "6"
+// exiftool's width and height. 6 is the DJI exposure bump and does not.
+const Version = "7"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -732,15 +732,20 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 // from one source as a unit, never mixed across these sources; only a
 // make-only pair whose make matches the DJI encoder's may take its model
 // from that encoder.
-var cameraMakeModelSources = [][2]string{
-	{"EXIF:Make", "EXIF:Model"},
-	{"XML:DeviceManufacturer", "XML:DeviceModelName"},
-	{"QuickTime:AndroidManufacturer", "QuickTime:AndroidModel"},
-	{"QuickTime:Make", "QuickTime:Model"},
+type makeModelSource struct {
+	makes []string
+	model string
+}
+
+var cameraMakeModelSources = []makeModelSource{
+	{makes: []string{"EXIF:Make"}, model: "EXIF:Model"},
+	{makes: []string{"XML:DeviceManufacturer"}, model: "XML:DeviceModelName"},
+	{makes: []string{"QuickTime:AndroidMake", "QuickTime:AndroidManufacturer"}, model: "QuickTime:AndroidModel"},
+	{makes: []string{"QuickTime:Make"}, model: "QuickTime:Model"},
 	// Under -G (family 0) exiftool reports Apple's Keys atoms as
 	// QuickTime:Make/Model, matched above; this pair only matters if the
 	// args ever switch to -G1.
-	{"Keys:Make", "Keys:Model"},
+	{makes: []string{"Keys:Make"}, model: "Keys:Model"},
 }
 
 // djiEncoderPrefix marks a DJI clip's QuickTime:Encoder ("DJI NEO2",
@@ -756,8 +761,13 @@ const djiEncoderPrefix = "DJI "
 func cameraMakeModel(row map[string]any) (cameraMake, cameraModel string) {
 	encMake, encModel := djiEncoderMakeModel(row)
 	for _, src := range cameraMakeModelSources {
-		mk := strings.TrimSpace(valString(row, src[0]))
-		md := strings.TrimSpace(valString(row, src[1]))
+		var mk string
+		for _, k := range src.makes {
+			if mk = strings.TrimSpace(valString(row, k)); mk != "" {
+				break
+			}
+		}
+		md := strings.TrimSpace(valString(row, src.model))
 		if mk != "" || md != "" {
 			// A make-only pair ("DJI" with no model) may still take its
 			// model from the DJI encoder, but only when the makes agree:
@@ -1318,6 +1328,14 @@ type FFProbeResult struct {
 	// djmd metadata stream ("normal", "hlg", "dlog_m"), or "" when absent or
 	// unrecognised.
 	ColorProfile string
+	// DJIExposure is the clip-level exposure summary decoded from a DJI djmd
+	// metadata stream via exiftool -ee3, or nil when absent.
+	DJIExposure *DJIExposureSummary
+	// DJIExposureErr records a non-fatal failure from reading the optional
+	// -ee3 exposure track (e.g. exiftool timeout on a long clip or malformed
+	// JSON) so callers can debug-log it without discarding the rest of the
+	// FFProbeResult.
+	DJIExposureErr error
 
 	hasDJMDStream   bool
 	djmdStreamIndex int
@@ -1443,6 +1461,15 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 		}
 		if len(pkt) > 0 {
 			result.ColorProfile = DJIColorProfile(pkt)
+		}
+		exposure, err := p.readDJIExposure(ctx, path)
+		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, err
+			}
+			result.DJIExposureErr = err
+		} else {
+			result.DJIExposure = exposure
 		}
 	}
 	return result, nil

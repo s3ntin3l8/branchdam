@@ -217,6 +217,9 @@ function describeQuery(query: CollectionQuery): string {
   if (query.minAltitude) parts.push(`alt ≥ ${query.minAltitude} m`);
   if (query.maxAltitude) parts.push(`alt ≤ ${query.maxAltitude} m`);
   if (query.hdr) parts.push(query.hdr === "none" ? "SDR" : query.hdr.toUpperCase());
+  if (query.colorProfile) {
+    parts.push(query.colorProfile === "log" ? "Log" : query.colorProfile === "hlg" ? "HLG" : "Standard");
+  }
   if (query.fps) parts.push(`${query.fps} fps`);
   return parts.length > 0 ? parts.join(" · ") : "All assets";
 }

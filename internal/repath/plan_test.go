@@ -854,8 +854,8 @@ func TestPlan_FrameSetFolderMovesAsAWhole(t *testing.T) {
 	for _, item := range plan.Items {
 		got[item.From] = item.To
 	}
-	const moved = "timelapse/2026/08/31/timelapse_DJI-Pocket-3_001_0189/"
-	const card = "panorama/2026/08/31/panorama_Other_001_0023/"
+	const moved = "timelapse/2026/08/31/DJI-Pocket-3_001_0189/"
+	const card = "panorama/2026/08/31/Other_001_0023/"
 	assert.Equal(t, map[string]string{
 		rendered + "TIMELAPSE_0001.JPG": moved + "TIMELAPSE_0001.JPG",
 		rendered + "TIMELAPSE_0002.JPG": moved + "TIMELAPSE_0002.JPG",
@@ -863,6 +863,57 @@ func TestPlan_FrameSetFolderMovesAsAWhole(t *testing.T) {
 		"card/001_0023/PANO_0001.JPG":   card + "PANO_0001.JPG",
 		"card/001_0023/PANO_0002.JPG":   card + "PANO_0002.JPG",
 	}, got)
+}
+
+func TestPlan_FrameSetPrefixToggledByTemplate(t *testing.T) {
+	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC).Unix()
+	september := august + 4
+
+	t.Run("prefixed to unprefixed under media_type", func(t *testing.T) {
+		database := openTestDB(t)
+		root := t.TempDir()
+		loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+		const src = "2026/08/timelapse_PP-101_001_0275/"
+		seedNode(t, database, loc, nodeSeed{relPath: src + "TIMELAPSE_0001.DNG", capturedAt: &august, cameraModel: "PP-101", createOnDisk: true})
+		seedNode(t, database, loc, nodeSeed{relPath: src + "TIMELAPSE_0002.DNG", capturedAt: &september, cameraModel: "PP-101", createOnDisk: true})
+
+		plan, err := Plan(t.Context(), database.Reader, PlanParams{
+			Location: loc, NamingTemplate: "{yyyy}/{mm}/{media_type}/{original_name}",
+		})
+		require.NoError(t, err)
+		got := map[string]string{}
+		for _, item := range plan.Items {
+			got[item.From] = item.To
+		}
+		const dst = "2026/08/timelapse/PP-101_001_0275/"
+		assert.Equal(t, map[string]string{
+			src + "TIMELAPSE_0001.DNG": dst + "TIMELAPSE_0001.DNG",
+			src + "TIMELAPSE_0002.DNG": dst + "TIMELAPSE_0002.DNG",
+		}, got)
+	})
+
+	t.Run("unprefixed to prefixed without media_type", func(t *testing.T) {
+		database := openTestDB(t)
+		root := t.TempDir()
+		loc := createLocation(t, database, "Archive", root, "TIER3_MASTER_ARCHIVE", false, false)
+		const src = "2026/08/timelapse/PP-101_001_0275/"
+		seedNode(t, database, loc, nodeSeed{relPath: src + "TIMELAPSE_0001.DNG", capturedAt: &august, cameraModel: "PP-101", createOnDisk: true})
+		seedNode(t, database, loc, nodeSeed{relPath: src + "TIMELAPSE_0002.DNG", capturedAt: &september, cameraModel: "PP-101", createOnDisk: true})
+
+		plan, err := Plan(t.Context(), database.Reader, PlanParams{
+			Location: loc, NamingTemplate: "{yyyy}/{mm}/{original_name}",
+		})
+		require.NoError(t, err)
+		got := map[string]string{}
+		for _, item := range plan.Items {
+			got[item.From] = item.To
+		}
+		const dst = "2026/08/timelapse_PP-101_001_0275/"
+		assert.Equal(t, map[string]string{
+			src + "TIMELAPSE_0001.DNG": dst + "TIMELAPSE_0001.DNG",
+			src + "TIMELAPSE_0002.DNG": dst + "TIMELAPSE_0002.DNG",
+		}, got)
+	})
 }
 
 func TestPlan_FrameSetStraysRejoinTheirSet(t *testing.T) {

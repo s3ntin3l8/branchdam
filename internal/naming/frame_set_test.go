@@ -63,6 +63,17 @@ func TestIsRenderedFrameSetFolder(t *testing.T) {
 		{"holiday_001_0189", "TIMELAPSE_0001.JPG", false},
 		{"timelapse_cam_DJI_001", "TIMELAPSE_0001.JPG", false},
 		{"001_0189", "TIMELAPSE_0001.JPG", false},
+		// Unprefixed set folders under a matching kind ancestor:
+		{"2026/08/timelapse/PP-101_001_0275", "TIMELAPSE_0001.DNG", true},
+		{"timelapse/sub/PP-101_001_0275", "TIMELAPSE_0001_1.DNG", true},
+		{"2026/08/panorama/PP-101_001_0295", "PANO_0001.DNG", true},
+		{"2026/08/timelapse/PP-101_001_0275", "PANO_0001.DNG", false},
+		{"2026/08/panorama/PP-101_001_0295", "TIMELAPSE_0001.DNG", false},
+		{"PP-101_001_0275", "TIMELAPSE_0001.DNG", false},
+		{"2026/08/photos/PP-101_001_0275", "TIMELAPSE_0001.DNG", false},
+		{"2026-timelapse/PP-101_001_0275", "TIMELAPSE_0001.DNG", false},
+		{"2026/08/timelapse/PP-101_001_0275", "DSC01234.DNG", false},
+		{"2026/08/timelapse/_001_0275", "TIMELAPSE_0001.DNG", false},
 	} {
 		if got := IsRenderedFrameSetFolder(tc.folder, tc.file); got != tc.want {
 			t.Errorf("IsRenderedFrameSetFolder(%q, %q) = %v", tc.folder, tc.file, got)
@@ -106,6 +117,9 @@ func TestFrameSetMember(t *testing.T) {
 		{"001_0023", "pano_0001.dng", FrameInfo{"panorama", "001_0023", 1}},
 		{"timelapse_DJI-Pocket-3_001_0189", "TIMELAPSE_0007.JPG", FrameInfo{"timelapse", "001_0189", 7}},
 		{"panorama_unknown_camera_001_0023", "PANO_0002_1.JPG", FrameInfo{"panorama", "001_0023", 2}},
+		{"2026/08/timelapse/PP-101_001_0275", "TIMELAPSE_0007.DNG", FrameInfo{"timelapse", "001_0275", 7}},
+		{"2026/08/panorama/PP-101_001_0295", "PANO_0002_1.JPG", FrameInfo{"panorama", "001_0295", 2}},
+		{"PP-101_001_0275", "TIMELAPSE_0007.DNG", FrameInfo{}},
 		{"001_0189", "TIMELAPSE_0001.XMP", FrameInfo{}},
 		{"001_0189", "TIMELAPSE_0001.MP4", FrameInfo{}},
 		{"DJI_001", "DJI_20260801120000_0011_D.JPG", FrameInfo{}},
@@ -156,12 +170,17 @@ func TestFlatFrame(t *testing.T) {
 
 func TestIsFrameSetFolder(t *testing.T) {
 	for folder, want := range map[string]bool{
-		"001_0189":                        true,
-		"timelapse_DJI-Pocket-3_001_0189": true,
-		"panorama_FC_3582_001_0023":       true,
-		"08":                              false,
-		"timelapse_favourites":            false,
-		"2026-08-10_DJI":                  false,
+		"001_0189":                          true,
+		"timelapse_DJI-Pocket-3_001_0189":   true,
+		"panorama_FC_3582_001_0023":         true,
+		"2026/08/timelapse/PP-101_001_0275": true,
+		"2026/08/panorama/PP-101_001_0295":  true,
+		"PP-101_001_0275":                   false,
+		"2026/08/photos/PP-101_001_0275":    false,
+		"2026/08/timelapse/_001_0275":       false,
+		"08":                                false,
+		"timelapse_favourites":              false,
+		"2026-08-10_DJI":                    false,
 	} {
 		if got := IsFrameSetFolder(folder); got != want {
 			t.Errorf("IsFrameSetFolder(%q) = %v, want %v", folder, got, want)
@@ -172,14 +191,22 @@ func TestIsFrameSetFolder(t *testing.T) {
 func TestRenderPathKeepingSetFolder(t *testing.T) {
 	capturedAt := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
-		name, tpl, folder, file, want string
+		name, tpl, folder, sourceDir, file, want string
 	}{
 		{
 			name:   "filed timelapse with media_type",
 			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
 			folder: "timelapse_PP-101_001_0275",
 			file:   "TIMELAPSE_0001.DNG",
-			want:   "2026/08/timelapse/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+			want:   "2026/08/timelapse/PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:      "unprefixed timelapse without media_type",
+			tpl:       "{yyyy}/{mm}/{original_name}",
+			folder:    "PP-101_001_0275",
+			sourceDir: "2026/08/timelapse/PP-101_001_0275",
+			file:      "TIMELAPSE_0001.DNG",
+			want:      "2026/08/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
 		},
 		{
 			name:   "filed panorama without media_type",
@@ -200,7 +227,7 @@ func TestRenderPathKeepingSetFolder(t *testing.T) {
 			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
 			folder: "001_0189",
 			file:   "TIMELAPSE_0001.JPG",
-			want:   "2026/08/timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+			want:   "2026/08/timelapse/DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
 		},
 		{
 			name:   "regular photo",
@@ -216,9 +243,86 @@ func TestRenderPathKeepingSetFolder(t *testing.T) {
 				CameraModel:  "DJI-Pocket-3",
 				OriginalName: tc.file,
 				SourceFolder: tc.folder,
+				SourceDir:    tc.sourceDir,
 			})
 			if got != tc.want {
 				t.Errorf("RenderPathKeepingSetFolder(%q, %q/%q) = %q, want %q", tc.tpl, tc.folder, tc.file, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderPathMediaTypeFolder(t *testing.T) {
+	capturedAt := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, tpl, folder, file, want string
+	}{
+		{
+			name:   "timelapse nested media_type",
+			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
+			folder: "001_0275",
+			file:   "TIMELAPSE_0001.DNG",
+			want:   "2026/08/timelapse/PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:   "panorama nested media_type",
+			tpl:    "{yyyy}/{mm}/{media_type}/{original_name}",
+			folder: "001_0295",
+			file:   "PANO_0001.DNG",
+			want:   "2026/08/panorama/PP-101_001_0295/PANO_0001.DNG",
+		},
+		{
+			name:   "timelapse leading media_type",
+			tpl:    "{media_type}/{yyyy}/{original_name}",
+			folder: "001_0275",
+			file:   "TIMELAPSE_0001.DNG",
+			want:   "timelapse/2026/PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:   "panorama leading media_type",
+			tpl:    "{media_type}/{yyyy}/{original_name}",
+			folder: "001_0295",
+			file:   "PANO_0001.DNG",
+			want:   "panorama/2026/PP-101_001_0295/PANO_0001.DNG",
+		},
+		{
+			name:   "timelapse without media_type",
+			tpl:    "{yyyy}/{mm}/{original_name}",
+			folder: "001_0275",
+			file:   "TIMELAPSE_0001.DNG",
+			want:   "2026/08/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:   "panorama without media_type",
+			tpl:    "{yyyy}/{mm}/{original_name}",
+			folder: "001_0295",
+			file:   "PANO_0001.DNG",
+			want:   "2026/08/panorama_PP-101_001_0295/PANO_0001.DNG",
+		},
+		{
+			name:   "timelapse mixed media_type segment",
+			tpl:    "{yyyy}-{media_type}/{original_name}",
+			folder: "001_0275",
+			file:   "TIMELAPSE_0001.DNG",
+			want:   "2026-timelapse/timelapse_PP-101_001_0275/TIMELAPSE_0001.DNG",
+		},
+		{
+			name:   "panorama mixed media_type segment",
+			tpl:    "{yyyy}-{media_type}/{original_name}",
+			folder: "001_0295",
+			file:   "PANO_0001.DNG",
+			want:   "2026-panorama/panorama_PP-101_001_0295/PANO_0001.DNG",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := RenderPath(tc.tpl, TemplateVars{
+				CapturedAt:   capturedAt,
+				CameraModel:  "PP-101",
+				OriginalName: tc.file,
+				SourceFolder: tc.folder,
+			})
+			if got != tc.want {
+				t.Errorf("RenderPath(%q, %s/%s) = %q, want %q", tc.tpl, tc.folder, tc.file, got, tc.want)
 			}
 		})
 	}

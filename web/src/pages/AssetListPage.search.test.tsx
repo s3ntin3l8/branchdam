@@ -185,6 +185,30 @@ describe("AssetListPage search and sort", () => {
     expect(params.hdr).toBeUndefined();
   });
 
+  it("writes colorProfile to the URL, shows the active chip, and restores/ignores URL values", async () => {
+    renderWithLocation("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    await userEvent.selectOptions(screen.getByLabelText("Colour profile"), "log");
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ colorProfile: "log", offset: 0 }))
+    );
+    expect(currentParams().get("colorProfile")).toBe("log");
+    expect(screen.getByText("Colour profile: Log (needs LUT)")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Colour profile"), "");
+    await waitFor(() => expect(currentParams().has("colorProfile")).toBe(false));
+  });
+
+  it("ignores an invalid colorProfile in the URL", async () => {
+    renderAt("/assets?colorProfile=flog");
+    await screen.findByText("/scratch/photo1.jpg");
+    const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
+    expect(params.colorProfile).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+  });
+
   it("sends the search box to the server as q (debounced) and resets to page 1", async () => {
     renderAt("/assets?page=3");
     await screen.findByText("/scratch/photo1.jpg");
