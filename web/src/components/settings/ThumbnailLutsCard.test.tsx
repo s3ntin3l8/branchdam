@@ -44,7 +44,7 @@ describe("ThumbnailLutsCard", () => {
     expect(screen.getByText(/never to the original file/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /DJI Downloads/i })).toHaveAttribute(
       "href",
-      expect.stringContaining("dji.com"),
+      "https://www.dji.com/mobile/downloads/softwares/dlog-m-to-rec709-lut",
     );
   });
 

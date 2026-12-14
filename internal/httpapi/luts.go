@@ -153,7 +153,7 @@ func (s *Server) handlePutSettingsLUT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st, replaced, err := s.thumbs.SaveLUT(profile, data)
+	staged, err := s.thumbs.StageSaveLUT(profile, data)
 	if err != nil {
 		if errors.Is(err, thumbs.ErrInvalidLUT) {
 			writeProblemDetail(w, http.StatusUnprocessableEntity, err.Error())
@@ -164,15 +164,18 @@ func (s *Server) handlePutSettingsLUT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	st := staged.Status
 	if err := s.requeueLUTProfileAndAudit(ctx, profile, audit.EventLUTUploaded, map[string]any{
 		"fileName":  st.FileName,
 		"sizeBytes": st.SizeBytes,
-		"replaced":  replaced,
+		"replaced":  staged.Replaced,
 	}); err != nil {
+		staged.Rollback()
 		s.log.Error("requeue LUT nodes", "profile", sanitizeForLog(profile), "err", sanitizeForLog(err.Error()))
 		writeProblemDetail(w, http.StatusInternalServerError, "could not requeue thumbnails")
 		return
 	}
+	staged.Commit()
 	s.hub.Broadcast()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -194,7 +197,7 @@ func (s *Server) handleDeleteSettingsLUT(ctx context.Context, in *DeleteLUTInput
 	if s.audit == nil {
 		return nil, huma.Error503ServiceUnavailable("LUT removal requires an audit service")
 	}
-	removed, err := s.thumbs.RemoveLUT(in.Profile)
+	staged, removed, err := s.thumbs.StageRemoveLUT(in.Profile)
 	if err != nil {
 		s.log.Error("remove LUT", "profile", sanitizeForLog(in.Profile), "err", sanitizeForLog(err.Error()))
 		return nil, huma.Error500InternalServerError("could not remove LUT")
@@ -204,9 +207,11 @@ func (s *Server) handleDeleteSettingsLUT(ctx context.Context, in *DeleteLUTInput
 	}
 
 	if err := s.requeueLUTProfileAndAudit(ctx, in.Profile, audit.EventLUTRemoved, map[string]any{}); err != nil {
+		staged.Rollback()
 		s.log.Error("requeue LUT nodes after delete", "profile", sanitizeForLog(in.Profile), "err", sanitizeForLog(err.Error()))
 		return nil, huma.Error500InternalServerError("could not requeue thumbnails")
 	}
+	staged.Commit()
 	s.hub.Broadcast()
 
 	return &DeleteLUTOutput{

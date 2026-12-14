@@ -76,7 +76,7 @@ func ValidateCubeLUT(data []byte) error {
 		domainMax = [3]float64{1, 1, 1}
 	)
 
-	text := string(data)
+	text := strings.TrimPrefix(string(data), "\uFEFF")
 	for lineNo, rawLine := range strings.Split(text, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -116,6 +116,15 @@ func ValidateCubeLUT(data []byte) error {
 				return fmt.Errorf("%w: invalid DOMAIN_MAX on line %d", ErrInvalidLUT, lineNo+1)
 			}
 			domainMax = vals
+		case "LUT_3D_INPUT_RANGE":
+			if len(fields) != 3 {
+				return fmt.Errorf("%w: invalid LUT_3D_INPUT_RANGE on line %d", ErrInvalidLUT, lineNo+1)
+			}
+			minV, err1 := parseFiniteFloat(fields[1])
+			maxV, err2 := parseFiniteFloat(fields[2])
+			if err1 != nil || err2 != nil || !(minV < maxV) {
+				return fmt.Errorf("%w: invalid LUT_3D_INPUT_RANGE on line %d", ErrInvalidLUT, lineNo+1)
+			}
 		default:
 			if !hasSize {
 				return fmt.Errorf("%w: unexpected entry %q before LUT_3D_SIZE on line %d", ErrInvalidLUT, fields[0], lineNo+1)
@@ -146,15 +155,23 @@ func ValidateCubeLUT(data []byte) error {
 	return nil
 }
 
+func parseFiniteFloat(s string) (float64, error) {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, errors.New("invalid float")
+	}
+	return v, nil
+}
+
 func parseTriple(fields []string) ([3]float64, error) {
 	var out [3]float64
 	if len(fields) != 3 {
 		return out, errors.New("expected 3 numbers")
 	}
 	for i := range 3 {
-		v, err := strconv.ParseFloat(fields[i], 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-			return out, errors.New("invalid float")
+		v, err := parseFiniteFloat(fields[i])
+		if err != nil {
+			return out, err
 		}
 		out[i] = v
 	}
@@ -206,76 +223,207 @@ func (c *Cache) ListLUTs() []LUTStatus {
 	return out
 }
 
-// SaveLUT validates and atomically stores data as <lutDir>/<profile>.cube.
-// It returns the resulting LUTStatus and whether an existing LUT was replaced.
-func (c *Cache) SaveLUT(profile string, data []byte) (LUTStatus, bool, error) {
+// StagedLUTChange represents an on-disk LUT change (save or remove) that can
+// be finalized with Commit or reverted with Rollback if a subsequent database
+// transaction fails.
+type StagedLUTChange struct {
+	Status     LUTStatus
+	Replaced   bool
+	dest       string
+	backupPath string
+	hasBackup  bool
+	isRemove   bool
+	done       bool
+}
+
+// Commit finalizes the staged LUT change by removing any temporary backup file.
+func (s *StagedLUTChange) Commit() {
+	if s == nil || s.done {
+		return
+	}
+	s.done = true
+	if s.backupPath != "" {
+		_ = os.Remove(s.backupPath)
+	}
+}
+
+// Rollback reverts the staged LUT change, restoring the previous file (or
+// removing a newly created one) so disk state matches a rolled-back DB tx.
+func (s *StagedLUTChange) Rollback() {
+	if s == nil || s.done {
+		return
+	}
+	s.done = true
+	if s.isRemove {
+		if s.backupPath != "" {
+			_ = os.Rename(s.backupPath, s.dest)
+		}
+		return
+	}
+	if s.hasBackup {
+		_ = os.Rename(s.backupPath, s.dest)
+		return
+	}
+	_ = os.Remove(s.dest)
+}
+
+// StageSaveLUT validates data and atomically moves it into place as
+// <lutDir>/<profile>.cube while preserving any previous file so Rollback can
+// restore it if a subsequent database transaction fails. Callers must invoke
+// either Commit or Rollback on the returned handle.
+func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, error) {
 	label, ok := SupportedLUTProfile(profile)
 	if !ok {
-		return LUTStatus{}, false, fmt.Errorf("%w: unsupported profile %q", ErrInvalidLUT, profile)
+		return nil, fmt.Errorf("%w: unsupported profile %q", ErrInvalidLUT, profile)
 	}
 	if err := ValidateCubeLUT(data); err != nil {
-		return LUTStatus{}, false, err
+		return nil, err
 	}
 	if c.lutDir == "" {
-		return LUTStatus{}, false, errors.New("thumbs: LUT directory is not configured")
+		return nil, errors.New("thumbs: LUT directory is not configured")
 	}
 	if err := os.MkdirAll(c.lutDir, 0o755); err != nil {
-		return LUTStatus{}, false, fmt.Errorf("thumbs: create LUT dir: %w", err)
+		return nil, fmt.Errorf("thumbs: create LUT dir: %w", err)
 	}
 	fileName := profile + ".cube"
 	dest := filepath.Join(c.lutDir, fileName)
-	_, statErr := os.Stat(dest)
-	replaced := statErr == nil
 
 	tmp, err := os.CreateTemp(c.lutDir, profile+".*.tmp")
 	if err != nil {
-		return LUTStatus{}, false, fmt.Errorf("thumbs: create temp LUT: %w", err)
+		return nil, fmt.Errorf("thumbs: create temp LUT: %w", err)
 	}
 	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return LUTStatus{}, false, fmt.Errorf("thumbs: write temp LUT: %w", err)
+		return nil, fmt.Errorf("thumbs: write temp LUT: %w", err)
 	}
 	if err := tmp.Chmod(0o644); err != nil {
 		_ = tmp.Close()
-		return LUTStatus{}, false, fmt.Errorf("thumbs: chmod temp LUT: %w", err)
+		return nil, fmt.Errorf("thumbs: chmod temp LUT: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return LUTStatus{}, false, fmt.Errorf("thumbs: close temp LUT: %w", err)
+		return nil, fmt.Errorf("thumbs: close temp LUT: %w", err)
 	}
+
+	var (
+		backupPath string
+		hasBackup  bool
+		replaced   bool
+	)
+	if _, statErr := os.Stat(dest); statErr == nil {
+		bak, bakErr := os.CreateTemp(c.lutDir, profile+".*.bak")
+		if bakErr != nil {
+			return nil, fmt.Errorf("thumbs: create backup LUT: %w", bakErr)
+		}
+		backupPath = bak.Name()
+		_ = bak.Close()
+		if err := os.Rename(dest, backupPath); err != nil {
+			_ = os.Remove(backupPath)
+			if !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("thumbs: backup existing LUT: %w", err)
+			}
+			backupPath = ""
+		} else {
+			hasBackup = true
+			replaced = true
+		}
+	}
+
 	if err := os.Rename(tmpPath, dest); err != nil {
-		return LUTStatus{}, false, fmt.Errorf("thumbs: rename LUT into place: %w", err)
+		if hasBackup {
+			_ = os.Rename(backupPath, dest)
+		}
+		return nil, fmt.Errorf("thumbs: rename LUT into place: %w", err)
 	}
+	cleanupTmp = false
+
 	fi, err := os.Stat(dest)
 	if err != nil {
-		return LUTStatus{}, false, fmt.Errorf("thumbs: stat saved LUT: %w", err)
+		if hasBackup {
+			_ = os.Rename(backupPath, dest)
+		} else {
+			_ = os.Remove(dest)
+		}
+		return nil, fmt.Errorf("thumbs: stat saved LUT: %w", err)
 	}
-	return LUTStatus{
-		Profile:    profile,
-		Label:      label,
-		Configured: true,
-		FileName:   fileName,
-		SizeBytes:  fi.Size(),
-		UpdatedAt:  fi.ModTime().Unix(),
-	}, replaced, nil
+	return &StagedLUTChange{
+		Status: LUTStatus{
+			Profile:    profile,
+			Label:      label,
+			Configured: true,
+			FileName:   fileName,
+			SizeBytes:  fi.Size(),
+			UpdatedAt:  fi.ModTime().Unix(),
+		},
+		Replaced:   replaced,
+		dest:       dest,
+		backupPath: backupPath,
+		hasBackup:  hasBackup,
+	}, nil
+}
+
+// SaveLUT validates and atomically stores data as <lutDir>/<profile>.cube.
+// It returns the resulting LUTStatus and whether an existing LUT was replaced.
+func (c *Cache) SaveLUT(profile string, data []byte) (LUTStatus, bool, error) {
+	staged, err := c.StageSaveLUT(profile, data)
+	if err != nil {
+		return LUTStatus{}, false, err
+	}
+	staged.Commit()
+	return staged.Status, staged.Replaced, nil
+}
+
+// StageRemoveLUT moves <lutDir>/<profile>.cube to a temporary backup so
+// Rollback can restore it if a subsequent database transaction fails. Callers
+// must invoke either Commit or Rollback when removed is true.
+func (c *Cache) StageRemoveLUT(profile string) (*StagedLUTChange, bool, error) {
+	if _, ok := SupportedLUTProfile(profile); !ok {
+		return nil, false, fmt.Errorf("%w: unsupported profile %q", ErrInvalidLUT, profile)
+	}
+	if c.lutDir == "" {
+		return nil, false, nil
+	}
+	dest := filepath.Join(c.lutDir, profile+".cube")
+	if _, err := os.Stat(dest); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("thumbs: stat LUT: %w", err)
+	}
+	bak, err := os.CreateTemp(c.lutDir, profile+".*.bak")
+	if err != nil {
+		return nil, false, fmt.Errorf("thumbs: create backup LUT: %w", err)
+	}
+	backupPath := bak.Name()
+	_ = bak.Close()
+	if err := os.Rename(dest, backupPath); err != nil {
+		_ = os.Remove(backupPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("thumbs: remove LUT: %w", err)
+	}
+	return &StagedLUTChange{
+		dest:       dest,
+		backupPath: backupPath,
+		hasBackup:  true,
+		isRemove:   true,
+	}, true, nil
 }
 
 // RemoveLUT deletes <lutDir>/<profile>.cube if present, returning whether a
 // file was removed.
 func (c *Cache) RemoveLUT(profile string) (bool, error) {
-	if _, ok := SupportedLUTProfile(profile); !ok {
-		return false, fmt.Errorf("%w: unsupported profile %q", ErrInvalidLUT, profile)
+	staged, removed, err := c.StageRemoveLUT(profile)
+	if err != nil || !removed {
+		return removed, err
 	}
-	if c.lutDir == "" {
-		return false, nil
-	}
-	err := os.Remove(filepath.Join(c.lutDir, profile+".cube"))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("thumbs: remove LUT: %w", err)
-	}
+	staged.Commit()
 	return true, nil
 }

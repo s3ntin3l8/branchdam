@@ -71,6 +71,26 @@ func TestValidateCubeLUT(t *testing.T) {
 			t.Errorf("err = %v, want ErrInvalidLUT", err)
 		}
 	})
+
+	t.Run("UTF-8 BOM and LUT_3D_INPUT_RANGE", func(t *testing.T) {
+		cube := append([]byte("\xef\xbb\xbfLUT_3D_INPUT_RANGE 0.0 1.0\n"), makeIdentityCube(2)...)
+		if err := ValidateCubeLUT(cube); err != nil {
+			t.Fatalf("ValidateCubeLUT with BOM and LUT_3D_INPUT_RANGE: %v", err)
+		}
+	})
+
+	t.Run("invalid LUT_3D_INPUT_RANGE", func(t *testing.T) {
+		for _, header := range []string{
+			"LUT_3D_INPUT_RANGE 0.0\n",
+			"LUT_3D_INPUT_RANGE 1.0 0.0\n",
+			"LUT_3D_INPUT_RANGE 0.0 nan\n",
+		} {
+			cube := append([]byte(header), makeIdentityCube(2)...)
+			if err := ValidateCubeLUT(cube); !errors.Is(err, ErrInvalidLUT) {
+				t.Errorf("for %q: err = %v, want ErrInvalidLUT", header, err)
+			}
+		}
+	})
 }
 
 func TestCacheLUTLifecycle(t *testing.T) {
@@ -116,5 +136,52 @@ func TestCacheLUTLifecycle(t *testing.T) {
 	}
 	if got := c.lutPath(probe.ColorProfileDLogM); got != "" {
 		t.Errorf("expected empty lutPath after remove, got %q", got)
+	}
+}
+
+func TestCacheLUTStageRollback(t *testing.T) {
+	c := New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	lutDir := filepath.Join(t.TempDir(), "luts")
+	c.SetLUTDir(lutDir)
+
+	first := makeIdentityCube(2)
+	second := append([]byte("# replacement\n"), makeIdentityCube(2)...)
+
+	// Rollback of fresh save removes the file.
+	staged, err := c.StageSaveLUT(probe.ColorProfileDLogM, first)
+	if err != nil {
+		t.Fatalf("StageSaveLUT fresh: %v", err)
+	}
+	staged.Rollback()
+	if got := c.lutPath(probe.ColorProfileDLogM); got != "" {
+		t.Fatalf("expected no LUT after fresh rollback, got %q", got)
+	}
+
+	// Commit fresh save, then stage replace and rollback -> original bytes remain.
+	if _, _, err := c.SaveLUT(probe.ColorProfileDLogM, first); err != nil {
+		t.Fatalf("SaveLUT: %v", err)
+	}
+	stagedReplace, err := c.StageSaveLUT(probe.ColorProfileDLogM, second)
+	if err != nil {
+		t.Fatalf("StageSaveLUT replace: %v", err)
+	}
+	if !stagedReplace.Replaced {
+		t.Error("expected Replaced=true")
+	}
+	stagedReplace.Rollback()
+	gotBytes, err := os.ReadFile(filepath.Join(lutDir, "dlog_m.cube"))
+	if err != nil || !bytes.Equal(gotBytes, first) {
+		t.Fatalf("expected original LUT restored on replace rollback, err=%v", err)
+	}
+
+	// Stage remove and rollback -> original bytes remain.
+	stagedRemove, removed, err := c.StageRemoveLUT(probe.ColorProfileDLogM)
+	if err != nil || !removed {
+		t.Fatalf("StageRemoveLUT: removed=%v err=%v", removed, err)
+	}
+	stagedRemove.Rollback()
+	gotBytes, err = os.ReadFile(filepath.Join(lutDir, "dlog_m.cube"))
+	if err != nil || !bytes.Equal(gotBytes, first) {
+		t.Fatalf("expected original LUT restored on remove rollback, err=%v", err)
 	}
 }

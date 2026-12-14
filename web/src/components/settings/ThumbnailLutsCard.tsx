@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useDeleteSettingsLUT, useSettingsLUTs, useUploadSettingsLUT } from "../../hooks/queries";
 
-const DJI_LUT_DOWNLOAD_URL = "https://www.dji.com/downloads/softwares/transcoding-dlog-m-to-rec709";
+const DJI_LUT_DOWNLOAD_URL = "https://www.dji.com/mobile/downloads/softwares/dlog-m-to-rec709-lut";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
