@@ -120,18 +120,18 @@ describe("asset peek", () => {
 
     it("opens on a click, moves to another item, and closes on a second click", async () => {
       await renderPage([video(1), asset(2)], view);
-      fireEvent.click(clickTarget("clip1.mp4"));
+      fireEvent.click(clickTarget("clip1.mp4"), { detail: 1 });
       expect(screen.getByRole("dialog", { name: "Preview of clip1.mp4" })).toHaveFocus();
       const player = document.querySelector("video")!;
       expect(player.getAttribute("src")).toBe("/api/v1/assets/1/stream");
 
-      fireEvent.click(clickTarget("photo2.jpg"));
+      fireEvent.click(clickTarget("photo2.jpg"), { detail: 1 });
       expect(screen.getAllByRole("dialog")).toHaveLength(1);
       expect(screen.getByRole("dialog", { name: "Preview of photo2.jpg" })).toHaveFocus();
       expect(player).not.toHaveAttribute("src");
       expect(load).toHaveBeenCalled();
 
-      fireEvent.click(clickTarget("photo2.jpg"));
+      fireEvent.click(clickTarget("photo2.jpg"), { detail: 1 });
       expect(peek()).not.toBeInTheDocument();
       expect(view === "grid" ? cell("photo2.jpg") : button("photo2.jpg")).toHaveFocus();
     });
@@ -213,20 +213,26 @@ describe("asset peek", () => {
     expect(await screen.findByText("detail page 1")).toBeInTheDocument();
     unmount2();
 
+    const { unmount: unmount3 } = await renderPage([asset(1)]);
+    fireEvent.click(tileLink("photo1.jpg"), { detail: 1 });
+    fireEvent.click(screen.getByRole("link", { name: "Open details" }));
+    expect(await screen.findByText("detail page 1")).toBeInTheDocument();
+    unmount3();
+
     await renderPage([asset(1)]);
     fireEvent.click(tileLink("photo1.jpg"));
-    fireEvent.click(screen.getByRole("link", { name: "Open details" }));
+    expect(peek()).not.toBeInTheDocument();
     expect(await screen.findByText("detail page 1")).toBeInTheDocument();
   });
 
   it("toggles tiles and range-selects on click once something is selected", async () => {
     await renderPage([asset(1), asset(2), asset(3)]);
     fireEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
-    fireEvent.click(tileLink("photo2.jpg"));
+    fireEvent.click(tileLink("photo2.jpg"), { detail: 1 });
     expect(peek()).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Select photo2.jpg" })).toBeChecked();
 
-    fireEvent.click(tileLink("photo3.jpg"), { shiftKey: true });
+    fireEvent.click(tileLink("photo3.jpg"), { detail: 1, shiftKey: true });
     expect(peek()).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Select photo3.jpg" })).toBeChecked();
   });

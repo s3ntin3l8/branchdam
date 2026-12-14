@@ -233,7 +233,8 @@ export default function AssetGrid({
                     selecting={someSelected}
                     onToggle={toggle}
                     onShiftClick={shiftClick}
-                    onOpen={savePosition}
+                    beforeNavigate={savePosition}
+                    onOpenAsset={onOpen}
                   />
                 );
               })}
@@ -270,18 +271,32 @@ interface TileProps {
   locked: boolean;
   selecting: boolean;
   onToggle: (id: number) => void;
-  onOpen: () => void;
+  beforeNavigate: () => void;
+  onOpenAsset: (id: number) => void;
   onShiftClick?: (id: number) => void;
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
   cell?: { column: number; tabStop: boolean };
 }
 
-export function Tile({ asset: a, tile, left, top, selected, selectable, locked, selecting, onToggle, onOpen, onShiftClick, cell }: TileProps) {
+export function Tile({
+  asset: a,
+  tile,
+  left,
+  top,
+  selected,
+  selectable,
+  locked,
+  selecting,
+  onToggle,
+  beforeNavigate,
+  onOpenAsset,
+  onShiftClick,
+  cell,
+}: TileProps) {
   const infoId = `asset-tile-${a.id}-info`;
   const peek = usePeekTrigger(a);
   const assetLink = useAssetLink();
-  const navigate = useNavigate();
   const match =
     a.smartMatch && isVideo(a)
       ? `match at ${formatMediaTime(a.smartMatch.frameMs)}`
@@ -308,8 +323,8 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
       if (selectable) onToggle(a.id);
       return;
     }
-    if (!peek) {
-      onOpen();
+    if (!peek || e.detail === 0) {
+      beforeNavigate();
       return;
     }
     e.preventDefault();
@@ -320,9 +335,7 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
 
   const onDoubleClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    onOpen();
-    const { to, state } = assetLink(a.id);
-    void navigate(to, { state });
+    onOpenAsset(a.id);
   };
 
   const content = (
