@@ -867,7 +867,13 @@ downsampled flight track (at most one point per second) in `node_tracks`
 metadata on the video node in `node_metadata` (`source` `internal`,
 `DJISRT:MaxAltRel`, `DJISRT:MaxAltAbs`, `DJISRT:DistanceM`, `DJISRT:BBox`,
 plus `DJISRT:ISO`, `DJISRT:Shutter` and `DJISRT:FNum` from the max-altitude
-frame when present). `GET /api/v1/assets/{id}/track` serves the track as
+frame when present). For any video with a `djmd` data stream (including
+cameras that write no `.srt`, such as the Osmo Pocket 3 and Osmo Action 4),
+`internal/probe` also reads the per-frame metadata via `exiftool -ee3` and
+summarizes clip medians into `node_metadata` (`source` `internal`, written
+only when present): `DJI:ISO`, `DJI:ISORange` (`min-max` when min and max
+differ), `DJI:ShutterSpeed` (`1/N` exposure time), `DJI:ColorTemperature`,
+and `DJI:FNumber`. These sit beside `DJISRT:*` and do not replace them. `GET /api/v1/assets/{id}/track` serves the track as
 GeoJSON. `GET /api/v1/locations/points` reports `hasTrack` for individual
 asset pins based on whether `node_tracks` has rows for that asset. Cluster
 points report `false`. It also accepts the asset list's filter parameters
