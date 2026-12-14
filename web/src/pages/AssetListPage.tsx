@@ -1961,6 +1961,9 @@ function AssetList() {
           selectAllMatching={selectAllMatching}
           canSelect={canSelect}
           onToggle={toggleRow}
+          onSelectRange={selectRange}
+          onClearSelection={clearSelection}
+          onSelectAllMatching={!trashView && allowSelectAllMatching ? selectAllMatchingAssets : undefined}
           sectionIds={sectionIds}
           busySection={busySection}
           onSelectSection={(group, select) => void selectSection(group, select)}

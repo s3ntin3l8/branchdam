@@ -347,25 +347,23 @@ means everything that matches, not only the loaded tiles. A checkbox toggles a
 tile; once something is selected, a click on a tile toggles it instead of
 opening it.
 
-With Sections set to None (or in relevance order, which has no sections), a
-shift-click on a tile or its checkbox selects the range from the anchor to
-it, in list order. The anchor is the last tile that was clicked or toggled; a
-range from the same anchor replaces the one before it and leaves the rest of
-the selection alone. Assets that can't be selected are skipped, and nothing
-changes while "select all matching" is on.
+A shift-click on a tile or its checkbox selects the range from the anchor to
+that tile in list order in both the flat and sectioned grids, crossing
+section boundaries. The anchor is the last tile that was clicked or toggled.
+A range from the same anchor replaces the previous range and leaves the rest
+of the selection alone. Assets that can't be selected are skipped, and
+nothing changes while "select all matching" is on.
 
 ### Keyboard
 
-What follows, and the screen reader roles below, apply to the grid without
-sections; the sectioned grid doesn't have them yet (#1081).
-
 The grid is one tab stop: Tab enters the last focused tile, or the first. The
-focused tile has a focus ring and shows what it shows on hover.
+focused tile has a focus ring and shows the same details as on hover. Section
+Select and Deselect buttons have their own tab stops before the tile grid.
 
 | Key | Action |
 |---|---|
-| Left, Right | Previous or next tile in list order, across rows |
-| Up, Down | The tile in the row above or below whose horizontal centre is nearest |
+| Left, Right | Previous or next tile in list order, across rows and sections |
+| Up, Down | The tile in the row above or below whose horizontal centre is nearest, across sections |
 | Home, End | First or last loaded tile |
 | PageUp, PageDown | One screen up or down |
 | Space | Select or deselect the focused tile |
@@ -375,11 +373,16 @@ focused tile has a focus ring and shows what it shows on hover.
 | P | Open or close the peek |
 | Escape | Close the peek; else clear the selection |
 
-Moving the focus scrolls the tile into view and loads more at the end. A range
-that reaches past the last loaded tile selects only loaded assets, and the
-bulk bar says so. Where "select all matching" isn't offered (the trash, a
-collection with hand-picked assets), Ctrl/Cmd+A selects the loaded assets,
-with the same note while there are more.
+Moving the focus scrolls the tile into view. If the destination is unloaded
+in the sectioned grid, the current tile keeps focus until the destination
+loads. End focuses the last loaded tile and requests more at the end.
+
+Shift with a navigation key also selects across section boundaries in list
+order. A range that includes unloaded tiles selects only loaded
+assets and shows the note “Only loaded assets are selected.” in the bulk bar.
+Where "select all matching" isn't offered (the trash, a collection with
+hand-picked assets), Ctrl/Cmd+A selects the loaded assets, with the same note
+while there are more.
 
 ### Screen readers
 
@@ -390,11 +393,11 @@ order. A cell's accessible name is the file name, capture time and selection
 state; its description adds what the name leaves out (quality score, problem
 markers, frame set badge, companion count, duration and match text). The
 focused tile's row stays mounted however far the grid is scrolled, so the
-focus survives.
+focus survives. In a sectioned grid, the tile rows are grouped by section.
+The section headings and selection buttons sit outside the grid.
 
 ### Planned
 
-- Keyboard navigation and shift-click ranges in the sectioned grid (#1081).
 - Grouping by person, later. No grouping by collection: a collection is a
   saved filter, so grouping by it would run every filter per asset and repeat
   assets across sections.

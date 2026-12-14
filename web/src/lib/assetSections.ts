@@ -1,5 +1,6 @@
 // The asset grid's sections (docs/asset-list.md, "Sections").
 import type { AssetGroup, AssetGroupBy } from "../api/types";
+import { navigateGrid, type NavKey, type NavTarget } from "./gridNavigation";
 import { clampAspect, DEFAULT_ASPECT, justifiedLayout, squareLayout, type LayoutTile } from "./justifiedLayout";
 
 export type SectionsChoice = AssetGroupBy | "none";
@@ -66,6 +67,7 @@ export interface SectionBox {
   top: number;
   // Header and rows.
   height: number;
+  rowOffset: number;
   rows: SectionRow[];
 }
 
@@ -89,10 +91,14 @@ export function averageAspect(items: Iterable<{ displayWidth?: number; displayHe
   return count ? sum / count : DEFAULT_ASPECT;
 }
 
-// The placed rows of one section; height is theirs, without the header.
-interface SectionLayout {
-  signature: string;
+interface RowMetrics {
   height: number;
+  rowCount: number;
+}
+
+// The placed rows of one section; height is theirs, without the header.
+interface SectionLayout extends RowMetrics {
+  signature: string;
   readonly rows: SectionRow[];
 }
 
@@ -112,25 +118,29 @@ const rowsHeight = (rows: SectionRow[]) => {
   return last ? last.top + last.tiles[0].height : 0;
 };
 
-// uniformHeights gives the height justifiedLayout would give count tiles of one
-// shape, without placing them all: its rows then repeat, so only one of them
-// and the end of a section are laid out, once for all sections.
-function uniformHeights(aspect: number, width: number, rowHeight: number, gap: number): (count: number) => number {
+// Uniform rows repeat, so height and row count can be calculated from one
+// repeated row and the tail of each section, without placing all its tiles.
+function uniformMetrics(aspect: number, width: number, rowHeight: number, gap: number): (count: number) => RowMetrics {
   const layout = (n: number) => justifiedLayout(Array.from({ length: n }, () => ({ aspect })), width, rowHeight, gap);
-  const heights = new Map<number, number>();
-  const heightOf = (n: number) => {
-    let height = heights.get(n);
-    if (height === undefined) heights.set(n, (height = rowsHeight(stackRows(layout(n), gap))));
-    return height;
+  const metrics = new Map<number, RowMetrics>();
+  const metricsOf = (n: number) => {
+    let result = metrics.get(n);
+    if (result === undefined) {
+      const rows = stackRows(layout(n), gap);
+      result = { height: rowsHeight(rows), rowCount: rows.length };
+      metrics.set(n, result);
+    }
+    return result;
   };
   // More tiles than one row takes.
   const sample = Math.ceil(width / (rowHeight * clampAspect(aspect))) + 2;
   let row: LayoutTile[] | undefined;
   return (count) => {
-    if (count <= 2 * sample) return heightOf(count);
+    if (count <= 2 * sample) return metricsOf(count);
     row ??= layout(sample)[0];
     const repeats = Math.floor((count - sample) / row.length);
-    return repeats * (row[0].height + gap) + heightOf(count - repeats * row.length);
+    const tail = metricsOf(count - repeats * row.length);
+    return { height: repeats * (row[0].height + gap) + tail.height, rowCount: repeats + tail.rowCount };
   };
 }
 
@@ -144,12 +154,13 @@ export function layoutSections(
   assets: ReadonlyMap<number, { displayWidth?: number; displayHeight?: number }>,
   shape: SectionShape,
   cache: SectionCache,
-): { boxes: SectionBox[]; height: number } {
+): { boxes: SectionBox[]; height: number; rowCount: number } {
   const boxes: SectionBox[] = [];
   let top = 0;
-  if (shape.width <= 0) return { boxes, height: 0 };
+  let rowCount = 0;
+  if (shape.width <= 0) return { boxes, height: 0, rowCount };
   const { width, small, rowHeight, aspect, gap, smallColumns } = shape;
-  const estimate = uniformHeights(aspect, width, rowHeight, gap);
+  const estimate = uniformMetrics(aspect, width, rowHeight, gap);
   for (const group of groups) {
     const aspects: number[] = [];
     let loaded = "";
@@ -177,15 +188,18 @@ export function layoutSections(
               ),
           gap,
         ));
-      let height: number;
-      if (loaded) height = rowsHeight(place());
-      else if (small) {
+      let metrics: RowMetrics;
+      if (loaded) {
+        const placed = place();
+        metrics = { height: rowsHeight(placed), rowCount: placed.length };
+      } else if (small) {
         const size = (width - gap * (smallColumns - 1)) / smallColumns;
-        height = size > 0 ? Math.max(0, Math.ceil(group.count / smallColumns) * (size + gap) - gap) : 0;
-      } else height = estimate(group.count);
+        const rowCount = size > 0 ? Math.ceil(group.count / smallColumns) : 0;
+        metrics = { height: Math.max(0, rowCount * (size + gap) - gap), rowCount };
+      } else metrics = estimate(group.count);
       entry = {
         signature,
-        height,
+        ...metrics,
         get rows() {
           return place();
         },
@@ -198,13 +212,15 @@ export function layoutSections(
       group,
       top,
       height,
+      rowOffset: rowCount,
       get rows() {
         return laid.rows;
       },
     });
     top += height + SECTION_SPACING;
+    rowCount += laid.rowCount;
   }
-  return { boxes, height: Math.max(0, top - SECTION_SPACING) };
+  return { boxes, height: Math.max(0, top - SECTION_SPACING), rowCount };
 }
 
 // lastAtOrBefore is the index of the last entry starting at or before y, in
@@ -218,6 +234,41 @@ export function lastAtOrBefore<T>(entries: T[], y: number, start: (entry: T) => 
     else high = mid - 1;
   }
   return low;
+}
+
+// Navigation only needs rows around the current tile. Reading every box's
+// rows would materialize the estimated layouts of all unloaded sections.
+export function navigateSectionRows(
+  boxes: SectionBox[],
+  gap: number,
+  index: number,
+  key: Extract<NavKey, "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown">,
+  pageHeight: number,
+): NavTarget {
+  const section = lastAtOrBefore(boxes, index, (box) => box.group.offset);
+  const box = boxes[section];
+  if (!box?.rows.length) return { index, pastEnd: false };
+
+  const up = key === "ArrowUp" || key === "PageUp";
+  const page = key === "PageUp" || key === "PageDown";
+  const row = box.rows[lastAtOrBefore(box.rows, index - box.group.offset, (row) => row.tiles[0].index)];
+  const top = box.top + SECTION_HEADER_HEIGHT + row.top;
+  const from = top - (up && page ? pageHeight : 0);
+  const to = top + (!up && page ? pageHeight : 0);
+  // One neighboring section and row on either side allow a move of at
+  // least one row, even across a header or when a row is taller than a page.
+  const first = Math.max(0, lastAtOrBefore(boxes, from, (box) => box.top) - 1);
+  const last = Math.min(boxes.length - 1, lastAtOrBefore(boxes, to, (box) => box.top) + 1);
+  const rows = boxes.slice(first, last + 1).flatMap((box) => {
+    const rowStart = box.top + SECTION_HEADER_HEIGHT;
+    const start = Math.max(0, lastAtOrBefore(box.rows, from, (row) => rowStart + row.top) - 1);
+    const end = lastAtOrBefore(box.rows, to, (row) => rowStart + row.top) + 1;
+    return box.rows.slice(start, end + 1).map((row) => ({
+      top: rowStart + row.top,
+      tiles: row.tiles.map((tile) => ({ ...tile, index: box.group.offset + tile.index })),
+    }));
+  });
+  return { index: navigateGrid(rows, gap, index, key, pageHeight).index, pastEnd: false };
 }
 
 // A place in the sectioned grid that survives a relayout: a section, the

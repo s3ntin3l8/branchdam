@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useNavigate } from "react-router";
 import type { Asset, AssetGroup, AssetGroupBy } from "../api/types";
 import type { SectionRange } from "../hooks/queries";
 import {
@@ -8,6 +9,7 @@ import {
   isDateGroup,
   lastAtOrBefore,
   layoutSections,
+  navigateSectionRows,
   SECTION_HEADER_HEIGHT,
   sectionIdsKey,
   sectionName,
@@ -16,6 +18,7 @@ import {
   type SectionBox,
   type SectionCache,
 } from "../lib/assetSections";
+import { useGridKeyboard } from "../hooks/useGridKeyboard";
 import { scrollParentOf } from "../lib/scrollParent";
 import { GAP, scrolledPast, SMALL_SCREEN_COLUMNS, useGridSize, useViewRange } from "../hooks/useGridWindow";
 import { Tile } from "./AssetGrid";
@@ -40,6 +43,9 @@ interface AssetSectionGridProps {
   selectAllMatching: boolean;
   canSelect: (a: Asset) => boolean;
   onToggle: (id: number) => void;
+  onSelectRange: (add: number[], remove: number[], truncated?: boolean) => void;
+  onClearSelection: () => void;
+  onSelectAllMatching?: () => void;
   // The ids of the sections whose assets have been read for selection.
   sectionIds: ReadonlyMap<string, number[]>;
   busySection: string | null;
@@ -67,6 +73,9 @@ export default function AssetSectionGrid({
   selectAllMatching,
   canSelect,
   onToggle,
+  onSelectRange,
+  onClearSelection,
+  onSelectAllMatching,
   sectionIds,
   busySection,
   onSelectSection,
@@ -84,7 +93,7 @@ export default function AssetSectionGrid({
   const [aspect, setAspect] = useState<number>();
   if (aspect === undefined && assets.size > 0) setAspect(averageAspect(assets.values()));
 
-  const { boxes, height } = useMemo(
+  const { boxes, height, rowCount } = useMemo(
     () =>
       layoutSections(
         groups,
@@ -210,23 +219,88 @@ export default function AssetSectionGrid({
     [savePosition, readView],
   );
 
+  const lastGroup = groups.at(-1);
+  const assetCount = lastGroup ? lastGroup.offset + lastGroup.count : 0;
+  const { listedAssets, firstLoaded, lastLoaded } = useMemo(() => {
+    const listedAssets = new Map<number, Asset>();
+    let firstLoaded = assetCount;
+    let lastLoaded = -1;
+    for (const [index, asset] of assets) {
+      // A chunk can include assets past the last group the server returned.
+      if (index >= assetCount) continue;
+      listedAssets.set(index, asset);
+      firstLoaded = Math.min(firstLoaded, index);
+      lastLoaded = Math.max(lastLoaded, index);
+    }
+    return { listedAssets, firstLoaded, lastLoaded };
+  }, [assets, assetCount]);
+
+  const navigate = useNavigate();
+  const { tabStopId, focusedIndex, requestedIndex, toggle, shiftClick, gridProps } = useGridKeyboard({
+    gridRef,
+    assets: listedAssets,
+    assetCount,
+    getTarget: (index, key, pageHeight) => {
+      switch (key) {
+        case "ArrowLeft":
+          return { index: Math.max(0, index - 1), pastEnd: false };
+        case "ArrowRight":
+          return { index: Math.min(assetCount - 1, index + 1), pastEnd: false };
+        case "Home":
+          return { index: firstLoaded, pastEnd: false };
+        case "End":
+          return {
+            index: lastLoaded,
+            pastEnd: true,
+            loadIndex: lastLoaded + 1 < assetCount ? lastLoaded + 1 : undefined,
+          };
+        default:
+          return navigateSectionRows(boxes, GAP, index, key, pageHeight);
+      }
+    },
+    selectedIds,
+    selectAllMatching,
+    canSelect,
+    onToggle,
+    onSelectRange,
+    onClearSelection,
+    onSelectAllMatching,
+    onOpen: (id) => {
+      savePosition();
+      void navigate(`/assets/${id}`);
+    },
+    // hasMore describes the server's section limit for selection notes.
+    // Keyboard paging within the listed sections uses requestedIndex.
+    hasMore: truncated,
+  });
+
   const mounted = boxes.filter((b) => b.top + b.height >= range.top && b.top <= range.bottom);
+  const inWindow = (box: SectionBox, top: number, height: number) => {
+    const y = box.top + SECTION_HEADER_HEIGHT + top;
+    return y + height >= range.top && y <= range.bottom;
+  };
   const mountedRows = mounted.map((box) => ({
     box,
-    rows: box.rows.filter((row) => {
-      const top = box.top + SECTION_HEADER_HEIGHT + row.top;
-      return top + row.tiles[0].height >= range.top && top <= range.bottom;
-    }),
+    rows: box.rows.filter((row) => inWindow(box, row.top, row.tiles[0].height)),
   }));
 
-  const wantKey = mountedRows
+  const boxAt = (position: number) => {
+    const box = boxes[lastAtOrBefore(boxes, position, (b) => b.group.offset)];
+    return box && position >= box.group.offset && position < box.group.offset + box.group.count ? box : undefined;
+  };
+  const requestBox = requestedIndex === undefined ? undefined : boxAt(requestedIndex);
+  const wanted = mountedRows
     .filter(({ rows }) => rows.length > 0)
     .map(({ box, rows }) => {
       const tiles = rows.at(-1)!.tiles;
       const { offset, count } = box.group;
       return `${offset}:${offset + count}:${offset + rows[0].tiles[0].index}:${offset + tiles[tiles.length - 1].index}`;
-    })
-    .join();
+    });
+  if (requestBox && requestedIndex !== undefined) {
+    const { offset, count } = requestBox.group;
+    wanted.push(`${offset}:${offset + count}:${requestedIndex}:${requestedIndex}`);
+  }
+  const wantKey = wanted.join();
   useEffect(() => {
     if (!wantKey) return;
     onWant(
@@ -236,6 +310,35 @@ export default function AssetSectionGrid({
       }),
     );
   }, [wantKey, onWant]);
+
+  const rendered = new Map(mountedRows.map(({ box, rows }) => [box, new Set(rows)]));
+  const pin = (position: number) => {
+    const box = boxAt(position);
+    if (!box?.rows.length) return;
+    const row = box.rows[lastAtOrBefore(box.rows, position - box.group.offset, (r) => r.tiles[0].index)];
+    if (!rendered.has(box)) rendered.set(box, new Set());
+    rendered.get(box)!.add(row);
+  };
+  // Keep the focused row through scrolling and mount a requested destination
+  // as soon as its chunk arrives, even outside the viewport.
+  if (focusedIndex !== undefined) pin(focusedIndex);
+
+  const renderedSections = [...rendered]
+    .sort(([a], [b]) => a.top - b.top)
+    .map(([box, rows]) => ({
+      box,
+      rows: [...rows].sort((a, b) => a.top - b.top).map((row) => ({
+        row,
+        rowIndex: box.rowOffset + lastAtOrBefore(box.rows, row.top, (r) => r.top) + 1,
+        loaded: row.tiles.some((tile) => assets.has(box.group.offset + tile.index)),
+      })),
+    }));
+  const hasRows = renderedSections.some(({ rows }) => rows.some(({ loaded }) => loaded));
+  const tabStopMounted =
+    tabStopId !== undefined &&
+    renderedSections.some(({ box, rows }) =>
+      rows.some(({ row }) => row.tiles.some((tile) => assets.get(box.group.offset + tile.index)?.id === tabStopId)),
+    );
 
   const someSelected = selectAllMatching || selectedIds.size > 0;
 
@@ -260,76 +363,117 @@ export default function AssetSectionGrid({
   return (
     <div data-peek-list>
       <div className="flex items-start gap-2">
-        {/* The browser's own scroll anchoring would correct the same shift twice. */}
-        <div ref={gridRef} className="relative min-w-0 flex-1 [overflow-anchor:none]" style={{ height }}>
-          {mountedRows.map(({ box, rows }) => {
-            const { group } = box;
-            const selected = isSelected(box);
-            const name = sectionName(groupBy, group);
-            const action = selected ? "Deselect" : "Select";
-            return (
-              <section
-                key={group.key}
-                aria-label={name}
-                className="absolute inset-x-0"
-                style={{ top: box.top, height: box.height }}
-              >
-                <div
-                  className="sticky z-[5] flex items-center justify-between gap-3 bg-neutral-950 text-sm"
-                  style={{ top: stickyTop, height: SECTION_HEADER_HEIGHT }}
-                >
-                  <h2 className="truncate font-medium text-neutral-200">{sectionTitle(groupBy, group)}</h2>
-                  <button
-                    type="button"
-                    aria-label={`${action} ${name}`}
-                    onClick={() => onSelectSection(group, !selected)}
-                    disabled={selectAllMatching || busySection !== null}
-                    title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
-                    className="shrink-0 rounded px-2 py-1 text-xs text-indigo-400 hover:underline disabled:opacity-50"
+        {/* The browser's scroll anchoring would correct the same shift twice. */}
+        <div className="relative min-w-0 flex-1 [overflow-anchor:none]">
+          {/* Section buttons have their own tab stops outside the tile grid. */}
+          <div className="pointer-events-none absolute inset-0">
+            {mounted.map((box) => {
+              const { group } = box;
+              const selected = isSelected(box);
+              const name = sectionName(groupBy, group);
+              const action = selected ? "Deselect" : "Select";
+              return (
+                <div key={group.key} className="absolute inset-x-0" style={{ top: box.top, height: box.height }}>
+                  <div
+                    className="pointer-events-auto sticky z-[5] flex items-center justify-between gap-3 bg-neutral-950 text-sm"
+                    style={{ top: stickyTop, height: SECTION_HEADER_HEIGHT }}
                   >
-                    {busySection === group.key ? "Selecting…" : action}
-                  </button>
+                    <h2 className="truncate font-medium text-neutral-200">{sectionTitle(groupBy, group)}</h2>
+                    <button
+                      type="button"
+                      aria-label={`${action} ${name}`}
+                      onClick={() => onSelectSection(group, !selected)}
+                      disabled={selectAllMatching || busySection !== null}
+                      title={selectAllMatching ? "Clear 'select all matching' to deselect individual assets" : undefined}
+                      className="shrink-0 rounded px-2 py-1 text-xs text-indigo-400 hover:underline disabled:opacity-50"
+                    >
+                      {busySection === group.key ? "Selecting…" : action}
+                    </button>
+                  </div>
                 </div>
-                {rows.flatMap((row) => {
-                  let left = 0;
-                  const top = SECTION_HEADER_HEIGHT + row.top;
-                  return row.tiles.map((tile) => {
-                    const position = group.offset + tile.index;
-                    const asset = assets.get(position);
-                    const x = left;
-                    left += tile.width + GAP;
-                    if (!asset) {
-                      return (
-                        <div
-                          key={`position-${position}`}
-                          data-testid="asset-placeholder"
-                          aria-hidden="true"
-                          className="absolute rounded bg-neutral-900"
-                          style={{ left: x, top, width: tile.width, height: tile.height }}
-                        />
-                      );
-                    }
-                    const selectable = canSelect(asset);
+              );
+            })}
+          </div>
+          <div
+            ref={gridRef}
+            role={hasRows ? "grid" : "group"}
+            aria-label="Assets"
+            aria-multiselectable={hasRows ? true : undefined}
+            aria-rowcount={hasRows ? (truncated || listedAssets.size < assetCount ? -1 : rowCount) : undefined}
+            tabIndex={tabStopMounted ? undefined : 0}
+            className="relative"
+            style={{ height, "--tile-scroll-top": `${stickyTop + SECTION_HEADER_HEIGHT + 8}px` } as CSSProperties}
+            {...gridProps}
+          >
+            {renderedSections.map(({ box, rows }) => {
+              const { group } = box;
+              const loaded = rows.some(({ loaded }) => loaded);
+              return (
+                <div
+                  key={group.key}
+                  role={loaded ? "rowgroup" : undefined}
+                  aria-hidden={loaded ? undefined : true}
+                  aria-label={sectionName(groupBy, group)}
+                  className="absolute inset-x-0"
+                  style={{ top: box.top, height: box.height }}
+                >
+                  {rows.map(({ row, rowIndex, loaded }) => {
+                    let left = 0;
                     return (
-                      <Tile
-                        key={asset.id}
-                        asset={asset}
-                        tile={tile}
-                        left={x}
-                        top={top}
-                        selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
-                        selectable={selectable}
-                        locked={selectAllMatching}
-                        selecting={someSelected}
-                        onToggle={onToggle}
-                        onOpen={savePosition}
-                      />
+                      <div
+                        key={row.tiles[0].index}
+                        role={loaded ? "row" : undefined}
+                        aria-rowindex={loaded ? rowIndex : undefined}
+                        aria-hidden={loaded ? undefined : true}
+                        className="absolute inset-x-0"
+                        style={{
+                          top: SECTION_HEADER_HEIGHT + row.top,
+                          height: row.tiles[0].height,
+                          scrollMarginTop: SECTION_HEADER_HEIGHT,
+                        }}
+                      >
+                        {row.tiles.map((tile, column) => {
+                          const position = group.offset + tile.index;
+                          const asset = assets.get(position);
+                          const x = left;
+                          left += tile.width + GAP;
+                          if (!asset) {
+                            return (
+                              <div
+                                key={`position-${position}`}
+                                data-testid="asset-placeholder"
+                                aria-hidden="true"
+                                className="absolute rounded bg-neutral-900"
+                                style={{ left: x, width: tile.width, height: tile.height }}
+                              />
+                            );
+                          }
+                          const selectable = canSelect(asset);
+                          return (
+                            <Tile
+                              key={asset.id}
+                              asset={asset}
+                              tile={tile}
+                              left={x}
+                              top={0}
+                              cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
+                              selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
+                              selectable={selectable}
+                              locked={selectAllMatching}
+                              selecting={someSelected}
+                              onToggle={toggle}
+                              onShiftClick={shiftClick}
+                              onOpen={savePosition}
+                            />
+                          );
+                        })}
+                      </div>
                     );
-                  });
-                })}
-              </section>
-            );
-          })}
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
         {scrubber && (
           <div className="sticky w-14 shrink-0 self-start" style={{ top: stickyTop }}>

@@ -5,6 +5,7 @@ import { useGridKeyboard } from "../hooks/useGridKeyboard";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { isVideo } from "../lib/assetView";
 import { justifiedLayout, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
+import { navigateGrid } from "../lib/gridNavigation";
 import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
@@ -150,11 +151,11 @@ export default function AssetGrid({
     },
     [assetLink, navigate, savePosition],
   );
+  const assetsByPosition = useMemo(() => new Map(assets.entries()), [assets]);
   const { tabStopId, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
     gridRef,
-    assets,
-    rows: layout.rows,
-    gap: GAP,
+    assets: assetsByPosition,
+    getTarget: (index, key, pageHeight) => navigateGrid(layout.rows, GAP, index, key, pageHeight),
     selectedIds,
     selectAllMatching,
     canSelect,
@@ -164,9 +165,7 @@ export default function AssetGrid({
     onSelectAllMatching,
     onOpen,
     hasMore,
-    busy,
-    loadFailed,
-    onLoadMore,
+    onLoadMore: busy || loadFailed ? undefined : onLoadMore,
   });
 
   const someSelected = selectAllMatching || selectedIds.size > 0;
@@ -369,7 +368,7 @@ export function Tile({ asset: a, tile, left, top, selected, selectable, locked, 
           aria-selected={selected}
           aria-label={[a.fileName, capturedAt, selected ? "selected" : "not selected"].filter(Boolean).join(", ")}
           aria-describedby={infoId}
-          className="absolute inset-0 scroll-mb-2 scroll-mt-14 focus:outline-none"
+          className="absolute inset-0 scroll-mb-2 scroll-mt-[var(--tile-scroll-top,3.5rem)] focus:outline-none"
         >
           {content}
         </div>
