@@ -311,3 +311,116 @@ func TestAssetMediaTypeAndDurationFilters(t *testing.T) {
 		assert.EqualValues(t, mp4, assets[0]["id"])
 	})
 }
+
+func TestListAssetsColorProfileFilter(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	cookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	readToken, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	var dlogID, hlgID, normalID, noneID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "video", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		mk := func(uuid, name, profile string) (int64, error) {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: uuid, StorageLocationID: loc.ID, FilePath: "/archive/" + name,
+				FileName: name, FileExt: "mp4", IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return 0, err
+			}
+			if profile != "" {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: n.ID, Source: "internal", Key: "internal:color_profile", Value: profile,
+				}); err != nil {
+					return 0, err
+				}
+			}
+			return n.ID, nil
+		}
+		if dlogID, err = mk("0198eeee-4000-7000-8000-000000000001", "dlog.mp4", "dlog_m"); err != nil {
+			return err
+		}
+		if hlgID, err = mk("0198eeee-4000-7000-8000-000000000002", "hlg.mp4", "hlg"); err != nil {
+			return err
+		}
+		if normalID, err = mk("0198eeee-4000-7000-8000-000000000003", "normal.mp4", "normal"); err != nil {
+			return err
+		}
+		if noneID, err = mk("0198eeee-4000-7000-8000-000000000004", "none.mp4", ""); err != nil {
+			return err
+		}
+		// Only source="internal" counts for internal:color_profile.
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: noneID, Source: "exiftool", Key: "internal:color_profile", Value: "dlog_m",
+		})
+	})
+	require.NoError(t, err)
+
+	list := func(qs string) ([]int64, map[int64]string, int64) {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?"+qs, cookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var out struct {
+			Assets []struct {
+				ID           int64  `json:"id"`
+				ColorProfile string `json:"colorProfile"`
+			} `json:"assets"`
+			Total int64 `json:"total"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+		ids := make([]int64, len(out.Assets))
+		profiles := make(map[int64]string, len(out.Assets))
+		for i, a := range out.Assets {
+			ids[i] = a.ID
+			profiles[a.ID] = a.ColorProfile
+		}
+		return ids, profiles, out.Total
+	}
+
+	_, profiles, _ := list("")
+	assert.Equal(t, "dlog_m", profiles[dlogID])
+	assert.Equal(t, "hlg", profiles[hlgID])
+	assert.Equal(t, "normal", profiles[normalID])
+	assert.Equal(t, "", profiles[noneID])
+
+	for _, tc := range []struct {
+		qs   string
+		want []int64
+	}{
+		{"colorProfile=log", []int64{dlogID}},
+		{"colorProfile=hlg", []int64{hlgID}},
+		{"colorProfile=normal", []int64{normalID}},
+		// Structured-filter query path (stacked and unstacked).
+		{"colorProfile=log&lifecycleState=ACTIVE", []int64{dlogID}},
+		{"colorProfile=hlg&lifecycleState=ACTIVE", []int64{hlgID}},
+		{"colorProfile=log&lifecycleState=ACTIVE&stack=false", []int64{dlogID}},
+		{"colorProfile=log&lifecycleState=ACTIVE&stack=false&sort=name_asc", []int64{dlogID}},
+		{"colorProfile=hlg&lifecycleState=ACTIVE&stack=false", []int64{hlgID}},
+	} {
+		ids, _, total := list(tc.qs)
+		assert.ElementsMatch(t, tc.want, ids, tc.qs)
+		assert.Equal(t, int64(len(tc.want)), total, tc.qs+" total")
+	}
+
+	for _, bad := range []string{"colorProfile=flog", "colorProfile=DLOG_M", "colorProfile=dlog_m"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets?"+bad, cookie, nil))
+		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, bad)
+	}
+
+	session := dialMCP(t, handler, readToken)
+	search := callMCP(t, session, "search_assets", map[string]any{"colorProfile": "log"})
+	require.False(t, search.IsError, "search: %s", mcpText(search))
+	assets := structuredSlice(t, search, "assets")
+	require.Len(t, assets, 1)
+	assert.EqualValues(t, dlogID, assets[0]["id"])
+}

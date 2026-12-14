@@ -65,6 +65,7 @@ describe("collectionHref", () => {
       minAltitude: "15.5",
       maxAltitude: "120",
       hdr: "hlg",
+      colorProfile: "log",
       fps: "29.97",
     };
     const params = new URLSearchParams(collectionHref(1, query).slice("/assets?".length));

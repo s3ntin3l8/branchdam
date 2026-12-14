@@ -250,6 +250,18 @@ describe("AssetListPage grid view", () => {
     expect(within(tiles()[0]).getByText("⧉ 1")).toBeInTheDocument();
   });
 
+  it("shows a D-Log M badge on log tiles and omits it on normal tiles", async () => {
+    listing([
+      asset(1, { fileName: "log.mp4", filePath: "/scratch/log.mp4", colorProfile: "dlog_m" }),
+      asset(2, { fileName: "std.mp4", filePath: "/scratch/std.mp4", colorProfile: "normal" }),
+    ]);
+    renderPage();
+    await tileLink("log.mp4");
+    const [logTile, normalTile] = tiles();
+    expect(within(logTile).getByText("D-Log M")).toBeInTheDocument();
+    expect(within(normalTile).queryByText("D-Log M")).not.toBeInTheDocument();
+  });
+
   it("puts the markers below the checkbox on a tile too narrow for both", async () => {
     listing([
       asset(1, { graphStatus: "NEEDS_REVIEW", displayWidth: 2000, displayHeight: 3000 }),

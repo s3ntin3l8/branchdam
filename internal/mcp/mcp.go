@@ -78,6 +78,7 @@ type SearchAssetsInput struct {
 	MinAltitude          *float64 `json:"minAltitude,omitempty" jsonschema:"minimum DJI flight track max altitude in meters"`
 	MaxAltitude          *float64 `json:"maxAltitude,omitempty" jsonschema:"maximum DJI flight track max altitude in meters"`
 	HDR                  string   `json:"hdr,omitempty" jsonschema:"video dynamic range: pq, hlg or none (SDR)"`
+	ColorProfile         string   `json:"colorProfile,omitempty" jsonschema:"camera colour profile: log, hlg or normal"`
 	FPS                  string   `json:"fps,omitempty" jsonschema:"video frame rate as a decimal, e.g. 29.97 or 23.976; matched at 2 decimals"`
 	Limit                int64    `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
 	Offset               int64    `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`

@@ -36,6 +36,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -142,6 +143,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nh
        WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
          AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.color_profiles IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata ncp
+       WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
+         AND ncp.key = 'internal:color_profile'
+         AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -208,6 +214,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -297,6 +304,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nh
        WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
          AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.color_profiles IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata ncp
+       WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
+         AND ncp.key = 'internal:color_profile'
+         AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -353,6 +365,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -477,6 +490,11 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nh
        WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
          AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.color_profiles IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata ncp
+       WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
+         AND ncp.key = 'internal:color_profile'
+         AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -543,6 +561,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('max_altitude') AS REAL) AS max_altitude,
                    CAST(sqlc.narg('label') AS TEXT) AS label_query,
                    CAST(sqlc.narg('hdr') AS TEXT) AS hdr_query,
+                   CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
@@ -641,6 +660,11 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nh
        WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
          AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.color_profiles IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata ncp
+       WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
+         AND ncp.key = 'internal:color_profile'
+         AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'

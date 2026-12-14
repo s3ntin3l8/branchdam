@@ -1,4 +1,4 @@
-import type { AssetMediaType, CollectionQuery, VideoHDR } from "../api/types";
+import type { AssetMediaType, CollectionQuery, VideoColorProfile, VideoHDR } from "../api/types";
 import { localDayStart } from "./fileMetadata";
 
 // The asset list page keeps its filters in the URL as strings; a smart
@@ -63,6 +63,15 @@ export function hdrFromParams(params: URLSearchParams): VideoHDR | undefined {
   return HDR_VALUES.find((v) => v === raw);
 }
 
+const COLOR_PROFILE_VALUES: readonly VideoColorProfile[] = ["log", "hlg", "normal"];
+
+// colorProfileFromParams is ?colorProfile= when it is a value the server
+// accepts; anything else is ignored.
+export function colorProfileFromParams(params: URLSearchParams): VideoColorProfile | undefined {
+  const raw = params.get("colorProfile");
+  return COLOR_PROFILE_VALUES.find((v) => v === raw);
+}
+
 // fpsFromParams is ?fps= when it is a plain positive decimal the server
 // accepts (at most 16 characters, above 0 and at most 1000); it keeps the
 // URL's own spelling ("29.97"). Hex, exponents and the like are ignored.
@@ -121,6 +130,8 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   }
   const hdr = hdrFromParams(params);
   if (hdr) query.hdr = hdr;
+  const colorProfile = colorProfileFromParams(params);
+  if (colorProfile) query.colorProfile = colorProfile;
   const fps = fpsFromParams(params);
   if (fps) query.fps = fps;
   return query;
@@ -153,6 +164,7 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (query.minDuration !== undefined) params.set("minDuration", String(query.minDuration));
   if (query.maxDuration !== undefined) params.set("maxDuration", String(query.maxDuration));
   if (query.hdr) params.set("hdr", query.hdr);
+  if (query.colorProfile) params.set("colorProfile", query.colorProfile);
   if (query.fps) params.set("fps", query.fps);
   params.set("collection", String(id));
   return `/assets?${params.toString()}`;

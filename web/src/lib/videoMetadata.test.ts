@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeVideoProduction } from "./videoMetadata";
+import { logColorProfileLabel, summarizeVideoProduction } from "./videoMetadata";
 
 const row = (source: string, key: string, value: string) => ({ source, key, value });
 
@@ -71,5 +71,29 @@ describe("summarizeVideoProduction", () => {
 
   it("is empty for a still image", () => {
     expect(summarizeVideoProduction([row("exiftool", "EXIF:ISO", "100")])).toEqual([]);
+  });
+
+  it("formats camera colour profiles and omits them when absent", () => {
+    expect(summarizeVideoProduction([row("internal", "internal:color_profile", "dlog_m")])).toEqual([
+      { label: "Colour profile", value: "D-Log M (log, needs a LUT)", href: "/assets?colorProfile=log" },
+    ]);
+    expect(summarizeVideoProduction([row("internal", "internal:color_profile", "hlg")])).toEqual([
+      { label: "Colour profile", value: "HLG", href: "/assets?colorProfile=hlg" },
+    ]);
+    expect(summarizeVideoProduction([row("internal", "internal:color_profile", "normal")])).toEqual([
+      { label: "Colour profile", value: "Standard", href: "/assets?colorProfile=normal" },
+    ]);
+    expect(summarizeVideoProduction([row("internal", "internal:color_profile", "custom")])).toEqual([
+      { label: "Colour profile", value: "custom" },
+    ]);
+  });
+});
+
+describe("logColorProfileLabel", () => {
+  it("returns D-Log M only for log profiles", () => {
+    expect(logColorProfileLabel("dlog_m")).toBe("D-Log M");
+    expect(logColorProfileLabel("hlg")).toBeUndefined();
+    expect(logColorProfileLabel("normal")).toBeUndefined();
+    expect(logColorProfileLabel(undefined)).toBeUndefined();
   });
 });
