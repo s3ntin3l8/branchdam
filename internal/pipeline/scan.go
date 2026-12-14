@@ -1468,7 +1468,18 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			deps.logOrDiscard().Debug("pipeline: ffprobe probe failed, indexing without it", "path", rec.Path, "err", err)
 		} else {
 			if ff.DJIExposureErr != nil {
-				deps.logOrDiscard().Debug("pipeline: dji exposure read failed, indexing without it", "path", rec.Path, "err", ff.DJIExposureErr)
+				// Avoid logging rec.Path or the raw error (which includes
+				// rec.Path and exiftool stderr): ProcessFile runs on HTTP
+				// uploads too, where rec.Path is derived from request
+				// headers/metadata.
+				reason := "exiftool failed"
+				switch {
+				case errors.Is(ff.DJIExposureErr, context.DeadlineExceeded):
+					reason = "timed out"
+				case errors.Is(ff.DJIExposureErr, context.Canceled):
+					reason = "canceled"
+				}
+				deps.logOrDiscard().Debug("pipeline: dji exposure read failed, indexing without it", "fast_hash", result.FastHash, "reason", reason)
 			}
 			result.FFProbe = ff
 		}
