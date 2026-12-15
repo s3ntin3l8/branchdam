@@ -137,9 +137,10 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   return query;
 }
 
-// collectionHref is the asset list URL that shows a collection: its stored
-// filters plus collection=<id>, which names it in a removable chip.
-export function collectionHref(id: number, query: CollectionQuery): string {
+// collectionSearchParams is a collection's stored filters as the URL params
+// the asset list and the map read, plus collection=<id>, which names it in a
+// removable chip.
+export function collectionSearchParams(id: number, query: CollectionQuery): URLSearchParams {
   const params = new URLSearchParams();
   for (const key of STRING_KEYS) {
     const value = query[key];
@@ -167,7 +168,17 @@ export function collectionHref(id: number, query: CollectionQuery): string {
   if (query.colorProfile) params.set("colorProfile", query.colorProfile);
   if (query.fps) params.set("fps", query.fps);
   params.set("collection", String(id));
-  return `/assets?${params.toString()}`;
+  return params;
+}
+
+// collectionHref is the asset list URL that shows a collection.
+export function collectionHref(id: number, query: CollectionQuery): string {
+  return `/assets?${collectionSearchParams(id, query).toString()}`;
+}
+
+// collectionMapHref is the map URL that shows a collection's located assets.
+export function collectionMapHref(id: number, query: CollectionQuery): string {
+  return `/map?${collectionSearchParams(id, query).toString()}`;
 }
 
 // keepStoredValues is what "Edit filters" saves: the list's filters, keeping

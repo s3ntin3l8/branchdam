@@ -738,6 +738,12 @@
       "settle": "path.leaflet-interactive[stroke=\"#0369a1\"]"
     },
     {
+      "name": "map-collection",
+      "path": "/map?location=Dolomites%20Basecamp&collection=2",
+      "tags": ["check", "audit"],
+      "settle": "body:has(path.leaflet-interactive):has-text(\"Filtered: Dolomites trip\")"
+    },
+    {
       "name": "map-track",
       "path": "/map",
       "tags": ["check", "audit"],

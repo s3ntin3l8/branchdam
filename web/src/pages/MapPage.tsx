@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import L from "leaflet";
 import { api } from "../api/client";
 import TrackMap from "../components/TrackMap";
+import { collectionSearchParams } from "../lib/collectionParams";
 import { useAssetTrack, useCollections, useConfig } from "../hooks/queries";
 import {
   assetFilterQuery,
@@ -43,12 +44,6 @@ export default function MapPage() {
   const filterCount = countAssetFilters(filters);
   const collectionId = filters.collection;
   const hasFilters = collectionId !== undefined || filterCount > 0;
-  const { data: collectionsData } = useCollections({ enabled: collectionId !== undefined });
-  const collectionName =
-    collectionId !== undefined
-      ? (collectionsData?.collections.find((c) => c.id === collectionId)?.name ?? `Collection #${collectionId}`)
-      : undefined;
-
   const {
     data: config,
     isLoading: configLoading,
@@ -57,6 +52,32 @@ export default function MapPage() {
   } = useConfig();
   const mapConfig = config?.map;
   const mapEnabled = mapConfig?.enabled === true;
+
+  const {
+    data: collectionsData,
+    isLoading: collectionsLoading,
+    isError: collectionsError,
+  } = useCollections({ enabled: mapEnabled });
+  const collectionName =
+    collectionId !== undefined
+      ? (collectionsData?.collections.find((c) => c.id === collectionId)?.name ?? `Collection #${collectionId}`)
+      : undefined;
+  const pickerCollections = collectionsData?.collections ?? [];
+  // A collection that is not in the list (deleted, or not visible to this
+  // user) shows as "All assets"; its filter params stay in the URL.
+  const pickerValue =
+    collectionId !== undefined && pickerCollections.some((c) => c.id === collectionId) ? String(collectionId) : "";
+  const handleCollectionChange = (value: string) => {
+    if (value === "") {
+      setSearchParams((prev) => clearAssetFilterParams(prev));
+      return;
+    }
+    const picked = pickerCollections.find((c) => c.id === Number(value));
+    if (!picked || !picked.queryValid) return;
+    const next = collectionSearchParams(picked.id, picked.query);
+    if (selectedAssetId !== null) next.set("assetId", String(selectedAssetId));
+    setSearchParams(next);
+  };
 
   const tileUrl = mapConfig?.tileUrl ?? "";
   const attribution = mapConfig?.attribution;
@@ -213,13 +234,33 @@ export default function MapPage() {
             </span>
           )}
         </div>
-        <span className="text-xs text-neutral-400">
+        <div className="flex flex-wrap items-center gap-3">
+          {!collectionsError && (
+            <label className="flex items-center gap-1.5 text-xs text-neutral-400">
+              Collection
+              <select
+                value={pickerValue}
+                disabled={collectionsLoading}
+                onChange={(e) => handleCollectionChange(e.target.value)}
+                className="max-w-56 rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
+              >
+                <option value="">All assets</option>
+                {pickerCollections.map((c) => (
+                  <option key={c.id} value={c.id} disabled={!c.queryValid}>
+                    {c.queryValid ? c.name : `${c.name} (filters no longer valid)`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <span className="text-xs text-neutral-400">
           {points
             ? `${totalAssets} located asset${totalAssets === 1 ? "" : "s"} in view`
             : pointsLoading
               ? "Loading points…"
               : null}
-        </span>
+          </span>
+        </div>
       </div>
       {selectedAssetId !== null && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs text-neutral-300">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CollectionQuery } from "../api/types";
-import { collectionHref, collectionQueryFromParams } from "./collectionParams";
+import { collectionHref, collectionMapHref, collectionQueryFromParams, collectionSearchParams } from "./collectionParams";
 
 describe("collectionQueryFromParams", () => {
   it("keeps filters, drops view state and types the values", () => {
@@ -23,11 +23,23 @@ describe("collectionQueryFromParams", () => {
   });
 });
 
+describe("collectionMapHref", () => {
+  it("is /map? plus the same params as the asset list URL", () => {
+    const query = { location: "Lisbon", mediaType: "video" as const, minRating: 3 };
+    const href = collectionMapHref(12, query);
+    expect(href.startsWith("/map?")).toBe(true);
+    expect(href.slice("/map?".length)).toBe(collectionHref(12, query).slice("/assets?".length));
+    expect(href.slice("/map?".length)).toBe(collectionSearchParams(12, query).toString());
+    expect(new URLSearchParams(href.slice("/map?".length)).get("collection")).toBe("12");
+  });
+});
+
 describe("collectionHref", () => {
   it("round-trips through the list page URL", () => {
     const query = { smart: "sunset over the sea", location: "Lisbon", uploadedByUserId: 2, unlinkedOnly: true };
     const href = collectionHref(12, query);
     expect(href.startsWith("/assets?")).toBe(true);
+    expect(href).toBe("/assets?smart=sunset+over+the+sea&location=Lisbon&unlinkedOnly=true&uploadedByUserId=2&collection=12");
     const params = new URLSearchParams(href.slice("/assets?".length));
     expect(params.get("collection")).toBe("12");
     expect(collectionQueryFromParams(params, 99)).toEqual(query);

@@ -363,4 +363,95 @@ describe("MapPage", () => {
     await waitFor(() => expect(screen.queryByText("Asset #42")).not.toBeInTheDocument());
     expect(screen.getByText("Filtered: Dolomites trip")).toBeInTheDocument();
   });
+
+  describe("collection picker", () => {
+    const col = (id: number, name: string, over: Record<string, unknown> = {}) => ({
+      id,
+      name,
+      query: {},
+      queryValid: true,
+      shared: false,
+      ownerUserId: 1,
+      ownerName: "admin",
+      includedCount: 0,
+      excludedCount: 0,
+      createdAt: 0,
+      updatedAt: 0,
+      ...over,
+    });
+    const enableMap = () =>
+      vi.mocked(api.config).mockResolvedValue({
+        version: "v1.0.0",
+        map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "x" },
+      });
+    const BBOX = "-20.00000,-10.00000,20.00000,50.00000";
+
+    beforeEach(() => {
+      enableMap();
+      vi.mocked(api.getLocationPoints).mockResolvedValue([{ lat: 1, lon: 2, count: 1, assetId: 42, hasTrack: false }]);
+      vi.mocked(api.getAssetTrack).mockResolvedValue({ type: "FeatureCollection", features: [] });
+      vi.mocked(api.listCollections).mockResolvedValue({
+        collections: [
+          col(7, "Videos", { query: { mediaType: "video" } }),
+          col(8, "Broken", { queryValid: false }),
+        ],
+      });
+    });
+
+    it("sends a picked collection's filters, names it in the chip, and 'All assets' clears them", async () => {
+      renderMapPage();
+      const select = await screen.findByRole("combobox", { name: "Collection" });
+      await waitFor(() => expect(select).toBeEnabled());
+      await waitFor(() => expect(api.getLocationPoints).toHaveBeenCalledWith(BBOX, 4, undefined));
+
+      fireEvent.change(select, { target: { value: "7" } });
+      await waitFor(() =>
+        expect(api.getLocationPoints).toHaveBeenCalledWith(BBOX, 4, { collection: 7, mediaType: "video" }),
+      );
+      expect(await screen.findByText("Filtered: Videos + 1 filter")).toBeInTheDocument();
+      expect(select).toHaveValue("7");
+
+      vi.mocked(api.getLocationPoints).mockClear();
+      fireEvent.change(select, { target: { value: "" } });
+      await waitFor(() => expect(api.getLocationPoints).toHaveBeenCalledWith(BBOX, 4, undefined));
+      expect(screen.queryByText(/^Filtered:/)).not.toBeInTheDocument();
+    });
+
+    it("keeps assetId across both choices", async () => {
+      renderMapPage("/map?assetId=42");
+      const select = await screen.findByRole("combobox", { name: "Collection" });
+      await waitFor(() => expect(select).toBeEnabled());
+      fireEvent.change(select, { target: { value: "7" } });
+      await waitFor(() => expect(api.getLocationPoints).toHaveBeenCalledWith(BBOX, 4, expect.objectContaining({ collection: 7 })));
+      expect(screen.getByText("Asset #42")).toBeInTheDocument();
+      fireEvent.change(select, { target: { value: "" } });
+      await waitFor(() => expect(screen.queryByText(/^Filtered:/)).not.toBeInTheDocument());
+      expect(screen.getByText("Asset #42")).toBeInTheDocument();
+    });
+
+    it("shows All assets for an unknown collection but keeps its filters", async () => {
+      renderMapPage("/map?collection=99&mediaType=video");
+      const select = await screen.findByRole("combobox", { name: "Collection" });
+      await waitFor(() => expect(select).toBeEnabled());
+      expect(select).toHaveValue("");
+      await waitFor(() =>
+        expect(api.getLocationPoints).toHaveBeenCalledWith(BBOX, 4, { collection: 99, mediaType: "video" }),
+      );
+    });
+
+    it("lists a collection with invalid filters as disabled", async () => {
+      renderMapPage();
+      const option = await screen.findByRole("option", { name: "Broken (filters no longer valid)" });
+      expect(option).toBeDisabled();
+      expect(screen.getByRole("option", { name: "Videos" })).toBeEnabled();
+    });
+
+    it("hides the select when collections fail to load, and the map still works", async () => {
+      vi.mocked(api.listCollections).mockRejectedValue(new Error("boom"));
+      renderMapPage();
+      await waitFor(() => expect(mockCircleMarkers).toHaveLength(1));
+      expect(screen.queryByRole("combobox", { name: "Collection" })).not.toBeInTheDocument();
+      expect(screen.getByText("1 located asset in view")).toBeInTheDocument();
+    });
+  });
 });
