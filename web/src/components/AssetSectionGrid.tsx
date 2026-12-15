@@ -526,7 +526,8 @@ export default function AssetSectionGrid({
                               onToggle={toggle}
                               onShiftClick={shiftClick}
                               beforeNavigate={savePosition}
-                              expanded={asset.id === expandedId}
+                              // An asset in several person sections opens in one of them.
+                              expanded={asset.id === expandedId && group.key === openKey && tile.index === openIndex}
                               onExpandToggle={expansion.toggle}
                             />
                           );

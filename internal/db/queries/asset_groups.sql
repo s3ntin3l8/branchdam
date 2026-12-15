@@ -33,3 +33,27 @@ ORDER BY group_order = '',
          CASE WHEN p.newest_first THEN group_order END DESC,
          group_order ASC,
          place_order ASC;
+
+-- name: CountAssetPersonGroups :many
+-- Backs groupBy=person on GET /api/v1/assets/groups: one row per named,
+-- visible person (a face cluster) with at least one of the filtered
+-- nodes (ids, as for CountAssetGroups). A node showing several people
+-- counts once in each. The name join is exact, like the list's person
+-- filter, so a group's count is what that filter returns.
+SELECT c.id AS person_id,
+       CAST(c.person_name AS TEXT) AS person_name,
+       COUNT(DISTINCT np.node_id) AS node_count
+FROM json_each(sqlc.arg('ids')) AS j
+JOIN node_people np ON np.node_id = j.value
+JOIN face_clusters c ON c.person_name = np.person_name AND c.hidden = 0
+GROUP BY c.id, c.person_name
+ORDER BY node_count DESC, c.person_name COLLATE NOCASE, c.id;
+
+-- name: CountAssetsWithoutNamedPerson :one
+-- The nodes among ids that no CountAssetPersonGroups row counts. Keep it
+-- in step with the list's personId=none predicate (media_nodes.sql).
+SELECT COUNT(*) FROM json_each(sqlc.arg('ids')) AS j
+WHERE NOT EXISTS (
+    SELECT 1 FROM node_people np
+    JOIN face_clusters c ON c.person_name = np.person_name AND c.hidden = 0
+    WHERE np.node_id = j.value);

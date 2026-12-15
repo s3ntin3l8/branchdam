@@ -16,6 +16,8 @@ vi.mock("../api/client", () => ({
     bulkAssets: vi.fn(),
     purgeTrash: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
+    getFaceStatus: vi.fn().mockResolvedValue({ enabled: false }),
+    listFaceClusters: vi.fn().mockResolvedValue({ clusters: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true }),
     getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
@@ -542,4 +544,79 @@ describe("AssetListPage section selection past the request limits", () => {
     await waitFor(() => expect(api.purgeTrash).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.purgeTrash).mock.calls.map(([body]) => body.assetIds?.length)).toEqual([1000, 200]);
   }, 30_000);
+});
+
+describe("AssetListPage person sections", () => {
+  // Anna and Ben share photo1; photo3 shows nobody named.
+  function people() {
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: true } as Awaited<ReturnType<typeof api.getFaceStatus>>);
+    // The server sends no offset for a person group.
+    vi.mocked(api.listAssetGroups).mockResolvedValue({
+      groups: [
+        { key: "7", label: "Anna", count: 2 },
+        { key: "9", label: "Ben", count: 1 },
+        { key: "none", label: "none", count: 1 },
+      ] as AssetGroup[],
+      total: 3,
+    });
+    const by: Record<string, number[]> = { "7": [1, 2], "9": [1], none: [3] };
+    vi.mocked(api.listAssets).mockImplementation(async (params: AssetListParams = {}) => {
+      const ids = by[params.personId ?? ""] ?? [];
+      const page = ids.slice(params.offset ?? 0, (params.offset ?? 0) + (params.limit ?? 50));
+      return { assets: page.map(asset), total: ids.length };
+    });
+  }
+
+  it("shows one section per person, loaded by personId, with a shared asset in both", async () => {
+    people();
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=person");
+    await screen.findAllByRole("link", { name: "photo1.jpg" });
+    expect(api.listAssetGroups).toHaveBeenCalledWith(expect.objectContaining({ groupBy: "person" }));
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Anna · 2",
+      "Ben · 1",
+      "No named person · 1",
+    ]);
+    expect(vi.mocked(api.listAssets).mock.calls.map(([p]) => [p?.personId, p?.offset, p?.groupBy])).toEqual(
+      expect.arrayContaining([["7", 0, undefined], ["9", 0, undefined], ["none", 0, undefined]]),
+    );
+    expect(within(section("Anna")).getByRole("link", { name: "photo1.jpg" })).toBeInTheDocument();
+    expect(within(section("Ben")).getByRole("link", { name: "photo1.jpg" })).toBeInTheDocument();
+    expect(screen.getByText("3 total assets indexed")).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: /timeline/i })).not.toBeInTheDocument();
+
+    // Selecting one copy selects both: the selection is by id.
+    const copies = screen.getAllByRole("gridcell", { name: cellName(1) });
+    expect(copies).toHaveLength(2);
+    act(() => copies[0].focus());
+    await user.keyboard(" ");
+    expect(screen.getAllByRole("gridcell", { selected: true })).toEqual(screen.getAllByRole("gridcell", { name: cellName(1) }));
+    expect(screen.getAllByRole("gridcell", { selected: true })).toHaveLength(2);
+  });
+
+  it("selects a person's section", async () => {
+    people();
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=person");
+    await screen.findAllByRole("link", { name: "photo1.jpg" });
+    await user.click(within(section("Ben")).getByRole("checkbox", { name: /select/i }));
+    await waitFor(() => expect(screen.getAllByRole("gridcell", { selected: true })).toHaveLength(2));
+    expect(screen.getAllByRole("gridcell", { selected: true })[0]).toHaveAccessibleName(cellName(1));
+  });
+
+  it("offers Person only when people are enabled", async () => {
+    people();
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: false } as Awaited<ReturnType<typeof api.getFaceStatus>>);
+    library([{ key: "2026-08-16", count: 1 }]);
+    const { unmount } = renderPage();
+    await tileLink("photo1.jpg");
+    expect(within(screen.getByRole("combobox", { name: "Sections" })).queryByRole("option", { name: "Person" })).toBeNull();
+    unmount();
+
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: true } as Awaited<ReturnType<typeof api.getFaceStatus>>);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(await within(screen.getByRole("combobox", { name: "Sections" })).findByRole("option", { name: "Person" })).toBeInTheDocument();
+  });
 });

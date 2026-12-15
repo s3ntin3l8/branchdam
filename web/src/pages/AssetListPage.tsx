@@ -3,7 +3,7 @@ import { useLocation, useSearchParams, Link, type LinkProps } from "react-router
 import { assetFilterQuery } from "../lib/assetQuery";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
+import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, usePeopleNavVisible, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
@@ -274,6 +274,8 @@ function AssetList() {
   const tag = searchParams.get("tag") || "";
   const person = searchParams.get("person") || "";
   const { data: peopleData } = usePeople();
+  // The Person sections need face recognition or at least one person.
+  const peopleSections = usePeopleNavVisible(true);
   const location = searchParams.get("location") || "";
   // Days, inclusive on both ends in the UI; the API range is [from, to).
   // A malformed day is ignored (not sent, not counted as a filter).
@@ -450,7 +452,17 @@ function AssetList() {
   const mapFilterQuery = assetFilterQuery({ ...filterQuery, sort: undefined, stack: undefined }).toString();
   const showOnMapTo = mapFilterQuery ? `/map?${mapFilterQuery}` : "/map";
   const tzOffsetMin = -new Date().getTimezoneOffset();
-  const sectionParams: AssetListParams | undefined = groupBy && !invalidDuration && !awaitingDefaults ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
+  // Person sections overlap, so the list is not grouped: each section is
+  // loaded by personId.
+  const byPerson = groupBy === "person";
+  // Their order is fixed: newest capture first within a section.
+  const sortLocked = groupBy === "place" || groupBy === "camera" || groupBy === "person";
+  const sectionParams: AssetListParams | undefined =
+    groupBy && !invalidDuration && !awaitingDefaults
+      ? groupBy === "person"
+        ? { ...filterQuery }
+        : { ...filterQuery, groupBy, tzOffsetMin }
+      : undefined;
   const groupsParams = groupBy && sectionParams ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
   const paged = useAssets({
     limit: PAGE_SIZE,
@@ -459,8 +471,8 @@ function AssetList() {
   }, { enabled: !invalidDuration && !awaitingDefaults && !grid });
   const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && !awaitingDefaults && grid && !groupBy });
   const groups = useAssetGroups(groupsParams);
-  const sectioned = useSectionAssets(sectionParams);
   const groupList = groups.data?.groups;
+  const sectioned = useSectionAssets(sectionParams, byPerson ? (groupList ?? []) : undefined);
   const listQuery = groupBy ? groups : grid ? infinite : paged;
   const { isLoading, error } = listQuery;
   // A failed next page keeps the loaded ones on screen.
@@ -478,12 +490,16 @@ function AssetList() {
   const inSections = Boolean(groupBy);
   const listedAssets = useMemo(() => {
     if (!grid) return paged.data?.assets ?? [];
-    return inSections ? [...sectionAssets.values()] : gridAssets;
-  }, [grid, inSections, paged.data?.assets, gridAssets, sectionAssets]);
+    if (!inSections) return gridAssets;
+    // An asset in several person sections is one listed asset.
+    return byPerson ? [...new Map([...sectionAssets.values()].map((a) => [a.id, a])).values()] : [...sectionAssets.values()];
+  }, [grid, inSections, byPerson, paged.data?.assets, gridAssets, sectionAssets]);
   const assets = invalidDuration ? [] : listedAssets;
   // A page a refresh left stale still has the total from before it.
   // Past the group limit the sections' counts no longer add up to the list.
-  const sectionTotal = groups.data?.truncated ? sectioned.total : groupList?.reduce((sum, g) => sum + g.count, 0);
+  // The person sections overlap: the server counts the distinct assets.
+  const sectionTotal =
+    groups.data?.total ?? (groups.data?.truncated ? sectioned.total : groupList?.reduce((sum, g) => sum + g.count, 0));
   const listTotal = groupBy
     ? sectionTotal
     : grid
@@ -1358,11 +1374,12 @@ function AssetList() {
   // context. Every view reads the same list, so the detail page can step
   // through it in pages of the table's size.
   const positions = new Map<number, number>();
-  if (groupBy) for (const [position, a] of sectionAssets) positions.set(a.id, position);
+  // The person sections have no list to step through: an asset is in several.
+  if (groupBy && !byPerson) for (const [position, a] of sectionAssets) positions.set(a.id, position);
   else assets.forEach((a, i) => positions.set(a.id, grid ? i : offset + i));
   const listed: ListedAssets = {
     search: searchParams.toString(),
-    params: (groupBy ? sectionParams : filterQuery) ?? filterQuery,
+    params: (groupBy && !byPerson ? sectionParams : filterQuery) ?? filterQuery,
     positions,
   };
 
@@ -2044,9 +2061,9 @@ function AssetList() {
                 // Picking a capture order by name keeps it: without ?sort=,
                 // a ?q= search would go back to relevance.
                 onChange={(e) => changeSort(e.target.value)}
-                disabled={groupBy === "place" || groupBy === "camera"}
-                aria-describedby={groupBy === "place" || groupBy === "camera" ? "asset-sort-hint" : undefined}
-                title={groupBy === "place" || groupBy === "camera" ? SECTION_SORT_HINT : undefined}
+                disabled={sortLocked}
+                aria-describedby={sortLocked ? "asset-sort-hint" : undefined}
+                title={sortLocked ? SECTION_SORT_HINT : undefined}
                 className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
               >
                 {(groupBy ? SORT_OPTIONS.filter((o) => o.value === "captured_desc" || o.value === "captured_asc") : sortOptions).map((o) => (
@@ -2055,7 +2072,7 @@ function AssetList() {
                   </option>
                 ))}
               </select>
-              {(groupBy === "place" || groupBy === "camera") && (
+              {(sortLocked) && (
                 <span id="asset-sort-hint" className="sr-only">{SECTION_SORT_HINT}</span>
               )}
             </div>
@@ -2070,7 +2087,7 @@ function AssetList() {
                   aria-describedby={relevanceOrdered ? "asset-sections-hint" : undefined}
                   className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500 disabled:opacity-50"
                 >
-                  {SECTION_OPTIONS.map((o) => (
+                  {SECTION_OPTIONS.filter((o) => o.value !== "person" || peopleSections || sections === "person").map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
                     </option>
@@ -2228,8 +2245,8 @@ function AssetList() {
                     id="toolbar-asset-sort"
                     value={sectionSort ?? sort}
                     onChange={(e) => changeSort(e.target.value)}
-                    disabled={groupBy === "place" || groupBy === "camera"}
-                    title={groupBy === "place" || groupBy === "camera" ? SECTION_SORT_HINT : undefined}
+                    disabled={sortLocked}
+                    title={sortLocked ? SECTION_SORT_HINT : undefined}
                     className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-200 focus:border-neutral-500 focus:outline-none disabled:opacity-50"
                   >
                     {(groupBy ? SORT_OPTIONS.filter((o) => o.value === "captured_desc" || o.value === "captured_asc") : sortOptions).map((o) => (

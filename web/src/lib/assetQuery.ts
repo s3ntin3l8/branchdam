@@ -33,6 +33,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.q?.trim()) qs.set("q", params.q.trim());
   if (params.tag?.trim()) qs.set("tag", params.tag.trim());
   if (params.person?.trim()) qs.set("person", params.person.trim());
+  if (params.personId) qs.set("personId", params.personId);
   if (params.location?.trim()) qs.set("location", params.location.trim());
   if (params.capturedFrom) qs.set("capturedFrom", params.capturedFrom);
   if (params.capturedTo) qs.set("capturedTo", params.capturedTo);

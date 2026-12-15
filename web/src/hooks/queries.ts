@@ -10,7 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { Asset, AssetGroupsParams } from "../api/types";
+import type { Asset, AssetGroup, AssetGroupsParams, AssetGroupsResponse } from "../api/types";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
 // useAssetGraph, useAssetLineage) -- "asset" (singular) is a DIFFERENT
@@ -449,10 +449,25 @@ export function useInfiniteAssets(
 export function useAssetGroups(params: AssetGroupsParams | undefined) {
   return useQuery({
     queryKey: [...GRID_QUERY_KEY, "groups", params],
-    queryFn: () => api.listAssetGroups(params!),
+    queryFn: async () => withVirtualOffsets(await api.listAssetGroups(params!)),
     enabled: params !== undefined,
     gcTime: 30 * 60_000,
   });
+}
+
+// withVirtualOffsets numbers person groups one after another. They overlap
+// (an asset with several people is in several), so the server sends no
+// offset; the grid still needs a position for every tile, and a section is
+// loaded by personId, not by this offset.
+export function withVirtualOffsets(response: AssetGroupsResponse): AssetGroupsResponse {
+  let next = 0;
+  const groups: AssetGroup[] = response.groups.map((g) => {
+    if (g.offset !== undefined) return g;
+    const group = { ...g, offset: next };
+    next += g.count;
+    return group;
+  });
+  return { ...response, groups };
 }
 
 // Positions first to last of one section, which holds the positions from
@@ -470,10 +485,17 @@ export interface SectionRange {
 // request fills several small sections. Only the chunks holding
 // wanted positions are refetched after a change; the others are marked stale
 // by the invalidation and requested when they are wanted again.
-export function useSectionAssets(params: import("../api/types").AssetListParams | undefined) {
+//
+// Person sections (`personGroups`) are numbered one after another and each is
+// loaded with personId, so a chunk never spans two sections, and an asset in
+// several sections sits at several positions. Their layout is part of the
+// key: a section that grew or moved is read again.
+export function useSectionAssets(params: import("../api/types").AssetListParams | undefined, personGroups?: AssetGroup[]) {
   const queryClient = useQueryClient();
-  const prefix = [...GRID_QUERY_KEY, "section-page", params];
-  const paramsKey = JSON.stringify(params ?? null);
+  const isolated = personGroups !== undefined;
+  const layout = personGroups?.map((g) => `${g.key}:${g.count}`).join("|") ?? "";
+  const prefix = [...GRID_QUERY_KEY, "section-page", params, layout];
+  const paramsKey = JSON.stringify(params ?? null) + layout;
   // Chunks still cached from before, so coming back from an asset shows them.
   const cachedOffsets = () =>
     params === undefined
@@ -482,7 +504,7 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
           .getQueryCache()
           .findAll({ queryKey: prefix })
           .filter((q) => q.state.data !== undefined)
-          .map((q) => q.queryKey[4] as number);
+          .map((q) => q.queryKey[prefix.length] as number);
   const [chunks, setChunks] = useState(() => ({ paramsKey, known: cachedOffsets(), wanted: [] as number[] }));
   if (chunks.paramsKey !== paramsKey) setChunks({ paramsKey, known: cachedOffsets(), wanted: [] });
 
@@ -494,7 +516,7 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
         for (let position = first; position <= last; ) {
           let offset: number | undefined;
           for (const o of known) {
-            const reusable = o >= start || end <= o + ASSET_GRID_PAGE_SIZE;
+            const reusable = o >= start || (!isolated && end <= o + ASSET_GRID_PAGE_SIZE);
             if (reusable && o <= position && position < o + ASSET_GRID_PAGE_SIZE && o >= (offset ?? o)) offset = o;
           }
           offset ??= position - ((position - start) % ASSET_GRID_PAGE_SIZE);
@@ -516,7 +538,7 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
   const results = useQueries({
     queries: chunks.known.map((offset) => ({
       queryKey: [...prefix, offset],
-      queryFn: () => api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset }),
+      queryFn: () => (personGroups ? listPersonChunk(params!, personGroups, offset) : api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset })),
       enabled: params !== undefined && wanted.has(offset),
       gcTime: 30 * 60_000,
     })),
@@ -537,6 +559,10 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
       if (!data) continue;
       total = data.total;
       data.assets.forEach((a, i) => {
+        if (isolated) {
+          assets.set(offset + i, a);
+          return;
+        }
         const before = positions.get(a.id);
         if (before !== undefined) assets.delete(before);
         const replaced = assets.get(offset + i);
@@ -562,6 +588,19 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
 // The list's largest page (internal/httpapi ListAssetsInput.Limit).
 const MAX_LIST_LIMIT = 500;
 
+// listPersonChunk reads the chunk at a position of the numbered person
+// sections, from the section holding it and no further than its end.
+function listPersonChunk(params: import("../api/types").AssetListParams, groups: AssetGroup[], position: number) {
+  const group = groups.find((g) => position >= g.offset && position < g.offset + g.count);
+  if (!group) return Promise.resolve({ assets: [] as Asset[], total: 0 });
+  return api.listAssets({
+    ...params,
+    personId: group.key,
+    limit: Math.min(ASSET_GRID_PAGE_SIZE, group.offset + group.count - position),
+    offset: position - group.offset,
+  });
+}
+
 // fetchSectionAssets reads every asset of one section from the grouped list.
 // The groups are read before and after: if the section moved or grew in
 // between, its positions held other assets, and it is read again.
@@ -576,7 +615,12 @@ export async function fetchSectionAssets(
     const assets: Asset[] = [];
     for (let done = 0; done < group.count; done += MAX_LIST_LIMIT) {
       const limit = Math.min(MAX_LIST_LIMIT, group.count - done);
-      assets.push(...(await api.listAssets({ ...params, limit, offset: group.offset + done })).assets);
+      // A person section is read by personId, from its own start.
+      const page =
+        groupsParams.groupBy === "person"
+          ? { ...params, personId: key, limit, offset: done }
+          : { ...params, limit, offset: group.offset + done };
+      assets.push(...(await api.listAssets(page)).assets);
     }
     const after = await find();
     if (after && after.offset === group.offset && after.count === group.count) return assets;

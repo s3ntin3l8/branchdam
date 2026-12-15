@@ -98,3 +98,65 @@ func (q *Queries) CountAssetGroups(ctx context.Context, arg CountAssetGroupsPara
 	}
 	return items, nil
 }
+
+const countAssetPersonGroups = `-- name: CountAssetPersonGroups :many
+SELECT c.id AS person_id,
+       CAST(c.person_name AS TEXT) AS person_name,
+       COUNT(DISTINCT np.node_id) AS node_count
+FROM json_each(?1) AS j
+JOIN node_people np ON np.node_id = j.value
+JOIN face_clusters c ON c.person_name = np.person_name AND c.hidden = 0
+GROUP BY c.id, c.person_name
+ORDER BY node_count DESC, c.person_name COLLATE NOCASE, c.id
+`
+
+type CountAssetPersonGroupsRow struct {
+	PersonID   int64
+	PersonName string
+	NodeCount  int64
+}
+
+// Backs groupBy=person on GET /api/v1/assets/groups: one row per named,
+// visible person (a face cluster) with at least one of the filtered
+// nodes (ids, as for CountAssetGroups). A node showing several people
+// counts once in each. The name join is exact, like the list's person
+// filter, so a group's count is what that filter returns.
+func (q *Queries) CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error) {
+	rows, err := q.db.QueryContext(ctx, countAssetPersonGroups, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountAssetPersonGroupsRow{}
+	for rows.Next() {
+		var i CountAssetPersonGroupsRow
+		if err := rows.Scan(&i.PersonID, &i.PersonName, &i.NodeCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countAssetsWithoutNamedPerson = `-- name: CountAssetsWithoutNamedPerson :one
+SELECT COUNT(*) FROM json_each(?1) AS j
+WHERE NOT EXISTS (
+    SELECT 1 FROM node_people np
+    JOIN face_clusters c ON c.person_name = np.person_name AND c.hidden = 0
+    WHERE np.node_id = j.value)
+`
+
+// The nodes among ids that no CountAssetPersonGroups row counts. Keep it
+// in step with the list's personId=none predicate (media_nodes.sql).
+func (q *Queries) CountAssetsWithoutNamedPerson(ctx context.Context, ids interface{}) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAssetsWithoutNamedPerson, ids)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}

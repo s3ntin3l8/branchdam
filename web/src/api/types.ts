@@ -1228,6 +1228,10 @@ export interface AssetQueryParams {
   // or named place, case-insensitively.
   location?: string;
   person?: string;
+  // personId selects one named person by id (two people can share a name), or
+  // "none" for the assets without a named person; it replaces person. Set by
+  // the grid's person sections only.
+  personId?: string;
   // capturedFrom / capturedTo bound the capture time as RFC 3339
   // instants, half-open [from, to). The page turns picked days into
   // instants in the browser's time zone.
@@ -1269,12 +1273,15 @@ export interface AssetQueryParams {
 
 // GET /api/v1/assets' sections (docs/asset-list.md). Kept out of
 // AssetQueryParams: grouping is not a filter.
-export type AssetGroupBy = "day" | "month" | "year" | "place" | "camera";
+export type AssetGroupBy = "day" | "month" | "year" | "place" | "camera" | "person";
+
+// groupBy=person is accepted by GET /api/v1/assets/groups only; its sections
+// are loaded with personId, not by offset.
 
 export interface AssetListParams extends AssetQueryParams {
   // groupBy orders the list by group first. It cannot be combined with
-  // smart or sort: "relevance" (422).
-  groupBy?: AssetGroupBy;
+  // smart or sort: "relevance" (422). Never "person" on the list.
+  groupBy?: Exclude<AssetGroupBy, "person">;
   // tzOffsetMin is the browser's current UTC offset in minutes
   // (-new Date().getTimezoneOffset()), used by day, month and year.
   tzOffsetMin?: number;
@@ -1299,7 +1306,10 @@ export interface AssetGroup {
   label: string;
   count: number;
   // offset is the position of the group's first asset in the list with the
-  // same filters and groupBy.
+  // same filters and groupBy. A person group has none on the wire (an asset
+  // with several people is in several groups): useAssetGroups numbers the
+  // groups one after another, so the grid has a position for every tile,
+  // and the section loads by personId instead.
   offset: number;
   // place is a day group's most common "city, country".
   place?: string;
@@ -1307,6 +1317,9 @@ export interface AssetGroup {
 
 export interface AssetGroupsResponse {
   groups: AssetGroup[];
+  // total is the number of distinct assets, sent for groupBy=person where
+  // the groups overlap and their counts add up to more.
+  total?: number;
   // truncated reports more than 5000 groups.
   truncated?: boolean;
 }
