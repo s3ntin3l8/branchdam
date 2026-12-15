@@ -77,6 +77,9 @@ type BulkOperations struct {
 	Rating          *string         `json:"rating,omitempty"`
 	Label           *string         `json:"label,omitempty"`
 	Caption         *string         `json:"caption,omitempty"`
+	Title           *string         `json:"title,omitempty"`
+	Creator         *string         `json:"creator,omitempty"`
+	Copyright       *string         `json:"copyright,omitempty"`
 	Location        *BulkLocationOp `json:"location,omitempty"`
 	InheritMetadata bool            `json:"inheritMetadata,omitempty"`
 }
@@ -112,6 +115,9 @@ type normalizedBulkOps struct {
 	rating          *string
 	label           *string
 	caption         *string
+	title           *string
+	creator         *string
+	copyright       *string
 	location        *BulkLocationOp
 	inheritMetadata bool
 }
@@ -165,6 +171,27 @@ func normalizeBulkOps(op BulkOperations) (normalizedBulkOps, error) {
 		}
 		out.caption = &v
 	}
+	if op.Title != nil {
+		v, err := fields.Normalize(fields.Title, *op.Title)
+		if err != nil {
+			return normalizedBulkOps{}, huma.Error422UnprocessableEntity(err.Error())
+		}
+		out.title = &v
+	}
+	if op.Creator != nil {
+		v, err := fields.Normalize(fields.Creator, *op.Creator)
+		if err != nil {
+			return normalizedBulkOps{}, huma.Error422UnprocessableEntity(err.Error())
+		}
+		out.creator = &v
+	}
+	if op.Copyright != nil {
+		v, err := fields.Normalize(fields.Copyright, *op.Copyright)
+		if err != nil {
+			return normalizedBulkOps{}, huma.Error422UnprocessableEntity(err.Error())
+		}
+		out.copyright = &v
+	}
 	if op.Location != nil {
 		if err := validCoordinate(op.Location.Lat, op.Location.Lon); err != nil {
 			return normalizedBulkOps{}, huma.Error422UnprocessableEntity(err.Error())
@@ -180,7 +207,11 @@ func normalizeBulkOps(op BulkOperations) (normalizedBulkOps, error) {
 
 func (o normalizedBulkOps) hasDBWrites() bool {
 	return len(o.addTags) > 0 || len(o.removeTags) > 0 ||
-		o.rating != nil || o.label != nil || o.caption != nil || o.location != nil
+		o.rating != nil || o.label != nil || o.caption != nil || o.hasTextFields() || o.location != nil
+}
+
+func (o normalizedBulkOps) hasTextFields() bool {
+	return o.title != nil || o.creator != nil || o.copyright != nil
 }
 
 func (o normalizedBulkOps) auditSummary() map[string]any {
@@ -199,6 +230,15 @@ func (o normalizedBulkOps) auditSummary() map[string]any {
 	}
 	if o.caption != nil {
 		summary["caption"] = *o.caption
+	}
+	if o.title != nil {
+		summary["title"] = *o.title
+	}
+	if o.creator != nil {
+		summary["creator"] = *o.creator
+	}
+	if o.copyright != nil {
+		summary["copyright"] = *o.copyright
 	}
 	if o.location != nil {
 		summary["location"] = map[string]float64{"lat": o.location.Lat, "lon": o.location.Lon}
@@ -528,6 +568,21 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 							return err
 						}
 					}
+					if ops.title != nil {
+						if err := applyBulkFieldTx(ctx, q, id, fields.Title, *ops.title, actor.UserID); err != nil {
+							return err
+						}
+					}
+					if ops.creator != nil {
+						if err := applyBulkFieldTx(ctx, q, id, fields.Creator, *ops.creator, actor.UserID); err != nil {
+							return err
+						}
+					}
+					if ops.copyright != nil {
+						if err := applyBulkFieldTx(ctx, q, id, fields.Copyright, *ops.copyright, actor.UserID); err != nil {
+							return err
+						}
+					}
 					if ops.location != nil {
 						if err := geotag.SetUserLocationTx(ctx, q, id, ops.location.Lat, ops.location.Lon, actor.UserID); err != nil {
 							return err
@@ -553,7 +608,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				return nil, huma.Error500InternalServerError("bulk edit assets", err)
 			}
 			committedNodes += len(chunk)
-			if len(ops.addTags)+len(ops.removeTags) > 0 || ops.rating != nil || ops.label != nil || ops.caption != nil {
+			if len(ops.addTags)+len(ops.removeTags) > 0 || ops.rating != nil || ops.label != nil || ops.caption != nil || ops.hasTextFields() {
 				s.markSidecars(chunk...)
 			}
 			errs = append(errs, chunkErrs...)

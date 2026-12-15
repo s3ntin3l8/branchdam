@@ -269,6 +269,31 @@ describe("AssetListPage bulk metadata edit", () => {
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
   });
 
+  it("edit text fields sends only touched fields and an empty string for Clear", async () => {
+    vi.mocked(api.bulkAssets).mockResolvedValue({ total: 1, succeeded: 1, failed: 0, errors: [], hasMore: false });
+    renderPage("/assets");
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit text fields" }));
+    const dialog = await screen.findByRole("dialog");
+
+    // Nothing touched: refused, nothing sent.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm (1)" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("at least one field");
+    expect(api.bulkAssets).not.toHaveBeenCalled();
+
+    await userEvent.type(within(dialog).getByLabelText("Creator"), "Ada Lovelace");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Clear Copyright" }));
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Creator, Copyright (clear) on 1 asset");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm (1)" }));
+    await waitFor(() =>
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        { nodeIds: [1], operations: { creator: "Ada Lovelace", copyright: "" } },
+        expect.any(AbortSignal)
+      )
+    );
+  });
+
   it("disables the header select-all checkbox while selectAllMatching is active", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());

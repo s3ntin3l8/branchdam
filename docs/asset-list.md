@@ -187,6 +187,16 @@ or on narrow screens can still be cleared. Below 640 px wide, only the search
 field and the **Filters** button are shown. When assets are selected, the bulk
 selection bar sits in the same sticky container directly below the toolbar.
 
+The bar's metadata actions call `POST /api/v1/assets/bulk` with a list of
+`nodeIds` or a `filter` ("select all matching"). The `operations` object takes
+`addTags`, `removeTags`, `rating`, `label`, `title`, `caption`, `creator`,
+`copyright`, `location` and `inheritMetadata`. A text field set to an empty
+string clears the user's value. **Edit text fields** opens one dialog for title,
+caption, creator and copyright: a field is sent only when you type in it or tick
+its **Clear** box, and the dialog names the changed fields and the asset count
+before you confirm. Creator and copyright reach the XMP sidecar like a
+single-asset edit.
+
 ### Version stacks
 
 The table shows one row per original: its versions are folded into it

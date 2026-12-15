@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -96,7 +97,7 @@ func newSidecarFixture(t *testing.T, mode string, readOnly bool, files ...string
 				Name: "photos", RootPath: dir, Tier: "TIER2_EXPORTS", ReadOnly: readOnly, WriteSidecars: mode,
 			}},
 		},
-		Log: slog.New(slog.DiscardHandler), DB: database, Guard: guard, Audit: auditSvc,
+		Log: slog.New(slog.DiscardHandler), DB: database, Guard: guard, Audit: auditSvc, Attribution: attr,
 		Hub: sse.New(), Version: "test", Prober: probe.New(),
 	})
 	t.Cleanup(fx.srv.WaitSidecars)
@@ -355,4 +356,21 @@ func TestSidecarWriteBackIsMarkedByPersonEditsOnly(t *testing.T) {
 	off := newSidecarFixture(t, "", false, "a.jpg")
 	require.NoError(t, off.srv.writeEnrichmentAudit(ctx, audit.EventTagAdded, off.nodeIDs["a.jpg"], nil))
 	assert.Nil(t, off.srv.sidecars.timer, "no location opted in: no timer, no work")
+}
+
+func TestSidecarWriteBackFollowsABulkCreatorEdit(t *testing.T) {
+	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "a.jpg")
+	ctx := auth.WithPrincipal(context.Background(), adminPrincipal())
+	creator, copyright := "Ada Lovelace", "© 2026 Ada"
+	in := &BulkAssetsInput{}
+	in.Body.NodeIDs = []int64{fx.nodeIDs["a.jpg"]}
+	in.Body.Operations = BulkOperations{Creator: &creator, Copyright: &copyright}
+	out, err := fx.srv.handleBulkAssets(ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, 1, out.Body.Succeeded, "%+v", out.Body.Errors)
+
+	fx.srv.sidecars.flush(context.Background())
+	doc := fx.read(t, "a.jpg.xmp")
+	assert.Contains(t, doc, "Ada Lovelace")
+	assert.Contains(t, doc, "© 2026 Ada")
 }

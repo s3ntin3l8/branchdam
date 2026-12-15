@@ -169,6 +169,18 @@
       "padding": 24
     },
     {
+      "name": "assets-bulk-text-fields",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "[aria-label=\"Select all on this page\"]" },
+        { "click": "button:text-is(\"Edit text fields\")" }
+      ],
+      "settle": "[role=\"dialog\"] textarea#bulk-text-caption",
+      "target": "[role=\"dialog\"]",
+      "padding": 16
+    },
+    {
       "name": "collections-add-dialog",
       "path": "/assets",
       "tags": ["check", "audit"],

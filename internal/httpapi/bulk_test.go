@@ -960,3 +960,90 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 
 	assert.Equal(t, listTags, bulkTags, "BulkAssetFilter json tags must match ListAssetsInput query tags (excluding limit/offset/sort)")
 }
+
+func TestBulkAssets_TextFields(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	var locID int64
+	root := t.TempDir()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "bulk", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+	ingest := func(name, camera, hash string) int64 {
+		t.Helper()
+		r := pipeline.Result{
+			Path: root + "/" + name, FileName: name, FileExt: "jpg",
+			Size: 50, ModTime: time.Unix(1_700_000_000, 0), FastHash: hash, CameraModel: camera,
+		}
+		_, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{r}, 0)
+		require.NoError(t, err)
+		node, err := database.Reader.GetLiveNodeByPath(ctx, root+"/"+name)
+		require.NoError(t, err)
+		return node.ID
+	}
+	id1 := ingest("a.jpg", "Sony A7IV", "1111111111111111")
+	id2 := ingest("b.jpg", "Sony A7IV", "2222222222222222")
+	id3 := ingest("c.jpg", "Sony A7IV", "3333333333333333")
+	id4 := ingest("d.jpg", "Canon R5", "4444444444444444")
+
+	post := func(body map[string]any) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, b))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	}
+	fieldsOf := func(id int64) map[string]sqlcgen.AssetField {
+		t.Helper()
+		rows, err := database.Reader.ListAssetFields(ctx, id)
+		require.NoError(t, err)
+		m := map[string]sqlcgen.AssetField{}
+		for _, f := range rows {
+			m[f.Field] = f
+		}
+		return m
+	}
+
+	// Set creator and copyright (and title) on three assets by ids.
+	post(map[string]any{
+		"nodeIds": []int64{id1, id2, id3},
+		"operations": map[string]any{
+			"creator": "  Ada Lovelace ", "copyright": "© 2026 Ada", "title": "Harbour",
+		},
+	})
+	for _, id := range []int64{id1, id2, id3} {
+		f := fieldsOf(id)
+		assert.Equal(t, "Ada Lovelace", f["creator"].Value)
+		assert.Equal(t, "© 2026 Ada", f["copyright"].Value)
+		assert.Equal(t, "Harbour", f["title"].Value)
+		assert.Equal(t, "user", f["creator"].Source)
+	}
+
+	// An empty string clears just that field on one asset.
+	post(map[string]any{"nodeIds": []int64{id1}, "operations": map[string]any{"copyright": ""}})
+	f := fieldsOf(id1)
+	assert.NotContains(t, f, "copyright")
+	assert.Equal(t, "Ada Lovelace", f["creator"].Value)
+	assert.Equal(t, "© 2026 Ada", fieldsOf(id2)["copyright"].Value)
+
+	// Filter mode reaches every matching asset and leaves others alone.
+	post(map[string]any{
+		"filter":     map[string]any{"cameraModel": "Sony A7IV"},
+		"operations": map[string]any{"creator": "Grace Hopper"},
+	})
+	for _, id := range []int64{id1, id2, id3} {
+		assert.Equal(t, "Grace Hopper", fieldsOf(id)["creator"].Value)
+	}
+	assert.NotContains(t, fieldsOf(id4), "creator")
+
+	// Over-long values are refused like on the single-asset route.
+	b, _ := json.Marshal(map[string]any{"nodeIds": []int64{id1}, "operations": map[string]any{"title": strings.Repeat("x", 5000)}})
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, b))
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, rr.Body.String())
+}
