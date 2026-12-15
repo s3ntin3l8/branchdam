@@ -616,6 +616,7 @@ export default function BulkSelectionBar({
                           <textarea
                             id={`bulk-text-${f.key}`}
                             rows={3}
+                            maxLength={2000}
                             value={d.value}
                             disabled={d.clear}
                             onChange={(e) => setDraft({ value: e.target.value })}
@@ -626,6 +627,7 @@ export default function BulkSelectionBar({
                           <input
                             id={`bulk-text-${f.key}`}
                             type="text"
+                            maxLength={2000}
                             value={d.value}
                             disabled={d.clear}
                             onChange={(e) => setDraft({ value: e.target.value })}

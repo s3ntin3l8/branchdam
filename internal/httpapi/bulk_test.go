@@ -1031,6 +1031,33 @@ func TestBulkAssets_TextFields(t *testing.T) {
 	assert.Equal(t, "Ada Lovelace", f["creator"].Value)
 	assert.Equal(t, "© 2026 Ada", fieldsOf(id2)["copyright"].Value)
 
+	// The route reflects the same state: copyright cleared on id1, kept on id2.
+	effective := func(id int64) map[string]string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/fields", id), adminCookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp struct {
+			Fields []struct {
+				Field     string `json:"field"`
+				Effective *struct {
+					Value string `json:"value"`
+				} `json:"effective"`
+			} `json:"fields"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		m := map[string]string{}
+		for _, f := range resp.Fields {
+			if f.Effective != nil {
+				m[f.Field] = f.Effective.Value
+			}
+		}
+		return m
+	}
+	assert.NotContains(t, effective(id1), "copyright")
+	assert.Equal(t, "Ada Lovelace", effective(id1)["creator"])
+	assert.Equal(t, "© 2026 Ada", effective(id2)["copyright"])
+
 	// Filter mode reaches every matching asset and leaves others alone.
 	post(map[string]any{
 		"filter":     map[string]any{"cameraModel": "Sony A7IV"},
