@@ -159,6 +159,9 @@ func placeLabel(r sqlcgen.CountAssetGroupsRow) string {
 func (s *Server) listPersonGroups(ctx context.Context, in *ListAssetsInput) (*ListAssetGroupsOutput, error) {
 	// The list's own filters, without a grouping: the sections are loaded
 	// by person, in the list's order.
+	if strings.TrimSpace(in.Smart) != "" || in.Sort == "relevance" {
+		return nil, huma.Error422UnprocessableEntity("groupBy cannot be combined with smart search or a relevance sort")
+	}
 	listIn := *in
 	listIn.GroupBy = ""
 	f, _, err := s.prepareAssetSearch(ctx, &listIn)

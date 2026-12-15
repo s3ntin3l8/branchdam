@@ -3,7 +3,7 @@ import { useLocation, useSearchParams, Link, type LinkProps } from "react-router
 import { assetFilterQuery } from "../lib/assetQuery";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
-import { useAssetFacets, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, usePeopleNavVisible, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
+import { useAssetFacets, useFaceClusters, useFaceStatus, useAssetGroups, useConfig, useAssets, useSectionAssets, fetchSectionAssets, useCollections, useCreateCollection, useDeleteAsset, useInfiniteAssets, usePeople, useMe, usePurgeTrash, useRestoreAsset, useSmartSearchStatus, useStorageLocations, useTagCounts, useUpdateCollection, useUsers } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
@@ -274,8 +274,10 @@ function AssetList() {
   const tag = searchParams.get("tag") || "";
   const person = searchParams.get("person") || "";
   const { data: peopleData } = usePeople();
-  // The Person sections need face recognition or at least one person.
-  const peopleSections = usePeopleNavVisible(true);
+  // The Person sections need face recognition on, or a named, visible person.
+  const faceStatus = useFaceStatus();
+  const { data: namedPeople } = useFaceClusters({ named: "yes", minAppearances: 0, limit: 1 });
+  const peopleSections = faceStatus.data?.enabled === true || (namedPeople?.clusters?.length ?? 0) > 0;
   const location = searchParams.get("location") || "";
   // Days, inclusive on both ends in the UI; the API range is [from, to).
   // A malformed day is ignored (not sent, not counted as a filter).
@@ -1375,7 +1377,9 @@ function AssetList() {
   // through it in pages of the table's size.
   const positions = new Map<number, number>();
   // The person sections have no list to step through: an asset is in several.
-  if (groupBy && !byPerson) for (const [position, a] of sectionAssets) positions.set(a.id, position);
+  if (byPerson) {
+    // No positions: the detail page then shows no previous and next.
+  } else if (groupBy) for (const [position, a] of sectionAssets) positions.set(a.id, position);
   else assets.forEach((a, i) => positions.set(a.id, grid ? i : offset + i));
   const listed: ListedAssets = {
     search: searchParams.toString(),

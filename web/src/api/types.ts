@@ -123,7 +123,7 @@ export interface MapConfig {
 // The server's asset list defaults, for what the link and browser don't name.
 export interface AssetListConfig {
   defaultView: "table" | "grid";
-  defaultSections: AssetGroupBy | "none";
+  defaultSections: Exclude<AssetGroupBy, "person"> | "none";
   defaultRowHeightPx: number;
 }
 
@@ -1228,7 +1228,7 @@ export interface AssetQueryParams {
   // or named place, case-insensitively.
   location?: string;
   person?: string;
-  // personId selects one named person by id (two people can share a name), or
+  // personId selects one named person by id (names are unique), or
   // "none" for the assets without a named person; it replaces person. Set by
   // the grid's person sections only.
   personId?: string;

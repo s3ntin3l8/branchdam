@@ -82,13 +82,16 @@ export function useGridKeyboard({
     const ordered = [...assets.keys()].sort((a, b) => a - b);
     return { ordered, byId: new Map(ordered.map((index) => [assets.get(index)!.id, index])) };
   }, [assets]);
+  // An asset can sit at several positions (the person sections): the
+  // focused tile keeps its own while that position still holds it.
   const tabStop =
-    (focused && positions.byId.get(focused.id)) ??
+    (focused && (assets.get(focused.index)?.id === focused.id ? focused.index : positions.byId.get(focused.id))) ??
     positions.ordered.find((index) => index >= (focused?.index ?? 0)) ??
     positions.ordered.at(-1);
   const tabStopId = tabStop === undefined ? undefined : assets.get(tabStop)?.id;
 
-  const cellOf = (id: number) => gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
+  // A tile is found by its position: one asset can show at several.
+  const cellOf = (index: number) => gridRef.current?.querySelector<HTMLElement>(`[data-grid-pos="${index}"]`);
 
   if (request?.move?.expand && request.move.sourceId !== expandedId) {
     // The tile was closed, or another one opened, while its neighbour loaded.
@@ -116,8 +119,8 @@ export function useGridKeyboard({
   }
 
   useLayoutEffect(() => {
-    if (focused?.scroll && focused !== lastScrolled.current && tabStopId !== undefined) {
-      const cell = cellOf(tabStopId);
+    if (focused?.scroll && focused !== lastScrolled.current && tabStop !== undefined) {
+      const cell = cellOf(tabStop);
       if (!cell) return;
       lastScrolled.current = focused;
       cell.focus({ preventScroll: true });
@@ -127,10 +130,10 @@ export function useGridKeyboard({
     // A relayout can replace the focused cell even when its row is pinned.
     // The grid itself can also receive Tab while the first chunk is loading.
     if (
-      tabStopId !== undefined &&
+      tabStop !== undefined &&
       (document.activeElement === gridRef.current || (hasFocus.current && document.activeElement === document.body))
     ) {
-      cellOf(tabStopId)?.focus({ preventScroll: true });
+      cellOf(tabStop)?.focus({ preventScroll: true });
     }
   });
 
@@ -224,10 +227,13 @@ export function useGridKeyboard({
     const cell = (target as Element).closest("[data-asset-id]");
     return cell ? Number(cell.getAttribute("data-asset-id")) : undefined;
   };
+  const indexAt = (target: EventTarget) => {
+    const pos = (target as Element).closest("[data-grid-pos]")?.getAttribute("data-grid-pos");
+    return pos == null ? undefined : Number(pos);
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const id = assetIdAt(e.target);
-    const index = id === undefined ? undefined : positions.byId.get(id);
+    const index = indexAt(e.target);
     const asset = index === undefined ? undefined : assets.get(index);
     if (index === undefined || !asset || e.altKey) return;
     if (e.ctrlKey || e.metaKey) {
@@ -277,10 +283,10 @@ export function useGridKeyboard({
       return;
     }
     const id = assetIdAt(e.target);
-    if (id === undefined) return;
+    const index = indexAt(e.target);
+    if (id === undefined || index === undefined) return;
     hasFocus.current = true;
-    const index = positions.byId.get(id);
-    if (index !== undefined && id !== focused?.id) {
+    if (id !== focused?.id || index !== focused.index) {
       cancelFocusRequest();
       setFocused({ id, index });
     }
@@ -301,6 +307,7 @@ export function useGridKeyboard({
 
   return {
     tabStopId,
+    tabStopIndex: tabStop,
     // The focused tile stays mounted wherever the grid is scrolled to.
     focusedId: focused || enteredGrid ? tabStopId : undefined,
     focusedIndex: focused || enteredGrid ? tabStop : undefined,

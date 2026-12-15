@@ -184,7 +184,7 @@ export default function AssetGrid({
     [assetLink, navigate, savePosition],
   );
   const assetsByPosition = useMemo(() => new Map(assets.entries()), [assets]);
-  const { tabStopId, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
+  const { tabStopId, tabStopIndex, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
     gridRef,
     assets: assetsByPosition,
     getTarget: (index, key, pageHeight) => navigateGrid(layout.rows, GAP, index, key, pageHeight),
@@ -263,7 +263,7 @@ export default function AssetGrid({
                     tile={tile}
                     left={x}
                     top={tile.top ?? 0}
-                    cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
+                    cell={{ column: column + 1, tabStop: tile.index === tabStopIndex, position: tile.index }}
                     selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
                     selectable={selectable}
                     locked={selectAllMatching}
@@ -316,7 +316,7 @@ interface TileProps {
   onShiftClick?: (id: number) => void;
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
-  cell?: { column: number; tabStop: boolean };
+  cell?: { column: number; tabStop: boolean; position: number };
 }
 
 export function Tile({
@@ -335,7 +335,8 @@ export function Tile({
   onShiftClick,
   cell,
 }: TileProps) {
-  const infoId = `asset-tile-${a.id}-info`;
+  // One asset can show at several positions; ids stay unique.
+  const infoId = cell ? `asset-tile-${a.id}-at-${cell.position}-info` : `asset-tile-${a.id}-info`;
   const stepRef = useRef<((by: 1 | -1) => void) | null>(null);
   const assetLink = useAssetLink();
   const match =
@@ -458,6 +459,8 @@ export function Tile({
     <div
       data-testid="asset-tile"
       data-tile={a.id}
+      data-tile-key={cell ? cell.position : a.id}
+      data-expanded={expanded || undefined}
       className={`group absolute overflow-hidden rounded bg-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-400 ${
         selected ? "outline-2 outline-indigo-500" : ""
       }`}
@@ -472,6 +475,7 @@ export function Tile({
         <div
           role="gridcell"
           data-asset-id={a.id}
+          data-grid-pos={cell.position}
           tabIndex={cell.tabStop ? 0 : -1}
           aria-colindex={cell.column}
           aria-selected={selected}

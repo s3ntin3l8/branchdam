@@ -347,6 +347,8 @@ func TestAssetGroupsErrors(t *testing.T) {
 		"/api/v1/assets/groups",
 		"/api/v1/assets?groupBy=person",
 		"/api/v1/assets/groups?groupBy=person&personId=abc",
+		"/api/v1/assets/groups?groupBy=person&smart=car",
+		"/api/v1/assets/groups?groupBy=person&sort=relevance",
 		"/api/v1/assets?groupBy=day&tzOffsetMin=841",
 		"/api/v1/assets/groups?groupBy=day&tzOffsetMin=-841",
 	} {
@@ -444,6 +446,13 @@ func TestAssetGroupsByPerson(t *testing.T) {
 	assert.Equal(t, []string{"anna.jpg", "both.jpg"}, byID(groups[0].Key))
 	assert.Equal(t, []string{"both.jpg"}, byID(groups[1].Key))
 	assert.Equal(t, []string{"nobody.jpg"}, byID("none"))
+	// The id-list queries behind the groups honour the none sentinel too.
+	noneGroups := f.groups(url.Values{"groupBy": {"day"}, "personId": {"none"}})
+	require.Len(t, noneGroups, 1)
+	assert.EqualValues(t, 1, noneGroups[0].Count)
+	onlyNone := f.groups(url.Values{"groupBy": {"person"}, "personId": {"none"}})
+	require.Len(t, onlyNone, 1)
+	assert.Equal(t, "none", onlyNone[0].Key)
 	assert.Empty(t, byID("99999"), "an unknown person matches nothing")
 
 	// The list's other filters narrow the groups too.

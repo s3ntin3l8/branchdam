@@ -180,8 +180,10 @@ who appears in at least one matching asset. A hidden person counts as nobody.
 - Load a group with the list's filters plus `personId` (the group's `key`):
   `GET /api/v1/assets?…&personId=7&offset=…`. `personId=none` is the `none`
   group, and an id that no longer names a person matches nothing. `personId`
-  replaces `person`, which matches by name only: two people can share a name,
-  and the id keeps them apart. Collections and bulk filters don't store it.
+  replaces `person`. Face-cluster names are unique (naming a cluster with a
+  taken name merges the two), so the id is a stable alias for the name filter.
+  Collections and bulk filters don't store it. A group request with `smart` or
+  `sort=relevance` is refused with 422, like every other `groupBy`.
 
 ## Asset list views
 

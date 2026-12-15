@@ -288,7 +288,7 @@ export default function AssetSectionGrid({
     },
     [navigate, savePosition],
   );
-  const { tabStopId, focusedIndex, requestedIndex, toggle, shiftClick, gridProps } = useGridKeyboard({
+  const { tabStopIndex, focusedIndex, requestedIndex, toggle, shiftClick, gridProps } = useGridKeyboard({
     gridRef,
     assets: listedAssets,
     assetCount,
@@ -396,9 +396,9 @@ export default function AssetSectionGrid({
     }));
   const hasRows = renderedSections.some(({ rows }) => rows.some(({ loaded }) => loaded));
   const tabStopMounted =
-    tabStopId !== undefined &&
+    tabStopIndex !== undefined &&
     renderedSections.some(({ box, rows }) =>
-      rows.some(({ row }) => row.tiles.some((tile) => assets.get(box.group.offset + tile.index)?.id === tabStopId)),
+      rows.some(({ row }) => row.tiles.some((tile) => box.group.offset + tile.index === tabStopIndex)),
     );
 
   const someSelected = selectAllMatching || selectedIds.size > 0;
@@ -518,7 +518,7 @@ export default function AssetSectionGrid({
                               tile={tile}
                               left={x}
                               top={tile.top ?? 0}
-                              cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
+                              cell={{ column: column + 1, tabStop: position === tabStopIndex, position }}
                               selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
                               selectable={selectable}
                               locked={selectAllMatching}

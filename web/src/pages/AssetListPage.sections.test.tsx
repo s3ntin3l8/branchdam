@@ -593,6 +593,25 @@ describe("AssetListPage person sections", () => {
     await user.keyboard(" ");
     expect(screen.getAllByRole("gridcell", { selected: true })).toEqual(screen.getAllByRole("gridcell", { name: cellName(1) }));
     expect(screen.getAllByRole("gridcell", { selected: true })).toHaveLength(2);
+
+    // One roving tab stop, and no repeated DOM ids, though photo1 shows twice.
+    expect(screen.getAllByRole("gridcell").filter((c) => c.tabIndex === 0)).toHaveLength(1);
+    const ids = Array.from(document.querySelectorAll("[id]"), (el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("keeps arrow navigation in the section of the second copy", async () => {
+    people();
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=person");
+    await screen.findAllByRole("link", { name: "photo1.jpg" });
+    const second = screen.getAllByRole("gridcell", { name: cellName(1) })[1];
+    act(() => second.focus());
+    expect(second.tabIndex).toBe(0);
+    await user.keyboard("{ArrowRight}");
+    // Ben's section holds only photo1: the move goes on from here, not from Anna's copy.
+    expect(screen.getAllByRole("gridcell").filter((c) => c.tabIndex === 0)).toHaveLength(1);
+    expect(within(section("Anna")).getAllByRole("gridcell").every((c) => c.tabIndex !== 0 || c === document.activeElement)).toBe(true);
   });
 
   it("selects a person's section", async () => {
@@ -603,6 +622,27 @@ describe("AssetListPage person sections", () => {
     await user.click(within(section("Ben")).getByRole("checkbox", { name: /select/i }));
     await waitFor(() => expect(screen.getAllByRole("gridcell", { selected: true })).toHaveLength(2));
     expect(screen.getAllByRole("gridcell", { selected: true })[0]).toHaveAccessibleName(cellName(1));
+  });
+
+  it("offers Person with face recognition off when a person is named, not for unnamed clusters", async () => {
+    people();
+    vi.mocked(api.getFaceStatus).mockResolvedValue({ enabled: false } as Awaited<ReturnType<typeof api.getFaceStatus>>);
+    // The server returns nothing for named=yes when only unnamed clusters exist.
+    vi.mocked(api.listFaceClusters).mockImplementation(async (params) =>
+      (params?.named === "yes" ? { clusters: [] } : { clusters: [{ id: 1 }] }) as Awaited<ReturnType<typeof api.listFaceClusters>>,
+    );
+    library([{ key: "2026-08-16", count: 1 }]);
+    const { unmount } = renderPage();
+    await tileLink("photo1.jpg");
+    expect(within(screen.getByRole("combobox", { name: "Sections" })).queryByRole("option", { name: "Person" })).toBeNull();
+    unmount();
+
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [{ id: 7 }] } as Awaited<ReturnType<typeof api.listFaceClusters>>);
+    renderPage();
+    await tileLink("photo1.jpg");
+    expect(await within(screen.getByRole("combobox", { name: "Sections" })).findByRole("option", { name: "Person" })).toBeInTheDocument();
+    expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ named: "yes" }));
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [] });
   });
 
   it("offers Person only when people are enabled", async () => {

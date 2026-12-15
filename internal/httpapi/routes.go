@@ -790,9 +790,9 @@ type ListAssetsInput struct {
 	// code) or named place, case-insensitively. Blank disables it.
 	Location string `query:"location" maxLength:"128"`
 	Person   string `query:"person" maxLength:"128"`
-	// PersonID selects one named person by face cluster id, so two people
-	// with one name stay apart, or "none" for the assets without a named
-	// person. It replaces person when both are given. An id that no longer
+	// PersonID selects one named person by face cluster id (a stable alias
+	// for the person name, which is unique), or "none" for the assets
+	// without a named person. It replaces person when both are given. An id that no longer
 	// names a person matches nothing. It is a view parameter of the person
 	// sections (docs/asset-list.md): collections and bulk filters do not
 	// store it.
