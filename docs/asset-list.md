@@ -92,7 +92,8 @@ The optional Quality column sorts best first in one direction. Indexed shows
 `GET /api/v1/assets` accepts `groupBy` = `day`, `month`, `year`, `place` or
 `camera`. The list is then ordered by group first, so a client that loads it
 page by page can split it into sections. `GET /api/v1/assets/groups` returns
-the summary of those sections.
+the summary of those sections. `GET /api/v1/assets/groups` also takes
+`groupBy=person`, which the list does not: see "Person groups".
 
 ### List order
 
@@ -151,6 +152,38 @@ Takes the list's filter parameters (including `collection`), a required
 - `place` is only on day groups: the most common `city, country` among the
   day's assets, omitted when none has a location.
 - At most 5000 groups are returned; `truncated: true` says there are more.
+
+### Person groups
+
+`groupBy=person` on `GET /api/v1/assets/groups` (a 422 on the list itself)
+returns one group per named person, from the faces tables (`docs/people.md`),
+who appears in at least one matching asset. A hidden person counts as nobody.
+
+```json
+{
+  "groups": [
+    { "key": "7", "label": "Anna", "count": 2 },
+    { "key": "9", "label": "Ben", "count": 1 },
+    { "key": "none", "label": "none", "count": 1 }
+  ],
+  "total": 3
+}
+```
+
+- Groups are ordered by `count` descending, then name. `key` is the person's
+  id and `label` the name. The last group, `none`, holds the assets without a
+  named person, and is left out when there are none. An unnamed face cluster
+  is not a group, and its assets are in `none` unless they show a named person.
+- An asset shows several people, so it is in several groups: the counts add up
+  to more than the list, and `total` is the number of distinct assets. A
+  group has no `offset`, because no position in one ordered list describes it.
+- Load a group with the list's filters plus `personId` (the group's `key`):
+  `GET /api/v1/assets?…&personId=7&offset=…`. `personId=none` is the `none`
+  group, and an id that no longer names a person matches nothing. `personId`
+  replaces `person`. Face-cluster names are unique (naming a cluster with a
+  taken name merges the two), so the id is a stable alias for the name filter.
+  Collections and bulk filters don't store it. A group request with `smart` or
+  `sort=relevance` is refused with 422, like every other `groupBy`.
 
 ## Asset list views
 
@@ -408,8 +441,8 @@ companion count leaves the frames out.
 
 ### Sections
 
-A "Sections" control in the grid offers Day, Month, Year, Place, Camera and
-None, kept in the URL as `?sections=`. Without it, the server setting
+A "Sections" control in the grid offers Day, Month, Year, Place, Camera, Person
+and None, kept in the URL as `?sections=`. Without it, the server setting
 `assetList.defaultSections` applies (default Day). The table has no sections.
 
 - **Relevance order** has no sections: during a "Describe it" search, with the
@@ -441,6 +474,22 @@ None, kept in the URL as `?sections=`. Without it, the server setting
   with Up/Left and Down/Right stepping one section and Home/End jumping to the
   ends.
 - Past 5000 sections the grid shows the first 5000 and says so.
+- **Person:** one section per named person and a last one, "No named person".
+  The option is offered when face recognition is on or any person exists, and a
+  link with `?sections=person` keeps it. An asset showing two people is in both
+  sections. Selection is by id, so selecting one copy shows both selected, and
+  a header's Select adds that person's assets. Each section loads by
+  `personId` (see "Person groups") from its own start, and the sections are
+  numbered one after another for placement, so no request spans two of them.
+  The sort is fixed at newest capture first, there is no scrubber, and an
+  asset's page has no previous and next within the sections, as it is in several.
+
+### Grouping by collection
+
+The grid is not split by collection, and it is not planned. A collection is a
+saved filter plus hand-picked assets, so sections by collection would run every
+collection's filter per asset and repeat assets across sections. Open a
+collection instead (`?collection=`), which lists it in either view.
 
 ### Selection
 

@@ -104,6 +104,13 @@
       "settle": "[aria-label=\"Timeline\"] >> visible=true"
     },
     {
+      "name": "assets-grid-person",
+      "path": "/assets?view=grid&sections=person",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]"
+    },
+    {
       "name": "assets-grid-place",
       "path": "/assets?view=grid&sections=place",
       "viewports": ["desktop"],

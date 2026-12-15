@@ -184,7 +184,7 @@ export default function AssetGrid({
     [assetLink, navigate, savePosition],
   );
   const assetsByPosition = useMemo(() => new Map(assets.entries()), [assets]);
-  const { tabStopId, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
+  const { tabStopId, tabStopIndex, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
     gridRef,
     assets: assetsByPosition,
     getTarget: (index, key, pageHeight) => navigateGrid(layout.rows, GAP, index, key, pageHeight),
@@ -263,7 +263,7 @@ export default function AssetGrid({
                     tile={tile}
                     left={x}
                     top={tile.top ?? 0}
-                    cell={{ column: column + 1, tabStop: asset.id === tabStopId }}
+                    cell={{ column: column + 1, tabStop: tile.index === tabStopIndex, position: tile.index }}
                     selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
                     selectable={selectable}
                     locked={selectAllMatching}
@@ -308,15 +308,16 @@ interface TileProps {
   // "Select all matching" is on: individual tiles can't be deselected.
   locked: boolean;
   selecting: boolean;
-  onToggle: (id: number) => void;
+  onToggle: (id: number, position?: number) => void;
   beforeNavigate: () => void;
   // Opens the tile, or closes it.
   expanded: boolean;
   onExpandToggle: (id: number) => void;
-  onShiftClick?: (id: number) => void;
+  // `position` is the tile's own, as one asset can show at several.
+  onShiftClick?: (id: number, position?: number) => void;
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
-  cell?: { column: number; tabStop: boolean };
+  cell?: { column: number; tabStop: boolean; position: number };
 }
 
 export function Tile({
@@ -335,7 +336,8 @@ export function Tile({
   onShiftClick,
   cell,
 }: TileProps) {
-  const infoId = `asset-tile-${a.id}-info`;
+  // One asset can show at several positions; ids stay unique.
+  const infoId = cell ? `asset-tile-${a.id}-at-${cell.position}-info` : `asset-tile-${a.id}-info`;
   const stepRef = useRef<((by: 1 | -1) => void) | null>(null);
   const assetLink = useAssetLink();
   const match =
@@ -358,12 +360,12 @@ export function Tile({
     if (e.shiftKey) {
       if (!onShiftClick) return;
       e.preventDefault();
-      onShiftClick(a.id);
+      onShiftClick(a.id, cell?.position);
       return;
     }
     if (selecting) {
       e.preventDefault();
-      if (selectable) onToggle(a.id);
+      if (selectable) onToggle(a.id, cell?.position);
       return;
     }
     if (e.detail === 0) {
@@ -430,8 +432,8 @@ export function Tile({
         disabled={!selectable || locked}
         title={locked ? "Clear 'select all matching' to deselect individual assets" : undefined}
         onChange={(e) => {
-          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey) onShiftClick(a.id);
-          else onToggle(a.id);
+          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey) onShiftClick(a.id, cell?.position);
+          else onToggle(a.id, cell?.position);
         }}
         className={`absolute left-1.5 top-1.5 h-4 w-4 rounded border-neutral-700 bg-neutral-800 accent-indigo-500 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 ${
           selecting ? "opacity-100" : "opacity-0"
@@ -458,6 +460,8 @@ export function Tile({
     <div
       data-testid="asset-tile"
       data-tile={a.id}
+      data-tile-key={cell ? cell.position : a.id}
+      data-expanded={expanded || undefined}
       className={`group absolute overflow-hidden rounded bg-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-400 ${
         selected ? "outline-2 outline-indigo-500" : ""
       }`}
@@ -472,6 +476,7 @@ export function Tile({
         <div
           role="gridcell"
           data-asset-id={a.id}
+          data-grid-pos={cell.position}
           tabIndex={cell.tabStop ? 0 : -1}
           aria-colindex={cell.column}
           aria-selected={selected}

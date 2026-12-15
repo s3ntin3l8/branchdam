@@ -11,6 +11,7 @@ export const SECTION_OPTIONS: { value: SectionsChoice; label: string }[] = [
   { value: "year", label: "Year" },
   { value: "place", label: "Place" },
   { value: "camera", label: "Camera" },
+  { value: "person", label: "Person" },
   { value: "none", label: "None" },
 ];
 
@@ -28,6 +29,7 @@ const NO_VALUE: Record<AssetGroupBy, string> = {
   year: "No date",
   place: "No location",
   camera: "Unknown camera",
+  person: "No named person",
 };
 
 // keyDate reads "2026-08-16" or "2026-08" as UTC midnight, to be formatted in

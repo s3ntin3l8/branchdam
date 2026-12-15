@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,7 @@ func newGroupsFixture(t *testing.T, assets []groupAsset) groupsFixture {
 type groupsOut struct {
 	Groups    []assetGroupDTO `json:"groups"`
 	Truncated bool            `json:"truncated"`
+	Total     *int64          `json:"total"`
 }
 
 func (f groupsFixture) names(query url.Values) ([]string, int64) {
@@ -114,12 +116,13 @@ func (f groupsFixture) sections(query url.Values) []string {
 	out, joined := []string{}, []string{}
 	var offset int64
 	for _, g := range f.groups(query) {
-		assert.Equal(f.t, offset, g.Offset, "offset of %s", g.Key)
+		require.NotNil(f.t, g.Offset, "offset of %s", g.Key)
+		assert.Equal(f.t, offset, *g.Offset, "offset of %s", g.Key)
 		page := url.Values{}
 		for k, v := range query {
 			page[k] = v
 		}
-		page.Set("offset", fmt.Sprint(g.Offset))
+		page.Set("offset", fmt.Sprint(*g.Offset))
 		page.Set("limit", fmt.Sprint(g.Count))
 		names, _ := f.names(page)
 		assert.Len(f.t, names, int(g.Count))
@@ -342,7 +345,10 @@ func TestAssetGroupsErrors(t *testing.T) {
 		"/api/v1/assets/groups?groupBy=day&smart=car",
 		"/api/v1/assets/groups?groupBy=day&sort=relevance",
 		"/api/v1/assets/groups",
-		"/api/v1/assets/groups?groupBy=person",
+		"/api/v1/assets?groupBy=person",
+		"/api/v1/assets/groups?groupBy=person&personId=abc",
+		"/api/v1/assets/groups?groupBy=person&smart=car",
+		"/api/v1/assets/groups?groupBy=person&sort=relevance",
 		"/api/v1/assets?groupBy=day&tzOffsetMin=841",
 		"/api/v1/assets/groups?groupBy=day&tzOffsetMin=-841",
 	} {
@@ -364,4 +370,115 @@ func TestFoldAssetGroupsTruncates(t *testing.T) {
 	groups, truncated = foldAssetGroups("year", rows)
 	assert.Len(t, groups, maxAssetGroups)
 	assert.True(t, truncated)
+}
+
+// seedPeople names clusters and tags assets with them. people maps an asset
+// to the names it shows; a name in hidden is a hidden cluster. It also adds
+// an unnamed cluster, which must not become a group.
+func (f groupsFixture) seedPeople(people map[string][]string, hidden ...string) map[string]int64 {
+	f.t.Helper()
+	ctx := context.Background()
+	clusters := map[string]int64{}
+	f.exec(func(q *sqlcgen.Queries) error {
+		for _, names := range people {
+			for _, name := range names {
+				if _, ok := clusters[name]; ok {
+					continue
+				}
+				id, err := q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+					PersonName: sql.NullString{String: name, Valid: true}, EmbeddingSum: []byte{0}, N: 1,
+				})
+				if err != nil {
+					return err
+				}
+				clusters[name] = id
+			}
+		}
+		for _, name := range hidden {
+			if _, err := q.SetFaceClusterHidden(ctx, sqlcgen.SetFaceClusterHiddenParams{ID: clusters[name], Hidden: 1}); err != nil {
+				return err
+			}
+		}
+		// An unnamed cluster: not a group.
+		if _, err := q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{EmbeddingSum: []byte{0}, N: 3}); err != nil {
+			return err
+		}
+		for asset, names := range people {
+			for _, name := range names {
+				if err := q.InsertNodePerson(ctx, sqlcgen.InsertNodePersonParams{
+					NodeID: f.ids[asset], PersonName: name, Source: "faces",
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return clusters
+}
+
+func TestAssetGroupsByPerson(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{{name: "both.jpg"}, {name: "anna.jpg"}, {name: "nobody.jpg"}})
+	ids := f.seedPeople(map[string][]string{
+		"both.jpg": {"Anna", "Ben"},
+		"anna.jpg": {"Anna"},
+	})
+
+	out := getJSON[groupsOut](t, f.handler, withSessionCookie(http.MethodGet, "/api/v1/assets/groups?groupBy=person", f.alice, nil))
+	require.NotNil(t, out.Total)
+	assert.EqualValues(t, 3, *out.Total, "distinct assets, not the sum of the counts")
+	groups := out.Groups
+	require.Len(t, groups, 3)
+	assert.Equal(t, assetGroupDTO{Key: fmt.Sprint(ids["Anna"]), Label: "Anna", Count: 2}, groups[0])
+	assert.Equal(t, assetGroupDTO{Key: fmt.Sprint(ids["Ben"]), Label: "Ben", Count: 1}, groups[1])
+	assert.Equal(t, assetGroupDTO{Key: "none", Label: "none", Count: 1}, groups[2])
+	for _, g := range groups {
+		assert.Nil(t, g.Offset, "person groups have no offset")
+	}
+
+	// Each section loads through personId, a shared asset in both.
+	byID := func(id string) []string {
+		names, total := f.names(url.Values{"personId": {id}, "groupBy": {""}})
+		assert.EqualValues(t, len(names), total)
+		slices.Sort(names)
+		return names
+	}
+	assert.Equal(t, []string{"anna.jpg", "both.jpg"}, byID(groups[0].Key))
+	assert.Equal(t, []string{"both.jpg"}, byID(groups[1].Key))
+	assert.Equal(t, []string{"nobody.jpg"}, byID("none"))
+	// The id-list queries behind the groups honour the none sentinel too.
+	noneGroups := f.groups(url.Values{"groupBy": {"day"}, "personId": {"none"}})
+	require.Len(t, noneGroups, 1)
+	assert.EqualValues(t, 1, noneGroups[0].Count)
+	onlyNone := f.groups(url.Values{"groupBy": {"person"}, "personId": {"none"}})
+	require.Len(t, onlyNone, 1)
+	assert.Equal(t, "none", onlyNone[0].Key)
+	assert.Empty(t, byID("99999"), "an unknown person matches nothing")
+
+	// The list's other filters narrow the groups too.
+	narrowed := f.groups(url.Values{"groupBy": {"person"}, "q": {"both"}})
+	require.Len(t, narrowed, 2)
+	assert.Equal(t, "Anna", narrowed[0].Label)
+	assert.EqualValues(t, 1, narrowed[0].Count)
+	assert.Equal(t, "Ben", narrowed[1].Label)
+}
+
+func TestAssetGroupsByPersonTies(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{{name: "a.jpg"}, {name: "b.jpg"}})
+	f.seedPeople(map[string][]string{"a.jpg": {"Zed"}, "b.jpg": {"Amy"}}, "Zed")
+	groups := f.groups(url.Values{"groupBy": {"person"}})
+	// A hidden cluster tags nothing, so its assets fall into none.
+	labels := []string{}
+	for _, g := range groups {
+		labels = append(labels, g.Label)
+	}
+	assert.Equal(t, []string{"Amy", "none"}, labels)
+	assert.EqualValues(t, 1, groups[1].Count)
+}
+
+func TestAssetGroupsByPersonNoPeople(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{{name: "a.jpg"}})
+	groups := f.groups(url.Values{"groupBy": {"person"}})
+	require.Len(t, groups, 1)
+	assert.Equal(t, "none", groups[0].Key)
 }

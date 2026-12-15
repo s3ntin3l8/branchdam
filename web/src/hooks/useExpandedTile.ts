@@ -45,10 +45,16 @@ export function useExpandedTile({
   onOpen,
 }: ExpandedTileOptions) {
   const reducedMotion = useReducedMotion();
-  const cellOf = (id: number) => gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
+  // The expanded tile is the one tile marked data-expanded; an asset shown
+  // at several positions has only one open.
+  const cellOf = (id: number) =>
+    gridRef.current?.querySelector<HTMLElement>(`[data-expanded] [data-asset-id="${id}"]`) ??
+    gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
 
   const toggle = (id: number) => {
-    cellOf(id)?.focus({ preventScroll: true });
+    // The copy being clicked keeps the focus it just took.
+    const active = document.activeElement?.closest("[data-asset-id]");
+    if (active?.getAttribute("data-asset-id") !== String(id)) cellOf(id)?.focus({ preventScroll: true });
     setExpandedId(id === expandedId ? null : id);
   };
 
@@ -75,7 +81,7 @@ export function useExpandedTile({
     const next = new Map<string, { x: number; y: number }>();
     for (const tile of grid.querySelectorAll<HTMLElement>("[data-tile]")) {
       const place = placeInGrid(grid, tile);
-      const id = tile.dataset.tile!;
+      const id = tile.dataset.tileKey ?? tile.dataset.tile!;
       next.set(id, place);
       const before = places.current.get(id);
       if (!moved || !before || (before.x === place.x && before.y === place.y)) continue;
@@ -95,7 +101,9 @@ export function useExpandedTile({
     if (!grid || expandedId === null) return;
     if (revealed.current?.id !== expandedId) revealed.current = { id: expandedId, until: performance.now() + SETTLE_MS };
     else if (performance.now() > revealed.current.until) return;
-    const tile = grid.querySelector<HTMLElement>(`[data-tile="${expandedId}"]`);
+    const tile =
+      grid.querySelector<HTMLElement>("[data-tile][data-expanded]") ??
+      grid.querySelector<HTMLElement>(`[data-tile="${expandedId}"]`);
     if (!tile) return;
     const scroller = scrollParentOf(grid);
     // jsdom has no scrollingElement.

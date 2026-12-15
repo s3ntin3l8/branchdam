@@ -932,6 +932,8 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 		// Grouping orders the list; it selects nothing.
 		"groupBy":     true,
 		"tzOffsetMin": true,
+		// Which person section is being loaded; bulk filters take person.
+		"personId": true,
 	}
 
 	listTags := make(map[string]bool)

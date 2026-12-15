@@ -790,6 +790,13 @@ type ListAssetsInput struct {
 	// code) or named place, case-insensitively. Blank disables it.
 	Location string `query:"location" maxLength:"128"`
 	Person   string `query:"person" maxLength:"128"`
+	// PersonID selects one named person by face cluster id (a stable alias
+	// for the person name, which is unique), or "none" for the assets
+	// without a named person. It replaces person when both are given. An id that no longer
+	// names a person matches nothing. It is a view parameter of the person
+	// sections (docs/asset-list.md): collections and bulk filters do not
+	// store it.
+	PersonID string `query:"personId" maxLength:"20" doc:"a named person's id, or none; replaces person"`
 	// CapturedFrom and CapturedTo bound the capture time as RFC 3339
 	// instants, half-open [from, to). The client turns a picked day into
 	// instants in its own time zone; the server never guesses one. A node
@@ -853,7 +860,7 @@ type ListAssetsInput struct {
 	// sections (docs/asset-list.md); GET /api/v1/assets/groups returns the
 	// groups. It cannot be combined with smart= or sort=relevance. Blank
 	// leaves the order alone.
-	GroupBy string `query:"groupBy" enum:"day,month,year,place,camera" doc:"order the list by group first; see GET /api/v1/assets/groups"`
+	GroupBy string `query:"groupBy" enum:"day,month,year,place,camera,person" doc:"order the list by group first; see GET /api/v1/assets/groups (person is groups only)"`
 	// TzOffsetMin is the caller's current UTC offset in minutes. The day,
 	// month and year groups break at that zone's midnight.
 	TzOffsetMin int64 `query:"tzOffsetMin" default:"0" minimum:"-840" maximum:"840" doc:"caller's UTC offset in minutes, used by the day, month and year groups"`
@@ -1196,6 +1203,9 @@ func (s *Server) handleLatestIngest(ctx context.Context, _ *struct{}) (*LatestIn
 func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (assetFilters, map[int64]smartsearch.Match, error) {
 	f, err := buildAssetFilters(in)
 	if err != nil {
+		return f, nil, err
+	}
+	if err := s.applyPersonID(ctx, in.PersonID, &f); err != nil {
 		return f, nil, err
 	}
 	if in.Collection > 0 {

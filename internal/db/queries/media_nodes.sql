@@ -117,9 +117,17 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -424,9 +432,17 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -685,9 +701,17 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -887,9 +911,17 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -1088,9 +1120,17 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -1298,9 +1338,17 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -1620,9 +1668,17 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -1896,9 +1952,17 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -2104,9 +2168,17 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -2319,9 +2391,17 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -3618,9 +3698,17 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (
@@ -3840,9 +3928,17 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND (p.tag_query IS NULL OR EXISTS (
        SELECT 1 FROM asset_tags
        WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  AND (p.person_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-       AND node_people.person_name = p.person_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
   -- location matches a city, region, country (name or code) or named
   -- place, case-insensitively (ASCII NOCASE).
   AND (p.location_query IS NULL OR EXISTS (

@@ -127,6 +127,15 @@ type Querier interface {
 	// day, month and year bucket on the groupable capture time shifted by
 	// tz_seconds.
 	CountAssetGroups(ctx context.Context, arg CountAssetGroupsParams) ([]CountAssetGroupsRow, error)
+	// Backs groupBy=person on GET /api/v1/assets/groups: one row per named,
+	// visible person (a face cluster) with at least one of the filtered
+	// nodes (ids, as for CountAssetGroups). A node showing several people
+	// counts once in each. The name join is exact, like the list's person
+	// filter, so a group's count is what that filter returns.
+	CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error)
+	// The nodes among ids that no CountAssetPersonGroups row counts. Keep it
+	// in step with the list's personId=none predicate (media_nodes.sql).
+	CountAssetsWithoutNamedPerson(ctx context.Context, ids interface{}) (int64, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
 	// Count only nodes that ListPendingThumbnails can claim once reset.
 	// Run in the same writer transaction as RequeueTerminalThumbnails.
