@@ -439,6 +439,13 @@ describe("MapPage", () => {
       );
     });
 
+    it("disables the select while collections load", async () => {
+      vi.mocked(api.listCollections).mockReturnValue(new Promise(() => {}));
+      renderMapPage();
+      const select = await screen.findByRole("combobox", { name: "Collection" });
+      expect(select).toBeDisabled();
+    });
+
     it("lists a collection with invalid filters as disabled", async () => {
       renderMapPage();
       const option = await screen.findByRole("option", { name: "Broken (filters no longer valid)" });
