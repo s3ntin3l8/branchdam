@@ -6,7 +6,7 @@ import { ASSET_DETAIL_QUERY_KEYS, useUpdateCollectionItems } from "../hooks/quer
 import AddToCollectionButton from "./AddToCollectionButton";
 import Dialog from "./Dialog";
 
-export type BulkActionKind = "tag" | "rating" | "label" | "location" | "inherit";
+export type BulkActionKind = "tag" | "rating" | "label" | "location" | "text" | "inherit";
 
 // The most nodeIds one bulk request takes (internal/httpapi maxBulkNodeIDs).
 const MAX_BULK_IDS = 5000;
@@ -17,8 +17,40 @@ const METADATA_ACTIONS = {
   rating: "Rating",
   label: "Label",
   location: "Location",
+  text: "Edit text fields",
   inherit: "Inherit metadata",
 };
+
+const TEXT_FIELDS = [
+  { key: "title", label: "Title", multiline: false },
+  { key: "caption", label: "Caption", multiline: true },
+  { key: "creator", label: "Creator", multiline: false },
+  { key: "copyright", label: "Copyright", multiline: false },
+] as const;
+type TextFieldKey = (typeof TEXT_FIELDS)[number]["key"];
+type TextDraft = Record<TextFieldKey, { value: string; clear: boolean }>;
+const emptyTextDraft = (): TextDraft => ({
+  title: { value: "", clear: false },
+  caption: { value: "", clear: false },
+  creator: { value: "", clear: false },
+  copyright: { value: "", clear: false },
+});
+
+// Fields the user touched: typed something or ticked Clear (sent as "").
+interface TouchedTextField {
+  key: TextFieldKey;
+  label: string;
+  value: string;
+  clear: boolean;
+}
+function touchedTextFields(draft: TextDraft): TouchedTextField[] {
+  return TEXT_FIELDS.flatMap((f): TouchedTextField[] => {
+    const d = draft[f.key];
+    if (d.clear) return [{ key: f.key, label: f.label, value: "", clear: true }];
+    if (d.value !== "") return [{ key: f.key, label: f.label, value: d.value, clear: false }];
+    return [];
+  });
+}
 
 export interface SelectionSummaryProps {
   selectedCount: number;
@@ -113,6 +145,7 @@ export default function BulkSelectionBar({
   const [labelValue, setLabelValue] = useState("Green");
   const [latInput, setLatInput] = useState("");
   const [lonInput, setLonInput] = useState("");
+  const [textDraft, setTextDraft] = useState<TextDraft>(emptyTextDraft);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [phase, setPhase] = useState<"confirm" | "running" | "results">("confirm");
   const [result, setResult] = useState<BulkAssetsResponse | null>(null);
@@ -177,6 +210,8 @@ export default function BulkSelectionBar({
     } else if (kind === "location") {
       setLatInput("");
       setLonInput("");
+    } else if (kind === "text") {
+      setTextDraft(emptyTextDraft());
     }
   };
 
@@ -228,6 +263,14 @@ export default function BulkSelectionBar({
           return null;
         }
         return { location: { lat, lon } };
+      }
+      case "text": {
+        const touched = touchedTextFields(textDraft);
+        if (touched.length === 0) {
+          setValidationError("Type a value or tick Clear for at least one field.");
+          return null;
+        }
+        return Object.fromEntries(touched.map((f) => [f.key, f.value])) as BulkOperations;
       }
       case "inherit":
         return { inheritMetadata: true };
@@ -344,6 +387,7 @@ export default function BulkSelectionBar({
     rating: "Bulk Set Rating",
     label: "Bulk Set Label",
     location: "Bulk Set Location",
+    text: "Edit text fields",
     inherit: "Bulk Inherit Metadata",
   };
 
@@ -541,6 +585,73 @@ export default function BulkSelectionBar({
                       className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200"
                     />
                   </div>
+                </div>
+              )}
+
+              {activeAction === "text" && (
+                <div className="space-y-3">
+                  {TEXT_FIELDS.map((f) => {
+                    const d = textDraft[f.key];
+                    const setDraft = (patch: Partial<TextDraft[TextFieldKey]>) =>
+                      setTextDraft((prev) => ({ ...prev, [f.key]: { ...prev[f.key], ...patch } }));
+                    const inputClass =
+                      "w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-200 disabled:opacity-40";
+                    return (
+                      <div key={f.key}>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label htmlFor={`bulk-text-${f.key}`} className="text-neutral-400">
+                            {f.label}
+                          </label>
+                          <label className="flex items-center gap-1.5 text-neutral-400">
+                            <input
+                              type="checkbox"
+                              aria-label={`Clear ${f.label}`}
+                              checked={d.clear}
+                              onChange={(e) => setDraft({ clear: e.target.checked })}
+                            />
+                            Clear
+                          </label>
+                        </div>
+                        {f.multiline ? (
+                          <textarea
+                            id={`bulk-text-${f.key}`}
+                            rows={3}
+                            maxLength={2000}
+                            value={d.value}
+                            disabled={d.clear}
+                            onChange={(e) => setDraft({ value: e.target.value })}
+                            placeholder="Leave unchanged"
+                            className={inputClass}
+                          />
+                        ) : (
+                          <input
+                            id={`bulk-text-${f.key}`}
+                            type="text"
+                            maxLength={2000}
+                            value={d.value}
+                            disabled={d.clear}
+                            onChange={(e) => setDraft({ value: e.target.value })}
+                            placeholder="Leave unchanged"
+                            className={inputClass}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(() => {
+                    const touched = touchedTextFields(textDraft);
+                    if (touched.length === 0) return null;
+                    return (
+                      <p role="status" className="text-neutral-300">
+                        Will {touched.every((f) => f.clear) ? "clear" : "change"}:{" "}
+                        {touched.map((f) => (f.clear ? `${f.label} (clear)` : f.label)).join(", ")} on{" "}
+                        {effectiveCount === undefined ? "all matching assets" : (
+                          <strong>{effectiveCount} asset{effectiveCount === 1 ? "" : "s"}</strong>
+                        )}
+                        .
+                      </p>
+                    );
+                  })()}
                 </div>
               )}
 

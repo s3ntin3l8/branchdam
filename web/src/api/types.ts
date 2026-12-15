@@ -1348,6 +1348,9 @@ export interface BulkOperations {
   rating?: string;
   label?: string;
   caption?: string;
+  title?: string;
+  creator?: string;
+  copyright?: string;
   location?: BulkLocationOp;
   inheritMetadata?: boolean;
 }
