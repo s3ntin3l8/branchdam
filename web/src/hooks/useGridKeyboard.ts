@@ -64,7 +64,7 @@ export function useGridKeyboard({
   const [enteredGrid, setEnteredGrid] = useState(false);
   // Where ranges start, and the ids the current range added: a shorter range
   // from the same anchor takes those back.
-  const anchor = useRef<number | null>(null);
+  const anchor = useRef<{ id: number; index: number } | null>(null);
   const rangeAdded = useRef<number[]>([]);
   const rangeWasIncomplete = useRef(false);
   // A tile toggled off stays the anchor, even as the last selected one.
@@ -76,7 +76,7 @@ export function useGridKeyboard({
   // is mounted. End can also request the next chunk without moving there.
   const [request, setRequest] = useState<{
     index: number;
-    move?: { sourceId: number; key: NavKey; pageHeight: number; expand: boolean };
+    move?: { sourceId: number; sourceIndex: number; key: NavKey; pageHeight: number; expand: boolean };
   } | null>(null);
   const positions = useMemo(() => {
     const ordered = [...assets.keys()].sort((a, b) => a - b);
@@ -90,6 +90,12 @@ export function useGridKeyboard({
     positions.ordered.at(-1);
   const tabStopId = tabStop === undefined ? undefined : assets.get(tabStop)?.id;
 
+  // Where an asset is: the given position while it still holds it, else its
+  // last one. One asset can sit at several positions.
+  function positionOf(id: number, index: number | undefined) {
+    return index !== undefined && assets.get(index)?.id === id ? index : positions.byId.get(id);
+  }
+
   // A tile is found by its position: one asset can show at several.
   const cellOf = (index: number) => gridRef.current?.querySelector<HTMLElement>(`[data-grid-pos="${index}"]`);
 
@@ -99,7 +105,7 @@ export function useGridKeyboard({
   } else if (request && assetCount !== undefined && request.index >= assetCount) {
     setRequest(null);
   } else if (request && assets.has(request.index)) {
-    const source = request.move && positions.byId.get(request.move.sourceId);
+    const source = request.move && positionOf(request.move.sourceId, request.move.sourceIndex);
     if (request.move && source !== undefined) {
       // The requested assets may reflow their rows as their dimensions
       // replace the estimates. Use the actual layout for the move.
@@ -137,8 +143,8 @@ export function useGridKeyboard({
     }
   });
 
-  const setAnchor = (id: number | null) => {
-    anchor.current = id;
+  const setAnchor = (id: number | null, index?: number) => {
+    anchor.current = id === null ? null : { id, index: index ?? positions.byId.get(id) ?? -1 };
     rangeAdded.current = [];
     rangeWasIncomplete.current = false;
   };
@@ -150,9 +156,9 @@ export function useGridKeyboard({
     toggled.current = false;
   }, [selectedIds, selectAllMatching]);
 
-  const toggle = (id: number) => {
+  const toggle = (id: number, index?: number) => {
     if (selectAllMatching) return;
-    setAnchor(id);
+    setAnchor(id, index);
     toggled.current = true;
     onToggle(id);
   };
@@ -161,9 +167,9 @@ export function useGridKeyboard({
   // the anchor to use where there is none yet.
   const rangeTo = (to: number, from: number, truncated: boolean) => {
     if (selectAllMatching) return;
-    let start = anchor.current === null ? undefined : positions.byId.get(anchor.current);
+    let start = anchor.current === null ? undefined : positionOf(anchor.current.id, anchor.current.index);
     if (start === undefined) {
-      setAnchor(assets.get(from)!.id);
+      setAnchor(assets.get(from)!.id, from);
       start = from;
     }
     const first = Math.min(start, to);
@@ -184,8 +190,8 @@ export function useGridKeyboard({
     rangeWasIncomplete.current = incomplete;
   };
 
-  const shiftClick = (id: number) => {
-    const to = positions.byId.get(id);
+  const shiftClick = (id: number, index?: number) => {
+    const to = positionOf(id, index);
     if (to !== undefined) rangeTo(to, to, false);
   };
 
@@ -201,7 +207,7 @@ export function useGridKeyboard({
     const loadIndex = next ? target.loadIndex : target.index;
     setRequest(loadIndex === undefined ? null : {
       index: loadIndex,
-      move: next ? undefined : { sourceId: assets.get(index)!.id, key, pageHeight, expand },
+      move: next ? undefined : { sourceId: assets.get(index)!.id, sourceIndex: index, key, pageHeight, expand },
     });
     if (next) {
       setFocused({ id: next.id, index: target.index, scroll: true, expand });
@@ -248,11 +254,11 @@ export function useGridKeyboard({
       move(e.key, index, e.shiftKey);
     } else if (e.key === " ") {
       e.preventDefault();
-      if (canSelect(asset)) toggle(asset.id);
+      if (canSelect(asset)) toggle(asset.id, index);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (selectAllMatching || selectedIds.size > 0) {
-        if (canSelect(asset)) toggle(asset.id);
+        if (canSelect(asset)) toggle(asset.id, index);
       } else {
         onOpen(asset.id);
       }

@@ -609,9 +609,24 @@ describe("AssetListPage person sections", () => {
     act(() => second.focus());
     expect(second.tabIndex).toBe(0);
     await user.keyboard("{ArrowRight}");
-    // Ben's section holds only photo1: the move goes on from here, not from Anna's copy.
-    expect(screen.getAllByRole("gridcell").filter((c) => c.tabIndex === 0)).toHaveLength(1);
-    expect(within(section("Anna")).getAllByRole("gridcell").every((c) => c.tabIndex !== 0 || c === document.activeElement)).toBe(true);
+    // The move goes on from Ben's copy (the third tile) to photo3, not from Anna's copy to photo2.
+    expect(await screen.findByRole("gridcell", { name: cellName(3) })).toHaveFocus();
+    expect(screen.getAllByRole("gridcell").filter((c) => c.tabIndex === 0)).toEqual([cell(3)]);
+  });
+
+  it("starts a shift-click range at the clicked copy of a shared asset", async () => {
+    people();
+    const user = userEvent.setup();
+    renderPage("/assets?view=grid&sections=person");
+    await screen.findAllByRole("link", { name: "photo1.jpg" });
+    await user.click(within(cell(3)).getByRole("checkbox"));
+    // Anna's copy comes first: the range covers photo2, which sits between it and photo3.
+    const first = screen.getAllByRole("gridcell", { name: cellName(1) })[0];
+    await user.keyboard("{Shift>}");
+    await user.click(within(first).getByRole("checkbox"));
+    await user.keyboard("{/Shift}");
+    expect(screen.getAllByRole("gridcell", { selected: true }).map((c) => c.getAttribute("aria-label") ?? c.textContent)).toHaveLength(4);
+    expect(cell(2)).toHaveAttribute("aria-selected", "true");
   });
 
   it("selects a person's section", async () => {

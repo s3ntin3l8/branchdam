@@ -308,12 +308,13 @@ interface TileProps {
   // "Select all matching" is on: individual tiles can't be deselected.
   locked: boolean;
   selecting: boolean;
-  onToggle: (id: number) => void;
+  onToggle: (id: number, position?: number) => void;
   beforeNavigate: () => void;
   // Opens the tile, or closes it.
   expanded: boolean;
   onExpandToggle: (id: number) => void;
-  onShiftClick?: (id: number) => void;
+  // `position` is the tile's own, as one asset can show at several.
+  onShiftClick?: (id: number, position?: number) => void;
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
   cell?: { column: number; tabStop: boolean; position: number };
@@ -359,12 +360,12 @@ export function Tile({
     if (e.shiftKey) {
       if (!onShiftClick) return;
       e.preventDefault();
-      onShiftClick(a.id);
+      onShiftClick(a.id, cell?.position);
       return;
     }
     if (selecting) {
       e.preventDefault();
-      if (selectable) onToggle(a.id);
+      if (selectable) onToggle(a.id, cell?.position);
       return;
     }
     if (e.detail === 0) {
@@ -431,8 +432,8 @@ export function Tile({
         disabled={!selectable || locked}
         title={locked ? "Clear 'select all matching' to deselect individual assets" : undefined}
         onChange={(e) => {
-          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey) onShiftClick(a.id);
-          else onToggle(a.id);
+          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey) onShiftClick(a.id, cell?.position);
+          else onToggle(a.id, cell?.position);
         }}
         className={`absolute left-1.5 top-1.5 h-4 w-4 rounded border-neutral-700 bg-neutral-800 accent-indigo-500 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 ${
           selecting ? "opacity-100" : "opacity-0"
