@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CollectionsPage from "./CollectionsPage";
 import { api, ApiError } from "../api/client";
+import { collectionMapHref } from "../lib/collectionParams";
 import type { Collection, CollectionQuery } from "../api/types";
 
 vi.mock("../api/client", async (importOriginal) => ({
@@ -17,6 +18,7 @@ vi.mock("../api/client", async (importOriginal) => ({
     deleteCollection: vi.fn(),
     createCollection: vi.fn(),
     listLocations: vi.fn(),
+    config: vi.fn(),
   },
 }));
 
@@ -68,11 +70,30 @@ describe("CollectionsPage", () => {
       if (id === 2) throw new Error("boom");
       return { total: 12 };
     });
+    vi.mocked(api.config).mockResolvedValue({ version: "v1", map: { enabled: true, tileUrl: "t", attribution: "a" } } as never);
     vi.mocked(api.listLocations).mockResolvedValue({
       countries: [],
       cities: [],
       places: [{ id: 1, name: "Ubud", count: 3 }],
     } as never);
+  });
+
+  it("links each valid collection to the map, only when the map is enabled", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({
+      collections: [MINE, { ...THEIRS, id: 3, name: "Broken", queryValid: false }],
+    });
+    const { unmount } = renderPage();
+    const mine = within(await screen.findByTestId("collection-1"));
+    const link = await mine.findByRole("link", { name: "Show on map" });
+    expect(link).toHaveAttribute("href", collectionMapHref(1, MINE.query));
+    expect(within(screen.getByTestId("collection-3")).queryByRole("link", { name: "Show on map" })).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.config).mockResolvedValue({ version: "v1", map: { enabled: false, tileUrl: "t", attribution: "a" } } as never);
+    renderPage();
+    const off = within(await screen.findByTestId("collection-1"));
+    await waitFor(() => expect(api.config).toHaveBeenCalledTimes(2));
+    expect(off.queryByRole("link", { name: "Show on map" })).not.toBeInTheDocument();
   });
 
   it("describes empty filters as hand-picked and shows the adjustment counts", async () => {

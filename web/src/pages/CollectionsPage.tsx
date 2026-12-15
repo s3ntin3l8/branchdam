@@ -4,8 +4,8 @@ import type { Collection, CollectionQuery } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
-import { collectionCaptureDays, collectionHref, collectionQueryFromParams } from "../lib/collectionParams";
-import { useCollectionCount, useCollections, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
+import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams } from "../lib/collectionParams";
+import { useCollectionCount, useCollections, useConfig, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
 
 // The Collections page: smart collections are saved asset-list searches
 // that fill themselves. It lists the caller's own and every shared one.
@@ -16,6 +16,7 @@ export default function CollectionsPage() {
   const { data: me } = useMe();
   const myUserId = me?.attributionUserId ?? 0;
   const collections = data?.collections ?? [];
+  const mapEnabled = useConfig().data?.map?.enabled === true;
   const [creating, setCreating] = useState(false);
 
   return (
@@ -52,7 +53,7 @@ export default function CollectionsPage() {
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
           {collections.map((c) => (
-            <CollectionCard key={c.id} collection={c} isOwner={c.ownerUserId === myUserId} isAdmin={me?.isAdmin === true} />
+            <CollectionCard key={c.id} collection={c} mapEnabled={mapEnabled} isOwner={c.ownerUserId === myUserId} isAdmin={me?.isAdmin === true} />
           ))}
         </ul>
       )}
@@ -235,7 +236,17 @@ function CollectionCount({ id, includedCount, excludedCount }: Collection) {
   );
 }
 
-function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collection; isOwner: boolean; isAdmin: boolean }) {
+function CollectionCard({
+  collection,
+  isOwner,
+  isAdmin,
+  mapEnabled,
+}: {
+  collection: Collection;
+  isOwner: boolean;
+  isAdmin: boolean;
+  mapEnabled: boolean;
+}) {
   const update = useUpdateCollection();
   const remove = useDeleteCollection();
   const [renaming, setRenaming] = useState(false);
@@ -327,8 +338,13 @@ function CollectionCard({ collection, isOwner, isAdmin }: { collection: Collecti
           Could not save: {String(update.error)}
         </p>
       )}
-      {(canEdit || canDelete) && (
+      {(canEdit || canDelete || (mapEnabled && collection.queryValid)) && (
         <div className="mt-auto flex flex-wrap gap-3 pt-1 text-xs">
+          {mapEnabled && collection.queryValid && (
+            <Link to={collectionMapHref(collection.id, collection.query)} className="text-neutral-300 hover:underline">
+              Show on map
+            </Link>
+          )}
           {canEdit && (
             <Link to={`${collectionHref(collection.id, collection.query)}&edit=1`} className="text-neutral-300 hover:underline">
               Edit filters
