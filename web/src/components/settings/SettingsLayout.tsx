@@ -97,16 +97,29 @@ export function SettingsLayout({ categories, children }: SettingsLayoutProps) {
 
     observerRef.current?.disconnect();
 
+    const scrollParent = getScrollParent(container);
+    // The observer reports only the sections that changed, so keep the full set in view: of those, the topmost is
+    // active. Taking the last one reported would highlight the section below a short one.
+    const inView = new Set<string>();
+
     if (typeof IntersectionObserver !== "undefined") {
       observerRef.current = new IntersectionObserver(
         (entries) => {
-          if (isProgrammaticScrollRef.current) return;
           for (const entry of entries) {
-            if (entry.isIntersecting) {
-              const sectionId = entry.target.getAttribute("data-settings-section");
-              if (sectionId) setActiveId(sectionId);
-            }
+            const sectionId = entry.target.getAttribute("data-settings-section");
+            if (!sectionId) continue;
+            if (entry.isIntersecting) inView.add(sectionId);
+            else inView.delete(sectionId);
           }
+          if (isProgrammaticScrollRef.current) return;
+          // At the bottom, the last sections are too short to reach the top: keep handleScroll's choice. A page that
+          // has not scrolled is not "at the bottom" while its sections are still loading.
+          const scrolled = scrollParent instanceof HTMLElement ? scrollParent.scrollTop > 0 : window.scrollY > 0;
+          const active =
+            scrolled && isScrolledToBottom(scrollParent)
+              ? categories[categories.length - 1]
+              : categories.find((c) => inView.has(c.id));
+          if (active) setActiveId(active.id);
         },
         { rootMargin: "0px 0px -65% 0px", threshold: 0 }
       );
@@ -117,7 +130,6 @@ export function SettingsLayout({ categories, children }: SettingsLayoutProps) {
       }
     }
 
-    const scrollParent = getScrollParent(container);
     const handleScroll = () => {
       if (isProgrammaticScrollRef.current) {
         // Keep the lock held while smooth-scroll events are still arriving
