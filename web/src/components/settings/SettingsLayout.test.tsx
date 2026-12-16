@@ -21,6 +21,7 @@ describe("SettingsLayout", () => {
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     window.location.hash = "";
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("renders all category links in navigation and sets first category active by default", () => {
@@ -283,6 +284,5 @@ describe("SettingsLayout", () => {
 
     act(() => report(entries({ workers: false }), {} as IntersectionObserver));
     expect(screen.getByRole("link", { name: "Appearance" })).toHaveClass("bg-neutral-800");
-    vi.unstubAllGlobals();
   });
 });
