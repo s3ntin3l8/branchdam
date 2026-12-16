@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsLayout, type SettingsCategory } from "./SettingsLayout";
 
@@ -21,6 +21,7 @@ describe("SettingsLayout", () => {
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     window.location.hash = "";
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("renders all category links in navigation and sets first category active by default", () => {
@@ -249,5 +250,39 @@ describe("SettingsLayout", () => {
     fireEvent.scroll(scrollContainer);
 
     expect(screen.getByRole("link", { name: "Appearance" })).toHaveClass("bg-neutral-800", "text-neutral-100");
+  });
+
+  it("highlights the topmost section in view, not the last one the observer reported", () => {
+    // An earlier test leaves the window scrolled to its bottom.
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true, writable: true });
+    let report: IntersectionObserverCallback = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          report = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    render(
+      <SettingsLayout categories={TEST_CATEGORIES}>
+        {TEST_CATEGORIES.map((c) => (
+          <section key={c.id} id={c.id} data-settings-section={c.id} />
+        ))}
+      </SettingsLayout>,
+    );
+    const entries = (changes: Record<string, boolean>) =>
+      Object.entries(changes).map(
+        ([id, isIntersecting]) =>
+          ({ target: document.getElementById(id), isIntersecting }) as unknown as IntersectionObserverEntry,
+      );
+
+    act(() => report(entries({ workers: true, appearance: true }), {} as IntersectionObserver));
+    expect(screen.getByRole("link", { name: "Workers & Indexing" })).toHaveClass("bg-neutral-800");
+
+    act(() => report(entries({ workers: false }), {} as IntersectionObserver));
+    expect(screen.getByRole("link", { name: "Appearance" })).toHaveClass("bg-neutral-800");
   });
 });

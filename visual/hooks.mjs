@@ -168,6 +168,23 @@ export async function beforeScene({ context, page, scene }) {
 // and on a 2-CPU CI runner the audit queue's 33 tiles once took longer than 30 s.
 const IMAGE_WAIT_MS = 60_000;
 
+/** Waits until <main> has held its position for half a second, and fails like the layout check rather than shoot mid-scroll. */
+async function holdScroll(page, scene, where) {
+  const settled = await page.evaluate(async () => {
+    const main = document.querySelector("main");
+    let last = -1;
+    let steady = 0;
+    for (let i = 0; i < 40 && steady < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const top = main ? main.scrollTop : window.scrollY;
+      steady = top === last ? steady + 1 : 0;
+      last = top;
+    }
+    return steady >= 5;
+  });
+  if (!settled) throw new Error(`${scene.name}: the page keeps scrolling ${where}`);
+}
+
 export async function settle({ page, scene }) {
   if (scene.name === "asset-capture-clock") {
     const disclosure = page.getByText("Set offset from a reference", { exact: true });
@@ -333,21 +350,21 @@ export async function settle({ page, scene }) {
       const places = page.locator("section#places");
       if (await places.count()) await places.evaluate((el) => el.scrollIntoView({ block: "start" }));
     }
-    // The app scrolls smoothly: wait until <main> has held its position for half a second, and fail like the layout
-    // check above rather than shoot mid-scroll.
-    const settled = await page.evaluate(async () => {
-      const main = document.querySelector("main");
-      let last = -1;
-      let steady = 0;
-      for (let i = 0; i < 40 && steady < 5; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        const top = main ? main.scrollTop : window.scrollY;
-        steady = top === last ? steady + 1 : 0;
-        last = top;
-      }
-      return steady >= 5;
-    });
-    if (!settled) throw new Error(`${scene.name}: the page keeps scrolling to #places`);
+    // The app scrolls smoothly.
+    await holdScroll(page, scene, "to #places");
+  }
+
+  // Where the list stands after the click depends on the toolbar that the click's own scroll brings in, and the row
+  // under the still pointer highlights whenever the browser gets to it. Park the pointer and centre the expanded stack.
+  // settle also runs before the click, when there is no version row yet.
+  if (scene.name === "assets-stack-expanded" && (await page.locator("tr[data-version]").count())) {
+    await page.mouse.move(0, 0);
+    const row = page.locator('tbody tr:has(button[aria-expanded="true"])').first();
+    // Twice: the first scroll can show or hide the sticky toolbar, which moves the rows.
+    for (let i = 0; i < 2; i++) {
+      await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await holdScroll(page, scene, "to the expanded stack");
+    }
   }
 
   if (scene.name === "asset-capture-clock") {
