@@ -221,6 +221,9 @@ func TestAgentAssets_Validation(t *testing.T) {
 		"?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("nocolon")),
 		"?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("a:b")),
 		"?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("1:-5")),
+		"?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("-1:0")),
+		"?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("5:0")),
+		"?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("-1:5")),
 	} {
 		code, _ := agentAssetsGet(t, srv, q)
 		assert.Equal(t, http.StatusBadRequest, code, q)

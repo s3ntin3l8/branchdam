@@ -4764,14 +4764,13 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 
 // --- /api/v1/agent/assets ---
 
-const (
-	agentAssetsDefaultLimit = 100
-	agentAssetsMaxLimit     = 500
-)
+// The default page size (100) is the `default` tag on AgentListAssetsInput.Limit.
+const agentAssetsMaxLimit = 500
 
 // AgentListAssetsInput is the asset-list query. limit is validated in the
-// handler (not by schema tags) so a bad value is a 400 VALIDATION_FAILED like
-// the other agent routes, not a framework 422.
+// handler (not by schema tags) so an out-of-range integer is a 400
+// VALIDATION_FAILED like the other agent routes. A non-integer limit is
+// rejected earlier by the framework's own parsing (422 VALIDATION_FAILED).
 type AgentListAssetsInput struct {
 	Limit  int    `query:"limit" default:"100" doc:"Page size, 1-500 (default 100)"`
 	Cursor string `query:"cursor" doc:"Opaque nextCursor from the previous page; empty for the first page"`
@@ -4825,7 +4824,8 @@ func decodeAgentAssetsCursor(c string) (createdAt, id int64, err error) {
 	if id, err = strconv.ParseInt(b, 10, 64); err != nil {
 		return 0, 0, err
 	}
-	if id < 0 {
+	// encodeAgentAssetsCursor only emits created_at >= 0 and id > 0.
+	if createdAt < 0 || id <= 0 {
 		return 0, 0, errors.New("malformed cursor")
 	}
 	return createdAt, id, nil

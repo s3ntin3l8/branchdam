@@ -153,6 +153,20 @@ func TestPAT_AgentPathNotBypassed(t *testing.T) {
 		"PAT header on agent route must not reach the agent handler with a user principal")
 }
 
+// TestPAT_AgentAssetsRejectsUserToken pins that a real user PAT cannot read
+// the device asset list: the agent chain answers 401, never the handler.
+func TestPAT_AgentAssetsRejectsUserToken(t *testing.T) {
+	srv, _, patSvc, userID := newPATTestServer(t)
+	token, _, err := patSvc.Mint(context.Background(), userID, "assets", []string{"*"}, 0)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/assets", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
 // TestPAT_NoTokenFallsThroughToExistingChains verifies requests without
 // a PAT header still get the unauthenticated-browser treatment (403
 // from RequireAdmin on the gated write path, not a PAT 401).

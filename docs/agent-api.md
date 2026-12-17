@@ -1041,10 +1041,10 @@ Determines whether a local file path on a workstation or mobile device has alrea
 
 Lists the live assets the server holds, from every source, including ones this device never uploaded. It backs a device's "what is on the server" view. The request is signed like the other agent GETs (see "Request signing").
 
-**Authentication:** Requires an Agent Machine Principal (a paired device key). A browser session or user token gets `403 AUTH_FORBIDDEN`.
+**Authentication:** Requires an Agent Machine Principal (a paired device key). The route sits under the agent prefix, so it is authenticated by the agent chain only: a browser session, a user token or any request without a valid `X-API-Key` gets `401 AUTH_INVALID_KEY`.
 
 **Query Parameters:**
-- `limit`: page size, 1-500 (default 100). Anything else is `400 VALIDATION_FAILED`.
+- `limit`: page size, 1-500 (default 100). An integer outside that range is `400 VALIDATION_FAILED`; a non-integer value is `422 VALIDATION_FAILED`.
 - `cursor`: the opaque `nextCursor` of the previous page; omit it for the first page. An invalid or tampered cursor is `400 VALIDATION_FAILED`.
 - `q`: optional substring of the file name, case-insensitive (ASCII letters; `%` and `_` are literal).
 
