@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Asset } from "../api/types";
 import { useAssets, useSetAssetField } from "../hooks/queries";
 import { encodeListContext, LIST_CONTEXT_PARAM, LIST_PAGE_SIZE, parseListContext, type ListContext } from "../lib/listContext";
+import { REVEAL_STATE_KEY } from "../hooks/useReveal";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { Toast } from "./faces";
 
@@ -167,7 +168,12 @@ function Stepper({ assetId, context }: { assetId: number; context: ListContext }
 
   return (
     <nav aria-label="List navigation" className="flex flex-wrap items-center gap-3 px-6 pt-6">
-      <Link to={`/assets?${listSearch}`} className="text-sm text-sky-400 hover:underline">
+      <Link
+        to={`/assets?${listSearch}`}
+        // Not in the URL: the grids have no pages, so they scroll to the asset.
+        state={{ [REVEAL_STATE_KEY]: { id: assetId, pos: listedPos } }}
+        className="text-sm text-sky-400 hover:underline"
+      >
         Back to list
       </Link>
       <div className="flex items-center gap-2">

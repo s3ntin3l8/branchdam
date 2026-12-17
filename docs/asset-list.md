@@ -438,6 +438,18 @@ companion count leaves the frames out.
 - A filter, sort or sections change starts at the top. Browser back from an asset
   restores the scroll position and the loaded pages, and refreshes them the
   same way.
+- **Back to list** from an asset opened in the list returns the grid to that
+  asset's tile. The link carries the asset's id and its position in the list in
+  router state, not in the URL. The flat grid loads pages until the one holding
+  the position is there, and the sectioned grid requests the chunk holding it;
+  the tile is then scrolled to just below the sticky toolbar (and the section
+  header). The tile is found by id, and the position only says what to load: if
+  the asset left the list (a rating moved it out of a filter, say), the grid
+  scrolls to its old position, limited to the end of the list, with no error.
+  It happens once per navigation: the user scrolling, or a wheel, touch, key or
+  pointer press, before the tile has loaded cancels it, and a refresh or
+  Back/Forward to the entry uses the saved position instead. The table still
+  opens on the page holding the asset.
 
 ### Sections
 

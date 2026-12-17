@@ -1,5 +1,5 @@
 import { useCallback, useEffect, Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams, Link, type LinkProps } from "react-router";
+import { useLocation, useNavigationType, useSearchParams, Link, type LinkProps } from "react-router";
 import { assetFilterQuery } from "../lib/assetQuery";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
@@ -42,6 +42,7 @@ import { localDayStart } from "../lib/fileMetadata";
 import ExportMetadataMenu from "../components/ExportMetadataMenu";
 import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import AssetGrid from "../components/AssetGrid";
+import { revealFrom } from "../hooks/useReveal";
 import VersionRows from "../components/VersionRows";
 import PeekProvider from "../components/PeekProvider";
 import { PeekRow, PeekThumbnail } from "../components/PeekTable";
@@ -341,7 +342,16 @@ function AssetList() {
     !config.isFetched &&
     (chosenView === undefined ||
       (chosenView === "grid" && (chosenSections === undefined || chosenRowHeight === undefined)));
-  const { key: historyKey } = useLocation();
+  const { key: historyKey, state: historyState } = useLocation();
+  // "Back to list" names the asset it came from, once per navigation: Back and
+  // Forward to the entry restore the saved position instead.
+  const navigationType = useNavigationType();
+  const [revealedKey, setRevealedKey] = useState<string>();
+  const markRevealed = useCallback(() => setRevealedKey(historyKey), [historyKey]);
+  const reveal = useMemo(
+    () => (navigationType === "POP" || revealedKey === historyKey ? undefined : revealFrom(historyState)),
+    [navigationType, historyKey, historyState, revealedKey],
+  );
 
   // ?sections= splits the grid. A relevance order has no sections; it is
   // also a ?q= search's order until another sort is picked.
@@ -2485,6 +2495,8 @@ function AssetList() {
           onRetry={sectioned.retry}
           rowHeight={rowHeight}
           restoreKey={historyKey}
+          reveal={reveal}
+          onRevealed={markRevealed}
           selectedIds={selectedIds}
           selectAllMatching={selectAllMatching}
           canSelect={canSelect}
@@ -2503,6 +2515,8 @@ function AssetList() {
           assets={assets}
           rowHeight={rowHeight}
           restoreKey={historyKey}
+          reveal={reveal}
+          onRevealed={markRevealed}
           selectedIds={selectedIds}
           selectAllMatching={selectAllMatching}
           canSelect={canSelect}

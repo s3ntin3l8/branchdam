@@ -19,6 +19,7 @@ import {
   type SectionCache,
 } from "../lib/assetSections";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
+import { useReveal, type Reveal } from "../hooks/useReveal";
 import { useExpandedId, useExpandedTile } from "../hooks/useExpandedTile";
 import { rowHeight as heightOf } from "../lib/justifiedLayout";
 import { scrollParentOf } from "../lib/scrollParent";
@@ -54,6 +55,9 @@ interface AssetSectionGridProps {
   sectionIds: ReadonlyMap<string, number[]>;
   busySection: string | null;
   onSelectSection: (group: AssetGroup, select: boolean) => void;
+  // The asset "Back to list" came from: its chunk is loaded and it is scrolled into view once.
+  reveal?: Reveal;
+  onRevealed?: () => void;
 }
 
 // AssetSectionGrid is the grid split into sections, each justified on its own
@@ -79,6 +83,8 @@ export default function AssetSectionGrid({
   sectionIds,
   busySection,
   onSelectSection,
+  reveal,
+  onRevealed,
 }: AssetSectionGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const size = useGridSize(gridRef);
@@ -381,11 +387,43 @@ export default function AssetSectionGrid({
       const { offset, count } = box.group;
       return `${offset}:${offset + count}:${offset + rows[0].tiles[0].index}:${offset + tiles[tiles.length - 1].index}`;
     });
+  // Where the reveal goes: the asset if it is loaded, else its old position,
+  // limited to the end of the list.
+  const revealing = useReveal(reveal, onRevealed);
+  let revealAt: number | undefined;
+  if (reveal && revealing.pending && assetCount > 0) {
+    revealAt = positionById.get(reveal.id) ?? Math.min(reveal.pos, assetCount - 1);
+    if (!listedAssets.has(revealAt)) {
+      // Its chunk isn't loaded: ask for it.
+      const box = boxAt(revealAt);
+      if (box) wanted.push(`${box.group.offset}:${box.group.offset + box.group.count}:${revealAt}:${revealAt}`);
+    }
+  }
   if (requestBox && requestedIndex !== undefined) {
     const { offset, count } = requestBox.group;
     wanted.push(`${offset}:${offset + count}:${requestedIndex}:${requestedIndex}`);
   }
   const wantKey = wanted.join();
+  // After the layout effects of the commit, so the list's own start at the top
+  // has already happened.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (revealAt === undefined || !grid || !restored.current || height === 0 || !listedAssets.has(revealAt)) return;
+    const box = boxAt(revealAt);
+    if (!box) return;
+    const index = revealAt - box.group.offset;
+    const row = box.rows[lastAtOrBefore(box.rows, index, (r) => r.tiles[0].index)];
+    const tile = row?.tiles.find((t) => t.index === index);
+    if (!row || !tile) return;
+    // Below the sticky toolbar and the section's sticky header.
+    const tileTop = box.top + SECTION_HEADER_HEIGHT + row.top + (tile.top ?? 0);
+    const want = tileTop - (stickyHeight(grid) + SECTION_HEADER_HEIGHT + GAP * 2);
+    clearPending();
+    scrollParentOf(grid).scrollTop += want - scrolledPast(grid);
+    savePosition();
+    readView();
+    revealing.finish();
+  });
   useEffect(() => {
     if (!wantKey) return;
     onWant(
