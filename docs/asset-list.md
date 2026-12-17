@@ -450,6 +450,9 @@ companion count leaves the frames out.
   pointer press, before the tile has loaded cancels it, and a refresh or
   Back/Forward to the entry uses the saved position instead. The table still
   opens on the page holding the asset.
+  Only the loaded pages (or chunks) are searched for the id: if new assets
+  arrived while the asset was open and pushed it past the page it was on, the
+  grid goes to the old position instead of loading further.
 
 ### Sections
 

@@ -236,10 +236,30 @@ describe("Back to list in the sectioned grid", () => {
 
   it("goes to the old position when the asset left the list", async () => {
     sectioned([150, 150, 150]);
-    renderApp(detailUrl(9999, 380, "view=grid&sections=month", { groupBy: "month" }));
+    const { scroller } = renderApp(detailUrl(9999, 380, "view=grid&sections=month", { groupBy: "month" }));
     await backToList();
 
-    expect(await tile(381)).toBeInTheDocument();
+    const row = (await tile(381)).closest<HTMLElement>('[role="row"]')!;
+    const box = row.closest<HTMLElement>('[role="rowgroup"]')!;
+    const top = parseFloat(box.style.top) + parseFloat(row.style.top) - SECTION_HEADER_HEIGHT - 8;
+    await waitFor(() => expect(scroller.scrollTop).toBe(top));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("restores the saved position on Back to the entry, not the tile again", async () => {
+    sectioned([150, 150, 150]);
+    const { scroller, router } = renderApp(detailUrl(381, 380, "view=grid&sections=month", { groupBy: "month" }));
+    await backToList();
+    const row = (await tile(381)).closest<HTMLElement>('[role="row"]')!;
+    const box = row.closest<HTMLElement>('[role="rowgroup"]')!;
+    const top = parseFloat(box.style.top) + parseFloat(row.style.top) - SECTION_HEADER_HEIGHT - 8;
+    await waitFor(() => expect(scroller.scrollTop).toBe(top));
+
+    scroller.scrollTop = 300;
+    fireEvent.scroll(scroller);
+    await act(async () => router.navigate("/assets/1"));
+    scroller.scrollTop = 0;
+    await act(async () => router.navigate(-1));
+    await waitFor(() => expect(scroller.scrollTop).toBe(300));
   });
 });
