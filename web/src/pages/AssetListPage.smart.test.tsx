@@ -17,6 +17,7 @@ vi.mock("../api/client", () => ({
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn(),
     getAssetMetadata: vi.fn(),
+    getAssetStack: vi.fn(),
     getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn(),
     listLocations: vi.fn(),
@@ -103,6 +104,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  localStorage.clear();
 });
 
 describe("AssetListPage quality", () => {
@@ -194,6 +196,21 @@ describe("AssetListPage quality", () => {
     await userEvent.click(await screen.findByRole("checkbox", { name: "Quality" }));
     await waitFor(() => expect(screen.queryByText("Quality 93.8/100")).not.toBeInTheDocument());
     expect(screen.getAllByText("93.8")).toHaveLength(1);
+  });
+
+  it("shows an expanded version's score once, in the column, with no inline badge", async () => {
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({ stackCount: 1 })], total: 1 });
+    vi.mocked(api.getAssetStack).mockResolvedValue({
+      assets: [asset({ id: 2, fileName: "photo1_edit.jpg", filePath: "/scratch/photo1_edit.jpg", qualityScore: 93.8 })],
+    });
+    renderAt("/assets");
+    await userEvent.click(await screen.findByRole("button", { name: "Columns" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Quality" }));
+    await userEvent.click(await screen.findByRole("button", { name: /versions? of photo1\.jpg/ }));
+    expect(await screen.findByText("/scratch/photo1_edit.jpg")).toBeInTheDocument();
+    expect(screen.getAllByText("93.8")).toHaveLength(1);
+    expect(screen.queryByText(/^Quality \d/)).not.toBeInTheDocument();
+    expect(api.getAssetMetadata).not.toHaveBeenCalled();
   });
 });
 
