@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -263,6 +264,13 @@ func (s *Server) registerRoutes(api huma.API) {
 		Summary:       "Pre-flight hash check before byte transfer",
 		DefaultStatus: http.StatusOK,
 	}, s.handleAgentCheckContent)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodGet,
+		Path:          "/api/v1/agent/assets",
+		OperationID:   "agentListAssets",
+		Summary:       "List live assets in the library, one page at a time",
+		DefaultStatus: http.StatusOK,
+	}, s.handleAgentListAssets)
 	huma.Register(api, huma.Operation{
 		Method:        http.MethodGet,
 		Path:          "/api/v1/agent/source-status",
@@ -4752,6 +4760,134 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 			IndexingStatus: node.IndexingStatus,
 		},
 	}, nil
+}
+
+// --- /api/v1/agent/assets ---
+
+// The default page size (100) is the `default` tag on AgentListAssetsInput.Limit.
+const agentAssetsMaxLimit = 500
+
+// AgentListAssetsInput is the asset-list query. limit is validated in the
+// handler (not by schema tags) so an out-of-range integer is a 400
+// VALIDATION_FAILED like the other agent routes. A non-integer limit is
+// rejected earlier by the framework's own parsing (422 VALIDATION_FAILED).
+type AgentListAssetsInput struct {
+	Limit  int    `query:"limit" default:"100" doc:"Page size, 1-500 (default 100)"`
+	Cursor string `query:"cursor" doc:"Opaque nextCursor from the previous page; empty for the first page"`
+	Q      string `query:"q" doc:"Case-insensitive substring of the file name"`
+}
+
+// AgentAssetItem is one live asset. FullHash is empty while the node has no
+// full hash yet; CapturedAtUnix is 0 when the capture time is unknown.
+type AgentAssetItem struct {
+	NodeUUID       string `json:"nodeUuid"`
+	FullHash       string `json:"fullHash"`
+	FileName       string `json:"fileName"`
+	SizeBytes      int64  `json:"sizeBytes"`
+	MimeType       string `json:"mimeType"`
+	CapturedAtUnix int64  `json:"capturedAtUnix"`
+	IndexedAtUnix  int64  `json:"indexedAtUnix"`
+	LifecycleState string `json:"lifecycleState"`
+	Verified       bool   `json:"verified"`
+	Tier           string `json:"tier"`
+}
+
+type AgentListAssetsResult struct {
+	Items      []AgentAssetItem `json:"items"`
+	NextCursor string           `json:"nextCursor"`
+}
+
+type AgentListAssetsOutput struct {
+	Body AgentListAssetsResult
+}
+
+// encodeAgentAssetsCursor packs the (created_at, id) key of the last row of a
+// page. It is opaque to clients; the server re-derives nothing from it but the
+// keyset position, so a forged cursor can only move the window, never widen
+// what the query returns.
+func encodeAgentAssetsCursor(createdAt, id int64) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(createdAt, 10) + ":" + strconv.FormatInt(id, 10)))
+}
+
+func decodeAgentAssetsCursor(c string) (createdAt, id int64, err error) {
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return 0, 0, err
+	}
+	a, b, ok := strings.Cut(string(raw), ":")
+	if !ok {
+		return 0, 0, errors.New("malformed cursor")
+	}
+	if createdAt, err = strconv.ParseInt(a, 10, 64); err != nil {
+		return 0, 0, err
+	}
+	if id, err = strconv.ParseInt(b, 10, 64); err != nil {
+		return 0, 0, err
+	}
+	// encodeAgentAssetsCursor only emits created_at >= 0 and id > 0.
+	if createdAt < 0 || id <= 0 {
+		return 0, 0, errors.New("malformed cursor")
+	}
+	return createdAt, id, nil
+}
+
+func (s *Server) handleAgentListAssets(ctx context.Context, in *AgentListAssetsInput) (*AgentListAssetsOutput, error) {
+	if p, ok := auth.From(ctx); !ok || p.Kind != auth.KindMachine {
+		return nil, apierr.New(http.StatusForbidden, apierr.CodeAuthForbidden, "agent machine principal required")
+	}
+	if in.Limit < 1 || in.Limit > agentAssetsMaxLimit {
+		return nil, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, fmt.Sprintf("limit must be between 1 and %d", agentAssetsMaxLimit))
+	}
+	afterCreatedAt, afterID := int64(math.MaxInt64), int64(math.MaxInt64)
+	if in.Cursor != "" {
+		var err error
+		if afterCreatedAt, afterID, err = decodeAgentAssetsCursor(in.Cursor); err != nil {
+			return nil, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "cursor is invalid")
+		}
+	}
+	if s.db == nil || s.db.Reader == nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "database not available")
+	}
+
+	// One extra row tells whether another page follows.
+	rows, err := s.db.Reader.ListAgentAssets(ctx, sqlcgen.ListAgentAssetsParams{
+		NameQuery:      strings.TrimSpace(in.Q),
+		AfterCreatedAt: afterCreatedAt,
+		AfterID:        afterID,
+		RowLimit:       int64(in.Limit) + 1,
+	})
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "asset list query failed", err)
+	}
+
+	out := &AgentListAssetsOutput{Body: AgentListAssetsResult{Items: make([]AgentAssetItem, 0, min(len(rows), in.Limit))}}
+	if len(rows) > in.Limit {
+		rows = rows[:in.Limit]
+		last := rows[len(rows)-1]
+		out.Body.NextCursor = encodeAgentAssetsCursor(last.CreatedAt, last.ID)
+	}
+	for _, r := range rows {
+		item := AgentAssetItem{
+			NodeUUID:       r.NodeUuid,
+			FileName:       r.FileName,
+			SizeBytes:      r.SizeBytes,
+			MimeType:       assetContentType(r.FileExt),
+			IndexedAtUnix:  r.CreatedAt,
+			LifecycleState: r.LifecycleState,
+			Verified:       r.FullHash != nil && len(*r.FullHash) == 64 && r.HashServerVerified != 0,
+		}
+		if r.FullHash != nil {
+			item.FullHash = *r.FullHash
+		}
+		if r.CapturedAtUnix.Valid {
+			item.CapturedAtUnix = r.CapturedAtUnix.Int64
+		}
+		if r.Tier.Valid {
+			item.Tier = r.Tier.String
+		}
+		out.Body.Items = append(out.Body.Items, item)
+	}
+	return out, nil
 }
 
 // --- /api/v1/agent/source-status ---

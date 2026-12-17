@@ -1037,6 +1037,48 @@ Determines whether a local file path on a workstation or mobile device has alrea
 
 ---
 
+## 10.1. Asset List (`GET /api/v1/agent/assets`)
+
+Lists the live assets the server holds, from every source, including ones this device never uploaded. It backs a device's "what is on the server" view. The request is signed like the other agent GETs (see "Request signing").
+
+**Authentication:** Requires an Agent Machine Principal (a paired device key). The route sits under the agent prefix, so it is authenticated by the agent chain only: a browser session, a user token or any request without a valid `X-API-Key` gets `401 AUTH_INVALID_KEY`.
+
+**Query Parameters:**
+- `limit`: page size, 1-500 (default 100). An integer outside that range is `400 VALIDATION_FAILED`; a non-integer value is `422 VALIDATION_FAILED`.
+- `cursor`: the opaque `nextCursor` of the previous page; omit it for the first page. An invalid or tampered cursor is `400 VALIDATION_FAILED`.
+- `q`: optional substring of the file name, case-insensitive (ASCII letters; `%` and `_` are literal).
+
+**Rows:** nodes with `lifecycleState` `ACTIVE` or `HIDDEN` only. `TRASHED`, `ARCHIVED` and superseded nodes are left out, and so are companions folded under a live parent (`.srt`/`.lrf` proxies, `.xmp` sidecars, companion audio, accepted frame stills), the same as in the web asset list. Rows are ordered newest first by `(indexedAtUnix, node id)`. The cursor encodes that key of the last row, so a node ingested between two page requests sorts ahead of the cursor: paging never repeats or skips a row, and the new node shows up on the next walk from the first page.
+
+**Response (Status 200 OK):**
+```json
+{
+  "items": [
+    {
+      "nodeUuid": "018f2345-6789-7abc-def0-123456789abc",
+      "fullHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "fileName": "PXL_20260829_120000.jpg",
+      "sizeBytes": 3145728,
+      "mimeType": "image/jpeg",
+      "capturedAtUnix": 1788004800,
+      "indexedAtUnix": 1788005000,
+      "lifecycleState": "ACTIVE",
+      "verified": true,
+      "tier": "TIER3_MASTER_ARCHIVE"
+    }
+  ],
+  "nextCursor": "MTc4ODAwNTAwMDo0MjQy"
+}
+```
+
+- `nextCursor` is `""` on the last page.
+- `fullHash` is the BLAKE3-256 hex that `check-content` matches; it is `""` while the node has no full hash yet.
+- `capturedAtUnix` is `0` when the capture time is unknown.
+- `verified` is the same value `node-status` reports (a server-computed full hash).
+- `tier` is the storage tier of the node's location (e.g. `TIER3_MASTER_ARCHIVE`).
+
+---
+
 ## 11. Import Progress Reporting (`PUT /api/v1/agent/imports/{runId}`)
 
 Reports the full, idempotent progress snapshot for an agent-side import run so the server's **Ingest → Jobs** page can display active, paused, stalled, and recently finished imports.

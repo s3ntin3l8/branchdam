@@ -1001,6 +1001,15 @@ type Querier interface {
 	// (a user-scoped "what did I do" view is actor_user_id + maybe event).
 	// Columns are qualified: user_pats also has id and created_at.
 	ListActorAudit(ctx context.Context, arg ListActorAuditParams) ([]ListActorAuditRow, error)
+	// Backs GET /api/v1/agent/assets: one keyset page of live nodes for a paired
+	// device. Live is ACTIVE or HIDDEN and not superseded; a live companion of a
+	// live parent folds away, exactly as in GET /api/v1/assets (orphaned
+	// companions list normally). Ordered newest first by (created_at, id); the
+	// cursor is the last row's pair, so a node ingested between two pages sorts
+	// ahead of it and never shifts a later page. name_query is a plain substring
+	// (empty matches all; lower() folds ASCII only). verified is the same
+	// predicate ListMediaNodeStatusesByUUIDs reports.
+	ListAgentAssets(ctx context.Context, arg ListAgentAssetsParams) ([]ListAgentAssetsRow, error)
 	ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratchTelemetry, error)
 	// Global pending list -- used by the admin-UI pending-resets panel
 	// (PR #408). The query is intentionally cheap: the
