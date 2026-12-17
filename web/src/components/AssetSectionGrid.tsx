@@ -28,9 +28,9 @@ import TimelineScrubber from "./TimelineScrubber";
 
 // Where each history entry's grid was, so browser back from an asset returns
 // there. An anchor rather than pixels: estimated heights may differ.
-const savedAnchors = new Map<string, GridAnchor>();
-// How long after the last restore write a moved layout is still re-anchored to the saved one.
-const SETTLE_MS = 1000;
+// The aspect estimate is kept with it: sections not loaded yet are laid out
+// from it, so coming back with another estimate would move every section.
+const savedAnchors = new Map<string, { anchor: GridAnchor; aspect?: number }>();
 
 interface AssetSectionGridProps {
   groupBy: AssetGroupBy;
@@ -90,7 +90,8 @@ export default function AssetSectionGrid({
 
   // The shape assumed for unloaded assets, taken once from the first loaded
   // ones so that the estimates don't shift with every page.
-  const [aspect, setAspect] = useState<number>();
+  // On coming back, the one the saved position was recorded in.
+  const [aspect, setAspect] = useState<number | undefined>(() => savedAnchors.get(restoreKey)?.aspect);
   if (aspect === undefined && assets.size > 0) setAspect(averageAspect(assets.values()));
 
   const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
@@ -169,12 +170,10 @@ export default function AssetSectionGrid({
   // (chunks and measured aspects change row heights after the first layout),
   // until the user scrolls or jumps: re-deriving it from the interim position
   // would keep whichever row happened to be there in the short layout.
-  const pending = useRef<{ anchor: GridAnchor; scrollTop: number; timer?: number } | null>(null);
+  const pending = useRef<{ anchor: GridAnchor; scrollTop: number } | null>(null);
   const clearPending = useCallback(() => {
-    if (pending.current) window.clearTimeout(pending.current.timer);
     pending.current = null;
   }, []);
-  useEffect(() => clearPending, [clearPending]);
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid || height === 0) return;
@@ -186,7 +185,7 @@ export default function AssetSectionGrid({
     if (!restored.current) {
       restored.current = true;
       restoring = true;
-      anchor = savedAnchors.get(restoreKey);
+      anchor = savedAnchors.get(restoreKey)?.anchor;
       if (anchor) pending.current = { anchor: { ...anchor }, scrollTop: scrollParentOf(grid).scrollTop };
     } else if (previous !== boxes && pending.current) {
       const scroller = scrollParentOf(grid);
@@ -215,8 +214,6 @@ export default function AssetSectionGrid({
       }
       if (pending.current) {
         pending.current.scrollTop = scrollParentOf(grid).scrollTop;
-        window.clearTimeout(pending.current.timer);
-        pending.current.timer = window.setTimeout(clearPending, SETTLE_MS);
       }
       if (restoring) {
         justRestored.current = { sticky, scrolledPast: scrolledPast(grid) };
@@ -258,9 +255,9 @@ export default function AssetSectionGrid({
     if (pending.current && scrollParentOf(grid).scrollTop === pending.current.scrollTop) return;
     clearPending();
     const anchor = anchorAt(shownBoxes.current, scrolledPast(grid) + stickyHeight(grid));
-    if (anchor) savedAnchors.set(restoreKey, anchor);
+    if (anchor) savedAnchors.set(restoreKey, { anchor, aspect });
     else savedAnchors.delete(restoreKey);
-  }, [restoreKey, clearPending]);
+  }, [restoreKey, clearPending, aspect]);
 
   useLayoutEffect(() => {
     const onScroll = () => {
@@ -281,13 +278,14 @@ export default function AssetSectionGrid({
       const grid = gridRef.current;
       const box = shownBoxes.current[index];
       if (!grid || !box) return;
+      clearPending();
       const scroller = scrollParentOf(grid);
       scroller.scrollTop += box.top - stickyHeight(grid) - scrolledPast(grid);
       jumped.current = { index, scrollTop: scroller.scrollTop };
       savePosition();
       readView();
     },
-    [savePosition, readView],
+    [savePosition, readView, clearPending],
   );
 
   const lastGroup = groups.at(-1);

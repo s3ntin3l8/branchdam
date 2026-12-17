@@ -26,10 +26,10 @@ vi.mock("../api/client", () => ({
   },
 }));
 
-// Assets from the second section on are portrait, so their sections come out
-// taller once loaded than the 3:2 the grid estimates them at.
+// Assets from the second section on are wide panoramas, so their sections come
+// out shorter once loaded than the 3:2 the grid estimates them at.
 function asset(id: number): Asset {
-  const tall = id > 150;
+  const wide = id > 150;
   return {
     id,
     nodeUuid: `uuid-${id}`,
@@ -43,8 +43,8 @@ function asset(id: number): Asset {
     storageLocationId: 1,
     thumbState: "READY",
     orphanedCompanion: false,
-    displayWidth: tall ? 1000 : 3000,
-    displayHeight: tall ? 3000 : 2000,
+    displayWidth: 3000,
+    displayHeight: wide ? 1000 : 2000,
   };
 }
 
@@ -151,7 +151,23 @@ describe("sectioned grid scroll restoration", () => {
     await go(router, -1);
     // The restore has run once the chunks at the restored position are asked for.
     await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ offset: 150 })));
+    // A slow server: well past any fixed settle time.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+    });
     await act(async () => hold!.release());
+    await screen.findAllByRole("link", { name: /^photo\d+\.jpg$/ });
+    await act(async () => {});
+    await waitFor(() => expect(Math.abs(scroller().scrollTop - left)).toBeLessThanOrEqual(2));
+  });
+
+  it.each([12000, 12470, 12650])("lands on the saved row at %i when Back finds the data cached", async (at) => {
+    const { router } = renderApp();
+    const left = await leaveAt(router, at);
+    expect(left).toBeGreaterThan(9000);
+
+    vi.mocked(api.listAssets).mockClear();
+    await go(router, -1);
     await screen.findAllByRole("link", { name: /^photo\d+\.jpg$/ });
     await act(async () => {});
     await waitFor(() => expect(Math.abs(scroller().scrollTop - left)).toBeLessThanOrEqual(2));
