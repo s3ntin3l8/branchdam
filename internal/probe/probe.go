@@ -455,7 +455,7 @@ var exiftoolWriteAllowlist = map[string]bool{
 var ErrTagNotAllowed = errors.New("probe: tag not on exiftool write allowlist")
 
 // exiftoolWriteArgs builds exiftool's argv for an in-place metadata write:
-// -overwrite_original -TAG=value ... -- path. Deliberately SEPARATE from
+// -overwrite_original -api LargeFileSupport=1 -TAG=value ... -- path. Deliberately SEPARATE from
 // exiftoolArgs (the read path), so the read path's prove-never-writes
 // property is never contaminated. Tags are sorted for a deterministic argv,
 // and every tag is validated against exiftoolWriteAllowlist before it is emitted.
