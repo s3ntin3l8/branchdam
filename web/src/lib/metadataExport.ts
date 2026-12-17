@@ -22,3 +22,16 @@ export function metadataExportUrl(format: MetadataExportFormat, params: Metadata
   const query = qs.toString();
   return `/api/v1/export/metadata.${format}${query ? `?${query}` : ""}`;
 }
+
+// The server's limits on an ids= selection. They mirror maxExportSelection
+// and the ExportMetadataInput.IDs maxLength in internal/httpapi/metadata_export.go;
+// keep the two in sync.
+export const MAX_EXPORT_SELECTION = 1000;
+export const MAX_EXPORT_IDS_LENGTH = 8192;
+
+// selectionFitsExport reports whether a selection can be sent as ids=: at most
+// MAX_EXPORT_SELECTION ids, and a comma-joined list of at most
+// MAX_EXPORT_IDS_LENGTH characters. A larger one would come back as a 422.
+export function selectionFitsExport(ids: number[]): boolean {
+  return ids.length <= MAX_EXPORT_SELECTION && ids.join(",").length <= MAX_EXPORT_IDS_LENGTH;
+}

@@ -312,7 +312,10 @@ Both take **exactly the asset list's filter params** (`q`, `tag`, `person`, `loc
 response is written out as it is read rather than buffered in memory. `ids=<comma-separated
 node ids>` instead selects explicit assets (the page selection) and replaces the filter params;
 ids that are archived, trashed, superseded, or unknown are skipped. Pass filters or `ids`, not
-both. Row order is the list's order.
+both. Row order is the list's order. A selection may name at most 1000 ids, and the
+comma-joined list at most 8192 characters; a larger one is refused with a 422. The menu
+disables its "selected" entries above that and points to the current filter, which exports
+any number of assets.
 
 Both routes are for a **person**: an authenticated browser/local session. Assistants (OAuth MCP
 sessions, `mcp:*` tokens) are refused, and paired devices cannot reach them at all. Every
