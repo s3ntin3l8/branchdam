@@ -1343,11 +1343,7 @@ export type AssetSort =
   // quality: best quality score first, unscored assets last.
   | "quality";
 
-// No collection: bulk filters do not resolve inside a collection yet (#1004).
-export type BulkAssetFilter = Omit<
-  AssetQueryParams,
-  "limit" | "offset" | "sort" | "collection" | "collectionPreview" | "personId" | "stack"
->;
+export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "personId" | "stack">;
 
 // GET /api/v1/locations/points accepts the asset list's filters (including
 // collection) without paging, sort, stacking or grouping.

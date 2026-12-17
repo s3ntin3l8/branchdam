@@ -207,7 +207,7 @@
         { "click": "tbody input[type=checkbox]:enabled >> nth=0" },
         { "click": "[aria-label=\"Bulk selection actions\"] button:has-text(\"matching\")" }
       ],
-      "settle": "[title=\"Select individual assets to edit metadata in this collection.\"]",
+      "settle": "[aria-label=\"Bulk selection actions\"]:not(:has(button:has-text(\"matching\"))) button:enabled:text-is(\"Tag\")",
       "target": "[aria-label=\"Bulk selection actions\"]",
       "padding": 24
     },

@@ -20,6 +20,7 @@ vi.mock("../api/client", () => ({
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
     me: vi.fn().mockResolvedValue({ authenticated: true, isAdmin: false, attributionUserId: 7 }),
     listCollections: vi.fn(),
+    bulkAssets: vi.fn(),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true, reachable: true }),
     createCollection: vi.fn(),
     updateCollection: vi.fn(),
@@ -223,23 +224,24 @@ describe("AssetListPage smart collections", () => {
     }
   });
 
-  it("explains why an open metadata dialog can no longer apply to all matching assets", async () => {
-    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+  it("sends the collection with a metadata edit of all matching assets", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, includedCount: 2, excludedCount: 1 }] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(11)], total: 60 });
-    const { queryClient } = renderAt(collectionHref(MINE.id, MINE.query));
+    vi.mocked(api.bulkAssets).mockResolvedValue({ total: 60, succeeded: 60, failed: 0, errors: [], hasMore: false });
+    renderAt(collectionHref(MINE.id, MINE.query));
     await screen.findByText("Collection: Trams");
     await selectPage();
     await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching" }));
-    const tagButton = screen.getByRole("button", { name: "Tag" });
-    await userEvent.click(tagButton);
+    await userEvent.click(screen.getByRole("button", { name: "Tag" }));
     const dialog = within(screen.getByRole("dialog"));
     await userEvent.type(dialog.getByLabelText("Add tags (comma-separated)"), "tram");
-    act(() => {
-      queryClient.setQueryData(["collections"], { collections: [{ ...MINE, includedCount: 1 }] });
-    });
-    await waitFor(() => expect(tagButton).toBeDisabled());
     await userEvent.click(dialog.getByRole("button", { name: "Confirm (60)" }));
-    expect(dialog.getByRole("alert")).toHaveTextContent("Select individual assets to edit metadata in this collection.");
+    await waitFor(() =>
+      expect(api.bulkAssets).toHaveBeenCalledWith(
+        { filter: expect.objectContaining({ q: "tram", collection: MINE.id }), operations: { addTags: ["tram"] } },
+        expect.any(AbortSignal),
+      ),
+    );
   });
 
   it("retries a partial matching removal with the original IDs after the collection changes", async () => {
@@ -297,13 +299,13 @@ describe("AssetListPage smart collections", () => {
   });
 
   it.each([
-    { query: MINE.query, includedCount: 0, excludedCount: 0, editable: true },
-    { query: MINE.query, includedCount: 1, excludedCount: 0, editable: false },
-    { query: MINE.query, includedCount: 0, excludedCount: 1, editable: false },
-    { query: {}, includedCount: 0, excludedCount: 0, editable: false },
+    { query: MINE.query, includedCount: 0, excludedCount: 0 },
+    { query: MINE.query, includedCount: 1, excludedCount: 0 },
+    { query: MINE.query, includedCount: 0, excludedCount: 1 },
+    { query: {}, includedCount: 0, excludedCount: 0 },
   ])(
-    "offers matching collection actions and gates filter-based edits ($query, +$includedCount -$excludedCount)",
-    async ({ query, includedCount, excludedCount, editable }) => {
+    "offers every matching action in a collection ($query, +$includedCount -$excludedCount)",
+    async ({ query, includedCount, excludedCount }) => {
       vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...MINE, query, includedCount, excludedCount }] });
       vi.mocked(api.listAssets).mockResolvedValue({ assets: [listedAsset(1)], total: 120 });
       renderAt(collectionHref(MINE.id, query));
@@ -313,13 +315,7 @@ describe("AssetListPage smart collections", () => {
       expect(screen.getByRole("button", { name: "Add to collection…" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "Remove from Trams" })).toBeEnabled();
       for (const name of ["Tag", "Rating", "Label", "Location", "Inherit metadata"]) {
-        const action = screen.getByRole("button", { name });
-        if (editable) {
-          expect(action).toBeEnabled();
-        } else {
-          expect(action).toBeDisabled();
-          expect(action.parentElement).toHaveAttribute("title", "Select individual assets to edit metadata in this collection.");
-        }
+        expect(screen.getByRole("button", { name })).toBeEnabled();
       }
     },
   );

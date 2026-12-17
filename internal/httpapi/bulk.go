@@ -64,6 +64,11 @@ type BulkAssetFilter struct {
 	ColorProfile         string   `json:"colorProfile,omitempty" enum:"log,hlg,normal"`
 	FPS                  string   `json:"fps,omitempty" maxLength:"16"`
 	Smart                string   `json:"smart,omitempty" maxLength:"256"`
+	// Collection applies a collection's hand-picked lists, as on
+	// GET /api/v1/assets; CollectionPreview takes membership from this
+	// filter instead of the stored query.
+	Collection        int64 `json:"collection,omitempty" minimum:"0"`
+	CollectionPreview bool  `json:"collectionPreview,omitempty"`
 }
 
 type BulkLocationOp struct {
@@ -330,46 +335,33 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 	if filter.MaxAltitude != nil {
 		listIn.MaxAltitude = strconv.FormatFloat(*filter.MaxAltitude, 'f', -1, 64)
 	}
-	f, err := buildAssetFilters(&listIn)
+	// The list's own resolution: collection membership (visibility checked
+	// here, before any write), transcript and on-screen text hits for q, and
+	// the smart ranking. Stacking stays off: a bulk edit covers folded
+	// versions too.
+	listIn.Stack = false
+	listIn.Collection = filter.Collection
+	listIn.CollectionPreview = filter.CollectionPreview
+	f, smartBy, err := s.prepareAssetSearch(ctx, &listIn)
 	if err != nil {
 		return nil, "", false, 0, err
 	}
+	f.stack = false
 
 	var ids []int64
-	if !f.hasFilters() {
-		ids, err = s.db.Reader.ListMediaNodeIDsSearchUnstacked(ctx, sqlcgen.ListMediaNodeIDsSearchUnstackedParams{
-			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
-			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Fps: f.meta.fps,
-		})
-	} else {
-		ids, err = s.db.Reader.ListMediaNodeIDsFilteredUnstacked(ctx, sqlcgen.ListMediaNodeIDsFilteredUnstackedParams{
-			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, IncludeCompanions: f.includeCompanions,
-			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
-			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
-			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Fps: f.meta.fps,
-		})
-	}
-	if err != nil {
-		return nil, "", false, 0, huma.Error500InternalServerError("list asset ids", err)
-	}
-	if text := strings.TrimSpace(filter.Smart); text != "" {
-		if ids == nil {
-			ids = []int64{}
+	if strings.TrimSpace(filter.Smart) != "" {
+		// The matches already include a collection's hand-picked assets.
+		ids = make([]int64, 0, len(smartBy))
+		for id := range smartBy {
+			ids = append(ids, id)
 		}
-		matches, err := s.smartSearchMatches(ctx, text, ids)
+	} else {
+		ids, err = s.listAssetIDs(ctx, f)
 		if err != nil {
 			return nil, "", false, 0, err
 		}
-		matched := make([]int64, len(matches))
-		for i, m := range matches {
-			matched[i] = m.NodeID
-		}
-		slices.Sort(matched)
-		batch, hasMore, nextAfterID := paginateSortedIDs(matched, afterID, batchLimit)
-		return batch, "filter", hasMore, nextAfterID, nil
 	}
+	slices.Sort(ids)
 	batch, hasMore, nextAfterID := paginateSortedIDs(ids, afterID, batchLimit)
 	return batch, "filter", hasMore, nextAfterID, nil
 }

@@ -434,6 +434,12 @@ function AssetList() {
     colorProfile,
     fps,
     smart: smart || undefined,
+    // Dropped once the loaded collections lack the id (deleted or
+    // unshared): the server would 404, and the URL's filters can still be
+    // listed.
+    collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
+    // Edit mode previews the unsaved filters as the collection's query.
+    collectionPreview: editing || undefined,
   };
   // Version stacks (?stack=false turns them off). Only the table folds: the
   // grid has no way to show a stack yet, and the trash is managed per file.
@@ -443,12 +449,6 @@ function AssetList() {
   const filterQuery: AssetQueryParams = {
     ...currentBulkFilter,
     stack: stacked ? undefined : false,
-    // List and export only; see BulkAssetFilter. Dropped once the loaded
-    // collections lack the id (deleted or unshared): the server would 404,
-    // and the URL's filters can still be listed.
-    collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
-    // Edit mode previews the unsaved filters as the collection's query.
-    collectionPreview: editing || undefined,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
@@ -819,11 +819,10 @@ function AssetList() {
     setRangeTruncated((prev) => truncated ?? (prev && remove.length === 0));
   };
 
-  // Metadata bulk edits cannot express a collection's hand-picked membership
-  // (#1004), including an empty filter. Wait until the collection has loaded.
-  const allowMatchingMetadataEdits =
-    !collectionId ||
-    (openCollection?.includedCount === 0 && openCollection.excludedCount === 0 && Object.keys(openCollection.query).length > 0);
+  // A bulk filter carries the collection, so metadata edits by filter apply
+  // to what the list shows. Wait until the collections have loaded: only
+  // then is it known whether the id is still sent.
+  const collectionLoading = collectionId !== undefined && (collectionsPending || (collectionsFetching && !openCollection));
 
   const resolveMatchingIds = async (
     query: AssetQueryParams = filterQuery,
@@ -2404,7 +2403,7 @@ function AssetList() {
                 selectAllMatching={selectAllMatching}
                 selectedIds={Array.from(selectedIds)}
                 currentFilter={currentBulkFilter}
-                allowMatchingMetadataEdits={allowMatchingMetadataEdits}
+                collectionLoading={collectionLoading}
                 resolveMatchingIds={resolveMatchingIds}
                 ownedCollection={ownedCollection}
                 onRemoveFromCollection={() => {

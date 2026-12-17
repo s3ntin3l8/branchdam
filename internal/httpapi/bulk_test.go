@@ -927,15 +927,11 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 		"sort":   true,
 		// A view setting: a bulk filter covers folded versions too.
 		"stack": true,
-		// Bulk filters do not resolve inside a collection yet (#1004).
-		"collection": true,
 		// Grouping orders the list; it selects nothing.
 		"groupBy":     true,
 		"tzOffsetMin": true,
 		// Which person section is being loaded; bulk filters take person.
 		"personId": true,
-		// Previews a collection's unsaved filters in the list.
-		"collectionPreview": true,
 	}
 
 	listTags := make(map[string]bool)
