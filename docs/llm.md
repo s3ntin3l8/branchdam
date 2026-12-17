@@ -104,11 +104,27 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
   An endpoint that rejects the server (a redirect, 401, 403, 404 for an
   unknown model, 429 rate limit) records nothing: the pass stops and resumes
   once the endpoint is fixed or the limit lifts, so a bad key or a rate limit
-  does not burn the retries. A transport error, timeout or 5xx also records
+  does not burn the retries. The same holds for an endpoint that is busy
+  (`ErrBusy`): a `503` with a `Retry-After` header, or an error text saying the
+  model was unloaded or could not be loaded (LM Studio's `Model unloaded`,
+  `Failed to load model`, `Model has not started loading`, as `{"error":"..."}`
+  or OpenAI's `{"error":{"message":"..."}}`). The pass stops, logs a warning
+  once and tries again on the next pass. A model that never fits therefore
+  stops every pass at its first transcript until fixed; the warning is how to
+  find it. A `503` without `Retry-After`, other 5xx and other 4xx whose error
+  text does not say the model was unloaded or failed to load behave as below. A transport error, timeout or 5xx also records
   nothing while the endpoint fails its health check; when the health check
   still passes, the failure belongs to that transcript (a timeout on a long
   prompt, a 500 on context overflow) and is recorded as `FAILED`, so one
   transcript cannot stall the rest.
+- A chat call may take up to 15 minutes, because time in a queue counts. The
+  worker's health check waits up to 15 seconds; the Settings status and test
+  buttons keep a 10-second bound so they answer within the HTTP write timeout.
+- Behind a queueing proxy such as llm-turnstile, only the base URL and the API
+  key change: point `llm.baseUrl` at the proxy and use a key it issues. Give
+  branchDAM its priority in the proxy's own configuration; the app sends no
+  priority header. The proxy's temporary `503` with `Retry-After` is handled as
+  busy, so a queue that is full costs no attempt.
 - The worker re-reads the live settings before every chat call, chunk and
   combine step included, and once more before saving: switching either
   setting off stops it before the next request, and a reply that arrives
