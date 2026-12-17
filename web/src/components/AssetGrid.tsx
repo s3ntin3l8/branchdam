@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useNavigate } from "react-router";
 import type { Asset } from "../api/types";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
+import { useReveal, type Reveal } from "../hooks/useReveal";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { isVideo } from "../lib/assetView";
 import { justifiedLayout, rowHeight as heightOf, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
@@ -48,6 +49,9 @@ interface AssetGridProps {
   // The assets of the mounted rows.
   onVisibleChange: (ids: number[]) => void;
   onScroll: () => void;
+  // The asset "Back to list" came from: loaded and scrolled into view once.
+  reveal?: Reveal;
+  onRevealed?: () => void;
 }
 
 // AssetGrid shows the asset list as justified rows. Only the rows near the
@@ -70,6 +74,8 @@ export default function AssetGrid({
   onLoadMore,
   onVisibleChange,
   onScroll: onScrolled,
+  reveal,
+  onRevealed,
 }: AssetGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -128,6 +134,38 @@ export default function AssetGrid({
     if (saved !== undefined) scrollParentOf(grid).scrollTop += saved - scrolledPast(grid);
     updateRange();
   }, [layout.height, restoreKey, updateRange]);
+
+  const revealing = useReveal(reveal, onRevealed);
+  // The count a page was last asked for at, so a re-render doesn't ask twice.
+  const askedAt = useRef(-1);
+  // After the layout effects of the commit, so the list's own start at the top
+  // has already happened.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!reveal || !revealing.pending || !grid || !restored.current || layout.height === 0) return;
+    let target = indexById.get(reveal.id);
+    if (target === undefined) {
+      // Gone from the list (or moved): go to where it was, up to the end.
+      if (reveal.pos < assets.length) target = reveal.pos;
+      else if (!hasMore && !loadFailed) target = assets.length - 1;
+      else {
+        // Pages are loaded in order until the one holding the position is there.
+        if (hasMore && !busy && !loadFailed && askedAt.current !== assets.length) {
+          askedAt.current = assets.length;
+          onLoadMore();
+        }
+        return;
+      }
+    }
+    const row = layout.rows[lastAtOrBefore(layout.rows, target, (r) => r.tiles[0].index)];
+    const tile = row?.tiles.find((t) => t.index === target);
+    if (!row || !tile) return;
+    // Below the sticky toolbar, like a tile scrolled to by the keyboard.
+    const want = row.top + (tile.top ?? 0) - stickyHeight(grid) - GAP * 2;
+    scrollParentOf(grid).scrollTop += want - scrolledPast(grid);
+    updateRange();
+    revealing.finish();
+  }, [reveal, revealing, layout, indexById, assets.length, hasMore, busy, loadFailed, onLoadMore, updateRange]);
 
   const savePosition = useCallback(() => {
     if (!gridRef.current || !restored.current) return;
