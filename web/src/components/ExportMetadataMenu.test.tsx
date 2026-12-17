@@ -78,6 +78,23 @@ describe("ExportMetadataMenu", () => {
     expect(screen.getByText(reason)).toBeVisible();
   });
 
+  it("links a selection whose id list is exactly 8192 characters", async () => {
+    // 818 nine-digit ids and commas make 8179 characters; a 12-digit id brings it to 8192.
+    await open([...Array.from({ length: 818 }, (_, i) => 100000000 + i), 100000000000]);
+
+    expect(screen.getByRole("menuitem", { name: "CSV — selected (819)" })).toHaveAttribute("href");
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  });
+
+  it("disables the selection items when the id list is 8193 characters", async () => {
+    await open([...Array.from({ length: 818 }, (_, i) => 100000000 + i), 1000000000000]);
+
+    const item = screen.getByRole("menuitem", { name: "CSV — selected (819)" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).not.toHaveAttribute("href");
+    expect(screen.getByText(reason)).toBeVisible();
+  });
+
   it("closes on Escape and returns focus to the trigger", async () => {
     render(<ExportMetadataMenu filterQuery={{}} selectedIds={[]} />);
     const trigger = screen.getByRole("button", { name: "Export metadata" });
