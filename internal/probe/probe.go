@@ -466,7 +466,10 @@ func exiftoolWriteArgs(tags map[string]string, path string) ([]string, error) {
 	}
 	sort.Strings(keys)
 
-	args := []string{"-overwrite_original"}
+	// LargeFileSupport lets exiftool rewrite a QuickTime/MP4 file with an atom
+	// over 4 GiB; without it the write fails ("End of processing at large
+	// atom"). It is a write-side flag kept apart from the read arguments.
+	args := []string{"-overwrite_original", "-api", "LargeFileSupport=1"}
 	for _, k := range keys {
 		if !exiftoolWriteAllowlist[k] {
 			return nil, fmt.Errorf("%w: %s", ErrTagNotAllowed, k)

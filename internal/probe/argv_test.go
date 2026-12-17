@@ -177,9 +177,17 @@ func TestExiftoolWriteArgsAllowlist(t *testing.T) {
 	}
 	sawOverwrite := false
 	sawSep := false
-	for _, a := range args {
+	sawLargeFile := false
+	for i, a := range args {
 		if a == "-overwrite_original" {
 			sawOverwrite = true
+			continue
+		}
+		if a == "-api" && !sawSep && i+1 < len(args) && args[i+1] == "LargeFileSupport=1" {
+			sawLargeFile = true
+			continue
+		}
+		if a == "LargeFileSupport=1" && i > 0 && args[i-1] == "-api" && !sawSep {
 			continue
 		}
 		if a == "--" {
@@ -200,6 +208,9 @@ func TestExiftoolWriteArgsAllowlist(t *testing.T) {
 	}
 	if !sawOverwrite {
 		t.Error("write argv missing -overwrite_original")
+	}
+	if !sawLargeFile {
+		t.Error("write argv missing -api LargeFileSupport=1 before the -- separator")
 	}
 	if !sawSep {
 		t.Error("write argv missing -- separator")
