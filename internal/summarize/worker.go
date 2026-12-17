@@ -365,7 +365,7 @@ func (w *Worker) chat(ctx context.Context, chat Chatter, cfg llm.Config, message
 // transcript cannot stall every node after it. A plain error is always this
 // node's FAILED.
 func (w *Worker) classify(ctx context.Context, chat Chatter, err error) (result, error) {
-	if errors.Is(err, llm.ErrBusy) && !errors.Is(err, errConfigChanged) && ctx.Err() == nil {
+	if errors.Is(err, llm.ErrBusy) && ctx.Err() == nil {
 		// "Failed to load model" can be permanent (a model that never
 		// fits); the pass then stops at its first candidate every time, so
 		// say so once per pass where an operator sees it.

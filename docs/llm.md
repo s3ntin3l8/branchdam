@@ -111,8 +111,8 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
   or OpenAI's `{"error":{"message":"..."}}`). The pass stops, logs a warning
   once and tries again on the next pass. A model that never fits therefore
   stops every pass at its first transcript until fixed; the warning is how to
-  find it. A `503` without `Retry-After`, other 5xx and other 4xx behave as
-  below. A transport error, timeout or 5xx also records
+  find it. A `503` without `Retry-After`, other 5xx and other 4xx whose error
+  text does not say the model was unloaded or failed to load behave as below. A transport error, timeout or 5xx also records
   nothing while the endpoint fails its health check; when the health check
   still passes, the failure belongs to that transcript (a timeout on a long
   prompt, a 500 on context overflow) and is recorded as `FAILED`, so one
