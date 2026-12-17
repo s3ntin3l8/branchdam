@@ -31,6 +31,7 @@ import { SmartSearchModelField, smartSearchModelError } from "../components/sett
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
 import AssistantTagRevert from "../components/AssistantTagRevert";
+import { ACTION_BUTTON_SIZE_CLASS } from "../components/form/inputStyles";
 
 // The registry's Field.Validate enum choices (internal/settings/registry.go)
 // aren't part of the wire DTO -- there's no generated client here (see
@@ -253,7 +254,7 @@ function SettingsFieldEditor({
             />
           ) : renderInput(field, draft, handleChange, secretsAvailable)}
         </div>
-        <div className="flex shrink-0 gap-1 pt-0.5">
+        <div className="flex shrink-0 gap-1">
           {(canSave || isNamingTemplate) && (
             <button
               type="button"
@@ -274,7 +275,7 @@ function SettingsFieldEditor({
                 });
               }}
               disabled={saving || !canSave}
-              className="rounded bg-indigo-600 px-2 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
             >
               Save
             </button>
@@ -296,7 +297,7 @@ function SettingsFieldEditor({
                 });
               }}
               disabled={saving}
-              className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-neutral-700 text-neutral-300 hover:border-neutral-500 disabled:opacity-50`}
             >
               Revert to config
             </button>
@@ -412,7 +413,7 @@ function PathRewritesEditor({
                 });
               }}
               disabled={saving}
-              className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
             >
               Save Rewrites
             </button>
@@ -434,7 +435,7 @@ function PathRewritesEditor({
                 });
               }}
               disabled={saving}
-              className="rounded border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-neutral-700 text-neutral-300 hover:border-neutral-500 disabled:opacity-50`}
             >
               Revert to config
             </button>
@@ -669,7 +670,7 @@ function CameraClockOffsetsEditor({
                 });
               }}
               disabled={saving}
-              className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
             >
               Save Offsets
             </button>
@@ -691,7 +692,7 @@ function CameraClockOffsetsEditor({
                 });
               }}
               disabled={saving}
-              className="rounded border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-neutral-700 text-neutral-300 hover:border-neutral-500 disabled:opacity-50`}
             >
               Revert to config
             </button>
@@ -869,7 +870,7 @@ function CameraTimezonesEditor({
                 });
               }}
               disabled={saving}
-              className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
             >
               Save Time Zones
             </button>
@@ -891,7 +892,7 @@ function CameraTimezonesEditor({
                 });
               }}
               disabled={saving}
-              className="rounded border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50"
+              className={`${ACTION_BUTTON_SIZE_CLASS} border-neutral-700 text-neutral-300 hover:border-neutral-500 disabled:opacity-50`}
             >
               Revert to config
             </button>
