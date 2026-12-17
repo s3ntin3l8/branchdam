@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.37.0](https://github.com/s3ntin3l8/branchdam/compare/v0.36.0...v0.37.0) (2026-12-17)
+
+
+### Features
+
+* **agent:** list live assets for a paired device (GET /api/v1/agent/assets) ([0538e8d](https://github.com/s3ntin3l8/branchdam/commit/0538e8d4ac164ca9e2eb824b15738cf76ea4541c))
+* **api:** resolve bulk filters inside a collection ([f96b808](https://github.com/s3ntin3l8/branchdam/commit/f96b8084d79f515ae4df8911c3abd04ef9b5a3c1))
+* **web:** "Back to list" returns the grid to the asset that was open ([1f8d0e0](https://github.com/s3ntin3l8/branchdam/commit/1f8d0e0d57f06d4d24efb9891f8ebef60e305a42))
+* **web:** filter the Map page by a collection ([7053c0f](https://github.com/s3ntin3l8/branchdam/commit/7053c0f374842fb8f1f2375b67d7f6239c0f9297))
+* **web:** set title, caption, creator and copyright on a selection ([78b9750](https://github.com/s3ntin3l8/branchdam/commit/78b97508bf1b23cc2de2c4a3872c3a6b19aa4f4a))
+* **web:** split the asset grid into sections by person ([e6460d1](https://github.com/s3ntin3l8/branchdam/commit/e6460d11347a67cf50abdc3c242c63c1b0d9fa1a))
+
+
+### Bug Fixes
+
+* **api:** write inherited metadata to videos over 4 GB with ExifTool ([fcde1a6](https://github.com/s3ntin3l8/branchdam/commit/fcde1a6f20341ef0f0ab4aba12484e2ab2defd85))
+* **ci:** settle the settings-places and assets-stack-expanded captures ([#1180](https://github.com/s3ntin3l8/branchdam/issues/1180)) ([225b968](https://github.com/s3ntin3l8/branchdam/commit/225b968a67768f93e3540ef9d5b4f8f6f4bffffb))
+* **llm:** a busy or swapping model server does not use up a transcript's attempts ([#1183](https://github.com/s3ntin3l8/branchdam/issues/1183)) ([b7eca73](https://github.com/s3ntin3l8/branchdam/commit/b7eca73c5f6ebfc1cfe4320df54570416b29bbf9))
+* **web:** export metadata of a large selection fails with a 422 ([8cee393](https://github.com/s3ntin3l8/branchdam/commit/8cee39397c77600407b75b63235260538da0df4b))
+* **web:** preview a collection's filter changes the way saving applies them ([1ba8cf5](https://github.com/s3ntin3l8/branchdam/commit/1ba8cf537522507adc137cba32a5a5fc30019e85))
+* **web:** sectioned grid returns short of the saved scroll position on Back ([41c384c](https://github.com/s3ntin3l8/branchdam/commit/41c384c0b31e85c4ff63531d0b4914120a31e79b))
+
+
+### Performance Improvements
+
+* **web:** read the asset list quality badge from the listed score ([d12256d](https://github.com/s3ntin3l8/branchdam/commit/d12256d9f4674092a61d310d07ac1eb438786619))
+
 ## [0.36.0](https://github.com/s3ntin3l8/branchdam/compare/v0.35.0...v0.36.0) (2026-12-14)
 
 
