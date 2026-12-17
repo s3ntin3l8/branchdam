@@ -226,6 +226,27 @@ func contractFixtures(t *testing.T) map[string]any {
 		IndexingStatus: "INDEXED_FULL",
 	}
 
+	fx["assets_query"] = queryFixture(t, AgentListAssetsInput{
+		Limit:  100,
+		Cursor: encodeAgentAssetsCursor(1760000000, 4242),
+		Q:      "a001",
+	})
+	fx["assets_response"] = AgentListAssetsResult{
+		Items: []AgentAssetItem{{
+			NodeUUID:       fxNodeUUID,
+			FullHash:       fxFullHash,
+			FileName:       "A001_C002.MOV",
+			SizeBytes:      1048576,
+			MimeType:       "video/quicktime",
+			CapturedAtUnix: 1759990000,
+			IndexedAtUnix:  1760000000,
+			LifecycleState: "ACTIVE",
+			Verified:       true,
+			Tier:           "TIER3_MASTER_ARCHIVE",
+		}},
+		NextCursor: encodeAgentAssetsCursor(1760000000, 4242),
+	}
+
 	fx["source_status_query"] = queryFixture(t, AgentSourceStatusInput{
 		SourcePathHash: fxPathHash,
 		SourcePath:     fxPathHash,
@@ -616,6 +637,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 	queryTargets := map[string]any{
 		"check_content_query": &AgentCheckContentInput{},
 		"source_status_query": &AgentSourceStatusInput{},
+		"assets_query":        &AgentListAssetsInput{},
 	}
 	// Every request, query and event fixture must be decoded here;
 	// a new one that isn't listed fails instead of silently skipping the

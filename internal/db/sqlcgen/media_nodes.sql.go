@@ -2063,6 +2063,97 @@ func (q *Queries) InvalidateThumbnail(ctx context.Context, id int64) error {
 	return err
 }
 
+const listAgentAssets = `-- name: ListAgentAssets :many
+SELECT n.id, n.node_uuid, n.full_hash, n.file_name, n.file_ext, n.size_bytes,
+       n.captured_at_unix, n.created_at, n.lifecycle_state, s.tier,
+       CAST(EXISTS (
+           SELECT 1 FROM full_hash_provenance p
+           WHERE p.node_id = n.id AND p.source = 'SERVER' AND p.full_hash = n.full_hash
+       ) AS INTEGER) AS hash_server_verified
+FROM media_nodes n
+LEFT JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                  JOIN media_nodes pn ON pn.id = comp.parent_id
+                  WHERE comp.node_id = n.id
+                    AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+  AND instr(lower(n.file_name), lower(?1)) > 0
+  AND (n.created_at < ?2
+       OR (n.created_at = ?2 AND n.id < ?3))
+ORDER BY n.created_at DESC, n.id DESC
+LIMIT ?4
+`
+
+type ListAgentAssetsParams struct {
+	NameQuery      string
+	AfterCreatedAt int64
+	AfterID        int64
+	RowLimit       int64
+}
+
+type ListAgentAssetsRow struct {
+	ID                 int64
+	NodeUuid           string
+	FullHash           *string
+	FileName           string
+	FileExt            string
+	SizeBytes          int64
+	CapturedAtUnix     sql.NullInt64
+	CreatedAt          int64
+	LifecycleState     string
+	Tier               sql.NullString
+	HashServerVerified int64
+}
+
+// Backs GET /api/v1/agent/assets: one keyset page of live nodes for a paired
+// device. Live is ACTIVE or HIDDEN and not superseded; a live companion of a
+// live parent folds away, exactly as in GET /api/v1/assets (orphaned
+// companions list normally). Ordered newest first by (created_at, id); the
+// cursor is the last row's pair, so a node ingested between two pages sorts
+// ahead of it and never shifts a later page. name_query is a plain substring
+// (empty matches all; lower() folds ASCII only). verified is the same
+// predicate ListMediaNodeStatusesByUUIDs reports.
+func (q *Queries) ListAgentAssets(ctx context.Context, arg ListAgentAssetsParams) ([]ListAgentAssetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAgentAssets,
+		arg.NameQuery,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAgentAssetsRow{}
+	for rows.Next() {
+		var i ListAgentAssetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeUuid,
+			&i.FullHash,
+			&i.FileName,
+			&i.FileExt,
+			&i.SizeBytes,
+			&i.CapturedAtUnix,
+			&i.CreatedAt,
+			&i.LifecycleState,
+			&i.Tier,
+			&i.HashServerVerified,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCameraMakeFacets = `-- name: ListCameraMakeFacets :many
 SELECT DISTINCT COALESCE(camera_make, '') AS camera_make
 FROM media_nodes
