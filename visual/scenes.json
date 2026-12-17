@@ -449,7 +449,7 @@
         { "click": "label:text-is(\"Quality\")" },
         { "click": "button:text-is(\"Columns\")" }
       ],
-      "settle": "text=Quality 93.8/100"
+      "settle": "th:has-text(\"Quality\")"
     },
     {
       "name": "asset-quality-disabled",
