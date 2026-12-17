@@ -354,8 +354,9 @@ func (w *Worker) chat(ctx context.Context, chat Chatter, cfg llm.Config, message
 }
 
 // classify decides what a failed chat call means. A switched-off config, a
-// cancelled context or an endpoint that rejects this server (redirect, 401,
-// 403, 404, 429: llm.ErrRejected) aborts the pass and records nothing, so a
+// cancelled context, an endpoint that is busy (llm.ErrBusy: a 503 with
+// Retry-After, a model being swapped) or one that rejects this server
+// (redirect, 401, 403, 404, 429: llm.ErrRejected) aborts the pass and records nothing, so a
 // bad key or a rate limit never burns a transcript's retries. Any other
 // unavailable answer (transport error, timeout, 5xx) aborts it too, but only
 // while the endpoint also fails its health check: when the health check
@@ -364,7 +365,13 @@ func (w *Worker) chat(ctx context.Context, chat Chatter, cfg llm.Config, message
 // transcript cannot stall every node after it. A plain error is always this
 // node's FAILED.
 func (w *Worker) classify(ctx context.Context, chat Chatter, err error) (result, error) {
-	if errors.Is(err, errConfigChanged) || errors.Is(err, llm.ErrRejected) || ctx.Err() != nil {
+	if errors.Is(err, llm.ErrBusy) && !errors.Is(err, errConfigChanged) && ctx.Err() == nil {
+		// "Failed to load model" can be permanent (a model that never
+		// fits); the pass then stops at its first candidate every time, so
+		// say so once per pass where an operator sees it.
+		w.log.Warn("summarize: endpoint busy or model not loaded; nothing recorded, retrying next pass", "err", err)
+	}
+	if errors.Is(err, errConfigChanged) || errors.Is(err, llm.ErrRejected) || errors.Is(err, llm.ErrBusy) || ctx.Err() != nil {
 		return result{}, err
 	}
 	if errors.Is(err, llm.ErrUnavailable) {

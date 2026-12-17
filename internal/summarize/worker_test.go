@@ -355,6 +355,27 @@ func TestWorkerPerTranscriptFailureDoesNotStallPass(t *testing.T) {
 	}
 }
 
+// A busy endpoint (a model swap, a queueing proxy shedding load) records
+// nothing and uses no attempt; a later pass summarises the transcript.
+func TestWorkerBusyEndpointKeepsAttempts(t *testing.T) {
+	e := newEnv(t)
+	id := e.transcribed("/srv/archive/clip.mp4")
+	e.chat.err = fmt.Errorf("%w: %w: chat status 400: Model unloaded.", llm.ErrUnavailable, llm.ErrBusy)
+	for i := 0; i < MaxAttempts+1; i++ {
+		if _, err := e.worker().Run(context.Background()); !errors.Is(err, llm.ErrBusy) {
+			t.Fatalf("run %d: err = %v, want ErrBusy", i, err)
+		}
+	}
+	if s, ok := e.summary(id); ok {
+		t.Errorf("a busy endpoint recorded %+v", s)
+	}
+	e.chat.err = nil
+	e.run()
+	if s, _ := e.summary(id); s.State != "DONE" || s.Attempts != 0 {
+		t.Errorf("after the endpoint recovered: row = %+v", s)
+	}
+}
+
 // A rate limit (or a bad key) while /v1/models still answers is not the
 // transcript's fault: nothing is recorded and no retry is used up.
 func TestWorkerRateLimitBurnsNoRetries(t *testing.T) {

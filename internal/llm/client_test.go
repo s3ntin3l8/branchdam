@@ -229,3 +229,41 @@ func TestConfigGates(t *testing.T) {
 		t.Error("llm.summaries.enabled off still usable")
 	}
 }
+
+func TestChatBusyClasses(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		retryAfter string
+		body       string
+		busy       bool
+		unavail    bool
+	}{
+		{"503 with Retry-After", 503, "30", "", true, true},
+		{"503 with Retry-After date", 503, "Wed, 21 Oct 2026 07:28:00 GMT", "", true, true},
+		{"503 without Retry-After", 503, "", "", false, true},
+		{"500 with Retry-After", 500, "30", "", false, true},
+		{"LM Studio model unloaded", 400, "", `{"error":"Model unloaded."}`, true, true},
+		{"LM Studio failed to load", 400, "", `{"error":"Failed to load model \"x\". Error: out of memory"}`, true, true},
+		{"LM Studio not started loading", 400, "", `{"error":"Model has not started loading"}`, true, true},
+		{"OpenAI shape", 400, "", `{"error":{"message":"Model unloaded.","type":"x"}}`, true, true},
+		{"5xx with swap text", 500, "", `{"error":"Failed to load model"}`, true, true},
+		{"other 400", 400, "", `{"error":"context length exceeded"}`, false, false},
+		{"400 without JSON", 400, "", `Model unloaded.`, false, false},
+		{"swap words outside the error field", 400, "", `{"error":"bad request","detail":"Model unloaded"}`, false, false},
+		{"plain 500", 500, "", `{"error":"boom"}`, false, true},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tc.retryAfter != "" {
+				w.Header().Set("Retry-After", tc.retryAfter)
+			}
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		_, err := New(srv.URL, "").Chat(context.Background(), "m", nil)
+		srv.Close()
+		if err == nil || errors.Is(err, ErrBusy) != tc.busy || errors.Is(err, ErrUnavailable) != tc.unavail || errors.Is(err, ErrRejected) {
+			t.Errorf("%s: err = %v, want busy %v unavailable %v, not rejected", tc.name, err, tc.busy, tc.unavail)
+		}
+	}
+}

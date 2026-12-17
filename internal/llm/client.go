@@ -31,11 +31,17 @@ import (
 )
 
 // RequestTimeout bounds one chat-completions call. A local CPU-only model
-// can take minutes for a long prompt.
-const RequestTimeout = 5 * time.Minute
+// can take minutes for a long prompt, and time spent waiting in a queueing
+// proxy counts towards it.
+const RequestTimeout = 15 * time.Minute
 
-// PingTimeout bounds the health check.
-const PingTimeout = 10 * time.Second
+// PingTimeout bounds the health check the background worker runs. Listing
+// models can take a while when the server is loading one.
+const PingTimeout = 15 * time.Second
+
+// HandlerPingTimeout bounds a health check an HTTP handler waits for, which
+// must answer inside the server's write timeout (15 s by default).
+const HandlerPingTimeout = 10 * time.Second
 
 // maxResponseBytes caps a chat-completions body.
 const maxResponseBytes = 4 << 20
@@ -52,6 +58,14 @@ var ErrUnavailable = errors.New("llm endpoint unavailable")
 // timeout or 5xx a single oversized request can cause. Such an error wraps
 // both sentinels.
 var ErrRejected = errors.New("llm endpoint rejected the request")
+
+// ErrBusy marks the ErrUnavailable answers that say the endpoint cannot serve
+// anything right now, whatever the request: a 503 with a Retry-After header
+// (a queueing proxy shedding load) or an error text saying the model was
+// unloaded or could not be loaded (LM Studio swapping models). Such an error
+// wraps both sentinels. A 503 without Retry-After keeps being a plain
+// ErrUnavailable.
+var ErrBusy = errors.New("llm endpoint busy")
 
 // Config is the live LLM configuration (settings group "LLM").
 type Config struct {
@@ -169,7 +183,9 @@ type chatResponse struct {
 // Chat posts messages to /v1/chat/completions and returns the first
 // choice's content. A transport error, a timeout, a 5xx, a redirect or an
 // endpoint-level 4xx (401, 403, 404, 429) wraps ErrUnavailable, the last two
-// kinds also ErrRejected; any other 4xx (the request is at fault) is a plain
+// kinds also ErrRejected. A 503 with Retry-After and an answer whose error
+// text says the model was unloaded or failed to load wrap ErrUnavailable and
+// ErrBusy. Any other 4xx (the request is at fault) is a plain
 // error.
 func (c *Client) Chat(ctx context.Context, model string, messages []Message) (string, error) {
 	body, err := json.Marshal(chatRequest{Model: model, Messages: messages, Temperature: 0.2})
@@ -196,6 +212,12 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message) (st
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden,
 		resp.StatusCode == http.StatusNotFound, resp.StatusCode == http.StatusTooManyRequests:
 		return "", fmt.Errorf("%w: %w: chat status %d", ErrUnavailable, ErrRejected, resp.StatusCode)
+	case resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("Retry-After") != "":
+		return "", fmt.Errorf("%w: %w: chat status %d (retry after %s)", ErrUnavailable, ErrBusy, resp.StatusCode,
+			truncate([]byte(resp.Header.Get("Retry-After")), 40))
+	case resp.StatusCode != http.StatusOK && modelSwapText(errorText(raw)):
+		return "", fmt.Errorf("%w: %w: chat status %d: %s", ErrUnavailable, ErrBusy, resp.StatusCode,
+			truncate([]byte(errorText(raw)), 200))
 	case resp.StatusCode >= 500:
 		return "", fmt.Errorf("%w: chat status %d", ErrUnavailable, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
@@ -209,6 +231,41 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message) (st
 		return "", errors.New("chat response has no choices")
 	}
 	return out.Choices[0].Message.Content, nil
+}
+
+// errorText extracts the error message of a non-200 body: LM Studio sends
+// {"error":"text"}, OpenAI {"error":{"message":"text"}}. Only that field is
+// read, never the rest of the body.
+func errorText(raw []byte) string {
+	var body struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) != nil || len(body.Error) == 0 {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(body.Error, &text) == nil {
+		return text
+	}
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body.Error, &obj) == nil {
+		return obj.Message
+	}
+	return ""
+}
+
+// modelSwapText reports whether an error text says the model was unloaded or
+// could not be loaded (LM Studio).
+func modelSwapText(text string) bool {
+	t := strings.ToLower(text)
+	for _, m := range []string{"model unloaded", "failed to load model", "model has not started loading"} {
+		if strings.Contains(t, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // DecodeJSON decodes a model reply that should be one JSON object into v.
