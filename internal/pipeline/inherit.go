@@ -29,6 +29,20 @@ import (
 // mount must not hang caller indefinitely.
 const InheritWriteTimeout = 30 * time.Second
 
+// inheritWriteMinThroughput is the slowest sustained copy rate (bytes/s) the
+// write deadline tolerates. ExifTool rewrites a QuickTime/MP4 file by copying
+// all of it, so the deadline grows with the file size.
+const inheritWriteMinThroughput = 25 << 20
+
+// inheritWriteTimeout is InheritWriteTimeout plus the time size bytes need at
+// inheritWriteMinThroughput. Small files keep the plain base deadline.
+func inheritWriteTimeout(size int64) time.Duration {
+	if size <= 0 {
+		return InheritWriteTimeout
+	}
+	return InheritWriteTimeout + time.Duration(size/inheritWriteMinThroughput)*time.Second
+}
+
 // Sentinel errors for metadata inheritance operations.
 var (
 	ErrNodeNotFound  = errors.New("asset not found")
@@ -635,7 +649,7 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 	// Detach write and refresh context from caller/request context so client
 	// disconnects cannot cancel the file write after the edge transaction committed.
 	writeCtx := context.WithoutCancel(ctx)
-	wctx, cancel := context.WithTimeout(writeCtx, InheritWriteTimeout)
+	wctx, cancel := context.WithTimeout(writeCtx, inheritWriteTimeout(child.SizeBytes))
 	defer cancel()
 	if err := deps.Prober.WriteTags(wctx, child.FilePath, tags); err != nil {
 		return InheritResult{}, err
