@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { INPUT_CLASS } from "../form/inputStyles";
+import { INPUT_CLASS, SELECT_CLASS } from "../form/inputStyles";
 import { useFieldIds } from "../form/fieldContext";
 
 // The curated CLIP models for smartSearch.model. Mirrors
@@ -98,7 +98,7 @@ export function SmartSearchModelField({ value, onChange, disabled }: SmartSearch
           setChoseCustom(false);
           emit(e.target.value);
         }}
-        className={INPUT_CLASS}
+        className={SELECT_CLASS}
       >
         {SMART_SEARCH_MODELS.map((m) => (
           <option key={m.name} value={m.name}>

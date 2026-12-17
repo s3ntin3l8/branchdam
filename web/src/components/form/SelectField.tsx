@@ -1,4 +1,4 @@
-import { INPUT_CLASS } from "./inputStyles";
+import { SELECT_CLASS } from "./inputStyles";
 import { useFieldIds } from "./fieldContext";
 
 export interface SelectOption {
@@ -25,7 +25,7 @@ export function SelectField({ value, options, onChange, disabled }: SelectFieldP
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
-      className={INPUT_CLASS}
+      className={SELECT_CLASS}
     >
       {options.map((opt) => {
         const { value: optionValue, label } = typeof opt === "string" ? { value: opt, label: opt } : opt;
