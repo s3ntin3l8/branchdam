@@ -164,24 +164,36 @@ describe("AssetListPage quality", () => {
     expect(screen.queryByLabelText("Minimum quality")).not.toBeInTheDocument();
   });
 
-  it("shows a zero score and hides the badge on an unscored row", async () => {
+  it("reads the badge from the listed score without per-asset metadata requests", async () => {
     vi.mocked(api.listAssets).mockResolvedValue({
-      assets: [asset({}), asset({ id: 2, filePath: "/scratch/photo2.jpg" })],
+      assets: [asset({ qualityScore: 0 }), asset({ id: 2, filePath: "/scratch/photo2.jpg" })],
       total: 2,
     });
-    vi.mocked(api.getAssetMetadata).mockImplementation(async (nodeId) => ({
-      metadata: [{
-        nodeId,
-        key: "quality:score",
-        source: nodeId === 1 ? "internal" : "exiftool",
-        value: nodeId === 1 ? "0" : "99",
-      }],
-    }));
     renderAt("/assets");
     expect(await screen.findByText("Quality 0/100")).toBeInTheDocument();
     await act(async () => {});
     const unscored = screen.getByRole("row", { name: /photo2\.jpg/ });
     expect(within(unscored).queryByText(/^Quality /)).not.toBeInTheDocument();
+    expect(api.getAssetMetadata).not.toHaveBeenCalled();
+  });
+
+  it("shows no badge while smart search is disabled", async () => {
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ ...ON, enabled: false, reachable: false });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({ qualityScore: 93.8 })], total: 1 });
+    renderAt("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+    await act(async () => {});
+    expect(screen.queryByText(/^Quality /)).not.toBeInTheDocument();
+  });
+
+  it("shows the score once, in the column, when the Quality column is on", async () => {
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({ qualityScore: 93.8 })], total: 1 });
+    renderAt("/assets");
+    expect(await screen.findByText("Quality 93.8/100")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Columns" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Quality" }));
+    await waitFor(() => expect(screen.queryByText("Quality 93.8/100")).not.toBeInTheDocument());
+    expect(screen.getAllByText("93.8")).toHaveLength(1);
   });
 });
 

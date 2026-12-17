@@ -15,9 +15,13 @@ function QualityBadge({ score, className = "" }: { score: number; className?: st
   );
 }
 
+/** Badge for a score the caller already has (e.g. `Asset.qualityScore` from a list response); makes no request. */
+export function ListedQualityBadge({ score, className }: { score?: number | null; className?: string }) {
+  return typeof score === "number" && Number.isFinite(score) && score >= 0 && score <= 100 ? <QualityBadge score={score} className={className} /> : null;
+}
+
+/** Fetching badge for responses that carry no score (the similar-assets list). Shares the per-asset metadata query with the detail page and its cache. */
 export function AssetQualityBadge({ assetId, className }: { assetId: number; className?: string }) {
-  // The list and similar-assets responses don't project scores. Share the
-  // per-asset metadata query with the detail page and its cache.
   const { data } = useAssetMetadata(assetId);
   const score = qualityValue(data?.metadata ?? [], "score", 100);
   return score === undefined ? null : <QualityBadge score={score} className={className} />;
