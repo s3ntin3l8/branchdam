@@ -29,6 +29,8 @@ import TimelineScrubber from "./TimelineScrubber";
 // Where each history entry's grid was, so browser back from an asset returns
 // there. An anchor rather than pixels: estimated heights may differ.
 const savedAnchors = new Map<string, GridAnchor>();
+// How long after the last restore write a moved layout is still re-anchored to the saved one.
+const SETTLE_MS = 1000;
 
 interface AssetSectionGridProps {
   groupBy: AssetGroupBy;
@@ -163,6 +165,16 @@ export default function AssetSectionGrid({
   const justRestored = useRef<{ sticky: number; scrolledPast: number } | null>(null);
   // How far into the grid the view was when last read.
   const lastPast = useRef(0);
+  // The saved anchor stays the one to restore to while the layout settles
+  // (chunks and measured aspects change row heights after the first layout),
+  // until the user scrolls or jumps: re-deriving it from the interim position
+  // would keep whichever row happened to be there in the short layout.
+  const pending = useRef<{ anchor: GridAnchor; scrollTop: number; timer?: number } | null>(null);
+  const clearPending = useCallback(() => {
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    pending.current = null;
+  }, []);
+  useEffect(() => clearPending, [clearPending]);
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid || height === 0) return;
@@ -175,7 +187,13 @@ export default function AssetSectionGrid({
       restored.current = true;
       restoring = true;
       anchor = savedAnchors.get(restoreKey);
-    } else if (previous !== boxes) {
+      if (anchor) pending.current = { anchor: { ...anchor }, scrollTop: scrollParentOf(grid).scrollTop };
+    } else if (previous !== boxes && pending.current) {
+      const scroller = scrollParentOf(grid);
+      if (scroller.scrollTop === pending.current.scrollTop) anchor = pending.current.anchor;
+      else clearPending();
+    }
+    if (!anchor && !restoring && previous !== boxes) {
       // A grid that got shorter below the view's end has already had its
       // scroll position clamped by the browser: use the one from before.
       const scroller = scrollParentOf(grid);
@@ -195,6 +213,11 @@ export default function AssetSectionGrid({
         scroller.scrollTop += by;
         if (atJump) jumped.current!.scrollTop = scroller.scrollTop;
       }
+      if (pending.current) {
+        pending.current.scrollTop = scrollParentOf(grid).scrollTop;
+        window.clearTimeout(pending.current.timer);
+        pending.current.timer = window.setTimeout(clearPending, SETTLE_MS);
+      }
       if (restoring) {
         justRestored.current = { sticky, scrolledPast: scrolledPast(grid) };
         requestAnimationFrame(() => {
@@ -202,7 +225,7 @@ export default function AssetSectionGrid({
         });
       }
     }
-  }, [boxes, height, restoreKey]);
+  }, [boxes, height, restoreKey, clearPending]);
 
   // Content above the grid can move it without a scroll, so re-read the view
   // after each render. Unchanged values are not state changes.
@@ -231,10 +254,13 @@ export default function AssetSectionGrid({
   const savePosition = useCallback(() => {
     const grid = gridRef.current;
     if (!grid || !restored.current) return;
+    // A restore still settling: what is saved is the position it is heading to.
+    if (pending.current && scrollParentOf(grid).scrollTop === pending.current.scrollTop) return;
+    clearPending();
     const anchor = anchorAt(shownBoxes.current, scrolledPast(grid) + stickyHeight(grid));
     if (anchor) savedAnchors.set(restoreKey, anchor);
     else savedAnchors.delete(restoreKey);
-  }, [restoreKey]);
+  }, [restoreKey, clearPending]);
 
   useLayoutEffect(() => {
     const onScroll = () => {
