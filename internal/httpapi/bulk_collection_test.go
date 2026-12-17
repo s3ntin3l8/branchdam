@@ -130,7 +130,7 @@ func TestBulkFilterInCollection(t *testing.T) {
 
 func TestBulkFilterInCollectionSmart(t *testing.T) {
 	f := newBulkItemsFixture(t)
-	ids := seedCollectionNodes(t, f.db, "coast-best.jpg", "coast-good.jpg", "inland.jpg")
+	ids := seedCollectionNodes(t, f.db, "coast-best.jpg", "coast-good.jpg", "inland.jpg", "unindexed.jpg")
 	const model = "ViT-B-32__openai"
 	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.18, MaxResults: 10}
 	idx := smartsearch.NewIndex()
@@ -142,10 +142,11 @@ func TestBulkFilterInCollectionSmart(t *testing.T) {
 		require.NoError(t, idx.Set(model, ids[i], []smartsearch.Frame{{Vec: scoreVec(score)}}))
 	}
 	c := f.create(`{"name":"Smart","query":{"smart":"beach","q":"coast"}}`)
-	f.items(c.ID, fmt.Sprintf(`{"add":[%d],"remove":[%d]}`, ids[2], ids[0]))
+	// ids[3] has no vectors at all: hand-picked, it is listed regardless.
+	f.items(c.ID, fmt.Sprintf(`{"add":[%d,%d],"remove":[%d]}`, ids[2], ids[3], ids[0]))
 
 	want, _ := f.page(fmt.Sprintf("/api/v1/assets?collection=%d&stack=false&smart=beach&q=coast", c.ID))
-	require.ElementsMatch(t, []int64{ids[1], ids[2]}, want)
+	require.ElementsMatch(t, []int64{ids[1], ids[2], ids[3]}, want)
 	tag := newTag()
 	rr, _ := f.bulkTag(f.alice, tag, map[string]any{"collection": c.ID, "smart": "beach", "q": "coast"}, 0)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())

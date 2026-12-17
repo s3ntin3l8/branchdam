@@ -350,10 +350,28 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 
 	var ids []int64
 	if strings.TrimSpace(filter.Smart) != "" {
-		// The matches already include a collection's hand-picked assets.
+		// The matches are the ranked assets; a collection's hand-picked
+		// assets are listed whatever they score (or whether they are
+		// indexed), so those the filters let through join them.
 		ids = make([]int64, 0, len(smartBy))
 		for id := range smartBy {
 			ids = append(ids, id)
+		}
+		if f.collection.Valid {
+			all, err := s.listAssetIDs(ctx, f)
+			if err != nil {
+				return nil, "", false, 0, err
+			}
+			picked, err := s.db.Reader.ListSavedSearchIncludedIDs(ctx, f.collection.Int64)
+			if err != nil {
+				return nil, "", false, 0, huma.Error500InternalServerError("list included assets", err)
+			}
+			_, included := splitIDs(all, picked)
+			for _, id := range included {
+				if _, ok := smartBy[id]; !ok {
+					ids = append(ids, id)
+				}
+			}
 		}
 	} else {
 		ids, err = s.listAssetIDs(ctx, f)
