@@ -1260,6 +1260,14 @@ edges.
   transaction, audited as `collection.items_changed` with the counts of rows that changed, broadcast on the SSE
   hub. It returns the collection, whose `includedCount` and `excludedCount` leave out superseded
   and purged nodes. They are the sizes of the two lists, not the collection's asset total.
+- **Bulk edits:** `POST /api/v1/assets/bulk` takes `collection` and `collectionPreview` in its
+  `filter`, with the meaning they have on the list. It resolves the filter through the list's own
+  code (`prepareAssetSearch`, then `listAssetIDs` with stacking off), so a bulk edit changes
+  exactly the assets `GET /api/v1/assets?collection=<id>&stack=false` lists for the same filters:
+  includes in, excludes out, and the same `q` hits in transcripts and on-screen text. The caller
+  must see the collection (404 otherwise), checked before any batch is written. Paging with
+  `afterId` runs over the sorted ids of that set. Adding to and removing from a collection still
+  take ids.
 - **Smart search:** included assets are ranked apart from the filter matches, so they never
   take a `smartSearch.maxResults` slot.
 - **Supersede:** when a node is superseded, its items are copied to the successor in the same

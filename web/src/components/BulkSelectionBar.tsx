@@ -101,8 +101,8 @@ export interface BulkSelectionBarProps {
   selectAllMatching: boolean;
   selectedIds: number[];
   currentFilter: BulkAssetFilter;
-  // False when the metadata API's filter cannot describe the listed set.
-  allowMatchingMetadataEdits: boolean;
+  // The open collection has not loaded yet: the filter may still change.
+  collectionLoading: boolean;
   resolveMatchingIds: () => Promise<number[]>;
   ownedCollection?: { id: number; name: string };
   onRemoveFromCollection: () => void;
@@ -127,7 +127,7 @@ export default function BulkSelectionBar({
   selectAllMatching,
   selectedIds,
   currentFilter,
-  allowMatchingMetadataEdits,
+  collectionLoading,
   resolveMatchingIds,
   ownedCollection,
   onRemoveFromCollection,
@@ -161,9 +161,7 @@ export default function BulkSelectionBar({
   const matchingUnavailable = selectAllMatching && totalMatching === 0;
   const matchingUnavailableReason = matchingUnavailable ? "The matching selection cannot be resolved to asset IDs." : undefined;
   const metadataDisabledReason = matchingUnavailableReason ??
-    (selectAllMatching && !allowMatchingMetadataEdits
-      ? "Select individual assets to edit metadata in this collection."
-      : undefined);
+    (selectAllMatching && collectionLoading ? "The collection is still loading." : undefined);
   const removing = resolvingRemoval || removeItems.isPending;
   // A partial removal changes the very list a matching selection came from.
   // Retry with the original ids so the remaining batches still get applied.
