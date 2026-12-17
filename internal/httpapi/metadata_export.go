@@ -33,7 +33,9 @@ const (
 	// time, so memory stays flat while the response streams.
 	exportPageSize = 200
 	// maxExportSelection caps the ids= selection, so one request cannot ask
-	// the server to look up an unbounded id list.
+	// the server to look up an unbounded id list. The asset list's export
+	// menu mirrors it as MAX_EXPORT_SELECTION in web/src/lib/metadataExport.ts;
+	// keep the two in sync.
 	maxExportSelection = 1000
 
 	exportCSVContentType = "text/csv; charset=utf-8"
@@ -79,7 +81,9 @@ type ExportMetadataInput struct {
 	ListAssetsInput
 	// IDs selects explicit assets by media-node id, comma-separated (the
 	// asset list's current selection). It replaces the filter params, which
-	// the selection already reflects: pass filters or ids, not both.
+	// the selection already reflects: pass filters or ids, not both. The
+	// maxLength below is mirrored as MAX_EXPORT_IDS_LENGTH in
+	// web/src/lib/metadataExport.ts; keep the two in sync.
 	IDs string `query:"ids" maxLength:"8192" doc:"comma-separated asset ids; selects exactly these assets instead of the filter params"`
 }
 

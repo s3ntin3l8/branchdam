@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { AssetQueryParams } from "../api/types";
-import { metadataExportUrl, type MetadataExportFormat } from "../lib/metadataExport";
+import { MAX_EXPORT_SELECTION, metadataExportUrl, selectionFitsExport, type MetadataExportFormat } from "../lib/metadataExport";
 
 interface ExportMetadataMenuProps {
   // filterQuery is the asset list's current filter, without paging: the
@@ -18,6 +18,8 @@ interface ExportItem {
   params: AssetQueryParams & { ids?: number[] };
   needsSelection: boolean;
 }
+
+const TOO_LARGE_MESSAGE = `At most ${MAX_EXPORT_SELECTION} selected assets can be exported at once; use the current filter for more.`;
 
 // ExportMetadataMenu is the asset list's "Export metadata" menu: the current
 // filter or the current selection, as CSV or as a ZIP of standalone XMP
@@ -53,6 +55,7 @@ export default function ExportMetadataMenu({ filterQuery, selectedIds }: ExportM
 
   const selection = selectedIds.length;
   const hasSelection = selection > 0;
+  const tooLarge = hasSelection && !selectionFitsExport(selectedIds);
   const items: ExportItem[] = [
     { key: "filter-csv", label: "CSV — current filter", format: "csv", params: filterQuery, needsSelection: false },
     { key: "filter-zip", label: "XMP ZIP — current filter", format: "zip", params: filterQuery, needsSelection: false },
@@ -119,7 +122,7 @@ export default function ExportMetadataMenu({ filterQuery, selectedIds }: ExportM
           {items
             .filter((item) => item.needsSelection)
             .map((item) =>
-              hasSelection ? (
+              hasSelection && !tooLarge ? (
                 <a
                   key={item.key}
                   role="menuitem"
@@ -135,13 +138,16 @@ export default function ExportMetadataMenu({ filterQuery, selectedIds }: ExportM
                   key={item.key}
                   role="menuitem"
                   aria-disabled="true"
-                  title="Select assets in the list first"
+                  title={tooLarge ? TOO_LARGE_MESSAGE : "Select assets in the list first"}
                   className={disabledClass}
                 >
                   {item.label}
                 </span>
               ),
             )}
+          {tooLarge && (
+            <div className="px-3 py-1 text-[11px] text-neutral-400">{TOO_LARGE_MESSAGE}</div>
+          )}
         </div>
       )}
     </div>
