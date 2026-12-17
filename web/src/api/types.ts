@@ -1201,6 +1201,9 @@ export interface AssetQueryParams {
   // The open smart collection: applies its hand-picked includes and
   // excludes on top of the filters.
   collection?: number;
+  // With collection: list as if these filters were the collection's saved
+  // query, so edit mode previews what saving them would hold. Never stored.
+  collectionPreview?: boolean;
   limit?: number;
   offset?: number;
   cameraMake?: string;
@@ -1341,13 +1344,16 @@ export type AssetSort =
   | "quality";
 
 // No collection: bulk filters do not resolve inside a collection yet (#1004).
-export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "collection" | "stack">;
+export type BulkAssetFilter = Omit<
+  AssetQueryParams,
+  "limit" | "offset" | "sort" | "collection" | "collectionPreview" | "personId" | "stack"
+>;
 
 // GET /api/v1/locations/points accepts the asset list's filters (including
 // collection) without paging, sort, stacking or grouping.
 export type LocationPointFilters = Omit<
   AssetQueryParams,
-  "limit" | "offset" | "sort" | "stack" | "groupBy" | "tzOffsetMin"
+  "limit" | "offset" | "sort" | "stack" | "groupBy" | "tzOffsetMin" | "collectionPreview" | "personId"
 >;
 
 export interface BulkLocationOp {

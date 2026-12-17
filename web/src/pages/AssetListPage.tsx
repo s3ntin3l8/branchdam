@@ -447,12 +447,19 @@ function AssetList() {
     // collections lack the id (deleted or unshared): the server would 404,
     // and the URL's filters can still be listed.
     collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
+    // Edit mode previews the unsaved filters as the collection's query.
+    collectionPreview: editing || undefined,
     // With smart an explicit "newest" must reach the server (its default
     // there is relevance); client.listAssets sends it in that case.
     sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
   };
   const mapEnabled = config.data?.map?.enabled === true;
-  const mapFilterQuery = assetFilterQuery({ ...filterQuery, sort: undefined, stack: undefined }).toString();
+  const mapFilterQuery = assetFilterQuery({
+    ...filterQuery,
+    sort: undefined,
+    stack: undefined,
+    collectionPreview: undefined,
+  }).toString();
   const showOnMapTo = mapFilterQuery ? `/map?${mapFilterQuery}` : "/map";
   const tzOffsetMin = -new Date().getTimezoneOffset();
   // Person sections overlap, so the list is not grouped: each section is
@@ -1337,6 +1344,15 @@ function AssetList() {
     }
     setSearchParams(nextParams);
   };
+  // Saving filters that are all cleared stores {}: the collection then holds
+  // only its hand-picked assets.
+  // Search text still waiting for its debounce is saved too.
+  const pendingSearch = searchInput.trim() !== (smart || q).trim();
+  const savesNoFilters =
+    editing &&
+    ownedCollection !== undefined &&
+    !pendingSearch &&
+    Object.keys(keepStoredValues(collectionQueryFromParams(searchParams, myUserID), ownedCollection.query)).length === 0;
   const saveToCollection = () => {
     if (!openCollection) return;
     const params = new URLSearchParams(searchParams);
@@ -1868,6 +1884,11 @@ function AssetList() {
               >
                 Cancel editing
               </button>
+              {savesNoFilters && (
+                <p role="note" className="text-xs text-neutral-400">
+                  Without filters, the collection holds only its hand-picked assets.
+                </p>
+              )}
             </>
           )}
           {editing && updateCollection.isError && (

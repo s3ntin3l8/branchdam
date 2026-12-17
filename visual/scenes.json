@@ -630,6 +630,12 @@
       "settle": "button:has-text(\"Save to Dolomites trip\")"
     },
     {
+      "name": "assets-collection-edit-cleared",
+      "path": "/assets?collection=2&edit=1",
+      "tags": ["check", "audit"],
+      "settle": "[role=\"note\"]:has-text(\"Without filters\")"
+    },
+    {
       "name": "people-detail",
       "path": "/people",
       "tags": ["check", "audit"],

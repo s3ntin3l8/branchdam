@@ -1246,6 +1246,13 @@ edges.
 - **Empty filter:** a stored query of `{}` means hand-picked only. The filter part matches
   nothing, whatever other params the request has, so the collection holds exactly its includes
   (nothing at first). Before 00085, `{}` matched every asset.
+- **Preview:** `collectionPreview=true` (a boolean on `GET /api/v1/assets`, `/assets/groups` and
+  the metadata export, with `collection` set) computes membership as if the request's own filters
+  were the stored query: the collection is hand-picked only exactly when the request carries no
+  stored-type filter (the keys under "What is stored"). The web list sends it in edit mode ("Edit
+  filters"), so it shows what saving those filters would hold, whatever the stored query is.
+  Without it, membership follows the stored query. It is request-only, never stored, and has no
+  effect without `collection`.
 - **Items:** `POST /api/v1/collections/{id}/items` with `{add: [nodeId...], remove: [nodeId...]}`
   (at most 500 each, at least one id in total, no id in both). `add` sets an `INCLUDE` row and
   `remove` an `EXCLUDE` row, each replacing the other. An unknown id is a 422 and nothing is
@@ -1270,7 +1277,7 @@ edges.
   after the start when both are supplied. The asset list shows the bounds as local calendar
   days with an inclusive end. `minRating` is an integer from 1 to 5 (0 clears the filter), and
   `label` is a string. An unknown key or a bad value is a 422.
-  `limit`, `offset`, `sort`, `collection`, `groupBy`, `tzOffsetMin` and `stack` belong
+  `limit`, `offset`, `sort`, `collection`, `collectionPreview`, `groupBy`, `tzOffsetMin` and `stack` belong
   to the request that opens a collection and are stripped. Zero values (no filter) are dropped, so the stored object is
   minimal. `uploadedByUserId` is a literal user id: a shared "Anna's uploads" means Anna for
   every reader.
