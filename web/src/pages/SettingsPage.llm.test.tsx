@@ -25,6 +25,7 @@ vi.mock("../api/client", async (importOriginal) => {
       getRepathStatus: vi.fn().mockResolvedValue({ running: false, total: 0, moved: 0, skipped: 0, skippedItems: [] }),
       getLLMStatus: vi.fn(),
       testLLMConnection: vi.fn(),
+      getLLMModels: vi.fn(),
     },
   };
 });
@@ -75,11 +76,18 @@ function renderPage() {
   );
 }
 
+// The model select is a disabled "Loading models…" one until the list lands.
+async function loadedModelSelect(): Promise<HTMLElement> {
+  await waitFor(() => expect(screen.getByRole("combobox", { name: /LLM Model/ })).not.toBeDisabled());
+  return screen.getByRole("combobox", { name: /LLM Model/ });
+}
+
 describe("SettingsPage: LLM group", () => {
   beforeEach(() => {
     vi.mocked(api.getSettings).mockResolvedValue(settings());
     vi.mocked(api.putSettings).mockResolvedValue(settings());
     vi.mocked(api.getLLMStatus).mockResolvedValue(status);
+    vi.mocked(api.getLLMModels).mockResolvedValue({ models: ["qwen2.5:7b", "llama3.1:8b"] });
   });
 
   it("renders the fields, masks the key and saves an edited URL", async () => {
@@ -87,7 +95,7 @@ describe("SettingsPage: LLM group", () => {
     renderPage();
 
     const url = await screen.findByDisplayValue("http://ollama:11434");
-    expect(screen.getByDisplayValue("qwen2.5:7b")).toBeInTheDocument();
+    expect(await loadedModelSelect()).toHaveValue("qwen2.5:7b");
     expect(screen.getByText("Transcript Summaries")).toBeInTheDocument();
     const key = screen.getByPlaceholderText("Set -- enter a new value to replace");
     expect(key).toHaveAttribute("type", "password");
@@ -139,5 +147,48 @@ describe("SettingsPage: LLM group", () => {
     const card = await screen.findByRole("region", { name: "LLM status" });
     expect(await within(card).findByRole("button", { name: "Test connection" })).toBeDisabled();
     expect(within(card).getByText("Not checked (LLM is off)")).toBeInTheDocument();
+  });
+
+  it("lists the endpoint's models and saves a pick", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const select = await loadedModelSelect();
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "qwen2.5:7b",
+      "llama3.1:8b",
+      "Other…",
+    ]);
+    await user.selectOptions(select, "llama3.1:8b");
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(api.putSettings).toHaveBeenCalledWith({ set: { "llm.model": "llama3.1:8b" } });
+    });
+  });
+
+  it("keeps a saved model the server does not list selected", async () => {
+    vi.mocked(api.getLLMModels).mockResolvedValue({ models: ["llama3.1:8b"] });
+    renderPage();
+    const select = await loadedModelSelect();
+    expect(select).toHaveValue("qwen2.5:7b");
+    expect(within(select).getByRole("option", { name: "qwen2.5:7b (not offered by the server)" })).toBeInTheDocument();
+  });
+
+  it("falls back to the text input with a hint when the list is unavailable", async () => {
+    vi.mocked(api.getLLMModels).mockResolvedValue({ models: [], error: "Enable the LLM first." });
+    renderPage();
+    expect(await screen.findByText("Model list unavailable: Enable the LLM first.")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("qwen2.5:7b").tagName).toBe("INPUT");
+  });
+
+  it("refetches the model list after saving the endpoint URL", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const url = await screen.findByDisplayValue("http://ollama:11434");
+    await loadedModelSelect();
+    expect(api.getLLMModels).toHaveBeenCalledTimes(1);
+    await user.clear(url);
+    await user.type(url, "http://gpu-box.local:8000");
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.getLLMModels).toHaveBeenCalledTimes(2));
   });
 });

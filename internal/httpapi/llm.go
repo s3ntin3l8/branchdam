@@ -231,6 +231,43 @@ func (s *Server) handleLLMTest(ctx context.Context, _ *struct{}) (*LLMTestOutput
 	return out, nil
 }
 
+type LLMModelsOutput struct {
+	Body struct {
+		Models []string `json:"models"`
+		Error  string   `json:"error,omitempty"`
+	}
+}
+
+// handleLLMModels serves GET /api/v1/llm/models: the model ids the saved
+// endpoint offers (GET /v1/models), for Settings' model dropdown. Admin
+// only; like Test connection it uses the saved URL and key, sends the key
+// only while llm.enabled is on, and answers 200 with an error message and
+// no models when it cannot list them.
+func (s *Server) handleLLMModels(ctx context.Context, _ *struct{}) (*LLMModelsOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	out := &LLMModelsOutput{}
+	out.Body.Models = []string{}
+	cfg := llm.FromConfig(s.cfg())
+	switch {
+	case !cfg.Enabled:
+		out.Body.Error = "Enable the LLM first."
+	case strings.TrimSpace(cfg.BaseURL) == "":
+		out.Body.Error = "No endpoint URL is set."
+	default:
+		pctx, cancel := context.WithTimeout(ctx, llm.HandlerPingTimeout)
+		models, err := llm.New(cfg.BaseURL, cfg.APIKey).ListModels(pctx)
+		cancel()
+		if err != nil {
+			out.Body.Error = err.Error()
+		} else {
+			out.Body.Models = models
+		}
+	}
+	return out, nil
+}
+
 // llmPingTTL is how long the status card reuses a health check. The card
 // polls every few seconds; without the cache an open Settings tab would hit
 // the endpoint's /v1/models a dozen times a minute and every status request

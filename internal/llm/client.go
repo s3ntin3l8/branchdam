@@ -6,7 +6,7 @@
 //
 //	POST {base}/v1/chat/completions  {"model":M,"messages":[...],"stream":false}
 //	  200: {"choices":[{"message":{"role":"assistant","content":"..."}}]}
-//	GET  {base}/v1/models            (health check)
+//	GET  {base}/v1/models            (health check, model list)
 //
 // The client follows internal/immichml's conventions: a per-call timeout,
 // no redirects (a request must not follow a redirect off the configured
@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -163,6 +164,66 @@ func (c *Client) Ping(ctx context.Context) error {
 		return fmt.Errorf("%w: models status %d", ErrUnavailable, resp.StatusCode)
 	}
 	return nil
+}
+
+// maxModelsBytes caps a /v1/models body.
+const maxModelsBytes = 1 << 20
+
+// ListModels returns the model ids the endpoint offers (GET /v1/models,
+// OpenAI shape {"data":[{"id":"..."}]}), sorted, de-duplicated, empty ids
+// dropped. Failures map like Chat: transport errors, redirects, 401/403/404/
+// 429 and 5xx wrap ErrUnavailable (a 503 with Retry-After also ErrBusy);
+// any other non-200 or an undecodable body is a plain error.
+func (c *Client) ListModels(ctx context.Context) ([]string, error) {
+	pctx, cancel := context.WithTimeout(ctx, PingTimeout)
+	defer cancel()
+	req, err := c.newRequest(pctx, http.MethodGet, "/v1/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxModelsBytes))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read response: %v", ErrUnavailable, err)
+	}
+	switch {
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return nil, fmt.Errorf("%w: %w: redirect refused (status %d)", ErrUnavailable, ErrRejected, resp.StatusCode)
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden,
+		resp.StatusCode == http.StatusNotFound, resp.StatusCode == http.StatusTooManyRequests:
+		return nil, fmt.Errorf("%w: %w: models status %d", ErrUnavailable, ErrRejected, resp.StatusCode)
+	case resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("Retry-After") != "":
+		return nil, fmt.Errorf("%w: %w: models status %d (retry after %s)", ErrUnavailable, ErrBusy, resp.StatusCode,
+			truncate([]byte(resp.Header.Get("Retry-After")), 40))
+	case resp.StatusCode >= 500:
+		return nil, fmt.Errorf("%w: models status %d", ErrUnavailable, resp.StatusCode)
+	case resp.StatusCode != http.StatusOK:
+		return nil, fmt.Errorf("models status %d", resp.StatusCode)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("decode models response: %w", err)
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for _, m := range out.Data {
+		id := strings.TrimSpace(m.ID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids, nil
 }
 
 type chatRequest struct {

@@ -267,3 +267,84 @@ func TestChatBusyClasses(t *testing.T) {
 		}
 	}
 }
+
+func modelsServer(t *testing.T, status int, retryAfter, body string, gotAuth *string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gotAuth != nil {
+			*gotAuth = r.Header.Get("Authorization")
+		}
+		if r.URL.Path != "/v1/models" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestListModels(t *testing.T) {
+	var auth string
+	srv := modelsServer(t, 200, "", `{"object":"list","data":[{"id":"zeta"},{"id":"alpha"},{"id":""},{"id":"alpha"},{"id":"google/gemma"}]}`, &auth)
+	got, err := New(srv.URL+"/v1", "sk-x").ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "alpha,google/gemma,zeta" {
+		t.Errorf("models = %v", got)
+	}
+	if auth != "Bearer sk-x" {
+		t.Errorf("Authorization = %q", auth)
+	}
+}
+
+func TestListModelsEmpty(t *testing.T) {
+	srv := modelsServer(t, 200, "", `{"data":[]}`, nil)
+	got, err := New(srv.URL, "").ListModels(context.Background())
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("got %v, %v; want empty non-nil list", got, err)
+	}
+}
+
+func TestListModelsMalformed(t *testing.T) {
+	srv := modelsServer(t, 200, "", `not json`, nil)
+	if _, err := New(srv.URL, "").ListModels(context.Background()); err == nil {
+		t.Error("want error for a malformed body")
+	}
+}
+
+func TestListModelsStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		retryAfter string
+		busy       bool
+		unavail    bool
+	}{
+		{"400", 400, "", false, false},
+		{"401", 401, "", false, true},
+		{"500", 500, "", false, true},
+		{"503 with Retry-After", 503, "30", true, true},
+		{"503 without Retry-After", 503, "", false, true},
+	} {
+		srv := modelsServer(t, tc.status, tc.retryAfter, `{"data":[{"id":"m"}]}`, nil)
+		_, err := New(srv.URL, "").ListModels(context.Background())
+		if err == nil || errors.Is(err, ErrBusy) != tc.busy || errors.Is(err, ErrUnavailable) != tc.unavail {
+			t.Errorf("%s: err = %v, want busy %v unavailable %v", tc.name, err, tc.busy, tc.unavail)
+		}
+	}
+}
+
+func TestListModelsUnreachable(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	if _, err := New(url, "").ListModels(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+}

@@ -273,9 +273,48 @@ func TestLLMRoutesRequireAdmin(t *testing.T) {
 	for _, req := range []*http.Request{
 		withSessionCookie(http.MethodPost, "/api/v1/llm/test", reader, nil),
 		withSessionCookie(http.MethodGet, "/api/v1/llm/status", reader, nil),
+		withSessionCookie(http.MethodGet, "/api/v1/llm/models", reader, nil),
 	} {
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, req)
 		assert.Equal(t, http.StatusForbidden, rr.Code, req.Method+" "+req.URL.Path)
 	}
+}
+
+type llmModelsOut struct {
+	Models []string `json:"models"`
+	Error  string   `json:"error"`
+}
+
+func TestLLMModelsRoute(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	admin, _ := mintSessionForUser(t, database, srv.localAuth.users, "llm-admin", true, "local")
+	handler := srv.Handler()
+	get := func() llmModelsOut {
+		return getJSON[llmModelsOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/llm/models", admin, nil))
+	}
+
+	// Disabled: nothing is sent, the error says why, the list is empty.
+	out := get()
+	assert.Equal(t, "Enable the LLM first.", out.Error)
+	assert.Empty(t, out.Models)
+
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer k" || r.URL.Path != "/v1/models" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"b-model"},{"id":"a-model"}]}`)
+	}))
+	rr := putSettings(t, handler, admin, map[string]any{"llm.enabled": true, "llm.baseUrl": up.URL, "llm.apiKey": "k"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	out = get()
+	assert.Empty(t, out.Error)
+	assert.Equal(t, []string{"a-model", "b-model"}, out.Models)
+
+	// Upstream down: 200 with an error and no models.
+	up.Close()
+	out = get()
+	assert.NotEmpty(t, out.Error)
+	assert.Empty(t, out.Models)
 }
