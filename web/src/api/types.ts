@@ -1344,13 +1344,16 @@ export type AssetSort =
   | "quality";
 
 // No collection: bulk filters do not resolve inside a collection yet (#1004).
-export type BulkAssetFilter = Omit<AssetQueryParams, "limit" | "offset" | "sort" | "collection" | "stack">;
+export type BulkAssetFilter = Omit<
+  AssetQueryParams,
+  "limit" | "offset" | "sort" | "collection" | "collectionPreview" | "personId" | "stack"
+>;
 
 // GET /api/v1/locations/points accepts the asset list's filters (including
 // collection) without paging, sort, stacking or grouping.
 export type LocationPointFilters = Omit<
   AssetQueryParams,
-  "limit" | "offset" | "sort" | "stack" | "groupBy" | "tzOffsetMin"
+  "limit" | "offset" | "sort" | "stack" | "groupBy" | "tzOffsetMin" | "collectionPreview" | "personId"
 >;
 
 export interface BulkLocationOp {

@@ -1345,9 +1345,12 @@ function AssetList() {
   };
   // Saving filters that are all cleared stores {}: the collection then holds
   // only its hand-picked assets.
+  // Search text still waiting for its debounce is saved too.
+  const pendingSearch = searchInput.trim() !== (smart || q).trim();
   const savesNoFilters =
     editing &&
     ownedCollection !== undefined &&
+    !pendingSearch &&
     Object.keys(keepStoredValues(collectionQueryFromParams(searchParams, myUserID), ownedCollection.query)).length === 0;
   const saveToCollection = () => {
     if (!openCollection) return;
