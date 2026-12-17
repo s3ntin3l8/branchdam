@@ -18,6 +18,7 @@ import { localDayStart } from "./fileMetadata";
 export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   const qs = new URLSearchParams();
   if (params.collection) qs.set("collection", String(params.collection));
+  if (params.collection && params.collectionPreview) qs.set("collectionPreview", "true");
   if (params.cameraMake) qs.set("cameraMake", params.cameraMake);
   if (params.cameraModel) qs.set("cameraModel", params.cameraModel);
   if (params.mediaType) qs.set("mediaType", params.mediaType);

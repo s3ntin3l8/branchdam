@@ -1201,6 +1201,9 @@ export interface AssetQueryParams {
   // The open smart collection: applies its hand-picked includes and
   // excludes on top of the filters.
   collection?: number;
+  // With collection: list as if these filters were the collection's saved
+  // query, so edit mode previews what saving them would hold. Never stored.
+  collectionPreview?: boolean;
   limit?: number;
   offset?: number;
   cameraMake?: string;

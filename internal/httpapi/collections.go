@@ -43,7 +43,7 @@ const (
 // listParamsUnstored are ListAssetsInput's paging, ordering, grouping and
 // stacking params and its collection selector. They belong to the request that opens a
 // collection, not to the collection, so validateListParams strips them.
-var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true, "collection": true, "groupBy": true, "tzOffsetMin": true, "stack": true, "personId": true}
+var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": true, "collection": true, "groupBy": true, "tzOffsetMin": true, "stack": true, "personId": true, "collectionPreview": true}
 
 // listFilterField is one ListAssetsInput query param, with the rules
 // Huma enforces from its struct tags.
@@ -363,7 +363,11 @@ func collectionListInput(row sqlcgen.GetVisibleSavedSearchRow) (ListAssetsInput,
 // collection id's hand-picked lists. The caller must be able to see the
 // collection. An empty stored query means "hand-picked only", whatever
 // filters the request itself carries.
-func (s *Server) applyCollectionMembership(ctx context.Context, id int64, f *assetFilters) error {
+//
+// With preview set the request's own filters stand in for the stored query:
+// the collection is hand-picked only exactly when the request carries no
+// stored-type filter, which is what saving those filters would store.
+func (s *Server) applyCollectionMembership(ctx context.Context, id int64, f *assetFilters, preview *ListAssetsInput) error {
 	userID, err := s.collectionReader(ctx)
 	if err != nil {
 		return err
@@ -378,6 +382,9 @@ func (s *Server) applyCollectionMembership(ctx context.Context, id int64, f *ass
 	}
 	f.collection = sql.NullInt64{Int64: row.ID, Valid: true}
 	f.handPickedOnly = len(stored) == 0
+	if preview != nil {
+		f.handPickedOnly = len(listParamsMap(*preview)) == 0
+	}
 	return nil
 }
 

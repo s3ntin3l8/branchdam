@@ -441,6 +441,44 @@ describe("AssetListPage smart collections", () => {
     );
   });
 
+  it("sends collectionPreview only in edit mode, and keeps it off the map link", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    vi.mocked(api.config).mockResolvedValue({ map: { enabled: true } } as never);
+    vi.mocked(api.listAssets).mockClear();
+    const view = renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    await screen.findByRole("button", { name: "Save to Trams" });
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ collection: 5, collectionPreview: true })),
+    );
+    const mapLink = await screen.findByRole("link", { name: "Show on map" });
+    expect(mapLink.getAttribute("href")).toContain("collection=5");
+    expect(mapLink.getAttribute("href")).not.toContain("collectionPreview");
+    await userEvent.click(screen.getByRole("button", { name: "Export metadata" }));
+    expect(screen.getByRole("menuitem", { name: "CSV — current filter" }).getAttribute("href")).toContain(
+      "collectionPreview=true",
+    );
+    view.unmount();
+
+    vi.mocked(api.listAssets).mockClear();
+    renderAt(collectionHref(5, MINE.query));
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ collection: 5 })));
+    expect(api.listAssets).not.toHaveBeenCalledWith(expect.objectContaining({ collectionPreview: true }));
+    vi.mocked(api.config).mockResolvedValue({} as never);
+  });
+
+  it("notes that saving without filters keeps only the hand-picked assets", async () => {
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
+    renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
+    await screen.findByRole("button", { name: "Save to Trams" });
+    const note = /Without filters, the collection holds only its hand-picked assets/;
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument());
+  });
+
   it("cancelling edit mode drops the unsaved changes and keeps the collection open", async () => {
     vi.mocked(api.listCollections).mockResolvedValue({ collections: [MINE] });
     vi.mocked(api.updateCollection).mockClear();

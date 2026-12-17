@@ -934,6 +934,8 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 		"tzOffsetMin": true,
 		// Which person section is being loaded; bulk filters take person.
 		"personId": true,
+		// Previews a collection's unsaved filters in the list.
+		"collectionPreview": true,
 	}
 
 	listTags := make(map[string]bool)

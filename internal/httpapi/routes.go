@@ -864,6 +864,11 @@ type ListAssetsInput struct {
 	// be visible to the caller. 0 disables it; it is never stored in a
 	// collection's query (listParamsUnstored).
 	Collection int64 `query:"collection" default:"0" minimum:"0" doc:"apply this collection's included and excluded assets to the list"`
+	// CollectionPreview, with Collection set, computes membership as if
+	// this request's own filters were the collection's stored query, so
+	// the list previews what saving them would hold. Request-only, never
+	// stored (listParamsUnstored); no effect without Collection.
+	CollectionPreview bool `query:"collectionPreview" doc:"with collection: treat this request's filters as the collection's query (preview before saving)"`
 	// GroupBy orders the list by group first, for a grid split into
 	// sections (docs/asset-list.md); GET /api/v1/assets/groups returns the
 	// groups. It cannot be combined with smart= or sort=relevance. Blank
@@ -1217,7 +1222,11 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		return f, nil, err
 	}
 	if in.Collection > 0 {
-		if err := s.applyCollectionMembership(ctx, in.Collection, &f); err != nil {
+		var preview *ListAssetsInput
+		if in.CollectionPreview {
+			preview = in
+		}
+		if err := s.applyCollectionMembership(ctx, in.Collection, &f, preview); err != nil {
 			return f, nil, err
 		}
 	}
