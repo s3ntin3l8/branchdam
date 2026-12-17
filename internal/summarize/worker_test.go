@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -762,5 +763,189 @@ func TestFingerprintWithoutSecretBoxTracksKeyPresenceOnly(t *testing.T) {
 	}
 	if s, ok := e.summary(id2); !ok || s.State != "DONE" {
 		t.Fatalf("summary = %+v ok=%v, want DONE", s, ok)
+	}
+}
+
+// gateChat blocks every Chat call until released and tracks how many are in
+// flight at once.
+type gateChat struct {
+	fakeChat
+	inflight, peak int
+	started        chan struct{}
+	release        chan struct{}
+	onChat         func(n int) error
+	count          int
+}
+
+func newGateChat() *gateChat {
+	g := &gateChat{started: make(chan struct{}, 64), release: make(chan struct{})}
+	g.reply = func([]llm.Message) string { return goodReply }
+	return g
+}
+
+func (g *gateChat) Chat(ctx context.Context, _ string, _ []llm.Message) (string, error) {
+	g.mu.Lock()
+	g.count++
+	n := g.count
+	g.inflight++
+	if g.inflight > g.peak {
+		g.peak = g.inflight
+	}
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.inflight--
+		g.mu.Unlock()
+	}()
+	g.started <- struct{}{}
+	if g.onChat != nil {
+		if err := g.onChat(n); err != nil {
+			return "", err
+		}
+	}
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	return goodReply, nil
+}
+
+func (g *gateChat) peakInflight() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.peak
+}
+
+func (e *env) gatedWorker(g *gateChat) *Worker {
+	return NewWorker(e.db, e.config, nil, WithChatter(func(llm.Config) Chatter { return g }))
+}
+
+func waitStarted(t *testing.T, g *gateChat, n int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		select {
+		case <-g.started:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of %d chat calls started", i, n)
+		}
+	}
+}
+
+func runAsync(w *Worker) chan error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.Run(context.Background())
+		done <- err
+	}()
+	return done
+}
+
+func TestWorkerConcurrencyBoundsInFlightCalls(t *testing.T) {
+	e := newEnv(t)
+	e.setConfig(func(c *llm.Config) { c.SummaryConcurrency = 3 })
+	ids := make([]int64, 6)
+	for i := range ids {
+		ids[i] = e.transcribed(fmt.Sprintf("/srv/archive/c%d.mp4", i))
+	}
+	g := newGateChat()
+	done := runAsync(e.gatedWorker(g))
+	waitStarted(t, g, 3)
+	// A fourth call must not start while three are held.
+	select {
+	case <-g.started:
+		t.Fatal("a fourth call started with concurrency 3")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(g.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if p := g.peakInflight(); p != 3 {
+		t.Errorf("peak in flight = %d, want 3", p)
+	}
+	for _, id := range ids {
+		if s, _ := e.summary(id); s.State != "DONE" {
+			t.Errorf("node %d state = %q, want DONE", id, s.State)
+		}
+	}
+}
+
+func TestWorkerConcurrencyOneIsSequential(t *testing.T) {
+	e := newEnv(t)
+	e.setConfig(func(c *llm.Config) { c.SummaryConcurrency = 1 })
+	for i := 0; i < 4; i++ {
+		e.transcribed(fmt.Sprintf("/srv/archive/s%d.mp4", i))
+	}
+	g := newGateChat()
+	close(g.release)
+	if _, err := e.gatedWorker(g).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p := g.peakInflight(); p != 1 {
+		t.Errorf("peak in flight = %d, want 1", p)
+	}
+	if g.count != 4 {
+		t.Errorf("%d chat calls, want 4", g.count)
+	}
+}
+
+func TestWorkerConfigChangeStopsConcurrentPass(t *testing.T) {
+	e := newEnv(t)
+	e.setConfig(func(c *llm.Config) { c.SummaryConcurrency = 2 })
+	ids := make([]int64, 6)
+	for i := range ids {
+		ids[i] = e.transcribed(fmt.Sprintf("/srv/archive/m%d.mp4", i))
+	}
+	g := newGateChat()
+	done := runAsync(e.gatedWorker(g))
+	waitStarted(t, g, 2)
+	e.setConfig(func(c *llm.Config) { c.SummariesEnabled = false })
+	close(g.release)
+	if err := <-done; err != nil {
+		t.Fatalf("Run = %v, want nil", err)
+	}
+	if g.count != 2 {
+		t.Errorf("%d chat calls, want 2 (nothing new after the switch went off)", g.count)
+	}
+	for _, id := range ids {
+		if _, ok := e.summary(id); ok {
+			t.Errorf("node %d: summary written after the switch went off", id)
+		}
+	}
+}
+
+func TestWorkerBusyFromOneConcurrentCallRecordsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.setConfig(func(c *llm.Config) { c.SummaryConcurrency = 3 })
+	ids := make([]int64, 3)
+	for i := range ids {
+		ids[i] = e.transcribed(fmt.Sprintf("/srv/archive/b%d.mp4", i))
+	}
+	g := newGateChat()
+	busy := fmt.Errorf("%w: %w: model unloaded", llm.ErrUnavailable, llm.ErrBusy)
+	g.onChat = func(n int) error {
+		if n == 3 {
+			// Wait until the other two are in flight, then fail.
+			for {
+				g.mu.Lock()
+				in := g.inflight
+				g.mu.Unlock()
+				if in == 3 {
+					return busy
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+		return nil
+	}
+	_, err := e.gatedWorker(g).Run(context.Background())
+	if !errors.Is(err, llm.ErrBusy) {
+		t.Fatalf("Run = %v, want ErrBusy", err)
+	}
+	for _, id := range ids {
+		if s, ok := e.summary(id); ok {
+			t.Errorf("node %d recorded %+v", id, s)
+		}
 	}
 }

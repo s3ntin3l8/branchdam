@@ -332,6 +332,7 @@ The opt-in server-side language model; see [llm.md](llm.md). Off by default: not
 | `model` | string | empty | Chat model name, e.g. `qwen2.5:7b`. Changing it regenerates summaries. |
 | `apiKey` | string | empty | Optional bearer token (secret, stored encrypted). Local servers need none. |
 | `summaries.enabled` | bool | `false` | Write a generated summary and chapters for each `DONE` transcript. |
+| `summaries.concurrency` | int | `1` | Transcripts summarised at once, 1-8; missing or `0` means 1. Raise it only if the server runs several requests in parallel. Read at the start of each pass. |
 
 ## `ocr`
 

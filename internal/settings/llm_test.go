@@ -12,7 +12,7 @@ import (
 func TestLLMFieldsAreEditableAndLive(t *testing.T) {
 	want := map[string]bool{
 		"llm.enabled": false, "llm.baseUrl": false, "llm.model": false,
-		"llm.apiKey": true, "llm.summaries.enabled": false,
+		"llm.apiKey": true, "llm.summaries.enabled": false, "llm.summaries.concurrency": false,
 	}
 	seen := map[string]bool{}
 	for _, f := range Fields() {
@@ -91,5 +91,25 @@ func TestLLMSettingsLiveWithEncryptedKey(t *testing.T) {
 	}
 	if err := store.Apply(ctx, map[string]any{"llm.baseUrl": "https://api.example.com", "llm.apiKey": "sk-new"}, nil, "tester"); err != nil {
 		t.Errorf("baseUrl change with key: %v", err)
+	}
+}
+
+func TestLLMSummaryConcurrencyRange(t *testing.T) {
+	f, ok := Lookup("llm.summaries.concurrency")
+	if !ok {
+		t.Fatal("llm.summaries.concurrency is not registered")
+	}
+	for _, bad := range []int{-1, 0, 9} {
+		if f.Validate(bad) == nil {
+			t.Errorf("accepted %d", bad)
+		}
+	}
+	for _, ok := range []int{1, 8} {
+		if err := f.Validate(ok); err != nil {
+			t.Errorf("rejected %d: %v", ok, err)
+		}
+	}
+	if got := f.Get(&config.Config{}); got != 1 {
+		t.Errorf("unset concurrency reads %v, want 1", got)
 	}
 }
