@@ -219,14 +219,21 @@ SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
 WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL;
 
 -- name: ExpireLocatedPendingSuggestions :execrows
--- Expire pending proposals whose asset now has a node_locations row.
--- CONFIRMED and REJECTED rows are untouched so human decisions persist
+-- Expire pending proposals whose asset now has a node_locations row, or
+-- whose asset is a frame of a set (an accepted FRAME_OF parent): the set's
+-- first frame is reviewed once for all of them. CONFIRMED and REJECTED rows are untouched so human decisions persist
 -- and a rejected point continues to block re-proposing.
 UPDATE node_location_suggestions
 SET expired_at = unixepoch()
 WHERE state = 'NEEDS_REVIEW'
   AND expired_at IS NULL
-  AND EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = node_location_suggestions.node_id);
+  AND (EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = node_location_suggestions.node_id)
+       OR EXISTS (SELECT 1 FROM media_edges e
+                  WHERE e.target_node_id = node_location_suggestions.node_id
+                    AND e.relationship_type = 'FRAME_OF'
+                    AND e.is_active = 1
+                    AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+                    AND e.tier IN (1, 2)));
 
 -- name: ExpirePendingSuggestionsForClockOffset :exec
 UPDATE node_location_suggestions

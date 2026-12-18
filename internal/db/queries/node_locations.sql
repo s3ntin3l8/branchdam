@@ -326,3 +326,23 @@ WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   )
 ORDER BY l.node_id
 LIMIT sqlc.arg('lim');
+
+-- name: ListFrameOnlyNodeIDs :many
+-- Of the given node ids (a JSON array), those whose only accepted lineage
+-- parent edge is FRAME_OF. Metadata inheritance never writes such a frame
+-- (FRAME_OF is not an inheritance relationship), so the geotag worker leaves
+-- them out of its inherit queue.
+SELECT CAST(j.value AS INTEGER) AS node_id
+FROM json_each(sqlc.arg('ids')) AS j
+WHERE EXISTS (
+        SELECT 1 FROM media_edges e
+        WHERE e.target_node_id = CAST(j.value AS INTEGER)
+          AND e.relationship_type = 'FRAME_OF'
+          AND e.is_active = 1 AND e.tier IN (1, 2)
+          AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+  AND NOT EXISTS (
+        SELECT 1 FROM media_edges e
+        WHERE e.target_node_id = CAST(j.value AS INTEGER)
+          AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+          AND e.is_active = 1 AND e.tier IN (1, 2)
+          AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'));

@@ -778,6 +778,35 @@ func TestSuggestionExpiresPendingWhenAssetLocated(t *testing.T) {
 	}
 }
 
+// A pending suggestion for a node that later becomes a frame of a set (its
+// FRAME_OF edge is confirmed) is expired, not left as a second review.
+func TestSuggestionExpiresPendingWhenNodeBecomesFrame(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	camera := e.capturedNode("camera", ".MP4", 120, 0)
+	anchor := e.capturedNode("anchor", ".JPG", 3000, 0)
+
+	if s := e.run(); s.Suggested < 1 {
+		t.Fatalf("Run 1 suggested = %d, want >= 1", s.Suggested)
+	}
+	if len(e.suggestions(camera)) != 1 {
+		t.Fatalf("want one pending suggestion for camera")
+	}
+	e.edge(anchor, camera, "FRAME_OF", "CONFIRMED", 0.9, "frame_set", "{}")
+
+	s2, err := NewWorker(e.db, e.guard, nil, WithBatchSize(2)).Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if s2.Expired < 1 {
+		t.Fatalf("Run 2 expired = %d, want >= 1", s2.Expired)
+	}
+	if got := len(e.suggestions(camera)); got != 0 {
+		t.Errorf("frame still has %d pending suggestions, want 0", got)
+	}
+}
+
 func TestSuggestionLeavesRejectedWhenAssetLocated(t *testing.T) {
 	e := newEnv(t)
 	phone := e.capturedNode("phone", ".MOV", 0, 0)

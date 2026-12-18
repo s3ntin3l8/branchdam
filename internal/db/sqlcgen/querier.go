@@ -630,8 +630,9 @@ type Querier interface {
 	// actor_audit and scan_jobs.started_by_user_id. The DO UPDATE SET trick
 	// (see CreateAttributionUser) keeps RETURNING returning a row on conflict.
 	EnsureSystemUser(ctx context.Context) (int64, error)
-	// Expire pending proposals whose asset now has a node_locations row.
-	// CONFIRMED and REJECTED rows are untouched so human decisions persist
+	// Expire pending proposals whose asset now has a node_locations row, or
+	// whose asset is a frame of a set (an accepted FRAME_OF parent): the set's
+	// first frame is reviewed once for all of them. CONFIRMED and REJECTED rows are untouched so human decisions persist
 	// and a rejected point continues to block re-proposing.
 	ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error)
 	// Wait until both endpoints reflect their desired offsets. A later batch
@@ -1371,6 +1372,11 @@ type Querier interface {
 	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error)
 	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
+	// Of the given node ids (a JSON array), those whose only accepted lineage
+	// parent edge is FRAME_OF. Metadata inheritance never writes such a frame
+	// (FRAME_OF is not an inheritance relationship), so the geotag worker leaves
+	// them out of its inherit queue.
+	ListFrameOnlyNodeIDs(ctx context.Context, ids interface{}) ([]int64, error)
 	// Every companion of each node in node_ids (JSON array) that heads a frame
 	// set, in the order ListCompanionsOfNode lists them. The caller picks the
 	// frames a whole-set trash or restore moves (httpapi loadFrameSets): under a

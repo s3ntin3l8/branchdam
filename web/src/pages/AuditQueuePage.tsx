@@ -475,7 +475,7 @@ function LocationSuggestionRow({
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             {state}
           </span>
-          {suggestion.frameSet && (
+          {suggestion.frameSet && pending && (
             <span
               className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300"
               title="Confirming this location also locates every frame of the set."

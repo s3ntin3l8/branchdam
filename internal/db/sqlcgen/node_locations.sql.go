@@ -337,6 +337,50 @@ func (q *Queries) ListFilteredLocationsInBBox(ctx context.Context, arg ListFilte
 	return items, nil
 }
 
+const listFrameOnlyNodeIDs = `-- name: ListFrameOnlyNodeIDs :many
+SELECT CAST(j.value AS INTEGER) AS node_id
+FROM json_each(?1) AS j
+WHERE EXISTS (
+        SELECT 1 FROM media_edges e
+        WHERE e.target_node_id = CAST(j.value AS INTEGER)
+          AND e.relationship_type = 'FRAME_OF'
+          AND e.is_active = 1 AND e.tier IN (1, 2)
+          AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+  AND NOT EXISTS (
+        SELECT 1 FROM media_edges e
+        WHERE e.target_node_id = CAST(j.value AS INTEGER)
+          AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+          AND e.is_active = 1 AND e.tier IN (1, 2)
+          AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+`
+
+// Of the given node ids (a JSON array), those whose only accepted lineage
+// parent edge is FRAME_OF. Metadata inheritance never writes such a frame
+// (FRAME_OF is not an inheritance relationship), so the geotag worker leaves
+// them out of its inherit queue.
+func (q *Queries) ListFrameOnlyNodeIDs(ctx context.Context, ids interface{}) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameOnlyNodeIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGeotagCandidates = `-- name: ListGeotagCandidates :many
 WITH base AS (
     SELECT n.id AS node_id,
