@@ -72,6 +72,13 @@ immich:
   exportPath: ${q(cfg.immich.exportPath)}
 metadata:
   autoInherit: ${cfg.metadata.autoInherit === true}
+# The demo library's two bodies are separate raw models; this entry names them as one camera (merged), so the
+# Camera names section of Settings shows a merge.
+cameraNames:
+  - camera: ILCE-7RM5
+    name: Studio bodies
+  - camera: X-T5
+    name: Studio bodies
 # Face recognition stays off (its data is seeded); faces.mlUrl is also smart search's engine, the demo's own
 # stub. Smart search is switched on through the settings API once its vectors are seeded (smartsearch.mjs).
 faces:

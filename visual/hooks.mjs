@@ -142,13 +142,19 @@ export async function beforeScene({ context, page, scene }) {
   // values, and a saved rule's match count on the Settings page) with canned scores over the demo's own assets
   // (scripts/demo/tagrules.mjs). Every scene, not only `tag-rules`: any shot of /settings lists the seeded rule.
   await context.route(/\/api\/v1\/tag-rules\/(\d+\/)?preview$/, async (route) => {
-    const request = route.request();
-    const origin = new URL(request.url()).origin;
-    const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
-    const body = await res.json();
-    const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
-    const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
-    await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
+    // A scene that settles fast can close its context while this lookup is in flight; that is not a failure,
+    // and an unhandled rejection here would kill the whole capture run.
+    try {
+      const request = route.request();
+      const origin = new URL(request.url()).origin;
+      const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
+      const body = await res.json();
+      const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
+      const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
+      await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
+    } catch (err) {
+      if (!/closed|disposed/i.test(String(err?.message))) throw err;
+    }
   });
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
   await context.route(
