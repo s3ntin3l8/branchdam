@@ -943,6 +943,9 @@ type metadataRowKey struct {
 // #188, only reached media_nodes.derived_from_id because the collision happened
 // to re-run insertNewNode.
 //
+// It also resets the node's thumbnail and READY preview clip when the re-read
+// changes internal:color_profile or ffprobe:hdr (regenerateOnDisplayChange).
+//
 // stats may be nil (watcher.rebaseIfMoved has no *Stats in scope, being
 // called from inside an InTx closure returning bare error) -- in that case
 // the written counts are logged at DEBUG instead of accumulated.
@@ -1000,6 +1003,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		if err := refreshEmbeddedFields(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
 		}
+		if err := regenerateOnDisplayChange(ctx, q, node.ID, ffprobe, internal, prior); err != nil {
+			return err
+		}
 
 		if stats != nil {
 			stats.MetadataWritten += written
@@ -1028,6 +1034,34 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		}); err != nil {
 			return fmt.Errorf("update media_nodes probe_fingerprint: %w", err)
 		}
+	}
+	return nil
+}
+
+// regenerateOnDisplayChange resets a node's thumbnail and preview clip when a
+// re-read changed a value the display transform is chosen from
+// (internal:color_profile, ffprobe:hdr), so the next worker pass renders them
+// with the right transform. An absent row counts as "". A probe that derives
+// no value for a key leaves the stored row alone (reconcileMetadata never
+// deletes), so only a derived value that differs from prior counts as a change.
+// InvalidatePreviewClip touches only a READY clip. The regeneration overwrites
+// the cached files, so no cache delete is needed.
+func regenerateOnDisplayChange(ctx context.Context, q *sqlcgen.Queries, nodeID int64, ffprobe, internal map[string]string, prior map[metadataRowKey]string) error {
+	changed := false
+	if v, ok := internal[probe.ColorProfileMetadataKey]; ok && v != prior[metadataRowKey{"internal", probe.ColorProfileMetadataKey}] {
+		changed = true
+	}
+	if v, ok := ffprobe[probe.FFProbeKeyHDR]; ok && v != prior[metadataRowKey{"ffprobe", probe.FFProbeKeyHDR}] {
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	if err := q.InvalidateThumbnail(ctx, nodeID); err != nil {
+		return fmt.Errorf("invalidate thumbnail after display-profile change: %w", err)
+	}
+	if err := q.InvalidatePreviewClip(ctx, nodeID); err != nil {
+		return fmt.Errorf("invalidate preview clip after display-profile change: %w", err)
 	}
 	return nil
 }

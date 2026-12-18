@@ -659,7 +659,7 @@ one, `none` when the transfer is not PQ or HLG (including when it is unknown).
 
 | Key | Value |
 |---|---|
-| `internal:color_profile` | `normal`, `hlg` or `dlog_m`; camera-recorded colour profile decoded from the first packet of a DJI `djmd` stream (`ffprobe:hdr` stays the container's view) |
+| `internal:color_profile` | `normal`, `hlg` or `dlog_m`; camera-recorded colour profile decoded from the first packet of a DJI `djmd` stream (`ffprobe:hdr` stays the container's view); a re-read that changes the profile or `ffprobe:hdr` resets the node's thumbnail and preview clip so they regenerate with the right display transform |
 
 Stills have no ffprobe rows: their pixel size is stored as `exiftool` `width`
 and `height` (`File:ImageWidth`/`File:ImageHeight`, else `Composite:ImageSize`,
