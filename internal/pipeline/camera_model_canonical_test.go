@@ -124,7 +124,7 @@ func TestRefreshRawModelClockOffsetAfterRawRowRemoved(t *testing.T) {
 		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "internal", Key: cameramodel.RawKey, Value: "PP-101"}); err != nil {
 			return err
 		}
-		if err := refreshRawModelClockOffset(ctx, q, node.ID, Result{CameraModelRaw: "PP-101"}); err != nil {
+		if err := refreshRawModelClockOffset(ctx, q, node.ID); err != nil {
 			return err
 		}
 		got, err := q.GetMediaNodeByID(ctx, node.ID)
@@ -137,7 +137,7 @@ func TestRefreshRawModelClockOffsetAfterRawRowRemoved(t *testing.T) {
 		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: node.ID, Source: "internal", Key: cameramodel.RawKey}); err != nil {
 			return err
 		}
-		return refreshRawModelClockOffset(ctx, q, node.ID, Result{})
+		return refreshRawModelClockOffset(ctx, q, node.ID)
 	})
 	if err != nil {
 		t.Fatal(err)

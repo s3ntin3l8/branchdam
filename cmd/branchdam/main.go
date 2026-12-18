@@ -535,6 +535,7 @@ func main() {
 		FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash,
 		AutoInheritFn:   func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 		CaptureZones:    captureZones,
+		CameraNames:     cameraNames,
 		StartedByUserID: attributionSvc.SystemUserID(),
 	}, log, reprobe.WithNotify(hub.Broadcast))
 	reprobeWorker.Start(ctx, 0)
@@ -554,6 +555,7 @@ func main() {
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
+		geotag.WithCameraNames(cameraNames),
 		geotag.WithTelemetryReader(prober),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
@@ -654,6 +656,7 @@ func main() {
 	tzBackfillDeps := pipeline.ScanDeps{
 		DB: database, Guard: guard, Prober: prober, Engine: engine, Log: log,
 		AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+		CameraNames:   cameraNames,
 	}
 	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
 		tzbackfill.WithNotify(hub.Broadcast),

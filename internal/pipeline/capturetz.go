@@ -77,7 +77,7 @@ func ChooseCaptureZone(zs ZoneSettings, in ZoneInput) (name, source string) {
 			return z, CaptureTZGPS
 		}
 	}
-	for _, key := range []string{strings.TrimSpace(in.CameraSerial), strings.TrimSpace(in.CameraModel), strings.TrimSpace(in.CameraModelRaw)} {
+	for _, key := range []string{strings.TrimSpace(in.CameraSerial), strings.TrimSpace(in.CameraModelRaw), strings.TrimSpace(in.CameraModel)} {
 		if key == "" {
 			continue
 		}

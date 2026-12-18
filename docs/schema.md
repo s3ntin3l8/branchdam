@@ -285,7 +285,7 @@ restores the raw name.
 
 Every writer applies the table: the scan (`Result.SetCameraModel`, with the file's
 make), server uploads (`camera_model` and `upload_camera_model`) and the agent
-drainer, plus the inherit-metadata backfill of an empty `camera_model` (the geotag worker's inherit pass uses the built-in defaults only). A device payload carries no camera make, so for the drainer (and for any
+drainer, plus the inherit-metadata backfill of an empty `camera_model`. A device payload carries no camera make, so for the drainer (and for any
 node with no `camera_make`) only user entries apply, never the DJI defaults; the
 worker follows the same rule, so it never flips such a node back.
 

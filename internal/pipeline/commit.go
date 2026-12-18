@@ -820,10 +820,8 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
-	if r.CameraModelRaw != "" {
-		if err := refreshRawModelClockOffset(ctx, q, nodeID, r); err != nil {
-			return err
-		}
+	if err := refreshRawModelClockOffset(ctx, q, nodeID); err != nil {
+		return err
 	}
 	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil, r.ExifProbed); err != nil {
 		return err
@@ -836,7 +834,7 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 // queries see only camera_model, so this runs once the raw row is written. A
 // reconcile also calls it when the raw row was removed, so the applied offset
 // follows the view; the query no-ops when the offset is unchanged.
-func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r Result) error {
+func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
 	if err := q.RefreshNodeClockOffset(ctx, nodeID); err != nil {
 		return fmt.Errorf("refresh clock offset for raw camera model: %w", err)
 	}
@@ -1047,7 +1045,7 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 	}
 	// After the promoted columns: their update recomputes the offset from the
 	// stored camera_model alone.
-	if err := refreshRawModelClockOffset(ctx, q, node.ID, r); err != nil {
+	if err := refreshRawModelClockOffset(ctx, q, node.ID); err != nil {
 		return err
 	}
 	if r.ProbeFingerprint != "" && r.ProbeFingerprint != node.ProbeFingerprint {
