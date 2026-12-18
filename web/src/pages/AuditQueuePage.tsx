@@ -1542,6 +1542,14 @@ export default function AuditQueuePage() {
           />
         )}
 
+        <div className="flex flex-wrap items-end gap-3 text-xs">
+          <ReviewSortSelect
+            id="edge-sort"
+            value={sortFilter}
+            onChange={(sort) => updateFilters({ sort: sort === "confidence" ? "" : sort })}
+          />
+        </div>
+
         {(entries.length > 0 || hasActiveFilters) && (
           <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
             <div className="flex flex-wrap items-end gap-3">
@@ -1617,12 +1625,6 @@ export default function AuditQueuePage() {
                   <option value="assistant">Assistant-reviewed</option>
                 </select>
               </div>
-
-              <ReviewSortSelect
-                id="edge-sort"
-                value={sortFilter}
-                onChange={(sort) => updateFilters({ sort: sort === "confidence" ? "" : sort })}
-              />
 
               {hasActiveFilters && (
                 <button

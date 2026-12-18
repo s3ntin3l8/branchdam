@@ -2940,7 +2940,9 @@ type AuditQueueInput struct {
 	// PAGE_SIZE constant in web/src/pages/AuditQueuePage.tsx.
 	Limit int64 `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	// BeforeID is a keyset cursor: when non-zero, only rows ordered
-	// strictly before the (confidence, id) of this edge are returned.
+	// strictly after this edge are returned. The query reads that edge's
+	// sort key, so the keyset is (capture gap, id) for sort=delta and
+	// (confidence, id) otherwise.
 	// 0 means "first page". Replaces offset-based pagination, which
 	// drifted when confirm/reject mutated the queue while the user was
 	// on page N.

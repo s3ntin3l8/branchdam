@@ -303,7 +303,9 @@ type ListAuditQueueDetailedRow struct {
 // what the list shows. It ignores the cursor, so total is the same on
 // every page (see below for the filters it does apply).
 //
-// The cursor (confidence, id) is resolved in a CTE first, then the main
+// The cursor names one edge; its sort key is read from that row, so the
+// keyset is (capture gap, id) for sort=delta and (confidence, id) otherwise.
+// It is resolved in a CTE first, then the main
 // query references it, rather than inlining `SELECT confidence, id FROM
 // media_edges WHERE id = ...` as a subquery at each of its two use sites
 // below -- clearer to read and cheaper to plan than repeating the same
