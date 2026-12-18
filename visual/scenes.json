@@ -258,6 +258,15 @@
       "padding": 16
     },
     {
+      "name": "asset-location-pick",
+      "path": "/assets?q=DJI_0001.mp4",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "table >> text=DJI_0001.mp4" }, { "click": "role=button[name=\"Set location\"]" }],
+      "settle": "[aria-label=\"Pick location map\"]",
+      "target": "section:has(> div > h2:text-is(\"Location\"))",
+      "padding": 16
+    },
+    {
       "name": "asset-detail-companions",
       "path": "/assets?q=DJI_0001.mp4",
       "tags": ["check", "audit"],
