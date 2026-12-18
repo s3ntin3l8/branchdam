@@ -2613,6 +2613,8 @@ func (s *Server) inheritDeps() pipeline.InheritDeps {
 		Guard:  s.guard,
 		Prober: s.prober,
 		Log:    s.log,
+
+		CameraNames: s.cameraNames,
 	}
 }
 

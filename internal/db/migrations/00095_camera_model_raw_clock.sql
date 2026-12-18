@@ -3,17 +3,18 @@
 -- config cameraNames) while the file's own value is kept in node_metadata
 -- internal:camera_model_raw. A per-camera clock offset keyed by that raw value
 -- must keep matching, so a rename never moves a capture time: a node with no
--- serial takes the offset keyed by its stored model, else by its raw model.
+-- serial takes the offset keyed by its raw model, else by its stored model (the
+-- file's own key wins, so a rename never switches which offset applies).
 DROP VIEW v_node_clock_offsets;
 CREATE VIEW v_node_clock_offsets AS
 SELECT n.id, CAST(COALESCE(
     CASE WHEN NULLIF(n.camera_serial, '') IS NOT NULL
         THEN (SELECT s.offset_seconds FROM camera_clock_offsets s WHERE s.camera = n.camera_serial)
         ELSE COALESCE(
-            (SELECT s.offset_seconds FROM camera_clock_offsets s WHERE s.camera = n.camera_model),
             (SELECT s.offset_seconds FROM camera_clock_offsets s
              JOIN node_metadata m ON m.value = s.camera
-             WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'))
+             WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'),
+            (SELECT s.offset_seconds FROM camera_clock_offsets s WHERE s.camera = n.camera_model))
     END, 0) AS INTEGER) AS offset_seconds
 FROM media_nodes n;
 

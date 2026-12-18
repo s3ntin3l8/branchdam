@@ -820,8 +820,10 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
-	if err := refreshRawModelClockOffset(ctx, q, nodeID, r); err != nil {
-		return err
+	if r.CameraModelRaw != "" {
+		if err := refreshRawModelClockOffset(ctx, q, nodeID, r); err != nil {
+			return err
+		}
 	}
 	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil, r.ExifProbed); err != nil {
 		return err
@@ -831,11 +833,10 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 
 // refreshRawModelClockOffset projects the clock offset keyed by the file's own
 // model onto a node stored under another camera name. The insert and update
-// queries see only camera_model, so this runs once the raw row is written.
+// queries see only camera_model, so this runs once the raw row is written. A
+// reconcile also calls it when the raw row was removed, so the applied offset
+// follows the view; the query no-ops when the offset is unchanged.
 func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r Result) error {
-	if r.CameraModelRaw == "" {
-		return nil
-	}
 	if err := q.RefreshNodeClockOffset(ctx, nodeID); err != nil {
 		return fmt.Errorf("refresh clock offset for raw camera model: %w", err)
 	}

@@ -157,6 +157,8 @@ func (d ScanDeps) InheritDeps() InheritDeps {
 		Guard:  d.Guard,
 		Prober: d.Prober,
 		Log:    d.Log,
+
+		CameraNames: d.CameraNames,
 	}
 }
 

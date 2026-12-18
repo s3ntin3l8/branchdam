@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
@@ -100,5 +102,51 @@ func TestChooseCaptureZoneMatchesStoredAndRawModels(t *testing.T) {
 		if zone != c.wantTZ {
 			t.Errorf("%s: zone %q, want %q", c.name, zone, c.wantTZ)
 		}
+	}
+}
+
+// When a rescan removes the raw row, the applied clock offset follows the view
+// (it no longer matches the raw-keyed offset) instead of staying stale.
+func TestRefreshRawModelClockOffsetAfterRawRowRemoved(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{Path: "/exports/a.dng", FileName: "a.dng", FileExt: "dng", Size: 1, ModTime: time.Now(), FastHash: "aaaaaaaaaaaaaaaa", CameraModel: "Osmo Pocket 3"},
+	}, 0); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	node := mustGetLiveNode(t, database, "/exports/a.dng")
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.UpsertCameraClockOffset(ctx, sqlcgen.UpsertCameraClockOffsetParams{Camera: "PP-101", OffsetSeconds: 60}); err != nil {
+			return err
+		}
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "internal", Key: cameramodel.RawKey, Value: "PP-101"}); err != nil {
+			return err
+		}
+		if err := refreshRawModelClockOffset(ctx, q, node.ID, Result{CameraModelRaw: "PP-101"}); err != nil {
+			return err
+		}
+		got, err := q.GetMediaNodeByID(ctx, node.ID)
+		if err != nil {
+			return err
+		}
+		if got.CaptureClockOffsetSeconds != 60 {
+			t.Errorf("offset with raw row = %d, want 60", got.CaptureClockOffsetSeconds)
+		}
+		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: node.ID, Source: "internal", Key: cameramodel.RawKey}); err != nil {
+			return err
+		}
+		return refreshRawModelClockOffset(ctx, q, node.ID, Result{})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CaptureClockOffsetSeconds != 0 {
+		t.Errorf("offset after raw row removed = %d, want 0", got.CaptureClockOffsetSeconds)
 	}
 }

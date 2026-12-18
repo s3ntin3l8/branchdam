@@ -201,3 +201,46 @@ func TestCaptureClockProjectsOffsetKeyedByRawCameraModel(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 0, got.CaptureClockOffsetSeconds)
 }
+
+// A node renamed to its mapped name keeps the offset keyed by the file's own
+// model when both that and the mapped name carry an offset.
+func TestClockOffsetViewPrefersRawModelOverStoredName(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "catalogue.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	store, err := settings.NewStore(ctx, database, config.Config{}, nil, nil)
+	require.NoError(t, err)
+
+	var id int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		location, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "Clips", RootPath: "/clips", Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "a", FileName: "a.dng", FilePath: "/clips/a.dng", FileExt: "dng",
+			StorageLocationID: location.ID, IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			CameraModel:    sql.NullString{String: "Osmo Pocket 3", Valid: true},
+			CapturedAtUnix: sql.NullInt64{Int64: 1773482400, Valid: true},
+		})
+		id = node.ID
+		if err != nil {
+			return err
+		}
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: id, Source: "internal", Key: "internal:camera_model_raw", Value: "PP-101",
+		})
+	}))
+	require.NoError(t, store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{
+			{Camera: "PP-101", OffsetSeconds: 60},
+			{Camera: "Osmo Pocket 3", OffsetSeconds: 120},
+		},
+	}, nil, "test"))
+	require.NoError(t, Process(ctx, database, nil, func() {}))
+
+	got, err := database.Reader.GetMediaNodeByID(ctx, id)
+	require.NoError(t, err)
+	require.EqualValues(t, 60, got.CaptureClockOffsetSeconds)
+}

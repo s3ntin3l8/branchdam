@@ -458,7 +458,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				namingTpl = cfg.Ingest.NamingTemplate
 			}
 			var exifRes *probe.ExifResult
-			if cameraModel == "" || capturedAtUnix == 0 ||
+			// A supplied model that a make-bound default (DJI) would rename
+			// needs the file's make, so it is probed for too.
+			names := s.cameraNames()
+			makeBound := cameraModel != "" && names.Name("DJI", cameraModel) != names.Name("", cameraModel)
+			if cameraModel == "" || capturedAtUnix == 0 || makeBound ||
 				strings.Contains(namingTpl, "{camera_make}") || strings.Contains(namingTpl, "{lens_model}") {
 				exifRes = s.probeStagedExif(ctx, partPath)
 			}

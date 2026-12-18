@@ -262,7 +262,7 @@ Every migration after `00001_init.sql`, in order:
 | `00092_version_edges_view.sql` | View `version_edges` | The one definition of a version edge, see "Version stacks" below. A migration that rebuilds `media_edges` or `media_nodes` must drop it before the companion views it reads and recreate it. Down drops the view |
 | `00093_media_nodes_location_size_idx.sql` | Partial covering index `ix_media_nodes_location_size` on `media_nodes(storage_location_id, lifecycle_state, size_bytes)` `WHERE lifecycle_state <> 'ARCHIVED'` | Lets `ListNodeCountsByLocation` sum live and trashed bytes without table lookups. Uses `<> 'ARCHIVED'` instead of `ix_media_nodes_file_path`'s `NOT IN ('ARCHIVED','TRASHED')` because `ListNodeCountsByLocation` also sums `TRASHED` bytes; the query's `WHERE lifecycle_state <> 'ARCHIVED'` must keep matching this predicate for the index to stay covering. Down drops the index |
 | `00094_node_tracks_angles.sql` | Nullable `REAL` columns `roll`, `pitch`, `yaw`, `gimbal_pitch`, `gimbal_yaw`, `gimbal_roll` on `node_tracks` | Stores per-frame drone and gimbal attitude angles extracted from a DJI video's embedded `djmd` stream (`exiftool -ee3`) alongside merged flight-track points. Additive only; existing rows keep `NULL` angles. Down drops the six columns |
-| `00095_camera_model_raw_clock.sql` | View `v_node_clock_offsets` recreated; partial index `ix_node_metadata_camera_model_raw` on `node_metadata(value)` for `internal:camera_model_raw`; table `pending_camera_name_reapply` | A serial-less node takes the clock offset keyed by its stored model, else by its raw model (`internal:camera_model_raw`), so renaming a camera never moves a capture time. The table is the camera-name worker's resumable queue: one row `(id = 1, after_id)`. Down restores the old view and drops the index and table |
+| `00095_camera_model_raw_clock.sql` | View `v_node_clock_offsets` recreated; partial index `ix_node_metadata_camera_model_raw` on `node_metadata(value)` for `internal:camera_model_raw`; table `pending_camera_name_reapply` | A serial-less node takes the clock offset keyed by its raw model (`internal:camera_model_raw`), else by its stored model, so renaming a camera never moves a capture time. The table is the camera-name worker's resumable queue: one row `(id = 1, after_id)`. Down restores the old view and drops the index and table |
 
 ### Camera names
 
@@ -285,12 +285,12 @@ restores the raw name.
 
 Every writer applies the table: the scan (`Result.SetCameraModel`, with the file's
 make), server uploads (`camera_model` and `upload_camera_model`) and the agent
-drainer. A device payload carries no camera make, so for the drainer (and for any
+drainer, plus the inherit-metadata backfill of an empty `camera_model` (the geotag worker's inherit pass uses the built-in defaults only). A device payload carries no camera make, so for the drainer (and for any
 node with no `camera_make`) only user entries apply, never the DJI defaults; the
 worker follows the same rule, so it never flips such a node back.
 
 Per-camera settings (`cameraTimezones`, `cameraClockOffsets`) match a node by serial,
-then by its stored model, then by its raw model. A key that is the file's own model
+then by its raw model, then by its stored model (the file's own key wins, so a rename never switches which configured key applies). A key that is the file's own model
 therefore keeps working across renames, and `capture_clock_offset_seconds` is never
 touched by a rename.
 

@@ -500,6 +500,29 @@ func TestAgentUpload_ClientCameraAndTimestampWinOverProbe(t *testing.T) {
 	assertNoPartFiles(t, archiveDir)
 }
 
+func TestAgentUpload_ClientCameraAndTimestampStillMapThroughMake(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+
+	// The client supplies both the model and the time, so only the make-bound
+	// DJI default (NEO2 -> Neo 2) needs the probe, for the file's make.
+	payload := []byte("EXIF:Make=DJI\nEXIF:Model=NEO2\n")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "DJI_0009.MP4")
+	req.Header.Set("X-Camera-Model", "NEO2")
+	req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(time.Date(2026, 8, 15, 3, 4, 5, 0, time.UTC).Unix(), 10))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0009.MP4", resp.RelativePath)
+	assertNoPartFiles(t, archiveDir)
+}
+
 func TestAgentUpload_CompanionIsolatedByDeviceIdentity(t *testing.T) {
 	srv, _, archiveDir := setupUploadTestArchive(t)
 

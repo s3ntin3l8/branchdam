@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
@@ -375,6 +376,9 @@ type InheritDeps struct {
 	Guard  *storage.Guard
 	Prober *probe.Prober
 	Log    *slog.Logger
+	// CameraNames is the live camera name table a backfilled camera_model is
+	// stored under; nil holds the built-in defaults only.
+	CameraNames func() *cameramodel.Names
 }
 
 // InheritPlan is what InheritMetadata would write into a child's file:
@@ -680,8 +684,18 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 			cameraMake = sql.NullString{String: exif.Make, Valid: true}
 		}
 		cameraModel := child.CameraModel
+		var rawModel string
 		if (!cameraModel.Valid || cameraModel.String == "") && exif.Model != "" {
-			cameraModel = sql.NullString{String: exif.Model, Valid: true}
+			var names *cameramodel.Names
+			if deps.CameraNames != nil {
+				names = deps.CameraNames()
+			}
+			rawModel = strings.TrimSpace(exif.Model)
+			mapped := names.Name(cameraMake.String, rawModel)
+			cameraModel = sql.NullString{String: mapped, Valid: true}
+			if mapped == rawModel {
+				rawModel = ""
+			}
 		}
 		lensModel := child.LensModel
 		if (!lensModel.Valid || lensModel.String == "") && exif.LensModel != "" {
@@ -696,7 +710,12 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 			capturedAt = sql.NullInt64{Int64: exif.CapturedAt.Unix(), Valid: true}
 		}
 		_ = deps.DB.InTx(bctx, func(q *sqlcgen.Queries) error {
-			return q.UpdateMediaNodePromotedColumns(bctx, sqlcgen.UpdateMediaNodePromotedColumnsParams{
+			if rawModel != "" {
+				if err := persistMetadata(bctx, q, child.ID, "internal", map[string]string{cameramodel.RawKey: rawModel}, metadataCap, deps.Log); err != nil {
+					return err
+				}
+			}
+			if err := q.UpdateMediaNodePromotedColumns(bctx, sqlcgen.UpdateMediaNodePromotedColumnsParams{
 				ID:                 child.ID,
 				OriginalDocumentID: child.OriginalDocumentID,
 				DocumentID:         child.DocumentID,
@@ -706,7 +725,13 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 				CameraSerial:       cameraSerial,
 				LensModel:          lensModel,
 				CapturedAtUnix:     capturedAt,
-			})
+			}); err != nil {
+				return err
+			}
+			if rawModel != "" {
+				return q.RefreshNodeClockOffset(bctx, child.ID)
+			}
+			return nil
 		})
 	}
 

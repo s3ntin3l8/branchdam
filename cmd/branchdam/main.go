@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -570,7 +571,15 @@ func main() {
 	// Re-applies the camera name table to existing assets: once now (so the
 	// built-in defaults reach an existing library) and after every save.
 	cameraNamesWorker := cameranames.Start(ctx, database, cameraNames, log, hub.Broadcast)
-	settingsStore.Subscribe(func(_ *config.Config) {
+	// Store.Apply queues the pass in the save's own transaction only when
+	// cameraNames changes; requeue here (a batch may have used the old table)
+	// only then too, so an unrelated save does not restart a pass.
+	prevCameraNames := settingsStore.Effective().CameraNames
+	settingsStore.Subscribe(func(c *config.Config) {
+		if c == nil || slices.Equal(c.CameraNames, prevCameraNames) {
+			return
+		}
+		prevCameraNames = c.CameraNames
 		cameraNamesWorker.Requeue(ctx)
 	})
 
