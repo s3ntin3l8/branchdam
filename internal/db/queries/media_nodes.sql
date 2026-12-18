@@ -3261,13 +3261,11 @@ WHERE id IN (
 -- Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
 -- so regeneration overwrites the stale file atomically -- no separate
 -- Cache.Delete is needed alongside this reset. Called from
--- internal/httpapi's refreshNodeAfterInPlaceWrite, not from
--- internal/pipeline: fast_hash is by construction unchanged on both the
--- Touched branch (its own entry condition) and the rebase branch (it looks
--- the node up BY fast_hash), so neither ever observes a fast_hash change --
--- refreshNodeAfterInPlaceWrite is the one place a node's fast_hash changes
--- while its node_uuid is preserved (the inherit-metadata endpoint's
--- post-write DB sync, #188).
+-- internal/httpapi's refreshNodeAfterInPlaceWrite (the one place a node's
+-- fast_hash changes while its node_uuid is preserved: the inherit-metadata
+-- endpoint's post-write DB sync, #188) and from internal/pipeline when a
+-- re-read changes internal:color_profile or ffprobe:hdr, which picks the
+-- display transform the thumbnail was rendered with.
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', thumb_version = '', updated_at = unixepoch()

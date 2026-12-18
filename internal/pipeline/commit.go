@@ -943,6 +943,9 @@ type metadataRowKey struct {
 // #188, only reached media_nodes.derived_from_id because the collision happened
 // to re-run insertNewNode.
 //
+// It also resets the node's thumbnail and READY preview clip when the re-read
+// changes internal:color_profile or ffprobe:hdr (regenerateOnDisplayChange).
+//
 // stats may be nil (watcher.rebaseIfMoved has no *Stats in scope, being
 // called from inside an InTx closure returning bare error) -- in that case
 // the written counts are logged at DEBUG instead of accumulated.
