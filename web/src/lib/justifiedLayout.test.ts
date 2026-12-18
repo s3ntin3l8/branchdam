@@ -340,6 +340,13 @@ describe("justifiedLayout with an expanded tile", () => {
       // A band with rows after it is filled, unless a space ran out before the end.
       const band = bandOf(rows, expanded);
       if (r === before.length - 1 || !complete(rows, expanded)) continue;
+      // With nothing before the preview in its band, nothing could fill a space
+      // on its left, so it stays at the left edge.
+      const tiles = rows[band];
+      if (Math.min(...tiles.map((t) => t.index)) === expanded)
+        expect(tiles.find((t) => t.index === expanded)!.left).toBeLessThan(
+          0.01,
+        );
       const longer = justifiedLayout(
         [...mix, ...many(10)],
         width,
@@ -465,6 +472,9 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
     const rows = justifiedLayout(list, 761.9, T, GAP, 0);
     check(rows, list, 761.9, 0);
     expect(unfilled(rows, 0, 761.9)).toBe(0);
+    // The panorama takes the squeeze; the thin tile keeps its width.
+    const thin = rows.flat().find((t) => t.index === 1)!;
+    expect(thin.width).toBeCloseTo(T / 3, 6);
   });
 
   it("puts one tile in a 210 px space beside a portrait preview", () => {

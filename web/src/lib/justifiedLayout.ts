@@ -118,6 +118,48 @@ interface SpaceFit {
   exhausted: boolean;
 }
 
+// The last resort for a space no count of tiles fills within MAX_FILL_CROP: the
+// count whose tiles fill it with the least change, each stretched up to
+// MAX_STRETCH or squeezed, the wider ones the most, but none narrower than
+// MIN_FILL_ASPECT of the row height (as a lone squeezed tile) or than its
+// natural width if that is less. Undefined when no count can fill it.
+function forceFill(
+  naturals: number[],
+  width: number,
+  targetHeight: number,
+  gap: number,
+): number[] | undefined {
+  const floor = (natural: number) =>
+    Math.min(natural, MIN_FILL_ASPECT * targetHeight);
+  let best: number[] | undefined;
+  let bestOff = Infinity;
+  for (let count = 1; count <= naturals.length; count++) {
+    const chosen = naturals.slice(0, count);
+    const room = width - gap * (count - 1);
+    const total = chosen.reduce((sum, n) => sum + n, 0);
+    const least = chosen.reduce((sum, n) => sum + floor(n), 0);
+    if (room < least - 1e-9 || room > MAX_STRETCH * total + 1e-9) continue;
+    const widths =
+      room >= total
+        ? chosen.map((n) => (n * room) / total)
+        : chosen.map(
+            (n) =>
+              floor(n) +
+              ((n - floor(n)) * (room - least)) / Math.max(1e-9, total - least),
+          );
+    // The last tile takes the remainder, so rounding never leaves a sliver.
+    widths[count - 1] = room - widths.slice(0, -1).reduce((s, w) => s + w, 0);
+    const off = Math.max(
+      ...widths.map((w, i) => Math.abs(Math.log(w / chosen[i]))),
+    );
+    if (off < bestOff) {
+      bestOff = off;
+      best = widths;
+    }
+  }
+  return best;
+}
+
 // The widths of the tiles that go into one space beside an expanded tile, taken
 // from the items from `from` up to `end`, leaving the expanded one out: the
 // count whose natural widths need the smallest change of scale to fill the
@@ -126,8 +168,8 @@ interface SpaceFit {
 // squeezed to no less than MIN_FILL_ASPECT, and none if narrower. Where no count
 // lies within the limit (a thin tile before a panorama), the tiles are scaled
 // as far as the limit allows and `short` says what is left: the caller closes
-// it by widening the expanded tile. With `stretch`, such tiles are scaled up to
-// MAX_STRETCH instead, evenly. Once the items run out the space may stay
+// it by widening the expanded tile. With `stretch`, such a space is filled by
+// forceFill instead where it can be. Once the items run out the space may stay
 // partly empty.
 function fitSpace(
   aspects: number[],
@@ -154,10 +196,6 @@ function fitSpace(
   // The last count that is too narrow for its space, and the first too wide.
   let under = 0;
   let over = 0;
-  // With `stretch`: the count nearest to filling the space within
-  // 1 / MAX_STRETCH..MAX_STRETCH of the natural widths.
-  let wide = 0;
-  let wideOff = Infinity;
   for (let i = from; i < end; i++) {
     if (i === expanded) continue;
     const natural = aspects[i] * targetHeight;
@@ -166,14 +204,9 @@ function fitSpace(
     const room = width - gap * (naturals.length - 1);
     const ratio = room / sum;
     const off = Math.abs(Math.log(ratio));
-    if (stretch && room > 0 && off < wideOff && off <= Math.log(MAX_STRETCH)) {
-      wideOff = off;
-      wide = naturals.length;
-    }
     if (room <= 0 || ratio < lo) {
       over ||= naturals.length;
-      if (!stretch || room <= 0 || ratio < 1 / MAX_STRETCH) break;
-      continue;
+      break;
     }
     if (ratio > hi) under = naturals.length;
     if (ratio <= hi && off < bestOff) {
@@ -185,29 +218,23 @@ function fitSpace(
     // One tile, squeezed as far as it may go.
     return { widths: [width], short: 0, exhausted: false };
   }
+  if (stretch && !best && over) {
+    const forced = forceFill(naturals, width, targetHeight, gap);
+    if (forced) return { widths: forced, short: 0, exhausted: false };
+  }
   // Without a count in the limit the tiles take the most change allowed when
   // the next one is too wide to join, and stay natural when the items ran out.
-  // Stretching instead takes the nearest count within MAX_STRETCH either way.
-  const fill = best || (stretch && over ? wide : 0);
+  const fill = best;
   const count = fill || under;
   const chosen = naturals.slice(0, count);
   const room = width - gap * (count - 1);
   const total = chosen.reduce((total, natural) => total + natural, 0);
   const reach = room / total;
-  // Stretching closes the space only if it needs no more than MAX_STRETCH.
-  const stretched = !fill && stretch && !!over && reach <= MAX_STRETCH;
-  const scale = fill
-    ? reach
-    : over
-      ? stretch
-        ? Math.min(reach, MAX_STRETCH)
-        : hi
-      : 1;
+  const scale = fill ? reach : over ? hi : 1;
   let used = 0;
   const widths = chosen.map((natural, i) => {
     // The last tile takes the remainder, so rounding never leaves a sliver.
-    const tileWidth =
-      (fill || stretched) && i === count - 1 ? room - used : natural * scale;
+    const tileWidth = fill && i === count - 1 ? room - used : natural * scale;
     used += tileWidth;
     return tileWidth;
   });
@@ -280,7 +307,11 @@ function pourBand(
       gap,
       stretch,
     );
-    if (!fit.exhausted) unfilled += fit.short;
+    // A top left space with nothing before the tile to go in it is empty for
+    // good: count it, so that the tile is moved or grown over it.
+    const empty = s === 0 && start >= expanded && space.width > 0.01;
+    if (!fit.exhausted || empty) unfilled += fit.short;
+    if (empty) open = true;
     if (s > 0 && fit.exhausted) ranOut = true;
     // Only the end of the list excuses an empty space, and not on the top
     // left, which only takes items that are all there.
@@ -372,6 +403,7 @@ function fillBand(
   // A complete band closes its strips by moving, growing, then stretching.
   let at = x - left;
   let wide = width + left;
+  const at0 = at;
   const place = (px: number, pw: number, stretch = false) =>
     pourBand(
       aspects,
@@ -391,6 +423,8 @@ function fillBand(
     return (
       !c.ranOut &&
       (!c.openLeft || band.openLeft) &&
+      // Nothing before the tile could fill a space opened on its left.
+      (start < expanded || px <= at0 + 0.01) &&
       (px < 0.01 || px - gap >= narrow) &&
       (right < 0.01 || right - gap >= narrow)
     );
