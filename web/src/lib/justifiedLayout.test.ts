@@ -368,14 +368,15 @@ describe("justifiedLayout with an expanded tile", () => {
       // under 0.5 % of bands, a strip.
       const found = gaps(rows, expanded, width);
       if (found.length) short++;
-      worst = Math.max(worst, ...found, 0);
+      if (settled(rows, expanded)) worst = Math.max(worst, ...found, 0);
       banded++;
     }
     expect(banded).toBeGreaterThan(300);
     expect(short / banded).toBeLessThanOrEqual(0.005);
-    // A thin tile before a panorama can leave a strip that no move, growth or
-    // stretch closes; it stays under a target height.
-    expect(worst).toBeLessThan(T);
+    // With two rows or more after the band, what strip is left stays under half
+    // a target height. With one, the place that closes it may need the item
+    // after the band, so it can stay wider until another page loads.
+    expect(worst).toBeLessThan(T / 2);
   });
 });
 
@@ -384,6 +385,51 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
   const items = Array.from({ length: 60 }, (_, i) => ({
     aspect: shapes[(i * 7) % shapes.length],
   }));
+
+  it("shows a wide strip only until a second row follows the band", () => {
+    // The place for the preview that fills the top left would take the last
+    // loaded item, so the band keeps its strip until more items load.
+    const list = of(
+      1.5541,
+      1.2004,
+      1.8509,
+      2.7413,
+      1.2061,
+      1.7834,
+      1.6665,
+      2.3367,
+      2.3072,
+      1.3559,
+      1.7924,
+      0.3949,
+      2.8427,
+      1.4166,
+      1.3695,
+      1.9077,
+      2.2055,
+      2.196,
+      2.343,
+      1.5432,
+      1.9525,
+      0.3666,
+      2.8305,
+      2.9665,
+      0.4439,
+      2.9111,
+      1.4989,
+      0.5414,
+      1.2888,
+    );
+    const rows = justifiedLayout(list, 931, T, GAP, 26);
+    expect(complete(rows, 26)).toBe(true);
+    expect(settled(rows, 26)).toBe(false);
+    expect(Math.max(...gaps(rows, 26, 931))).toBeGreaterThan(T);
+    const more = [...list, ...many(10)];
+    const longer = justifiedLayout(more, 931, T, GAP, 26);
+    expect(settled(longer, 26)).toBe(true);
+    expectFilled(longer, 26, 931);
+    check(longer, more, 931, 26);
+  });
 
   it("ends every space's tiles at its right edge while items are left", () => {
     for (const width of [2520, 1400]) {

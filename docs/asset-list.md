@@ -298,8 +298,10 @@ configuration has arrived.
   band), then grows by up to 15 % of its natural width (cropped with
   `object-cover`), then the tiles of that space are stretched up to twice their
   width or squeezed, the wider ones the most and none narrower than half the
-  row height. A strip stays in about one band in a thousand, and after the last
-  loaded asset, where the band never moves or widens the tile. So an open
+  row height. A strip stays in about one band in a thousand, under half a row
+  height once two rows follow the band; with only one row after it, a wider
+  strip can stay until the next page loads. After the last loaded asset the
+  band never moves or widens the tile. So an open
   preview within a row or so of the last loaded asset can shift sideways or
   grow once, by up to a few hundred pixels, when the next page arrives. A tile too wide to leave that
   much takes the full width. On the square grid it takes 2 x 2 cells from its own
