@@ -281,6 +281,13 @@ func (s *Server) registerRoutes(api huma.API) {
 	}, s.handleAgentGetAsset)
 	huma.Register(api, huma.Operation{
 		Method:        http.MethodGet,
+		Path:          "/api/v1/agent/collections",
+		OperationID:   "agentListCollections",
+		Summary:       "List the paired owner's collections with their capture-date ranges",
+		DefaultStatus: http.StatusOK,
+	}, s.handleAgentListCollections)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodGet,
 		Path:          "/api/v1/agent/source-status",
 		OperationID:   "agentSourceStatus",
 		Summary:       "Check if a source path hash is already tracked in the library",
