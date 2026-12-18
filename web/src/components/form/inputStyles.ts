@@ -7,8 +7,9 @@ export const INPUT_CLASS =
 
 // A <select> ignores line-height in Chromium and renders 39px where the other
 // single-line inputs render 42px (16px/24px text + py-2 + 1px border), so it
-// pins the 42px height.
-export const SELECT_CLASS = `${INPUT_CLASS} h-[42px]`;
+// pins that height in rem (2.5rem + 2px border) to keep tracking the inputs
+// when the root font size changes.
+export const SELECT_CLASS = `${INPUT_CLASS} h-[calc(2.5rem+2px)]`;
 
 // Size of a Save / Revert button sitting beside an input. No text-size utility,
 // so it inherits the same 16px/24px as INPUT_CLASS; with the same py-2 and 1px
