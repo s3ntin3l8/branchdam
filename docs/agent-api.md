@@ -605,8 +605,8 @@ treat that difference on a `DEDUPLICATED` answer as a failed upload, and it is n
 sent bytes are stored. The same match applies to `check-content` (§9) and to the content dedup of
 `EVENT_NODE_CREATED` and `EVENT_PATH_REBASED`. `POST /api/v1/agent/rebase` matches current hashes
 only. The old hash never makes a node `verified`; `node-status` `verified` and `fullHash` always
-describe the node's current bytes, so compare `fullHash` with the local hash before deleting a
-local copy.
+describe the node's current bytes. Before deleting a local copy, compare the local hash with
+`ingestFullHash` when `node-status` returns one (§6), otherwise with `fullHash`.
 
 `relativePath` is always relative to the node's storage location root, slash-separated -- on a
 `DEDUPLICATED` answer it is the existing node's path within its location, not the name the

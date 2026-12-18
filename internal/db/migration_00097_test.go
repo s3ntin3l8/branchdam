@@ -61,6 +61,10 @@ func TestMigration00097BackfillsIngestHashFromCollisionCopies(t *testing.T) {
 	node(13, "d", "gone_1.jpg", h("2"), "pc", 300, 300, "TRASHED")
 	node(14, "d", "big.jpg", "", "pc", 100, 200, "ACTIVE")
 	node(15, "d", "big_123.jpg", h("3"), "pc", 300, 300, "ACTIVE")
+	// A copy whose hash the rehash worker disproved is not recovered.
+	node(16, "d", "bad.jpg", "", "pc", 100, 200, "ACTIVE")
+	node(17, "d", "bad_1.jpg", h("4"), "pc", 300, 300, "ACTIVE")
+	exec(`INSERT INTO full_hash_provenance(node_id,full_hash,source,rehash_state) VALUES(17,?,'AGENT','MISMATCH')`, h("4"))
 
 	if err := goose.UpTo(database, migrationsDir, 97); err != nil {
 		t.Fatal(err)
@@ -80,15 +84,15 @@ func TestMigration00097BackfillsIngestHashFromCollisionCopies(t *testing.T) {
 	if got := ingest(3); got != h("c") {
 		t.Errorf("two-digit suffix: ingest hash = %q, want the _12 copy's hash", got)
 	}
-	for _, id := range []int{2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15} {
+	for _, id := range []int{2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17} {
 		if got := ingest(id); got != "" {
 			t.Errorf("node %d got ingest hash %q, want none", id, got)
 		}
 	}
 	// Nothing is trashed or re-hashed.
 	var live int
-	if err := database.QueryRow(`SELECT count(*) FROM media_nodes WHERE lifecycle_state = 'ACTIVE'`).Scan(&live); err != nil || live != 14 {
-		t.Errorf("active nodes = %d (%v), want 14", live, err)
+	if err := database.QueryRow(`SELECT count(*) FROM media_nodes WHERE lifecycle_state = 'ACTIVE'`).Scan(&live); err != nil || live != 16 {
+		t.Errorf("active nodes = %d (%v), want 16", live, err)
 	}
 	var fh sql.NullString
 	if err := database.QueryRow(`SELECT full_hash FROM media_nodes WHERE id = 1`).Scan(&fh); err != nil || fh.Valid {

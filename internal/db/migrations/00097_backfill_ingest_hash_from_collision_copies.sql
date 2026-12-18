@@ -14,6 +14,7 @@
 -- created_at). The sibling must not already carry an ingest hash. The lowest
 -- copy id wins when several copies match one sibling. The three ingest_*
 -- columns are set together, as RefreshMediaNodeAfterInPlaceWrite does.
+-- A goose SQL migration cannot log; the recovered count is not reported.
 WITH base AS (
     -- rtrim(name, replace(name, '.', '')) strips every trailing non-dot
     -- character, leaving the name up to and including its last dot. The
@@ -29,6 +30,11 @@ WITH base AS (
     JOIN node_creators cr ON cr.node_uuid = c.node_uuid
     WHERE c.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND c.full_hash IS NOT NULL
+      -- A hash internal/rehash disproved never described the file; like
+      -- RefreshMediaNodeAfterInPlaceWrite, do not keep it as an ingest hash.
+      AND NOT EXISTS (SELECT 1 FROM full_hash_provenance p
+                      WHERE p.node_id = c.id AND p.full_hash = c.full_hash
+                        AND p.rehash_state = 'MISMATCH')
 ),
 copies AS (
     SELECT copy_id, loc_id, full_hash, fast_hash, size_bytes, agent_id, dir,
