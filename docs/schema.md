@@ -39,7 +39,9 @@ the migration.
    `UNIQUE(source, target, relationship_type)` and abort the transaction. **Fix:** drop both
    triggers, remove the value from the `relationship_type` enum, and derive parent/child
    liveness in `v_media_edges_resolved` — a join, computed on every read, so there is nothing to
-   restore lossily and it works uniformly across every relationship type.
+   restore lossily and it works uniformly across every relationship type. The audit queue
+   (and its resolver filter and total) hides edges with a trashed or archived end, a read-side
+   filter on that view, so restoring the asset brings them back unchanged.
 5. **`trg_media_nodes_updated_at` is unguarded self-recursion.** It only works because
    `PRAGMA recursive_triggers` defaults off. **Fix:** no trigger; every query in
    `internal/db/queries` that updates a row sets `updated_at = unixepoch()` explicitly.

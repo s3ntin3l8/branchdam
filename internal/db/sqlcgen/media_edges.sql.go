@@ -103,6 +103,8 @@ SELECT id, source_node_id, target_node_id, relationship_type, confidence,
        resolver, evidence_json, parent_alive, parent_missing
 FROM v_media_edges_resolved
 WHERE review_state = 'NEEDS_REVIEW'
+  AND parent_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND child_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
 ORDER BY confidence DESC, id ASC
 LIMIT ?1 OFFSET ?2
 `
@@ -177,6 +179,8 @@ total_rows AS (
   FROM v_media_edges_resolved e, f
   WHERE ((f.review_source IS NULL AND e.review_state = 'NEEDS_REVIEW')
          OR (f.review_source IS NOT NULL AND e.review_source = f.review_source))
+    AND e.parent_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+    AND e.child_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
     AND (f.tier IS NULL OR e.tier = f.tier)
     AND (f.resolver IS NULL OR e.resolver = f.resolver)
     AND (f.relationship_type IS NULL OR e.relationship_type = f.relationship_type)
@@ -197,6 +201,8 @@ JOIN media_nodes tn ON e.target_node_id = tn.id
 CROSS JOIN f
 WHERE ((f.review_source IS NULL AND e.review_state = 'NEEDS_REVIEW')
        OR (f.review_source IS NOT NULL AND e.review_source = f.review_source))
+  AND e.parent_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND e.child_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
   AND (f.tier IS NULL OR e.tier = f.tier)
   AND (f.resolver IS NULL OR e.resolver = f.resolver)
   AND (f.relationship_type IS NULL OR e.relationship_type = f.relationship_type)
@@ -251,6 +257,10 @@ type ListAuditQueueDetailedRow struct {
 // (confidence DESC, id ASC); "after" means strictly greater in the
 // lexicographic order. When `before_id` is 0, the first page is returned
 // (no cursor constraint).
+//
+// Edges with a trashed or archived parent or child are left out of the queue,
+// the total and the review_source view alike (a read-side hide: the rows are
+// untouched, so a restore brings them back).
 //
 // Keyset over offset: a confirm/reject while the user is on page N
 // shifts the offset window in the offset-based query, so page N+1 may
@@ -347,15 +357,19 @@ func (q *Queries) ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueue
 
 const listAuditQueueResolvers = `-- name: ListAuditQueueResolvers :many
 SELECT DISTINCT resolver
-FROM media_edges
-WHERE review_state = 'NEEDS_REVIEW' AND is_active = 1
+FROM v_media_edges_resolved
+WHERE review_state = 'NEEDS_REVIEW'
+  AND parent_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND child_lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
 ORDER BY resolver ASC
 `
 
 // Distinct resolvers across the whole NEEDS_REVIEW queue, for the audit
 // page's resolver filter -- the options must come from the server now that
 // filtering is server-side, not from whichever page happens to be loaded.
-// Active edges only, like the queue's own view (v_media_edges_resolved).
+// Active edges only, like the queue's own view (v_media_edges_resolved), and
+// without edges whose parent or child is trashed or archived (hidden from the
+// queue, so their resolvers are not filter options either).
 func (q *Queries) ListAuditQueueResolvers(ctx context.Context) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listAuditQueueResolvers)
 	if err != nil {
