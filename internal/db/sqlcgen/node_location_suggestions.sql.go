@@ -402,6 +402,7 @@ func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg List
 }
 
 const listLocationSuggestions = `-- name: ListLocationSuggestions :many
+WITH f(sort) AS (SELECT CAST(?3 AS TEXT) AS sort)
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
        n.file_name, n.file_path, n.thumb_state, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
@@ -411,14 +412,24 @@ SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
 JOIN media_nodes b ON b.id = s.basis_node_id
+CROSS JOIN f
 WHERE s.expired_at IS NULL
-ORDER BY (s.state = 'NEEDS_REVIEW') DESC, s.created_at DESC, s.id DESC
+ORDER BY (s.state = 'NEEDS_REVIEW') DESC,
+         CASE WHEN f.sort = 'delta'
+              THEN abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix) IS NULL
+              ELSE 0 END ASC,
+         CASE WHEN f.sort = 'delta'
+              THEN abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix)
+              END ASC,
+         CASE WHEN f.sort = 'delta' THEN 0 ELSE s.created_at END DESC,
+         s.id DESC
 LIMIT ?2 OFFSET ?1
 `
 
 type ListLocationSuggestionsParams struct {
-	Off int64
-	Lim int64
+	Off  int64
+	Lim  int64
+	Sort string
 }
 
 type ListLocationSuggestionsRow struct {
@@ -445,12 +456,14 @@ type ListLocationSuggestionsRow struct {
 }
 
 // The review queue: the proposals awaiting review first, then the ones
-// already decided, newest first.
+// already decided, newest first. sort = 'delta' orders each group by the
+// capture-time gap between the asset and its basis instead, smallest
+// first, with an undated pair last and id DESC as the tie-break.
 // node_located says whether the asset carries a location now. A proposal
 // whose asset was located since it was made is stale: the confirm would
 // be refused, so the row offers only a rejection.
 func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestions, arg.Off, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestions, arg.Off, arg.Lim, arg.Sort)
 	if err != nil {
 		return nil, err
 	}

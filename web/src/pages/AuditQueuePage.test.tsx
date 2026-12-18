@@ -520,7 +520,7 @@ describe("AuditQueuePage", () => {
     expect(inputs[1]).toHaveValue(55);
 
     // Select relationship type and submit
-    const relSelect = screen.getByRole("combobox");
+    const relSelect = screen.getByLabelText("Relationship Type");
     await user.selectOptions(relSelect, "FINAL_EXPORT");
 
     const submitBtn = screen.getByRole("button", { name: /create link/i });

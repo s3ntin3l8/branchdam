@@ -2940,7 +2940,9 @@ type AuditQueueInput struct {
 	// PAGE_SIZE constant in web/src/pages/AuditQueuePage.tsx.
 	Limit int64 `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	// BeforeID is a keyset cursor: when non-zero, only rows ordered
-	// strictly before the (confidence, id) of this edge are returned.
+	// strictly after this edge are returned. The query reads that edge's
+	// sort key, so the keyset is (capture gap, id) for sort=delta and
+	// (confidence, id) otherwise.
 	// 0 means "first page". Replaces offset-based pagination, which
 	// drifted when confirm/reject mutated the queue while the user was
 	// on page N.
@@ -2956,6 +2958,10 @@ type AuditQueueInput struct {
 	// instead of the NEEDS_REVIEW queue. Those edges are CONFIRMED or
 	// REJECTED, so they are not in the queue. Empty keeps the queue.
 	ReviewSource string `query:"reviewSource"`
+	// Sort orders the queue: "confidence" (default) is confidence DESC;
+	// "delta" is the capture-time gap between the two assets, smallest
+	// first, edges with an undated end last. BeforeID pages either order.
+	Sort string `query:"sort" default:"confidence" enum:"confidence,delta"`
 }
 
 type auditNodeDTO struct {
@@ -3006,6 +3012,7 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 	params := sqlcgen.ListAuditQueueDetailedParams{
 		Limit:    in.Limit,
 		BeforeID: in.BeforeID,
+		Sort:     in.Sort,
 	}
 	if in.Tier > 0 {
 		params.Tier = sql.NullInt64{Int64: in.Tier, Valid: true}

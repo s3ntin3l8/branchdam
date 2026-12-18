@@ -25,6 +25,7 @@ import type {
   EdgeAuditEntry,
   LocationSuggestion,
   LocationSuggestionNode,
+  ReviewSort,
 } from "../api/types";
 import { formatEvidence, type EvidenceRow } from "../lib/formatEvidence";
 
@@ -1014,11 +1015,54 @@ function parseTrail(raw: string | null): number[] {
 // GPS-less clip, the point proposed for it and the clip that point came
 // from. A person confirms (the location is written onto the clip) or
 // rejects each one; a selection can be decided in bulk.
+// The review queues' sort select. "Confidence" is the default order; "Closest
+// in time" lists the pairs captured nearest each other first, so the likeliest
+// matches can be confirmed first. The choice lives in the URL (?sort=delta).
+function sortFromUrl(param: string | null): ReviewSort {
+  return param === "delta" ? "delta" : "confidence";
+}
+
+function ReviewSortSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: ReviewSort;
+  onChange: (sort: ReviewSort) => void;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-neutral-400 mb-1">Sort</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(sortFromUrl(e.target.value))}
+        className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+      >
+        <option value="confidence">Confidence</option>
+        <option value="delta">Closest in time</option>
+      </select>
+    </div>
+  );
+}
+
 function LocationSuggestionsPanel() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sort = sortFromUrl(searchParams.get("sort"));
   const [offset, setOffset] = useState(0);
+  const changeSort = (next: ReviewSort) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "confidence") params.delete("sort");
+    else params.set("sort", next);
+    setSearchParams(params, { replace: true });
+    // A new order starts again from the first page.
+    setOffset(0);
+  };
   const { data, isLoading, isError, isFetching, isPlaceholderData } = useLocationSuggestions({
     limit: PAGE_SIZE,
     offset,
+    sort: sort === "delta" ? sort : undefined,
   });
   const [selected, setSelected] = useState<Map<number, LocationSuggestion>>(() => new Map());
   const bulk = useBulkLocationSuggestions();
@@ -1090,6 +1134,10 @@ function LocationSuggestionsPanel() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3 text-xs">
+        <ReviewSortSelect id="location-sort" value={sort} onChange={changeSort} />
+      </div>
+
       {decidableSuggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
           <label className="flex items-center gap-2 text-neutral-300">
@@ -1284,6 +1332,7 @@ export default function AuditQueuePage() {
   const minConfFilter = minConfParam && minConfNum > 0 && minConfNum <= 1 ? minConfParam : "";
   const reviewSourceParam = searchParams.get("reviewSource") || "";
   const reviewSourceFilter = reviewSourceParam === "assistant" ? "assistant" : "";
+  const sortFilter = sortFromUrl(searchParams.get("sort"));
   const hasActiveFilters = Boolean(tierFilter || resolverFilter || relFilter || minConfFilter || reviewSourceFilter);
 
   // Keyset paging: `trail` is the stack of cursors (the last id of each
@@ -1304,8 +1353,9 @@ export default function AuditQueuePage() {
       relationshipType: relFilter || undefined,
       minConfidence: minConfFilter ? Number(minConfFilter) : undefined,
       reviewSource: reviewSourceFilter || undefined,
+      sort: sortFilter === "delta" ? sortFilter : undefined,
     }),
-    [tierFilter, resolverFilter, relFilter, minConfFilter, reviewSourceFilter]
+    [tierFilter, resolverFilter, relFilter, minConfFilter, reviewSourceFilter, sortFilter]
   );
   const { data, isLoading, isError, isFetching, isPlaceholderData } = useAuditQueue({ limit: PAGE_SIZE, beforeId, ...filterParams });
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -1491,6 +1541,14 @@ export default function AuditQueuePage() {
             onDismiss={() => setRecent([])}
           />
         )}
+
+        <div className="flex flex-wrap items-end gap-3 text-xs">
+          <ReviewSortSelect
+            id="edge-sort"
+            value={sortFilter}
+            onChange={(sort) => updateFilters({ sort: sort === "confidence" ? "" : sort })}
+          />
+        </div>
 
         {(entries.length > 0 || hasActiveFilters) && (
           <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">

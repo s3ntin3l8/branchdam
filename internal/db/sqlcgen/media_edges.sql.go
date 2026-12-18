@@ -164,15 +164,21 @@ func (q *Queries) ListAuditQueue(ctx context.Context, arg ListAuditQueueParams) 
 }
 
 const listAuditQueueDetailed = `-- name: ListAuditQueueDetailed :many
-WITH f(tier, resolver, relationship_type, min_confidence, review_source) AS (
+WITH f(tier, resolver, relationship_type, min_confidence, review_source, sort) AS (
   SELECT CAST(?3 AS INTEGER) AS tier,
          CAST(?4 AS TEXT) AS resolver,
          CAST(?5 AS TEXT) AS relationship_type,
          CAST(?6 AS REAL) AS min_confidence,
-         CAST(?7 AS TEXT) AS review_source
+         CAST(?7 AS TEXT) AS review_source,
+         CAST(?8 AS TEXT) AS sort
 ),
-cursor(cd, id) AS (
-  SELECT confidence, id FROM media_edges WHERE id = CAST(?2 AS INTEGER)
+cursor(cd, id, dl) AS (
+  SELECT m.confidence AS cd, m.id AS id,
+         abs(cs.captured_at_corrected_unix - ct.captured_at_corrected_unix) AS dl
+  FROM media_edges m
+  JOIN media_nodes cs ON cs.id = m.source_node_id
+  JOIN media_nodes ct ON ct.id = m.target_node_id
+  WHERE m.id = CAST(?2 AS INTEGER)
 ),
 total_rows AS (
   SELECT COUNT(*) AS n
@@ -207,9 +213,26 @@ WHERE ((f.review_source IS NULL AND e.review_state = 'NEEDS_REVIEW')
   AND (f.resolver IS NULL OR e.resolver = f.resolver)
   AND (f.relationship_type IS NULL OR e.relationship_type = f.relationship_type)
   AND (f.min_confidence IS NULL OR e.confidence >= f.min_confidence)
-  AND (CAST(?2 AS INTEGER) = 0 OR e.confidence < (SELECT cd FROM cursor)
-       OR (e.confidence = (SELECT cd FROM cursor) AND e.id > (SELECT id FROM cursor)))
-ORDER BY e.confidence DESC, e.id ASC
+  AND (CAST(?2 AS INTEGER) = 0
+       OR (f.sort <> 'delta'
+           AND (e.confidence < (SELECT cd FROM cursor)
+                OR (e.confidence = (SELECT cd FROM cursor) AND e.id > (SELECT id FROM cursor))))
+       OR (f.sort = 'delta'
+           AND (((SELECT dl FROM cursor) IS NOT NULL
+                 AND (abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) IS NULL
+                      OR abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) > (SELECT dl FROM cursor)
+                      OR (abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) = (SELECT dl FROM cursor)
+                          AND e.id > (SELECT id FROM cursor))))
+                OR ((SELECT dl FROM cursor) IS NULL
+                    AND abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) IS NULL
+                    AND e.id > (SELECT id FROM cursor)))))
+ORDER BY CASE WHEN f.sort = 'delta'
+              THEN abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) IS NULL
+              ELSE 0 END ASC,
+         CASE WHEN f.sort = 'delta'
+              THEN abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix)
+              ELSE -e.confidence END ASC,
+         e.id ASC
 LIMIT ?1
 `
 
@@ -221,6 +244,7 @@ type ListAuditQueueDetailedParams struct {
 	RelationshipType sql.NullString
 	MinConfidence    sql.NullFloat64
 	ReviewSource     sql.NullString
+	Sort             string
 }
 
 type ListAuditQueueDetailedRow struct {
@@ -279,7 +303,9 @@ type ListAuditQueueDetailedRow struct {
 // what the list shows. It ignores the cursor, so total is the same on
 // every page (see below for the filters it does apply).
 //
-// The cursor (confidence, id) is resolved in a CTE first, then the main
+// The cursor names one edge; its sort key is read from that row, so the
+// keyset is (capture gap, id) for sort=delta and (confidence, id) otherwise.
+// It is resolved in a CTE first, then the main
 // query references it, rather than inlining `SELECT confidence, id FROM
 // media_edges WHERE id = ...` as a subquery at each of its two use sites
 // below -- clearer to read and cheaper to plan than repeating the same
@@ -297,6 +323,15 @@ type ListAuditQueueDetailedRow struct {
 // that source (an assistant confirm is CONFIRMED, so it has left
 // NEEDS_REVIEW) instead of the NEEDS_REVIEW queue. When it is NULL the
 // queue predicate is unchanged.
+//
+// sort picks the order: anything but 'delta' is the default (confidence
+// DESC, id ASC); 'delta' is the capture-time gap between the two endpoints,
+// abs(source - target) of captured_at_corrected_unix, ascending, edges with
+// no gap (either endpoint undated) last, id ASC as the tie-break. The cursor
+// row's own sort key is looked up in the cursor CTE, so beforeId still names
+// one edge and the keyset is (sort key, id) for the chosen sort. The
+// gap expression is spelled out each time: SQLite has no lateral join to
+// name it once.
 func (q *Queries) ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueueDetailedParams) ([]ListAuditQueueDetailedRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAuditQueueDetailed,
 		arg.Limit,
@@ -306,6 +341,7 @@ func (q *Queries) ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueue
 		arg.RelationshipType,
 		arg.MinConfidence,
 		arg.ReviewSource,
+		arg.Sort,
 	)
 	if err != nil {
 		return nil, err
