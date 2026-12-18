@@ -210,6 +210,47 @@ describe("justifiedLayout with an expanded tile", () => {
   });
 });
 
+describe("justifiedLayout with an anchor", () => {
+  const T = 145;
+  const width = 2520;
+  const shapes = [16 / 9, 9 / 16, 4 / 3];
+  const items = Array.from({ length: 90 }, (_, i) => ({ aspect: shapes[(i * 7 + (i % 5)) % 3] }));
+  const place = (rows: LayoutTile[][], index: number) => {
+    const row = rows.find((r) => r.some((t) => t.index === index))!;
+    let x = 0;
+    for (const t of row) {
+      if (t.index === index) return { x: t.left ?? x, width: t.width };
+      x += t.width + GAP;
+    }
+    throw new Error("unreachable");
+  };
+
+  it("opens a tile over where it was after another tile's band", () => {
+    for (const first of [3, 20, 41]) {
+      const rows = justifiedLayout(items, width, T, GAP, first);
+      const bandRow = rows.findIndex((r) => r.some((t) => t.index === first));
+      let checked = 0;
+      for (const t of rows.slice(bandRow + 1).flat()) {
+        const was = place(rows, t.index);
+        const switched = justifiedLayout(items, width, T, GAP, t.index, was.x);
+        const tile = switched.flat().find((n) => n.index === t.index)!;
+        const centre = was.x + was.width / 2;
+        expect(tile.left!).toBeLessThanOrEqual(centre);
+        expect(tile.left! + tile.width).toBeGreaterThanOrEqual(centre);
+        expect(switched.flat().map((n) => n.index).sort((a, b) => a - b)).toEqual(items.map((_, i) => i));
+        checked++;
+      }
+      expect(checked).toBeGreaterThan(20);
+    }
+  });
+
+  it("is unchanged without an anchor", () => {
+    for (const i of [0, 5, 44, 89]) {
+      expect(justifiedLayout(items, width, T, GAP, i, undefined)).toEqual(justifiedLayout(items, width, T, GAP, i));
+    }
+  });
+});
+
 describe("squareLayout with an expanded tile", () => {
   const places = (row: LayoutTile[]) => row.map((t) => [t.index, t.left, t.top, t.width]);
 

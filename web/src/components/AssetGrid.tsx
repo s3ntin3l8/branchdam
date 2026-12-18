@@ -82,7 +82,7 @@ export default function AssetGrid({
   const size = useGridSize(gridRef);
   const [range, updateRange] = useViewRange(gridRef);
   const [stickyTop, setStickyTop] = useState(0);
-  const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
+  const [expandedId, setExpandedId, anchor] = useExpandedId(gridRef, selectedIds, selectAllMatching);
   const indexById = useMemo(() => new Map(assets.map((a, i) => [a.id, i])), [assets]);
   const found = expandedId === null ? -1 : (indexById.get(expandedId) ?? -1);
   // Gone from the list.
@@ -90,7 +90,7 @@ export default function AssetGrid({
   const expandedIndex = found < 0 ? undefined : found;
 
   const place = useCallback(
-    (expanded: number | undefined) => {
+    (expanded: number | undefined, anchorX?: number) => {
     const rows = size.small
       ? squareLayout(assets.length, size.width, SMALL_SCREEN_COLUMNS, GAP, expanded)
       : justifiedLayout(
@@ -99,6 +99,7 @@ export default function AssetGrid({
           rowHeight,
           GAP,
           expanded,
+          anchorX,
         );
     const placed: { top: number; tiles: LayoutTile[] }[] = [];
     let height = 0;
@@ -110,7 +111,8 @@ export default function AssetGrid({
     },
     [assets, size, rowHeight],
   );
-  const layout = useMemo(() => place(expandedIndex), [place, expandedIndex]);
+  const anchorX = anchor?.x;
+  const layout = useMemo(() => place(expandedIndex, anchorX), [place, expandedIndex, anchorX]);
   // Back shows the list with nothing expanded, so the position is saved in
   // that layout's pixels.
   const open = expandedIndex !== undefined;
@@ -240,7 +242,7 @@ export default function AssetGrid({
     onLoadMore: busy || loadFailed ? undefined : onLoadMore,
   });
 
-  const expansion = useExpandedTile({ gridRef, expandedId, setExpandedId, stickyTop, onOpen });
+  const expansion = useExpandedTile({ gridRef, expandedId, setExpandedId, anchor, stickyTop, onOpen });
 
   const someSelected = selectAllMatching || selectedIds.size > 0;
   const inWindow = (row: (typeof layout.rows)[number]) =>

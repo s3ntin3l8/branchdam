@@ -100,7 +100,7 @@ export default function AssetSectionGrid({
   const [aspect, setAspect] = useState<number | undefined>(() => savedAnchors.get(restoreKey)?.aspect);
   if (aspect === undefined && assets.size > 0) setAspect(averageAspect(assets.values()));
 
-  const [expandedId, setExpandedId] = useExpandedId(selectedIds, selectAllMatching);
+  const [expandedId, setExpandedId, anchor] = useExpandedId(gridRef, selectedIds, selectAllMatching);
   const positionById = useMemo(() => new Map(Array.from(assets, ([at, a]) => [a.id, at])), [assets]);
   // Where the expanded asset is: its section and place in it.
   let openKey: string | undefined;
@@ -131,9 +131,9 @@ export default function AssetSectionGrid({
           smallColumns: SMALL_SCREEN_COLUMNS,
         },
         cache,
-        openKey === undefined ? undefined : { key: openKey, index: openIndex },
+        openKey === undefined ? undefined : { key: openKey, index: openIndex, x: anchor?.x },
       ),
-    [groups, assets, size.width, size.small, rowHeight, aspect, cache, openKey, openIndex],
+    [groups, assets, size.width, size.small, rowHeight, aspect, cache, openKey, openIndex, anchor?.x],
   );
 
   const shownBoxes = useRef<SectionBox[]>([]);
@@ -360,6 +360,7 @@ export default function AssetSectionGrid({
     gridRef,
     expandedId,
     setExpandedId,
+    anchor,
     stickyTop,
     headerHeight: SECTION_HEADER_HEIGHT,
     onOpen,

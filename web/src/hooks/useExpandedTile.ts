@@ -11,23 +11,58 @@ import { stickyHeight } from "./useGridWindow";
 const SETTLE_MS = 1000;
 const MOVE_MS = 200;
 
+// Where the tile that took over from another expanded one was on screen: its
+// x in the grid and the viewport y of its top. The preview opens there.
+export interface ExpandedAnchor {
+  id: number;
+  x: number;
+  viewportTop: number;
+}
+
 // useExpandedId holds the expanded asset. It is not saved, and selecting
-// anything closes it.
-export function useExpandedId(selectedIds: Set<number>, selectAllMatching: boolean) {
+// anything closes it. Moving the expansion from one tile to another also takes
+// the new tile's place on screen, before the layout changes it; that anchor
+// belongs to the tile it was taken for and goes when it closes.
+export function useExpandedId(
+  gridRef: RefObject<HTMLDivElement | null>,
+  selectedIds: Set<number>,
+  selectAllMatching: boolean,
+) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState<ExpandedAnchor | null>(null);
   const [selection, setSelection] = useState({ selectedIds, selectAllMatching });
   if (selection.selectedIds !== selectedIds || selection.selectAllMatching !== selectAllMatching) {
     setSelection({ selectedIds, selectAllMatching });
     const added = [...selectedIds].some((id) => !selection.selectedIds.has(id));
-    if (added || (selectAllMatching && !selection.selectAllMatching)) setExpandedId(null);
+    if (added || (selectAllMatching && !selection.selectAllMatching)) {
+      setExpandedId(null);
+      setAnchor(null);
+    }
   }
-  return [expandedId, setExpandedId] as const;
+  const expand = (id: number | null) => {
+    let taken: ExpandedAnchor | null = null;
+    const grid = gridRef.current;
+    // Only from another open tile: from a closed grid the tile is where the
+    // closed layout has it.
+    if (id !== null && expandedId !== null && id !== expandedId && grid) {
+      const tile = grid.querySelector<HTMLElement>(`[data-tile="${id}"]`);
+      if (tile) {
+        const place = placeInGrid(grid, tile);
+        taken = { id, x: place.x, viewportTop: grid.getBoundingClientRect().top + place.y };
+      }
+    }
+    setAnchor(taken);
+    setExpandedId(id);
+  };
+  return [expandedId, expand, anchor?.id === expandedId ? anchor : undefined] as const;
 }
 
 interface ExpandedTileOptions {
   gridRef: RefObject<HTMLDivElement | null>;
   expandedId: number | null;
   setExpandedId: (id: number | null) => void;
+  // Where the expanded tile was on screen before it took over from another.
+  anchor?: ExpandedAnchor;
   // What the sticky bars cover, and what else sticks below them.
   stickyTop: number;
   headerHeight?: number;
@@ -40,6 +75,7 @@ export function useExpandedTile({
   gridRef,
   expandedId,
   setExpandedId,
+  anchor,
   stickyTop,
   headerHeight = 0,
   onOpen,
@@ -99,8 +135,9 @@ export function useExpandedTile({
     const grid = gridRef.current;
     if (expandedId === null) revealed.current = null;
     if (!grid || expandedId === null) return;
-    if (revealed.current?.id !== expandedId) revealed.current = { id: expandedId, until: performance.now() + SETTLE_MS };
-    else if (performance.now() > revealed.current.until) return;
+    const opening = revealed.current?.id !== expandedId;
+    if (opening) revealed.current = { id: expandedId, until: performance.now() + SETTLE_MS };
+    else if (performance.now() > revealed.current!.until) return;
     const tile =
       grid.querySelector<HTMLElement>("[data-tile][data-expanded]") ??
       grid.querySelector<HTMLElement>(`[data-tile="${expandedId}"]`);
@@ -112,11 +149,17 @@ export function useExpandedTile({
         ? { top: 0, bottom: window.innerHeight }
         : scroller.getBoundingClientRect();
     const top = grid.getBoundingClientRect().top + placeInGrid(grid, tile).y;
-    const by = revealDelta(
-      { top, height: parseFloat(tile.style.height) },
-      view.top + stickyHeight(grid) + headerHeight,
-      view.bottom,
-    );
+    // Opening over another tile: the top goes where the clicked tile's was.
+    // `top` is read after the sectioned grid has kept what is on screen where
+    // it was, so a height change above is not corrected twice.
+    const shift = opening && anchor?.id === expandedId ? top - anchor.viewportTop : 0;
+    const by =
+      shift +
+      revealDelta(
+        { top: top - shift, height: parseFloat(tile.style.height) },
+        view.top + stickyHeight(grid) + headerHeight,
+        view.bottom,
+      );
     if (Math.abs(by) >= 1) scroller.scrollBy?.({ top: by, behavior: reducedMotion ? "instant" : "smooth" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening, and on a change of the bars
   }, [expandedId, stickyTop]);

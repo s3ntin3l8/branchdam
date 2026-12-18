@@ -675,3 +675,44 @@ describe("AssetListPage person sections", () => {
     expect(await within(screen.getByRole("combobox", { name: "Sections" })).findByRole("option", { name: "Person" })).toBeInTheDocument();
   });
 });
+
+describe("a preview switched to within a section", () => {
+  it("opens where its tile was on screen and scrolls by the change of its top", async () => {
+    window.localStorage.setItem("branchdam.assetList.rowHeight", "100");
+    library([{ key: "2026-06", count: 40 }]);
+    layOut();
+    const scrollBy = vi.fn();
+    document.documentElement.scrollBy = scrollBy as unknown as typeof document.documentElement.scrollBy;
+    try {
+      renderPage("/assets?view=grid&sections=month");
+      await tileLink("photo1.jpg");
+      const tileOf = (id: number) => screen.getByRole("link", { name: `photo${id}.jpg` }).closest<HTMLElement>('[data-testid="asset-tile"]')!;
+      const at = (id: number) => {
+        const el = tileOf(id);
+        const rowEl = el.closest<HTMLElement>('[role="row"]')!;
+        return {
+          x: parseFloat(el.style.left) || 0,
+          y: parseFloat(rowEl.style.top) + (parseFloat(el.style.top) || 0),
+          width: parseFloat(el.style.width),
+        };
+      };
+      fireEvent.click(screen.getByRole("link", { name: "photo2.jpg" }), { detail: 1 });
+      for (const id of [14, 20]) {
+        const was = at(id);
+        const onScreen = was.y - scroller().scrollTop;
+        scrollBy.mockClear();
+        fireEvent.click(screen.getByRole("link", { name: `photo${id}.jpg` }), { detail: 1 });
+        expect(tileOf(id)).toHaveAttribute("data-expanded");
+        const left = parseFloat(tileOf(id).style.left);
+        expect(left).toBeLessThanOrEqual(was.x + was.width / 2);
+        expect(left + parseFloat(tileOf(id).style.width)).toBeGreaterThanOrEqual(was.x + was.width / 2);
+        // Wherever the section's own anchoring left it, the scroll that
+        // follows brings its top to where the clicked tile's was on screen.
+        const by = scrollBy.mock.calls.reduce((sum, [arg]) => sum + (arg as { top: number }).top, 0);
+        expect(at(id).y - scroller().scrollTop - by).toBeCloseTo(onScreen, 1);
+      }
+    } finally {
+      Reflect.deleteProperty(document.documentElement, "scrollBy");
+    }
+  });
+});

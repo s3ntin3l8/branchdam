@@ -91,6 +91,12 @@
       "tags": ["check", "audit"]
     },
     {
+      "name": "assets-grid-expanded-switch",
+      "path": "/assets?view=grid",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"]
+    },
+    {
       "name": "assets-grid-mobile-expanded",
       "path": "/assets?view=grid",
       "viewports": ["phone"],
