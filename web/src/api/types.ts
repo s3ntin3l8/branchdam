@@ -362,6 +362,13 @@ export interface LLMTestResult {
   error?: string;
 }
 
+// GET /api/v1/llm/models: the ids the saved endpoint lists. On failure (LLM
+// off, no URL, endpoint down) models is empty and error says why.
+export interface LLMModelsResult {
+  models: string[];
+  error?: string;
+}
+
 // One recognised on-screen line at a moment in the asset
 // (GET /api/v1/assets/{id}/ocr, docs/ocr.md). frameMs is 0 for a still.
 export interface OcrLine {

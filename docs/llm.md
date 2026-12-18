@@ -147,6 +147,7 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 | `POST /api/v1/assets/{id}/transcript/summary` | Re-queues it (also after a removal or a final failure). Admin. |
 | `GET /api/v1/llm/status` | `enabled`, `summariesEnabled`, `configured`, `reachable`, `model`, `host`, `privateEndpoint`, and the `summarized`/`backlog`/`failed` counts for the current model. `reachable` reuses the last health check for the same URL and key for 30 seconds. Admin. |
 | `POST /api/v1/llm/test` | Settings' "Test connection": the health check (`GET /v1/models`) with the saved values. Admin. |
+| `GET /api/v1/llm/models` | The model ids the saved endpoint lists (`GET /v1/models`), for Settings' model dropdown. Answers 200 with an `error` and no models when the LLM is off, no URL is set or the endpoint fails. Admin. |
 
 `GET /api/v1/assets/{id}/enrichment` reports an asset's `summary` state next to the other
 enrichments (see [transcription.md](transcription.md#per-asset-status)); it waits for a

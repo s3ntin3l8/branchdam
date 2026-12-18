@@ -205,9 +205,20 @@ export function usePutSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: import("../api/types").PutSettingsRequest) => api.putSettings(input),
-    onSuccess: () => invalidateSettingsQueries(queryClient),
+    onSuccess: (_data, input) => {
+      invalidateSettingsQueries(queryClient);
+      // The model list is read from the saved endpoint, key and on/off
+      // switch, so a save or revert of any of them makes it stale.
+      const keys = [...Object.keys(input.set ?? {}), ...(input.unset ?? [])];
+      if (keys.some((k) => LLM_ENDPOINT_KEYS.includes(k))) {
+        void queryClient.invalidateQueries({ queryKey: LLM_MODELS_QUERY_KEY });
+      }
+    },
   });
 }
+
+export const LLM_MODELS_QUERY_KEY = ["llm-models"] as const;
+const LLM_ENDPOINT_KEYS = ["llm.baseUrl", "llm.apiKey", "llm.enabled"];
 
 export function useSetCaptureClockOffset(assetId: number) {
   const queryClient = useQueryClient();

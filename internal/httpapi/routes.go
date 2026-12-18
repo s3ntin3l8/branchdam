@@ -138,6 +138,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/assets/{id}/transcript/summary", s.handleRequeueTranscriptSummary)
 	huma.Get(api, "/api/v1/llm/status", s.handleLLMStatus)
 	huma.Post(api, "/api/v1/llm/test", s.handleLLMTest)
+	huma.Get(api, "/api/v1/llm/models", s.handleLLMModels)
 	huma.Get(api, "/api/v1/ocr/status", s.handleOcrStatus)
 	huma.Get(api, "/api/v1/faces/clusters", s.handleListFaceClusters)
 	huma.Get(api, "/api/v1/faces/clusters/{id}", s.handleFaceClusterAppearances)

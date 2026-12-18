@@ -27,6 +27,7 @@ import ThumbnailStatusCard from "../components/settings/ThumbnailStatusCard";
 import ThumbnailLutsCard from "../components/settings/ThumbnailLutsCard";
 import RepathCard from "../components/settings/RepathCard";
 import { NamingTemplateBuilder } from "../components/settings/NamingTemplateBuilder";
+import { LlmModelField } from "../components/settings/LlmModelField";
 import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
 import { useConfig, usePutSettings, useSettings } from "../hooks/queries";
 import Dialog from "../components/Dialog";
@@ -125,6 +126,9 @@ function renderInput(field: SettingsField, draft: unknown, onChange: (value: unk
     // Keyed by the saved value: a save remounts it, so the custom input
     // closes when the stored model is a curated one.
     return <SmartSearchModelField key={String(field.value ?? "")} value={draft as string} onChange={onChange} />;
+  }
+  if (field.key === "llm.model") {
+    return <LlmModelField key={String(field.value ?? "")} value={draft as string} onChange={onChange} />;
   }
   const options = SELECT_OPTIONS[field.key];
   if (options) {

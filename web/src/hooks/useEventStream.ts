@@ -144,6 +144,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         void queryClient.invalidateQueries({ queryKey: ["transcribe-status"] });
         void queryClient.invalidateQueries({ queryKey: ["asset-transcript"] });
         void queryClient.invalidateQueries({ queryKey: ["llm-status"] });
+        void queryClient.invalidateQueries({ queryKey: ["llm-models"] });
         void queryClient.invalidateQueries({ queryKey: ["ocr-status"] });
         void queryClient.invalidateQueries({ queryKey: ["thumbnail-status"] });
         void queryClient.invalidateQueries({ queryKey: ["asset-ocr"] });
