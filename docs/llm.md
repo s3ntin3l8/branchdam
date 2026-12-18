@@ -94,6 +94,10 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 - The reply must be one JSON object. A reply wrapped in a code fence or in
   prose is tolerated by stripping the fence or taking the outermost `{...}`;
   anything else records `FAILED`.
+- With `llm.summaries.concurrency` above 1, that many transcripts are in
+  flight at once. The chunks of one transcript stay sequential, and each
+  result is still its own short database transaction. If the endpoint is
+  busy or unavailable, the pass ends and the in-flight calls record nothing.
 - A transcript gets up to 3 attempts for the same transcript stamp and model;
   after the third `FAILED` attempt it is not tried again. Changing `llm.baseUrl`,
   `llm.model`, or the API key state resets `FAILED` items' `attempts` to `0` at
@@ -166,6 +170,7 @@ are the defaults underneath ([configuration.md](configuration.md#llm)).
 | `llm.model` | empty | Chat model name |
 | `llm.apiKey` | empty | Optional; secret, stored encrypted with `secrets.Box`, never returned |
 | `llm.summaries.enabled` | off | Transcript summaries and chapters |
+| `llm.summaries.concurrency` | 1 | Summary requests sent at once (1-8). Raise it only if the server runs several requests in parallel (LM Studio's parallel slots, llama.cpp slots, vLLM batching, a queueing proxy); 1 sends one at a time. Read at the start of each pass, so a change applies from the next one |
 
 The status card under the group shows where data goes (`host`), what is sent
 and never sent, the private-network warning, Test connection and the summary

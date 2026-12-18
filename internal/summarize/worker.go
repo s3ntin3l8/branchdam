@@ -245,20 +245,12 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if len(rows) == 0 {
 			return stats, nil
 		}
-		for _, row := range rows {
-			outcome, err := w.process(ctx, chat, cfg, row)
-			if errors.Is(err, errConfigChanged) {
-				return stats, nil
-			}
-			if err != nil {
-				return stats, err
-			}
-			switch outcome {
-			case "DONE":
-				stats.Done++
-			case "FAILED":
-				stats.Failed++
-			}
+		configStop, err := w.runBatch(ctx, chat, cfg, rows, &stats)
+		if err != nil {
+			return stats, err
+		}
+		if configStop {
+			return stats, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return stats, err
@@ -268,6 +260,76 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			return stats, nil
 		}
 	}
+}
+
+// runBatch processes one batch of candidates, up to cfg.SummaryConcurrency
+// transcripts at once (the chunks of one transcript stay sequential inside
+// process). The first stop reason ends the batch: no new candidate starts and
+// the ones in flight are cancelled. errConfigChanged stops the pass quietly:
+// configStop is true and Run returns without listing another batch; any other
+// error is returned. With concurrency 1 the candidates run
+// one after another, exactly as before.
+func (w *Worker) runBatch(ctx context.Context, chat Chatter, cfg llm.Config, rows []sqlcgen.ListSummaryCandidatesRow, stats *Stats) (configStop bool, err error) {
+	conc := cfg.SummaryConcurrency
+	if conc < 1 {
+		conc = 1
+	}
+	if conc > 8 {
+		conc = 8
+	}
+	bctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu       sync.Mutex
+		stopped  bool
+		cfgStop  bool
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	sem := make(chan struct{}, conc)
+dispatch:
+	for _, row := range rows {
+		select {
+		case sem <- struct{}{}:
+		case <-bctx.Done():
+			break dispatch
+		}
+		mu.Lock()
+		halt := stopped
+		mu.Unlock()
+		if halt {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			outcome, err := w.process(bctx, chat, cfg, row)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if !stopped {
+					stopped = true
+					if errors.Is(err, errConfigChanged) {
+						cfgStop = true
+					} else {
+						firstErr = err
+					}
+					cancel()
+				}
+				return
+			}
+			switch outcome {
+			case "DONE":
+				stats.Done++
+			case "FAILED":
+				stats.Failed++
+			}
+		}()
+	}
+	wg.Wait()
+	return cfgStop, firstErr
 }
 
 // sameEndpoint reports whether the live config still allows summaries and

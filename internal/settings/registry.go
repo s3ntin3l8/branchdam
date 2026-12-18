@@ -1221,6 +1221,23 @@ var llmFields = []Field{
 		Editable: true,
 		Doc:      "Write a generated summary and chapters for each transcript (needs Enable LLM). Off by default.",
 	},
+	{
+		Key:   "llm.summaries.concurrency",
+		Type:  KindInt,
+		Label: "Summary concurrency",
+		Group: "LLM",
+		Apply: ApplyLive,
+		Get: func(cfg *config.Config) any {
+			if cfg.LLM.Summaries.Concurrency < 1 {
+				return 1
+			}
+			return cfg.LLM.Summaries.Concurrency
+		},
+		Set:      func(cfg *config.Config, v any) error { cfg.LLM.Summaries.Concurrency = v.(int); return nil },
+		Validate: summaryConcurrency,
+		Editable: true,
+		Doc:      "Summary requests sent to the LLM endpoint at once. Raise it only if the server runs several requests in parallel (for example LM Studio's parallel slots or a queueing proxy); 1 sends one at a time.",
+	},
 }
 
 // validateLLMModel accepts an empty model (unset) or a model name without

@@ -74,6 +74,9 @@ type Config struct {
 	Model            string
 	APIKey           string
 	SummariesEnabled bool
+	// SummaryConcurrency is how many transcripts the summary worker sends
+	// at once (1-8; below 1 means 1).
+	SummaryConcurrency int
 }
 
 // FromConfig reads the LLM settings out of the effective config (nil gives
@@ -85,6 +88,7 @@ func FromConfig(c *config.Config) Config {
 	return Config{
 		Enabled: c.LLM.Enabled, BaseURL: c.LLM.BaseURL, Model: c.LLM.Model,
 		APIKey: c.LLM.APIKey, SummariesEnabled: c.LLM.Summaries.Enabled,
+		SummaryConcurrency: c.LLM.Summaries.Concurrency,
 	}
 }
 

@@ -247,6 +247,10 @@ type LLMSummaries struct {
 	// Enabled turns the summary worker on (default false); it also needs
 	// LLM.Enabled.
 	Enabled bool `yaml:"enabled"`
+	// Concurrency is how many transcripts are summarised at once (1-8,
+	// default 1; missing or 0 means 1). Raise it only for a server that
+	// runs several requests in parallel.
+	Concurrency int `yaml:"concurrency"`
 }
 
 // OCR configures on-screen text recognition (internal/ocr, docs/ocr.md).

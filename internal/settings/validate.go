@@ -45,6 +45,18 @@ func previewClipWorkers(v any) error {
 	return nil
 }
 
+// summaryConcurrency accepts 1-8 transcripts summarised at once.
+func summaryConcurrency(v any) error {
+	i, ok := v.(int)
+	if !ok {
+		return fmt.Errorf("must be an integer")
+	}
+	if i < 1 || i > 8 {
+		return fmt.Errorf("must be between 1 and 8")
+	}
+	return nil
+}
+
 func positiveInt(v any) error {
 	i, ok := v.(int)
 	if !ok {
