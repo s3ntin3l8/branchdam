@@ -2300,6 +2300,36 @@ func TestAuditQueueHidesTrashedAndArchivedEnds(t *testing.T) {
 		t.Fatalf("after restore queue = %+v, want edge %d back, total 3", got, trashedEdge)
 	}
 	_ = archivedEdge
+	edge, err := database.Reader.GetMediaEdge(context.Background(), trashedEdge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := edge.ReviewState
+	if state != "NEEDS_REVIEW" {
+		t.Errorf("review_state after hide/restore = %q, want NEEDS_REVIEW", state)
+	}
+}
+
+func TestAuditQueueAssistantViewHidesTrashedAndArchivedEnds(t *testing.T) {
+	srv, database := fullTestServer(t)
+	locID := seedAuditLocation(t, database)
+
+	_, _, liveEdge := seedAuditQueueEntry(t, database, locID, 0.9, 2, "assist")
+	trashedParent, _, trashedEdge := seedAuditQueueEntry(t, database, locID, 0.8, 2, "assist")
+	_, archivedChild, archivedEdge := seedAuditQueueEntry(t, database, locID, 0.7, 2, "assist")
+	for _, id := range []int64{liveEdge, trashedEdge, archivedEdge} {
+		if _, err := database.ExecInTx(context.Background(),
+			`UPDATE media_edges SET review_state = 'CONFIRMED', review_source = 'assistant', reviewed_at = unixepoch() WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAuditNodeLifecycle(t, database, trashedParent, "TRASHED")
+	setAuditNodeLifecycle(t, database, archivedChild, "ARCHIVED")
+
+	got := getAuditHide(t, srv, "/api/v1/edges/audit?reviewSource=assistant")
+	if got.Total != 1 || len(got.Entries) != 1 || got.Entries[0].ID != liveEdge {
+		t.Fatalf("assistant view = %+v, want only edge %d, total 1", got, liveEdge)
+	}
 }
 
 func TestAuditQueueKeysetPagingSkipsHiddenEdges(t *testing.T) {
