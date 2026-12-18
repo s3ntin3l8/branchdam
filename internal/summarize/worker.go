@@ -245,8 +245,12 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if len(rows) == 0 {
 			return stats, nil
 		}
-		if err := w.runBatch(ctx, chat, cfg, rows, &stats); err != nil {
+		configStop, err := w.runBatch(ctx, chat, cfg, rows, &stats)
+		if err != nil {
 			return stats, err
+		}
+		if configStop {
+			return stats, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return stats, err
@@ -261,19 +265,24 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 // runBatch processes one batch of candidates, up to cfg.SummaryConcurrency
 // transcripts at once (the chunks of one transcript stay sequential inside
 // process). The first stop reason ends the batch: no new candidate starts and
-// the ones in flight are cancelled. errConfigChanged stops the pass quietly
-// (nil); any other error is returned. With concurrency 1 the candidates run
+// the ones in flight are cancelled. errConfigChanged stops the pass quietly:
+// configStop is true and Run returns without listing another batch; any other
+// error is returned. With concurrency 1 the candidates run
 // one after another, exactly as before.
-func (w *Worker) runBatch(ctx context.Context, chat Chatter, cfg llm.Config, rows []sqlcgen.ListSummaryCandidatesRow, stats *Stats) error {
+func (w *Worker) runBatch(ctx context.Context, chat Chatter, cfg llm.Config, rows []sqlcgen.ListSummaryCandidatesRow, stats *Stats) (configStop bool, err error) {
 	conc := cfg.SummaryConcurrency
 	if conc < 1 {
 		conc = 1
+	}
+	if conc > 8 {
+		conc = 8
 	}
 	bctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
 		mu       sync.Mutex
 		stopped  bool
+		cfgStop  bool
 		firstErr error
 		wg       sync.WaitGroup
 	)
@@ -302,7 +311,9 @@ dispatch:
 			if err != nil {
 				if !stopped {
 					stopped = true
-					if !errors.Is(err, errConfigChanged) {
+					if errors.Is(err, errConfigChanged) {
+						cfgStop = true
+					} else {
 						firstErr = err
 					}
 					cancel()
@@ -318,7 +329,7 @@ dispatch:
 		}()
 	}
 	wg.Wait()
-	return firstErr
+	return cfgStop, firstErr
 }
 
 // sameEndpoint reports whether the live config still allows summaries and

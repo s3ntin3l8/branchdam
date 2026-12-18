@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -912,6 +913,38 @@ func TestWorkerConfigChangeStopsConcurrentPass(t *testing.T) {
 		if _, ok := e.summary(id); ok {
 			t.Errorf("node %d: summary written after the switch went off", id)
 		}
+	}
+}
+
+// A config stop ends the whole pass: later batches are never listed or
+// processed, even if the switch reads as on again.
+func TestWorkerConfigChangeStopsLaterBatches(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 3; i++ {
+		e.transcribed(fmt.Sprintf("/srv/archive/c%d.mp4", i))
+	}
+	g := newGateChat()
+	close(g.release)
+	var trip atomic.Bool
+	g.onChat = func(n int) error {
+		if n == 1 {
+			trip.Store(true)
+		}
+		return nil
+	}
+	cfgFn := func() llm.Config {
+		c := e.config()
+		if trip.CompareAndSwap(true, false) {
+			c.SummariesEnabled = false // read once: the post-call check
+		}
+		return c
+	}
+	w := NewWorker(e.db, cfgFn, nil, WithBatchSize(1), WithChatter(func(llm.Config) Chatter { return g }))
+	if _, err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run = %v, want nil", err)
+	}
+	if g.count != 1 {
+		t.Errorf("%d chat calls, want 1 (no later batch after the config stop)", g.count)
 	}
 }
 
