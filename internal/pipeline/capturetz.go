@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
@@ -143,13 +144,35 @@ func ResolveCaptureZone(r *Result, zs ZoneSettings, in ZoneInput) {
 	r.CaptureTZ, r.CaptureTZSource = name, source
 }
 
+// SidecarStatus says what a DJI .srt sidecar lookup found.
+type SidecarStatus int
+
+const (
+	// SidecarUnreadable: no usable evidence (not an mp4/mov, no sidecar, an
+	// unreadable file or a sidecar with no fix).
+	SidecarUnreadable SidecarStatus = iota
+	// SidecarValid: the sidecar carries a usable fix.
+	SidecarValid
+	// SidecarInvalidFix: the sidecar was read and its fix is (0, 0), the "no
+	// GPS lock" placeholder. That is evidence of no position, not a missing one.
+	SidecarInvalidFix
+)
+
 // SidecarGPS reads the first GPS fix of the DJI .srt telemetry sidecar beside
 // a video (same directory, same stem) through the Guard. It reports false when
 // the file is not an mp4/mov, has no such sidecar, or the sidecar carries no
-// fix. It does file I/O, so call it outside any database transaction.
+// usable fix (a 0, 0 fix counts as none). It does file I/O, so call it outside
+// any database transaction.
 func SidecarGPS(guard *storage.Guard, videoPath string) (lat, lon float64, ok bool) {
+	lat, lon, st := SidecarGPSStatus(guard, videoPath)
+	return lat, lon, st == SidecarValid
+}
+
+// SidecarGPSStatus is SidecarGPS that also tells a parsed 0, 0 fix apart from
+// an unreadable sidecar.
+func SidecarGPSStatus(guard *storage.Guard, videoPath string) (lat, lon float64, st SidecarStatus) {
 	if guard == nil || !isTelemetryVideoExt(filepath.Ext(videoPath)) {
-		return 0, 0, false
+		return 0, 0, SidecarUnreadable
 	}
 	stem := strings.TrimSuffix(videoPath, filepath.Ext(videoPath))
 	for _, ext := range []string{".srt", ".SRT", ".Srt"} {
@@ -158,19 +181,32 @@ func SidecarGPS(guard *storage.Guard, videoPath string) (lat, lon float64, ok bo
 			continue
 		}
 		pt, perr := djisrt.ParseFirstPoint(f)
-		_ = f.Close()
 		if perr != nil {
+			// ParseFirstPoint skips (0, 0) placeholders, so a sidecar whose
+			// only fixes are (0, 0) reports ErrNoGPSData too. Telemetry cues
+			// without a usable fix are a read "no fix", not a missing file.
+			invalid := false
 			if errors.Is(perr, djisrt.ErrNoGPSData) {
-				return 0, 0, false
+				if _, serr := f.Seek(0, io.SeekStart); serr == nil {
+					invalid, _ = djisrt.IsTelemetry(f)
+				}
+			}
+			_ = f.Close()
+			if invalid {
+				return 0, 0, SidecarInvalidFix
+			}
+			if errors.Is(perr, djisrt.ErrNoGPSData) {
+				return 0, 0, SidecarUnreadable
 			}
 			continue
 		}
+		_ = f.Close()
 		if !geo.Valid(pt.Latitude, pt.Longitude) {
-			return 0, 0, false
+			return 0, 0, SidecarInvalidFix
 		}
-		return pt.Latitude, pt.Longitude, true
+		return pt.Latitude, pt.Longitude, SidecarValid
 	}
-	return 0, 0, false
+	return 0, 0, SidecarUnreadable
 }
 
 // isTelemetryVideoExt limits sidecar telemetry pairing to MP4 and MOV, as the

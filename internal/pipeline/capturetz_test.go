@@ -189,6 +189,9 @@ func TestZeroZeroPositionIsIgnored(t *testing.T) {
 	if _, _, ok := SidecarGPS(guard, filepath.Join(root, "DJI_0003.MP4")); ok {
 		t.Error("0,0 sidecar fix accepted")
 	}
+	if _, _, st := SidecarGPSStatus(guard, filepath.Join(root, "DJI_0003.MP4")); st != SidecarInvalidFix {
+		t.Errorf("0,0 sidecar status = %v, want SidecarInvalidFix", st)
+	}
 
 	deps := ScanDeps{Guard: guard, CaptureZones: func() ZoneSettings { return ZoneSettings{Default: "Europe/Berlin"} }}
 	r := localResult(filepath.Join(root, "DJI_0003.MP4"))

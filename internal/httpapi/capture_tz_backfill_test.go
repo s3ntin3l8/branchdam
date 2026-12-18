@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tzbackfill"
 )
 
@@ -305,4 +308,59 @@ func TestCaptureTZBackfill_ZeroZeroPositionMovesToDefault(t *testing.T) {
 	src, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: pipeline.CaptureTZSourceMetadataKey})
 	require.NoError(t, err)
 	require.Equal(t, "default", src)
+}
+
+// A DJI clip whose only position is a 0, 0 .srt fix (no own GPS rows) and
+// that was stored as Etc/GMT/gps moves to the default zone: a parsed 0, 0 fix
+// is a read "no fix", unlike an unreadable sidecar, which keeps the zone.
+func TestCaptureTZBackfill_ZeroZeroSidecarMovesToDefault(t *testing.T) {
+	_, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	srt := "1\n00:00:00,000 --> 00:00:00,033\n<font size=\"28\">FrameCnt: 1, DiffTime: 33ms\n2025-01-05 10:00:00.000\n" +
+		"[iso: 100] [latitude: 0.0] [longitude: 0.0] [rel_alt: 6.500 abs_alt: 20.000] </font>\n"
+	vid := filepath.Join(root, "DJI_0003.MP4")
+	require.NoError(t, os.WriteFile(vid, []byte("x"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "DJI_0003.SRT"), []byte(srt), 0o644))
+	var locID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "tzsrt", RootPath: root, Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+	guard := storage.NewGuard([]storage.Location{{ID: locID, Name: "tzsrt", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	wall := time.Date(2026, 8, 9, 6, 1, 38, 0, time.UTC)
+	_, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{{
+		Path: vid, FileName: "DJI_0003.MP4", FileExt: "mp4", Size: 1, ModTime: wall, FastHash: "bbbbbbbbbbbbbbb2",
+		CapturedAt: &wall, CapturedAtSource: probe.CaptureSourceExifLocal,
+	}}, 0)
+	require.NoError(t, err)
+	node, err := database.Reader.GetLiveNodeByPath(ctx, vid)
+	require.NoError(t, err)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for k, v := range map[string]string{pipeline.CaptureTZMetadataKey: "Etc/GMT", pipeline.CaptureTZSourceMetadataKey: "gps"} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "internal", Key: k, Value: v}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	worker := tzbackfill.New(database, guard, func() pipeline.ZoneSettings { return pipeline.ZoneSettings{Default: "Europe/Berlin"} }, nil)
+	worker.Start(ctx)
+	t.Cleanup(worker.Wait)
+	jobID, err := worker.StartBackfill(ctx, 0)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		job, err := database.Reader.GetScanJob(ctx, jobID)
+		require.NoError(t, err)
+		return job.State == "COMPLETED"
+	}, 10*time.Second, 20*time.Millisecond)
+
+	node, err = database.Reader.GetLiveNodeByPath(ctx, vid)
+	require.NoError(t, err)
+	require.Equal(t, wall.Add(-2*time.Hour).Unix(), node.CapturedAtUnix.Int64)
+	zone, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: pipeline.CaptureTZMetadataKey})
+	require.NoError(t, err)
+	require.Equal(t, "Europe/Berlin", zone)
 }

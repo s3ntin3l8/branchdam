@@ -278,14 +278,15 @@ func (w *Worker) plan(zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfil
 	hasOwn := row.OwnLat != "" && row.OwnLon != "" && latErr == nil && lonErr == nil
 	if hasOwn && geo.Valid(lat, lon) {
 		in.Lat, in.Lon = &lat, &lon
-	} else if sl, so, ok := pipeline.SidecarGPS(w.guard, row.FilePath); ok {
+	} else if sl, so, st := pipeline.SidecarGPSStatus(w.guard, row.FilePath); st == pipeline.SidecarValid {
 		in.Lat, in.Lon = &sl, &so
-	} else if !hasOwn && row.AppliedTz != "" && row.AppliedTzSource == pipeline.CaptureTZGPS {
+	} else if !hasOwn && st != pipeline.SidecarInvalidFix && row.AppliedTz != "" && row.AppliedTzSource == pipeline.CaptureTZGPS {
 		// A previous run placed this node by its own position, and that
 		// evidence is unreadable now (a .srt on an offline drive, a MISSING
 		// file). The recorded zone is still the best answer: falling through
 		// to camera/default would rewrite a correct instant with a wrong one.
-		// A stored (0, 0) position is not evidence: it never decides a zone.
+		// A stored or sidecar (0, 0) position is not evidence of unreadability:
+		// it is a read "no fix", so it falls through to camera/default.
 		return change{row: row, keep: true}
 	}
 	zone, source := pipeline.ChooseCaptureZone(zs, in)
