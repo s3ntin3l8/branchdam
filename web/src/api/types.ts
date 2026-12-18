@@ -430,6 +430,18 @@ export interface ThumbnailStatus {
   previewClips: PreviewStateCounts;
 }
 
+// HashStatusFigures are one hash worker's done and backlog counts.
+export interface HashStatusFigures {
+  done: number;
+  backlog: number;
+}
+
+// ProcessingHashStatus is GET /api/v1/processing/hash-status.
+export interface ProcessingHashStatus {
+  hashBackfill: HashStatusFigures;
+  rehash: HashStatusFigures;
+}
+
 export interface LUTEntry {
   profile: string;
   label: string;
