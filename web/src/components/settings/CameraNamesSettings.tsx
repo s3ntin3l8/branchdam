@@ -176,7 +176,8 @@ export function CameraNamesSettings({
                 const rowError =
                   status?.kind === "error" && status.rawModel === row.rawModel ? status.message : null;
                 const label = `${row.make ? `${row.make} ` : ""}${row.rawModel}`;
-                const canReset = row.source === "user" ? !draft?.reset : Boolean(draft);
+                const canReset =
+                  row.source === "user" ? !draft?.reset : Boolean(draft) && nameOf(row) !== row.name;
                 return (
                   <tr key={`${row.make}\u0000${row.rawModel}`} className="align-top">
                     <td className="py-2 pr-3">{row.make}</td>
@@ -206,7 +207,7 @@ export function CameraNamesSettings({
                       )}
                     </td>
                     <td className="py-2 pl-3 text-right whitespace-nowrap">
-                      {row.source === "default" && !draft && (
+                      {row.source === "default" && nameOf(row) === row.name && !draft?.reset && (
                         <span className="mr-2 rounded border border-neutral-700/60 bg-neutral-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-neutral-300">
                           Default
                         </span>

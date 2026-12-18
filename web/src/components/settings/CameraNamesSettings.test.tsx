@@ -92,6 +92,18 @@ describe("CameraNamesSettings", () => {
     expect(onSave).toHaveBeenCalledWith("cameraNames", [], expect.any(Object));
   });
 
+  it("keeps the Default badge once Reset restores a default row", async () => {
+    const user = userEvent.setup();
+    renderIt([]);
+    const input = await screen.findByLabelText("Show DJI PP-101 as");
+    await user.type(input, "X");
+    expect(screen.getAllByText("Default")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Reset DJI PP-101" }));
+    expect(input).toHaveValue("Osmo Pocket 3");
+    expect(screen.getAllByText("Default")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Reset DJI PP-101" })).toBeDisabled();
+  });
+
   it("keeps entries for cameras no asset reports", async () => {
     const user = userEvent.setup();
     const onSave = renderIt([{ camera: "Gone", name: "Old" }]);
