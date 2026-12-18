@@ -274,6 +274,13 @@ func (s *Server) registerRoutes(api huma.API) {
 	}, s.handleAgentListAssets)
 	huma.Register(api, huma.Operation{
 		Method:        http.MethodGet,
+		Path:          "/api/v1/agent/assets/{nodeUuid}",
+		OperationID:   "agentGetAsset",
+		Summary:       "Details of one live asset",
+		DefaultStatus: http.StatusOK,
+	}, s.handleAgentGetAsset)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodGet,
 		Path:          "/api/v1/agent/source-status",
 		OperationID:   "agentSourceStatus",
 		Summary:       "Check if a source path hash is already tracked in the library",
@@ -4898,6 +4905,131 @@ func (s *Server) handleAgentListAssets(ctx context.Context, in *AgentListAssetsI
 		out.Body.Items = append(out.Body.Items, item)
 	}
 	return out, nil
+}
+
+// --- /api/v1/agent/assets/{nodeUuid} ---
+
+type AgentGetAssetInput struct {
+	NodeUUID string `path:"nodeUuid" doc:"Node UUID from the asset list"`
+}
+
+// AgentAssetDetail is one live asset with the metadata a detail screen shows.
+// It deliberately carries no location, people or faces. CapturedAt is ""
+// when the capture time is unknown; Width, Height and DurationMs are 0 when
+// unknown (DurationMs is 0 for anything but video and audio).
+type AgentAssetDetail struct {
+	AgentAssetItem
+	CapturedAt        string   `json:"capturedAt"`
+	CaptureTimeSource string   `json:"captureTimeSource"`
+	CameraMake        string   `json:"cameraMake"`
+	CameraModel       string   `json:"cameraModel"`
+	LensModel         string   `json:"lensModel"`
+	Width             int      `json:"width"`
+	Height            int      `json:"height"`
+	DurationMs        int64    `json:"durationMs"`
+	ThumbState        string   `json:"thumbState"`
+	Tags              []string `json:"tags"`
+}
+
+type AgentGetAssetOutput struct {
+	Body AgentAssetDetail
+}
+
+func (s *Server) handleAgentGetAsset(ctx context.Context, in *AgentGetAssetInput) (*AgentGetAssetOutput, error) {
+	if p, ok := auth.From(ctx); !ok || p.Kind != auth.KindMachine {
+		return nil, apierr.New(http.StatusForbidden, apierr.CodeAuthForbidden, "agent machine principal required")
+	}
+	if s.db == nil || s.db.Reader == nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "database not available")
+	}
+	r, err := s.db.Reader.GetAgentAsset(ctx, in.NodeUUID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, apierr.New(http.StatusNotFound, apierr.CodeNodeNotFound, "asset not found")
+	}
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "asset query failed", err)
+	}
+
+	d := AgentAssetDetail{
+		AgentAssetItem: AgentAssetItem{
+			NodeUUID:       r.NodeUuid,
+			FileName:       r.FileName,
+			SizeBytes:      r.SizeBytes,
+			MimeType:       assetContentType(r.FileExt),
+			IndexedAtUnix:  r.CreatedAt,
+			LifecycleState: r.LifecycleState,
+			Verified:       r.FullHash != nil && len(*r.FullHash) == 64 && r.HashServerVerified != 0,
+		},
+		CameraMake:  r.CameraMake.String,
+		CameraModel: r.CameraModel.String,
+		LensModel:   r.LensModel.String,
+		ThumbState:  r.ThumbState,
+		Tags:        []string{},
+	}
+	if r.FullHash != nil {
+		d.FullHash = *r.FullHash
+	}
+	if r.CapturedAtUnix.Valid {
+		d.CapturedAtUnix = r.CapturedAtUnix.Int64
+	}
+	if r.Tier.Valid {
+		d.Tier = r.Tier.String
+	}
+
+	// The metadata route's rows: the capture-time provenance, the zone the
+	// capture time is shown in, and the size and duration the asset list's
+	// display columns are built from.
+	meta, err := s.db.Reader.ListNodeMetadata(ctx, r.ID)
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "list node metadata", err)
+	}
+	display := make(map[string]string, len(meta))
+	var captureTz string
+	for _, m := range meta {
+		display[m.Source+"/"+m.Key] = m.Value
+		if m.Source != "internal" {
+			continue
+		}
+		switch m.Key {
+		case probe.CaptureTimeSourceMetadataKey:
+			d.CaptureTimeSource = m.Value
+		case pipeline.CaptureTZMetadataKey:
+			captureTz = m.Value
+		}
+	}
+	raw, err := json.Marshal(display)
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "encode display metadata", err)
+	}
+	dto := assetDTO{FileExt: r.FileExt}
+	setDisplayMetadata(&dto, string(raw))
+	d.Width, d.Height = dto.DisplayWidth, dto.DisplayHeight
+	d.DurationMs = int64(math.Round(dto.DurationSec * 1000))
+
+	// The corrected time is what the web shows; shown in the capture zone
+	// when one is recorded (a stored IANA name), else in UTC.
+	captured := r.CapturedAtCorrectedUnix
+	if !captured.Valid {
+		captured = r.CapturedAtUnix
+	}
+	if captured.Valid {
+		loc := time.UTC
+		if captureTz != "" {
+			if l, err := time.LoadLocation(captureTz); err == nil {
+				loc = l
+			}
+		}
+		d.CapturedAt = time.Unix(captured.Int64, 0).In(loc).Format(time.RFC3339)
+	}
+
+	tags, err := s.db.Reader.ListAssetTags(ctx, r.ID)
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "list asset tags", err)
+	}
+	for _, t := range tags {
+		d.Tags = append(d.Tags, t.Tag)
+	}
+	return &AgentGetAssetOutput{Body: d}, nil
 }
 
 // --- /api/v1/agent/source-status ---

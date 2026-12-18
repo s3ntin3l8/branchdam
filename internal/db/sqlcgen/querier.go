@@ -639,6 +639,10 @@ type Querier interface {
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)
 	FinishCameraClockOffset(ctx context.Context, camera string) error
 	FinishCaptureTimeResolution(ctx context.Context, nodeID int64) error
+	// Backs GET /api/v1/agent/assets/{nodeUuid}: one node by UUID under exactly
+	// the visibility of ListAgentAssets (live, not superseded, not a companion
+	// folded under a live parent), with the detail columns the list leaves out.
+	GetAgentAsset(ctx context.Context, nodeUuid string) (GetAgentAssetRow, error)
 	GetAgentEventByUUID(ctx context.Context, eventUuid string) (GetAgentEventByUUIDRow, error)
 	GetAgentEventByUUIDAndAgent(ctx context.Context, arg GetAgentEventByUUIDAndAgentParams) (GetAgentEventByUUIDAndAgentRow, error)
 	GetAgentScratchTelemetry(ctx context.Context, agentID string) (AgentScratchTelemetry, error)

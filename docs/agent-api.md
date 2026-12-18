@@ -1102,6 +1102,50 @@ Streams the stored master of one asset to a paired device, so the device can dow
 
 ---
 
+## 10.3. Asset Detail (`GET /api/v1/agent/assets/{nodeUuid}`)
+
+Returns the details of one live asset, for a device's detail screen. It exposes the metadata the asset list leaves out, but nothing about places or people: no GPS or location, no people, no faces. The request is signed like the other agent GETs (see "Request signing").
+
+**Authentication:** Requires an Agent Machine Principal (a paired device key); a browser session, a user token or a missing key gets `401 AUTH_INVALID_KEY`, as on the asset list.
+
+**Visibility:** the same as the asset list: `lifecycleState` `ACTIVE` or `HIDDEN`, not superseded, not a companion folded under a live parent. Anything else, and any unknown UUID, is `404 NODE_NOT_FOUND`.
+
+**Response (Status 200 OK):** every field of an asset list item (section 10.1), plus:
+```json
+{
+  "nodeUuid": "018f2345-6789-7abc-def0-123456789abc",
+  "fullHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "fileName": "A001_C002.MOV",
+  "sizeBytes": 1048576,
+  "mimeType": "video/quicktime",
+  "capturedAtUnix": 1759990000,
+  "indexedAtUnix": 1760000000,
+  "lifecycleState": "ACTIVE",
+  "verified": true,
+  "tier": "TIER3_MASTER_ARCHIVE",
+  "capturedAt": "2025-10-09T08:06:40+02:00",
+  "captureTimeSource": "exif_local",
+  "cameraMake": "Canon",
+  "cameraModel": "EOS R5",
+  "lensModel": "RF24-70mm F2.8 L IS USM",
+  "width": 1920,
+  "height": 1080,
+  "durationMs": 12500,
+  "thumbState": "READY",
+  "tags": ["holiday", "sunset"]
+}
+```
+
+- `capturedAt` is the capture time as RFC 3339 in the recorded capture time zone (UTC when none is recorded); `""` when the capture time is unknown.
+- `captureTimeSource` names where the capture time came from; `""` when not recorded.
+- `cameraMake`, `cameraModel` and `lensModel` are `""` when unknown.
+- `width` and `height` are the size as displayed (orientation and rotation applied); `0` when unknown.
+- `durationMs` is the duration of a video or audio file in milliseconds; `0` for anything else or when unknown.
+- `thumbState` is the thumbnail's state on the server.
+- `tags` are the tag names, sorted; `[]` when there are none.
+
+---
+
 ## 11. Import Progress Reporting (`PUT /api/v1/agent/imports/{runId}`)
 
 Reports the full, idempotent progress snapshot for an agent-side import run so the server's **Ingest → Jobs** page can display active, paused, stalled, and recently finished imports.
