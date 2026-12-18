@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/zeebo/blake3"
@@ -846,6 +847,9 @@ func (s *Server) createImmichExport(
 			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 				NodeID: exportNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: procResult.CapturedAtSource,
 			})
+		}
+		if err := captureoffset.Enqueue(ctx, q, exportNode.ID); err != nil {
+			return fmt.Errorf("queue export capture offset: %w", err)
 		}
 		return nil
 	})

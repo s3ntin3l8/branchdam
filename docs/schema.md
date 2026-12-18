@@ -657,11 +657,14 @@ wins (`internal/captureoffset`, `Resolve`):
 4. geotagged neighbours: live nodes with a first-hand position whose corrected instant is within 6
    hours, used only when at least 2 exist and the zones at their own positions all give the same
    offset. A node with an uploader uses that uploader's neighbours when it has any, else everyone's.
+   At most 50 neighbours are read (the uploader's first, then nearest in time); when more exist the
+   read counts as not all agreeing, since a disagreeing one may be hidden.
    A neighbour's stored offset never counts, so two nodes without a position cannot lend each other one;
 5. otherwise `NULL`.
 
-Ingest (`pipeline.commit`, every path that writes a node's metadata) resolves steps 1 to 3 from the
-database in the writer transaction. The `internal/captureoffset` worker resolves the rest without file
+Ingest (`pipeline.commit`, the agent `node-created` drain) resolves steps 1 to 3 from the
+database in the writer transaction; the Immich export node is queued for the pass. A node's own
+position is its EXIF fix, else its DJI `.srt` fix (`v_node_first_hand_position.priority`). The `internal/captureoffset` worker resolves the rest without file
 I/O, in small writer transactions, from `pending_capture_offset`: the geotagger (a `dji_srt` fix added or
 removed), the camera clock projection, the capture-time zone backfill and ingest queue a node, and a
 node that gains a position queues the position-less nodes within 6 hours. The worker deletes a node's

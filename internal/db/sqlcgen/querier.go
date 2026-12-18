@@ -674,7 +674,8 @@ type Querier interface {
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	GetCameraNameReapplyCursor(ctx context.Context) (int64, error)
 	// What the offset resolution reads for one node: its corrected capture
-	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
+	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix:
+	// the view's priority; one row per node and source, so the join is one row),
 	// the zone and source recorded for a zone-less capture time, the offset the
 	// file itself states, and whether a camera clock offset applies.
 	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
@@ -1160,8 +1161,10 @@ type Querier interface {
 	// Backs the camera-name worker's keyset batches (internal/cameranames).
 	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
 	// Live nodes with a first-hand position whose corrected capture instant is
-	// within window seconds of instant, nearest first. A node never lists itself.
-	// same_uploader is 1 when the node and the neighbour share an uploader.
+	// within window seconds of instant. The uploader's own neighbours come first,
+	// then nearest in time, so a row limit never drops them for other uploaders'.
+	// A node never lists itself. same_uploader is 1 when the node and the
+	// neighbour share an uploader.
 	ListCaptureOffsetNeighbours(ctx context.Context, arg ListCaptureOffsetNeighboursParams) ([]ListCaptureOffsetNeighboursRow, error)
 	// Capture-time zone backfill: live nodes whose capture time was read from a
 	// zone-less tag (internal:capture_time_source = exif_local), after the cursor
@@ -2319,9 +2322,6 @@ type Querier interface {
 	// are older than the cutoff timestamp, preventing unbounded table accumulation
 	// across server restarts while preserving active or eventful jobs.
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
-	// Every dated node, for a change that can move any offset (the capture-time
-	// zone backfill, a new zone table).
-	QueueAllCaptureOffsets(ctx context.Context) error
 	QueueCameraClockOffset(ctx context.Context, camera string) error
 	// Restart the re-apply of the camera name table from the first node.
 	QueueCameraNameReapply(ctx context.Context) error

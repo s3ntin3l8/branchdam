@@ -521,6 +521,14 @@ func TestAssetGroupsByDateUseTheNodesOwnOffset(t *testing.T) {
 		"2026-08-10: [h.jpg e.jpg]",
 	}, f.sections(q))
 
+	// A filtered list pages by the same buckets the groups were counted in.
+	q = url.Values{"groupBy": {"day"}, "tzOffsetMin": {"60"}, "lifecycleState": {"ACTIVE"}}
+	assert.Equal(t, []string{
+		"2026-08-10: [e.jpg h.jpg]",
+		"2026-08-09: [d.jpg c.jpg n.jpg b.jpg]",
+		"2026-08-08: [a.jpg]",
+	}, f.sections(q))
+
 	// The viewer's offset only moves the node without its own.
 	q = url.Values{"groupBy": {"day"}, "tzOffsetMin": {"-600"}}
 	assert.Equal(t, []string{

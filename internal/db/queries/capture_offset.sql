@@ -5,13 +5,6 @@ WHERE id = sqlc.arg('id') AND capture_utc_offset_min IS NOT sqlc.narg('capture_u
 -- name: QueueCaptureOffset :exec
 INSERT INTO pending_capture_offset (node_id) VALUES (?) ON CONFLICT DO NOTHING;
 
--- name: QueueAllCaptureOffsets :exec
--- Every dated node, for a change that can move any offset (the capture-time
--- zone backfill, a new zone table).
-INSERT INTO pending_capture_offset (node_id)
-SELECT id FROM media_nodes WHERE captured_at_unix IS NOT NULL
-ON CONFLICT DO NOTHING;
-
 -- name: ListPendingCaptureOffsets :many
 SELECT node_id FROM pending_capture_offset ORDER BY node_id LIMIT ?;
 
@@ -20,7 +13,8 @@ DELETE FROM pending_capture_offset WHERE node_id = ?;
 
 -- name: GetCaptureOffsetInputs :one
 -- What the offset resolution reads for one node: its corrected capture
--- instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
+-- instant, its own first-hand position (an EXIF fix before a DJI sidecar fix:
+-- the view's priority; one row per node and source, so the join is one row),
 -- the zone and source recorded for a zone-less capture time, the offset the
 -- file itself states, and whether a camera clock offset applies.
 SELECT n.id,
@@ -37,16 +31,20 @@ SELECT n.id,
                       AND m.key = 'internal:capture_tz_source'), '') AS TEXT) AS capture_tz_source,
        CAST(coalesce((SELECT m.value FROM node_metadata m WHERE m.node_id = n.id AND m.source = 'internal'
                       AND m.key = 'internal:capture_file_offset_min'), '') AS TEXT) AS file_offset_min,
-       CAST(coalesce((SELECT p.lat FROM v_node_first_hand_position p WHERE p.node_id = n.id ORDER BY p.lat, p.lon LIMIT 1), 0) AS REAL) AS own_lat,
-       CAST(coalesce((SELECT p.lon FROM v_node_first_hand_position p WHERE p.node_id = n.id ORDER BY p.lat, p.lon LIMIT 1), 0) AS REAL) AS own_lon,
-       EXISTS (SELECT 1 FROM v_node_first_hand_position p WHERE p.node_id = n.id) AS has_own
+       CAST(coalesce(own.lat, 0) AS REAL) AS own_lat,
+       CAST(coalesce(own.lon, 0) AS REAL) AS own_lon,
+       own.node_id IS NOT NULL AS has_own
 FROM media_nodes n
+LEFT JOIN v_node_first_hand_position own ON own.node_id = n.id
+  AND own.priority = (SELECT min(p.priority) FROM v_node_first_hand_position p WHERE p.node_id = n.id)
 WHERE n.id = ?;
 
 -- name: ListCaptureOffsetNeighbours :many
 -- Live nodes with a first-hand position whose corrected capture instant is
--- within window seconds of instant, nearest first. A node never lists itself.
--- same_uploader is 1 when the node and the neighbour share an uploader.
+-- within window seconds of instant. The uploader's own neighbours come first,
+-- then nearest in time, so a row limit never drops them for other uploaders'.
+-- A node never lists itself. same_uploader is 1 when the node and the
+-- neighbour share an uploader.
 SELECT p.lat AS lat, p.lon AS lon, n.captured_at_corrected_unix AS captured_at,
        CAST(coalesce(n.uploaded_by_user_id = a.uploader, 0) AS INTEGER) AS same_uploader
 FROM (SELECT CAST(sqlc.arg('instant') AS INTEGER) AS instant,
@@ -58,7 +56,7 @@ JOIN v_node_first_hand_position p ON p.node_id = n.id
 WHERE n.id <> a.self_id
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win
-ORDER BY abs(n.captured_at_corrected_unix - a.instant), n.id
+ORDER BY same_uploader DESC, abs(n.captured_at_corrected_unix - a.instant), n.id
 LIMIT sqlc.arg('max_rows');
 
 -- name: QueueCaptureOffsetNeighbours :exec

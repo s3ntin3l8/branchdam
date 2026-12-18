@@ -1503,6 +1503,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		HandPickedOnly:       f.handPickedOnly,
 		Sort:                 f.sortKey,
 		GroupBy:              f.groupBy,
+		TzSeconds:            f.tzOffsetSec,
 		CapturedFrom:         f.meta.capturedFrom,
 		CapturedTo:           f.meta.capturedTo,
 		AddedFrom:            f.meta.addedFrom,

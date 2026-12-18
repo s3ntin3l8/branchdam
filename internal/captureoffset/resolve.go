@@ -56,8 +56,11 @@ type Input struct {
 	ClockOffsetApplies bool
 	// HasUploader is true when the node has an uploader.
 	HasUploader bool
-	// Neighbours are the geotagged nodes near the instant.
+	// Neighbours are the geotagged nodes near the instant, the same uploader's
+	// first.
 	Neighbours []Neighbour
+	// Truncated is true when more neighbours existed than were read.
+	Truncated bool
 }
 
 // Resolve applies the order and reports the offset in minutes, false when
@@ -97,6 +100,7 @@ func ResolveOwn(in Input) (int, bool) {
 
 func fromNeighbours(in Input) (int, bool) {
 	pool := in.Neighbours
+	useSame := false
 	if in.HasUploader {
 		var same []Neighbour
 		for _, n := range pool {
@@ -105,7 +109,16 @@ func fromNeighbours(in Input) (int, bool) {
 			}
 		}
 		if len(same) > 0 {
-			pool = same
+			pool, useSame = same, true
+		}
+	}
+	// A cut-short read may hide a disagreeing neighbour in the pool in use:
+	// everyone's pool always, the uploader's when the cut fell inside it (the
+	// rows are ordered same-uploader first).
+	if in.Truncated {
+		n := len(in.Neighbours)
+		if !useSame || (n > 0 && in.Neighbours[n-1].SameUploader) {
+			return 0, false
 		}
 	}
 	window := int64(NeighbourWindow / time.Second)

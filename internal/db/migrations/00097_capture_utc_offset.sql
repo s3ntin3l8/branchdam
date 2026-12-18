@@ -14,13 +14,14 @@ ALTER TABLE media_nodes ADD COLUMN capture_utc_offset_min INTEGER;
 -- derived from capture times and edges. A (0, 0) fix is a camera's "no fix"
 -- and is left out. A node can have a row from each source.
 CREATE VIEW v_node_first_hand_position AS
-SELECT la.node_id AS node_id, CAST(la.value AS REAL) AS lat, CAST(lo.value AS REAL) AS lon
+SELECT la.node_id AS node_id, CAST(la.value AS REAL) AS lat, CAST(lo.value AS REAL) AS lon,
+       0 AS priority, 'exiftool' AS source
 FROM node_metadata la
 JOIN node_metadata lo ON lo.node_id = la.node_id AND lo.source = 'exiftool' AND lo.key = 'Composite:GPSLongitude'
 WHERE la.source = 'exiftool' AND la.key = 'Composite:GPSLatitude'
   AND NOT (CAST(la.value AS REAL) = 0 AND CAST(lo.value AS REAL) = 0)
 UNION ALL
-SELECT node_id, lat, lon FROM node_locations
+SELECT node_id, lat, lon, 1 AS priority, source FROM node_locations
 WHERE source = 'dji_srt' AND NOT (lat = 0 AND lon = 0);
 
 -- The date group view now carries the node's own offset, in seconds, so a day

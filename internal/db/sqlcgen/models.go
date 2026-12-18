@@ -806,9 +806,11 @@ type VNodeDateGroup struct {
 }
 
 type VNodeFirstHandPosition struct {
-	NodeID int64
-	Lat    float64
-	Lon    float64
+	NodeID   int64
+	Lat      float64
+	Lon      float64
+	Priority int64
+	Source   string
 }
 
 type VNodePlaceGroup struct {

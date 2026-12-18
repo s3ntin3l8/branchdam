@@ -56,10 +56,15 @@ func Load(ctx context.Context, q *sqlcgen.Queries, id int64, withNeighbours bool
 			Window:   int64(NeighbourWindow.Seconds()),
 			SelfID:   id,
 			Uploader: row.UploadedByUserID,
-			MaxRows:  MaxNeighbours,
+			MaxRows:  MaxNeighbours + 1,
 		})
 		if err != nil {
 			return in, row, err
+		}
+		// One row past the bound says the read was cut short.
+		if len(rows) > MaxNeighbours {
+			in.Truncated = true
+			rows = rows[:MaxNeighbours]
 		}
 		for _, n := range rows {
 			if !n.CapturedAt.Valid {
@@ -70,9 +75,6 @@ func Load(ctx context.Context, q *sqlcgen.Queries, id int64, withNeighbours bool
 	}
 	return in, row, nil
 }
-
-// HasOwnPosition reports whether the node has a first-hand position.
-func HasOwnPosition(row sqlcgen.GetCaptureOffsetInputsRow) bool { return row.HasOwn }
 
 // ApplyOwn resolves a node from its own data only (no neighbours) and stores
 // the result, for the ingest path inside the writer transaction. It reports

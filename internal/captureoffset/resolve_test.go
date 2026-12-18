@@ -168,3 +168,23 @@ func TestResolveNothing(t *testing.T) {
 		t.Errorf("empty input = %d; want none", got)
 	}
 }
+
+func TestResolveTruncatedReadIsNotAllAgree(t *testing.T) {
+	base := at("2026-08-07T22:22:00Z")
+	mine := neighbours(baliLat, baliLon, base-600, 2, true)
+	others := neighbours(surabayaLat, surabayaLon, base-300, 3, false)
+	// The cut fell among everyone's neighbours: a disagreeing one may be hidden.
+	if got, ok := Resolve(Input{Unix: base, Neighbours: others, Truncated: true}); ok {
+		t.Errorf("truncated, no uploader = %d; want none", got)
+	}
+	// The uploader's own set fits whole before the cut: it still decides.
+	in := Input{Unix: base, HasUploader: true, Neighbours: append(append([]Neighbour{}, mine...), others...), Truncated: true}
+	if got, ok := Resolve(in); !ok || got != 480 {
+		t.Errorf("truncated after the uploader's set = %d, %v; want 480", got, ok)
+	}
+	// The cut fell inside the uploader's own set.
+	in.Neighbours = mine
+	if got, ok := Resolve(in); ok {
+		t.Errorf("truncated inside the uploader's set = %d; want none", got)
+	}
+}

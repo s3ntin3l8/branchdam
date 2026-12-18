@@ -137,3 +137,34 @@ func TestCaptureOffsetFromTheOffsetTheFileStates(t *testing.T) {
 		t.Fatalf("offset = %+v; a clock offset applies, so the file's own is skipped", n.CaptureUtcOffsetMin)
 	}
 }
+
+// A node with both an EXIF fix and a DJI sidecar fix resolves from the EXIF
+// fix, whichever has the lower latitude.
+func TestCaptureOffsetOwnPositionPrefersExifOverSidecar(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	at := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
+	berlinLat, berlinLon := 52.52, 13.4
+
+	if _, err := Commit(ctx, database, locationID, []Result{offsetResult("both.jpg", at, &berlinLat, &berlinLon)}, 0); err != nil {
+		t.Fatal(err)
+	}
+	n := mustGetLiveNode(t, database, "/exports/both.jpg")
+	if _, err := database.ExecInTx(ctx, `INSERT INTO node_locations(node_id,lat,lon,source,source_node_id,geocoder_version)
+ VALUES(?,?,?,'dji_srt',?,1)`, n.ID, 1.0, 104.0, n.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, _, err := captureoffset.ApplyOwn(ctx, q, n.ID); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n = mustGetLiveNode(t, database, "/exports/both.jpg")
+	if !n.CaptureUtcOffsetMin.Valid || n.CaptureUtcOffsetMin.Int64 != 120 {
+		t.Fatalf("offset = %+v; want Berlin summer time 120 (the EXIF fix), not the sidecar's 480", n.CaptureUtcOffsetMin)
+	}
+}
