@@ -468,7 +468,7 @@ An entry overrides a default for the same raw model. A model with no entry maps 
 must be non-empty, at most 128 characters, free of control characters and `/`; each `camera` appears once, and a
 `name` may not be another entry's `camera` (no chains). A bad list is refused with the entry's index.
 
-`cameraNames` is `applyMode: "live"` and `editable: true`, shown in no Settings editor yet. A save queues the
+`cameraNames` is `applyMode: "live"` and `editable: true`, edited in Settings under **Metadata → Camera names** (one row per raw model, with a per-row Reset; giving two rows the same name merges them). A save queues the
 re-apply of existing assets in the same transaction, and the camera-name worker (`internal/cameranames`,
 docs/operations.md) renames them in batches. Removing an entry restores the name its default or the file gives,
 because the file's own model is kept as `internal:camera_model_raw`. `GET /api/v1/cameras` lists the distinct

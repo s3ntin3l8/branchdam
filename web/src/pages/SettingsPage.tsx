@@ -12,6 +12,7 @@ import { SecretField } from "../components/form/SecretField";
 import { SelectField } from "../components/form/SelectField";
 import { TextField } from "../components/form/TextField";
 import { ToggleField } from "../components/form/ToggleField";
+import { CameraNamesSettings } from "../components/settings/CameraNamesSettings";
 import { RestartServerCard } from "../components/RestartServerButton";
 import { SettingsLayout } from "../components/settings/SettingsLayout";
 import type { SettingsCategory } from "../components/settings/SettingsLayout";
@@ -1100,6 +1101,10 @@ export default function SettingsPage() {
     return settings?.fields.find((f) => f.key === "cameraClockOffsets");
   }, [settings]);
 
+  const cameraNamesField = useMemo(() => {
+    return settings?.fields.find((f) => f.key === "cameraNames");
+  }, [settings]);
+
   const cameraTimezonesField = useMemo(() => {
     return settings?.fields.find((f) => f.key === "cameraTimezones");
   }, [settings]);
@@ -1111,7 +1116,7 @@ export default function SettingsPage() {
       if (f.key === "pathRewrites") continue; // Rendered in dedicated PathRewritesEditor
       if (f.key === "cameraClockOffsets") continue; // Rendered in dedicated CameraClockOffsetsEditor
       if (f.key === "cameraTimezones") continue; // Rendered in dedicated CameraTimezonesEditor
-      if (f.key === "cameraNames") continue; // No editor yet: the generic list renderer cannot edit it
+      if (f.key === "cameraNames") continue; // Rendered in dedicated CameraNamesSettings
       const list = byGroup.get(f.group) ?? [];
       list.push(f);
       byGroup.set(f.group, list);
@@ -1260,6 +1265,12 @@ export default function SettingsPage() {
             loadFailed={Boolean(settingsError)}
             onSave={handleSave}
             onRevert={handleRevert}
+          />
+          <CameraNamesSettings
+            field={cameraNamesField}
+            saving={putSettings.isPending}
+            loadFailed={Boolean(settingsError)}
+            onSave={handleSave}
           />
           <CameraTimezonesEditor
             field={cameraTimezonesField}
