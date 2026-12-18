@@ -398,7 +398,9 @@ function fillBand(
   }
   let band = pour(left, 0);
   // A band that reaches the end of the items never moves or widens the tile.
-  if (!band.open || band.ranOut) return band;
+  // The same when the band takes every item left: nothing follows it yet.
+  const last = (c: Band) => c.ranOut || c.next >= aspects.length;
+  if (!band.open || last(band)) return band;
 
   // A complete band closes its strips by moving, growing, then stretching.
   let at = x - left;
@@ -460,7 +462,7 @@ function fillBand(
   }
   if (band.open) {
     const stretched = place(at, wide, true);
-    if (!stretched.ranOut) band = stretched;
+    if (!last(stretched)) band = stretched;
   }
   return band;
 }

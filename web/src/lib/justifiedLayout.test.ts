@@ -42,6 +42,11 @@ function gaps(rows: LayoutTile[][], expanded: number, width: number) {
 const complete = (rows: LayoutTile[][], expanded: number) =>
   bandOf(rows, expanded) < rows.length - 1;
 
+// Whether two rows or more follow the band: loading more can't change it then.
+// With one, it can change once (docs/asset-list.md).
+const settled = (rows: LayoutTile[][], expanded: number) =>
+  bandOf(rows, expanded) < rows.length - 2;
+
 // How many spaces beside the expanded tile don't end at their right edge.
 const unfilled = (rows: LayoutTile[][], expanded: number, width: number) =>
   gaps(rows, expanded, width).length;
@@ -304,7 +309,7 @@ describe("justifiedLayout with an expanded tile", () => {
               GAP,
               index,
             );
-            if (complete(rows, index)) expect(before(count)).toEqual(full);
+            if (settled(rows, index)) expect(before(count)).toEqual(full);
           }
         }
       }
@@ -357,7 +362,7 @@ describe("justifiedLayout with an expanded tile", () => {
       // With two rows or more after it, loading more can't change the band. With
       // one, it may change once: a place for the preview that needs more items
       // than have loaded becomes possible (docs/asset-list.md).
-      if (band < rows.length - 2)
+      if (settled(rows, expanded))
         expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
       // Moving, growing the preview and stretching close every space but, in
       // under 0.5 % of bands, a strip.
@@ -459,9 +464,19 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
             GAP,
             expanded,
           );
-          if (complete(rows, expanded)) expect(left(n)).toBe(left(list.length));
+          if (settled(rows, expanded)) expect(left(n)).toBe(left(list.length));
         }
       }
+  });
+
+  it("neither moves nor grows a preview whose band takes the last items", () => {
+    // One space is short and the others filled exactly; nothing follows the band.
+    const list = of(1 / 3, 1, 9 / 16, 1, 9 / 16, 1 / 3, 4 / 3, 3, 1, 1 / 3, 3);
+    const rows = justifiedLayout(list, 653, T, GAP, 8);
+    expect(bandOf(rows, 8)).toBe(rows.length - 1);
+    const tile = rows.flat().find((t) => t.index === 8)!;
+    expect(tile.left).toBe(0);
+    expect(tile.width).toBeCloseTo(BAND, 6);
   });
 
   it("closes a bottom left space no count fills within the limit", () => {
