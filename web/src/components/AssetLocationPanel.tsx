@@ -10,6 +10,16 @@ import {
 import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
+const LocationMap = lazy(() => import("./LocationMap"));
+
+const MAP_CLASS = "isolate h-48 rounded-lg border border-neutral-800";
+const COMPACT_MAP_CLASS = "isolate h-32 rounded-lg border border-neutral-800";
+
+function parseCoord(input: string, min: number, max: number): number | null {
+  if (input.trim() === "") return null;
+  const n = Number(input);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
 
 function AssetFlightTrack({
   track,
@@ -34,7 +44,7 @@ function AssetFlightTrack({
             attribution={map.attribution}
             track={track}
             label="Flight path map"
-            className="isolate h-48 rounded-lg border border-neutral-800"
+            className={MAP_CLASS}
             currentTimeMs={currentTimeMs}
             onSeek={onSeek}
           />
@@ -93,7 +103,8 @@ export default function AssetLocationPanel({
 }: AssetLocationPanelProps) {
   const { data, isLoading, isError } = useAssetLocation(assetId);
   // Both endpoints require an accessible asset. A null location still allows a track.
-  const { data: track } = useAssetTrack(data && !isError ? assetId : null);
+  const { data: track, isLoading: trackLoading } = useAssetTrack(data && !isError ? assetId : null);
+  const { data: config } = useConfig();
   const putLocation = usePutAssetLocation(assetId);
   const deleteLocation = useDeleteAssetLocation(assetId);
 
@@ -101,8 +112,16 @@ export default function AssetLocationPanel({
   const [latInput, setLatInput] = useState("");
   const [lonInput, setLonInput] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [mapShown, setMapShown] = useState(false);
+
+  const mapCfg = config?.map;
+  const mapOn = !!(mapCfg?.enabled && mapCfg.tileUrl);
+  const pinLat = parseCoord(latInput, -90, 90);
+  const pinLon = parseCoord(lonInput, -180, 180);
+  const hasPin = pinLat != null && pinLon != null;
 
   const loc = data?.location ?? null;
+  const hasTrack = !!track?.features.length;
 
   const openForm = () => {
     setLatInput(loc ? String(loc.lat) : "");
@@ -110,6 +129,18 @@ export default function AssetLocationPanel({
     setValidationError(null);
     putLocation.reset();
     setFormOpen(true);
+  };
+
+  const pick = (lat: number, lon: number) => {
+    setLatInput(lat.toFixed(5));
+    setLonInput(lon.toFixed(5));
+    setValidationError(null);
+  };
+
+  // Clicking the compact map of an unlocated asset starts an edit with that pin.
+  const pickFromPreview = (lat: number, lon: number) => {
+    openForm();
+    pick(lat, lon);
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -171,7 +202,36 @@ export default function AssetLocationPanel({
       ) : isError ? (
         <p className="text-sm text-red-400">Failed to load location.</p>
       ) : !loc ? (
-        <p className="text-sm text-neutral-500">No location.</p>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-neutral-500">No location.</p>
+            {mapOn && !formOpen && (
+              <button
+                type="button"
+                onClick={() => setMapShown((v) => !v)}
+                aria-expanded={mapShown}
+                className="text-xs text-brand hover:underline"
+              >
+                {mapShown ? "Hide map" : "Show map"}
+              </button>
+            )}
+          </div>
+          {mapOn && mapShown && !formOpen && (
+            <div className="space-y-1">
+              <Suspense fallback={null}>
+                <LocationMap
+                  tileUrl={mapCfg!.tileUrl}
+                  attribution={mapCfg!.attribution}
+                  editable
+                  onPick={pickFromPreview}
+                  label="Location map"
+                  className={COMPACT_MAP_CLASS}
+                />
+              </Suspense>
+              <p className="text-xs text-neutral-400">Click the map to set a location</p>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -212,10 +272,22 @@ export default function AssetLocationPanel({
               <LocationSourceLabel location={loc} />
             </span>
           </div>
+          {mapOn && !trackLoading && !hasTrack && !formOpen && (
+            <Suspense fallback={null}>
+              <LocationMap
+                tileUrl={mapCfg!.tileUrl}
+                attribution={mapCfg!.attribution}
+                lat={loc.lat}
+                lon={loc.lon}
+                label="Location map"
+                className={MAP_CLASS}
+              />
+            </Suspense>
+          )}
         </div>
       )}
 
-      {track?.features.length ? (
+      {hasTrack && track ? (
         <AssetFlightTrack track={track} currentTimeMs={currentTimeMs} onSeek={onSeek} />
       ) : null}
 
@@ -227,6 +299,26 @@ export default function AssetLocationPanel({
 
       {formOpen && (
         <form onSubmit={handleSubmit} className="mt-3 flex flex-wrap items-end gap-2 rounded border border-neutral-800 bg-neutral-900/60 p-3">
+          {mapOn && (
+            <div className="w-full space-y-1">
+              <Suspense fallback={null}>
+                <LocationMap
+                  tileUrl={mapCfg!.tileUrl}
+                  attribution={mapCfg!.attribution}
+                  lat={hasPin ? pinLat : null}
+                  lon={hasPin ? pinLon : null}
+                  editable
+                  onPick={pick}
+                  label="Pick location map"
+                  className={MAP_CLASS}
+                />
+              </Suspense>
+              <p className="text-xs text-neutral-400">
+                Click the map to place the pin, then drag it to adjust.
+                {" "}Or enter coordinates:
+              </p>
+            </div>
+          )}
           <div>
             <label htmlFor="asset-location-lat" className="mb-1 block text-xs text-neutral-400">
               Latitude

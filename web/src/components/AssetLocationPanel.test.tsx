@@ -18,6 +18,24 @@ vi.mock("../api/client", () => ({
   },
 }));
 
+vi.mock("./LocationMap", () => ({
+  default: (props: {
+    lat?: number | null;
+    lon?: number | null;
+    editable?: boolean;
+    label: string;
+    onPick?: (lat: number, lon: number) => void;
+  }) => (
+    <div role="region" aria-label={props.label} data-lat={props.lat ?? ""} data-lon={props.lon ?? ""}>
+      {props.editable && (
+        <button type="button" onClick={() => props.onPick?.(48.8566, 2.3522)}>
+          pick
+        </button>
+      )}
+    </div>
+  ),
+}));
+
 vi.mock("leaflet", () => {
   const map = { fitBounds: vi.fn(), invalidateSize: vi.fn(), remove: vi.fn() };
   const layer = { addTo: vi.fn(() => layer), remove: vi.fn() };
@@ -127,7 +145,82 @@ describe("AssetLocationPanel", () => {
     expect(screen.queryByRole("region", { name: "Flight path map" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Flight distance/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(api.config).not.toHaveBeenCalled();
+  });
+
+  const mapConfig = {
+    version: "v1.0.0",
+    map: { enabled: true, tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png", attribution: "© Tiles" },
+  };
+
+  it("shows the location map with the pin when there is no track", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.config).mockResolvedValue(mapConfig);
+    renderPanel();
+    const map = await screen.findByRole("region", { name: "Location map" });
+    expect(map).toHaveAttribute("data-lat", "46.54051");
+    expect(map).toHaveAttribute("data-lon", "12.13572");
+  });
+
+  it("shows only the flight map when there is a track", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation({ source: "dji_srt" }) });
+    vi.mocked(api.getAssetTrack).mockResolvedValue(flightTrack);
+    vi.mocked(api.config).mockResolvedValue(mapConfig);
+    renderPanel();
+    await screen.findByRole("region", { name: "Flight path map" });
+    expect(screen.queryByRole("region", { name: "Location map" })).not.toBeInTheDocument();
+  });
+
+  it("fills the coordinate fields from a map pick and saves them", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.config).mockResolvedValue(mapConfig);
+    vi.mocked(api.putAssetLocation).mockResolvedValue({ location: makeLocation({ source: "user" }) });
+    renderPanel(7);
+    await screen.findByRole("region", { name: "Location map" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Set location" }));
+    const pickMap = await screen.findByRole("region", { name: "Pick location map" });
+    expect(pickMap).toHaveAttribute("data-lat", "46.54051");
+    await userEvent.click(screen.getByRole("button", { name: "pick" }));
+
+    expect(screen.getByLabelText("Latitude")).toHaveValue(48.8566);
+    expect(screen.getByLabelText("Longitude")).toHaveValue(2.3522);
+    await userEvent.click(screen.getByRole("button", { name: "Save location" }));
+    await waitFor(() => expect(api.putAssetLocation).toHaveBeenCalledWith(7, 48.8566, 2.3522));
+  });
+
+  it("discards a picked pin on Cancel", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.config).mockResolvedValue(mapConfig);
+    renderPanel(7);
+    await screen.findByRole("region", { name: "Location map" });
+    await userEvent.click(screen.getByRole("button", { name: "Set location" }));
+    await userEvent.click(await screen.findByRole("button", { name: "pick" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.putAssetLocation).not.toHaveBeenCalled();
+    expect(await screen.findByRole("region", { name: "Location map" })).toHaveAttribute("data-lat", "46.54051");
+  });
+
+  it("offers a collapsed map for an unlocated asset that starts an edit on click", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: null });
+    vi.mocked(api.config).mockResolvedValue(mapConfig);
+    renderPanel(7);
+    await screen.findByText("No location.");
+    expect(screen.queryByRole("region", { name: "Location map" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Show map" }));
+    expect(screen.getByText("Click the map to set a location")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "pick" }));
+    expect(screen.getByLabelText("Latitude")).toHaveValue(48.8566);
+  });
+
+  it("keeps the numeric form without a map when the map is disabled", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.0.0", map: { enabled: false, tileUrl: "", attribution: "" } });
+    const { queryClient } = renderPanel(7);
+    await screen.findByText("46.5405, 12.1357");
+    await waitFor(() => expect(queryClient.getQueryState(["config"])?.status).toBe("success"));
+    await userEvent.click(screen.getByRole("button", { name: "Set location" }));
+    expect(screen.getByLabelText("Latitude")).toBeInTheDocument();
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
 
   it("skips the track request when the location endpoint cannot read the asset", async () => {

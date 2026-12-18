@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { addTileLayer } from "../lib/mapTiles";
 import type { AssetTrackGeoJSON, TrackPoint } from "../api/types";
 import { formatMediaTime } from "../lib/videoMetadata";
 import {
@@ -100,13 +101,7 @@ export default function TrackMap({
         zoomControl: false,
       }),
     });
-    L.tileLayer(tileUrl, {
-      attribution,
-      maxZoom: 19,
-      // OpenStreetMap requires a Referer. Send the site origin while
-      // preserving the app's no-referrer policy for other requests.
-      referrerPolicy: "origin",
-    }).addTo(map);
+    addTileLayer(map, tileUrl, attribution);
     mapRef.current = map;
 
     const handleMouseMove = (e: L.LeafletMouseEvent) => {
