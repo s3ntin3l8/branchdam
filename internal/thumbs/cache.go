@@ -121,19 +121,21 @@ func (c *Cache) shardDir(nodeUUID string) string {
 // opened at all (missing, permission denied) is a real error, distinct from
 // ErrUnsupported, since there was nothing to even attempt extraction against.
 func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
-	return c.GenerateForColor(ctx, filePath, "", "")
+	return c.GenerateForColor(ctx, filePath, "", "", "")
 }
 
 // GenerateForColor produces a thumbnail JPEG for filePath, applying any
 // display transform required for colorProfile (internal:color_profile) and
-// hdr (ffprobe:hdr) when extracting a video poster frame.
-func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hdr string) ([]byte, error) {
+// hdr (ffprobe:hdr) when extracting a video poster frame. camera is the
+// node's camera_model: a LUT stored for that camera wins over the profile's
+// default.
+func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hdr, camera string) ([]byte, error) {
 	img, orientation, err := c.decodeStillRaw(ctx, filePath)
 	if err != nil {
 		if !errors.Is(err, ErrUnsupported) || !mediatype.IsVideo(filepath.Ext(filePath)) {
 			return nil, err
 		}
-		vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile))
+		vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile, camera))
 		img, err = c.extractVideoPoster(ctx, filePath, vf)
 		if err != nil {
 			return nil, err

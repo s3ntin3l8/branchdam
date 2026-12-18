@@ -433,14 +433,29 @@ export interface ThumbnailStatus {
 export interface LUTEntry {
   profile: string;
   label: string;
+  // Camera name a camera LUT is for; empty for a profile's default LUT.
+  camera: string;
   configured: boolean;
   fileName?: string;
   sizeBytes?: number;
   updatedAt?: number;
 }
 
+export interface LUTFootageCamera {
+  camera: string;
+  count: number;
+  // The camera has a LUT of its own for the profile.
+  configured: boolean;
+}
+
+export interface LUTProfileFootage {
+  profile: string;
+  cameras: LUTFootageCamera[];
+}
+
 export interface ListLUTsResponse {
   luts: LUTEntry[];
+  footage: LUTProfileFootage[];
 }
 
 export interface OcrStatus {

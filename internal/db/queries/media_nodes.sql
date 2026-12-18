@@ -3126,7 +3126,8 @@ ORDER BY n.id;
 -- server-readable.
 SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'PENDING'
@@ -3147,7 +3148,8 @@ LIMIT sqlc.arg(batch_size);
 -- unless the target version has changed since.
 SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'READY'
@@ -3244,7 +3246,9 @@ WHERE thumb_state IN ('FAILED', 'UNSUPPORTED');
 
 -- name: RequeueColorProfileThumbnails :execrows
 -- Requeue thumbnails only for nodes carrying the given internal:color_profile
--- (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
+-- (e.g. when the default display LUT for dlog_m is uploaded, replaced or
+-- removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
+-- is a JSON array of camera names; '[]' leaves nothing out.
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', thumb_version = '', updated_at = unixepoch()
@@ -3253,7 +3257,35 @@ WHERE id IN (
     WHERE nm.source = 'internal'
       AND nm.key = 'internal:color_profile'
       AND nm.value = sqlc.arg(color_profile)
-);
+)
+  AND COALESCE(camera_model, '') NOT IN (SELECT je.value FROM json_each(sqlc.arg(excluded_cameras)) je);
+
+-- name: RequeueColorProfileCameraThumbnails :execrows
+-- Requeue thumbnails only for nodes with the given internal:color_profile
+-- and camera_model (a camera's own display LUT was uploaded or removed).
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', thumb_version = '', updated_at = unixepoch()
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = sqlc.arg(color_profile)
+)
+  AND camera_model = sqlc.arg(camera_model);
+
+-- name: ListLUTProfileCameras :many
+-- Cameras with live footage in a colour profile, with their node counts.
+SELECT CAST(n.camera_model AS TEXT) AS camera_model, COUNT(DISTINCT n.id) AS node_count
+FROM media_nodes n
+JOIN node_metadata nm ON nm.node_id = n.id
+ AND nm.source = 'internal'
+ AND nm.key = 'internal:color_profile'
+ AND nm.value = sqlc.arg(color_profile)
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND COALESCE(n.camera_model, '') <> ''
+GROUP BY n.camera_model
+ORDER BY n.camera_model;
 
 -- name: InvalidateThumbnail :exec
 -- Resets a node's thumbnail generation state to PENDING with attempts

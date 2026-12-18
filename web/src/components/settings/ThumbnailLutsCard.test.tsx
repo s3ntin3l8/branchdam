@@ -32,7 +32,8 @@ describe("ThumbnailLutsCard", () => {
 
   it("shows Upload button and DJI help text when no LUT is configured", async () => {
     vi.mocked(api.listSettingsLUTs).mockResolvedValue({
-      luts: [{ profile: "dlog_m", label: "D-Log M", configured: false }],
+      luts: [{ profile: "dlog_m", label: "D-Log M", camera: "", configured: false }],
+      footage: [],
     });
 
     renderCard();
@@ -54,15 +55,18 @@ describe("ThumbnailLutsCard", () => {
         {
           profile: "dlog_m",
           label: "D-Log M",
+          camera: "",
           configured: true,
           fileName: "dlog_m.cube",
           sizeBytes: 2048,
         },
       ],
+      footage: [],
     });
     vi.mocked(api.deleteSettingsLUT).mockResolvedValue({
       profile: "dlog_m",
       label: "D-Log M",
+      camera: "",
       configured: false,
     });
 
@@ -80,7 +84,8 @@ describe("ThumbnailLutsCard", () => {
 
   it("displays validation error from upload", async () => {
     vi.mocked(api.listSettingsLUTs).mockResolvedValue({
-      luts: [{ profile: "dlog_m", label: "D-Log M", configured: false }],
+      luts: [{ profile: "dlog_m", label: "D-Log M", camera: "", configured: false }],
+      footage: [],
     });
     vi.mocked(api.uploadSettingsLUT).mockRejectedValue(new ApiError(422, "thumbs: invalid .cube LUT: missing LUT_3D_SIZE"));
 

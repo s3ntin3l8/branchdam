@@ -986,13 +986,11 @@ type Querier interface {
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
 	// so regeneration overwrites the stale file atomically -- no separate
 	// Cache.Delete is needed alongside this reset. Called from
-	// internal/httpapi's refreshNodeAfterInPlaceWrite, not from
-	// internal/pipeline: fast_hash is by construction unchanged on both the
-	// Touched branch (its own entry condition) and the rebase branch (it looks
-	// the node up BY fast_hash), so neither ever observes a fast_hash change --
-	// refreshNodeAfterInPlaceWrite is the one place a node's fast_hash changes
-	// while its node_uuid is preserved (the inherit-metadata endpoint's
-	// post-write DB sync, #188).
+	// internal/httpapi's refreshNodeAfterInPlaceWrite (the one place a node's
+	// fast_hash changes while its node_uuid is preserved: the inherit-metadata
+	// endpoint's post-write DB sync, #188) and from internal/pipeline when a
+	// re-read changes internal:color_profile or ffprobe:hdr, which picks the
+	// display transform the thumbnail was rendered with.
 	InvalidateThumbnail(ctx context.Context, id int64) error
 	// Whether ListAgentAssets would list this node: the same live predicate
 	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
@@ -1416,6 +1414,8 @@ type Querier interface {
 	// The embedded keyword lists of the given nodes (a JSON array of ids).
 	// Values are a JSON array of strings (probe.ParseKeywords).
 	ListKeywordMetadata(ctx context.Context, nodeIds string) ([]ListKeywordMetadataRow, error)
+	// Cameras with live footage in a colour profile, with their node counts.
+	ListLUTProfileCameras(ctx context.Context, colorProfile string) ([]ListLUTProfileCamerasRow, error)
 	ListLargestLiveNodesByLocation(ctx context.Context, storageLocationID int64) ([]ListLargestLiveNodesByLocationRow, error)
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
@@ -2452,12 +2452,22 @@ type Querier interface {
 	// AUTO_ACCEPTED state and make it active again. A human decision, an active row
 	// and another resolver's row are never touched.
 	ReproposeRetiredFrameEdge(ctx context.Context, arg ReproposeRetiredFrameEdgeParams) (MediaEdge, error)
+	// Requeue preview clips only for nodes with the given internal:color_profile
+	// and camera_model (a camera's own display LUT was uploaded or removed).
+	RequeueColorProfileCameraPreviewClips(ctx context.Context, arg RequeueColorProfileCameraPreviewClipsParams) (int64, error)
+	// Requeue thumbnails only for nodes with the given internal:color_profile
+	// and camera_model (a camera's own display LUT was uploaded or removed).
+	RequeueColorProfileCameraThumbnails(ctx context.Context, arg RequeueColorProfileCameraThumbnailsParams) (int64, error)
 	// Requeue preview clips only for nodes carrying the given internal:color_profile
-	// (excluding NONE so non-candidates are not queued).
-	RequeueColorProfilePreviewClips(ctx context.Context, colorProfile string) (int64, error)
+	// (excluding NONE so non-candidates are not queued), leaving out nodes whose
+	// camera has a display LUT of its own. excluded_cameras is a JSON array of
+	// camera names; '[]' leaves nothing out.
+	RequeueColorProfilePreviewClips(ctx context.Context, arg RequeueColorProfilePreviewClipsParams) (int64, error)
 	// Requeue thumbnails only for nodes carrying the given internal:color_profile
-	// (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
-	RequeueColorProfileThumbnails(ctx context.Context, colorProfile string) (int64, error)
+	// (e.g. when the default display LUT for dlog_m is uploaded, replaced or
+	// removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
+	// is a JSON array of camera names; '[]' leaves nothing out.
+	RequeueColorProfileThumbnails(ctx context.Context, arg RequeueColorProfileThumbnailsParams) (int64, error)
 	// Retry earlier terminal results once the tools or the clip version differ.
 	RequeueStaleTerminalPreviewClips(ctx context.Context, capability string) (int64, error)
 	// Bound each startup writer transaction and resume after the last id

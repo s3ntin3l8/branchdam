@@ -1,15 +1,20 @@
 package thumbs
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -21,6 +26,15 @@ const (
 	// MinLUT3DSize and MaxLUT3DSize bound the LUT_3D_SIZE cube dimension.
 	MinLUT3DSize = 2
 	MaxLUT3DSize = 65
+	// MaxLUTCameraLen is the longest camera name a camera LUT may be keyed by,
+	// the same bound as the camera names setting.
+	MaxLUTCameraLen = 128
+
+	// cameraHeaderPrefix and fileHeaderPrefix start the two comment lines a
+	// camera LUT carries at the top of its file, recording the camera name and
+	// the uploaded file name (the stored file name is a hash).
+	cameraHeaderPrefix = "# branchdam-camera: "
+	fileHeaderPrefix   = "# branchdam-file: "
 )
 
 // ErrInvalidLUT is returned by ValidateCubeLUT and SaveLUT when an uploaded
@@ -29,8 +43,11 @@ var ErrInvalidLUT = errors.New("thumbs: invalid .cube LUT")
 
 // LUTStatus describes the current state of a configurable display LUT profile.
 type LUTStatus struct {
-	Profile    string
-	Label      string
+	Profile string
+	Label   string
+	// Camera is the camera name a camera LUT is keyed by; "" for the
+	// profile's default LUT.
+	Camera     string
 	Configured bool
 	FileName   string
 	SizeBytes  int64
@@ -248,7 +265,7 @@ func normalizeCubeLUT(data []byte) []byte {
 	return []byte(strings.Join(out, "\n"))
 }
 
-// SetLUTDir sets the directory where uploaded display LUTs (<profile>.cube)
+// SetLUTDir sets the directory where uploaded display LUTs (<profile>.cube, and camera LUTs under <profile>/)
 // are stored on the /data volume, and sweeps any stale temporary backup files
 // left behind by an interrupted staged save or remove.
 func (c *Cache) SetLUTDir(dir string) {
@@ -256,7 +273,9 @@ func (c *Cache) SetLUTDir(dir string) {
 	if dir == "" {
 		return
 	}
-	for _, pattern := range []string{"*.bak", "*.tmp"} {
+	// The default LUTs sit in dir, the camera LUTs one level down in
+	// <dir>/<profile>/.
+	for _, pattern := range []string{"*.bak", "*.tmp", "*/*.bak", "*/*.tmp"} {
 		matches, err := filepath.Glob(filepath.Join(dir, pattern))
 		if err != nil {
 			continue
@@ -274,22 +293,90 @@ func (c *Cache) LUTDir() string {
 	return c.lutDir
 }
 
-func (c *Cache) lutPath(profile string) string {
+// ValidateLUTCamera trims camera and reports why it is not a usable camera
+// LUT key: it must be non-empty, at most MaxLUTCameraLen characters and free of
+// control characters.
+func ValidateLUTCamera(camera string) (string, error) {
+	camera = strings.TrimSpace(camera)
+	switch {
+	case camera == "":
+		return "", errors.New("camera must not be empty")
+	case utf8.RuneCountInString(camera) > MaxLUTCameraLen:
+		return "", fmt.Errorf("camera is longer than %d characters", MaxLUTCameraLen)
+	case !utf8.ValidString(camera):
+		return "", errors.New("camera must be valid UTF-8")
+	case strings.ContainsFunc(camera, unicode.IsControl):
+		return "", errors.New("camera must not contain control characters")
+	}
+	return camera, nil
+}
+
+// cameraLUTStem is the file name stem of a camera's LUT: a hash of the name,
+// so no camera name can address a path outside the profile directory.
+func cameraLUTStem(camera string) string {
+	sum := sha256.Sum256([]byte(camera))
+	return hex.EncodeToString(sum[:])
+}
+
+// lutLocation returns the directory, the file name stem and the full path of
+// the LUT for profile: the default (camera "") or one camera's.
+func (c *Cache) lutLocation(profile, camera string) (dir, stem, dest string) {
+	if camera == "" {
+		return c.lutDir, profile, filepath.Join(c.lutDir, profile+".cube")
+	}
+	dir = filepath.Join(c.lutDir, profile)
+	stem = cameraLUTStem(camera)
+	return dir, stem, filepath.Join(dir, stem+".cube")
+}
+
+func isRegularFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// lutPath returns the LUT file for a node of profile recorded by camera: the
+// camera's own LUT when one exists, else the profile's default, else "".
+func (c *Cache) lutPath(profile, camera string) string {
 	if c.lutDir == "" {
 		return ""
 	}
 	if _, ok := SupportedLUTProfile(profile); !ok {
 		return ""
 	}
-	p := filepath.Join(c.lutDir, profile+".cube")
-	fi, err := os.Stat(p)
-	if err != nil || !fi.Mode().IsRegular() {
-		return ""
+	if camera != "" {
+		if _, _, p := c.lutLocation(profile, camera); isRegularFile(p) {
+			return p
+		}
 	}
-	return p
+	if _, _, p := c.lutLocation(profile, ""); isRegularFile(p) {
+		return p
+	}
+	return ""
 }
 
-// ListLUTs returns the status of every supported LUT profile.
+// readCameraLUTHeader returns the camera name and uploaded file name recorded
+// in the header comments of a camera LUT file.
+func readCameraLUTHeader(path string) (camera, fileName string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for i := 0; i < 4 && sc.Scan(); i++ {
+		line := sc.Text()
+		switch {
+		case strings.HasPrefix(line, cameraHeaderPrefix):
+			camera, _ = strconv.Unquote(strings.TrimPrefix(line, cameraHeaderPrefix))
+		case strings.HasPrefix(line, fileHeaderPrefix):
+			fileName, _ = strconv.Unquote(strings.TrimPrefix(line, fileHeaderPrefix))
+		}
+	}
+	return camera, fileName
+}
+
+// ListLUTs returns the status of every supported LUT profile's default LUT,
+// each followed by that profile's camera LUTs in camera name order.
 func (c *Cache) ListLUTs() []LUTStatus {
 	out := make([]LUTStatus, 0, len(lutProfiles))
 	for _, p := range lutProfiles {
@@ -304,7 +391,46 @@ func (c *Cache) ListLUTs() []LUTStatus {
 			}
 		}
 		out = append(out, st)
+		out = append(out, c.listCameraLUTs(p.profile, p.label)...)
 	}
+	return out
+}
+
+func (c *Cache) listCameraLUTs(profile, label string) []LUTStatus {
+	if c.lutDir == "" {
+		return nil
+	}
+	dir := filepath.Join(c.lutDir, profile)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []LUTStatus
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".cube") {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		fi, err := os.Stat(path)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		camera, fileName := readCameraLUTHeader(path)
+		// A file whose recorded camera does not hash to its own name was not
+		// written by StageSaveCameraLUT; it is never read, so never listed.
+		if camera == "" || cameraLUTStem(camera)+".cube" != name {
+			continue
+		}
+		if fileName == "" {
+			fileName = name
+		}
+		out = append(out, LUTStatus{
+			Profile: profile, Label: label, Camera: camera, Configured: true,
+			FileName: fileName, SizeBytes: fi.Size(), UpdatedAt: fi.ModTime().Unix(),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Camera < out[j].Camera })
 	return out
 }
 
@@ -365,6 +491,39 @@ func (s *StagedLUTChange) Rollback() {
 // restore it if a subsequent database transaction fails. Callers must invoke
 // either Commit or Rollback on the returned handle.
 func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, error) {
+	return c.stageSave(profile, "", "", data)
+}
+
+// StageSaveCameraLUT is StageSaveLUT for one camera's LUT of profile, stored as
+// <lutDir>/<profile>/<hash of camera>.cube. camera must already be validated
+// by ValidateLUTCamera. The camera name and uploadName (the uploaded file's
+// name, for display only) are recorded in two comment lines at the top of the
+// file.
+func (c *Cache) StageSaveCameraLUT(profile, camera, uploadName string, data []byte) (*StagedLUTChange, error) {
+	if _, err := ValidateLUTCamera(camera); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidLUT, err)
+	}
+	return c.stageSave(profile, camera, uploadName, data)
+}
+
+func sanitizeLUTUploadName(name string) string {
+	name = strings.ReplaceAll(name, "\\", "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if r := []rune(name); len(r) > 128 {
+		name = string(r[:128])
+	}
+	return strings.TrimSpace(name)
+}
+
+func (c *Cache) stageSave(profile, camera, uploadName string, data []byte) (*StagedLUTChange, error) {
 	label, ok := SupportedLUTProfile(profile)
 	if !ok {
 		return nil, fmt.Errorf("%w: unsupported profile %q", ErrInvalidLUT, profile)
@@ -376,13 +535,33 @@ func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, err
 	if c.lutDir == "" {
 		return nil, errors.New("thumbs: LUT directory is not configured")
 	}
-	if err := os.MkdirAll(c.lutDir, 0o755); err != nil {
+	dir, stem, dest := c.lutLocation(profile, camera)
+	fileName := stem + ".cube"
+	if camera != "" {
+		fileName = sanitizeLUTUploadName(uploadName)
+		if fileName == "" {
+			fileName = "lut.cube"
+		}
+		var header bytes.Buffer
+		header.WriteString(cameraHeaderPrefix + strconv.Quote(camera) + "\n")
+		header.WriteString(fileHeaderPrefix + strconv.Quote(fileName) + "\n")
+		// Drop any header lines the upload already carries, so a file cannot
+		// claim another camera.
+		var kept []byte
+		for _, line := range bytes.SplitAfter(data, []byte("\n")) {
+			t := bytes.TrimSpace(line)
+			if bytes.HasPrefix(t, []byte("# branchdam-camera:")) || bytes.HasPrefix(t, []byte("# branchdam-file:")) {
+				continue
+			}
+			kept = append(kept, line...)
+		}
+		data = append(header.Bytes(), kept...)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("thumbs: create LUT dir: %w", err)
 	}
-	fileName := profile + ".cube"
-	dest := filepath.Join(c.lutDir, fileName)
 
-	tmp, err := os.CreateTemp(c.lutDir, profile+".*.tmp")
+	tmp, err := os.CreateTemp(dir, stem+".*.tmp")
 	if err != nil {
 		return nil, fmt.Errorf("thumbs: create temp LUT: %w", err)
 	}
@@ -411,7 +590,7 @@ func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, err
 		replaced   bool
 	)
 	if _, statErr := os.Stat(dest); statErr == nil {
-		bak, bakErr := os.CreateTemp(c.lutDir, profile+".*.bak")
+		bak, bakErr := os.CreateTemp(dir, stem+".*.bak")
 		if bakErr != nil {
 			return nil, fmt.Errorf("thumbs: create backup LUT: %w", bakErr)
 		}
@@ -450,6 +629,7 @@ func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, err
 		Status: LUTStatus{
 			Profile:    profile,
 			Label:      label,
+			Camera:     camera,
 			Configured: true,
 			FileName:   fileName,
 			SizeBytes:  fi.Size(),
@@ -477,20 +657,32 @@ func (c *Cache) SaveLUT(profile string, data []byte) (LUTStatus, bool, error) {
 // Rollback can restore it if a subsequent database transaction fails. Callers
 // must invoke either Commit or Rollback when removed is true.
 func (c *Cache) StageRemoveLUT(profile string) (*StagedLUTChange, bool, error) {
+	return c.stageRemove(profile, "")
+}
+
+// StageRemoveCameraLUT is StageRemoveLUT for one camera's LUT of profile.
+func (c *Cache) StageRemoveCameraLUT(profile, camera string) (*StagedLUTChange, bool, error) {
+	if _, err := ValidateLUTCamera(camera); err != nil {
+		return nil, false, fmt.Errorf("%w: %v", ErrInvalidLUT, err)
+	}
+	return c.stageRemove(profile, camera)
+}
+
+func (c *Cache) stageRemove(profile, camera string) (*StagedLUTChange, bool, error) {
 	if _, ok := SupportedLUTProfile(profile); !ok {
 		return nil, false, fmt.Errorf("%w: unsupported profile %q", ErrInvalidLUT, profile)
 	}
 	if c.lutDir == "" {
 		return nil, false, nil
 	}
-	dest := filepath.Join(c.lutDir, profile+".cube")
+	dir, stem, dest := c.lutLocation(profile, camera)
 	if _, err := os.Stat(dest); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("thumbs: stat LUT: %w", err)
 	}
-	bak, err := os.CreateTemp(c.lutDir, profile+".*.bak")
+	bak, err := os.CreateTemp(dir, stem+".*.bak")
 	if err != nil {
 		return nil, false, fmt.Errorf("thumbs: create backup LUT: %w", err)
 	}

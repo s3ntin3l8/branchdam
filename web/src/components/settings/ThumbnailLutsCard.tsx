@@ -16,7 +16,8 @@ export default function ThumbnailLutsCard() {
   const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const luts = data?.luts ?? [];
+  // Camera LUTs are managed by a later change to this card; show the defaults.
+  const luts = (data?.luts ?? []).filter((l) => !l.camera);
   const busy = uploadLut.isPending || deleteLut.isPending;
 
   const handleFileChange = (profile: string, files: FileList | null) => {
