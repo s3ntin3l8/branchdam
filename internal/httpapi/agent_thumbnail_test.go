@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,9 +14,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
@@ -129,8 +134,54 @@ func TestAgentThumbnail(t *testing.T) {
 		require.NoError(t, os.Remove(cache.Path(ready.NodeUuid)))
 		rr := agentThumbGet(srv, path(ready.NodeUuid), device)
 		assert.Equal(t, http.StatusNotFound, rr.Code)
+		assert.Contains(t, rr.Header().Get("Content-Type"), "application/problem+json")
+		assert.Contains(t, rr.Body.String(), "NOT_FOUND")
 		got, err := srv.db.Reader.GetMediaNodeByUUID(context.Background(), ready.NodeUuid)
 		require.NoError(t, err)
 		assert.Equal(t, "PENDING", got.ThumbState)
 	})
+}
+
+// TestAgentThumbnail_Signed pins that the route is signed like the other
+// agent GETs: with agent.signedRequests on, a correctly signed device GET is
+// served and an unsigned one is refused.
+func TestAgentThumbnail_Signed(t *testing.T) {
+	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "thumb-signed.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+
+	pepper := sha256.Sum256([]byte("thumb-signing-pepper"))
+	pairSvc := pairing.NewService(database, nil, pepper[:], nil)
+	_, key, err := pairSvc.CreatePairing(context.Background(), "Phone", "user:tester", 0, func(agentID, apiKey string) []byte {
+		return []byte("branchdam://server=http://test&key=" + apiKey + "&agent=" + agentID)
+	})
+	require.NoError(t, err)
+
+	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	srv := New(Deps{
+		Config:  &config.Config{Agent: config.Agent{SignedRequests: true, ReplayWindowSecs: 300}},
+		DB:      database,
+		Prober:  probe.New(),
+		Engine:  graph.NewEngine(database, nil),
+		Hub:     sse.New(),
+		Version: "test",
+		Pairing: pairSvc,
+	})
+	srv.thumbs = cache
+	n := agentThumbSeed(t, database, cache, agentAssetsLocation(t, database).ID, 1, "signed.jpg", "ACTIVE", "READY")
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	p := "/api/v1/agent/assets/" + n.NodeUuid + "/thumbnail"
+	code, body := agentStyleDo(t, ts.URL, http.MethodGet, p, key.Plaintext, key.Plaintext, nil)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, string(agentThumbJPEG), body)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ts.URL+p, nil)
+	require.NoError(t, err)
+	req.Header.Set("X-API-Key", key.Plaintext)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "unsigned GET must be refused")
 }

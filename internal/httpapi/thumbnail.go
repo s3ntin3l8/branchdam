@@ -45,7 +45,7 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.serveThumbnail(w, r, node)
+	s.serveThumbnail(w, r, node, func() { http.NotFound(w, r) })
 }
 
 // handleAgentThumbnail serves the same cached JPEG to a paired device, keyed
@@ -78,15 +78,17 @@ func (s *Server) handleAgentThumbnail(w http.ResponseWriter, r *http.Request) {
 		notFound()
 		return
 	}
-	s.serveThumbnail(w, r, node)
+	s.serveThumbnail(w, r, node, notFound)
 }
 
 // serveThumbnail writes node's cached thumbnail, or a 404 when it is not
 // READY or its cache file is gone (self-healing the latter). Callers have
-// already decided the principal may see the node.
-func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode) {
+// already decided the principal may see the node; notFound writes the
+// caller's own 404 (plain for the browser route, the agent problem+json
+// envelope for the device route).
+func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode, notFound func()) {
 	if node.ThumbState != "READY" {
-		http.NotFound(w, r)
+		notFound()
 		return
 	}
 
@@ -132,7 +134,7 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sql
 				s.log.Warn("thumbnail read miss: invalidate thumb_state failed", "nodeID", node.ID, "err", invalidateErr)
 			}
 		}
-		http.NotFound(w, r)
+		notFound()
 		return
 	}
 	defer func() { _ = f.Close() }()
