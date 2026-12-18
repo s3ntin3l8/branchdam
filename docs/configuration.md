@@ -468,7 +468,7 @@ An entry overrides a default for the same raw model. A model with no entry maps 
 must be non-empty, at most 128 characters, free of control characters and `/`; each `camera` appears once, and a
 `name` may not be another entry's `camera` (no chains). A bad list is refused with the entry's index.
 
-`cameraNames` is `applyMode: "live"` and `editable: true`, shown in no Settings editor yet. A save queues the
+`cameraNames` is `applyMode: "live"` and `editable: true`, edited in Settings under **Metadata → Camera names** (one row per raw model, with a per-row Reset; giving two rows the same name merges them). A save queues the
 re-apply of existing assets in the same transaction, and the camera-name worker (`internal/cameranames`,
 docs/operations.md) renames them in batches. Removing an entry restores the name its default or the file gives,
 because the file's own model is kept as `internal:camera_model_raw`. `GET /api/v1/cameras` lists the distinct
@@ -604,6 +604,34 @@ or camera raw video `ffmpeg` cannot decode) or `FAILED` (five attempts failed). 
 `FAILED` are retried after a restart once the clip version or the availability of `ffmpeg` or
 `ffprobe` differs, or through **Settings → Maintenance → Retry failed thumbnails**. Settings shows the
 counts for thumbnails and clips.
+
+### Display LUTs
+
+Log footage (today only the `dlog_m` colour profile) gets a display LUT, an Adobe `.cube` 3D LUT
+of at most 4 MB, in its thumbnails and preview clips. An admin uploads LUTs through
+`PUT /api/v1/settings/luts/{profile}` and removes them with `DELETE`; `GET /api/v1/settings/luts`
+lists them. LUTs are stored under `<dataDir>/luts`.
+
+A profile has one **default** LUT, `<profile>.cube`, and optionally one LUT per **camera**, because
+camera makers publish a different LUT for each camera. Pass `?camera=<name>` to `PUT` or `DELETE`
+for a camera's LUT (non-empty, at most 128 characters, no control characters); without it the
+default is meant. A node is generated with, in this order:
+
+1. the LUT for its camera, if there is one,
+2. else the profile's default LUT,
+3. else no LUT (the built-in transform).
+
+LUTs are keyed by the camera's **display name**, the `media_nodes.camera_model` value that
+[`cameraNames`](#cameranames) produces. Renaming a camera there detaches its LUT: upload it again
+under the new name, and remove the old one (it stays listed, with a count of 0, until you do). A camera
+LUT is stored as `<dataDir>/luts/<profile>/<sha-256 of the name>.cube`, so no name can address a
+path outside that directory; the camera name and the uploaded file name are kept in two `#` comment
+lines at the top of the file.
+
+Changing a LUT regenerates only the thumbnails and clips it changes: a camera's LUT requeues the
+nodes of that profile and camera; the default requeues the nodes of that profile whose camera has
+no LUT of its own. `GET` returns, besides the LUTs (`camera` empty for a default), a `footage`
+list per profile with the cameras that have live footage in it (`camera`, `count`, `configured`).
 
 ### Thumbnail size
 

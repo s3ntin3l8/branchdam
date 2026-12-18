@@ -986,13 +986,11 @@ type Querier interface {
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
 	// so regeneration overwrites the stale file atomically -- no separate
 	// Cache.Delete is needed alongside this reset. Called from
-	// internal/httpapi's refreshNodeAfterInPlaceWrite, not from
-	// internal/pipeline: fast_hash is by construction unchanged on both the
-	// Touched branch (its own entry condition) and the rebase branch (it looks
-	// the node up BY fast_hash), so neither ever observes a fast_hash change --
-	// refreshNodeAfterInPlaceWrite is the one place a node's fast_hash changes
-	// while its node_uuid is preserved (the inherit-metadata endpoint's
-	// post-write DB sync, #188).
+	// internal/httpapi's refreshNodeAfterInPlaceWrite (the one place a node's
+	// fast_hash changes while its node_uuid is preserved: the inherit-metadata
+	// endpoint's post-write DB sync, #188) and from internal/pipeline when a
+	// re-read changes internal:color_profile or ffprobe:hdr, which picks the
+	// display transform the thumbnail was rendered with.
 	InvalidateThumbnail(ctx context.Context, id int64) error
 	// Whether ListAgentAssets would list this node: the same live predicate
 	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
@@ -1150,6 +1148,11 @@ type Querier interface {
 	// already applied. Keyset-paged so no statement holds the reader longer than
 	// one batch.
 	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
+	// Each of node_ids (a JSON array) that has a stored capture time
+	// (captured_at_unix, before any camera clock offset), with the capture zone
+	// recorded for that node itself ('' when none), so a caller can show each
+	// frame's instant on its own wall clock.
+	ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]ListCaptureWallInputsRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
@@ -1213,6 +1216,11 @@ type Querier interface {
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
+	// Live, unsuperseded nodes of one storage location whose file name sorts
+	// between name_from and name_to. DJI file names are fixed width
+	// (DJI_YYYYMMDDHHMMSS_NNNN_D.ext), so that range is a camera wall-clock range.
+	// Backs the camera-clock match of a frame set's rendered video.
+	ListDJIResultCandidatesByName(ctx context.Context, arg ListDJIResultCandidatesByNameParams) ([]MediaNode, error)
 	// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
 	// is missing or stale. When include_unpaired is 0, only videos with a paired
 	// .srt are returned.
@@ -1374,6 +1382,11 @@ type Querier interface {
 	ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error)
 	// Active, accepted FRAME_OF parents of node_id (the set's first frame).
 	ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error)
+	// Like ListFrameSetSourcesInWindow, over the stored capture time
+	// (captured_at_unix) instead of the corrected one. Backs the camera-clock match
+	// of a DJI video, whose zone-free frame times are known only to a zone's
+	// reach, so the window is wide.
+	ListFrameSetSourcesByStoredCapture(ctx context.Context, arg ListFrameSetSourcesByStoredCaptureParams) ([]int64, error)
 	// The sources of the frame sets with a frame captured between from_unix and
 	// to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
 	// again and shifts the ones after it.
@@ -1416,6 +1429,8 @@ type Querier interface {
 	// The embedded keyword lists of the given nodes (a JSON array of ids).
 	// Values are a JSON array of strings (probe.ParseKeywords).
 	ListKeywordMetadata(ctx context.Context, nodeIds string) ([]ListKeywordMetadataRow, error)
+	// Cameras with live footage in a colour profile, with their node counts.
+	ListLUTProfileCameras(ctx context.Context, colorProfile string) ([]ListLUTProfileCamerasRow, error)
 	ListLargestLiveNodesByLocation(ctx context.Context, storageLocationID int64) ([]ListLargestLiveNodesByLocationRow, error)
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
@@ -2452,12 +2467,22 @@ type Querier interface {
 	// AUTO_ACCEPTED state and make it active again. A human decision, an active row
 	// and another resolver's row are never touched.
 	ReproposeRetiredFrameEdge(ctx context.Context, arg ReproposeRetiredFrameEdgeParams) (MediaEdge, error)
+	// Requeue preview clips only for nodes with the given internal:color_profile
+	// and camera_model (a camera's own display LUT was uploaded or removed).
+	RequeueColorProfileCameraPreviewClips(ctx context.Context, arg RequeueColorProfileCameraPreviewClipsParams) (int64, error)
+	// Requeue thumbnails only for nodes with the given internal:color_profile
+	// and camera_model (a camera's own display LUT was uploaded or removed).
+	RequeueColorProfileCameraThumbnails(ctx context.Context, arg RequeueColorProfileCameraThumbnailsParams) (int64, error)
 	// Requeue preview clips only for nodes carrying the given internal:color_profile
-	// (excluding NONE so non-candidates are not queued).
-	RequeueColorProfilePreviewClips(ctx context.Context, colorProfile string) (int64, error)
+	// (excluding NONE so non-candidates are not queued), leaving out nodes whose
+	// camera has a display LUT of its own. excluded_cameras is a JSON array of
+	// camera names; '[]' leaves nothing out.
+	RequeueColorProfilePreviewClips(ctx context.Context, arg RequeueColorProfilePreviewClipsParams) (int64, error)
 	// Requeue thumbnails only for nodes carrying the given internal:color_profile
-	// (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
-	RequeueColorProfileThumbnails(ctx context.Context, colorProfile string) (int64, error)
+	// (e.g. when the default display LUT for dlog_m is uploaded, replaced or
+	// removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
+	// is a JSON array of camera names; '[]' leaves nothing out.
+	RequeueColorProfileThumbnails(ctx context.Context, arg RequeueColorProfileThumbnailsParams) (int64, error)
 	// Retry earlier terminal results once the tools or the clip version differ.
 	RequeueStaleTerminalPreviewClips(ctx context.Context, capability string) (int64, error)
 	// Bound each startup writer transaction and resume after the last id

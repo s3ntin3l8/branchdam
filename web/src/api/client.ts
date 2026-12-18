@@ -417,10 +417,12 @@ export const api = {
   getOcrStatus: () => request<OcrStatus>("/api/v1/ocr/status"),
   getThumbnailStatus: () => request<ThumbnailStatus>("/api/v1/thumbnails/status"),
   listSettingsLUTs: () => request<ListLUTsResponse>("/api/v1/settings/luts"),
-  uploadSettingsLUT: async (profile: string, file: File): Promise<LUTEntry> => {
+  // camera empty or omitted: the profile's default LUT.
+  uploadSettingsLUT: async (profile: string, file: File, camera = ""): Promise<LUTEntry> => {
     const formData = new FormData();
     formData.append("file", file);
-    const res = await fetch(`/api/v1/settings/luts/${encodeURIComponent(profile)}`, {
+    const qs = camera ? `?camera=${encodeURIComponent(camera)}` : "";
+    const res = await fetch(`/api/v1/settings/luts/${encodeURIComponent(profile)}${qs}`, {
       method: "PUT",
       body: formData,
     });
@@ -436,8 +438,11 @@ export const api = {
     }
     return (await res.json()) as LUTEntry;
   },
-  deleteSettingsLUT: (profile: string) =>
-    request<LUTEntry>(`/api/v1/settings/luts/${encodeURIComponent(profile)}`, { method: "DELETE" }),
+  deleteSettingsLUT: (profile: string, camera = "") =>
+    request<LUTEntry>(
+      `/api/v1/settings/luts/${encodeURIComponent(profile)}${camera ? `?camera=${encodeURIComponent(camera)}` : ""}`,
+      { method: "DELETE" },
+    ),
   listFaceClusters: (params: FaceClusterQuery = {}) => {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);

@@ -150,6 +150,7 @@ type clipJob struct {
 	id                 int64
 	nodeUUID, filePath string
 	colorProfile, hdr  string
+	cameraModel        string
 	attempts           int64
 	fromState          string
 	// fromVersion is a stale READY row\'s version, kept while it retries.
@@ -202,7 +203,7 @@ func (w *ClipWorker) claim(ctx context.Context) ([]clipJob, error) {
 	for _, r := range pending {
 		jobs = append(jobs, clipJob{
 			id: r.ID, nodeUUID: r.NodeUuid, filePath: r.FilePath,
-			colorProfile: r.ColorProfile, hdr: r.Hdr,
+			colorProfile: r.ColorProfile, hdr: r.Hdr, cameraModel: r.CameraModel,
 			attempts: r.PreviewClipAttempts, fromState: ClipPending,
 		})
 	}
@@ -220,7 +221,7 @@ func (w *ClipWorker) claim(ctx context.Context) ([]clipJob, error) {
 	for _, r := range stale {
 		jobs = append(jobs, clipJob{
 			id: r.ID, nodeUUID: r.NodeUuid, filePath: r.FilePath,
-			colorProfile: r.ColorProfile, hdr: r.Hdr,
+			colorProfile: r.ColorProfile, hdr: r.Hdr, cameraModel: r.CameraModel,
 			attempts: r.PreviewClipAttempts, fromState: ClipReady, fromVersion: r.PreviewClipVersion,
 		})
 	}
@@ -316,7 +317,7 @@ func (w *ClipWorker) ProcessPending(ctx context.Context) (ClipStats, error) {
 // outcome. It returns READY, UNSUPPORTED or FAILED (a failed attempt, which
 // may be retried). A shutdown records nothing.
 func (w *ClipWorker) processOne(ctx context.Context, job clipJob) (string, error) {
-	genErr := w.cache.GenerateClipForColor(ctx, job.filePath, job.nodeUUID, job.colorProfile, job.hdr)
+	genErr := w.cache.GenerateClipForColor(ctx, job.filePath, job.nodeUUID, job.colorProfile, job.hdr, job.cameraModel)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

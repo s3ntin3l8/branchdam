@@ -373,7 +373,17 @@ including over the same pair, cascades like any other.
 
 - A candidate is a video for a timelapse, or a still for a panorama, that is not itself a frame
   or a proxy. It has the set's camera serial (the model when either side has no serial), and its
-  corrected capture time lies between the first frame's and 10 minutes after the last frame's.
+  corrected capture time lies between the first frame's and 10 minutes after the last frame's
+  (`time_match: "utc"` in the edge evidence).
+- A second rule, `time_match: "camera_clock"`, covers a DJI video whose UTC time is off because the
+  frames' zone-less EXIF time was read in a wrong zone. It applies when the first frame's capture
+  time came from a zone-less EXIF tag (`exif_local`) and the candidate's name is
+  `DJI_<yyyymmddhhmmss>_<NNNN>_D.<ext>`. The name's time and the frames' EXIF time are both the
+  camera's own clock, so they are compared as wall-clock times: the candidate matches when its name
+  time lies between 5 seconds before the first frame's wall time and 10 minutes after the last
+  frame's. Each frame's wall time is its stored instant shown in its own `internal:capture_tz`
+  (frames of one set can resolve different zones). The camera check above still applies, with the
+  canonical camera model.
 - Confidence starts at `0.70`. `+0.20` when the counter of a DJI name
   (`DJI_<yyyymmddhhmmss>_<NNNN>_D.<ext>`) equals the second number of the set folder
   (`001_0189` gives `0189`; an unverified guess about DJI's numbering), and `+0.05` when it was

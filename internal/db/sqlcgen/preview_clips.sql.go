@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const countPreviewClipStates = `-- name: CountPreviewClipStates :many
@@ -131,7 +132,8 @@ func (q *Queries) InvalidatePreviewClip(ctx context.Context, id int64) error {
 const listPendingPreviewClips = `-- name: ListPendingPreviewClips :many
 SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'PENDING'
@@ -154,6 +156,7 @@ type ListPendingPreviewClipsRow struct {
 	PreviewClipAttempts int64
 	ColorProfile        string
 	Hdr                 string
+	CameraModel         string
 }
 
 func (q *Queries) ListPendingPreviewClips(ctx context.Context, arg ListPendingPreviewClipsParams) ([]ListPendingPreviewClipsRow, error) {
@@ -172,6 +175,7 @@ func (q *Queries) ListPendingPreviewClips(ctx context.Context, arg ListPendingPr
 			&i.PreviewClipAttempts,
 			&i.ColorProfile,
 			&i.Hdr,
+			&i.CameraModel,
 		); err != nil {
 			return nil, err
 		}
@@ -189,7 +193,8 @@ func (q *Queries) ListPendingPreviewClips(ctx context.Context, arg ListPendingPr
 const listStalePreviewClips = `-- name: ListStalePreviewClips :many
 SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts, n.preview_clip_version,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'READY'
@@ -213,6 +218,7 @@ type ListStalePreviewClipsRow struct {
 	PreviewClipVersion  string
 	ColorProfile        string
 	Hdr                 string
+	CameraModel         string
 }
 
 // READY clips made by another thumbs.PreviewClipVersion. The old clip is
@@ -234,6 +240,7 @@ func (q *Queries) ListStalePreviewClips(ctx context.Context, arg ListStalePrevie
 			&i.PreviewClipVersion,
 			&i.ColorProfile,
 			&i.Hdr,
+			&i.CameraModel,
 		); err != nil {
 			return nil, err
 		}
@@ -268,6 +275,35 @@ func (q *Queries) QueuePreviewClips(ctx context.Context, batchSize int64) (int64
 	return result.RowsAffected()
 }
 
+const requeueColorProfileCameraPreviewClips = `-- name: RequeueColorProfileCameraPreviewClips :execrows
+UPDATE media_nodes
+SET preview_clip_state = 'PENDING', preview_clip_version = '',
+    preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = ?1
+)
+  AND camera_model = ?2
+  AND preview_clip_state <> 'NONE'
+`
+
+type RequeueColorProfileCameraPreviewClipsParams struct {
+	ColorProfile string
+	CameraModel  sql.NullString
+}
+
+// Requeue preview clips only for nodes with the given internal:color_profile
+// and camera_model (a camera's own display LUT was uploaded or removed).
+func (q *Queries) RequeueColorProfileCameraPreviewClips(ctx context.Context, arg RequeueColorProfileCameraPreviewClipsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueColorProfileCameraPreviewClips, arg.ColorProfile, arg.CameraModel)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const requeueColorProfilePreviewClips = `-- name: RequeueColorProfilePreviewClips :execrows
 UPDATE media_nodes
 SET preview_clip_state = 'PENDING', preview_clip_version = '',
@@ -278,13 +314,21 @@ WHERE id IN (
       AND nm.key = 'internal:color_profile'
       AND nm.value = ?1
 )
+  AND COALESCE(camera_model, '') NOT IN (SELECT je.value FROM json_each(?2) je)
   AND preview_clip_state <> 'NONE'
 `
 
+type RequeueColorProfilePreviewClipsParams struct {
+	ColorProfile    string
+	ExcludedCameras interface{}
+}
+
 // Requeue preview clips only for nodes carrying the given internal:color_profile
-// (excluding NONE so non-candidates are not queued).
-func (q *Queries) RequeueColorProfilePreviewClips(ctx context.Context, colorProfile string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, requeueColorProfilePreviewClips, colorProfile)
+// (excluding NONE so non-candidates are not queued), leaving out nodes whose
+// camera has a display LUT of its own. excluded_cameras is a JSON array of
+// camera names; '[]' leaves nothing out.
+func (q *Queries) RequeueColorProfilePreviewClips(ctx context.Context, arg RequeueColorProfilePreviewClipsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueColorProfilePreviewClips, arg.ColorProfile, arg.ExcludedCameras)
 	if err != nil {
 		return 0, err
 	}

@@ -293,6 +293,14 @@
       "padding": 24
     },
     {
+      "name": "settings-camera-names",
+      "path": "/settings#workers",
+      "tags": ["check"],
+      "settle": "[aria-label=\"Show SONY ILCE-7RM5 as\"]",
+      "target": "div:has(> div > h3:text-matches(\"^Camera names\"))",
+      "padding": 24
+    },
+    {
       "name": "settings-thumbnail-luts",
       "path": "/settings#workers",
       "tags": ["check"],

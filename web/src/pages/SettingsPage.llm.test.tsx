@@ -19,6 +19,7 @@ vi.mock("../api/client", async (importOriginal) => {
       putSettings: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true }),
       listPlaces: vi.fn().mockResolvedValue({ places: [] }),
+      getCameras: vi.fn().mockResolvedValue({ cameras: [] }),
       listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
       listTagRules: vi.fn().mockResolvedValue({ rules: [] }),
       listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),

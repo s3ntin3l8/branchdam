@@ -2628,6 +2628,104 @@ func (q *Queries) ListCompanionsOfNode(ctx context.Context, parentID int64) ([]M
 	return items, nil
 }
 
+const listDJIResultCandidatesByName = `-- name: ListDJIResultCandidatesByName :many
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND file_name >= ?2
+  AND file_name <= ?3
+  AND superseded_by IS NULL
+  AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+`
+
+type ListDJIResultCandidatesByNameParams struct {
+	StorageLocationID int64
+	NameFrom          string
+	NameTo            string
+}
+
+// Live, unsuperseded nodes of one storage location whose file name sorts
+// between name_from and name_to. DJI file names are fixed width
+// (DJI_YYYYMMDDHHMMSS_NNNN_D.ext), so that range is a camera wall-clock range.
+// Backs the camera-clock match of a frame set's rendered video.
+func (q *Queries) ListDJIResultCandidatesByName(ctx context.Context, arg ListDJIResultCandidatesByNameParams) ([]MediaNode, error) {
+	rows, err := q.db.QueryContext(ctx, listDJIResultCandidatesByName, arg.StorageLocationID, arg.NameFrom, arg.NameTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaNode{}
+	for rows.Next() {
+		var i MediaNode
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeUuid,
+			&i.StorageLocationID,
+			&i.FilePath,
+			&i.FileName,
+			&i.FileExt,
+			&i.SizeBytes,
+			&i.MtimeUnix,
+			&i.FastHash,
+			&i.FullHash,
+			&i.Phash,
+			&i.IndexingStatus,
+			&i.GraphStatus,
+			&i.LifecycleState,
+			&i.SupersededBy,
+			&i.OriginalDocumentID,
+			&i.DocumentID,
+			&i.DerivedFromID,
+			&i.CapturedAtUnix,
+			&i.CameraModel,
+			&i.FilenameStem,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CameraSerial,
+			&i.LensModel,
+			&i.ThumbState,
+			&i.ThumbAttempts,
+			&i.SourcePathHash,
+			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
+			&i.CaptureClockOffsetSeconds,
+			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
+			&i.UploadCameraModel,
+			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
+			&i.ThumbVersion,
+			&i.IngestFullHash,
+			&i.IngestFastHash,
+			&i.IngestSizeBytes,
+			&i.PreviewClipState,
+			&i.PreviewClipVersion,
+			&i.PreviewClipAttempts,
+			&i.PreviewClipNextAttemptUnix,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilenameStemsForBackfill = `-- name: ListFilenameStemsForBackfill :many
 SELECT id, file_name, filename_stem
 FROM media_nodes
@@ -2788,6 +2886,48 @@ func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) 
 			&i.Cascaded,
 			&i.Holders,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLUTProfileCameras = `-- name: ListLUTProfileCameras :many
+SELECT CAST(n.camera_model AS TEXT) AS camera_model, COUNT(DISTINCT n.id) AS node_count
+FROM media_nodes n
+JOIN node_metadata nm ON nm.node_id = n.id
+ AND nm.source = 'internal'
+ AND nm.key = 'internal:color_profile'
+ AND nm.value = ?1
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND COALESCE(n.camera_model, '') <> ''
+GROUP BY n.camera_model
+ORDER BY n.camera_model
+`
+
+type ListLUTProfileCamerasRow struct {
+	CameraModel string
+	NodeCount   int64
+}
+
+// Cameras with live footage in a colour profile, with their node counts.
+func (q *Queries) ListLUTProfileCameras(ctx context.Context, colorProfile string) ([]ListLUTProfileCamerasRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLUTProfileCameras, colorProfile)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLUTProfileCamerasRow{}
+	for rows.Next() {
+		var i ListLUTProfileCamerasRow
+		if err := rows.Scan(&i.CameraModel, &i.NodeCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6061,7 +6201,8 @@ func (q *Queries) ListOrphanedCompanionIDs(ctx context.Context, nodeIds string) 
 const listPendingThumbnails = `-- name: ListPendingThumbnails :many
 SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'PENDING'
@@ -6086,6 +6227,7 @@ type ListPendingThumbnailsRow struct {
 	ThumbAttempts int64
 	ColorProfile  string
 	Hdr           string
+	CameraModel   string
 }
 
 // Claim eligible PENDING thumbnails oldest-first by id, using 00007's
@@ -6117,6 +6259,7 @@ func (q *Queries) ListPendingThumbnails(ctx context.Context, arg ListPendingThum
 			&i.ThumbAttempts,
 			&i.ColorProfile,
 			&i.Hdr,
+			&i.CameraModel,
 		); err != nil {
 			return nil, err
 		}
@@ -7071,7 +7214,8 @@ func (q *Queries) ListStackPairsSearch(ctx context.Context, arg ListStackPairsSe
 const listStaleReadyThumbnails = `-- name: ListStaleReadyThumbnails :many
 SELECT n.id, n.node_uuid, n.file_path, n.thumb_attempts, n.thumb_capability,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.thumb_state = 'READY'
@@ -7100,6 +7244,7 @@ type ListStaleReadyThumbnailsRow struct {
 	ThumbCapability string
 	ColorProfile    string
 	Hdr             string
+	CameraModel     string
 }
 
 // Claim eligible READY thumbnails whose thumb_version predates the current
@@ -7131,6 +7276,7 @@ func (q *Queries) ListStaleReadyThumbnails(ctx context.Context, arg ListStaleRea
 			&i.ThumbCapability,
 			&i.ColorProfile,
 			&i.Hdr,
+			&i.CameraModel,
 		); err != nil {
 			return nil, err
 		}
@@ -7623,6 +7769,34 @@ func (q *Queries) RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg Ref
 	return err
 }
 
+const requeueColorProfileCameraThumbnails = `-- name: RequeueColorProfileCameraThumbnails :execrows
+UPDATE media_nodes
+SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
+    thumb_capability = '', thumb_version = '', updated_at = unixepoch()
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = ?1
+)
+  AND camera_model = ?2
+`
+
+type RequeueColorProfileCameraThumbnailsParams struct {
+	ColorProfile string
+	CameraModel  sql.NullString
+}
+
+// Requeue thumbnails only for nodes with the given internal:color_profile
+// and camera_model (a camera's own display LUT was uploaded or removed).
+func (q *Queries) RequeueColorProfileCameraThumbnails(ctx context.Context, arg RequeueColorProfileCameraThumbnailsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueColorProfileCameraThumbnails, arg.ColorProfile, arg.CameraModel)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const requeueColorProfileThumbnails = `-- name: RequeueColorProfileThumbnails :execrows
 UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
@@ -7633,12 +7807,20 @@ WHERE id IN (
       AND nm.key = 'internal:color_profile'
       AND nm.value = ?1
 )
+  AND COALESCE(camera_model, '') NOT IN (SELECT je.value FROM json_each(?2) je)
 `
 
+type RequeueColorProfileThumbnailsParams struct {
+	ColorProfile    string
+	ExcludedCameras interface{}
+}
+
 // Requeue thumbnails only for nodes carrying the given internal:color_profile
-// (e.g. when a display LUT for dlog_m is uploaded, replaced or removed).
-func (q *Queries) RequeueColorProfileThumbnails(ctx context.Context, colorProfile string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, requeueColorProfileThumbnails, colorProfile)
+// (e.g. when the default display LUT for dlog_m is uploaded, replaced or
+// removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
+// is a JSON array of camera names; '[]' leaves nothing out.
+func (q *Queries) RequeueColorProfileThumbnails(ctx context.Context, arg RequeueColorProfileThumbnailsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueColorProfileThumbnails, arg.ColorProfile, arg.ExcludedCameras)
 	if err != nil {
 		return 0, err
 	}

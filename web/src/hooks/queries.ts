@@ -1808,7 +1808,8 @@ export function useSettingsLUTs() {
 export function useUploadSettingsLUT() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ profile, file }: { profile: string; file: File }) => api.uploadSettingsLUT(profile, file),
+    mutationFn: ({ profile, file, camera = "" }: { profile: string; file: File; camera?: string }) =>
+      api.uploadSettingsLUT(profile, file, camera),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["settings", "luts"] });
       void qc.invalidateQueries({ queryKey: ["thumbnail-status"] });
@@ -1819,7 +1820,7 @@ export function useUploadSettingsLUT() {
 export function useDeleteSettingsLUT() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (profile: string) => api.deleteSettingsLUT(profile),
+    mutationFn: ({ profile, camera = "" }: { profile: string; camera?: string }) => api.deleteSettingsLUT(profile, camera),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["settings", "luts"] });
       void qc.invalidateQueries({ queryKey: ["thumbnail-status"] });

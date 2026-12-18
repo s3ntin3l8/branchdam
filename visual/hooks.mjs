@@ -129,6 +129,60 @@ export async function beforeScene({ context, page, scene }) {
       await route.fulfill({ response, json: { ...body, assets, total: assets.length } });
     });
   }
+  // The Camera names section needs two raw models under one name. Merging them in the demo config would rename
+  // every demo asset's camera and shift unrelated scenes, so only this scene sees the merge: its camera list and
+  // stored cameraNames setting are rewritten on the way through.
+  if (scene.name === "settings-camera-names") {
+    const MERGED = "Studio bodies";
+    const demoModels = ["ILCE-7RM5", "X-T5"];
+    await context.route("**/api/v1/cameras", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const cameras = body.cameras.map((c) =>
+        demoModels.includes(c.rawModel) ? { ...c, name: MERGED, source: "user" } : c,
+      );
+      await route.fulfill({ response, json: { ...body, cameras } });
+    });
+    await context.route(/\/api\/v1\/settings$/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      const fields = body.fields.map((f) =>
+        f.key === "cameraNames" ? { ...f, value: demoModels.map((camera) => ({ camera, name: MERGED })) } : f,
+      );
+      await route.fulfill({ response, json: { ...body, fields } });
+    });
+  }
+  // The Thumbnail LUTs card needs a camera row with its own LUT under D-Log M. The demo has no footage with a
+  // colour profile, and seeding some would put a camera and a D-Log M badge on a shared asset and shift other
+  // scenes, so only this scene sees the camera: its LUT list is rewritten on the way through.
+  if (scene.name === "settings-thumbnail-luts") {
+    const CAMERA = "Osmo Pocket 3";
+    await context.route(/\/api\/v1\/settings\/luts$/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      const dlog = body.luts.find((l) => l.profile === "dlog_m" && !l.camera);
+      const luts = [
+        ...body.luts,
+        {
+          profile: "dlog_m",
+          label: dlog?.label ?? "D-Log M",
+          camera: CAMERA,
+          configured: true,
+          fileName: "osmo-pocket-3-dlog-m.cube",
+          sizeBytes: 232,
+          updatedAt: 1792058400,
+        },
+      ];
+      const footage = body.footage.some((f) => f.profile === "dlog_m")
+        ? body.footage.map((f) =>
+            f.profile === "dlog_m" ? { ...f, cameras: [{ camera: CAMERA, count: 1, configured: true }] } : f,
+          )
+        : [...body.footage, { profile: "dlog_m", cameras: [{ camera: CAMERA, count: 1, configured: true }] }];
+      await route.fulfill({ response, json: { ...body, luts, footage } });
+    });
+  }
   // People are fetched from Immich in production; keep this UI fixture offline and deterministic.
   if (scene.name === "asset-people") {
     await context.route("**/api/v1/assets/*/people", (route) => route.fulfill({
@@ -142,13 +196,19 @@ export async function beforeScene({ context, page, scene }) {
   // values, and a saved rule's match count on the Settings page) with canned scores over the demo's own assets
   // (scripts/demo/tagrules.mjs). Every scene, not only `tag-rules`: any shot of /settings lists the seeded rule.
   await context.route(/\/api\/v1\/tag-rules\/(\d+\/)?preview$/, async (route) => {
-    const request = route.request();
-    const origin = new URL(request.url()).origin;
-    const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
-    const body = await res.json();
-    const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
-    const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
-    await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
+    // A scene that settles fast can close its context while this lookup is in flight; that is not a failure,
+    // and an unhandled rejection here would kill the whole capture run.
+    try {
+      const request = route.request();
+      const origin = new URL(request.url()).origin;
+      const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
+      const body = await res.json();
+      const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
+      const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
+      await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
+    } catch (err) {
+      if (!/closed|disposed/i.test(String(err?.message))) throw err;
+    }
   });
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
   await context.route(

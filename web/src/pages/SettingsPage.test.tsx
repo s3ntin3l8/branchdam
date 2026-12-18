@@ -31,6 +31,7 @@ vi.mock("../api/client", async (importOriginal) => {
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
       revertAssistantTags: vi.fn(),
       listPlaces: vi.fn().mockResolvedValue({ places: [] }),
+      getCameras: vi.fn().mockResolvedValue({ cameras: [] }),
       listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
       createPlace: vi.fn(),
       updatePlace: vi.fn(),

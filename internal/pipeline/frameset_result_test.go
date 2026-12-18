@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -683,5 +684,142 @@ func TestTrashAssetKeepsHeuristicFrameSetResult(t *testing.T) {
 		assert.Equal(t, "TRASHED", stateOf(t, ctx, f.database, n3.ID))
 		assert.Equal(t, "ACTIVE", stateOf(t, ctx, f.database, video.ID))
 		assert.FileExists(t, video.FilePath)
+	})
+}
+
+// djiClockSet writes a DNG timelapse set whose EXIF wall times are the
+// camera's clock (zone Etc/GMT stored, as when the real zone is unknown) and
+// a DJI video whose QuickTime time is a true UTC instant.
+func (f *resultFixture) djiClockSet(folder, rawModel string, firstWall time.Time) {
+	f.t.Helper()
+	f.deps.CaptureZones = func() ZoneSettings { return ZoneSettings{Default: "Etc/GMT"} }
+	for i := 0; i < 5; i++ {
+		rel := fmt.Sprintf("%s/TIMELAPSE_%04d.DNG", folder, i+1)
+		full := filepath.Join(f.root, rel)
+		require.NoError(f.t, os.MkdirAll(filepath.Dir(full), 0o755))
+		writeFile(f.t, full, fmt.Sprintf(
+			"EXIF:SerialNumber=\nEXIF:Make=DJI\nEXIF:Model=%s\nEXIF:DateTimeOriginal=%s\nFile:Comment=%s\n",
+			rawModel, firstWall.Add(time.Duration(i*2)*time.Second).Format("2006:01:02 15:04:05"), rel))
+	}
+}
+
+func (f *resultFixture) djiVideo(rel, rawModel string, utc time.Time) {
+	f.t.Helper()
+	full := filepath.Join(f.root, rel)
+	require.NoError(f.t, os.MkdirAll(filepath.Dir(full), 0o755))
+	writeFile(f.t, full, fmt.Sprintf("EXIF:Make=DJI\nEXIF:Model=%s\nQuickTime:CreateDate=%s\nFile:Comment=%s\n",
+		rawModel, utc.Format("2006:01:02 15:04:05"), rel))
+}
+
+func (f *resultFixture) resultEvidence(rel string) string {
+	f.t.Helper()
+	edges, err := f.database.Reader.ListEdgesByTarget(context.Background(), f.node(rel).ID)
+	require.NoError(f.t, err)
+	for _, e := range edges {
+		if e.RelationshipType == "FINAL_EXPORT" && e.IsActive == 1 {
+			return e.EvidenceJson
+		}
+	}
+	return ""
+}
+
+func TestFrameSetResultCameraClock(t *testing.T) {
+	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
+	cases := []struct {
+		name, folder, framesModel, videoModel, video string
+		utc                                          time.Time
+	}{
+		{"Osmo Action 4 (UTC+3)", "timelapse_AC003_001_0022", "AC003", "OsmoAction4",
+			"DJI_001/DJI_20260809060137_0022_D.MP4", wall(3, 1, 38)},
+		{"Osmo Pocket 3 (UTC+8)", "timelapse_PP-101_001_0022", "PP-101", "OsmoPocket3",
+			"DJI_001/DJI_20260809060137_0022_D.MP4", wall(6, 1, 38).Add(-8 * time.Hour)},
+	}
+	for _, tc := range cases {
+		for _, videoFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s videoFirst=%v", tc.name, videoFirst), func(t *testing.T) {
+				f := newResultFixture(t)
+				first := tc.folder + "/TIMELAPSE_0001.DNG"
+				if videoFirst {
+					f.djiVideo(tc.video, tc.videoModel, tc.utc)
+					f.scan()
+					assert.Empty(t, f.results())
+					f.djiClockSet(tc.folder, tc.framesModel, wall(6, 1, 38))
+				} else {
+					// Frames first, scanned alone: no video yet, so no result.
+					f.djiClockSet(tc.folder, tc.framesModel, wall(6, 1, 38))
+					f.scan()
+					assert.Empty(t, f.results())
+					f.djiVideo(tc.video, tc.videoModel, tc.utc)
+				}
+				f.scan()
+				assert.Equal(t, []string{first + ">" + tc.video + " AUTO_ACCEPTED 0.90"}, f.results())
+				ev := f.resultEvidence(tc.video)
+				assert.Contains(t, ev, `"time_match":"camera_clock"`)
+				assert.Contains(t, ev, `"counter_match":"0022"`)
+			})
+		}
+	}
+}
+
+func TestFrameSetResultCameraClockRejects(t *testing.T) {
+	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
+	const folder = "timelapse_AC003_001_0022"
+	t.Run("another model", func(t *testing.T) {
+		f := newResultFixture(t)
+		f.djiClockSet(folder, "AC003", wall(6, 1, 38))
+		f.djiVideo("DJI_001/DJI_20260809060137_0022_D.MP4", "NEO2", wall(3, 1, 38))
+		f.scan()
+		assert.Empty(t, f.results())
+	})
+	t.Run("name time outside the window", func(t *testing.T) {
+		f := newResultFixture(t)
+		f.djiClockSet(folder, "AC003", wall(6, 1, 38))
+		// Last frame 06:01:46: the window ends at 06:11:46; the start is 06:01:33.
+		f.djiVideo("DJI_001/DJI_20260809061147_0022_D.MP4", "OsmoAction4", wall(3, 11, 47))
+		f.djiVideo("DJI_001/DJI_20260809060132_0023_D.MP4", "OsmoAction4", wall(3, 1, 32))
+		f.scan()
+		assert.Empty(t, f.results())
+	})
+}
+
+// gpsFirstFrame rewrites the set's first frame with a Berlin GPS position, so
+// its capture zone resolves to Europe/Berlin while the other frames fall back
+// to the default zone.
+func (f *resultFixture) gpsFirstFrame(folder, rawModel string, wall time.Time) {
+	f.t.Helper()
+	rel := folder + "/TIMELAPSE_0001.DNG"
+	writeFile(f.t, filepath.Join(f.root, rel), fmt.Sprintf(
+		"EXIF:SerialNumber=\nEXIF:Make=DJI\nEXIF:Model=%s\nEXIF:DateTimeOriginal=%s\nComposite:GPSLatitude=52.52\nComposite:GPSLongitude=13.405\nFile:Comment=%s\n",
+		rawModel, wall.Format("2006:01:02 15:04:05"), rel))
+}
+
+// Frames of one set can resolve different capture zones (only some carry GPS):
+// the wall span uses each frame's own zone, not the first frame's.
+func TestFrameSetResultCameraClockMixedZones(t *testing.T) {
+	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
+	const folder = "timelapse_AC003_001_0022"
+	setup := func(t *testing.T) *resultFixture {
+		f := newResultFixture(t)
+		f.djiClockSet(folder, "AC003", wall(6, 1, 38))
+		f.gpsFirstFrame(folder, "AC003", wall(6, 1, 38))
+		return f
+	}
+	t.Run("name time two hours past the last frame is not linked", func(t *testing.T) {
+		f := setup(t)
+		f.djiVideo("DJI_001/DJI_20260809080400_0022_D.MP4", "OsmoAction4", wall(9, 30, 0))
+		f.scan()
+		first := f.node(folder + "/TIMELAPSE_0001.DNG")
+		tz, err := f.database.Reader.GetNodeMetadataValue(context.Background(), sqlcgen.GetNodeMetadataValueParams{
+			NodeID: first.ID, Source: "internal", Key: "internal:capture_tz"})
+		require.NoError(t, err)
+		require.Equal(t, "Europe/Berlin", tz, "fixture must give the first frame its own zone")
+		assert.Empty(t, f.results())
+	})
+	t.Run("name time inside the true window is linked", func(t *testing.T) {
+		f := setup(t)
+		f.djiVideo("DJI_001/DJI_20260809060137_0022_D.MP4", "OsmoAction4", wall(3, 1, 38))
+		f.scan()
+		assert.Len(t, f.results(), 1)
+		assert.Contains(t, f.resultEvidence("DJI_001/DJI_20260809060137_0022_D.MP4"), `"time_match":"camera_clock"`)
 	})
 }

@@ -43,12 +43,13 @@ func (c *Cache) clipCapability() string {
 // guard.OpenRead before ffmpeg reads it. Returns ErrUnsupported when no clip
 // can ever come of this file with the tools present.
 func (c *Cache) GenerateClip(ctx context.Context, filePath, nodeUUID string) error {
-	return c.GenerateClipForColor(ctx, filePath, nodeUUID, "", "")
+	return c.GenerateClipForColor(ctx, filePath, nodeUUID, "", "", "")
 }
 
 // GenerateClipForColor writes nodeUUID's preview clip of the video at
-// filePath, applying any display transform required for colorProfile and hdr.
-func (c *Cache) GenerateClipForColor(ctx context.Context, filePath, nodeUUID, colorProfile, hdr string) error {
+// filePath, applying any display transform required for colorProfile and hdr. camera is
+// the node's camera_model, which picks a camera-specific LUT.
+func (c *Cache) GenerateClipForColor(ctx context.Context, filePath, nodeUUID, colorProfile, hdr, camera string) error {
 	if c.prober == nil || !c.prober.HasFFmpeg() {
 		return fmt.Errorf("%w: %w", ErrUnsupported, probe.ErrToolUnavailable)
 	}
@@ -73,7 +74,7 @@ func (c *Cache) GenerateClipForColor(ctx context.Context, filePath, nodeUUID, co
 		return fmt.Errorf("thumbs: close temp clip: %w", err)
 	}
 
-	vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile))
+	vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile, camera))
 	if err := c.prober.ExtractPreviewClipWithTransform(ctx, filePath, tmpPath, vf); err != nil {
 		if errors.Is(err, probe.ErrNoVideoStream) {
 			return fmt.Errorf("%w: %w", ErrUnsupported, err)

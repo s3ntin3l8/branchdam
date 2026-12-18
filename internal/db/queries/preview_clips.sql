@@ -38,7 +38,8 @@ WHERE preview_clip_state = 'PENDING'
 -- name: ListPendingPreviewClips :many
 SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'PENDING'
@@ -52,7 +53,8 @@ LIMIT sqlc.arg(batch_size);
 -- served until its replacement is written.
 SELECT n.id, n.node_uuid, n.file_path, n.preview_clip_attempts, n.preview_clip_version,
        CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'internal' AND nm.key = 'internal:color_profile' LIMIT 1), '') AS TEXT) AS color_profile,
-       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr
+       CAST(COALESCE((SELECT nm.value FROM node_metadata nm WHERE nm.node_id = n.id AND nm.source = 'ffprobe' AND nm.key = 'ffprobe:hdr' LIMIT 1), '') AS TEXT) AS hdr,
+       CAST(COALESCE(n.camera_model, '') AS TEXT) AS camera_model
 FROM media_nodes n
 JOIN preview_clip_candidates c ON c.node_id = n.id
 WHERE n.preview_clip_state = 'READY'
@@ -87,7 +89,9 @@ WHERE preview_clip_state IN ('FAILED', 'UNSUPPORTED');
 
 -- name: RequeueColorProfilePreviewClips :execrows
 -- Requeue preview clips only for nodes carrying the given internal:color_profile
--- (excluding NONE so non-candidates are not queued).
+-- (excluding NONE so non-candidates are not queued), leaving out nodes whose
+-- camera has a display LUT of its own. excluded_cameras is a JSON array of
+-- camera names; '[]' leaves nothing out.
 UPDATE media_nodes
 SET preview_clip_state = 'PENDING', preview_clip_version = '',
     preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
@@ -97,6 +101,22 @@ WHERE id IN (
       AND nm.key = 'internal:color_profile'
       AND nm.value = sqlc.arg(color_profile)
 )
+  AND COALESCE(camera_model, '') NOT IN (SELECT je.value FROM json_each(sqlc.arg(excluded_cameras)) je)
+  AND preview_clip_state <> 'NONE';
+
+-- name: RequeueColorProfileCameraPreviewClips :execrows
+-- Requeue preview clips only for nodes with the given internal:color_profile
+-- and camera_model (a camera's own display LUT was uploaded or removed).
+UPDATE media_nodes
+SET preview_clip_state = 'PENDING', preview_clip_version = '',
+    preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
+WHERE id IN (
+    SELECT nm.node_id FROM node_metadata nm
+    WHERE nm.source = 'internal'
+      AND nm.key = 'internal:color_profile'
+      AND nm.value = sqlc.arg(color_profile)
+)
+  AND camera_model = sqlc.arg(camera_model)
   AND preview_clip_state <> 'NONE';
 
 -- name: InvalidatePreviewClip :exec
