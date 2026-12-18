@@ -272,6 +272,19 @@ func contractFixtures(t *testing.T) map[string]any {
 		Tags:              []string{"holiday", "sunset"},
 	}
 
+	fx["collections_response"] = AgentCollectionsResult{Items: []AgentCollectionItem{
+		{
+			ID: 9, Name: "Family favourites", Shared: true,
+			CapturedFrom: "2026-01-01T00:00:00+01:00", CapturedTo: "2027-01-01T00:00:00+01:00",
+			HasOtherFilters: true, QueryValid: true,
+		},
+		{
+			ID: 7, Name: "Lisbon trip", Shared: true,
+			CapturedFrom: "2026-08-10T00:00:00+02:00", CapturedTo: "2026-08-25T00:00:00+02:00",
+			HasOtherFilters: true, QueryValid: true,
+		},
+	}}
+
 	fx["source_status_query"] = queryFixture(t, AgentSourceStatusInput{
 		SourcePathHash: fxPathHash,
 		SourcePath:     fxPathHash,
