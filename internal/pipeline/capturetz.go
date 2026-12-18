@@ -149,12 +149,13 @@ type SidecarStatus int
 
 const (
 	// SidecarUnreadable: no usable evidence (not an mp4/mov, no sidecar, an
-	// unreadable file or a sidecar with no fix).
+	// unreadable file or a sidecar with no telemetry coordinates at all).
 	SidecarUnreadable SidecarStatus = iota
 	// SidecarValid: the sidecar carries a usable fix.
 	SidecarValid
-	// SidecarInvalidFix: the sidecar was read and its fix is (0, 0), the "no
-	// GPS lock" placeholder. That is evidence of no position, not a missing one.
+	// SidecarInvalidFix: the sidecar was read and has telemetry cues but no
+	// usable fix (for example the (0, 0) "no GPS lock" placeholder). That is
+	// evidence of no position, not a missing one.
 	SidecarInvalidFix
 )
 
