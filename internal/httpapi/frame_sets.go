@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -209,6 +210,9 @@ func frameThumbnailURL(a assetDTO) string {
 	}
 	if a.ThumbVersion != "" {
 		parts = append(parts, a.ThumbVersion)
+	}
+	if a.ThumbUpdatedAt != 0 {
+		parts = append(parts, strconv.FormatInt(a.ThumbUpdatedAt, 10))
 	}
 	u := fmt.Sprintf("/api/v1/assets/%d/thumbnail", a.ID)
 	if len(parts) > 0 {
