@@ -4,8 +4,9 @@
 // owner decisions it implements: what may be sent, the output contract and
 // the settings group.
 //
-//	POST {base}/v1/chat/completions  {"model":M,"messages":[...],"stream":false}
-//	  200: {"choices":[{"message":{"role":"assistant","content":"..."}}]}
+//	POST {base}/v1/chat/completions  {"model":M,"messages":[...],"stream":false,"max_tokens":N}
+//	  (max_tokens is optional: omitted unless the caller sets a limit)
+//	  200: {"choices":[{"message":{"role":"assistant","content":"..."},"finish_reason":"stop"}]}
 //	GET  {base}/v1/models            (health check, model list)
 //
 // The client follows internal/immichml's conventions: a per-call timeout,

@@ -1013,14 +1013,26 @@ func openAIServer(t *testing.T, finish func(n int) string) (*httptest.Server, *[
 
 func TestRequestsCapReplyTokens(t *testing.T) {
 	e := newEnv(t)
-	e.transcribed("/srv/archive/clip.mp4")
+	id := e.transcribed("/srv/archive/clip.mp4")
+	// A transcript longer than one chunk, so Run sends chunk requests and a combine request.
+	e.tx(func(q *sqlcgen.Queries) error {
+		long := strings.Repeat("Wort ", 400)
+		for i := 1; i <= 20; i++ {
+			if err := q.InsertTranscriptSegment(context.Background(), sqlcgen.InsertTranscriptSegmentParams{
+				NodeID: id, StartMs: int64(10000 * i), EndMs: int64(10000*i + 5000), Text: long,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	srv, bodies := openAIServer(t, func(int) string { return "stop" })
 	e.setConfig(func(c *llm.Config) { c.BaseURL = srv.URL })
 	if _, err := NewWorker(e.db, e.config, nil).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(*bodies) == 0 {
-		t.Fatal("no chat request")
+	if len(*bodies) < 3 {
+		t.Fatalf("%d chat requests, want several chunks plus a combine call", len(*bodies))
 	}
 	for i, b := range *bodies {
 		if b["max_tokens"] != float64(MaxReplyTokens) || MaxReplyTokens != 4096 {
