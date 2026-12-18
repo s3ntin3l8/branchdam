@@ -50,7 +50,7 @@ func (f *fakeChat) Ping(context.Context) error {
 	return nil
 }
 
-func (f *fakeChat) Chat(_ context.Context, _ string, messages []llm.Message) (string, error) {
+func (f *fakeChat) Chat(_ context.Context, _ string, messages []llm.Message, _ int) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, messages)
@@ -404,12 +404,12 @@ type failingFirstChat struct {
 	calls *int
 }
 
-func (f *failingFirstChat) Chat(ctx context.Context, model string, m []llm.Message) (string, error) {
+func (f *failingFirstChat) Chat(ctx context.Context, model string, m []llm.Message, n int) (string, error) {
 	*f.calls++
 	if *f.calls == 1 {
 		return "", fmt.Errorf("%w: context deadline exceeded", llm.ErrUnavailable)
 	}
-	return f.fakeChat.Chat(ctx, model, m)
+	return f.fakeChat.Chat(ctx, model, m, n)
 }
 
 func TestWorkerRequeuesAfterTranscriptChanges(t *testing.T) {
@@ -784,7 +784,7 @@ func newGateChat() *gateChat {
 	return g
 }
 
-func (g *gateChat) Chat(ctx context.Context, _ string, _ []llm.Message) (string, error) {
+func (g *gateChat) Chat(ctx context.Context, _ string, _ []llm.Message, _ int) (string, error) {
 	g.mu.Lock()
 	g.count++
 	n := g.count
@@ -980,5 +980,78 @@ func TestWorkerBusyFromOneConcurrentCallRecordsNothing(t *testing.T) {
 		if s, ok := e.summary(id); ok {
 			t.Errorf("node %d recorded %+v", id, s)
 		}
+	}
+}
+
+// openAIServer answers every chat request with reply and finish reason and
+// records the decoded request bodies.
+func openAIServer(t *testing.T, finish func(n int) string) (*httptest.Server, *[]map[string]any) {
+	t.Helper()
+	var mu sync.Mutex
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = io.WriteString(w, `{"data":[]}`)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		var b map[string]any
+		_ = json.Unmarshal(raw, &b)
+		mu.Lock()
+		bodies = append(bodies, b)
+		n := len(bodies)
+		mu.Unlock()
+		resp, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{
+			"message":       map[string]any{"role": "assistant", "content": goodReply},
+			"finish_reason": finish(n),
+		}}})
+		_, _ = w.Write(resp)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &bodies
+}
+
+func TestRequestsCapReplyTokens(t *testing.T) {
+	e := newEnv(t)
+	e.transcribed("/srv/archive/clip.mp4")
+	srv, bodies := openAIServer(t, func(int) string { return "stop" })
+	e.setConfig(func(c *llm.Config) { c.BaseURL = srv.URL })
+	if _, err := NewWorker(e.db, e.config, nil).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(*bodies) == 0 {
+		t.Fatal("no chat request")
+	}
+	for i, b := range *bodies {
+		if b["max_tokens"] != float64(MaxReplyTokens) || MaxReplyTokens != 4096 {
+			t.Errorf("request %d: max_tokens = %v", i, b["max_tokens"])
+		}
+	}
+}
+
+func TestTruncatedAnswerFailsTranscriptOnly(t *testing.T) {
+	e := newEnv(t)
+	first := e.transcribed("/srv/archive/runaway.mp4")
+	second := e.transcribed("/srv/archive/fine.mp4")
+	srv, _ := openAIServer(t, func(n int) string {
+		if n == 1 {
+			return "length"
+		}
+		return "stop"
+	})
+	e.setConfig(func(c *llm.Config) { c.BaseURL = srv.URL })
+	stats, err := NewWorker(e.db, e.config, nil).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Failed != 1 || stats.Done != 1 {
+		t.Errorf("stats = %+v, want 1 failed and 1 done", stats)
+	}
+	s, _ := e.summary(first)
+	if s.State != "FAILED" || s.Attempts != 1 || !strings.Contains(s.Error, "answer exceeded 4096 tokens") {
+		t.Errorf("first row = %+v", s)
+	}
+	if s, _ := e.summary(second); s.State != "DONE" {
+		t.Errorf("second row = %+v", s)
 	}
 }

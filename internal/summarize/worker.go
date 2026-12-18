@@ -56,10 +56,18 @@ const (
 	maxChapters     = 50
 )
 
+// MaxReplyTokens caps the length of every chunk and combine answer. A reply
+// is one JSON object: a summary of at most maxSummaryChars (4000 chars, about
+// 1000-1500 tokens, more for non-Latin text) plus maxChapters (50) chapters,
+// each a startMs and a title of at most maxTitleChars (120 chars, about 40
+// tokens) with JSON syntax, about 50 x 55 = 2750 tokens. 4096 covers both
+// at once with margin; an answer beyond it is a model that failed to stop.
+const MaxReplyTokens = 4096
+
 // Chatter is the LLM endpoint as the worker uses it.
 type Chatter interface {
 	Ping(ctx context.Context) error
-	Chat(ctx context.Context, model string, messages []llm.Message) (string, error)
+	Chat(ctx context.Context, model string, messages []llm.Message, maxTokens int) (string, error)
 }
 
 // Chapter is one chapter of a summary: a title at a segment start.
@@ -412,7 +420,7 @@ func (w *Worker) chat(ctx context.Context, chat Chatter, cfg llm.Config, message
 	if !sameEndpoint(cfg, w.cfg()) {
 		return "", errConfigChanged
 	}
-	return chat.Chat(ctx, cfg.Model, messages)
+	return chat.Chat(ctx, cfg.Model, messages, MaxReplyTokens)
 }
 
 // classify decides what a failed chat call means. A switched-off config, a
@@ -424,7 +432,8 @@ func (w *Worker) chat(ctx context.Context, chat Chatter, cfg llm.Config, message
 // while the endpoint also fails its health check: when the health check
 // passes, the failure belongs to this transcript (a timeout on a long
 // prompt, a 500 on context overflow) and is recorded as FAILED, so one bad
-// transcript cannot stall every node after it. A plain error is always this
+// transcript cannot stall every node after it. A truncated answer
+// (llm.ErrTruncated) is this node's FAILED without a health check. A plain error is always this
 // node's FAILED.
 func (w *Worker) classify(ctx context.Context, chat Chatter, err error) (result, error) {
 	if errors.Is(err, llm.ErrBusy) && ctx.Err() == nil {
@@ -435,6 +444,11 @@ func (w *Worker) classify(ctx context.Context, chat Chatter, err error) (result,
 	}
 	if errors.Is(err, errConfigChanged) || errors.Is(err, llm.ErrRejected) || errors.Is(err, llm.ErrBusy) || ctx.Err() != nil {
 		return result{}, err
+	}
+	if errors.Is(err, llm.ErrTruncated) {
+		// The endpoint answered, so no health check: this transcript's
+		// answer ran past the cap.
+		return result{state: "FAILED", reason: fmt.Sprintf("answer exceeded %d tokens", MaxReplyTokens)}, nil
 	}
 	if errors.Is(err, llm.ErrUnavailable) {
 		if perr := chat.Ping(ctx); perr != nil {
