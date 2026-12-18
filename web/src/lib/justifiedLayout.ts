@@ -238,11 +238,10 @@ function fitSpace(
     used += tileWidth;
     return tileWidth;
   });
-  return {
-    widths,
-    short: Math.max(0, width - used - gap * Math.max(0, count - 1)),
-    exhausted: !over,
-  };
+  const short = Math.max(0, width - used - gap * Math.max(0, count - 1));
+  // Only a space left short for want of items says the items ran out: one
+  // filled exactly can't change when more load.
+  return { widths, short, exhausted: !over && short > 0.01 };
 }
 
 interface Band {
@@ -340,9 +339,10 @@ function pourBand(
 }
 
 // Places the expanded tile at x and pours the items from `start` into the four
-// spaces beside it. `next` is the first item not placed. A band with items
-// after it is complete: every item that goes in it is loaded, so appending more
-// can't change it. Where a space of a complete band can't be filled within
+// spaces beside it. `next` is the first item not placed. A band is complete
+// when no space ran short for want of items. Appending more can still change
+// it while few items follow it, as a place for the tile that needs more items
+// than have loaded becomes possible. Where a space of a complete band can't be filled within
 // MAX_FILL_CROP, in this order and stopping at the first that leaves no strip:
 // the expanded tile moves sideways by up to a target height, then grows by up
 // to MAX_PREVIEW_GROW of its natural width (it is cropped a little, as it is

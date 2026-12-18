@@ -40,7 +40,7 @@ function gaps(rows: LayoutTile[][], expanded: number, width: number) {
 
 // Whether items follow the band, so every item in it is loaded.
 const complete = (rows: LayoutTile[][], expanded: number) =>
-  bandOf(rows, expanded) < rows.length - 2;
+  bandOf(rows, expanded) < rows.length - 1;
 
 // How many spaces beside the expanded tile don't end at their right edge.
 const unfilled = (rows: LayoutTile[][], expanded: number, width: number) =>
@@ -354,7 +354,11 @@ describe("justifiedLayout with an expanded tile", () => {
         GAP,
         expanded,
       );
-      expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
+      // With two rows or more after it, loading more can't change the band. With
+      // one, it may change once: a place for the preview that needs more items
+      // than have loaded becomes possible (docs/asset-list.md).
+      if (band < rows.length - 2)
+        expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
       // Moving, growing the preview and stretching close every space but, in
       // under 0.5 % of bands, a strip.
       const found = gaps(rows, expanded, width);
