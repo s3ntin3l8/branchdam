@@ -191,6 +191,10 @@ ON CONFLICT (node_id) DO UPDATE SET
     END,
     rehash_attempts = CASE
         WHEN excluded.source = 'AGENT' AND full_hash_provenance.full_hash = excluded.full_hash THEN full_hash_provenance.rehash_attempts
+        -- A row the re-hash worker already upgraded keeps its attempt count
+        -- when a scan or rebase re-records the same SERVER value: that count
+        -- is the marker CountRehashDone reads.
+        WHEN excluded.source = 'SERVER' AND full_hash_provenance.source = 'SERVER' AND full_hash_provenance.full_hash = excluded.full_hash THEN full_hash_provenance.rehash_attempts
         ELSE 0
     END,
     rehash_computed = CASE
@@ -224,7 +228,9 @@ type RecordFullHashProvenanceParams struct {
 // hash itself. A new hash value replaces the row outright and resets the
 // re-hash bookkeeping, which only ever described the old value. Recording
 // 'SERVER' also clears it: the server has just computed this value from the
-// bytes, which supersedes an earlier re-hash outcome.
+// bytes, which supersedes an earlier re-hash outcome -- except rehash_attempts
+// when the row is already SERVER for the same value, which stays as the
+// record that the re-hash worker matched it.
 func (q *Queries) RecordFullHashProvenance(ctx context.Context, arg RecordFullHashProvenanceParams) error {
 	_, err := q.db.ExecContext(ctx, recordFullHashProvenance, arg.NodeID, arg.FullHash, arg.Source)
 	return err

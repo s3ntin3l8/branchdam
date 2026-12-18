@@ -2367,7 +2367,9 @@ type Querier interface {
 	// hash itself. A new hash value replaces the row outright and resets the
 	// re-hash bookkeeping, which only ever described the old value. Recording
 	// 'SERVER' also clears it: the server has just computed this value from the
-	// bytes, which supersedes an earlier re-hash outcome.
+	// bytes, which supersedes an earlier re-hash outcome -- except rehash_attempts
+	// when the row is already SERVER for the same value, which stays as the
+	// record that the re-hash worker matched it.
 	RecordFullHashProvenance(ctx context.Context, arg RecordFullHashProvenanceParams) error
 	// Records a backfill read that stored no hash (CHANGED, ERROR or
 	// DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again
