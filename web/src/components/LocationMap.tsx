@@ -13,7 +13,6 @@ interface LocationMapProps {
   /** Accessible name of the map region. */
   label: string;
   className: string;
-  zoom?: number;
 }
 
 const WORLD_CENTER: L.LatLngTuple = [20, 0];
@@ -47,21 +46,18 @@ export default function LocationMap({
   onPick,
   label,
   className,
-  zoom = PIN_ZOOM,
 }: LocationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const onPickRef = useRef(onPick);
   const positionRef = useRef<[number, number] | null>(null);
-  const zoomRef = useRef(zoom);
   // Declared before the map effect so it reads the current values when the map is created;
   // later position changes move only the pin.
   useEffect(() => {
     onPickRef.current = onPick;
-    zoomRef.current = zoom;
     positionRef.current = hasPosition(lat, lon) ? [lat, lon as number] : null;
-  }, [onPick, zoom, lat, lon]);
+  }, [onPick, lat, lon]);
 
   useEffect(() => {
     if (!tileUrl || !containerRef.current) return;
@@ -69,11 +65,12 @@ export default function LocationMap({
     const start = positionRef.current;
     const map = L.map(containerRef.current, {
       center: start ?? WORLD_CENTER,
-      zoom: start ? zoomRef.current : WORLD_ZOOM,
+      zoom: start ? PIN_ZOOM : WORLD_ZOOM,
       worldCopyJump: editable,
+      // The map sits inside a scrolling page; wheel zoom would trap page scroll (the zoom control remains).
+      scrollWheelZoom: false,
       ...(!editable && {
         dragging: false,
-        scrollWheelZoom: false,
         doubleClickZoom: false,
         touchZoom: false,
         tapHold: false,

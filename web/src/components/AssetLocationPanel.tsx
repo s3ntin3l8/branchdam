@@ -44,7 +44,7 @@ function AssetFlightTrack({
             attribution={map.attribution}
             track={track}
             label="Flight path map"
-            className="isolate h-48 rounded-lg border border-neutral-800"
+            className={MAP_CLASS}
             currentTimeMs={currentTimeMs}
             onSeek={onSeek}
           />
