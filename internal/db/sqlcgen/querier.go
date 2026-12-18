@@ -643,6 +643,7 @@ type Querier interface {
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)
 	FinishCameraClockOffset(ctx context.Context, camera string) error
 	FinishCameraNameReapply(ctx context.Context) error
+	FinishCaptureOffset(ctx context.Context, nodeID int64) error
 	FinishCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	// Backs GET /api/v1/agent/assets/{nodeUuid}: one node by UUID under exactly
 	// the visibility of ListAgentAssets (live, not superseded, not a companion
@@ -671,6 +672,11 @@ type Querier interface {
 	// only accepted edges count here.
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	GetCameraNameReapplyCursor(ctx context.Context) (int64, error)
+	// What the offset resolution reads for one node: its corrected capture
+	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
+	// the zone and source recorded for a zone-less capture time, the offset the
+	// file itself states, and whether a camera clock offset applies.
+	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
 	// the writer-side re-check of a scored pair. All proposals land in review.
@@ -1152,6 +1158,10 @@ type Querier interface {
 	// itself reported (internal:camera_model_raw, empty when camera_model is it).
 	// Backs the camera-name worker's keyset batches (internal/cameranames).
 	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
+	// Live nodes with a first-hand position whose corrected capture instant is
+	// within window seconds of instant, nearest first. A node never lists itself.
+	// same_uploader is 1 when the node and the neighbour share an uploader.
+	ListCaptureOffsetNeighbours(ctx context.Context, arg ListCaptureOffsetNeighboursParams) ([]ListCaptureOffsetNeighboursRow, error)
 	// Capture-time zone backfill: live nodes whose capture time was read from a
 	// zone-less tag (internal:capture_time_source = exif_local), after the cursor
 	// id, with the evidence the zone order may use: the node's OWN GPS (exiftool
@@ -1852,6 +1862,7 @@ type Querier interface {
 	// ScheduleAgentEventRetry stays PENDING but is skipped until then, so it
 	// neither blocks the queue head nor burns its retry budget in seconds.
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
+	ListPendingCaptureOffsets(ctx context.Context, limit int64) ([]int64, error)
 	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
 	ListPendingFaceNameSuggestions(ctx context.Context, arg ListPendingFaceNameSuggestionsParams) ([]ListPendingFaceNameSuggestionsRow, error)
 	ListPendingPreviewClips(ctx context.Context, arg ListPendingPreviewClipsParams) ([]ListPendingPreviewClipsRow, error)
@@ -2307,9 +2318,18 @@ type Querier interface {
 	// are older than the cutoff timestamp, preventing unbounded table accumulation
 	// across server restarts while preserving active or eventful jobs.
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
+	// Every dated node, for a change that can move any offset (the capture-time
+	// zone backfill, a new zone table).
+	QueueAllCaptureOffsets(ctx context.Context) error
 	QueueCameraClockOffset(ctx context.Context, camera string) error
 	// Restart the re-apply of the camera name table from the first node.
 	QueueCameraNameReapply(ctx context.Context) error
+	QueueCaptureOffset(ctx context.Context, nodeID int64) error
+	// A node with a first-hand position arrived or moved: the dated nodes within
+	// window seconds of instant may take their offset from it. Only nodes that
+	// have no first-hand position of their own are queued (a node with one never
+	// takes a neighbour's offset).
+	QueueCaptureOffsetNeighbours(ctx context.Context, arg QueueCaptureOffsetNeighboursParams) error
 	QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	QueuePreviewClips(ctx context.Context, batchSize int64) (int64, error)
 	// Pillar 5 move detection, applied: the id and node_uuid never change, so
@@ -2627,6 +2647,7 @@ type Querier interface {
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
 	SetNodeCameraModel(ctx context.Context, arg SetNodeCameraModelParams) error
+	SetNodeCaptureUTCOffset(ctx context.Context, arg SetNodeCaptureUTCOffsetParams) error
 	// Backfill write: only the capture time, so a concurrent scan's promoted
 	// columns are not rewritten from a stale read.
 	SetNodeCapturedAt(ctx context.Context, arg SetNodeCapturedAtParams) error

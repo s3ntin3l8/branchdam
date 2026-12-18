@@ -342,6 +342,7 @@ type MediaNode struct {
 	PreviewClipVersion         string
 	PreviewClipAttempts        int64
 	PreviewClipNextAttemptUnix int64
+	CaptureUtcOffsetMin        sql.NullInt64
 }
 
 type MediaNodesFt struct {
@@ -524,6 +525,10 @@ type PendingCameraClockOffset struct {
 type PendingCameraNameReapply struct {
 	ID      int64
 	AfterID int64
+}
+
+type PendingCaptureOffset struct {
+	NodeID int64
 }
 
 type PendingCaptureTimeResolution struct {
@@ -795,8 +800,15 @@ type VNodeClockOffset struct {
 }
 
 type VNodeDateGroup struct {
-	NodeID    int64
-	GroupUnix sql.NullInt64
+	NodeID        int64
+	GroupUnix     sql.NullInt64
+	OffsetSeconds int64
+}
+
+type VNodeFirstHandPosition struct {
+	NodeID int64
+	Lat    float64
+	Lon    float64
 }
 
 type VNodePlaceGroup struct {
