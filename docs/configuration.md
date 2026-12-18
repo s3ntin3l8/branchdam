@@ -424,7 +424,9 @@ pathRewrites:
 
 An offset corrects a camera clock by a constant number of seconds, bounded to ±7 days.
 The catalogue adds it to the recorded capture time after resolving the time zone.
-Use the camera serial as the key. For assets without a serial, use the camera model.
+Use the camera serial as the key. For assets without a serial, use the camera model, either the name the asset is
+stored under or the model its file reported (see `cameraNames`). A key that is the file's own model keeps matching
+when the camera is renamed, so a rename never moves a capture time.
 
 ```yaml
 cameraClockOffsets:
@@ -444,12 +446,44 @@ Select the same moment in a clip from a different camera, or enter the true UTC 
 the selected frame. The server uses the reference clip's corrected time when available,
 rounds the result to the nearest second, and saves an audited settings override.
 
+## `cameraNames`
+
+One camera can report different model names in different files: DJI stills carry an internal code
+(`PP-101`) while its videos carry a product name (`OsmoPocket3`). `media_nodes.camera_model` stores one
+name per camera, taken from this table of built-in defaults plus your entries
+(`internal/cameramodel`, docs/schema.md "Camera names").
+
+Built-in defaults, for make `DJI` (case-insensitive): `PP-101` and `OsmoPocket3` become `Osmo Pocket 3`,
+`AC003` and `OsmoAction4` become `Osmo Action 4`, `Mini4 Pro` becomes `Mini 4 Pro`, `NEO2` becomes `Neo 2`.
+
+```yaml
+cameraNames:
+  - camera: "OsmoPocket3"   # the model a file reports, exact after trimming, any make
+    name: "Pocket 3"
+  - camera: "AC003"         # a name equal to its camera switches the default off
+    name: "AC003"
+```
+
+An entry overrides a default for the same raw model. A model with no entry maps to itself. `camera` and `name`
+must be non-empty, at most 128 characters, free of control characters and `/`; each `camera` appears once, and a
+`name` may not be another entry's `camera` (no chains). A bad list is refused with the entry's index.
+
+`cameraNames` is `applyMode: "live"` and `editable: true`, shown in no Settings editor yet. A save queues the
+re-apply of existing assets in the same transaction, and the camera-name worker (`internal/cameranames`,
+docs/operations.md) renames them in batches. Removing an entry restores the name its default or the file gives,
+because the file's own model is kept as `internal:camera_model_raw`. `GET /api/v1/cameras` lists the distinct
+models with their name, source (`default`, `user` or `none`) and asset count. The naming template's
+`{camera_model}` renders the stored name; folders already made with another name are not moved, and a repath
+preview proposes it only on request.
+
 ## `cameraTimezones`
 
 The IANA time zone a camera's clock shows, for capture times that carry no zone. Keyed by
 `media_nodes.camera_serial`, falling back to `media_nodes.camera_model` (the serial is tried first).
-`camera_model` is the canonical camera name (docs/schema.md "Canonical camera model"); a configured raw name
-such as `PP-101` matches the same camera as `Osmo Pocket 3`.
+A configured model matches a node by the name it is stored under or by the model its file reported
+(`internal:camera_model_raw`, see `cameraNames`), so `PP-101` and `Osmo Pocket 3` both match a still stored as
+`Osmo Pocket 3`. A zone keyed by a stored name follows that name: after renaming the camera, re-key it, or key it by the
+file's own model, which a rename never changes.
 Names are validated against the IANA database (`Local` is refused). Editable in Settings.
 
 ```yaml

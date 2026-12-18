@@ -19,6 +19,7 @@ type Querier interface {
 	// time (00043). Zero rows when another request already adopted it.
 	AdoptRotatedKey(ctx context.Context, arg AdoptRotatedKeyParams) (int64, error)
 	AdvanceCameraClockOffset(ctx context.Context, arg AdvanceCameraClockOffsetParams) error
+	AdvanceCameraNameReapply(ctx context.Context, afterID int64) error
 	AgentCreatedVirtualNode(ctx context.Context, arg AgentCreatedVirtualNodeParams) (bool, error)
 	ApplyNodeClockOffset(ctx context.Context, arg ApplyNodeClockOffsetParams) error
 	// Step 1 of a version collision (docs/schema.md fix #3): archive the OLD
@@ -640,6 +641,7 @@ type Querier interface {
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)
 	FinishCameraClockOffset(ctx context.Context, camera string) error
+	FinishCameraNameReapply(ctx context.Context) error
 	FinishCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	// Backs GET /api/v1/agent/assets/{nodeUuid}: one node by UUID under exactly
 	// the visibility of ListAgentAssets (live, not superseded, not a companion
@@ -667,6 +669,7 @@ type Querier interface {
 	// companion_edges (00086) supplies the video-parent rule. Not companion_nodes:
 	// only accepted edges count here.
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
+	GetCameraNameReapplyCursor(ctx context.Context) (int64, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
 	// the writer-side re-check of a scored pair. All proposals land in review.
@@ -1127,12 +1130,18 @@ type Querier interface {
 	ListAutoTagsIn(ctx context.Context, nodeIds string) ([]ListAutoTagsInRow, error)
 	ListCameraClockOffsets(ctx context.Context) ([]CameraClockOffset, error)
 	ListCameraMakeFacets(ctx context.Context) ([]string, error)
+	// One row per distinct (make, file's own model) among live nodes.
+	ListCameraModelCounts(ctx context.Context) ([]ListCameraModelCountsRow, error)
 	// COALESCE is not a null-guard here -- the WHERE clause already excludes
 	// NULL/empty camera_model -- it exists so sqlc infers []string instead of
 	// []sql.NullString: camera_model is a nullable column (00001_init.sql), and
 	// sqlc's SQLite type inference can't see that this query's own WHERE makes
 	// the result always non-NULL.
 	ListCameraModelFacets(ctx context.Context) ([]string, error)
+	// Live nodes with a camera model after the cursor id, with the model the file
+	// itself reported (internal:camera_model_raw, empty when camera_model is it).
+	// Backs the camera-name worker's keyset batches (internal/cameranames).
+	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
 	// Capture-time zone backfill: live nodes whose capture time was read from a
 	// zone-less tag (internal:capture_time_source = exif_local), after the cursor
 	// id, with the evidence the zone order may use: the node's OWN GPS (exiftool
@@ -2261,6 +2270,8 @@ type Querier interface {
 	// across server restarts while preserving active or eventful jobs.
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
 	QueueCameraClockOffset(ctx context.Context, camera string) error
+	// Restart the re-apply of the camera name table from the first node.
+	QueueCameraNameReapply(ctx context.Context) error
 	QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	QueuePreviewClips(ctx context.Context, batchSize int64) (int64, error)
 	// Pillar 5 move detection, applied: the id and node_uuid never change, so
@@ -2422,6 +2433,10 @@ type Querier interface {
 	// re-import. All three CASE WHEN arms below must stay identical and change
 	// together (sqlc's SQLite parser rejects a WITH CTE on UPDATE).
 	RefreshMediaNodeAfterInPlaceWrite(ctx context.Context, arg RefreshMediaNodeAfterInPlaceWriteParams) error
+	// A node whose camera_model differs from the file's own (internal:camera_model_raw)
+	// may match a clock offset keyed by the raw model; the insert and update queries
+	// see only the stored model, so the pipeline calls this once the raw row is written.
+	RefreshNodeClockOffset(ctx context.Context, id int64) error
 	RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error
 	// Refreshes the names of a person's location after a geocoder data bump,
 	// keeping their coordinates and attribution.
@@ -2563,6 +2578,7 @@ type Querier interface {
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
+	SetNodeCameraModel(ctx context.Context, arg SetNodeCameraModelParams) error
 	// Backfill write: only the capture time, so a concurrent scan's promoted
 	// columns are not rewritten from a stale read.
 	SetNodeCapturedAt(ctx context.Context, arg SetNodeCapturedAtParams) error

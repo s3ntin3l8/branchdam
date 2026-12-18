@@ -22,6 +22,10 @@ WITH ids AS (
     UNION
     SELECT nm.id AS id FROM media_nodes nm WHERE nm.camera_model = sqlc.arg(camera) AND NULLIF(nm.camera_serial, '') IS NULL
       AND nm.id > sqlc.arg(after_id)
+    UNION
+    SELECT nr.id AS id FROM node_metadata mr JOIN media_nodes nr ON nr.id = mr.node_id
+    WHERE mr.source = 'internal' AND mr.key = 'internal:camera_model_raw' AND mr.value = sqlc.arg(camera)
+      AND NULLIF(nr.camera_serial, '') IS NULL AND nr.id > sqlc.arg(after_id)
     ORDER BY id LIMIT sqlc.arg(batch_size)
 )
 SELECT n.id, n.captured_at_unix, n.capture_clock_offset_seconds, o.offset_seconds
@@ -32,6 +36,14 @@ ORDER BY n.id;
 
 -- name: ApplyNodeClockOffset :exec
 UPDATE media_nodes SET capture_clock_offset_seconds = ?2 WHERE id = ?1;
+
+-- name: RefreshNodeClockOffset :exec
+-- A node whose camera_model differs from the file's own (internal:camera_model_raw)
+-- may match a clock offset keyed by the raw model; the insert and update queries
+-- see only the stored model, so the pipeline calls this once the raw row is written.
+UPDATE media_nodes SET capture_clock_offset_seconds = (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
+WHERE media_nodes.id = ?1
+  AND capture_clock_offset_seconds IS NOT (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1);
 
 -- name: AdvanceCameraClockOffset :exec
 UPDATE pending_camera_clock_offsets SET after_id = ?2 WHERE camera = ?1;

@@ -820,10 +820,26 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
+	if err := refreshRawModelClockOffset(ctx, q, nodeID, r); err != nil {
+		return err
+	}
 	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil, r.ExifProbed); err != nil {
 		return err
 	}
 	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil, r.ExifProbed)
+}
+
+// refreshRawModelClockOffset projects the clock offset keyed by the file's own
+// model onto a node stored under another camera name. The insert and update
+// queries see only camera_model, so this runs once the raw row is written.
+func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r Result) error {
+	if r.CameraModelRaw == "" {
+		return nil
+	}
+	if err := q.RefreshNodeClockOffset(ctx, nodeID); err != nil {
+		return fmt.Errorf("refresh clock offset for raw camera model: %w", err)
+	}
+	return nil
 }
 
 // refreshEmbeddedTags re-derives nodeID's embedded tags (internal/tags) in
@@ -1027,6 +1043,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		} else {
 			log.Debug("pipeline: media_nodes promoted columns reconciled", "nodeID", node.ID)
 		}
+	}
+	// After the promoted columns: their update recomputes the offset from the
+	// stored camera_model alone.
+	if err := refreshRawModelClockOffset(ctx, q, node.ID, r); err != nil {
+		return err
 	}
 	if r.ProbeFingerprint != "" && r.ProbeFingerprint != node.ProbeFingerprint {
 		if err := q.UpdateMediaNodeProbeFingerprint(ctx, sqlcgen.UpdateMediaNodeProbeFingerprintParams{

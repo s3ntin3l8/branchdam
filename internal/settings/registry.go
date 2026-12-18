@@ -33,6 +33,7 @@ const (
 	KindPathRewriteList
 	KindCameraClockOffsetList
 	KindCameraTimezoneList
+	KindCameraNameList
 )
 
 func (k Kind) String() string {
@@ -51,6 +52,8 @@ func (k Kind) String() string {
 		return "cameraClockOffsetList"
 	case KindCameraTimezoneList:
 		return "cameraTimezoneList"
+	case KindCameraNameList:
+		return "cameraNameList"
 	default:
 		return "unknown"
 	}
@@ -795,6 +798,36 @@ var metadataFields = []Field{
 		Validate: validTimezoneOrEmpty,
 		Editable: true,
 		Doc:      "IANA time zone (e.g. Europe/Berlin) a capture time with no zone of its own is read in, when neither the asset's own GPS position nor a per-camera time zone names one. Empty means UTC. Applies to files indexed from now on; use the capture-time backfill to fix existing ones.",
+	},
+	{
+		Key:   cameraNamesKey,
+		Type:  KindCameraNameList,
+		Label: "Camera Names",
+		Group: "Metadata",
+		Apply: ApplyLive,
+		Get: func(cfg *config.Config) any {
+			if cfg.CameraNames == nil {
+				return []config.CameraName{}
+			}
+			return cfg.CameraNames
+		},
+		Set: func(cfg *config.Config, v any) error {
+			list, ok := v.([]config.CameraName)
+			if !ok {
+				return fmt.Errorf("must be a list of camera names")
+			}
+			cfg.CameraNames = list
+			return nil
+		},
+		Validate: func(v any) error {
+			list, ok := v.([]config.CameraName)
+			if !ok {
+				return fmt.Errorf("must be a list of camera names")
+			}
+			return config.ValidateCameraNames(list)
+		},
+		Editable: true,
+		Doc:      "The one name a camera is stored and shown under, keyed by the model a file reports, on top of built-in DJI defaults. A name equal to its camera switches a default off. Existing assets follow in the background.",
 	},
 	{
 		Key:   "cameraTimezones",

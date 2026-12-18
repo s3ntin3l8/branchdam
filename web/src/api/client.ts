@@ -125,6 +125,7 @@ import type {
   RotateCompanionPairingRequest,
   RotateCompanionPairingResponse,
   ScanJob,
+  CamerasResponse,
   SettingsResponse,
   NamingTemplatePreview,
   SetupAdminInput,
@@ -696,6 +697,7 @@ export const api = {
   getRepathStatus: () => request<RepathStatus>("/api/v1/repath/status"),
 
   getSettings: () => request<SettingsResponse>("/api/v1/settings"),
+  getCameras: () => request<CamerasResponse>("/api/v1/cameras"),
   previewNamingTemplate: (template: string, signal?: AbortSignal) =>
     request<NamingTemplatePreview>("/api/v1/settings/naming-template/preview", {
       method: "POST",

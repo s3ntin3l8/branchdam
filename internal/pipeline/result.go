@@ -211,12 +211,12 @@ func selectExifRaw(raw map[string]string) map[string]string {
 	return out
 }
 
-// SetCameraModel stores the canonical name for the camera that reported raw
-// (using r.Make when it is set) and keeps the file's own value in
-// CameraModelRaw when the two differ.
-func (r *Result) SetCameraModel(raw string) {
+// SetCameraModel stores the name names gives the camera that reported raw
+// under r.Make, and keeps the file's own value in CameraModelRaw when the two
+// differ. A nil names holds the built-in defaults only.
+func (r *Result) SetCameraModel(names *cameramodel.Names, raw string) {
 	raw = strings.TrimSpace(raw)
-	r.CameraModel = cameramodel.Canonicalize(r.Make, raw)
+	r.CameraModel = names.Name(r.Make, raw)
 	r.CameraModelRaw = ""
 	if r.CameraModel != raw {
 		r.CameraModelRaw = raw

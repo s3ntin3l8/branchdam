@@ -271,7 +271,7 @@ func (w *Worker) plan(zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfil
 	if row.AppliedTz != "" {
 		wall = pipeline.InstantToWall(stored, row.AppliedTz)
 	}
-	in := pipeline.ZoneInput{CameraSerial: row.CameraSerial.String, CameraModel: row.CameraModel.String}
+	in := pipeline.ZoneInput{CameraSerial: row.CameraSerial.String, CameraModel: row.CameraModel.String, CameraModelRaw: row.CameraModelRaw}
 	lat, latErr := strconv.ParseFloat(row.OwnLat, 64)
 	lon, lonErr := strconv.ParseFloat(row.OwnLon, 64)
 	if row.OwnLat != "" && row.OwnLon != "" && latErr == nil && lonErr == nil {

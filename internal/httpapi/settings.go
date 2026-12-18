@@ -400,6 +400,28 @@ func normalizeSettingValue(f settings.Field, v any) (any, error) {
 			out[i] = config.CameraTimezone{Camera: strings.TrimSpace(camStr), Timezone: strings.TrimSpace(tzStr)}
 		}
 		return out, nil
+	case settings.KindCameraNameList:
+		arr, ok := v.([]any)
+		if !ok {
+			return nil, fmt.Errorf("must be a list of camera names")
+		}
+		out := make([]config.CameraName, len(arr))
+		for i, item := range arr {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("item %d must be an object with 'camera' and 'name'", i)
+			}
+			camStr, ok := m["camera"].(string)
+			if !ok {
+				return nil, fmt.Errorf("item %d: 'camera' must be a string", i)
+			}
+			nameStr, ok := m["name"].(string)
+			if !ok {
+				return nil, fmt.Errorf("item %d: 'name' must be a string", i)
+			}
+			out[i] = config.CameraName{Camera: strings.TrimSpace(camStr), Name: strings.TrimSpace(nameStr)}
+		}
+		return out, nil
 	default:
 		return v, nil
 	}

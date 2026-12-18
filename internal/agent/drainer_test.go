@@ -19,6 +19,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -2415,4 +2416,48 @@ func TestDrainer_ContentDedup_MatchesAPreRewriteHash(t *testing.T) {
 		assert.True(t, aliased, alias)
 		assert.Equal(t, uuid1, node.NodeUuid, alias)
 	}
+}
+
+// A device payload carries no camera make: only a user entry (any make) renames
+// its model, the file's own value is kept in internal:camera_model_raw, and a
+// model nothing maps stores no raw row.
+func TestDrainer_NodeCreated_CameraName(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithCameraNames(func() *cameramodel.Names {
+		return cameramodel.New([]config.CameraName{{Camera: "X100V", Name: "Fuji X100V"}})
+	}))
+	ctx := context.Background()
+
+	create := func(name, model string) string {
+		nodeUUID := uuid.New().String()
+		cm := model
+		enqueueEvent(t, env.db, agent.EventNodeCreated, agent.NodeCreatedPayload{
+			NodeUUID: nodeUUID, FilePath: filepath.Join(env.staging, name), FileName: name, FileExt: ".JPG",
+			MtimeUnix: time.Now().Unix(), CameraModel: &cm,
+		})
+		return nodeUUID
+	}
+	renamed, unmapped, dji := create("a.JPG", " X100V "), create("b.JPG", "Canon EOS R5"), create("c.DNG", "PP-101")
+	stats, err := drainer.ProcessPending(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, 3, stats.Processed)
+
+	check := func(nodeUUID, wantModel, wantRaw string) {
+		t.Helper()
+		node, err := env.db.Reader.GetMediaNodeByUUID(ctx, nodeUUID)
+		require.NoError(t, err)
+		require.Equal(t, wantModel, node.CameraModel.String)
+		rows, err := env.db.Reader.ListNodeMetadata(ctx, node.ID)
+		require.NoError(t, err)
+		raw := ""
+		for _, r := range rows {
+			if r.Source == "internal" && r.Key == cameramodel.RawKey {
+				raw = r.Value
+			}
+		}
+		require.Equal(t, wantRaw, raw)
+	}
+	check(renamed, "Fuji X100V", "X100V")
+	check(unmapped, "Canon EOS R5", "")
+	check(dji, "PP-101", "") // no make on the payload, so no built-in DJI default
 }

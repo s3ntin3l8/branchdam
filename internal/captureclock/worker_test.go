@@ -152,3 +152,52 @@ func TestCaptureClockReconcilesBatchesAndReresolvesTier3(t *testing.T) {
 		require.Equal(t, before.CapturedAtCorrectedUnix, got.CapturedAtCorrectedUnix)
 	}
 }
+
+// An offset keyed by the model a file reported reaches a node stored under
+// another camera name (internal:camera_model_raw), so renaming never leaves
+// the node without its correction.
+func TestCaptureClockProjectsOffsetKeyedByRawCameraModel(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "catalogue.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	store, err := settings.NewStore(ctx, database, config.Config{}, nil, nil)
+	require.NoError(t, err)
+
+	const capture = 1773482400
+	var renamed, other sqlcgen.MediaNode
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		location, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "Clips", RootPath: "/clips", Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		insert := func(name, model string) sqlcgen.MediaNode {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: name, FileName: name, FilePath: "/clips/" + name, FileExt: "dng",
+				StorageLocationID: location.ID, IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				CameraModel:    sql.NullString{String: model, Valid: true},
+				CapturedAtUnix: sql.NullInt64{Int64: capture, Valid: true},
+			})
+			require.NoError(t, err)
+			return node
+		}
+		renamed = insert("still.dng", "Osmo Pocket 3")
+		other = insert("other.dng", "Osmo Action 4")
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: renamed.ID, Source: "internal", Key: "internal:camera_model_raw", Value: "PP-101",
+		})
+	}))
+
+	require.NoError(t, store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{{Camera: "PP-101", OffsetSeconds: 90}},
+	}, nil, "test"))
+	require.NoError(t, Process(ctx, database, nil, func() {}))
+
+	got, err := database.Reader.GetMediaNodeByID(ctx, renamed.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 90, got.CaptureClockOffsetSeconds)
+	require.EqualValues(t, capture+90, got.CapturedAtCorrectedUnix.Int64)
+	got, err = database.Reader.GetMediaNodeByID(ctx, other.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 0, got.CaptureClockOffsetSeconds)
+}

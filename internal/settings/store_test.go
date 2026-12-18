@@ -635,28 +635,3 @@ func TestStoreApplyThumbnailMaxEdgeRange(t *testing.T) {
 		}
 	}
 }
-
-// A clock offset configured under a raw DJI model name is keyed by the
-// canonical name, because that is what nodes store.
-func TestCameraClockOffsetsKeyedByCanonicalModel(t *testing.T) {
-	ctx := context.Background()
-	database := testDB(t)
-	base := config.Config{CameraClockOffsets: []config.CameraClockOffset{
-		{Camera: "PP-101", OffsetSeconds: 3600},
-		{Camera: "SN-1", OffsetSeconds: 60},
-	}}
-	if _, err := NewStore(ctx, database, base, testBox(t), nil); err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	rows, err := database.Reader.ListCameraClockOffsets(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]int64{}
-	for _, r := range rows {
-		got[r.Camera] = r.OffsetSeconds
-	}
-	if len(got) != 2 || got["Osmo Pocket 3"] != 3600 || got["SN-1"] != 60 {
-		t.Errorf("camera_clock_offsets = %v, want Osmo Pocket 3=3600 and SN-1=60", got)
-	}
-}

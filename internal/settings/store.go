@@ -286,6 +286,13 @@ func (s *Store) decodeRow(field Field, row sqlcgen.AppSetting) (any, error) {
 			v = []config.CameraTimezone{}
 		}
 		return v, err
+	case KindCameraNameList:
+		var v []config.CameraName
+		err := json.Unmarshal([]byte(row.Value), &v)
+		if v == nil {
+			v = []config.CameraName{}
+		}
+		return v, err
 	default:
 		return nil, fmt.Errorf("unknown field kind %v", field.Type)
 	}
@@ -382,6 +389,9 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 		offsets, offsetsChanged = s.base.CameraClockOffsets, true
 	}
 
+	_, namesSet := set[cameraNamesKey]
+	namesChanged := namesSet || slices.Contains(unset, cameraNamesKey)
+
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, w := range writes {
 			isSecret := int64(0)
@@ -405,6 +415,13 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 		if offsetsChanged {
 			if err := syncCameraClockOffsetsTx(ctx, q, offsets); err != nil {
 				return err
+			}
+		}
+		if namesChanged {
+			// The camera-name worker re-applies the table to existing assets.
+			// Queued with the save, so a crash cannot keep one without the other.
+			if err := q.QueueCameraNameReapply(ctx); err != nil {
+				return fmt.Errorf("queue camera name re-apply: %w", err)
 			}
 		}
 		return nil

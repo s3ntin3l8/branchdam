@@ -1734,7 +1734,8 @@ export type SettingsFieldType =
   | "stringList"
   | "pathRewriteList"
   | "cameraClockOffsetList"
-  | "cameraTimezoneList";
+  | "cameraTimezoneList"
+  | "cameraNameList";
 
 export type CaptureClockReference = {
   frameMs: number;
@@ -1750,6 +1751,26 @@ export interface CameraClockOffset {
 export interface CameraTimezone {
   camera: string;
   timezone: string;
+}
+// One entry of the cameraNames setting: the model a file reports and the name
+// its camera is stored under (a name equal to the camera switches a built-in
+// default off).
+export interface CameraName {
+  camera: string;
+  name: string;
+}
+// GET /api/v1/cameras: one item per distinct (make, raw model) among live
+// assets, ordered by name then rawModel.
+export type CameraNameSource = "default" | "user" | "none";
+export interface CameraSummary {
+  make: string;
+  rawModel: string;
+  name: string;
+  source: CameraNameSource;
+  count: number;
+}
+export interface CamerasResponse {
+  cameras: CameraSummary[];
 }
 export type SettingsApplyMode = "live" | "restart" | "never";
 export type SettingsFieldSource = "override" | "config";

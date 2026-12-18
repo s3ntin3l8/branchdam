@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,6 +25,9 @@ func TestScanStoresCanonicalCameraModel(t *testing.T) {
 	}
 	locationID := seedPipelineLocation(t, database, root)
 	deps := scanTestDeps(t, database, root, locationID)
+	deps.CameraNames = func() *cameramodel.Names {
+		return cameramodel.New([]config.CameraName{{Camera: "X100V", Name: "Fuji X100V"}})
+	}
 	loc := storage.Location{ID: locationID, Name: "test-export", RootPath: root, Tier: "TIER2_EXPORTS"}
 
 	cases := []struct {
@@ -33,6 +37,9 @@ func TestScanStoresCanonicalCameraModel(t *testing.T) {
 		{"DJI_0002.MP4", "EXIF:Make=DJI\nEXIF:Model=OsmoPocket3\n", "Osmo Pocket 3", "OsmoPocket3"},
 		{"IMG_0003.JPG", "EXIF:Make=Canon\nEXIF:Model=Canon EOS R5\n", "Canon EOS R5", ""},
 		{"IMG_0004.JPG", "EXIF:Make=Sony\nEXIF:Model=AC003\n", "AC003", ""},
+		// No make: the DJI defaults are make-bound, so the code stays as read.
+		{"IMG_0005.DNG", "EXIF:Model=AC003\n", "AC003", ""},
+		{"IMG_0006.JPG", "EXIF:Make=FUJIFILM\nEXIF:Model=X100V\n", "Fuji X100V", "X100V"},
 	}
 	for i, c := range cases {
 		path := filepath.Join(root, c.file)
@@ -45,7 +52,7 @@ func TestScanStoresCanonicalCameraModel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: processFile: %v", c.file, err)
 		}
-		r.FastHash = []string{"bbbbbbbbbbbbbbb1", "bbbbbbbbbbbbbbb2", "bbbbbbbbbbbbbbb3", "bbbbbbbbbbbbbbb4"}[i]
+		r.FastHash = fmt.Sprintf("bbbbbbbbbbbbbbb%d", i+1)
 		if _, err := Commit(ctx, database, locationID, []Result{*r}, 0); err != nil {
 			t.Fatalf("%s: Commit: %v", c.file, err)
 		}
@@ -69,28 +76,29 @@ func TestScanStoresCanonicalCameraModel(t *testing.T) {
 	}
 }
 
-// A configured raw name and the canonical name pick the same camera zone,
-// whichever of the two the node or the setting carries.
-func TestChooseCaptureZoneMatchesRawAndCanonicalModels(t *testing.T) {
-	raw := ZoneSettings{Cameras: []config.CameraTimezone{{Camera: "PP-101", Timezone: "Asia/Tokyo"}}, Default: "Europe/Berlin"}
-	canon := ZoneSettings{Cameras: []config.CameraTimezone{{Camera: "Osmo Pocket 3", Timezone: "Asia/Tokyo"}}, Default: "Europe/Berlin"}
-	for _, c := range []struct {
-		name  string
-		zs    ZoneSettings
-		model string
-	}{
-		{"raw setting, canonical node", raw, "Osmo Pocket 3"},
-		{"canonical setting, raw node", canon, "PP-101"},
-		{"raw setting, raw node", raw, "PP-101"},
-		{"canonical setting, canonical node", canon, "Osmo Pocket 3"},
-		{"video name setting, canonical node", ZoneSettings{Cameras: []config.CameraTimezone{{Camera: "OsmoPocket3", Timezone: "Asia/Tokyo"}}}, "Osmo Pocket 3"},
-	} {
-		zone, source := ChooseCaptureZone(c.zs, ZoneInput{CameraModel: c.model})
-		if zone != "Asia/Tokyo" || source != CaptureTZCamera {
-			t.Errorf("%s: zone %q/%q, want Asia/Tokyo/camera", c.name, zone, source)
-		}
+// A configured model matches a node by the name it is stored under or by the
+// model its file reported (internal:camera_model_raw).
+func TestChooseCaptureZoneMatchesStoredAndRawModels(t *testing.T) {
+	cfg := func(camera string) ZoneSettings {
+		return ZoneSettings{Cameras: []config.CameraTimezone{{Camera: camera, Timezone: "Asia/Tokyo"}}, Default: "Europe/Berlin"}
 	}
-	if zone, _ := ChooseCaptureZone(raw, ZoneInput{CameraModel: "Osmo Action 4"}); zone == "Asia/Tokyo" {
-		t.Error("another camera matched the Osmo Pocket 3 zone")
+	for _, c := range []struct {
+		name   string
+		zs     ZoneSettings
+		in     ZoneInput
+		wantTZ string
+	}{
+		{"raw setting, node stored under mapped name", cfg("PP-101"), ZoneInput{CameraModel: "Osmo Pocket 3", CameraModelRaw: "PP-101"}, "Asia/Tokyo"},
+		{"mapped-name setting", cfg("Osmo Pocket 3"), ZoneInput{CameraModel: "Osmo Pocket 3", CameraModelRaw: "PP-101"}, "Asia/Tokyo"},
+		{"video name setting", cfg("OsmoPocket3"), ZoneInput{CameraModel: "Osmo Pocket 3", CameraModelRaw: "OsmoPocket3"}, "Asia/Tokyo"},
+		{"unmapped node", cfg("PP-101"), ZoneInput{CameraModel: "PP-101"}, "Asia/Tokyo"},
+		// The stills' code does not match the other raw name of one camera.
+		{"another raw name of the same camera", cfg("OsmoPocket3"), ZoneInput{CameraModel: "Osmo Pocket 3", CameraModelRaw: "PP-101"}, "Europe/Berlin"},
+		{"another camera", cfg("PP-101"), ZoneInput{CameraModel: "Osmo Action 4", CameraModelRaw: "AC003"}, "Europe/Berlin"},
+	} {
+		zone, _ := ChooseCaptureZone(c.zs, c.in)
+		if zone != c.wantTZ {
+			t.Errorf("%s: zone %q, want %q", c.name, zone, c.wantTZ)
+		}
 	}
 }

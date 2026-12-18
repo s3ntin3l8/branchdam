@@ -60,6 +60,7 @@ type Drainer struct {
 	engine                *graph.Engine
 	immichScanner         ImmichScanner
 	trashOnDeviceDeletion func() bool
+	cameraNames           func() *cameramodel.Names
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -106,6 +107,12 @@ func WithImmichScanner(scanner ImmichScanner) DrainerOption {
 // callback leaves device-reported deletions disabled.
 func WithTrashOnDeviceDeletion(enabled func() bool) DrainerOption {
 	return func(d *Drainer) { d.trashOnDeviceDeletion = enabled }
+}
+
+// WithCameraNames supplies the live camera name table. Without it a device's
+// camera model is stored under the built-in defaults only.
+func WithCameraNames(names func() *cameramodel.Names) DrainerOption {
+	return func(d *Drainer) { d.cameraNames = names }
 }
 
 // NewDrainer creates an agent event queue drainer. guard and log may be
@@ -533,12 +540,18 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 		nullPhash = sql.NullInt64{Int64: *p.Phash, Valid: true}
 	}
 	var nullCameraModel sql.NullString
-	// The payload carries no camera make, so the canonical name comes from the
-	// model alone (cameramodel.Canonicalize). The device's own value is kept.
+	// The payload carries no camera make, so only a user entry (any make) can
+	// rename it; the make-bound built-in defaults do not apply. This matches
+	// what internal/cameranames makes of a node with no camera_make, so the
+	// worker never flips it back. The device's own value is kept.
 	var rawCameraModel string
 	if p.CameraModel != nil && *p.CameraModel != "" {
 		raw := strings.TrimSpace(*p.CameraModel)
-		canonical := cameramodel.Canonicalize("", raw)
+		var names *cameramodel.Names
+		if d.cameraNames != nil {
+			names = d.cameraNames()
+		}
+		canonical := names.Name("", raw)
 		if canonical != "" {
 			nullCameraModel = sql.NullString{String: canonical, Valid: true}
 		}

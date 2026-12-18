@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -128,6 +130,11 @@ type Config struct {
 	// are in (keyed by camera_serial, falling back to camera_model). It is
 	// the second step of the capture-zone order, after the node's own GPS.
 	CameraTimezones []CameraTimezone `yaml:"cameraTimezones"`
+
+	// CameraNames maps the model name a file reports to the one name its
+	// camera is stored and shown under (internal/cameramodel), on top of the
+	// built-in DJI defaults. A name equal to its camera switches a default off.
+	CameraNames []CameraName `yaml:"cameraNames"`
 
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Pruning    Pruning    `yaml:"pruning"`
@@ -519,6 +526,53 @@ type CameraClockOffset struct {
 type CameraTimezone struct {
 	Camera   string `json:"camera" yaml:"camera"`
 	Timezone string `json:"timezone" yaml:"timezone"`
+}
+
+// CameraName maps one raw camera model (as a file reports it) to the name the
+// camera is stored under. Camera is matched exactly after trimming, for any
+// make.
+type CameraName struct {
+	Camera string `json:"camera" yaml:"camera"`
+	Name   string `json:"name" yaml:"name"`
+}
+
+// MaxCameraNameLen is the longest camera or name a cameraNames entry may carry.
+const MaxCameraNameLen = 128
+
+// ValidateCameraNames reports why list is not a usable cameraNames setting,
+// naming the offending entry by index. camera and name must be non-empty, at
+// most MaxCameraNameLen characters and free of control characters and "/".
+// Cameras are unique, and a name may not be another entry's camera, so there
+// are no chains or cycles. A name equal to its own camera is allowed: it
+// switches a built-in default off.
+func ValidateCameraNames(list []CameraName) error {
+	cameras := make(map[string]struct{}, len(list))
+	for i, e := range list {
+		cam := strings.TrimSpace(e.Camera)
+		if _, dup := cameras[cam]; dup {
+			return fmt.Errorf("cameraNames[%d]: duplicate camera %q", i, cam)
+		}
+		for _, f := range []struct{ field, v string }{{"camera", cam}, {"name", strings.TrimSpace(e.Name)}} {
+			switch {
+			case f.v == "":
+				return fmt.Errorf("cameraNames[%d]: %s cannot be empty", i, f.field)
+			case utf8.RuneCountInString(f.v) > MaxCameraNameLen:
+				return fmt.Errorf("cameraNames[%d]: %s is longer than %d characters", i, f.field, MaxCameraNameLen)
+			case strings.ContainsFunc(f.v, func(r rune) bool { return unicode.IsControl(r) || r == '/' }):
+				return fmt.Errorf("cameraNames[%d]: %s must not contain control characters or '/'", i, f.field)
+			}
+		}
+		cameras[cam] = struct{}{}
+	}
+	for i, e := range list {
+		name := strings.TrimSpace(e.Name)
+		if name != strings.TrimSpace(e.Camera) {
+			if _, chained := cameras[name]; chained {
+				return fmt.Errorf("cameraNames[%d]: name %q is also another entry's camera (no chains)", i, name)
+			}
+		}
+	}
+	return nil
 }
 
 // Authz configures group-based authorization (internal/auth, PR 2 / issue 37).
@@ -1003,6 +1057,10 @@ func Load(path string) (Config, error) {
 	}
 
 	if err := validateCaptureTimezones(cfg); err != nil {
+		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
+	if err := ValidateCameraNames(cfg.CameraNames); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 

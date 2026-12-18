@@ -262,24 +262,37 @@ Every migration after `00001_init.sql`, in order:
 | `00092_version_edges_view.sql` | View `version_edges` | The one definition of a version edge, see "Version stacks" below. A migration that rebuilds `media_edges` or `media_nodes` must drop it before the companion views it reads and recreate it. Down drops the view |
 | `00093_media_nodes_location_size_idx.sql` | Partial covering index `ix_media_nodes_location_size` on `media_nodes(storage_location_id, lifecycle_state, size_bytes)` `WHERE lifecycle_state <> 'ARCHIVED'` | Lets `ListNodeCountsByLocation` sum live and trashed bytes without table lookups. Uses `<> 'ARCHIVED'` instead of `ix_media_nodes_file_path`'s `NOT IN ('ARCHIVED','TRASHED')` because `ListNodeCountsByLocation` also sums `TRASHED` bytes; the query's `WHERE lifecycle_state <> 'ARCHIVED'` must keep matching this predicate for the index to stay covering. Down drops the index |
 | `00094_node_tracks_angles.sql` | Nullable `REAL` columns `roll`, `pitch`, `yaw`, `gimbal_pitch`, `gimbal_yaw`, `gimbal_roll` on `node_tracks` | Stores per-frame drone and gimbal attitude angles extracted from a DJI video's embedded `djmd` stream (`exiftool -ee3`) alongside merged flight-track points. Additive only; existing rows keep `NULL` angles. Down drops the six columns |
-| `00095_canonical_camera_model.sql` | Data only: rewrites `media_nodes.camera_model` and `upload_camera_model` for the DJI pairs of `internal/cameramodel`; adds `node_metadata` `internal:camera_model_raw`; re-keys `camera_clock_offsets` | One canonical camera name per camera, so DJI stills (`PP-101`, `AC003`) and videos (`OsmoPocket3`, `OsmoAction4`, `Mini4 Pro`, `NEO2`) match. Only `DJI` nodes are touched. Down restores the raw model from `internal:camera_model_raw` and drops those rows |
+| `00095_camera_model_raw_clock.sql` | View `v_node_clock_offsets` recreated; partial index `ix_node_metadata_camera_model_raw` on `node_metadata(value)` for `internal:camera_model_raw`; table `pending_camera_name_reapply` | A serial-less node takes the clock offset keyed by its stored model, else by its raw model (`internal:camera_model_raw`), so renaming a camera never moves a capture time. The table is the camera-name worker's resumable queue: one row `(id = 1, after_id)`. Down restores the old view and drops the index and table |
 
-### Canonical camera model
+### Camera names
 
-`media_nodes.camera_model` holds one canonical name per camera
-(`internal/cameramodel`, `CanonicalCameraModel(make, model)`), not whatever the
-file says. DJI stills carry an internal code and its videos a product name, so
-the table maps `PP-101` and `OsmoPocket3` to `Osmo Pocket 3`, `AC003` and
-`OsmoAction4` to `Osmo Action 4`, `Mini4 Pro` to `Mini 4 Pro` and `NEO2` to
-`Neo 2` (make `DJI`, matched case-insensitively; the model matches exactly after
-trimming). Every other make and model is stored as read. The scan, server
-uploads (`upload_camera_model` too) and the agent drainer all apply it. When
-the stored name differs from the file's own value, the original is kept in
-`node_metadata` (`source = 'internal'`, `key = 'internal:camera_model_raw'`).
-A device payload carries no make, so the drainer maps by model alone. Migration
-00095 rewrote existing rows. Per-camera settings (`cameraTimezones`,
-`cameraClockOffsets`) match through the same table, so a configured raw name
-matches nodes stored under the canonical name and the reverse.
+`media_nodes.camera_model` (and `upload_camera_model`) hold one name per camera,
+not whatever the file says (`internal/cameramodel`, `Names.Name(make, rawModel)`).
+The table is the built-in DJI defaults (`PP-101` and `OsmoPocket3` to `Osmo Pocket 3`,
+`AC003` and `OsmoAction4` to `Osmo Action 4`, `Mini4 Pro` to `Mini 4 Pro`,
+`NEO2` to `Neo 2`; make `DJI` case-insensitive, model exact after trimming) plus the
+user's `cameraNames` entries, which are keyed by raw model for any make and override
+a default (name equal to camera switches it off). A model with no entry is stored
+trimmed.
+
+**Raw key invariant:** `node_metadata` (`source = 'internal'`, `key =
+'internal:camera_model_raw'`) holds the file's own model, and the row exists exactly
+when `camera_model` differs from it. For any node the raw model is that row's value,
+else `camera_model`. Because the raw model is never lost, every edit of the table is
+reversible: the camera-name worker (`internal/cameranames`) re-applies the table to
+live nodes at startup and after each `cameraNames` save, and removing an entry
+restores the raw name.
+
+Every writer applies the table: the scan (`Result.SetCameraModel`, with the file's
+make), server uploads (`camera_model` and `upload_camera_model`) and the agent
+drainer. A device payload carries no camera make, so for the drainer (and for any
+node with no `camera_make`) only user entries apply, never the DJI defaults; the
+worker follows the same rule, so it never flips such a node back.
+
+Per-camera settings (`cameraTimezones`, `cameraClockOffsets`) match a node by serial,
+then by its stored model, then by its raw model. A key that is the file's own model
+therefore keeps working across renames, and `capture_clock_offset_seconds` is never
+touched by a rename.
 
 ### Issue #39 (Tier-3 EXIF Fields Migration)
 - Promoted `camera_serial` (TEXT) and `lens_model` (TEXT) onto `media_nodes` from `node_metadata` overflow key-values so Tier-3 heuristic spatial-temporal queries can run efficiently in SQL without metadata joins.
