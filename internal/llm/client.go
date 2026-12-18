@@ -4,8 +4,9 @@
 // owner decisions it implements: what may be sent, the output contract and
 // the settings group.
 //
-//	POST {base}/v1/chat/completions  {"model":M,"messages":[...],"stream":false}
-//	  200: {"choices":[{"message":{"role":"assistant","content":"..."}}]}
+//	POST {base}/v1/chat/completions  {"model":M,"messages":[...],"stream":false,"max_tokens":N}
+//	  (max_tokens is optional: omitted unless the caller sets a limit)
+//	  200: {"choices":[{"message":{"role":"assistant","content":"..."},"finish_reason":"stop"}]}
 //	GET  {base}/v1/models            (health check, model list)
 //
 // The client follows internal/immichml's conventions: a per-call timeout,
@@ -59,6 +60,11 @@ var ErrUnavailable = errors.New("llm endpoint unavailable")
 // timeout or 5xx a single oversized request can cause. Such an error wraps
 // both sentinels.
 var ErrRejected = errors.New("llm endpoint rejected the request")
+
+// ErrTruncated means the model hit the answer limit (finish_reason "length")
+// before it finished. The endpoint answered, so it is not ErrUnavailable: the
+// failure belongs to this request.
+var ErrTruncated = errors.New("llm answer truncated")
 
 // ErrBusy marks the ErrUnavailable answers that say the endpoint cannot serve
 // anything right now, whatever the request: a 503 with a Retry-After header
@@ -235,6 +241,8 @@ type chatRequest struct {
 	Messages    []Message `json:"messages"`
 	Temperature float64   `json:"temperature"`
 	Stream      bool      `json:"stream"`
+	// MaxTokens caps the answer length; zero omits the field.
+	MaxTokens int `json:"max_tokens,omitempty"`
 }
 
 type chatResponse struct {
@@ -242,6 +250,7 @@ type chatResponse struct {
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
+		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 }
 
@@ -251,9 +260,11 @@ type chatResponse struct {
 // kinds also ErrRejected. A 503 with Retry-After and an answer whose error
 // text says the model was unloaded or failed to load wrap ErrUnavailable and
 // ErrBusy. Any other 4xx (the request is at fault) is a plain
-// error.
-func (c *Client) Chat(ctx context.Context, model string, messages []Message) (string, error) {
-	body, err := json.Marshal(chatRequest{Model: model, Messages: messages, Temperature: 0.2})
+// error. maxTokens caps the answer length (zero sends no limit); an answer
+// the model cut off at that limit returns ErrTruncated, not the partial
+// content.
+func (c *Client) Chat(ctx context.Context, model string, messages []Message, maxTokens int) (string, error) {
+	body, err := json.Marshal(chatRequest{Model: model, Messages: messages, Temperature: 0.2, MaxTokens: maxTokens})
 	if err != nil {
 		return "", err
 	}
@@ -294,6 +305,9 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message) (st
 	}
 	if len(out.Choices) == 0 {
 		return "", errors.New("chat response has no choices")
+	}
+	if r := out.Choices[0].FinishReason; r == "length" {
+		return "", fmt.Errorf("%w: finish_reason %q", ErrTruncated, r)
 	}
 	return out.Choices[0].Message.Content, nil
 }

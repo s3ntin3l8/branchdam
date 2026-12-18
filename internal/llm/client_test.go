@@ -43,7 +43,7 @@ func TestChatNormalReply(t *testing.T) {
 
 	// A trailing /v1 in the configured base is not doubled.
 	c := New(srv.URL+"/v1/", "sk-test")
-	got, err := c.Chat(context.Background(), "qwen2.5:7b", []Message{{Role: "user", Content: "hi"}})
+	got, err := c.Chat(context.Background(), "qwen2.5:7b", []Message{{Role: "user", Content: "hi"}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestChatNoKeyNoAuthorizationHeader(t *testing.T) {
 		_, _ = io.WriteString(w, chatFixture("ok"))
 	}))
 	defer srv.Close()
-	if _, err := New(srv.URL, "").Chat(context.Background(), "m", nil); err != nil {
+	if _, err := New(srv.URL, "").Chat(context.Background(), "m", nil, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -79,7 +79,7 @@ func TestChatFencedJSONReply(t *testing.T) {
 		_, _ = io.WriteString(w, chatFixture("```json\n{\"summary\":\"Zusammenfassung\",\"chapters\":[{\"startMs\":0,\"title\":\"Start\"}]}\n```"))
 	}))
 	defer srv.Close()
-	content, err := New(srv.URL, "").Chat(context.Background(), "m", nil)
+	content, err := New(srv.URL, "").Chat(context.Background(), "m", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestChatUnreachable(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 	c := New(url, "")
-	if _, err := c.Chat(context.Background(), "m", nil); !errors.Is(err, ErrUnavailable) {
+	if _, err := c.Chat(context.Background(), "m", nil, 0); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Chat err = %v, want ErrUnavailable", err)
 	}
 	if err := c.Ping(context.Background()); !errors.Is(err, ErrUnavailable) {
@@ -141,7 +141,7 @@ func TestChatRefusesRedirect(t *testing.T) {
 		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
-	_, err := New(srv.URL, "sk").Chat(context.Background(), "m", []Message{{Role: "user", Content: "secret transcript"}})
+	_, err := New(srv.URL, "sk").Chat(context.Background(), "m", []Message{{Role: "user", Content: "secret transcript"}}, 0)
 	if err == nil || !strings.Contains(err.Error(), "redirect") || !errors.Is(err, ErrRejected) {
 		t.Errorf("err = %v, want a refused redirect", err)
 	}
@@ -166,7 +166,7 @@ func TestChatStatusClasses(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
 		}))
-		_, err := New(srv.URL, "").Chat(context.Background(), "m", nil)
+		_, err := New(srv.URL, "").Chat(context.Background(), "m", nil, 0)
 		srv.Close()
 		if err == nil || errors.Is(err, ErrUnavailable) != tc.unavailable || errors.Is(err, ErrRejected) != tc.rejected {
 			t.Errorf("status %d: err = %v, want unavailable %v rejected %v", tc.status, err, tc.unavailable, tc.rejected)
@@ -260,7 +260,7 @@ func TestChatBusyClasses(t *testing.T) {
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, tc.body)
 		}))
-		_, err := New(srv.URL, "").Chat(context.Background(), "m", nil)
+		_, err := New(srv.URL, "").Chat(context.Background(), "m", nil, 0)
 		srv.Close()
 		if err == nil || errors.Is(err, ErrBusy) != tc.busy || errors.Is(err, ErrUnavailable) != tc.unavail || errors.Is(err, ErrRejected) {
 			t.Errorf("%s: err = %v, want busy %v unavailable %v, not rejected", tc.name, err, tc.busy, tc.unavail)
@@ -346,5 +346,51 @@ func TestListModelsUnreachable(t *testing.T) {
 	srv.Close()
 	if _, err := New(url, "").ListModels(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestChatMaxTokens(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		max  int
+		want bool
+	}{{"set", 4096, true}, {"zero omits the field", 0, false}} {
+		var raw map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &raw)
+			_, _ = io.WriteString(w, chatFixture("ok"))
+		}))
+		_, err := New(srv.URL, "").Chat(context.Background(), "m", nil, tc.max)
+		srv.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		v, has := raw["max_tokens"]
+		if has != tc.want || (tc.want && v != float64(tc.max)) {
+			t.Errorf("%s: max_tokens = %v (present %v)", tc.name, v, has)
+		}
+	}
+}
+
+func TestChatFinishReasonLength(t *testing.T) {
+	for _, tc := range []struct {
+		reason    string
+		truncated bool
+	}{{"length", true}, {"stop", false}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, strings.Replace(chatFixture("partial"), `"finish_reason":"stop"`, `"finish_reason":"`+tc.reason+`"`, 1))
+		}))
+		got, err := New(srv.URL, "").Chat(context.Background(), "m", nil, 10)
+		srv.Close()
+		if errors.Is(err, ErrTruncated) != tc.truncated || errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: err = %v", tc.reason, err)
+		}
+		if tc.truncated && got != "" {
+			t.Errorf("truncated answer returned content %q", got)
+		}
+		if !tc.truncated && (err != nil || got != "partial") {
+			t.Errorf("%s: got %q, %v", tc.reason, got, err)
+		}
 	}
 }

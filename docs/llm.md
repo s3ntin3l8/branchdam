@@ -89,6 +89,13 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
   chunk is summarised with its chapters, and the chunk summaries are combined
   in one more call. A chunk whose reply has no summary records `FAILED` for
   the whole transcript, so a partial summary is never stored as the whole.
+- Every chunk and combine request caps the answer at 4096 tokens
+  (`max_tokens`, `summarize.MaxReplyTokens`): enough for a 4,000-character
+  summary plus 50 chapter titles as JSON. A model that fails to stop is cut
+  off there (`finish_reason` `length`) instead of running until the request
+  timeout. That records `FAILED` ("answer exceeded 4096 tokens") for the
+  transcript and counts against its attempts; the endpoint is not treated as
+  unavailable, and the next transcript is still processed.
 - The summary is written in the transcript's language: German for a German
   transcript, English otherwise.
 - The reply must be one JSON object. A reply wrapped in a code fence or in
