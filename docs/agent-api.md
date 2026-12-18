@@ -1092,7 +1092,7 @@ Streams the stored master of one asset to a paired device, so the device can dow
 
 **Response (Status 200 OK, or 206 Partial Content):** the raw file bytes, streamed from disk and never buffered whole. `Range` (including `If-Range`) is supported, `Accept-Ranges: bytes` is sent, and a ranged request returns `206` with `Content-Range`.
 
-- `Content-Type`: the node's MIME type, the same value as `mimeType` in the asset list (types a browser would run, such as HTML, are `application/octet-stream`).
+- `Content-Type`: the node's MIME type, from the same file-extension map as the asset list's `mimeType`. Active-content types (HTML, JS, CSS, XML) are served as `application/octet-stream`, and SVG is served as `image/svg+xml` and always as a download.
 - `Content-Length`: the number of bytes in this response.
 - `Content-Disposition: attachment; filename*=UTF-8''<percent-encoded fileName>`.
 - `ETag`: stable until the node changes.
