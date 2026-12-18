@@ -1146,6 +1146,37 @@ Returns the details of one live asset, for a device's detail screen. It exposes 
 
 ---
 
+## 10.4. Collections (`GET /api/v1/agent/collections`)
+
+Lists the collections (saved searches) the paired device's owner can see in the web app: their own plus every shared one, from the same visibility query as `GET /api/v1/collections`. A pairing with no owner (or one revoked mid-request) sees shared collections only. It backs a device's "pick a collection, see which of my photos in that range are not on the server" view. The request is signed like the other agent GETs (see "Request signing").
+
+**Authentication:** Requires an Agent Machine Principal (a paired device key); a browser session, a user token or a missing key gets `401 AUTH_INVALID_KEY`.
+
+**Response (Status 200 OK):**
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "name": "Lisbon trip",
+      "shared": false,
+      "capturedFrom": "2026-08-10T00:00:00+02:00",
+      "capturedTo": "2026-08-25T00:00:00+02:00",
+      "hasOtherFilters": false,
+      "queryValid": true
+    }
+  ]
+}
+```
+
+- Items are ordered by `name`, then `id`.
+- `capturedFrom` / `capturedTo` are the stored query's values verbatim (RFC 3339 instants, half-open `[capturedFrom, capturedTo)`); `""` when that bound is absent.
+- A device can only apply the capture range. `hasOtherFilters` is `true` when the stored query has any key besides `capturedFrom`/`capturedTo` (a tag, a person, a place...), the collection has hand-picked INCLUDE/EXCLUDE items, or the stored query is empty (a hand-picked-only collection, which matches nothing but its INCLUDE items), so the range alone over-approximates the collection: the device should present its phone-side view as approximate. When `false`, the range is the whole definition.
+- `queryValid` is `false` when the stored query no longer validates (the server answers 422 for that collection's assets); its range values are then `""` and `hasOtherFilters` is always `true`, so a blank range is never read as "matches everything".
+- Uploading a photo whose capture time falls in the range already makes it join the collection through its filter; there is no upload-into-collection call, and devices cannot write collections.
+
+---
+
 ## 11. Import Progress Reporting (`PUT /api/v1/agent/imports/{runId}`)
 
 Reports the full, idempotent progress snapshot for an agent-side import run so the server's **Ingest → Jobs** page can display active, paused, stalled, and recently finished imports.
