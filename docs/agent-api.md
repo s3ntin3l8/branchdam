@@ -1136,7 +1136,7 @@ Returns the details of one live asset, for a device's detail screen. It exposes 
 }
 ```
 
-- `capturedAt` is the capture time as RFC 3339 in the recorded capture time zone (UTC when none is recorded); `""` when the capture time is unknown.
+- `capturedAt` is the clock-offset-corrected capture time (the one the web shows) as RFC 3339 in the recorded capture time zone (UTC when none is recorded); `""` when the capture time is unknown. `capturedAtUnix` is the raw stored capture time, as in the asset list, so for a node with a camera clock offset the two are different instants: show `capturedAt`, and use `capturedAtUnix` only to match the list.
 - `captureTimeSource` names where the capture time came from; `""` when not recorded.
 - `cameraMake`, `cameraModel` and `lensModel` are `""` when unknown.
 - `width` and `height` are the size as displayed (orientation and rotation applied); `0` when unknown.
