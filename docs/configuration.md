@@ -248,13 +248,28 @@ that was copied into the archive the same way.
 
 ## `map`
 
-Configures the `/map` view and the DJI flight path previews in the Location panel on asset detail pages. By default, the browser loads raster map tiles directly from OpenStreetMap's tile servers, which exposes the viewer's IP address and viewport to OpenStreetMap. Tile requests also send this instance's origin (scheme, host and port, never a path) as the `Referer` to whichever host `tileUrl` names, because OpenStreetMap blocks requests without one; the rest of the app sends no referrer. Set `enabled: false` to disable the map view and omit the tile host from `Content-Security-Policy`, or point `tileUrl` at a self-hosted tile server. All three fields are live-editable via the settings API.
+Configures the `/map` view and the DJI flight path previews in the Location panel on asset detail pages. By default, the browser loads raster map tiles directly from OpenStreetMap's tile servers, which exposes the viewer's IP address and viewport to OpenStreetMap. Tile requests also send this instance's origin (scheme, host and port, never a path) as the `Referer` to whichever host `tileUrl` names, because OpenStreetMap blocks requests without one; the rest of the app sends no referrer. Set `enabled: false` to disable the map view and omit the tile host from `Content-Security-Policy`, or point `tileUrl` at a self-hosted tile server. All four fields are live-editable via the settings API.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `enabled` | bool | `true` | Show maps in the Map view and the asset detail Location panel, and permit the configured `tileUrl` origin in `Content-Security-Policy` `img-src`. Live-editable via the settings API. |
-| `tileUrl` | string | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster tile URL template. Must start with `https://` and include `{z}`, `{x}`, and `{y}` placeholders. Only the `{z}`, `{x}`, `{y}` placeholders are supported; `{s}` and `{r}` are rejected because they cannot be expressed as a CSP host. Live-editable via the settings API. |
+| `tileUrl` | string | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster tile URL template. Must start with `https://` and include `{z}`, `{x}`, and `{y}` placeholders. The host may also contain `{s}` (a tile subdomain, as in `https://{s}.basemaps.cartocdn.com/...`): `Content-Security-Policy` `img-src` then names the host once per subdomain `a`, `b`, `c` and `d`, and nothing else under that domain. `{s}` outside the host and `{r}` are rejected. Live-editable via the settings API. |
+| `tileUrlDark` | string | `""` | Optional tile URL template the web UI uses instead of `tileUrl` while it is in dark theme. Same format as `tileUrl`. Empty uses `tileUrl` in both themes. When set, `img-src` permits both tile hosts. Live-editable via the settings API. |
 | `attribution` | string | `© OpenStreetMap contributors` | Attribution text displayed on the map. Live-editable via the settings API. |
+
+### Map style presets
+
+The Map group in Settings has a **Map style** picker that fills `tileUrl` and `attribution` in one save. It shows the preset's attribution and usage terms. A `tileUrl` that matches no preset reads as **Custom (free text)**; edit the fields below the picker for your own tile server. Presets do not set `tileUrlDark`: to follow the dark theme, paste a dark preset's URL there (for example CARTO Dark Matter next to CARTO Positron).
+
+| Preset | `tileUrl` | Usage terms |
+|---|---|---|
+| OpenStreetMap standard (default) | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Light use under the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/): no bulk downloading, a valid `Referer` (sent by the app), attribution. |
+| CARTO Positron (light) | `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png` | CARTO basemaps are free for non-commercial use with attribution; commercial use needs a CARTO licence. |
+| CARTO Voyager | `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png` | As CARTO Positron. |
+| CARTO Dark Matter | `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png` | As CARTO Positron. |
+| OpenTopoMap | `https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png` | CC-BY-SA with attribution; asks for moderate use and has no tiles beyond zoom 17. |
+
+Every preset sends the viewer's IP address and viewport to the provider, as the default does. You are responsible for the provider's terms.
 
 The Location panel shows a read-only flight path with start and end markers for clips with DJI telemetry. It shows flight distance and maximum altitude when available, including when tiles are disabled or unconfigured. On the Map page, a dashed outline identifies individual pins with a flight path. Selecting a pin loads the path and fits the map to it.
 

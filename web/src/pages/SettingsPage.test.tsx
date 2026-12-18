@@ -469,6 +469,43 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("radio", { name: /^Dark theme/i })).toBeInTheDocument();
   });
 
+  it("saves a map preset's tile URL and attribution in one PUT", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.config).mockResolvedValue({ version: "v1" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    const mapResponse = settingsResponse({
+      fields: [
+        field({
+          key: "map.tileUrl",
+          label: "Tile URL",
+          group: "Map",
+          value: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          source: "config",
+        }),
+        field({ key: "map.attribution", label: "Attribution", group: "Map", value: "© OpenStreetMap contributors", source: "config" }),
+        field({ key: "map.tileUrlDark", label: "Dark theme tile URL", group: "Map", value: "", source: "config" }),
+      ],
+    });
+    vi.mocked(api.getSettings).mockResolvedValue(mapResponse);
+    vi.mocked(api.putSettings).mockClear().mockResolvedValue(mapResponse);
+
+    renderWithClient(<SettingsPage />);
+
+    const picker = await screen.findByRole("combobox", { name: "Map style" });
+    expect(picker).toHaveValue("osm");
+    expect(screen.getByLabelText("Dark theme tile URL")).toBeInTheDocument();
+    await user.selectOptions(picker, "carto-positron");
+
+    await waitFor(() =>
+      expect(api.putSettings).toHaveBeenCalledWith({
+        set: {
+          "map.tileUrl": "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+          "map.attribution": "© OpenStreetMap contributors © CARTO",
+        },
+      })
+    );
+  });
+
   it("saves an edited field via PUT {set} and refetches on success", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });

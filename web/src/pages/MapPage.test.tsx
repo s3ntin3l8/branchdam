@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MapPage from "./MapPage";
+import { ThemeProvider } from "../components/theme/ThemeProvider";
 
 const mockMapInstance = {
   on: vi.fn(),
@@ -82,9 +83,9 @@ vi.mock("../api/client", () => ({
 import L from "leaflet";
 import { api } from "../api/client";
 
-function renderMapPage(initialEntry = "/map") {
+function renderMapPage(initialEntry = "/map", { themed = false }: { themed?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const result = render(
+  const page = (
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
@@ -92,8 +93,9 @@ function renderMapPage(initialEntry = "/map") {
           <Route path="/assets/:id" element={<div>Asset Detail Page</div>} />
         </Routes>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const result = render(themed ? <ThemeProvider>{page}</ThemeProvider> : page);
   return { ...result, qc };
 }
 
@@ -220,6 +222,30 @@ describe("MapPage", () => {
     expect(alert).toHaveTextContent(/failed to load map configuration/i);
     expect(screen.queryByText(/map view is disabled/i)).not.toBeInTheDocument();
     expect(L.map).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["dark", "https://tiles.example.com/dark/{z}/{x}/{y}.png"],
+    ["light", "https://tiles.example.com/{z}/{x}/{y}.png"],
+  ])("uses the %s theme's tile URL when tileUrlDark is set", async (theme, expected) => {
+    window.localStorage.setItem("branchdam.theme", JSON.stringify(theme));
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: {
+        enabled: true,
+        tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
+        tileUrlDark: "https://tiles.example.com/dark/{z}/{x}/{y}.png",
+        attribution: "© Custom Tiles",
+      },
+    });
+    vi.mocked(api.getLocationPoints).mockResolvedValue([]);
+
+    renderMapPage("/map", { themed: true });
+
+    await waitFor(() => {
+      expect(L.tileLayer).toHaveBeenCalledWith(expected, expect.objectContaining({ attribution: "© Custom Tiles" }));
+    });
+    window.localStorage.removeItem("branchdam.theme");
   });
 
   it("clears loading indicator when points query fails", async () => {

@@ -17,6 +17,7 @@ import { RestartServerCard } from "../components/RestartServerButton";
 import { SettingsLayout } from "../components/settings/SettingsLayout";
 import type { SettingsCategory } from "../components/settings/SettingsLayout";
 import { AppearanceSettings } from "../components/settings/AppearanceSettings";
+import { MapPresetPicker } from "../components/settings/MapPresetPicker";
 import { PlacesSettings } from "../components/settings/PlacesSettings";
 import { TagRulesSettings } from "../components/settings/TagRulesSettings";
 import FaceStatusCard from "../components/settings/FaceStatusCard";
@@ -1398,6 +1399,22 @@ export default function SettingsPage() {
           {categoryGroups.get("appearance")?.map(([group, fields]) => (
             <div key={group} className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mt-4">
               <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">{group}</h3>
+              {group === "Map" && settings && (
+                <MapPresetPicker
+                  tileUrl={String(fields.find((f) => f.key === "map.tileUrl")?.value ?? "")}
+                  saving={putSettings.isPending}
+                  onSelect={(preset, cb) =>
+                    putSettings.mutate(
+                      { set: { "map.tileUrl": preset.url, "map.attribution": preset.attribution } },
+                      {
+                        onSuccess: () => cb.onSuccess(),
+                        onError: (err: unknown) =>
+                          cb.onError((err as { message?: string }).message || "Failed to save map preset"),
+                      }
+                    )
+                  }
+                />
+              )}
               <div>
                 {fields.map((f) => (
                   <SettingsFieldEditor

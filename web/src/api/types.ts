@@ -117,6 +117,8 @@ export interface PathRewrite {
 export interface MapConfig {
   enabled: boolean;
   tileUrl: string;
+  // Used instead of tileUrl in dark theme; empty or absent means tileUrl.
+  tileUrlDark?: string;
   attribution: string;
 }
 

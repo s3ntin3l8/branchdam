@@ -7,6 +7,8 @@ import {
   useDeleteAssetLocation,
   usePutAssetLocation,
 } from "../hooks/queries";
+import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
+import { tileUrlForTheme } from "../lib/mapTilePresets";
 import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
@@ -23,14 +25,16 @@ function AssetFlightTrack({
   // Only need map configuration once the asset has a track.
   const { data: config } = useConfig();
   const map = config?.map;
+  const effectiveTheme = useEffectiveTheme();
+  const tileUrl = tileUrlForTheme(map, effectiveTheme);
   const { distanceM, maxAltRel, maxAltAbs } = track.features[0].properties;
 
   return (
     <div className="mt-3 space-y-2">
-      {map?.enabled && map.tileUrl && (
+      {map?.enabled && tileUrl && (
         <Suspense fallback={null}>
           <TrackMap
-            tileUrl={map.tileUrl}
+            tileUrl={tileUrl}
             attribution={map.attribution}
             track={track}
             label="Flight path map"
