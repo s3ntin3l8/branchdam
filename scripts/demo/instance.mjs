@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -255,44 +255,6 @@ async function seedOcrFailure(dbPath) {
   }
 }
 
-const DEMO_LUT_CAMERA = "Osmo Pocket 3";
-// An identity 2x2x2 .cube: valid, and leaves the thumbnail's colours alone.
-const DEMO_CUBE = [
-  'TITLE "Demo identity"',
-  "LUT_3D_SIZE 2",
-  ...[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))),
-  "",
-].join("\n");
-
-// Footage in the D-Log M profile recorded by a named camera, so Settings -> Color LUTs lists a camera row
-// that has its own LUT. Written straight to the DB (the probe finds neither on the synthetic clip), then the
-// LUT is uploaded through the API like a person would.
-async function seedCameraLut(dbPath, upload) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(dbPath);
-  try {
-    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
-    const file = "DJI_0001.mp4";
-    const rows = db
-      .prepare("SELECT id FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL")
-      .all(file);
-    if (rows.length !== 1) throw new Error(`demo camera LUT: ${rows.length} live assets named ${file}, want 1`);
-    const { id } = rows[0];
-    db.prepare("UPDATE media_nodes SET camera_model = ? WHERE id = ?").run(DEMO_LUT_CAMERA, id);
-    db.prepare(
-      "INSERT INTO node_metadata (node_id, source, key, value) VALUES (?, 'internal', 'internal:color_profile', 'dlog_m') ON CONFLICT (node_id, source, key) DO UPDATE SET value = excluded.value",
-    ).run(id);
-  } finally {
-    db.close();
-  }
-  try {
-    await upload(DEMO_LUT_CAMERA);
-  } catch (err) {
-    // Ignore 404/405/422 from a server build that predates per-camera LUTs.
-    if (![404, 405, 422].includes(err.status)) throw err;
-  }
-}
-
 const OLDER_BATCH_OFFSET_SECONDS = 3 * 3600;
 const NEWEST_BURST_SPREAD_SECONDS = 900;
 
@@ -469,24 +431,6 @@ export async function startDemo({ keep = false } = {}) {
         await waitFor(idle, `the ${loc.name} scan`, undefined, serverAlive);
       }
     }
-    // Before the thumbnail wait: the LUT upload queues that clip's thumbnail for regeneration.
-    await seedCameraLut(cfg.database.path, async (camera) => {
-      const form = new FormData();
-      form.append("file", new Blob([DEMO_CUBE], { type: "text/plain" }), "osmo-pocket-3-dlog-m.cube");
-      const res = await fetch(`${url}/api/v1/settings/luts/dlog_m?camera=${encodeURIComponent(camera)}`, {
-        method: "PUT",
-        headers: DEMO_HEADERS,
-        body: form,
-      });
-      if (!res.ok) {
-        const err = new Error(`PUT camera LUT -> ${res.status} ${await res.text()}`);
-        err.status = res.status;
-        throw err;
-      }
-      // The card shows the file's date; pin it so the shot doesn't change with the day.
-      const lutDir = path.join(dirs.data, "luts", "dlog_m");
-      for (const f of readdirSync(lutDir).filter((n) => n.endsWith(".cube"))) utimesSync(path.join(lutDir, f), SEEDED_AT, SEEDED_AT);
-    });
     // Let the thumbnail worker catch up before anyone looks.
     const thumbnailsDone = () =>
       waitFor(
