@@ -286,11 +286,12 @@ configuration has arrived.
   the band keeps the middle of that tile over it), moved left to fit, or sideways by up to the target height where that fits the
   tiles before it better. Loading another page doesn't move it once its old row
   is full. The tiles beside it keep reading order: the ones before it to its left in
-  the top half, then top right, bottom left and bottom right, cropped by at most
-  10 %, with space left empty rather than cropped further. Those before it
-  that don't fit on its left flow on in the same order, so they can end up to
-  its right or below it. A space narrower
-  than half the target height is closed. A tile too wide to leave that much
+  the top half, then top right, bottom left and bottom right, cropped by up to
+  about a third (or down to a 1:2 shape in a narrow space) so that each space
+  is filled edge to edge. No space is left empty, except after the last asset.
+  Those before it that don't fit on its left flow on in the same order, so
+  they can end up to its right or below it. A space narrower than half the
+  target height is closed by widening the expanded tile over it. A tile too wide to leave that much
   takes the full width. On the square grid it takes 2 x 2 cells from its own
   column (the last two in the last column). Up and down arrows go to the
   nearest tile in the next row or half of the band.

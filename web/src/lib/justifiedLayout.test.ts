@@ -115,6 +115,7 @@ function check(
   items: { aspect?: number }[],
   width: number,
   expanded: number,
+  bounded = true,
 ) {
   expect(rows.flat().map((t) => t.index)).toEqual(items.map((_, i) => i));
   const band = rows[bandOf(rows, expanded)];
@@ -132,8 +133,12 @@ function check(
     }
     if (a.index !== expanded) {
       expect(a.height).toBe(T);
+      if (!bounded) continue;
       const natural = clampAspect(items[a.index].aspect) * T;
-      expect(Math.abs(a.width / natural - 1)).toBeLessThanOrEqual(0.1 + 1e-9);
+      expect(a.width / natural).toBeLessThanOrEqual(1.35 + 1e-9);
+      // Only a lone tile in a space too narrow for it is squeezed further.
+      if (a.width / natural < 0.65 - 1e-9)
+        expect(a.width).toBeGreaterThanOrEqual(0.5 * T - 1e-9);
     }
   }
 }
@@ -264,7 +269,9 @@ describe("justifiedLayout with an expanded tile", () => {
       const expanded = Math.floor(random() * mix.length);
       const before = justifiedLayout(mix, width, T, GAP);
       const rows = justifiedLayout(mix, width, T, GAP, expanded);
-      check(rows, mix, width, expanded);
+      // Random shapes can leave no count within the limit (a thin tile before
+      // a panorama), where a space is still filled, by more.
+      check(rows, mix, width, expanded, false);
       const r = before.findIndex((row) =>
         row.some((t) => t.index === expanded),
       );
@@ -282,6 +289,64 @@ describe("justifiedLayout with an expanded tile", () => {
       );
       expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
     }
+  });
+});
+
+describe("justifiedLayout fills the spaces beside an expanded tile", () => {
+  const shapes = [16 / 9, 9 / 16, 4 / 3, 1, 3, 16 / 9, 3 / 2, 9 / 16, 4 / 3];
+  const items = Array.from({ length: 60 }, (_, i) => ({
+    aspect: shapes[(i * 7) % shapes.length],
+  }));
+
+  it("ends every space's tiles at its right edge while items are left", () => {
+    for (const width of [2520, 1400]) {
+      for (let expanded = 0; expanded < 30; expanded++) {
+        const rows = justifiedLayout(items, width, T, GAP, expanded);
+        const band = rows[bandOf(rows, expanded)];
+        const tile = band.find((t) => t.index === expanded)!;
+        const spaces: [number, number][] = [];
+        for (const top of [0, T + GAP]) {
+          spaces.push(
+            [0, tile.left! - GAP],
+            [tile.left! + tile.width + GAP, width],
+          );
+          const inRow = (t: LayoutTile) => t.top === top && t !== tile;
+          for (const [from, to] of spaces.slice(-2)) {
+            const tiles = band
+              .filter(inRow)
+              .filter((t) => t.left! >= from - 0.5 && t.left! < to - 0.5);
+            if (to - from < 0.5 * T - 0.5 || !tiles.length) continue;
+            const last = tiles.reduce((a, b) => (a.left! > b.left! ? a : b));
+            expect(Math.abs(last.left! + last.width - to)).toBeLessThan(0.5);
+            expect(tiles[0].left!).toBeCloseTo(from, 0);
+          }
+        }
+        // Where the natural widths skip over the limit (a thin tile before a
+        // wide one) a space is still filled, by more than MAX_FILL_CROP.
+        check(rows, items, width, expanded, false);
+      }
+    }
+  });
+
+  it("stretches two 16:9 tiles about 12 % to fill a 720 px space", () => {
+    // The tile is 1:1 (364 px wide) at x = 0; the space after it is 720 px.
+    const list = of(1, ...Array<number>(10).fill(16 / 9));
+    const rows = justifiedLayout(list, 364 + GAP + 720, T, GAP, 0);
+    const beside = rows[0].filter((t) => t.index !== 0 && t.top === 0);
+    expect(beside).toHaveLength(2);
+    for (const t of beside)
+      expect(t.width / (T * (16 / 9))).toBeCloseTo(1.125, 1);
+    const last = beside[1];
+    expect(last.left! + last.width).toBeCloseTo(364 + GAP + 720, 0);
+  });
+
+  it("puts one tile in a 210 px space beside a portrait preview", () => {
+    const list = of(9 / 16, ...Array<number>(10).fill(16 / 9));
+    const portrait = (9 / 16) * BAND;
+    const rows = justifiedLayout(list, portrait + GAP + 210, T, GAP, 0);
+    const beside = rows[0].filter((t) => t.index !== 0 && t.top === 0);
+    expect(beside).toHaveLength(1);
+    expect(beside[0].width).toBeCloseTo(210, 0);
   });
 });
 

@@ -8,8 +8,12 @@ export const MAX_ASPECT = 3;
 export const MAX_ROW_SCALE = 1.25;
 // The shape of an asset whose size is unknown.
 export const DEFAULT_ASPECT = 3 / 2;
-// The most a tile beside an expanded one is cropped, as a share of its width.
-export const MAX_CROP = 0.1;
+// The most a tile beside an expanded one is stretched or squeezed to fill its
+// space, as a share of its natural width.
+export const MAX_FILL_CROP = 0.35;
+// The narrowest a lone tile is squeezed to in a space too narrow for one within
+// MAX_FILL_CROP, as a share of the row height.
+export const MIN_FILL_ASPECT = 0.5;
 
 export interface LayoutItem {
   // width / height; undefined or 0 when unknown.
@@ -102,8 +106,10 @@ function justifiedRows(
 
 // The widths of the tiles that go into one space beside an expanded tile, taken
 // from the items from `from` up to `end`, leaving the expanded one out: the
-// count whose natural widths come closest to the space among those within the
-// crop cap, stretched to fill it, else all that fit, uncropped.
+// count whose natural widths need the smallest change of scale to fill the
+// space exactly, within MAX_FILL_CROP. A space too narrow for one tile within
+// it takes one squeezed to no less than MIN_FILL_ASPECT, and none if narrower.
+// Once the items run out the space may stay partly empty.
 function fitSpace(
   aspects: number[],
   from: number,
@@ -113,25 +119,57 @@ function fitSpace(
   targetHeight: number,
   gap: number,
 ): number[] {
+  const lo = 1 - MAX_FILL_CROP;
+  const hi = 1 + MAX_FILL_CROP;
   const naturals: number[] = [];
   let sum = 0;
-  let count = 0;
-  let fitting = 0;
-  let best = Infinity;
+  let best = 0;
+  let bestOff = Infinity;
+  // The last count that is too wide for its space, and the first too narrow.
+  let under = 0;
+  let over = 0;
   for (let i = from; i < end; i++) {
     if (i === expanded) continue;
     const natural = aspects[i] * targetHeight;
     naturals.push(natural);
     sum += natural;
     const room = width - gap * (naturals.length - 1);
-    if (room < (1 - MAX_CROP) * sum) break;
-    if (room > (1 + MAX_CROP) * sum) fitting = naturals.length;
-    else if (Math.abs(room - sum) < best) {
-      best = Math.abs(room - sum);
-      count = naturals.length;
+    if (room <= 0) break;
+    const ratio = room / sum;
+    if (ratio < lo) {
+      over = naturals.length;
+      break;
+    }
+    if (ratio > hi) under = naturals.length;
+    const off = Math.abs(Math.log(ratio));
+    if (ratio <= hi && off < bestOff) {
+      bestOff = off;
+      best = naturals.length;
     }
   }
-  if (!count) return naturals.slice(0, fitting);
+  let count = best;
+  if (!count && over) {
+    // No count lies within the limit: the nearer of the two around the space.
+    count = over;
+    if (under) {
+      const total = naturals
+        .slice(0, under)
+        .reduce((total, natural) => total + natural, 0);
+      const wide = Math.abs(Math.log((width - gap * (under - 1)) / total));
+      const narrow = Math.abs(
+        Math.log(
+          (width - gap * (over - 1)) /
+            naturals.reduce((total, natural) => total + natural, 0),
+        ),
+      );
+      count = wide < narrow ? under : over;
+    } else {
+      // One tile, squeezed as far as it may go.
+      return width >= MIN_FILL_ASPECT * targetHeight ? [width] : [];
+    }
+  }
+  // The items ran out before the space was full: leave the rest empty.
+  if (!count) return naturals.slice(0, under);
   const chosen = naturals.slice(0, count);
   const room = width - gap * (count - 1);
   const scale = room / chosen.reduce((total, natural) => total + natural, 0);
@@ -158,7 +196,21 @@ function fillBand(
   gap: number,
 ): { tiles: LayoutTile[]; next: number } {
   const height = 2 * targetHeight + gap;
-  const width = aspects[expanded] * height;
+  let width = aspects[expanded] * height;
+  // A space too narrow for even a squeezed tile is closed by widening the
+  // expanded tile over it (it is cropped a little, as it is shown with
+  // object-cover).
+  const narrow = MIN_FILL_ASPECT * targetHeight;
+  if (x > 0 && x - gap < narrow) {
+    width += x;
+    x = 0;
+  }
+  if (
+    containerWidth - (x + width + gap) < narrow &&
+    x + width < containerWidth
+  ) {
+    width = containerWidth - x;
+  }
   const after = x + width + gap;
   const end = aspects.length;
   const spaces = [
@@ -178,7 +230,6 @@ function fillBand(
   const skip = (i: number) => (i === expanded ? i + 1 : i);
   let next = skip(start);
   for (const space of spaces) {
-    if (space.width < targetHeight / 2) continue;
     let left = space.left;
     for (const tileWidth of fitSpace(
       aspects,
