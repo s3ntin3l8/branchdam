@@ -276,6 +276,21 @@ func (q *Queries) LastCaptureUnix(ctx context.Context, nodeIds string) (int64, e
 	return last_unix, err
 }
 
+const lastCaptureWallUnix = `-- name: LastCaptureWallUnix :one
+SELECT CAST(COALESCE(MAX(captured_at_unix), 0) AS INTEGER) AS last_unix
+FROM media_nodes
+WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+// The latest stored capture time (captured_at_unix, before any camera clock
+// offset) among node_ids (a JSON array), 0 if none has one.
+func (q *Queries) LastCaptureWallUnix(ctx context.Context, nodeIds string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastCaptureWallUnix, nodeIds)
+	var last_unix int64
+	err := row.Scan(&last_unix)
+	return last_unix, err
+}
+
 const listActiveFilenameStemEdgesForSetRetire = `-- name: ListActiveFilenameStemEdgesForSetRetire :many
 SELECT e.id, e.source_node_id, e.target_node_id,
        s.file_path AS source_file_path, s.file_name AS source_file_name,
@@ -681,6 +696,56 @@ ORDER BY source_node_id
 // Active, accepted FRAME_OF parents of node_id (the set's first frame).
 func (q *Queries) ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listFrameSetParentIDs, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var source_node_id int64
+		if err := rows.Scan(&source_node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFrameSetSourcesByStoredCapture = `-- name: ListFrameSetSourcesByStoredCapture :many
+WITH shot AS (
+  SELECT id
+  FROM media_nodes
+  WHERE captured_at_unix BETWEEN ?1 AND ?2
+)
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.target_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+UNION
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.source_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+ORDER BY 1
+`
+
+type ListFrameSetSourcesByStoredCaptureParams struct {
+	FromUnix sql.NullInt64
+	ToUnix   sql.NullInt64
+}
+
+// Like ListFrameSetSourcesInWindow, over the stored capture time
+// (captured_at_unix) instead of the corrected one. Backs the camera-clock match
+// of a DJI video, whose zone-free frame times are known only to a zone's
+// reach, so the window is wide.
+func (q *Queries) ListFrameSetSourcesByStoredCapture(ctx context.Context, arg ListFrameSetSourcesByStoredCaptureParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameSetSourcesByStoredCapture, arg.FromUnix, arg.ToUnix)
 	if err != nil {
 		return nil, err
 	}

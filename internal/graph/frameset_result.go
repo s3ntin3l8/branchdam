@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -27,8 +29,29 @@ const (
 	resultWindowSec = 10 * 60
 )
 
-// djiCounterRe captures the counter of a DJI camera file name.
-var djiCounterRe = regexp.MustCompile(`(?i)^DJI_[0-9]{14}_([0-9]{4})_D\.[A-Za-z0-9]+$`)
+// djiCounterRe captures the camera wall-clock time (YYYYMMDDHHMMSS) and the
+// counter of a DJI camera file name.
+var djiCounterRe = regexp.MustCompile(`(?i)^DJI_([0-9]{14})_([0-9]{4})_D\.[A-Za-z0-9]+$`)
+
+const (
+	// Values of the "time_match" evidence key: which rule linked the result.
+	timeMatchUTC         = "utc"
+	timeMatchCameraClock = "camera_clock"
+
+	// cameraClockEarlySec is how much earlier than the first frame a DJI
+	// video's file name may read: the name is often a second ahead.
+	cameraClockEarlySec = 5
+
+	// maxWestOffsetSec and maxEastOffsetSec bound how far a frame's wall time sits from its
+	// stored instant (UTC-12 .. UTC+14).
+	maxWestOffsetSec = 12 * 3600
+	maxEastOffsetSec = 14 * 3600
+
+	captureTimeSourceKey = "internal:capture_time_source"
+	captureTZKey         = "internal:capture_tz"
+	captureSourceLocal   = "exif_local"
+	djiNameTimeLayout    = "20060102150405"
+)
 
 // FrameSetResultResolver links a frame set's first frame to the video or
 // stitched still the camera rendered from it, with a FINAL_EXPORT edge.
@@ -54,6 +77,110 @@ type resultReader interface {
 	ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]sqlcgen.MediaEdge, error)
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
 	ListTier3Candidates(ctx context.Context, arg sqlcgen.ListTier3CandidatesParams) ([]sqlcgen.MediaNode, error)
+	ListDJIResultCandidatesByName(ctx context.Context, arg sqlcgen.ListDJIResultCandidatesByNameParams) ([]sqlcgen.MediaNode, error)
+	LastCaptureWallUnix(ctx context.Context, nodeIds string) (int64, error)
+	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
+}
+
+// cameraClock is a set's wall-clock span on the camera's own clock, in seconds
+// since the Unix epoch read as if the wall time were UTC.
+type cameraClock struct{ first, last int64 }
+
+// setCameraClock reads the wall-clock span of the set led by first. ok is
+// false unless first's time came from a zone-less EXIF tag (exif_local): only
+// then is the file name's wall time comparable. A frame's wall time is its
+// stored instant shown in the zone recorded for the first frame (a set's frames
+// share one camera, so one zone); the clock offset of a camera is not applied,
+// as a DJI file name is written from the raw camera clock.
+func setCameraClock(ctx context.Context, r resultReader, first sqlcgen.MediaNode, ids string) (cameraClock, bool, error) {
+	if !first.CapturedAtUnix.Valid {
+		return cameraClock{}, false, nil
+	}
+	src, err := r.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: first.ID, Source: "internal", Key: captureTimeSourceKey})
+	if errors.Is(err, sql.ErrNoRows) {
+		return cameraClock{}, false, nil
+	}
+	if err != nil {
+		return cameraClock{}, false, fmt.Errorf("get capture time source: %w", err)
+	}
+	if src != captureSourceLocal {
+		return cameraClock{}, false, nil
+	}
+	zone, err := r.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: first.ID, Source: "internal", Key: captureTZKey})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return cameraClock{}, false, fmt.Errorf("get capture zone: %w", err)
+	}
+	last, err := r.LastCaptureWallUnix(ctx, ids)
+	if err != nil {
+		return cameraClock{}, false, fmt.Errorf("get last stored capture time: %w", err)
+	}
+	return cameraClock{
+		first: instantToWallUnix(first.CapturedAtUnix.Int64, zone),
+		last:  instantToWallUnix(max(last, first.CapturedAtUnix.Int64), zone),
+	}, true, nil
+}
+
+// instantToWallUnix shows the instant in zone and reads that wall time as UTC
+// (pipeline.InstantToWall; the graph package cannot import pipeline). An empty
+// or unknown zone leaves the instant as it is.
+func instantToWallUnix(unix int64, zone string) int64 {
+	loc, err := time.LoadLocation(zone)
+	if zone == "" || err != nil {
+		return unix
+	}
+	l := time.Unix(unix, 0).In(loc)
+	return time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), l.Minute(), l.Second(), 0, time.UTC).Unix()
+}
+
+// djiNameWall returns the wall-clock time a DJI file name carries, in the
+// same units as cameraClock.
+func djiNameWall(fileName string) (int64, bool) {
+	m := djiCounterRe.FindStringSubmatch(fileName)
+	if m == nil {
+		return 0, false
+	}
+	t, err := time.Parse(djiNameTimeLayout, m[1])
+	if err != nil {
+		return 0, false
+	}
+	return t.Unix(), true
+}
+
+// match reports whether a DJI file name's wall time lies within
+// [first - 5 s, last + resultWindowSec], and how far past the last frame it is.
+func (c cameraClock) match(fileName string) (delta int64, ok bool) {
+	wall, ok := djiNameWall(fileName)
+	if !ok || wall < c.first-cameraClockEarlySec || wall > c.last+resultWindowSec {
+		return 0, false
+	}
+	return wall - c.last, true
+}
+
+// utcDelta is how far past the last frame a candidate was captured, when its
+// capture time lies in [first, last + resultWindowSec].
+func utcDelta(firstUnix, lastUnix int64, n sqlcgen.MediaNode) (int64, bool) {
+	if !n.CapturedAtCorrectedUnix.Valid {
+		return 0, false
+	}
+	at := n.CapturedAtCorrectedUnix.Int64
+	if at < firstUnix || at > lastUnix+resultWindowSec {
+		return 0, false
+	}
+	return at - lastUnix, true
+}
+
+// resultTimeMatch applies both time rules to n: the UTC-instant window first,
+// then the camera-clock rule when the set has a camera clock.
+func resultTimeMatch(first sqlcgen.MediaNode, lastUnix int64, clock *cameraClock, n sqlcgen.MediaNode) (rule string, delta int64, ok bool) {
+	if d, ok := utcDelta(first.CapturedAtCorrectedUnix.Int64, lastUnix, n); ok {
+		return timeMatchUTC, d, true
+	}
+	if clock != nil {
+		if d, ok := clock.match(n.FileName); ok {
+			return timeMatchCameraClock, d, true
+		}
+	}
+	return "", 0, false
 }
 
 type resultPlan struct {
@@ -179,6 +306,30 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 		return plan, fmt.Errorf("list result candidates: %w", err)
 	}
 
+	// A DJI video named in the camera's own clock may sit hours away from the
+	// frames in UTC, where the zone of the frames is a guess: look it up by name.
+	clock, hasClock, err := setCameraClock(ctx, r, first, ids)
+	if err != nil {
+		return plan, err
+	}
+	var clockSpan *cameraClock
+	if hasClock {
+		clockSpan = &clock
+		byName, err := r.ListDJIResultCandidatesByName(ctx, djiNameRange(first.StorageLocationID, clock))
+		if err != nil {
+			return plan, fmt.Errorf("list camera clock candidates: %w", err)
+		}
+		seen := map[int64]bool{}
+		for _, n := range nodes {
+			seen[n.ID] = true
+		}
+		for _, n := range byName {
+			if !seen[n.ID] && n.ID != firstID {
+				nodes = append(nodes, n)
+			}
+		}
+	}
+
 	var found []scoredResult
 	for _, n := range nodes {
 		if n.SupersededBy.Valid || rejectedPaths[n.FilePath] ||
@@ -186,7 +337,11 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 			!sameSetCamera(first, n) {
 			continue
 		}
-		found = append(found, scoreResult(first, info, lastUnix, n))
+		rule, delta, ok := resultTimeMatch(first, lastUnix, clockSpan, n)
+		if !ok {
+			continue
+		}
+		found = append(found, scoreResult(first, info, rule, delta, n))
 	}
 	if len(found) == 0 {
 		return plan, nil
@@ -225,6 +380,17 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 		plan.write = []Candidate{c}
 	}
 	return plan, nil
+}
+
+// djiNameRange is the range of DJI file names whose wall time the camera clock
+// of a set accepts.
+func djiNameRange(locationID int64, c cameraClock) sqlcgen.ListDJIResultCandidatesByNameParams {
+	return sqlcgen.ListDJIResultCandidatesByNameParams{
+		StorageLocationID: locationID,
+		NameFrom:          "DJI_" + time.Unix(c.first-cameraClockEarlySec, 0).UTC().Format(djiNameTimeLayout),
+		// "~" sorts after every character a name continues with.
+		NameTo: "DJI_" + time.Unix(c.last+resultWindowSec, 0).UTC().Format(djiNameTimeLayout) + "_~",
+	}
 }
 
 // setFrameIDs returns every frame of kind in first's directory, whatever its
@@ -318,7 +484,7 @@ func expandSetMembers(ctx context.Context, r resultReader, headID int64, members
 // camera captured between the head and 10 minutes after the set's last frame.
 func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sqlcgen.MediaNode) (bool, error) {
 	if _, ok := frameInfoInLocation(storageLocationRoot(ctx, q, frame.StorageLocationID), frame.FilePath, frame.FileName); !ok ||
-		target.SupersededBy.Valid || !target.CapturedAtCorrectedUnix.Valid {
+		target.SupersededBy.Valid {
 		return false, nil
 	}
 	head := frame
@@ -352,8 +518,7 @@ func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sql
 	}
 	if !resultOfKind(info.Kind, target.FileExt) ||
 		!resultCandidateFile(target.FileName, target.FileExt) ||
-		!sameSetCamera(head, target) ||
-		target.CapturedAtCorrectedUnix.Int64 < head.CapturedAtCorrectedUnix.Int64 {
+		!sameSetCamera(head, target) {
 		return false, nil
 	}
 	ids, err := idList(slices.Sorted(maps.Keys(members)))
@@ -364,7 +529,16 @@ func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sql
 	if err != nil {
 		return false, fmt.Errorf("get last capture time: %w", err)
 	}
-	return target.CapturedAtCorrectedUnix.Int64 <= lastUnix+resultWindowSec, nil
+	clock, hasClock, err := setCameraClock(ctx, q, head, ids)
+	if err != nil {
+		return false, err
+	}
+	var clockSpan *cameraClock
+	if hasClock {
+		clockSpan = &clock
+	}
+	_, _, ok = resultTimeMatch(head, lastUnix, clockSpan, target)
+	return ok, nil
 }
 
 // resultOfKind reports whether ext is the medium a set of kind renders to.
@@ -375,10 +549,11 @@ func resultOfKind(kind, ext string) bool {
 	return mediatype.IsVideo(ext)
 }
 
-func scoreResult(first sqlcgen.MediaNode, info naming.FrameInfo, lastUnix int64, n sqlcgen.MediaNode) scoredResult {
-	delta := n.CapturedAtCorrectedUnix.Int64 - lastUnix
+// scoreResult scores n, matched by rule timeMatch*, delta seconds after the
+// set's last frame.
+func scoreResult(first sqlcgen.MediaNode, info naming.FrameInfo, rule string, delta int64, n sqlcgen.MediaNode) scoredResult {
 	confidence := 0.70
-	evidence := map[string]any{"set_folder": info.Folder, "capture_delta_seconds": delta}
+	evidence := map[string]any{"set_folder": info.Folder, "capture_delta_seconds": delta, "time_match": rule}
 	if n.CameraSerial.String != "" && n.CameraSerial.String == first.CameraSerial.String {
 		evidence["camera_serial"] = n.CameraSerial.String
 	} else {
@@ -388,9 +563,9 @@ func scoreResult(first sqlcgen.MediaNode, info naming.FrameInfo, lastUnix int64,
 	// the counter of the rendered file. Without it the set still links, for
 	// review.
 	_, folderCounter, _ := strings.Cut(info.Folder, "_")
-	if m := djiCounterRe.FindStringSubmatch(filepath.Base(n.FileName)); m != nil && m[1] == folderCounter {
+	if m := djiCounterRe.FindStringSubmatch(filepath.Base(n.FileName)); m != nil && m[2] == folderCounter {
 		confidence += 0.20
-		evidence["counter_match"] = m[1]
+		evidence["counter_match"] = m[2]
 	}
 	if delta >= 0 && delta <= 60 {
 		confidence += 0.05
@@ -440,17 +615,33 @@ func (e *Engine) affectedFrameSets(ctx context.Context, childID int64, committed
 				firsts[childID] = true
 			}
 		}
-	case resultCandidateFile(child.FileName, child.FileExt) && child.CapturedAtCorrectedUnix.Valid:
-		at := child.CapturedAtCorrectedUnix.Int64
-		sources, err := e.db.Reader.ListFrameSetSourcesInWindow(ctx, sqlcgen.ListFrameSetSourcesInWindowParams{
-			FromUnix: sql.NullInt64{Int64: at - resultWindowSec, Valid: true},
-			ToUnix:   sql.NullInt64{Int64: at + resultWindowSec, Valid: true},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("list frame sets near: %w", err)
+	case resultCandidateFile(child.FileName, child.FileExt):
+		if child.CapturedAtCorrectedUnix.Valid {
+			at := child.CapturedAtCorrectedUnix.Int64
+			sources, err := e.db.Reader.ListFrameSetSourcesInWindow(ctx, sqlcgen.ListFrameSetSourcesInWindowParams{
+				FromUnix: sql.NullInt64{Int64: at - resultWindowSec, Valid: true},
+				ToUnix:   sql.NullInt64{Int64: at + resultWindowSec, Valid: true},
+			})
+			if err != nil {
+				return nil, fmt.Errorf("list frame sets near: %w", err)
+			}
+			for _, id := range sources {
+				firsts[id] = true
+			}
 		}
-		for _, id := range sources {
-			firsts[id] = true
+		// A DJI video's name is its camera's wall clock: the frames it comes
+		// from may be stored up to a zone's reach away.
+		if wall, ok := djiNameWall(child.FileName); ok {
+			sources, err := e.db.Reader.ListFrameSetSourcesByStoredCapture(ctx, sqlcgen.ListFrameSetSourcesByStoredCaptureParams{
+				FromUnix: sql.NullInt64{Int64: wall - resultWindowSec - maxEastOffsetSec, Valid: true},
+				ToUnix:   sql.NullInt64{Int64: wall + cameraClockEarlySec + maxWestOffsetSec, Valid: true},
+			})
+			if err != nil {
+				return nil, fmt.Errorf("list frame sets by camera clock: %w", err)
+			}
+			for _, id := range sources {
+				firsts[id] = true
+			}
 		}
 	}
 	out := make([]int64, 0, len(firsts))

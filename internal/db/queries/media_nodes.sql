@@ -2654,6 +2654,26 @@ WHERE (camera_serial = sqlc.narg(serial)
   AND id <> sqlc.arg(exclude_id)
   AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
+-- name: ListDJIResultCandidatesByName :many
+-- Live, unsuperseded nodes of one storage location whose file name sorts
+-- between name_from and name_to. DJI file names are fixed width
+-- (DJI_YYYYMMDDHHMMSS_NNNN_D.ext), so that range is a camera wall-clock range.
+-- Backs the camera-clock match of a frame set's rendered video.
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+FROM media_nodes
+WHERE storage_location_id = sqlc.arg(storage_location_id)
+  AND file_name >= sqlc.arg(name_from)
+  AND file_name <= sqlc.arg(name_to)
+  AND superseded_by IS NULL
+  AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
+
 -- name: ListLiveNodesByFileName :many
 -- Look up live media nodes sharing exact file_name for fallback path matching.
 --

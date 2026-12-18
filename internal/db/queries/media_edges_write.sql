@@ -183,6 +183,34 @@ SELECT CAST(COALESCE(MAX(captured_at_corrected_unix), 0) AS INTEGER) AS last_uni
 FROM media_nodes
 WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
 
+-- name: LastCaptureWallUnix :one
+-- The latest stored capture time (captured_at_unix, before any camera clock
+-- offset) among node_ids (a JSON array), 0 if none has one.
+SELECT CAST(COALESCE(MAX(captured_at_unix), 0) AS INTEGER) AS last_unix
+FROM media_nodes
+WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
+
+-- name: ListFrameSetSourcesByStoredCapture :many
+-- Like ListFrameSetSourcesInWindow, over the stored capture time
+-- (captured_at_unix) instead of the corrected one. Backs the camera-clock match
+-- of a DJI video, whose zone-free frame times are known only to a zone's
+-- reach, so the window is wide.
+WITH shot AS (
+  SELECT id
+  FROM media_nodes
+  WHERE captured_at_unix BETWEEN sqlc.arg(from_unix) AND sqlc.arg(to_unix)
+)
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.target_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+UNION
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.source_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+ORDER BY 1;
+
 -- name: DeactivateFrameSetResultEdge :exec
 -- Retires a resolver-written frame-set result edge when the set has a better
 -- result or a new first frame. A human decision is never touched.

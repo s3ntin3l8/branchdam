@@ -986,13 +986,11 @@ type Querier interface {
 	// Cache.Write path is os.CreateTemp + os.Rename to the same node_uuid path,
 	// so regeneration overwrites the stale file atomically -- no separate
 	// Cache.Delete is needed alongside this reset. Called from
-	// internal/httpapi's refreshNodeAfterInPlaceWrite, not from
-	// internal/pipeline: fast_hash is by construction unchanged on both the
-	// Touched branch (its own entry condition) and the rebase branch (it looks
-	// the node up BY fast_hash), so neither ever observes a fast_hash change --
-	// refreshNodeAfterInPlaceWrite is the one place a node's fast_hash changes
-	// while its node_uuid is preserved (the inherit-metadata endpoint's
-	// post-write DB sync, #188).
+	// internal/httpapi's refreshNodeAfterInPlaceWrite (the one place a node's
+	// fast_hash changes while its node_uuid is preserved: the inherit-metadata
+	// endpoint's post-write DB sync, #188) and from internal/pipeline when a
+	// re-read changes internal:color_profile or ffprobe:hdr, which picks the
+	// display transform the thumbnail was rendered with.
 	InvalidateThumbnail(ctx context.Context, id int64) error
 	// Whether ListAgentAssets would list this node: the same live predicate
 	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
@@ -1006,6 +1004,9 @@ type Querier interface {
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
+	// The latest stored capture time (captured_at_unix, before any camera clock
+	// offset) among node_ids (a JSON array), 0 if none has one.
+	LastCaptureWallUnix(ctx context.Context, nodeIds string) (int64, error)
 	// Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
 	// where both endpoints have a frame-set filename prefix, keyset-batched by id.
 	// Human CONFIRMED/REJECTED edges are excluded.
@@ -1213,6 +1214,11 @@ type Querier interface {
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
+	// Live, unsuperseded nodes of one storage location whose file name sorts
+	// between name_from and name_to. DJI file names are fixed width
+	// (DJI_YYYYMMDDHHMMSS_NNNN_D.ext), so that range is a camera wall-clock range.
+	// Backs the camera-clock match of a frame set's rendered video.
+	ListDJIResultCandidatesByName(ctx context.Context, arg ListDJIResultCandidatesByNameParams) ([]MediaNode, error)
 	// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
 	// is missing or stale. When include_unpaired is 0, only videos with a paired
 	// .srt are returned.
@@ -1374,6 +1380,11 @@ type Querier interface {
 	ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error)
 	// Active, accepted FRAME_OF parents of node_id (the set's first frame).
 	ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error)
+	// Like ListFrameSetSourcesInWindow, over the stored capture time
+	// (captured_at_unix) instead of the corrected one. Backs the camera-clock match
+	// of a DJI video, whose zone-free frame times are known only to a zone's
+	// reach, so the window is wide.
+	ListFrameSetSourcesByStoredCapture(ctx context.Context, arg ListFrameSetSourcesByStoredCaptureParams) ([]int64, error)
 	// The sources of the frame sets with a frame captured between from_unix and
 	// to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
 	// again and shifts the ones after it.
