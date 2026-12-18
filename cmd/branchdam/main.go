@@ -50,6 +50,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/prune"
 	"github.com/s3ntin3l8/branchdam/internal/rehash"
 	"github.com/s3ntin3l8/branchdam/internal/repath"
+	"github.com/s3ntin3l8/branchdam/internal/reprobe"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
@@ -513,6 +514,22 @@ func main() {
 		cfg.Ingest.HashBackfillConcurrency, log, hashbackfill.WithNotify(hub.Broadcast))
 	hashBackfillWorker.Start(ctx, 0)
 
+	// Re-reads files whose probe_fingerprint is stale after a probe.Version
+	// bump or an ExifTool/ffprobe install, on every active location whatever
+	// its sweep/watch settings (a Tier-3 archive with both off is otherwise
+	// never re-read). One file at a time through pipeline.RefreshMetadata
+	// (reads via guard.OpenRead, full_hash never touched); paused while a
+	// scan runs.
+	reprobeWorker := reprobe.NewWorker(pipeline.ScanDeps{
+		DB: database, Guard: guard, Prober: prober, Engine: engine,
+		Dedup: ingestDedup, ReadLimiter: readLimiter,
+		FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash,
+		AutoInheritFn:   func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+		CaptureZones:    captureZones,
+		StartedByUserID: attributionSvc.SystemUserID(),
+	}, log, reprobe.WithNotify(hub.Broadcast))
+	reprobeWorker.Start(ctx, 0)
+
 	// Resolves GPS points (own EXIF, DJI telemetry proxies, lineage) to
 	// city/region/country offline and matches named places. Every SSE
 	// broadcast (a scan commit, an edge review) is a debounced kick, so a
@@ -856,7 +873,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -904,6 +921,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, clipWorker *thumbs.ClipWorker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
+	reprobeWorker *reprobe.Worker,
 	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
@@ -1025,6 +1043,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// pool (each outcome its own short writer transaction) before
 		// db.Close.
 		if !waitBounded(joinCtx, log, "hashBackfillWorker.Wait()", hashBackfillWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if reprobeWorker != nil {
+		// The in-flight file's commit is one short writer transaction; the
+		// loop stops on ctx.Done and Wait joins it before db.Close.
+		if !waitBounded(joinCtx, log, "reprobeWorker.Wait()", reprobeWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}
