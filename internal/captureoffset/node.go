@@ -42,7 +42,7 @@ func Load(ctx context.Context, q *sqlcgen.Queries, id int64, withNeighbours bool
 	}
 	// The default zone, UTC when none is configured, is a fallback and no
 	// evidence about where the shot was taken.
-	if row.CaptureTimeSource == sourceExifLocal && row.CaptureTz != "" && !(row.CaptureTzSource == zoneSourceDef && row.CaptureTz == "UTC") {
+	if row.CaptureTimeSource == sourceExifLocal && row.CaptureTz != "" && (row.CaptureTzSource != zoneSourceDef || row.CaptureTz != "UTC") {
 		in.RecordedZone = row.CaptureTz
 	}
 	if row.CaptureTimeSource == sourceExifOffset || row.CaptureTimeSource == sourceKeys {
@@ -87,6 +87,10 @@ func ApplyOwn(ctx context.Context, q *sqlcgen.Queries, id int64) (resolved, chan
 		return false, false, err
 	}
 	if !row.CapturedAtCorrectedUnix.Valid {
+		// No instant, no local time: drop an offset an earlier time had.
+		if row.CaptureUtcOffsetMin.Valid {
+			return false, true, q.SetNodeCaptureUTCOffset(ctx, sqlcgen.SetNodeCaptureUTCOffsetParams{ID: id})
+		}
 		return false, false, nil
 	}
 	off, ok := ResolveOwn(in)
@@ -94,18 +98,21 @@ func ApplyOwn(ctx context.Context, q *sqlcgen.Queries, id int64) (resolved, chan
 		return false, false, q.QueueCaptureOffset(ctx, id)
 	}
 	want := sql.NullInt64{Int64: int64(off), Valid: true}
-	if row.CaptureUtcOffsetMin == want {
-		return true, false, nil
-	}
-	if err := q.SetNodeCaptureUTCOffset(ctx, sqlcgen.SetNodeCaptureUTCOffsetParams{ID: id, CaptureUtcOffsetMin: want}); err != nil {
-		return true, false, err
-	}
-	if row.HasOwn {
-		if err := QueueNeighbours(ctx, q, id, in.Unix); err != nil {
-			return true, true, err
+	changed = row.CaptureUtcOffsetMin != want
+	if changed {
+		if err := q.SetNodeCaptureUTCOffset(ctx, sqlcgen.SetNodeCaptureUTCOffsetParams{ID: id, CaptureUtcOffsetMin: want}); err != nil {
+			return true, false, err
 		}
 	}
-	return true, true, nil
+	// A node with a first-hand position may be new to its neighbours even when
+	// its own offset did not change (it held a borrowed one that agrees), so
+	// they are queued whenever ingest touches it. The pass queues nothing.
+	if row.HasOwn {
+		if err := QueueNeighbours(ctx, q, id, in.Unix); err != nil {
+			return true, changed, err
+		}
+	}
+	return true, changed, nil
 }
 
 // QueueNeighbours queues the dated nodes without a position of their own

@@ -110,7 +110,7 @@ type resolved struct {
 // zone lookups, the neighbour reads) and writes the changes in one short
 // transaction. Dequeuing first means a change that arrives while a node is
 // being resolved queues it again instead of being lost.
-func processBatch(ctx context.Context, database *db.DB, ids []int64) (int, error) {
+func processBatch(ctx context.Context, database *db.DB, ids []int64) (n int, err error) {
 	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, id := range ids {
 			if err := q.FinishCaptureOffset(ctx, id); err != nil {
@@ -121,6 +121,25 @@ func processBatch(ctx context.Context, database *db.DB, ids []int64) (int, error
 	}); err != nil {
 		return 0, fmt.Errorf("dequeue: %w", err)
 	}
+	// A batch that fails after the dequeue (a read error, a failed write, a
+	// shutdown) must not lose its nodes: queue them again. Detached from ctx,
+	// so a shutdown still writes it.
+	defer func() {
+		if err == nil {
+			return
+		}
+		rctx := context.WithoutCancel(ctx)
+		if rerr := database.InTx(rctx, func(q *sqlcgen.Queries) error {
+			for _, id := range ids {
+				if err := q.QueueCaptureOffset(rctx, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); rerr != nil {
+			err = fmt.Errorf("%w (and queueing the batch again failed: %v)", err, rerr)
+		}
+	}()
 	var todo []resolved
 	for _, id := range ids {
 		in, row, err := Load(ctx, database.Reader, id, true)

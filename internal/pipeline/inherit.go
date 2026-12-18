@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
@@ -729,9 +730,14 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 				return err
 			}
 			if rawModel != "" {
-				return q.RefreshNodeClockOffset(bctx, child.ID)
+				if err := q.RefreshNodeClockOffset(bctx, child.ID); err != nil {
+					return err
+				}
 			}
-			return nil
+			// The inherited capture time and camera are what the local
+			// capture offset reads.
+			_, _, err := captureoffset.ApplyOwn(bctx, q, child.ID)
+			return err
 		})
 	}
 
