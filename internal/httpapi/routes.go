@@ -543,8 +543,10 @@ type assetDTO struct {
 	// ThumbUpdatedAt is the node's updated_at in unix seconds. Every thumbnail
 	// write (SetThumbState, StampReadyThumbVersion) bumps it, so it moves when
 	// the cached JPEG is rewritten even if thumbVersion and the hash do not
-	// (a LUT or clock change requeues the thumbnail). The SPA folds it into the
-	// thumbnail URL's cache-buster. Omitted until there is a thumbnail.
+	// (LUT upload/removal requeue, InvalidateThumbnail, a GenerationVersion
+	// stale sweep, a manual retry). It is the shared updated_at, so unrelated
+	// node writes move it too; that only costs a revalidation. The SPA folds it
+	// into the thumbnail URL's cache-buster. Omitted until there is a thumbnail.
 	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
 	// PreviewClip is true when GET /api/v1/assets/{id}/preview-clip has a
 	// clip to serve (never for an ARCHIVED asset).
