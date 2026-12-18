@@ -116,6 +116,10 @@ type ListLocationSuggestionsInput struct {
 	// Offset is the page start. The queue is ordered, not keyset-paged:
 	// it holds a handful of proposals a person works through.
 	Offset int64 `query:"offset" default:"0" minimum:"0"`
+	// Sort is "confidence" (default: newest first) or "delta" (smallest
+	// capture-time gap to the basis first, undated last). Pending
+	// proposals stay ahead of decided ones either way.
+	Sort string `query:"sort" default:"confidence" enum:"confidence,delta"`
 }
 
 // ListLocationSuggestionsOutput is one page of the review queue.
@@ -130,7 +134,7 @@ type ListLocationSuggestionsOutput struct {
 // first, then the ones already decided.
 func (s *Server) handleListLocationSuggestions(ctx context.Context, in *ListLocationSuggestionsInput) (*ListLocationSuggestionsOutput, error) {
 	rows, err := s.db.Reader.ListLocationSuggestions(ctx, sqlcgen.ListLocationSuggestionsParams{
-		Lim: in.Limit, Off: in.Offset,
+		Lim: in.Limit, Off: in.Offset, Sort: in.Sort,
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list location suggestions", err)

@@ -2956,6 +2956,10 @@ type AuditQueueInput struct {
 	// instead of the NEEDS_REVIEW queue. Those edges are CONFIRMED or
 	// REJECTED, so they are not in the queue. Empty keeps the queue.
 	ReviewSource string `query:"reviewSource"`
+	// Sort orders the queue: "confidence" (default) is confidence DESC;
+	// "delta" is the capture-time gap between the two assets, smallest
+	// first, edges with an undated end last. BeforeID pages either order.
+	Sort string `query:"sort" default:"confidence" enum:"confidence,delta"`
 }
 
 type auditNodeDTO struct {
@@ -3006,6 +3010,7 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 	params := sqlcgen.ListAuditQueueDetailedParams{
 		Limit:    in.Limit,
 		BeforeID: in.BeforeID,
+		Sort:     in.Sort,
 	}
 	if in.Tier > 0 {
 		params.Tier = sql.NullInt64{Int64: in.Tier, Valid: true}

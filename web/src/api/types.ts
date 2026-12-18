@@ -582,6 +582,10 @@ export interface EdgeAuditEntry {
 
 // GET /api/v1/edges/audit query. Every filter is applied server-side to
 // both the page and total; beforeId is the keyset cursor (0 = first page).
+// Review queue order: "confidence" is the default; "delta" lists the pairs
+// captured closest in time first, undated pairs last.
+export type ReviewSort = "confidence" | "delta";
+
 export interface AuditQueueParams {
   limit?: number;
   beforeId?: number;
@@ -590,6 +594,7 @@ export interface AuditQueueParams {
   relationshipType?: Edge["relationshipType"];
   minConfidence?: number;
   reviewSource?: "assistant";
+  sort?: ReviewSort;
 }
 
 export interface AuditQueueResponse {
@@ -654,6 +659,7 @@ export interface LocationSuggestion {
 export interface LocationSuggestionListParams {
   limit?: number;
   offset?: number;
+  sort?: ReviewSort;
 }
 
 export interface LocationSuggestionListResponse {

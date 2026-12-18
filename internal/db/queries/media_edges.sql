@@ -109,15 +109,30 @@ LIMIT ?1 OFFSET ?2;
 -- that source (an assistant confirm is CONFIRMED, so it has left
 -- NEEDS_REVIEW) instead of the NEEDS_REVIEW queue. When it is NULL the
 -- queue predicate is unchanged.
-WITH f(tier, resolver, relationship_type, min_confidence, review_source) AS (
+--
+-- sort picks the order: anything but 'delta' is the default (confidence
+-- DESC, id ASC); 'delta' is the capture-time gap between the two endpoints,
+-- abs(source - target) of captured_at_corrected_unix, ascending, edges with
+-- no gap (either endpoint undated) last, id ASC as the tie-break. The cursor
+-- row's own sort key is looked up in the cursor CTE, so beforeId still names
+-- one edge and the keyset is (sort key, id) for the chosen sort. The
+-- gap expression is spelled out each time: SQLite has no lateral join to
+-- name it once.
+WITH f(tier, resolver, relationship_type, min_confidence, review_source, sort) AS (
   SELECT CAST(sqlc.narg(tier) AS INTEGER) AS tier,
          CAST(sqlc.narg(resolver) AS TEXT) AS resolver,
          CAST(sqlc.narg(relationship_type) AS TEXT) AS relationship_type,
          CAST(sqlc.narg(min_confidence) AS REAL) AS min_confidence,
-         CAST(sqlc.narg(review_source) AS TEXT) AS review_source
+         CAST(sqlc.narg(review_source) AS TEXT) AS review_source,
+         CAST(sqlc.arg(sort) AS TEXT) AS sort
 ),
-cursor(cd, id) AS (
-  SELECT confidence, id FROM media_edges WHERE id = CAST(sqlc.arg(before_id) AS INTEGER)
+cursor(cd, id, dl) AS (
+  SELECT m.confidence AS cd, m.id AS id,
+         abs(cs.captured_at_corrected_unix - ct.captured_at_corrected_unix) AS dl
+  FROM media_edges m
+  JOIN media_nodes cs ON cs.id = m.source_node_id
+  JOIN media_nodes ct ON ct.id = m.target_node_id
+  WHERE m.id = CAST(sqlc.arg(before_id) AS INTEGER)
 ),
 total_rows AS (
   SELECT COUNT(*) AS n
@@ -152,9 +167,26 @@ WHERE ((f.review_source IS NULL AND e.review_state = 'NEEDS_REVIEW')
   AND (f.resolver IS NULL OR e.resolver = f.resolver)
   AND (f.relationship_type IS NULL OR e.relationship_type = f.relationship_type)
   AND (f.min_confidence IS NULL OR e.confidence >= f.min_confidence)
-  AND (CAST(sqlc.arg(before_id) AS INTEGER) = 0 OR e.confidence < (SELECT cd FROM cursor)
-       OR (e.confidence = (SELECT cd FROM cursor) AND e.id > (SELECT id FROM cursor)))
-ORDER BY e.confidence DESC, e.id ASC
+  AND (CAST(sqlc.arg(before_id) AS INTEGER) = 0
+       OR (f.sort <> 'delta'
+           AND (e.confidence < (SELECT cd FROM cursor)
+                OR (e.confidence = (SELECT cd FROM cursor) AND e.id > (SELECT id FROM cursor))))
+       OR (f.sort = 'delta'
+           AND (((SELECT dl FROM cursor) IS NOT NULL
+                 AND (abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) IS NULL
+                      OR abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) > (SELECT dl FROM cursor)
+                      OR (abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) = (SELECT dl FROM cursor)
+                          AND e.id > (SELECT id FROM cursor))))
+                OR ((SELECT dl FROM cursor) IS NULL
+                    AND abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) IS NULL
+                    AND e.id > (SELECT id FROM cursor)))))
+ORDER BY CASE WHEN f.sort = 'delta'
+              THEN abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix) IS NULL
+              ELSE 0 END ASC,
+         CASE WHEN f.sort = 'delta'
+              THEN abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix)
+              ELSE -e.confidence END ASC,
+         e.id ASC
 LIMIT ?1;
 
 -- name: ListAuditQueueResolvers :many

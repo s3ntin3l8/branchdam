@@ -568,6 +568,7 @@ export const api = {
     if (params.relationshipType) qs.set("relationshipType", params.relationshipType);
     if (params.minConfidence) qs.set("minConfidence", String(params.minConfidence));
     if (params.reviewSource) qs.set("reviewSource", params.reviewSource);
+    if (params.sort) qs.set("sort", params.sort);
     return request<AuditQueueResponse>(`/api/v1/edges/audit?${qs}`);
   },
   confirmEdge: (id: number) => request<{ ok: boolean }>(`/api/v1/edges/${id}/confirm`, { method: "POST" }),
@@ -587,6 +588,7 @@ export const api = {
     const qs = new URLSearchParams();
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
     if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    if (params.sort) qs.set("sort", params.sort);
     const query = qs.toString();
     return request<LocationSuggestionListResponse>(
       `/api/v1/location-suggestions${query ? `?${query}` : ""}`

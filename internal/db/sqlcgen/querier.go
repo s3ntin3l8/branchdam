@@ -1114,6 +1114,15 @@ type Querier interface {
 	// that source (an assistant confirm is CONFIRMED, so it has left
 	// NEEDS_REVIEW) instead of the NEEDS_REVIEW queue. When it is NULL the
 	// queue predicate is unchanged.
+	//
+	// sort picks the order: anything but 'delta' is the default (confidence
+	// DESC, id ASC); 'delta' is the capture-time gap between the two endpoints,
+	// abs(source - target) of captured_at_corrected_unix, ascending, edges with
+	// no gap (either endpoint undated) last, id ASC as the tie-break. The cursor
+	// row's own sort key is looked up in the cursor CTE, so beforeId still names
+	// one edge and the keyset is (sort key, id) for the chosen sort. The
+	// gap expression is spelled out each time: SQLite has no lateral join to
+	// name it once.
 	ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueueDetailedParams) ([]ListAuditQueueDetailedRow, error)
 	// Distinct resolvers across the whole NEEDS_REVIEW queue, for the audit
 	// page's resolver filter -- the options must come from the server now that
@@ -1533,7 +1542,9 @@ type Querier interface {
 	// BETWEEN in one statement (see ListLocatedNodesInBox).
 	ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error)
 	// The review queue: the proposals awaiting review first, then the ones
-	// already decided, newest first.
+	// already decided, newest first. sort = 'delta' orders each group by the
+	// capture-time gap between the asset and its basis instead, smallest
+	// first, with an undated pair last and id DESC as the tie-break.
 	// node_located says whether the asset carries a location now. A proposal
 	// whose asset was located since it was made is stale: the confirm would
 	// be refused, so the row offers only a rejection.
