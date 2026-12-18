@@ -108,8 +108,9 @@ func TestAgentCollections_RangeAndOtherFilters(t *testing.T) {
 	trip := agentCollCreate(t, database, userA, "1 trip", rangeOnly, false)
 	agentCollCreate(t, database, userA, "2 tagged", `{"capturedFrom":"`+agentCollFrom+`","tag":"holiday"}`, false)
 	agentCollCreate(t, database, userA, "3 from only", `{"capturedFrom":"`+agentCollFrom+`"}`, false)
-	agentCollCreate(t, database, userA, "4 broken", `{"nope":1}`, false)
+	agentCollCreate(t, database, userA, "4 broken", `{"capturedFrom":"`+agentCollFrom+`","removedFilter":"x"}`, false)
 	picked := agentCollCreate(t, database, userA, "5 picked", rangeOnly, false)
+	agentCollCreate(t, database, userA, "6 empty", `{}`, false)
 
 	nodes := seedCollectionNodes(t, database, "pick.jpg")
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -121,7 +122,7 @@ func TestAgentCollections_RangeAndOtherFilters(t *testing.T) {
 
 	code, res, _ := agentCollectionsGet(t, srv, key.Plaintext)
 	require.Equal(t, http.StatusOK, code)
-	require.Len(t, res.Items, 5)
+	require.Len(t, res.Items, 6)
 
 	assert.Equal(t, AgentCollectionItem{
 		ID: trip, Name: "1 trip", CapturedFrom: agentCollFrom, CapturedTo: agentCollTo, QueryValid: true,
@@ -132,8 +133,12 @@ func TestAgentCollections_RangeAndOtherFilters(t *testing.T) {
 	assert.False(t, res.Items[2].HasOtherFilters)
 	assert.Equal(t, "", res.Items[2].CapturedTo)
 	assert.False(t, res.Items[3].QueryValid)
+	assert.Equal(t, "", res.Items[3].CapturedFrom, "an invalid query reports no range")
+	assert.Equal(t, "", res.Items[3].CapturedTo)
 	assert.True(t, res.Items[4].HasOtherFilters, "a hand-picked INCLUDE item flips hasOtherFilters")
 	assert.Equal(t, agentCollFrom, res.Items[4].CapturedFrom)
+	assert.True(t, res.Items[5].HasOtherFilters, "an empty query is hand-picked-only")
+	assert.True(t, res.Items[5].QueryValid)
 }
 
 func TestAgentCollections_RefusesNonDevices(t *testing.T) {

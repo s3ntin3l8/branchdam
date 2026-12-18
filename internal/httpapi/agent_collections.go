@@ -43,7 +43,14 @@ func agentCollectionItem(r sqlcgen.GetVisibleSavedSearchRow) AgentCollectionItem
 	dto := toCollectionDTO(r)
 	item := AgentCollectionItem{
 		ID: dto.ID, Name: dto.Name, Shared: dto.Shared, QueryValid: dto.QueryValid,
-		HasOtherFilters: dto.IncludedCount > 0 || dto.ExcludedCount > 0,
+		// An empty stored query is the hand-picked-only case (it matches only
+		// INCLUDE items), never a filter-defined collection, so the range
+		// alone is not its definition.
+		HasOtherFilters: len(dto.Query) == 0 || dto.IncludedCount > 0 || dto.ExcludedCount > 0,
+	}
+	if !dto.QueryValid {
+		// A stored query that no longer validates yields no usable range.
+		return item
 	}
 	for k, v := range dto.Query {
 		switch k {
