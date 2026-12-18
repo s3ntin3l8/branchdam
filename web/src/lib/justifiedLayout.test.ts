@@ -479,6 +479,28 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
     expect(tile.width).toBeCloseTo(BAND, 6);
   });
 
+  it("doesn't move or grow a preview into taking the last items", () => {
+    // Without the rescue a row follows the band; a moved or grown preview
+    // whose band took the last item would be a moved end-of-list band.
+    const list = of(
+      4 / 3,
+      3 / 2,
+      4 / 3,
+      3,
+      4 / 3,
+      3,
+      3,
+      3 / 2,
+      3 / 2,
+      1,
+      16 / 9,
+      3 / 2,
+    );
+    const rows = justifiedLayout(list, 873, T, GAP, 8);
+    expect(bandOf(rows, 8)).toBeLessThan(rows.length - 1);
+    check(rows, list, 873, 8);
+  });
+
   it("closes a bottom left space no count fills within the limit", () => {
     const list = of(2.268, 2.316, 0.558, 0.697, 0.949, 0.439, 1.525, 1.614);
     const rows = justifiedLayout(list, 696, T, GAP, 6);

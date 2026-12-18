@@ -423,7 +423,7 @@ function fillBand(
   const usable = (px: number, pw: number, c: Band) => {
     const right = containerWidth - (px + pw);
     return (
-      !c.ranOut &&
+      !last(c) &&
       (!c.openLeft || band.openLeft) &&
       // Nothing before the tile could fill a space opened on its left.
       (start < expanded || px <= at0 + 0.01) &&
