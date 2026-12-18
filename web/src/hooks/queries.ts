@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   keepPreviousData,
   type InfiniteData,
@@ -10,7 +17,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { Asset, AssetGroup, AssetGroupsParams, AssetGroupsResponse } from "../api/types";
+import type {
+  Asset,
+  AssetGroup,
+  AssetGroupsParams,
+  AssetGroupsResponse,
+} from "../api/types";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
 // useAssetGraph, useAssetLineage) -- "asset" (singular) is a DIFFERENT
@@ -18,7 +30,20 @@ import type { Asset, AssetGroup, AssetGroupsParams, AssetGroupsResponse } from "
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-people", "asset-processing-failures", "asset-enrichment", "asset-frames"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = [
+  "asset",
+  "asset-lineage",
+  "asset-graph",
+  "asset-similar",
+  "asset-tags",
+  "asset-annotations",
+  "asset-fields",
+  "asset-location",
+  "asset-people",
+  "asset-processing-failures",
+  "asset-enrichment",
+  "asset-frames",
+] as const;
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -30,7 +55,7 @@ export function useMe() {
 // attribution wired; the SPA tolerates that as "empty cache".
 export function useUsers(
   params: import("../api/types").ListUsersParams = {},
-  options: { enabled?: boolean; keepPreviousData?: boolean } = {}
+  options: { enabled?: boolean; keepPreviousData?: boolean } = {},
 ) {
   return useQuery({
     queryKey: ["users", params],
@@ -45,7 +70,8 @@ export function useUsers(
     retry: (failureCount, error) => {
       // 503 = feature disabled, 401/403 = not allowed: retrying can't help
       // and only repeats the console noise / auth-error banner.
-      if (error instanceof ApiError && [401, 403, 503].includes(error.status)) return false;
+      if (error instanceof ApiError && [401, 403, 503].includes(error.status))
+        return false;
       return failureCount < 2;
     },
   });
@@ -54,7 +80,8 @@ export function useUsers(
 export function useCreateUser() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: import("../api/types").CreateUserInput) => api.createUser(input),
+    mutationFn: (input: import("../api/types").CreateUserInput) =>
+      api.createUser(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
@@ -94,8 +121,13 @@ export function useEnableUser() {
 export function useUpdateUser() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ userId, input }: { userId: number; input: import("../api/types").UpdateUserInput }) =>
-      api.updateUser(userId, input),
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: number;
+      input: import("../api/types").UpdateUserInput;
+    }) => api.updateUser(userId, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
@@ -131,7 +163,8 @@ export function usePats() {
     queryKey: ["pats"],
     queryFn: () => api.listPats({ limit: 200 }),
     retry: (failureCount, error) => {
-      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status))
+        return false;
       return failureCount < 2;
     },
   });
@@ -177,11 +210,17 @@ export function useConfig() {
 }
 
 export function usePathRewrites() {
-  return useQuery({ queryKey: ["path-rewrites"], queryFn: api.listPathRewrites });
+  return useQuery({
+    queryKey: ["path-rewrites"],
+    queryFn: api.listPathRewrites,
+  });
 }
 
 export function useStorageLocations() {
-  return useQuery({ queryKey: ["storage-locations"], queryFn: api.listStorageLocations });
+  return useQuery({
+    queryKey: ["storage-locations"],
+    queryFn: api.listStorageLocations,
+  });
 }
 
 export function useSettings() {
@@ -204,7 +243,8 @@ export function invalidateSettingsQueries(queryClient: QueryClient) {
 export function usePutSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: import("../api/types").PutSettingsRequest) => api.putSettings(input),
+    mutationFn: (input: import("../api/types").PutSettingsRequest) =>
+      api.putSettings(input),
     onSuccess: (_data, input) => {
       invalidateSettingsQueries(queryClient);
       // The model list is read from the saved endpoint, key and on/off
@@ -223,7 +263,8 @@ const LLM_ENDPOINT_KEYS = ["llm.baseUrl", "llm.apiKey", "llm.enabled"];
 export function useSetCaptureClockOffset(assetId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: import("../api/types").CaptureClockReference) => api.setCaptureClockOffset(assetId, input),
+    mutationFn: (input: import("../api/types").CaptureClockReference) =>
+      api.setCaptureClockOffset(assetId, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-entries"] });
@@ -250,7 +291,7 @@ export function useRestartServer() {
 
 export function useAssets(
   params: import("../api/types").AssetQueryParams = {},
-  options: { enabled?: boolean; keepPreviousData?: boolean } = {}
+  options: { enabled?: boolean; keepPreviousData?: boolean } = {},
 ) {
   return useQuery({
     queryKey: ["assets", params],
@@ -261,7 +302,10 @@ export function useAssets(
 }
 
 // Keyed under "assets" so the list's SSE and mutation invalidations cover it.
-export function useAssetStack(id: number, params: import("../api/types").AssetQueryParams) {
+export function useAssetStack(
+  id: number,
+  params: import("../api/types").AssetQueryParams,
+) {
   return useQuery({
     queryKey: ["assets", "stack", id, params],
     queryFn: () => api.getAssetStack(id, params),
@@ -293,12 +337,18 @@ export function createAssetListRefresh(queryClient: QueryClient) {
     do {
       // A fetch already under way may have read from before this event.
       again = queryClient.isFetching({ queryKey: GRID_QUERY_KEY }) > 0;
-      await queryClient.invalidateQueries({ queryKey: GRID_QUERY_KEY }, { cancelRefetch: false });
+      await queryClient.invalidateQueries(
+        { queryKey: GRID_QUERY_KEY },
+        { cancelRefetch: false },
+      );
     } while (again);
     running = false;
   };
   return () => {
-    void queryClient.invalidateQueries({ queryKey: ["assets"], predicate: (q) => q.queryKey[1] !== GRID_QUERY_KEY[1] });
+    void queryClient.invalidateQueries({
+      queryKey: ["assets"],
+      predicate: (q) => q.queryKey[1] !== GRID_QUERY_KEY[1],
+    });
     void refreshGrid();
   };
 }
@@ -326,10 +376,16 @@ function shownAssets(pages: GridPage[]) {
 }
 
 function listShown(pages: GridPage[]) {
-  const fresh = new Map(pages.flatMap((page) => (page.stale ? [] : page.assets.map((a) => [a.id, a] as const))));
+  const fresh = new Map(
+    pages.flatMap((page) =>
+      page.stale ? [] : page.assets.map((a) => [a.id, a] as const),
+    ),
+  );
   const pageOf = new Map<number, number>();
   const assets = pages.flatMap((page, index) =>
-    page.assets.filter((a) => !pageOf.has(a.id) && pageOf.set(a.id, index)).map((a) => fresh.get(a.id) ?? a),
+    page.assets
+      .filter((a) => !pageOf.has(a.id) && pageOf.set(a.id, index))
+      .map((a) => fresh.get(a.id) ?? a),
   );
   return { assets, pageOf };
 }
@@ -347,7 +403,9 @@ function visiblePages(data: GridData, ids: ReadonlySet<number>): number[] {
     first = Math.min(first, index);
     last = Math.max(last, index);
   }
-  return last < 0 ? [] : Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  return last < 0
+    ? []
+    : Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
 
 // useInfiniteAssets backs the asset grid's infinite scroll. Its key sits
@@ -360,11 +418,12 @@ function visiblePages(data: GridData, ids: ReadonlySet<number>): number[] {
 // up to MAX_STALE_PAGE_REQUESTS until the next refresh or scroll (onScroll).
 export function useInfiniteAssets(
   params: import("../api/types").AssetQueryParams,
-  options: { enabled?: boolean } = {}
+  options: { enabled?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   const queryKey = [...GRID_QUERY_KEY, params];
-  const fetchPage = (offset: number) => api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset });
+  const fetchPage = (offset: number) =>
+    api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset });
   const visibleIds = useRef<ReadonlySet<number>>(new Set());
   // Re-runs the effect below.
   const [round, nextRound] = useReducer((n: number) => n + 1, 0);
@@ -375,7 +434,11 @@ export function useInfiniteAssets(
     // Only a stale page needs this hook's caller to render again. New data
     // re-runs the effect by itself.
     const data = latest.current;
-    if (data && visiblePages(data, visibleIds.current).some((i) => data.pages[i].stale)) nextRound();
+    if (
+      data &&
+      visiblePages(data, visibleIds.current).some((i) => data.pages[i].stale)
+    )
+      nextRound();
   }, []);
 
   const onScroll = useCallback(() => {
@@ -392,7 +455,11 @@ export function useInfiniteAssets(
       const index = data?.pageParams.indexOf(pageParam) ?? -1;
       // The first page again: a refresh.
       if (index === 0) staleRequests.current = 0;
-      if (data && index > 0 && !visiblePages(data, visibleIds.current).includes(index)) {
+      if (
+        data &&
+        index > 0 &&
+        !visiblePages(data, visibleIds.current).includes(index)
+      ) {
         return { ...data.pages[index], stale: true };
       }
       return fetchPage(pageParam);
@@ -400,7 +467,9 @@ export function useInfiniteAssets(
     initialPageParam: 0,
     getNextPageParam: (lastPage, _pages, lastOffset) => {
       const next = lastOffset + lastPage.assets.length;
-      return lastPage.assets.length > 0 && next < lastPage.total ? next : undefined;
+      return lastPage.assets.length > 0 && next < lastPage.total
+        ? next
+        : undefined;
     },
     enabled: options.enabled ?? true,
     gcTime: 30 * 60_000,
@@ -413,8 +482,11 @@ export function useInfiniteAssets(
   useEffect(() => {
     latest.current = data;
     if (!data || isFetching || filling.current) return;
-    const index = visiblePages(data, visibleIds.current).find((i) => data.pages[i].stale);
-    if (index === undefined || staleRequests.current >= MAX_STALE_PAGE_REQUESTS) return;
+    const index = visiblePages(data, visibleIds.current).find(
+      (i) => data.pages[i].stale,
+    );
+    if (index === undefined || staleRequests.current >= MAX_STALE_PAGE_REQUESTS)
+      return;
     staleRequests.current += 1;
     const before = queryClient.getQueryState(queryKey);
     filling.current = true;
@@ -434,7 +506,9 @@ export function useInfiniteAssets(
           // Pages past the total go at once, not one request at a time.
           const end = Math.max(1, Math.ceil(page.total / ASSET_GRID_PAGE_SIZE));
           queryClient.setQueryData<GridData>(queryKey, {
-            pages: data.pages.map((p, i) => (i === index ? page : p)).slice(0, end),
+            pages: data.pages
+              .map((p, i) => (i === index ? page : p))
+              .slice(0, end),
             pageParams: data.pageParams.slice(0, end),
           });
         }
@@ -449,7 +523,10 @@ export function useInfiniteAssets(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, isFetching, round]);
 
-  const assets = useMemo(() => (data ? shownAssets(data.pages).assets : []), [data]);
+  const assets = useMemo(
+    () => (data ? shownAssets(data.pages).assets : []),
+    [data],
+  );
 
   // The query stays its own object, so only the fields a caller reads re-render it.
   return { query, assets, setVisibleAssets, onScroll };
@@ -470,7 +547,9 @@ export function useAssetGroups(params: AssetGroupsParams | undefined) {
 // (an asset with several people is in several), so the server sends no
 // offset; the grid still needs a position for every tile, and a section is
 // loaded by personId, not by this offset.
-export function withVirtualOffsets(response: AssetGroupsResponse): AssetGroupsResponse {
+export function withVirtualOffsets(
+  response: AssetGroupsResponse,
+): AssetGroupsResponse {
   let next = 0;
   const groups: AssetGroup[] = response.groups.map((g) => {
     if (g.offset !== undefined) return g;
@@ -501,10 +580,14 @@ export interface SectionRange {
 // loaded with personId, so a chunk never spans two sections, and an asset in
 // several sections sits at several positions. Their layout is part of the
 // key: a section that grew or moved is read again.
-export function useSectionAssets(params: import("../api/types").AssetListParams | undefined, personGroups?: AssetGroup[]) {
+export function useSectionAssets(
+  params: import("../api/types").AssetListParams | undefined,
+  personGroups?: AssetGroup[],
+) {
   const queryClient = useQueryClient();
   const isolated = personGroups !== undefined;
-  const layout = personGroups?.map((g) => `${g.key}:${g.count}`).join("|") ?? "";
+  const layout =
+    personGroups?.map((g) => `${g.key}:${g.count}`).join("|") ?? "";
   const prefix = [...GRID_QUERY_KEY, "section-page", params, layout];
   const paramsKey = JSON.stringify(params ?? null) + layout;
   // Chunks still cached from before, so coming back from an asset shows them.
@@ -516,40 +599,59 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
           .findAll({ queryKey: prefix })
           .filter((q) => q.state.data !== undefined)
           .map((q) => q.queryKey[prefix.length] as number);
-  const [chunks, setChunks] = useState(() => ({ paramsKey, known: cachedOffsets(), wanted: [] as number[] }));
-  if (chunks.paramsKey !== paramsKey) setChunks({ paramsKey, known: cachedOffsets(), wanted: [] });
+  const [chunks, setChunks] = useState(() => ({
+    paramsKey,
+    known: cachedOffsets(),
+    wanted: [] as number[],
+  }));
+  if (chunks.paramsKey !== paramsKey)
+    setChunks({ paramsKey, known: cachedOffsets(), wanted: [] });
 
-  const want = useCallback((ranges: SectionRange[]) => {
-    setChunks((prev) => {
-      const known = new Set(prev.known);
-      const wanted = new Set<number>();
-      for (const { start, end, first, last } of ranges) {
-        for (let position = first; position <= last; ) {
-          let offset: number | undefined;
-          for (const o of known) {
-            const reusable = o >= start || (!isolated && end <= o + ASSET_GRID_PAGE_SIZE);
-            if (reusable && o <= position && position < o + ASSET_GRID_PAGE_SIZE && o >= (offset ?? o)) offset = o;
+  const want = useCallback(
+    (ranges: SectionRange[]) => {
+      setChunks((prev) => {
+        const known = new Set(prev.known);
+        const wanted = new Set<number>();
+        for (const { start, end, first, last } of ranges) {
+          for (let position = first; position <= last;) {
+            let offset: number | undefined;
+            for (const o of known) {
+              const reusable =
+                o >= start || (!isolated && end <= o + ASSET_GRID_PAGE_SIZE);
+              if (
+                reusable &&
+                o <= position &&
+                position < o + ASSET_GRID_PAGE_SIZE &&
+                o >= (offset ?? o)
+              )
+                offset = o;
+            }
+            offset ??= position - ((position - start) % ASSET_GRID_PAGE_SIZE);
+            known.add(offset);
+            wanted.add(offset);
+            position = offset + ASSET_GRID_PAGE_SIZE;
           }
-          offset ??= position - ((position - start) % ASSET_GRID_PAGE_SIZE);
-          known.add(offset);
-          wanted.add(offset);
-          position = offset + ASSET_GRID_PAGE_SIZE;
         }
-      }
-      const next = [...wanted];
-      return known.size === prev.known.length && next.join() === prev.wanted.join()
-        ? prev
-        : { ...prev, known: [...known], wanted: next };
-    });
-    // A new identity for new params makes the grid say what it wants again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paramsKey]);
+        const next = [...wanted];
+        return known.size === prev.known.length &&
+          next.join() === prev.wanted.join()
+          ? prev
+          : { ...prev, known: [...known], wanted: next };
+      });
+      // A new identity for new params makes the grid say what it wants again.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    [paramsKey],
+  );
 
   const wanted = new Set(chunks.wanted);
   const results = useQueries({
     queries: chunks.known.map((offset) => ({
       queryKey: [...prefix, offset],
-      queryFn: () => (personGroups ? listPersonChunk(params!, personGroups, offset) : api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset })),
+      queryFn: () =>
+        personGroups
+          ? listPersonChunk(params!, personGroups, offset)
+          : api.listAssets({ ...params, limit: ASSET_GRID_PAGE_SIZE, offset }),
       enabled: params !== undefined && wanted.has(offset),
       gcTime: 30 * 60_000,
     })),
@@ -564,7 +666,11 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
     // The newest answer wins, both for a position and for an asset that a
     // change moved between two requests.
     const answers = results
-      .map((r, i) => ({ offset: chunks.known[i], data: r.data, at: r.dataUpdatedAt }))
+      .map((r, i) => ({
+        offset: chunks.known[i],
+        data: r.data,
+        at: r.dataUpdatedAt,
+      }))
       .sort((a, b) => a.at - b.at);
     for (const { offset, data } of answers) {
       if (!data) continue;
@@ -587,7 +693,9 @@ export function useSectionAssets(params: import("../api/types").AssetListParams 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
 
-  const failed = results.some((r, i) => r.isError && wanted.has(chunks.known[i]));
+  const failed = results.some(
+    (r, i) => r.isError && wanted.has(chunks.known[i]),
+  );
   const retry = () => {
     results.forEach((r, i) => {
       if (r.isError && wanted.has(chunks.known[i])) void r.refetch();
@@ -601,13 +709,22 @@ const MAX_LIST_LIMIT = 500;
 
 // listPersonChunk reads the chunk at a position of the numbered person
 // sections, from the section holding it and no further than its end.
-function listPersonChunk(params: import("../api/types").AssetListParams, groups: AssetGroup[], position: number) {
-  const group = groups.find((g) => position >= g.offset && position < g.offset + g.count);
+function listPersonChunk(
+  params: import("../api/types").AssetListParams,
+  groups: AssetGroup[],
+  position: number,
+) {
+  const group = groups.find(
+    (g) => position >= g.offset && position < g.offset + g.count,
+  );
   if (!group) return Promise.resolve({ assets: [] as Asset[], total: 0 });
   return api.listAssets({
     ...params,
     personId: group.key,
-    limit: Math.min(ASSET_GRID_PAGE_SIZE, group.offset + group.count - position),
+    limit: Math.min(
+      ASSET_GRID_PAGE_SIZE,
+      group.offset + group.count - position,
+    ),
     offset: position - group.offset,
   });
 }
@@ -620,7 +737,8 @@ export async function fetchSectionAssets(
   groupsParams: AssetGroupsParams,
   key: string,
 ): Promise<Asset[]> {
-  const find = async () => (await api.listAssetGroups(groupsParams)).groups.find((g) => g.key === key);
+  const find = async () =>
+    (await api.listAssetGroups(groupsParams)).groups.find((g) => g.key === key);
   let group = await find();
   for (let attempt = 0; attempt < 3 && group; attempt++) {
     const assets: Asset[] = [];
@@ -634,10 +752,12 @@ export async function fetchSectionAssets(
       assets.push(...(await api.listAssets(page)).assets);
     }
     const after = await find();
-    if (after && after.offset === group.offset && after.count === group.count) return assets;
+    if (after && after.offset === group.offset && after.count === group.count)
+      return assets;
     group = after;
   }
-  if (group) throw new Error("The list kept changing while the section was read.");
+  if (group)
+    throw new Error("The list kept changing while the section was read.");
   return [];
 }
 
@@ -662,7 +782,8 @@ export const FRAME_PAGE_SIZE = 60;
 export function useAssetFrames(id: number) {
   return useInfiniteQuery({
     queryKey: ["asset-frames", id],
-    queryFn: ({ pageParam }) => api.listAssetFrames(id, { limit: FRAME_PAGE_SIZE, offset: pageParam }),
+    queryFn: ({ pageParam }) =>
+      api.listAssetFrames(id, { limit: FRAME_PAGE_SIZE, offset: pageParam }),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.frames.length, 0);
@@ -709,8 +830,13 @@ export function useAssetFields(id: number | undefined) {
 export function useSetAssetField(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ field, value }: { field: import("../api/types").AssetFieldName; value: string }) =>
-      api.putAssetField(id, field, value),
+    mutationFn: ({
+      field,
+      value,
+    }: {
+      field: import("../api/types").AssetFieldName;
+      value: string;
+    }) => api.putAssetField(id, field, value),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["asset-fields", id] });
       queryClient.invalidateQueries({ queryKey: ["assets"] });
@@ -719,9 +845,22 @@ export function useSetAssetField(id: number) {
 }
 
 // patchListedAsset rewrites one asset's row in every cached asset list page.
-function patchListedAsset(queryClient: QueryClient, id: number, patch: (a: Asset) => Partial<Asset>) {
-  queryClient.setQueriesData<{ assets?: Asset[] }>({ queryKey: ["assets"] }, (old) =>
-    old?.assets ? { ...old, assets: old.assets.map((a) => (a.id === id ? { ...a, ...patch(a) } : a)) } : old,
+function patchListedAsset(
+  queryClient: QueryClient,
+  id: number,
+  patch: (a: Asset) => Partial<Asset>,
+) {
+  queryClient.setQueriesData<{ assets?: Asset[] }>(
+    { queryKey: ["assets"] },
+    (old) =>
+      old?.assets
+        ? {
+            ...old,
+            assets: old.assets.map((a) =>
+              a.id === id ? { ...a, ...patch(a) } : a,
+            ),
+          }
+        : old,
   );
 }
 
@@ -731,26 +870,47 @@ function errorText(error: unknown): string {
 
 // useSetListedAssetField is the asset list's in-row rating and label write:
 // the row changes at once and goes back if the server refuses.
-export function useSetListedAssetField(asset: Asset, onError: (message: string) => void) {
+export function useSetListedAssetField(
+  asset: Asset,
+  onError: (message: string) => void,
+) {
   const queryClient = useQueryClient();
   const { id, fileName } = asset;
   return useMutation({
-    mutationFn: ({ field, value }: { field: "rating" | "label"; value: string }) => api.putAssetField(id, field, value),
+    mutationFn: ({
+      field,
+      value,
+    }: {
+      field: "rating" | "label";
+      value: string;
+    }) => api.putAssetField(id, field, value),
     onMutate: async ({ field, value }) => {
       await queryClient.cancelQueries({ queryKey: ["assets"] });
       const previous = asset[field];
-      patchListedAsset(queryClient, id, () => ({ [field]: value || undefined }));
+      patchListedAsset(queryClient, id, () => ({
+        [field]: value || undefined,
+      }));
       return { previous };
     },
     // Clearing a value can bring a lower source's back; only the answer
     // says which.
-    onSuccess: (result, { field }) => patchListedAsset(queryClient, id, () => ({ [field]: result.effective?.value })),
+    onSuccess: (result, { field }) =>
+      patchListedAsset(queryClient, id, () => ({
+        [field]: result.effective?.value,
+      })),
     onError: (error, { field }, context) => {
-      if (context) patchListedAsset(queryClient, id, () => ({ [field]: context.previous }));
+      if (context)
+        patchListedAsset(queryClient, id, () => ({
+          [field]: context.previous,
+        }));
       onError(`Could not set the ${field} of ${fileName}: ${errorText(error)}`);
     },
     onSettled: () => {
-      for (const queryKey of [["assets"], ["asset", id], ["asset-fields", id]]) {
+      for (const queryKey of [
+        ["assets"],
+        ["asset", id],
+        ["asset-fields", id],
+      ]) {
         void queryClient.invalidateQueries({ queryKey });
       }
     },
@@ -758,15 +918,25 @@ export function useSetListedAssetField(asset: Asset, onError: (message: string) 
 }
 
 // useListedAssetTags is the same for adding and removing a row's tags.
-export function useListedAssetTags(asset: Asset, onError: (message: string) => void) {
+export function useListedAssetTags(
+  asset: Asset,
+  onError: (message: string) => void,
+) {
   const queryClient = useQueryClient();
   const { id, fileName } = asset;
   const setTags = (change: (tags: string[]) => string[]) =>
     patchListedAsset(queryClient, id, (a) => ({ tags: change(a.tags ?? []) }));
-  const without = (tag: string) => (tags: string[]) => tags.filter((t) => t !== tag);
-  const including = (tag: string) => (tags: string[]) => (tags.includes(tag) ? tags : [...tags, tag].sort());
+  const without = (tag: string) => (tags: string[]) =>
+    tags.filter((t) => t !== tag);
+  const including = (tag: string) => (tags: string[]) =>
+    tags.includes(tag) ? tags : [...tags, tag].sort();
   const refresh = () => {
-    for (const queryKey of [["assets"], ["asset", id], ["asset-tags", id], ["tags"]]) {
+    for (const queryKey of [
+      ["assets"],
+      ["asset", id],
+      ["asset-tags", id],
+      ["tags"],
+    ]) {
       void queryClient.invalidateQueries({ queryKey });
     }
   };
@@ -779,7 +949,8 @@ export function useListedAssetTags(asset: Asset, onError: (message: string) => v
       return { had };
     },
     // The server normalises the name.
-    onSuccess: (saved, tag) => setTags((tags) => including(saved.tag)(without(tag)(tags))),
+    onSuccess: (saved, tag) =>
+      setTags((tags) => including(saved.tag)(without(tag)(tags))),
     onError: (error, tag, context) => {
       if (context && !context.had) setTags(without(tag));
       onError(`Could not add the tag to ${fileName}: ${errorText(error)}`);
@@ -885,7 +1056,9 @@ export function useRetrySync() {
   return useMutation({
     mutationFn: (id: number) => api.retrySync(id),
     onSuccess: (_data, id) => {
-      void queryClient.invalidateQueries({ queryKey: ["asset-sync-status", id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["asset-sync-status", id],
+      });
     },
   });
 }
@@ -945,11 +1118,19 @@ export function usePurgeTrash() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: import("../api/types").PurgeTrashRequest) => {
-      const merged: import("../api/types").PurgeTrashResponse = { purged: [], skipped: [], hasMore: false, nextAfterId: 0 };
+      const merged: import("../api/types").PurgeTrashResponse = {
+        purged: [],
+        skipped: [],
+        hasMore: false,
+        nextAfterId: 0,
+      };
       // Selecting whole sections can pass the request limit.
       const batches = [];
       for (let i = 0; i < (body.assetIds?.length ?? 0); i += MAX_PURGE_IDS) {
-        batches.push({ ...body, assetIds: body.assetIds!.slice(i, i + MAX_PURGE_IDS) });
+        batches.push({
+          ...body,
+          assetIds: body.assetIds!.slice(i, i + MAX_PURGE_IDS),
+        });
       }
       for (const batch of batches.length ? batches : [body]) {
         let afterId = batch.afterId ?? 0;
@@ -972,7 +1153,8 @@ export function usePurgeTrash() {
       // Also after a failure part-way: earlier batches did delete.
       void queryClient.invalidateQueries({ queryKey: ["assets"] });
       void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
-      for (const id of data?.purged ?? []) invalidateAssetLifecycleQueries(queryClient, id);
+      for (const id of data?.purged ?? [])
+        invalidateAssetLifecycleQueries(queryClient, id);
     },
   });
 }
@@ -987,7 +1169,10 @@ export function useRestoreAsset() {
   });
 }
 
-export function useAuditEntries(params: import("../api/types").AuditQueryParams = {}, enabled: boolean = true) {
+export function useAuditEntries(
+  params: import("../api/types").AuditQueryParams = {},
+  enabled: boolean = true,
+) {
   return useQuery({
     queryKey: ["audit-entries", params],
     queryFn: () => api.listAudit(params),
@@ -1032,7 +1217,9 @@ export function useUnlinkedCount() {
   });
 }
 
-export function useAuditQueue(params: import("../api/types").AuditQueueParams = {}) {
+export function useAuditQueue(
+  params: import("../api/types").AuditQueueParams = {},
+) {
   return useQuery({
     queryKey: ["audit-queue", params],
     queryFn: () => api.listAuditQueue(params),
@@ -1101,7 +1288,8 @@ export function useResetEdgeReview() {
 export function useCreateEdge() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: Parameters<typeof api.createEdge>[0]) => api.createEdge(input),
+    mutationFn: (input: Parameters<typeof api.createEdge>[0]) =>
+      api.createEdge(input),
     onSuccess: () => invalidateEdgeReviewQueries(queryClient),
   });
 }
@@ -1111,7 +1299,7 @@ export function useCreateEdge() {
 // A person confirms or rejects each proposal in the audit queue's
 // "Locations" tab.
 export function useLocationSuggestions(
-  params: import("../api/types").LocationSuggestionListParams = {}
+  params: import("../api/types").LocationSuggestionListParams = {},
 ) {
   return useQuery({
     queryKey: ["location-suggestions", params],
@@ -1160,7 +1348,8 @@ export function useBulkLocationSuggestions() {
 export function useStartScan() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: Parameters<typeof api.startScan>[0]) => api.startScan(input),
+    mutationFn: (input: Parameters<typeof api.startScan>[0]) =>
+      api.startScan(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["progress"] });
       // A started scan is a new row on the Ingest Jobs page.
@@ -1239,7 +1428,8 @@ export function useStorageLocationStats(id: number, enabled = true) {
 export function usePruneCache() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: import("../api/types").PruneRequest) => api.pruneCache(input),
+    mutationFn: (input: import("../api/types").PruneRequest) =>
+      api.pruneCache(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["storage-health"] });
       void queryClient.invalidateQueries({ queryKey: ["assets"] });
@@ -1255,8 +1445,13 @@ export function usePruneCache() {
 export function usePutStorageLocation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: number; input: import("../api/types").PutStorageLocationRequest }) =>
-      api.putStorageLocation(id, input),
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: number;
+      input: import("../api/types").PutStorageLocationRequest;
+    }) => api.putStorageLocation(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["storage-health"] });
       void queryClient.invalidateQueries({ queryKey: ["storage-locations"] });
@@ -1353,8 +1548,12 @@ export function useRotatePairing() {
     }) => api.rotatePairing(id, input),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
-      void queryClient.invalidateQueries({ queryKey: ["companion-pairing", vars.id] });
-      void queryClient.invalidateQueries({ queryKey: ["companion-pairing-audit"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["companion-pairing", vars.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["companion-pairing-audit"],
+      });
     },
   });
 }
@@ -1365,8 +1564,12 @@ export function useRevokePairing() {
     mutationFn: (id: number) => api.revokePairing(id),
     onSuccess: (_data, id) => {
       void queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
-      void queryClient.invalidateQueries({ queryKey: ["companion-pairing", id] });
-      void queryClient.invalidateQueries({ queryKey: ["companion-pairing-audit"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["companion-pairing", id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["companion-pairing-audit"],
+      });
     },
   });
 }
@@ -1396,13 +1599,18 @@ export function useRenamePairing() {
       input: import("../api/types").RenameCompanionPairingRequest;
     }) => api.renamePairing(id, input),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["companion-pairing-audit"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["companion-pairing-audit"],
+      });
       void queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
     },
   });
 }
 
-export function usePairingAudit(id: number | undefined, params: { limit?: number; offset?: number } = {}) {
+export function usePairingAudit(
+  id: number | undefined,
+  params: { limit?: number; offset?: number } = {},
+) {
   return useQuery({
     queryKey: ["companion-pairing-audit", id, params],
     queryFn: () => api.pairingAudit(id as number, params),
@@ -1421,7 +1629,8 @@ export function useAssetLocation(id: number | undefined) {
 export function usePutAssetLocation(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ lat, lon }: { lat: number; lon: number }) => api.putAssetLocation(id, lat, lon),
+    mutationFn: ({ lat, lon }: { lat: number; lon: number }) =>
+      api.putAssetLocation(id, lat, lon),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["asset-location", id] });
       void queryClient.invalidateQueries({ queryKey: ["locations"] });
@@ -1463,7 +1672,11 @@ function invalidateCollectionQueries(queryClient: QueryClient) {
 }
 
 export function useCollections({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: ["collections"], queryFn: api.listCollections, enabled });
+  return useQuery({
+    queryKey: ["collections"],
+    queryFn: api.listCollections,
+    enabled,
+  });
 }
 
 // itemsRevision changes when the collection's hand-picked lists do, so a
@@ -1479,7 +1692,8 @@ export function useCollectionCount(id: number, itemsRevision: string) {
 export function useCreateCollection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: import("../api/types").CollectionInput) => api.createCollection(body),
+    mutationFn: (body: import("../api/types").CollectionInput) =>
+      api.createCollection(body),
     onSuccess: () => invalidateCollectionQueries(queryClient),
   });
 }
@@ -1487,7 +1701,13 @@ export function useCreateCollection() {
 export function useUpdateCollection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: import("../api/types").CollectionInput }) => api.updateCollection(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: number;
+      body: import("../api/types").CollectionInput;
+    }) => api.updateCollection(id, body),
     onSuccess: () => invalidateCollectionQueries(queryClient),
   });
 }
@@ -1498,7 +1718,15 @@ const MAX_COLLECTION_ITEM_IDS = 500;
 export function useUpdateCollectionItems() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, action, nodeIds }: { id: number; action: "add" | "remove"; nodeIds: number[] }) => {
+    mutationFn: async ({
+      id,
+      action,
+      nodeIds,
+    }: {
+      id: number;
+      action: "add" | "remove";
+      nodeIds: number[];
+    }) => {
       let done = 0;
       try {
         while (done < nodeIds.length) {
@@ -1509,7 +1737,10 @@ export function useUpdateCollectionItems() {
       } catch (error) {
         if (done === 0) throw error;
         const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(`${done} of ${nodeIds.length} assets updated. ${detail}`, { cause: error });
+        throw new Error(
+          `${done} of ${nodeIds.length} assets updated. ${detail}`,
+          { cause: error },
+        );
       }
       return done;
     },
@@ -1539,7 +1770,8 @@ export function usePlaces() {
 export function useCreatePlace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: import("../api/types").PlaceInput) => api.createPlace(body),
+    mutationFn: (body: import("../api/types").PlaceInput) =>
+      api.createPlace(body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["places"] });
       void queryClient.invalidateQueries({ queryKey: ["locations"] });
@@ -1552,7 +1784,13 @@ export function useCreatePlace() {
 export function useUpdatePlace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: import("../api/types").PlaceInput }) => api.updatePlace(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: number;
+      body: import("../api/types").PlaceInput;
+    }) => api.updatePlace(id, body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["places"] });
       void queryClient.invalidateQueries({ queryKey: ["locations"] });
@@ -1580,7 +1818,11 @@ export function useDeletePlace() {
 // would-match count (its saved preview). Both are refreshed by a rule write
 // and by the SSE nudge (a sweep or another session's edit). The editor's
 // live preview of unsaved values is "tag-rule-preview".
-export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count", "tag-rule-suggestions"] as const;
+export const TAG_RULE_QUERY_KEYS = [
+  "tag-rules",
+  "tag-rule-count",
+  "tag-rule-suggestions",
+] as const;
 
 export function useTagRules() {
   return useQuery({ queryKey: ["tag-rules"], queryFn: api.listTagRules });
@@ -1618,7 +1860,8 @@ function invalidateTagRuleQueries(queryClient: QueryClient) {
 export function useCreateTagRule() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: import("../api/types").TagRuleInput) => api.createTagRule(body),
+    mutationFn: (body: import("../api/types").TagRuleInput) =>
+      api.createTagRule(body),
     onSuccess: () => invalidateTagRuleQueries(queryClient),
   });
 }
@@ -1626,7 +1869,13 @@ export function useCreateTagRule() {
 export function useUpdateTagRule() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: import("../api/types").TagRuleInput }) => api.updateTagRule(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: number;
+      body: import("../api/types").TagRuleInput;
+    }) => api.updateTagRule(id, body),
     onSuccess: () => invalidateTagRuleQueries(queryClient),
   });
 }
@@ -1639,7 +1888,8 @@ export function useTagRuleSuggestions(enabled: boolean) {
     queryKey: ["tag-rule-suggestions"],
     queryFn: api.listTagRuleSuggestions,
     enabled,
-    refetchInterval: (query) => (query.state.data?.job?.state === "RUNNING" ? 3000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.job?.state === "RUNNING" ? 3000 : false,
   });
 }
 
@@ -1648,7 +1898,9 @@ export function useRunTagRuleSuggestions() {
   return useMutation({
     mutationFn: () => api.runTagRuleSuggestions(),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["tag-rule-suggestions"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["tag-rule-suggestions"],
+      });
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
@@ -1671,16 +1923,24 @@ export function useDeleteTagRule() {
 }
 
 export function usePeople() {
- return useQuery({ queryKey: ["people"], queryFn: api.listPeople });
+  return useQuery({ queryKey: ["people"], queryFn: api.listPeople });
 }
 export function useAssetPeople(id: number) {
- return useQuery({ queryKey: ["asset-people", id], queryFn: () => api.getAssetPeople(id), enabled: id > 0 });
+  return useQuery({
+    queryKey: ["asset-people", id],
+    queryFn: () => api.getAssetPeople(id),
+    enabled: id > 0,
+  });
 }
 export function useDeleteAssetPerson(id: number) {
- const queryClient = useQueryClient();
- return useMutation({ mutationFn: (name: string) => api.deleteAssetPerson(id, name), onSuccess: () => {
-  for (const key of ["people", "asset-people", "assets"]) void queryClient.invalidateQueries({ queryKey: [key] });
- } });
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.deleteAssetPerson(id, name),
+    onSuccess: () => {
+      for (const key of ["people", "asset-people", "assets"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
+    },
+  });
 }
 
 // --- Face recognition (docs/people.md) ------------------------------------
@@ -1688,7 +1948,14 @@ export function useDeleteAssetPerson(id: number) {
 // nudge in useEventStream) can change. A face write also moves the
 // face-derived people tags, so the people chips, the people facet and the
 // asset list's person filter refresh with it.
-export const FACE_QUERY_KEYS = ["face-status", "face-clusters", "face-cluster", "face-review", "face-name-suggestions", "asset-faces"] as const;
+export const FACE_QUERY_KEYS = [
+  "face-status",
+  "face-clusters",
+  "face-cluster",
+  "face-review",
+  "face-name-suggestions",
+  "asset-faces",
+] as const;
 
 function invalidateFaceQueries(queryClient: QueryClient) {
   for (const key of [...FACE_QUERY_KEYS, "people", "asset-people", "assets"]) {
@@ -1696,7 +1963,9 @@ function invalidateFaceQueries(queryClient: QueryClient) {
   }
 }
 
-export function useFaceStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useFaceStatus(
+  options: { enabled?: boolean; refetchInterval?: number } = {},
+) {
   return useQuery({
     queryKey: ["face-status"],
     queryFn: api.getFaceStatus,
@@ -1711,7 +1980,9 @@ export function useFaceStatus(options: { enabled?: boolean; refetchInterval?: nu
 // The smart search worker does not broadcast on SSE as it indexes, so a
 // caller showing index progress (the settings status card) passes a
 // refetchInterval; the asset list only needs it once per mount.
-export function useSmartSearchStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useSmartSearchStatus(
+  options: { enabled?: boolean; refetchInterval?: number } = {},
+) {
   return useQuery({
     queryKey: ["smart-search-status"],
     queryFn: api.getSmartSearchStatus,
@@ -1720,7 +1991,9 @@ export function useSmartSearchStatus(options: { enabled?: boolean; refetchInterv
   });
 }
 
-export function useTranscribeStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useTranscribeStatus(
+  options: { enabled?: boolean; refetchInterval?: number } = {},
+) {
   return useQuery({
     queryKey: ["transcribe-status"],
     queryFn: () => api.getTranscribeStatus(),
@@ -1731,7 +2004,9 @@ export function useTranscribeStatus(options: { enabled?: boolean; refetchInterva
 
 // GET /api/v1/llm/status is admin-only; pass enabled: false for a viewer
 // who is not an admin.
-export function useLLMStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useLLMStatus(
+  options: { enabled?: boolean; refetchInterval?: number } = {},
+) {
   return useQuery({
     queryKey: ["llm-status"],
     queryFn: () => api.getLLMStatus(),
@@ -1781,7 +2056,9 @@ export function useAssetTranscript(id: number, enabled: boolean) {
   });
 }
 
-export function useOcrStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useOcrStatus(
+  options: { enabled?: boolean; refetchInterval?: number } = {},
+) {
   return useQuery({
     queryKey: ["ocr-status"],
     queryFn: () => api.getOcrStatus(),
@@ -1808,7 +2085,15 @@ export function useSettingsLUTs() {
 export function useUploadSettingsLUT() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ profile, file }: { profile: string; file: File }) => api.uploadSettingsLUT(profile, file),
+    mutationFn: ({
+      profile,
+      file,
+      camera = "",
+    }: {
+      profile: string;
+      file: File;
+      camera?: string;
+    }) => api.uploadSettingsLUT(profile, file, camera),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["settings", "luts"] });
       void qc.invalidateQueries({ queryKey: ["thumbnail-status"] });
@@ -1819,7 +2104,13 @@ export function useUploadSettingsLUT() {
 export function useDeleteSettingsLUT() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (profile: string) => api.deleteSettingsLUT(profile),
+    mutationFn: ({
+      profile,
+      camera = "",
+    }: {
+      profile: string;
+      camera?: string;
+    }) => api.deleteSettingsLUT(profile, camera),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["settings", "luts"] });
       void qc.invalidateQueries({ queryKey: ["thumbnail-status"] });
@@ -1849,7 +2140,10 @@ export function useAssetEnrichment(id: number) {
   });
 }
 
-export function useFaceClusters(params: import("../api/types").FaceClusterQuery = {}, options: { enabled?: boolean } = {}) {
+export function useFaceClusters(
+  params: import("../api/types").FaceClusterQuery = {},
+  options: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: ["face-clusters", params],
     queryFn: () => api.listFaceClusters(params),
@@ -1865,7 +2159,10 @@ export function useFaceClusters(params: import("../api/types").FaceClusterQuery 
 export function usePeopleNavVisible(enabled: boolean): boolean {
   const status = useFaceStatus({ enabled });
   const any = useFaceClusters({ minAppearances: 0, limit: 1 }, { enabled });
-  const anyHidden = useFaceClusters({ hidden: true, minAppearances: 0, limit: 1 }, { enabled });
+  const anyHidden = useFaceClusters(
+    { hidden: true, minAppearances: 0, limit: 1 },
+    { enabled },
+  );
   return (
     status.data?.enabled === true ||
     (any.data?.clusters?.length ?? 0) > 0 ||
@@ -1899,30 +2196,55 @@ export function useFaceNameSuggestions(limit: number, offset: number) {
 }
 
 export function useAssetFaces(id: number) {
-  return useQuery({ queryKey: ["asset-faces", id], queryFn: () => api.getAssetFaces(id), enabled: id > 0 });
+  return useQuery({
+    queryKey: ["asset-faces", id],
+    queryFn: () => api.getAssetFaces(id),
+    enabled: id > 0,
+  });
 }
 
-function useFaceMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
+function useFaceMutation<TVars, TResult>(
+  fn: (vars: TVars) => Promise<TResult>,
+) {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => invalidateFaceQueries(queryClient) });
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => invalidateFaceQueries(queryClient),
+  });
 }
 
 export const useNameFaceCluster = () =>
-  useFaceMutation(({ id, name }: { id: number; name: string }) => api.nameFaceCluster(id, name));
+  useFaceMutation(({ id, name }: { id: number; name: string }) =>
+    api.nameFaceCluster(id, name),
+  );
 export const useMergeFaceCluster = () =>
-  useFaceMutation(({ id, into }: { id: number; into: number }) => api.mergeFaceCluster(id, into));
+  useFaceMutation(({ id, into }: { id: number; into: number }) =>
+    api.mergeFaceCluster(id, into),
+  );
 export const useSetFaceClusterHidden = () =>
   useFaceMutation(({ id, hidden }: { id: number; hidden: boolean }) =>
-    hidden ? api.hideFaceCluster(id) : api.unhideFaceCluster(id));
-export const useForgetFaceCluster = () => useFaceMutation((id: number) => api.forgetFaceCluster(id));
-export const useConfirmFace = () => useFaceMutation((id: number) => api.confirmFace(id));
-export const useRejectFace = () => useFaceMutation((id: number) => api.rejectFace(id));
+    hidden ? api.hideFaceCluster(id) : api.unhideFaceCluster(id),
+  );
+export const useForgetFaceCluster = () =>
+  useFaceMutation((id: number) => api.forgetFaceCluster(id));
+export const useConfirmFace = () =>
+  useFaceMutation((id: number) => api.confirmFace(id));
+export const useRejectFace = () =>
+  useFaceMutation((id: number) => api.rejectFace(id));
 export const useMoveFace = () =>
-  useFaceMutation(({ id, clusterId }: { id: number; clusterId: number }) => api.moveFace(id, clusterId));
+  useFaceMutation(({ id, clusterId }: { id: number; clusterId: number }) =>
+    api.moveFace(id, clusterId),
+  );
 export const useReviewFacesBulk = () =>
-  useFaceMutation(({ ids, action }: { ids: number[]; action: "confirm" | "reject" }) => api.reviewFacesBulk(ids, action));
+  useFaceMutation(
+    ({ ids, action }: { ids: number[]; action: "confirm" | "reject" }) =>
+      api.reviewFacesBulk(ids, action),
+  );
 export const useReviewFaceNameSuggestion = () =>
-  useFaceMutation(({ id, action }: { id: number; action: "accept" | "dismiss" }) => api.reviewFaceNameSuggestion(id, action));
+  useFaceMutation(
+    ({ id, action }: { id: number; action: "accept" | "dismiss" }) =>
+      api.reviewFaceNameSuggestion(id, action),
+  );
 export const useRescanFaces = () => useFaceMutation(() => api.rescanFaces());
 export const useRematchFaces = () => useFaceMutation(() => api.rematchFaces());
 export const useWipeFaces = () => useFaceMutation(() => api.wipeFaces());
@@ -1954,17 +2276,21 @@ export function useAssetProcessingFailures(assetId: number, enabled: boolean) {
     queryFn: () => api.listProcessingFailures({ assetId }),
     enabled,
     // A worker failing again does not broadcast, so poll while rows are shown.
-    refetchInterval: (query) => (query.state.data?.items.length ? 10_000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.items.length ? 10_000 : false,
   });
 }
 
 export function useRetryProcessing() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: import("../api/types").ProcessingRetryInput) => api.retryProcessing(body),
+    mutationFn: (body: import("../api/types").ProcessingRetryInput) =>
+      api.retryProcessing(body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["processing-failures"] });
-      void queryClient.invalidateQueries({ queryKey: ["asset-processing-failures"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["asset-processing-failures"],
+      });
     },
   });
 }
